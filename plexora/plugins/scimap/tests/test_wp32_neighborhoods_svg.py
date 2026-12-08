@@ -72,6 +72,7 @@ def domains(tmp_path_factory):
 
 
 def test_biologist_13_neighborhoods_score_each_against_the_tissue(roles):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     roles.update({"ct": "labels"})
     eff = tools.effective("neighborhoods", {"source": "ct", "label": "nbh"}, _work(), {"cells": []}, "c1")
     after = [s for s in eff.get("after") or () if s["key"] == "sp.domainEnrichment"]
@@ -159,6 +160,7 @@ def test_computational_r5_08_a_failed_neighborhoods_check_says_neighborhoods():
 
 
 def test_biologist_r5_06_clustering_scores_its_pairs_after_the_run(roles):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     eff = tools.effective("cluster", {"method": "kmeans", "k": 5, "label": "km"}, _work(), {"cells": []}, "c1")
     after = [s for s in eff.get("after") or () if s["key"] == "tl.groupDistinctness"]
     assert after and after[0]["kwargs"]["groupBy"] == "km" and after[0]["kwargs"]["leaveOut"] == 1
@@ -235,6 +237,7 @@ def test_biologist_r5_06_words_for_pairs():
 
 
 def test_biologist_14_within_each_cell_type_passes_the_labels_pinned_and_named(roles):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     roles.update({"ct": "labels", "celltypes_2": "labels"})
     document = {"cells": [{"id": "c_i", "tool": "interaction", "run": {"status": "done", "effective": {
         "label": "spatialCooccurrence", "inputs": {"source": "ct"}}}}]}

@@ -23,7 +23,8 @@ from plexora.server.utils import remote_store, sftp
 from tests.brightfield_fixtures import write_planar_fluorescence
 from tests.ngff_fixtures import write_ngff
 from tests.remote_fixtures import cache_root  # noqa: F401
-from tests.sftp_fixtures import needs_sftp_server, sftp_host, spawn_server  # noqa: F401
+from tests.sftp_fixtures import (needs_sftp_server, served_path, sftp_host,  # noqa: F401
+                                 spawn_server)
 
 
 # -- addresses ---------------------------------------------------------------
@@ -58,25 +59,37 @@ def test_stat_list_and_read(tmp_path):
     (root / "a.bin").write_bytes(data)
     (root / "folder").mkdir()
     (root / ".hidden").write_text("x")
-    os.symlink(root / "folder", root / "linked")
+    # Windows lets only an administrator or Developer Mode make a link: the
+    # rest of the protocol is still pinned there, the link where it can be.
+    try:
+        os.symlink(root / "folder", root / "linked")
+        linked = True
+    except OSError:
+        if os.name != "nt":
+            raise
+        linked = False
     process = spawn_server(root)
     client = sftp.SFTPClient(process, label="local")
+
+    def at(name=""):
+        return served_path(root / name if name else root)
+
     try:
         client.handshake(timeout=10)
         assert client.version == 3
-        assert client.realpath(".") == str(root)
-        assert client.stat(str(root / "a.bin")).size == 700_001
-        found = {name: attrs.is_dir for name, attrs in client.listdir(str(root))}
+        assert client.realpath(".") == at()
+        assert client.stat(at("a.bin")).size == 700_001
+        found = {name: attrs.is_dir for name, attrs in client.listdir(at())}
         # A link to a folder is a folder: on a cluster, group and scratch
         # spaces very often are links, and they must be enterable.
-        assert found == {"a.bin": False, "folder": True, "linked": True,
-                         ".hidden": False}
-        assert client.read_range(str(root / "a.bin"), 5, 600_000) == data[5:600_000]
-        assert client.read_all(str(root / "a.bin")) == data
-        assert client.read_range(str(root / "a.bin"), 700_000, 900_000) == data[700_000:]
-        assert client.read_range(str(root / "a.bin"), 800_000, 900_000) == b""
+        assert found == {"a.bin": False, "folder": True, ".hidden": False,
+                         **({"linked": True} if linked else {})}
+        assert client.read_range(at("a.bin"), 5, 600_000) == data[5:600_000]
+        assert client.read_all(at("a.bin")) == data
+        assert client.read_range(at("a.bin"), 700_000, 900_000) == data[700_000:]
+        assert client.read_range(at("a.bin"), 800_000, 900_000) == b""
         with pytest.raises(FileNotFoundError):
-            client.stat(str(root / "missing"))
+            client.stat(at("missing"))
     finally:
         client.close()
         process.wait(timeout=5)

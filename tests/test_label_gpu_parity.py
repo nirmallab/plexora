@@ -40,7 +40,8 @@ def parity(request):
     if node is None:
         pytest.skip("node is not installed")
     args = [node, str(SCRIPT)] + (["--headed"] if request.param == "headed" else [])
-    proc = subprocess.run(args, capture_output=True, text=True, cwd=REPO_ROOT, timeout=600)
+    proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", cwd=REPO_ROOT,
+                          timeout=600)
     if proc.stdout.startswith("SKIP"):
         pytest.skip(proc.stdout.strip())
     return proc

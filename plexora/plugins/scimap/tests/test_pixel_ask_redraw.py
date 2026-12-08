@@ -7,7 +7,7 @@ WORKSPACE = Path(__file__).resolve().parents[1] / "static" / "scimapWorkspace.js
 
 
 def test_the_cell_signature_reads_the_pixel_note():
-    source = WORKSPACE.read_text()
+    source = WORKSPACE.read_text(encoding="utf-8")
     body = re.search(r"signature\(cell\) \{(.*?)\n        \}", source, re.S).group(1)
     assert "cell.pixel_ask" in body
     assert "cell.unplaced" in body

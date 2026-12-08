@@ -222,7 +222,7 @@ def _node(script, *args):
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
-    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, timeout=60)
+    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout)
 
@@ -250,7 +250,7 @@ def test_the_popover_sets_the_size_through_the_columns_steps_call():
 def test_the_note_opens_the_popover_and_the_page_loads_it():
     from plexora.plugins.scimap import PLUGIN
 
-    cells = (STATIC / "scimapCells.js").read_text()
+    cells = (STATIC / "scimapCells.js").read_text(encoding="utf-8")
     assert "window.ScimapPixel.open(e.currentTarget, cell, ctx)" in cells
     scripts = list(PLUGIN.scripts)
     assert scripts.index("scimapUi.js") < scripts.index("scimapPixel.js") < scripts.index("scimapCells.js")

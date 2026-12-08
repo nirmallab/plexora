@@ -13,6 +13,7 @@ is copied into its project.
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import pytest
 
@@ -164,7 +165,8 @@ def test_an_mcmicro_run_on_a_data_node_plans_and_creates(root, o2):
     projects = _by_name(plan)
     assert sorted(projects) == ["LSP1", "LSP2"]
     first = projects["LSP1"]
-    assert first["mask"]["path"].endswith("unmicst-LSP1/cell.ome.tif")
+    # The node's own path, in its own separators.
+    assert Path(first["mask"]["path"]).parts[-2:] == ("unmicst-LSP1", "cell.ome.tif")
     assert first["mask"]["confidence"] == "high"
     assert first["table"]["path"].endswith("LSP1--unmicst_cell.csv")
     assert first["channels"]["names"] == ["DNA", "CD3", "CD8"]
@@ -203,7 +205,7 @@ def test_an_older_node_that_sends_no_size_still_plans(root, o2, monkeypatch):
     fx.mcmicro(root / "run", size=512)
     plan = plexora.plan_dataset(str(root / "run"), node="hms-o2")
     first = _by_name(plan)["LSP1"]
-    assert first["mask"]["path"].endswith("unmicst-LSP1/cell.ome.tif")
+    assert Path(first["mask"]["path"]).parts[-2:] == ("unmicst-LSP1", "cell.ome.tif")
     assert first["table"]["path"].endswith("LSP1--unmicst_cell.csv")
     # Not checkable before registration, so not in the spec; read, and
     # applied once each sample is registered and its count is known.

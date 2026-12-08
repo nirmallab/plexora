@@ -39,6 +39,18 @@ needs_sftp_server = pytest.mark.skipif(
     sftp_server_binary() is None, reason="OpenSSH sftp-server is not installed")
 
 
+def served_path(path) -> str:
+    """`path` as the served `sftp-server` names it.
+
+    On POSIX that is the path itself. Windows' OpenSSH `sftp-server` speaks
+    POSIX-style paths over the wire: `C:\\Users\\x` is `/C:/Users/x` there,
+    which is what a real Windows SFTP host hands back too.
+    """
+    if os.name == "nt":
+        return "/" + Path(path).as_posix()
+    return str(path)
+
+
 def spawn_server(cwd):
     """An `sftp-server` whose working directory -- its "home" -- is `cwd`."""
     return subprocess.Popen([sftp_server_binary()], cwd=str(cwd),
@@ -63,8 +75,11 @@ class SFTPHost:
     def url(self, relative="") -> str:
         from plexora.server.utils import sftp
 
-        return sftp.url_for(self.target, str(self.root / relative) if relative
-                            else str(self.root))
+        return sftp.url_for(self.target, self.path(relative))
+
+    def path(self, relative="") -> str:
+        """`root / relative` as the server names it (see `served_path`)."""
+        return served_path(self.root / relative if relative else self.root)
 
     @property
     def base(self) -> str:

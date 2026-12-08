@@ -14,7 +14,7 @@ import json
 import os
 import shutil
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePath
 
 import numpy as np
 import pytest
@@ -78,6 +78,9 @@ def test_the_website_s_settings_file_is_in_the_store_it_keeps(booted):
     # Pyodide is platformdirs' Unix (this suite's settings_path is stubbed by
     # conftest, and a Mac's ignores XDG): where paths.settings_path lands there.
     where = Unix(paths.APP_NAME, appauthor=False, roaming=False).user_config_dir
+    # platformdirs joins with os.path, so on a Windows test host the last
+    # separator is a backslash; in Pyodide (POSIX) it is a slash.
+    where = PurePath(where).as_posix()
     assert where == f"/data/{boot.CONFIG_DIRNAME}/{paths.APP_NAME}"
 
 

@@ -77,7 +77,8 @@ def test_a_panel_download_removes_its_export_folder(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "agent_root", lambda: root)
     folder = root / "exports" / "qc_p_qr_1_20261114T000000"
     folder.mkdir(parents=True)
-    (folder / "cells.csv").write_text("cell_id\n1\n", encoding="utf-8")
+    # newline="\n": the bytes the download must return, not Windows' CRLF.
+    (folder / "cells.csv").write_text("cell_id\n1\n", encoding="utf-8", newline="\n")
     (folder / "summary.json").write_text("{}", encoding="utf-8")
 
     def invoke(tool, arguments, **_kw):

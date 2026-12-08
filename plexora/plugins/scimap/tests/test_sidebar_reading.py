@@ -28,7 +28,7 @@ WORK = {"exists": True, "images": ["a"], "n_cells": 100, "markers": ["CD3", "CD8
 
 
 def _js(name):
-    return (STATIC / name).read_text()
+    return (STATIC / name).read_text(encoding="utf-8")
 
 
 def _between(text, start, end):
@@ -66,7 +66,7 @@ DRAFTED_OPTION = {("composition", "similarity"): "samples"}
 def test_beginner_r4_13_reading_is_seeded_from_the_biologist_drafts():
     if not DRAFTS.is_file():
         pytest.skip("the review drafts are not in this checkout")
-    drafts = yaml.safe_load(DRAFTS.read_text())["reading_drafts"]
+    drafts = yaml.safe_load(DRAFTS.read_text(encoding="utf-8"))["reading_drafts"]
     assert len(drafts) == 33
     # The tags are gone, and the spelling is the app's (UX-29: neighbor, color).
     strip = lambda t: (re.sub(r"\s*\[(obs|hyp)\]\s*", " ", t).strip()  # noqa: E731
@@ -95,7 +95,7 @@ def test_beginner_r4_13_reading_is_seeded_from_the_biologist_drafts():
 def test_beginner_r4_13_observed_and_hypothesis_are_labelled_by_field():
     # The draft tags are gone from the text; the fields carry the label instead.
     for fam in reading.families():
-        text = (reading.READING_DIR / f"{fam}.yaml").read_text()
+        text = (reading.READING_DIR / f"{fam}.yaml").read_text(encoding="utf-8")
         assert "[obs]" not in text and "[hyp]" not in text, fam
     assert reading.OBSERVED == ("question", "see", "cannot_conclude", "mistakes", "next")
     assert reading.HYPOTHESIS == ("may_mean", "or")
@@ -178,7 +178,7 @@ def test_beginner_r4_13_how_to_read_opens_beside_the_plot_never_over_it():
     # Under 1180 px the sidebar is a sheet over the steps: the help folds open
     # under the step's line instead.
     assert "window.innerWidth < 1180" in read_help and 'line.after(h("div.sm-read-inline"' in read_help
-    plugin = (PLUGIN / "__init__.py").read_text()
+    plugin = (PLUGIN / "__init__.py").read_text(encoding="utf-8")
     assert plugin.index('"scimapReading.js"') < plugin.index('"scimapInspector.js"')
 
 

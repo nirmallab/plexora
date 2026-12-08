@@ -70,7 +70,7 @@ def probe():
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    return subprocess.run([node, str(PROBE)], capture_output=True, text=True, cwd=REPO_ROOT, timeout=120)
+    return subprocess.run([node, str(PROBE)], capture_output=True, text=True, encoding="utf-8", cwd=REPO_ROOT, timeout=120)
 
 
 def test_the_probe_passes(probe):

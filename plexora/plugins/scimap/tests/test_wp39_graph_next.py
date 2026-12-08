@@ -137,9 +137,9 @@ def test_wp39_plan_4_3_the_old_maps_good_advice_is_in_the_graph():
 
 def test_wp39_plan_4_3_no_next_map_remains_in_the_page():
     for path in STATIC.glob("*.js"):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         assert not re.search(r"\bconst NEXT\b|\bNEXT\[", text), path.name
-    cells = (STATIC / "scimapCells.js").read_text()
+    cells = (STATIC / "scimapCells.js").read_text(encoding="utf-8")
     assert "view.next_by_cell" in cells and "ctx.view.next ||" not in cells
     assert not hasattr(modes, "next_steps")
 
@@ -182,7 +182,7 @@ def test_wp39_plan_4_3_the_page_shows_the_servers_list_with_its_whys_and_guided_
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
-    done = subprocess.run([node, "-e", HARNESS, str(STATIC / "scimapCells.js")], capture_output=True, text=True,
+    done = subprocess.run([node, "-e", HARNESS, str(STATIC / "scimapCells.js")], capture_output=True, text=True, encoding="utf-8",
                           timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     out = json.loads(done.stdout)
@@ -195,5 +195,5 @@ def test_wp39_plan_4_3_the_page_shows_the_servers_list_with_its_whys_and_guided_
                              ["next:umap", "See the groups on a two-dimensional map."]]
     assert out["menu"] == [["Top markers", "Read what sets each group apart before naming it."],
                            ["UMAP", "See the groups on a two-dimensional map."]]
-    workspace = (STATIC / "scimapWorkspace.js").read_text()
+    workspace = (STATIC / "scimapWorkspace.js").read_text(encoding="utf-8")
     assert "title: item.title || null" in workspace, "the menu shows an item's title"

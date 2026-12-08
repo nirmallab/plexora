@@ -117,7 +117,7 @@ def test_the_copy_is_named_for_the_original():
     assert name("/a/slide.ome.tiff").name == "slide.pyramid.ome.tiff"
     assert name("/a/slide.OME.TIF").name == "slide.pyramid.ome.tiff"
     assert name("/a/run.qptiff").name == "run.pyramid.ome.tiff"
-    assert str(name("/a/slide.tif", "/project")) == "/project/slide.pyramid.ome.tiff"
+    assert name("/a/slide.tif", "/project").as_posix() == "/project/slide.pyramid.ome.tiff"
 
 
 # -- the copy ---------------------------------------------------------------

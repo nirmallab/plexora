@@ -238,7 +238,9 @@
     color: var(--text-primary);
     display: flex;
     flex-direction: column;
-    height: calc(100vh - 48px);
+    /* Below the 5vh #topBar (main.css), as the viewer's 95vh: a fixed 48px
+       overflowed any window under 960px tall and the page scrolled. */
+    height: 95vh;
 }
 
 /* -- the floating bars --------------------------------------------------- */

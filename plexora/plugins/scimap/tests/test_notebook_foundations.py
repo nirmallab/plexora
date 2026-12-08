@@ -226,6 +226,7 @@ def _imaging(**extra):
 
 
 def test_pca_on_imaging_logs_and_scales_and_never_selects_variable_genes():
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     made = tools.effective("pca", {}, _imaging(), _doc(("a",)), "c1")
     keys = [step["key"] for step in made["before"]]
     assert "pp.highlyVariableGenes" not in keys
@@ -246,6 +247,7 @@ def test_pca_reads_the_log_layer_when_there_is_one_and_scales_only_when_asked():
 
 
 def test_a_ranking_never_reads_unlogged_intensities():
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     made = tools.effective("markers", {"source": "type"}, _imaging(
         columns=[{"name": "type", "kind": "category", "n": 2, "categories": ["a", "b"]}]),
         {**_doc(("a",)), "cells": []}, "c1")

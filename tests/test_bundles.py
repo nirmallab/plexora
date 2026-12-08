@@ -99,6 +99,21 @@ def _another_computer(tmp_path, monkeypatch, label="other"):
     return elsewhere
 
 
+def _let_go(name="slide"):
+    """Close this computer's open project before its image is moved or
+    deleted to stand for another computer's disk: the other computer never
+    opened it, and Windows refuses to unlink or rename a file this process
+    still holds (tifffile's objects form a cycle, so only the collector
+    closes the handle once the project is unloaded)."""
+    import gc
+
+    from plexora.server.utils import source_image
+
+    data_model.unload(name)
+    source_image.close_readers()
+    gc.collect()
+
+
 def _saved_state(name):
     return {"channels": data_model.get_saved_channel_list(name),
             "gating": store(name, "gating").get_state(),
@@ -245,6 +260,7 @@ def test_found_under_a_shared_root_by_the_tail_of_its_path(project, tmp_path, mo
     moved = share / "here" / "slide.ome.tif"
     moved.parent.mkdir(parents=True)
     shutil.copy2(project, moved)
+    _let_go()
     project.unlink()
     _another_computer(tmp_path, monkeypatch)
     monkeypatch.setattr(sources, "app_key", lambda: "host:OTHER")
@@ -265,6 +281,7 @@ def test_found_by_the_search_when_moved_elsewhere(project, tmp_path, monkeypatch
     moved = elsewhere / "Downloads" / "slide.ome.tif"
     moved.parent.mkdir(parents=True)
     moved.write_bytes(project.read_bytes())
+    _let_go()
     project.unlink()
     monkeypatch.setattr(sources, "app_key", lambda: "host:OTHER")
     monkeypatch.setattr(relink, "_user_folders", lambda: [elsewhere / "Downloads"])
@@ -279,6 +296,7 @@ def test_a_missing_image_keeps_its_identity_for_later(project, tmp_path, monkeyp
     out = tmp_path / "slide.plexora"
     bundles.export(["slide"], out)
     _another_computer(tmp_path, monkeypatch)
+    _let_go()
     project.rename(project.with_name("gone.tif"))
     monkeypatch.setattr(sources, "app_key", lambda: "host:OTHER")
     monkeypatch.setattr(bundles, "FIND_SECONDS", 0.0)
@@ -302,6 +320,7 @@ def test_included_images_are_placed_in_the_project(project, tmp_path, monkeypatc
     assert ref["included"] and ref["included"] in names
     assert manifest["media"][0]["sha256"]
     _another_computer(tmp_path, monkeypatch)
+    _let_go()
     project.unlink()
     monkeypatch.setattr(sources, "app_key", lambda: "host:OTHER")
     assert bundles.preview(out)["projects"][0]["refs"] == {"found": 0, "included": 1, "approximate": 0,
@@ -346,7 +365,9 @@ def test_relative_to_bundle_and_tails():
         __import__("pathlib").Path("/Volumes/lab/images/a.tif")
     assert relink.relative_to_bundle("/abs/a.tif", "/Volumes/lab/exports/x.plexora") is None
     tails = relink.tail_candidates("/Volumes/lab/images/run/a.tif", ["/mnt/lab"], depth=3)
-    assert [str(path) for path in tails] == ["/mnt/lab/images/run/a.tif", "/mnt/lab/run/a.tif", "/mnt/lab/a.tif"]
+    # Paths on this computer, in its own separators: compared as paths.
+    assert tails == [__import__("pathlib").Path(text) for text in
+                     ("/mnt/lab/images/run/a.tif", "/mnt/lab/run/a.tif", "/mnt/lab/a.tif")]
 
 
 def test_a_node_image_travels_as_its_node_and_resource(project, tmp_path, monkeypatch):

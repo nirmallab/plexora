@@ -215,7 +215,7 @@ def test_a_bare_on_key_reads_as_the_word(guides_dir):
 ])
 def test_the_validator_rejects_what_the_schema_does_not_name(guides_dir, change, expected):
     path = guides_dir / "modules" / "cluster.yaml"
-    path.write_text(change(path.read_text()), encoding="utf-8")
+    path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8")
     errors = guide.validate_all()
     assert any(expected in e for e in errors), errors
     # The broken module takes its guide out of the catalogue; the other guide stays.
@@ -239,7 +239,7 @@ def test_the_validator_rejects_what_the_schema_does_not_name(guides_dir, change,
 ])
 def test_the_validator_checks_a_guides_structure(guides_dir, change, expected):
     path = guides_dir / "first.yaml"
-    path.write_text(change(path.read_text()), encoding="utf-8")
+    path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8")
     errors = guide.validate_all()
     assert any(expected in e for e in errors), errors
     assert "first" not in guide.load().guides

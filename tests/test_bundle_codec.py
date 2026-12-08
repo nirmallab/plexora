@@ -23,7 +23,7 @@ from plexora import paths
 from plexora.server.models import bundles
 from plexora.server.models.project import Project
 
-from tests.test_bundles import _another_computer, _image, _register, _saved_state
+from tests.test_bundles import _another_computer, _image, _let_go, _register, _saved_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PROBE = REPO_ROOT / "tests" / "js" / "bundle_codec_probe.mjs"
@@ -223,6 +223,7 @@ def test_placed_members_are_taken_where_they_are_and_never_unpacked_again(projec
     manifest = bundles.export(["slide"], out, include={"images": True})["manifest"]
     pid = manifest["projects"][0]["id"]
     _another_computer(tmp_path, monkeypatch)
+    _let_go()
     project.unlink()
 
     places = bundles.placements(out, None, None, at_least=0)

@@ -127,7 +127,7 @@ NODE = shutil.which("node")
 
 
 def _node(script):
-    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -169,7 +169,7 @@ def test_the_sheet_is_loaded_and_its_css_scoped():
     for name in ("scimapSubsetFilter.js", "scimapSubsetMap.js", "scimapSubsetBrowser.js", "scimapSubsetSheet.js"):
         assert name in scripts and scripts.index(name) > scripts.index("scimapSheet.js")
     assert "scimapSubsets.css" in PLUGIN.styles
-    css = (STATIC / "scimapSubsets.css").read_text()
+    css = (STATIC / "scimapSubsets.css").read_text(encoding="utf-8")
     import re
 
     for selector in re.findall(r"(?m)^([^@/{}\s][^{}]*)\{", re.sub(r"/\*.*?\*/", "", css, flags=re.S)):

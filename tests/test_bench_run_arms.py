@@ -102,7 +102,9 @@ def test_a_dry_run_prints_the_sessions_and_writes_nothing(tmp_path):
                and "candidates/img2__r2.json" in s for s in sessions)
     score = next(line for line in lines if line.startswith("score with:"))
     assert "score_gap.py --truth PERSONS_GATES.json" in score
-    assert f"classic={records}/c1/classic/*.json" in score
+    # The campaign directory is printed as the OS spells it (backslashed on
+    # Windows); only the glob is joined with "/".
+    assert f"classic={Path(records, 'c1', 'classic')}/*.json" in score
     assert not records.exists()
     assert os.environ.get("PLEXORA_DATA_PATH") == before
 

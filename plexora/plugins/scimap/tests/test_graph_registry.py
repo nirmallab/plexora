@@ -272,7 +272,7 @@ def test_plan_4_2_every_registry_required_slot_is_covered_by_a_need_or_waived(re
 
 def test_plan_4_2_a_step_calls_what_its_effective_call_makes(registry):
     """The graph's `calls` hold every key tools.effective can make for the step."""
-    text = "\n".join(Path(tools.__file__).with_name(n).read_text()
+    text = "\n".join(Path(tools.__file__).with_name(n).read_text(encoding="utf-8")
                      for n in ("tools.py", "gatestep.py", "regionstep.py", "subsetstep.py"))
     for tool_id, record in graph.load()["tools"].items():
         own = tools.TOOLS[tool_id].get("call")
@@ -329,7 +329,7 @@ def test_plan_4_2_every_scimappro_function_is_classified_once(registry):
     assert len(registry) == 150  # WP29 added pp.micronCoordinates; WP32 sp/pl.domainEnrichment, tl.groupDistinctness; WP33 tl.cellDensity; tl.subsetTree; tl.nameClusters; pp.detectBatchEffect; pp.cycleRetention
     for key, tool_id in (raw.get("steps") or {}).items():
         assert key in [c["key"] for c in graph.tool(tool_id)["calls"]], (key, tool_id)
-    views = "\n".join(Path(tools.__file__).with_name(n).read_text() for n in ("views.py", "results.py"))
+    views = "\n".join(Path(tools.__file__).with_name(n).read_text(encoding="utf-8") for n in ("views.py", "results.py"))
     for key in raw.get("views") or []:
         name = key.split(".", 1)[1]
         assert f'"{name}"' in views or key in views, f"{key} is not drawn by any view"

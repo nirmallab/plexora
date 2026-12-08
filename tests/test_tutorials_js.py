@@ -24,7 +24,7 @@ CHECKS = (
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_tutorials_probe():
-    run = subprocess.run(["node", str(PROBE)], capture_output=True, text=True, timeout=120)
+    run = subprocess.run(["node", str(PROBE)], capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert run.returncode == 0, run.stdout + run.stderr
     for name in CHECKS:
         assert f"ok  {name}" in run.stdout, name

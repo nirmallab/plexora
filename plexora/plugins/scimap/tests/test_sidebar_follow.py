@@ -20,7 +20,7 @@ WORK = {"exists": True, "images": ["a", "b", "c", "d"], "n_cells": 100, "markers
 
 
 def _js(name):
-    return (STATIC / name).read_text()
+    return (STATIC / name).read_text(encoding="utf-8")
 
 
 def _between(text, start, end):
@@ -32,7 +32,7 @@ def _node(script, *args):
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
-    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, timeout=60)
+    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout)
 
@@ -222,7 +222,7 @@ def test_found_so_far_reaches_a_guided_notebook_before_its_final_card(monkeypatc
     listed = [{"id": "identity", "status": "done", "cells": ["k"]}, {"id": "composition", "status": None, "cells": []}]
     found = workflow.found_so_far(_doc([_cell("k", "cluster")]), WORK, listed, None)
     assert found == [{"kind": "computed", "text": "11 clusters across 100 cells.", "cell": "k"}]
-    src = Path(workflow.__file__).read_text()
+    src = Path(workflow.__file__).read_text(encoding="utf-8")
     view = _between(src, "def view(document, work, bits)", "#: The last few")
     # A finished guide's card and the summary say the same lines.
     assert 'out["found"] = (out["final"] or {}).get("sentences") or []' in view
@@ -238,7 +238,7 @@ def test_the_follow_is_measured_by_observers_not_scroll_handlers():
     assert '"scroll"' not in follow and "addEventListener(\"scroll\"" not in follow
     # No layout read on the observers' hot path but the scrollable check, read inside their callbacks.
     assert "getBoundingClientRect" not in _between(follow, "onArea(entries) {", "/** The person is in the sidebar")
-    plugin = (STATIC.parent / "__init__.py").read_text()
+    plugin = (STATIC.parent / "__init__.py").read_text(encoding="utf-8")
     assert plugin.index('"scimapFollow.js"') < plugin.index('"scimapInspector.js"')
 
 

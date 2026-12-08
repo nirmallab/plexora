@@ -1051,7 +1051,10 @@ def _distance(kind):
             out.pop("unit")
         elif kind == "chance":
             # INTERPRETATION-R5-07: the ratio the headline quotes, log2 observed / expected.
-            out.update(value="chance", log=None, unit=None)
+            # Red is closer, as on Cell-cell interaction's neighbors against chance (more neighbors = red): the
+            # default RdBu_r drew closer in blue, so the two heatmaps of one notebook read opposite for the same
+            # pair. The numbers stay observed / expected, so the headline's "0.28x the distance" still matches.
+            out.update(value="chance", log=None, unit=None, cmap=CHANCE_CMAP)
             out["clusterRows"] = out["clusterColumns"] = _cluster(o, "name")
         else:
             out["clusterRows"] = out["clusterColumns"] = _cluster(o, "name")
@@ -1071,7 +1074,9 @@ def _distance_title(c, o):
     return f"Mean of each image's median distance to the nearest cell of each kind ({c.unit})"
 
 
-CHANCE_TITLE = "Distance against chance (log2 observed / expected; below 0 closer)"
+CHANCE_TITLE = "Distance against chance (log2 observed / expected; below 0, red, closer)"
+#: Reversed red-blue: negative (closer than chance) draws red. See `_distance("chance")`.
+CHANCE_CMAP = "RdBu"
 DISTANCE_DEFAULTS = {"target_cells": DISTANCE_MIN_CELLS}
 
 

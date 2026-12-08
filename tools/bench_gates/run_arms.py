@@ -342,7 +342,18 @@ def save_manifest(path, manifest) -> None:
     manifest["updated"] = _now()
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(manifest, indent=1, default=str) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    # Retried: on Windows a file written moments ago is briefly held by
+    # another process (a scanner), and replacing it fails with WinError 5 --
+    # every second save in a row did (as sessions/store.py's
+    # _atomic_write_bytes retries).
+    for attempt in range(40):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 39:
+                raise
+            time.sleep(0.005 * (attempt + 1))
 
 
 def plan_differences(manifest, fresh) -> list:

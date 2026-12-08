@@ -354,8 +354,19 @@ def _web_listing(directory):
             for row in sorted(found, key=lambda r: r["name"])]
 
 
+#: A path a data node running on Windows hands back: `C:\...` or `\\server\...`.
+_WINDOWS_NODE_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
+
+
 def _basename(path) -> str:
-    return posixpath.basename(str(path).rstrip("/")) or str(path)
+    text = str(path)
+    if _WINDOWS_NODE_PATH.match(text):
+        # A Windows node's listing is in backslashes; posixpath would call the
+        # whole path the name.
+        import ntpath
+
+        return ntpath.basename(text.rstrip("/\\")) or text
+    return posixpath.basename(text.rstrip("/")) or text
 
 
 # -- the walk ------------------------------------------------------------------
@@ -503,6 +514,13 @@ def _new_entry(path, root, *, kind, size=0, mtime_ns=0, symlink=False, fmt=None,
         name = name or _basename(path)
         prefix = root.rstrip("/") + "/"
         rel = path[len(prefix):] if path.startswith(prefix) else name
+        if _WINDOWS_NODE_PATH.match(root) and _WINDOWS_NODE_PATH.match(path):
+            # A data node on Windows lists `C:\run\registration\x.tif`: `rel`
+            # is kept in "/" form, as everywhere else, or no layout matches.
+            slashed = path.replace("\\", "/")
+            prefix = root.replace("\\", "/").rstrip("/") + "/"
+            if slashed.lower().startswith(prefix.lower()):
+                rel = slashed[len(prefix):]
     entry = Entry(path=path, real=real, root=root, rel=rel, name=name,
                   size=size, mtime_ns=mtime_ns, kind=kind, format=fmt,
                   symlink=symlink, label=name)

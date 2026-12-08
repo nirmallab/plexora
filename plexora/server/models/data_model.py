@@ -5496,6 +5496,16 @@ def prime_hot_code(log=None):
         # dlopens _scproxy (about 10 ms).
         import pydantic_core  # noqa: F401
         import urllib.request  # noqa: F401
+        # lxml, when installed (another package can bring it; ddgs does), is
+        # picked up by xsdata_pydantic_basemodel and xsdata's lxml writer:
+        # three more native modules the warm-up would otherwise dlopen beside
+        # requests (seen on Windows, where this env has lxml). Optional, so a
+        # missing lxml is not a failed step.
+        try:
+            import lxml.etree  # noqa: F401
+            import lxml.sax  # noqa: F401
+        except ImportError:
+            pass
     step("the OME-XML model's native core", ome_model_core)
 
 

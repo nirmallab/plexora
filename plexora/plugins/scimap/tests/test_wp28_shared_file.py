@@ -9,6 +9,8 @@ same data" opens with Prepare done; a refusal in the setup sheet), UX-R5-09
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from plexora.plugins.scimap.server import commit, lineage, notebooks, sharing, store
@@ -156,11 +158,10 @@ def test_ux_r5_11_a_same_data_notebook_opens_with_prepare_done(client):
 def test_ux_r5_11_a_refusal_while_the_setup_sheet_runs_returns_it_to_review():
     """The sheet's Run hands any refusal back (scimapWorkspace.setupRefused), and
     the sheet leaves its running stage for Review with the refusal shown there."""
-    from pathlib import Path
 
     static = Path(__file__).resolve().parents[1] / "static"
-    work = (static / "scimapWorkspace.js").read_text()
-    setup = (static / "scimapSetup.js").read_text()
+    work = (static / "scimapWorkspace.js").read_text(encoding="utf-8")
+    setup = (static / "scimapSetup.js").read_text(encoding="utf-8")
     run = work[work.index("        async run(cellId, body) {"):work.index("        async runAll(")]
     # Both refusal paths (the step's own failure box, and any other) reach the sheet.
     assert run.count("this.setupRefused(cellId, err)") == 2
@@ -205,10 +206,9 @@ def test_beginner_r5_14_and_power_user_r5_09_prepares_plan_names_the_notebooks_o
     nb_b, view = _second(client, "copy")
     own = view["notebook"]["working"]["path"]
     plan = _ok(client.get(f"{API}/{nb_b}/plan"))["plan"]
-    assert plan["path"] == own and plan["file"] == own.rsplit("/", 1)[-1]
+    assert plan["path"] == own and plan["file"] == Path(own).name  # the platform's separator
     assert _ok(client.get(f"{API}/{nb_a}/plan"))["plan"]["path"] == store.load(nb_a)["working"]["path"]
     # D13: the card says results go into the person's own file only when they do.
-    from pathlib import Path
 
-    setup = (Path(__file__).resolve().parents[1] / "static" / "scimapSetup.js").read_text()
+    setup = (Path(__file__).resolve().parents[1] / "static" / "scimapSetup.js").read_text(encoding="utf-8")
     assert 'plan.mode === "in_place"' in setup and "Results are written into this file" in setup

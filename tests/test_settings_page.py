@@ -481,7 +481,7 @@ def locations_probe():
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    return subprocess.run([node, str(LOCATIONS_PROBE)], capture_output=True, text=True,
+    return subprocess.run([node, str(LOCATIONS_PROBE)], capture_output=True, text=True, encoding="utf-8",
                           cwd=REPO_ROOT, timeout=60)
 
 

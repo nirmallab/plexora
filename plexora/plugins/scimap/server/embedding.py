@@ -268,9 +268,10 @@ def identity(work, projects, cache_dir) -> tuple[list, np.ndarray, np.ndarray]:
     tag = f"v2|{stamp}|{'|'.join(projects)}"
     cache = cache_dir / "identity.npz"
     try:
-        hit = np.load(cache, allow_pickle=False)
-        if str(hit["tag"]) == tag:
-            return list(projects), hit["codes"], hit["labels"]
+        # Closed before a stale cache is replaced below: an open NpzFile blocks os.replace on Windows.
+        with np.load(cache, allow_pickle=False) as hit:
+            if str(hit["tag"]) == tag:
+                return list(projects), hit["codes"], hit["labels"]
     except (OSError, KeyError, ValueError):
         pass
     codes, labels = _identity(work, projects)
@@ -670,16 +671,19 @@ def write_label(path, column, label, chosen, *, overwrite, undo_path, run_id=Non
 def undo_label(path, undo_path, run_id=None) -> dict:
     """Put the column back as it was before the last label, one
     `tl.labelCells` call per earlier label (and one clearing the rest)."""
+    # Read everything and close the .npz before removing it: an open NpzFile holds the file, and on Windows
+    # os.remove then fails (WinError 32) after the column was already put back.
     try:
-        saved = np.load(undo_path, allow_pickle=False)
+        with np.load(undo_path, allow_pickle=False) as saved:
+            column = str(saved["column"])
+            codes = saved["codes"]
+            categories = [str(c) for c in saved["categories"].tolist()]
+            existed = bool(saved["existed"])
     except OSError as exc:
         raise LabelError("Nothing to undo.") from exc
-    column = str(saved["column"])
-    codes = saved["codes"]
-    categories = [str(c) for c in saved["categories"].tolist()]
     with _write_lock(path):
         _label_with_scimappro(path, column, None, np.ones(codes.size, dtype=bool), True, run_id)
-        if bool(saved["existed"]):
+        if existed:
             for k, category in enumerate(categories):
                 cells = codes == k
                 if cells.any():
@@ -687,4 +691,4 @@ def undo_label(path, undo_path, run_id=None) -> dict:
     os.remove(undo_path)
     # A column the label made stays, emptied: SCIMAP Pro writes columns, it
     # does not delete them.
-    return {"column": column, "removed": False, "emptied": not bool(saved["existed"])}
+    return {"column": column, "removed": False, "emptied": not existed}

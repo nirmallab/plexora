@@ -63,7 +63,10 @@ def test_a_copy_made_outside_plexora_is_split_when_first_opened_and_a_link_is_no
     src = _h5ad(tmp_path / "a.h5ad")
     first = commit.workspace(str(src))
     link = tmp_path / "link.h5ad"
-    link.symlink_to(src)
+    try:
+        link.symlink_to(src)
+    except OSError:  # Windows without Developer Mode: no symlinks for this user
+        pytest.skip("symlinks are not allowed here")
     assert sharing.split_copy(link) is None  # the same file by another name
     shutil.copyfile(src, tmp_path / "b.h5ad")
     second = commit.workspace(str(tmp_path / "b.h5ad"))

@@ -36,7 +36,7 @@ def _run(scripts):
 
     proc = subprocess.run(
         [node, str(PROBE), *scripts],
-        capture_output=True, text=True, cwd=REPO_ROOT, timeout=60,
+        capture_output=True, text=True, encoding="utf-8", cwd=REPO_ROOT, timeout=60,
     )
     try:
         return proc.returncode, json.loads(proc.stderr)

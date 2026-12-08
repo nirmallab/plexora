@@ -169,3 +169,20 @@ def use_shared_roots(monkeypatch, *roots):
                        os.pathsep.join(str(root) for root in resolved))
     paths.reset()
     return resolved
+
+
+def symlink_or_skip(target, link):
+    """`os.symlink(target, link)`, or skip the test where links cannot be made.
+
+    Windows only lets an administrator, or an account with Developer Mode on,
+    create a symlink (WinError 1314 otherwise). What these tests pin is how a
+    link is treated, which cannot be shown without one.
+    """
+    import pytest
+
+    try:
+        os.symlink(target, link)
+    except OSError as error:
+        if os.name == "nt":
+            pytest.skip(f"cannot create a symlink on this Windows account: {error}")
+        raise

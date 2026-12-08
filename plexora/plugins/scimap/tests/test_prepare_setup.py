@@ -10,6 +10,8 @@ Prepare's reader writes.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -305,7 +307,7 @@ def test_a_spatialdata_store_is_previewed_and_prepared(root, scimap):
     made = api.create_table_project(str(store))
     info = ctx.table_of(made["name"])
     assert info["type"] == "spatialdata" and info["supported"]
-    assert ctx.anndata_path(info).endswith("tables/table")
+    assert Path(ctx.anndata_path(info)).parts[-2:] == ("tables", "table")  # either separator
     from plexora.plugins.scimap.server.adapter import RunError
 
     try:
@@ -389,6 +391,7 @@ def _matrix_h5(path, genes):
 
 
 def test_a_xenium_project_is_read_from_its_run(root, scimap, monkeypatch):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     import anndata as ad
 
     from plexora.plugins.scimap.server import context as ctx
