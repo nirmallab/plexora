@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 46  # 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 49  # 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -433,7 +433,8 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
         # and what the download draws (C5, A9b).
         entry["scatter"] = spec.get("scatter")
         return entry
-    if view.kind == "table":
+    if view.kind in ("table", "markers"):
+        # Drawn by the page from the step's summary; only the download asks SCIMAP Pro (`export`).
         return entry
     if view.kind == "lines":
         try:
@@ -1150,6 +1151,13 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
         found = views.find(tool_id, view, c)
         if found is None or (not found.fn and found.kind != "lines"):
             raise KeyError(view)
+        if found.id in ("ranked_dots", "ranked_heat"):
+            from plexora.plugins.scimap.server import install
+
+            if not install.has_param("pl.rankFeatures", "minPct"):
+                # The page draws it; only a SCIMAP Pro with pl.rankFeatures(style="dots") can write the file.
+                raise ValueError("This SCIMAP Pro draws Top markers as bars only. Download the Top markers view, "
+                                 "or update SCIMAP Pro for dots and the heatmap.")
         spec = _advanced(eff, views.spec(tool_id, found, c, opts))
     else:
         spec = next((s for s in plan(tool_id, eff, work, display, cell) if s["name"] == name), None)
@@ -1573,6 +1581,19 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     layout.pop("width", None)
     layout["autosize"] = True
     layout["height"] = int(max(240, min(620, height - top + 6)))
+    if spec.get("fn") == "spatialCooccurrence" and (spec.get("kwargs") or {}).get("kind") == "network":
+        # SCIMAP Pro sizes the network for a page (about 600 px, whatever it holds). Its nodes sit on a unit
+        # circle drawn at one scale on both axes, so the height is all the drawing uses: as tall as its node
+        # count needs, never a canvas of empty space around eight nodes.
+        # A node is a marker trace of its own name; the "pair" traces are the edges' hover points.
+        nodes = sum(1 for t in data if t.get("type") == "scatter" and "markers" in str(t.get("mode") or "")
+                    and t.get("name") != "pair")
+        layout["height"] = int(max(320, min(layout["height"], 200 + 30 * nodes)))
+        # Not a tissue map: the page keeps this height rather than growing the plot to its width
+        # (scimapFigures.fitAspect; at a full step's width that made a 1,300 px canvas round a small graph).
+        layout["meta"] = {**(layout.get("meta") if isinstance(layout.get("meta"), dict) else {}), "smFixedHeight": True}
+        # Its legend under the title and the Edges chip, not 6 px out from them.
+        layout["margin"] = {**layout["margin"], "l": 12}
     if spec.get("fn") == "rankFeatures":
         _rank_bars(data, spec)
     # Cell types by region's bars (pl.volcano kind="bars", one menu state per region) are laid out the same way

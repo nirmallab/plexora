@@ -221,6 +221,9 @@ window.ScimapFigures = (function () {
     // is at the width it has.
     function equalAspect(div) {
         const fl = div._fullLayout;
+        // A figure the server sized itself (the interaction network): not a map to grow to the width.
+        const meta = div.layout && div.layout.meta;
+        if (meta && meta.smFixedHeight) return false;
         // Only a map of points; a heatmap's square cells are its own business.
         const points = (div._fullData || []).some((t) => t.type === "scatter" || t.type === "scattergl");
         return Boolean(points && fl && fl.yaxis && fl.xaxis && (fl.yaxis.scaleanchor === "x" || fl.xaxis.scaleanchor === "y"));

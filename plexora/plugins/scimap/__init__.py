@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261207_cycles_batch"
+VERSION = "20261207_no_amber_flash"
 
 
 def _blueprint():
@@ -99,6 +99,8 @@ PLUGIN = Plugin(
         "scimapSubset.js",
         "scimapGuideStore.js",
         "scimapGuide.js",
+        # Find markers' Top markers: dots, bars or a heatmap of the stored ranking, drawn by the page.
+        "scimapMarkers.js",
         "scimapCells.js",
         "scimapKit.js",
         # Prepare's checks and Edit data settings (ScimapChecks, ScimapSettings);

@@ -253,7 +253,7 @@ def test_beginner_13_the_last_card_reads_computed_results_and_the_caveat(monkeyp
     assert texts[2] == ("computed", "3 groups in 1 image, 100 cells.")
     assert len(card["sentences"]) <= 6
     assert "describe this tissue" in card["caveat"] and "at least 3 samples" in card["caveat"]
-    assert [a["label"] for a in card["actions"]] == ["Make a figure", "Export report", "Compare groups"]
+    assert [a["label"] for a in card["actions"]] == ["Export report", "Compare groups"]  # no Make a figure (owner 2026-12-07)
     three = workflow.final_summary(doc, {**WORK, "images": ["a", "b", "c"]}, listed)
     assert "cells are not replicates" in three["caveat"]
 

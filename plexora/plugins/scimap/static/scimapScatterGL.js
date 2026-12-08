@@ -110,7 +110,7 @@ void main() {
             this.n = 0;
             this.xy = null;
             this.extent = [0, 1, 0, 1];
-            this.frame = this.extent;
+            this.bounds = this.extent;
             this.view = { cx: 0.5, cy: 0.5, zoom: 1 };
             // +1: data y grows up the screen (an embedding); -1: down, as in
             // an image (cell positions, C5).
@@ -132,7 +132,7 @@ void main() {
             this.xy = xy;
             this.n = xy.length >> 1;
             this.extent = extent;
-            this.frame = frame || extent;
+            this.bounds = frame || extent;
             gl.bindVertexArray(this.vao);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.pos);
             gl.bufferData(gl.ARRAY_BUFFER, xy, gl.STATIC_DRAW);
@@ -189,7 +189,7 @@ void main() {
 
         /** Data units per CSS pixel at the current zoom, equal on both axes. */
         unitsPerPixel() {
-            const [x0, x1, y0, y1] = this.frame;
+            const [x0, x1, y0, y1] = this.bounds;
             const w = Math.max(1, this.canvas.clientWidth);
             const h = Math.max(1, this.canvas.clientHeight);
             const pad = 0.92;
@@ -200,14 +200,14 @@ void main() {
         /** How far out a zoom goes: half the frame, or further when the
          *  frame leaves cells out, so every cell can be brought into view. */
         minZoom() {
-            const [x0, x1, y0, y1] = this.frame;
+            const [x0, x1, y0, y1] = this.bounds;
             const [e0, e1, f0, f1] = this.extent;
             const share = Math.min((x1 - x0) / ((e1 - e0) || 1), (y1 - y0) / ((f1 - f0) || 1));
             return Math.min(0.5, Math.max(0.05, share * 0.5));
         }
 
         fit(animate) {
-            const [x0, x1, y0, y1] = this.frame;
+            const [x0, x1, y0, y1] = this.bounds;
             const to = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, zoom: 1 };
             if (animate) this.animateTo(to);
             else { this.view = to; this.redraw(); }

@@ -2,7 +2,8 @@ id: name_groups
 tool: name_groups
 title: Name groups
 summary: Give each cluster or neighborhood a name; the same name on several groups joins them.
-done_when: {cell: {tool: name_groups, is: result}}
+# The clusters' names: a Name groups step on the neighborhoods is the next stage's (name_neighborhoods).
+done_when: {cell: {tool: name_groups, is: result, source_role: clusters}}
 intro:
   what: >-
     Gives each cluster a name you choose, such as T cells or Tumor.

@@ -207,7 +207,9 @@ window.ScimapWorkspace = (function () {
                 this.ready = new Promise((resolve) => { this.settleReady = resolve; });
                 API.hold(this.ready);
                 this.stale = true;
-                this.root.classList.add("sm-stale");
+                // Not `sm-stale`: that is a step's amber "outdated" note (scimap.css), and on the root it painted the
+                // whole page amber, with margins, for the moment the cached view showed (owner 2026-12-07).
+                this.root.classList.add("is-updating");
                 this.draw(cached);
                 drawn = true;
             }
@@ -300,7 +302,7 @@ window.ScimapWorkspace = (function () {
         unstale() {
             if (!this.stale) return;
             this.stale = false;
-            this.root.classList.remove("sm-stale");
+            this.root.classList.remove("is-updating");
             if (this.settleReady) this.settleReady();
             this.settleReady = null;
             this.paintSaved();
@@ -1832,9 +1834,17 @@ window.ScimapWorkspace = (function () {
 
         apply(view) {
             if (!view || this.destroyed) return;
+            // The guided analysis finishing while this page is open (never a notebook opened already finished).
+            const done = (v) => {
+                const w = (v && v.workflow) || {};
+                return w.mode === "guided" && (w.complete || w.status === "completed");
+            };
+            const finished = this.view && (this.view.notebook || {}).id === (view.notebook || {}).id
+                && !done(this.view) && done(view);
             // A finished step stays on its result: the next stage opens only
             // when the person asks for it (OWNER-02).
             this.view = this.keepUnsaved(view);
+            if (finished) setTimeout(() => this.analysisComplete(), 0);
             this.followDataCurrent();
             if (window.ScimapImagePick) window.ScimapImagePick.bind(this);
             if (this.setupOpen) {
@@ -2623,6 +2633,31 @@ window.ScimapWorkspace = (function () {
                 onChange: (values) => done(all.filter((m) => values.includes(m))),
                 onClose,
             });
+        }
+
+        /** The guided analysis is complete: said once, with the way to its summary. */
+        analysisComplete() {
+            if (this.destroyed) return;
+            const final = ((this.view.workflow || {}).final) || {};
+            const found = (final.sentences || []).length;
+            this.dialog((close) => [
+                h("div.sm-dialog-head", null,
+                    h("div", null, h("h1", null, "Analysis complete"),
+                        h("p", null, "Every step of the guided analysis is done.")),
+                    iconButton("x", "Close", close)),
+                h("div.sm-dialog-body", null,
+                    h("p", null, found ? "The summary at the end of the notebook lists what each step found, "
+                        + "what it could mean and what to look at next." : "The summary at the end of the notebook "
+                        + "says what each step found."),
+                    h("p.sm-muted", null, "You can still change any step, add steps of your own, or export the report.")),
+                h("div.sm-dialog-foot", null,
+                    button("Close", { onclick: close }),
+                    button("See the summary", { kind: "primary", icon: "check", onclick: () => {
+                        close();
+                        const card = this.root.querySelector(".sm-wf-final");
+                        if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+                    } })),
+            ], { width: 440 });
         }
 
         dialog(content, options) {

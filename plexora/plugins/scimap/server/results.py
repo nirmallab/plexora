@@ -1463,7 +1463,10 @@ def markers_summary(path, label, source, work, top=5, method=None):
                {"key": "pct", "label": "% of group", "num": True},
                {"key": "pctdiff", "label": "% difference", "num": True}]
     columns, rows = _drop_constant(columns, rows, keep=3)
-    out = {**made, "tops": tops, "column": source, "ranked_by": by, "table": {"columns": columns, "rows": rows}}
+    out = {**made, "tops": tops, "column": source, "ranked_by": by, "table": {"columns": columns, "rows": rows},
+           # The page's Top markers view applies the same rule as `tops`: never these (stains, control probes),
+           # a group's top only from `prevalence` of its cells up.
+           "hidden": sorted(drop), "prevalence": topmarkers.PREVALENCE if share else None}
     if weak:
         out["weak"] = weak
     if shared:

@@ -73,5 +73,44 @@ views:
     cannot_conclude: Significance (cells are the unit); {features} of a condition.
     mistakes: Naming from one {feature}; reading score as effect size.
     next: Heatmap/dot plot; tissue map; Name groups.
+  ranked_dots:
+    question: Which {features} lead which groups, across every group at once?
+    note:
+      observed: Dot size = AUROC from 0.5 (no difference) to 1; a group's own top {features} in its colour, the rest
+        grey. A ring is a {feature} too few of the group's cells express to lead it; a speck is no difference or
+        lower; a dash is no value.
+      hypothesis: A group led by one lineage's {features} is a candidate for that {identity}.
+    patterns:
+    - see: A clean diagonal, each group with {features} of its own.
+      may_mean: Groups that differ in identity.
+      or: Groups split by one technical feature if every diagonal {feature} is the same kind (a stain, a probe).
+    - see: One {feature} large in many columns.
+      may_mean: A shared lineage or state across those groups.
+      or: A {feature} that tracks cell size or background rather than identity.
+    - see: A column of grey or specks only.
+      may_mean: 'A group nothing sets apart: low quality, mixed, or a state.'
+      or: A group set apart by {features} under the minimum AUROC; lower it to look.
+    cannot_conclude: Significance (cells are the unit); that a ring means the {feature} is absent.
+    mistakes: Reading a grey dot as "not expressed" (it is ranked lower, not absent); naming from one dot.
+    next: Bars for one group's list; the heatmap for every value; tissue map; Name groups.
+  ranked_heat:
+    question: How does each {feature} rank in every group, top or not?
+    note:
+      observed: Colour = AUROC, red higher in the group, blue lower, white 0.5 (no difference). Grey is no value;
+        stripes mark a {feature} too few of the group's cells express to lead it.
+      hypothesis: Blue across a group's lineage {features} argues against that {identity}.
+    patterns:
+    - see: A red diagonal.
+      may_mean: Groups each defined by their own {features}.
+      or: A split by one technical {feature} if the diagonal is all one kind.
+    - see: A row red in several groups.
+      may_mean: A {feature} shared by related groups (a lineage, a state).
+      or: Spillover from a bright neighboring {feature}.
+    - see: A whole column pale.
+      may_mean: 'A group close to the average of the rest: low quality, mixed, or a transition.'
+      or: A large group that the others resemble.
+    cannot_conclude: Significance (cells are the unit); expression level (AUROC is separation, not amount).
+    mistakes: Reading pale as low expression; comparing colour between notebooks ranked by different statistics.
+    next: Dots or bars for the top of each group; tissue map; Name groups.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'Check each top {feature} on the tissue before naming the group.'
