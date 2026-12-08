@@ -40,7 +40,7 @@ def _imaging(**extra):
 
 def test_beginner_r5_02_the_radius_field_reads_the_recorded_unit_not_px():
     """The page's unit text: µm data shows "µm" with no px conversion; px data keeps "px · N µm"."""
-    source = CELLS.read_text()
+    source = CELLS.read_text(encoding="utf-8")
     body = source[source.index("function unitText"):source.index("const stainsOf")]
     assert 'work.coordinate_unit || work.coordinates) === "um"' in body
     assert 'return "µm"' in body and '"px · "' in body
@@ -51,6 +51,7 @@ def test_beginner_r5_02_the_radius_field_reads_the_recorded_unit_not_px():
 
 
 def test_qa_data_16_images_in_pixels_of_different_sizes_are_converted_per_image():
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     document = _doc("pA", "pB")
     work = _imaging(images=["pA", "pB"], pixel_size={"pA": 0.5, "pB": 0.25},
                     spacing={"median": 20.0, "per_image": {"pA": 14.0, "pB": 28.0}},
@@ -242,7 +243,7 @@ def test_beginner_r5_07_a_gene_named_like_a_stain_stays_a_gene():
     imaging = _imaging(markers=["DNA1", "DNAAF1", "CD3"])
     assert tools._markers(None, imaging) == ["DNAAF1", "CD3"]
     # The page reads the server's list, not a pattern of its own.
-    source = CELLS.read_text()
+    source = CELLS.read_text(encoding="utf-8")
     assert "const NUCLEAR" not in source and "stainsOf(ctx)" in source
 
 

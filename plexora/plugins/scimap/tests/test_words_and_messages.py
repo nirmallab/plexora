@@ -23,7 +23,7 @@ STATIC = PLUGIN / "static"
 
 
 def _js(name):
-    return (STATIC / name).read_text()
+    return (STATIC / name).read_text(encoding="utf-8")
 
 
 # -- C1: words -------------------------------------------------------------------------
@@ -56,7 +56,7 @@ def test_ux_03_an_input_gone_reads_needs_fixing_with_its_cause():
 
 def test_ux_14_every_jump_to_the_tissue_is_view_in_tissue():
     for path in STATIC.glob("*.js"):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         for old in ('"View in viewer"', '"Open in viewer"', '"View in the image viewer"', '"Open in the viewer"'):
             assert old not in text, (path.name, old)
     assert _js("scimapCells.js").count('"View in tissue"') >= 3
@@ -73,7 +73,7 @@ def test_ux_29_one_spelling_of_the_brand_and_of_neighbor():
         for path in (PLUGIN / top).rglob("*"):
             if path.suffix not in (".js", ".py", ".yaml", ".html", ".css") or "__pycache__" in path.parts:
                 continue
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             assert "Scimap Pro" not in text, path
             for line in text.splitlines():
                 if "eighbour" in line:
@@ -149,7 +149,7 @@ def test_a_row_is_its_name_only(world):
     workspace = _js("scimapWorkspace.js")
     assert "rowTitle(t, a)" in workspace
     for gone in ("sm-tool-reason", "sm-tools-need", "sm-tool-link"):
-        assert gone not in workspace and gone not in (STATIC / "scimap.css").read_text()
+        assert gone not in workspace and gone not in (STATIC / "scimap.css").read_text(encoding="utf-8")
 
 
 def test_ux_10_tools_this_data_is_not_for_fold_at_the_foot_with_the_reason(world):
@@ -298,6 +298,7 @@ def test_principles_25_folded_settings_away_from_their_default_show_on_the_face(
 
 
 def test_wp10_left_a_long_shuffled_run_says_so_before_it_starts(monkeypatch):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     from scimappro.ai._mcp import _costs
 
     seen = {}

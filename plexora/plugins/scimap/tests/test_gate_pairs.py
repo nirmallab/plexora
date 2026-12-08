@@ -96,7 +96,7 @@ def _page(*cases):
     if not node:
         pytest.skip("no node")
     done = subprocess.run([node, "-e", _HARNESS, str(STATIC / "scimapGate.js"), json.dumps(list(cases))],
-                          capture_output=True, text=True, timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout)
 
@@ -154,7 +154,7 @@ def test_OWNER_REQ_WP20_the_y_list_puts_partners_first_under_a_heading():
 
 
 def test_OWNER_REQ_WP20_the_biplot_relation_chip_and_the_both_positive_note_are_in_the_page():
-    js = (STATIC / "scimapGate.js").read_text()
+    js = (STATIC / "scimapGate.js").read_text(encoding="utf-8")
     # Owner, 2026-12-05: the sentence under the biplot made the two plots' heights differ. The relation
     # is one word on the biplot's head; the both-positive share joins it (amber), its words in the tooltip.
     assert "positives should sit in two corners" not in js
@@ -162,12 +162,12 @@ def test_OWNER_REQ_WP20_the_biplot_relation_chip_and_the_both_positive_note_are_
     assert " are positive for both: check the gates or segmentation." in js
     assert ". Computed: " in js
     assert '"markerBHand"' in js, "the hand-picked flag is saved with the step"
-    ui = (STATIC / "scimapUi.js").read_text()
+    ui = (STATIC / "scimapUi.js").read_text(encoding="utf-8")
     assert "sm-ui-pop-group" in ui
 
 
 def test_OWNER_REQ_WP20_sidebar_foot_reads_powered_by_scimap_pro():
-    js = (STATIC / "scimapWorkspace.js").read_text()
+    js = (STATIC / "scimapWorkspace.js").read_text(encoding="utf-8")
     assert 'h("span.sm-brand-by", null, "Powered by")' in js
-    css = (STATIC / "scimap.css").read_text()
+    css = (STATIC / "scimap.css").read_text(encoding="utf-8")
     assert ".sm-side-foot .sm-brand-by" in css

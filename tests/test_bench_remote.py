@@ -16,6 +16,7 @@ import io
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -51,12 +52,24 @@ def test_the_sftp_client_counts_what_each_read_carried(sftp_host):
     host = sftp_host()
     payload = bytes(range(256)) * 1200                    # 307,200 bytes
     (host.root / "blob.bin").write_bytes(payload)
+    # What one READ of max_read actually returns: OpenSSH's sftp-server serves
+    # all of it, Win32-OpenSSH's caps a read at 100 KiB below what its limits
+    # advertise, and the client asks again for the rest (`_read_span`). Asked
+    # of a copy, so blob.bin's open still falls in the counted span.
+    (host.root / "probe.bin").write_bytes(payload)
+    client = host.client
+    reply = client._reply(client._send(sftp._READ, sftp._string(client._handle_for("probe.bin"))
+                                       + struct.pack(">QI", 0, client.max_read)))
+    assert reply[0] == sftp._DATA
+    served = len(reply[1].bytes())
     before = dict(host.client.counters)
     data = host.client.read_range("blob.bin", 1000, 201000)
     assert data == payload[1000:201000]
     after = host.client.counters
     reads = after["reads"] - before["reads"]
-    assert reads == -(-200000 // host.client.max_read)
+    # One READ per max_read window, each window in as many as the server's cap takes.
+    windows = [min(client.max_read, 201000 - offset) for offset in range(1000, 201000, client.max_read)]
+    assert reads == sum(-(-window // served) for window in windows)
     assert after["read_bytes"] - before["read_bytes"] == 200000
     # Every request answered, the open included; the wire carries the data
     # and its framing.

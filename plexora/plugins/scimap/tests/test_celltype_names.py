@@ -242,7 +242,7 @@ def test_qa_r5_10_every_builder_route_names_what_it_needs():
 
     from plexora.plugins.scimap.server import routes
 
-    source = Path(routes.__file__).read_text()
+    source = Path(routes.__file__).read_text(encoding="utf-8")
     for name, need in (("suggest", '"workflow"'), ("tree", '"workflow"'), ("check", '"check_workflow"'),
                        ("text", '"workflow_tissue"'), ("library", '"workflows"'), ("read", '"workflows"'),
                        ("markers", '"match_markers"')):

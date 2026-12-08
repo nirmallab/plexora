@@ -204,7 +204,7 @@ def test_no_control_without_the_test(ran):
 
 
 def test_the_sidebar_writes_the_cut_as_a_p(ran):
-    js = (Path(__file__).resolve().parents[1] / "static" / "scimapInspector.js").read_text()
+    js = (Path(__file__).resolve().parents[1] / "static" / "scimapInspector.js").read_text(encoding="utf-8")
     assert 'c.requires && !V().effective(s, p, c.requires)' in js
     assert '(c.prefix || "") + Number(v).toFixed(Math.max(1, places))' in js
 
@@ -364,18 +364,18 @@ def test_the_toggle_is_off_limits_when_no_cut_on_the_slider_is_reachable():
 
 def test_the_page_draws_the_notice_and_a_disabled_switch():
     static = Path(__file__).resolve().parents[1] / "static"
-    js = (static / "scimapViews.js").read_text()
+    js = (static / "scimapViews.js").read_text(encoding="utf-8")
     assert 'h("p.sm-view-notice", { hidden: true, role: "status" })' in js
     assert "entry.notice && reg.notice" in js
     # The grey key's legend-only marker (x: [null]) gives the matrix no point tools.
     assert 'String(t.mode || "markers").includes("markers") && drawn(t.x)' in js
     # The plot's Point size popover is named once, by its head.
     assert 'unit: "×", ariaLabel: "Point size"' in js and 'unit: "×", label: "Point size"' not in js
-    css = (static / "scimap.css").read_text()
+    css = (static / "scimap.css").read_text(encoding="utf-8")
     assert ".sm-view-notice[hidden]" in css and ".sm-ui-switch:disabled" in css
-    ui = (static / "scimapUi.js").read_text()
+    ui = (static / "scimapUi.js").read_text(encoding="utf-8")
     assert 'disabled: o.disabled ? true : null' in ui
-    insp = (static / "scimapInspector.js").read_text()
+    insp = (static / "scimapInspector.js").read_text(encoding="utf-8")
     assert "disabled: c.disabled || null" in insp
 
 

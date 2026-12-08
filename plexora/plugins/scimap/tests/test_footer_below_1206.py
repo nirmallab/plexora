@@ -14,14 +14,14 @@ STATIC = Path(__file__).resolve().parents[1] / "static"
 
 
 def _js(name):
-    return (STATIC / name).read_text()
+    return (STATIC / name).read_text(encoding="utf-8")
 
 
 def _node(script, *args):
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
-    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, timeout=60)
+    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout)
 
@@ -214,7 +214,7 @@ def test_gate_saves_from_its_footer():
     assert paint.index("node.append(view.refs.foot)") < paint.index("node.append(acts.bar)")
     guide = _js("scimapGuide.js")
     assert '"gate.save": (t, s) => s && (byText(s, ".sm-gate .sm-stepbar button", [/^Save gate$/' in guide
-    assert "**Save gate**" in (STATIC.parent / "guides" / "modules" / "gate.yaml").read_text()
+    assert "**Save gate**" in (STATIC.parent / "guides" / "modules" / "gate.yaml").read_text(encoding="utf-8")
 
 
 def test_a_primary_that_opens_something_never_says_starting():

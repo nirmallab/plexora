@@ -10,6 +10,10 @@ import time
 
 import pytest
 
+# No test draws on screen. Set before anything imports matplotlib: a test that draws a figure outside the
+# SCIMAP runner (which forces Agg on its own thread) otherwise opens a Tk window, on Windows TkAgg.
+os.environ.setdefault("MPLBACKEND", "Agg")
+
 # Bound now: a test may stand a fake in for `plexora` in sys.modules (test_cli).
 from plexora import _work, paths
 from plexora.server.models import data_model
@@ -88,6 +92,18 @@ def plexora_data_root(tmp_path, monkeypatch):
     # file. PLEXORA_DATA_PATH escapes this only because `setenv` always records.
     os.environ.pop(paths.ENV_DATA_PATH_DEFAULT, None)
     paths.reset()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolated_spatialbridge_session(tmp_path_factory):
+    """The same for module- and session-scoped fixtures, which set up before any function-scoped fixture: a
+    module fixture that runs a SCIMAP step otherwise leased the developer's real workspaces folder, and two
+    xdist workers building the same file there collided on its lock. One folder per worker; each test still
+    gets its own below."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("SPATIAL_WORKSPACE_DIR", str(tmp_path_factory.mktemp("bridge-session")))
+        mp.setenv("SPATIALBRIDGE_NO_ANNOUNCE", "1")
+        yield
 
 
 @pytest.fixture(autouse=True)

@@ -26,14 +26,14 @@ STATIC = Path(__file__).resolve().parents[1] / "static"
 
 
 def _js(name):
-    return (STATIC / name).read_text()
+    return (STATIC / name).read_text(encoding="utf-8")
 
 
 def _node(script, *args):
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
-    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, timeout=60)
+    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr[-3000:]
     return json.loads(done.stdout)
 
@@ -289,7 +289,7 @@ def test_the_check_line_stops_warning_once_the_flags_are_ignored(flagged):
     assert notebooks.flags_ignored(doc, view_cell) is True
     assert notebooks.flags_ignored(doc, {**view_cell, "run": {**quality["run"], "run_id": "rq2"}}) is True
     assert notebooks.flags_ignored(doc, {**quality, "flags_ignored": "rq0"}) is False
-    src = Path(notebooks.__file__).read_text()
+    src = Path(notebooks.__file__).read_text(encoding="utf-8")
     assert 'out.pop("flags_ignored", None)\n    if flags_ignored(document, cell):\n        out["flags_ignored"] = True' in src
 
 

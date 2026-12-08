@@ -120,7 +120,7 @@ def _build(root, name, frame, *, k, image_id=None, metadata=()):
     frame.to_csv(table, index=False)
     spec = csv_spec(str(table), markers=MARKERS, image_id=image_id, metadata=metadata)
     config = root / "config.json"
-    entries = json.loads(config.read_text()) if config.exists() else {}
+    entries = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
     entries[name] = project(name, dataset=spec, image=image_spec(channels=("DNA", "CD3")),
                             confirmed=ALL_CONFIRMED).to_entry()
     config.write_text(json.dumps(entries), encoding="utf-8")
@@ -558,7 +558,7 @@ def test_pr_4_5_notes_and_hints_describe_only_what_the_plot_can_do():
             texts.append((view.id, view.hint))
     guides = pathlib.Path(views.__file__).parent.parent / "guides"
     for path in guides.rglob("*.yaml"):
-        texts.append((path.name, path.read_text()))
+        texts.append((path.name, path.read_text(encoding="utf-8")))
     said = [name for name, text in texts if re.search(r"drag the (line|gate)", str(text), re.I)
             and name not in ("gate", "gate.yaml", "gating.yaml")]
     assert not said, said

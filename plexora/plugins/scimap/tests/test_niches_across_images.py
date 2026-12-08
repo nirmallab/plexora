@@ -103,6 +103,7 @@ def test_the_enrichment_counts_each_image_once_on_a_newer_scimappro(roles):
 
 
 def test_an_older_scimappro_runs_the_call_as_before(roles, monkeypatch):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     real = install.has_param
     monkeypatch.setattr(install, "has_param",
                         lambda key, name: (key, name) != ("sp.domainEnrichment", "imageId") and real(key, name))

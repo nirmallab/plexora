@@ -333,7 +333,19 @@ void main() { color = vec4(uv, 0.25, 1.0); }`;
     return { rendererName, results, handedBack, timing, stats: gpu.stats };
 }
 
-const browser = await chromium.launch({
+// Playwright without its Chromium build (`npx playwright install chromium`
+// not run on this machine) is the same as no Playwright: skip, saying why.
+async function launchOrSkip(options) {
+    try {
+        return await chromium.launch(options);
+    } catch (error) {
+        if (!/Executable doesn't exist/.test(String(error?.message))) throw error;
+        console.log("SKIP playwright's chromium is not installed (npx playwright install chromium)");
+        process.exit(0);
+    }
+}
+
+const browser = await launchOrSkip({
     headless: !headed,
     args: headed ? ["--ignore-gpu-blocklist"] : [],
 });

@@ -364,7 +364,7 @@ def _node(script, *args):
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
-    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, timeout=60)
+    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout)
 

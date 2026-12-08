@@ -15,6 +15,7 @@ import pytest
 
 from plexora.server.models import dataset_scan, import_proposal, layer_jobs
 from tests import dataset_fixtures as fx
+from tests.helpers import symlink_or_skip
 from tests.ngff_fixtures import write_ngff, write_spatialdata_like
 
 
@@ -136,8 +137,8 @@ def test_a_xenium_run_without_the_licence_says_why(tmp_path):
 def test_a_linked_folder_is_not_followed_and_a_linked_file_counts_once(tmp_path):
     root = tmp_path / "cohort"
     fx.image(root / "images" / "A.ome.tiff")
-    os.symlink(root, root / "loop")
-    os.symlink(root / "images" / "A.ome.tiff", root / "A_again.ome.tiff")
+    symlink_or_skip(root, root / "loop")
+    symlink_or_skip(root / "images" / "A.ome.tiff", root / "A_again.ome.tiff")
     inventory = _walk(root)
     assert _rels(inventory) == ["A_again.ome.tiff", "images/A.ome.tiff"]
     assert any(s["path"].endswith("loop") for s in inventory.skipped)
@@ -369,3 +370,22 @@ def test_a_numbered_series_of_single_channel_images_is_still_samples(tmp_path):
         fx.image(root / f"A{index}.tif", size=64, channels=1)
     plan = dataset_plan.plan(dataset_scan.scan([root]), config={})
     assert len(plan["projects"]) == 8 and plan["unrecognised"] == []
+
+
+def test_a_windows_data_nodes_paths_keep_their_layout():
+    """A data node on Windows lists its files in backslashes. The entry's
+    `rel` is still in "/" form and its name the last part, or no layout (an
+    mcmicro run's `registration/`, `segmentation/unmicst-*/`) ever matches."""
+    place = ("node", "lab-pc")
+    entry = dataset_scan._new_entry(
+        "C:\\data\\run\\registration\\LSP1.ome.tif", "C:\\data\\run",
+        kind="raster", place=place)
+    assert entry.rel == "registration/LSP1.ome.tif"
+    assert entry.name == "LSP1.ome.tif"
+    assert entry.path == entry.real == "C:\\data\\run\\registration\\LSP1.ome.tif"
+    assert dataset_scan._basename("C:\\data\\run\\segmentation\\") == "segmentation"
+    assert dataset_scan._basename("\\\\nas\\share\\run") == "run"
+    # A POSIX node is as it was.
+    posix = dataset_scan._new_entry("/n/run/registration/LSP1.ome.tif", "/n/run",
+                                    kind="raster", place=place)
+    assert posix.rel == "registration/LSP1.ome.tif" and posix.name == "LSP1.ome.tif"

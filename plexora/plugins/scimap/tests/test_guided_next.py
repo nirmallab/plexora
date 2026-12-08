@@ -26,7 +26,7 @@ WORK = {"exists": True, "images": ["a"], "n_cells": 100, "markers": ["CD3", "CD8
 
 
 def _js(name):
-    return (STATIC / name).read_text()
+    return (STATIC / name).read_text(encoding="utf-8")
 
 
 def _cell(cid, tool, state="done", run_id=None):
@@ -61,6 +61,7 @@ def test_beginner_r4_10_subset_carries_raw_and_every_named_layer():
 
 
 def test_beginner_r4_10_quality_filtered_cells_keep_raw_for_cell_types(tmp_path, monkeypatch):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     anndata = pytest.importorskip("anndata")
     import numpy as np
     import pandas as pd
@@ -222,7 +223,7 @@ def test_a_route_card_only_selects_and_continue_opens_the_step():
     assert "ondblclick" not in cards
     assert 'button("Continue"' in cards and "onPick(chosen" in cards
     assert "go.disabled = !chosen" in cards and 'role: "radio"' in cards and "is-selected" in cards
-    css = (STATIC / "scimap.css").read_text() if "STATIC" in globals() else ""
+    css = (STATIC / "scimap.css").read_text(encoding="utf-8") if "STATIC" in globals() else ""
     if css:
         assert ".sm-wf-route.is-selected" in css
 
@@ -328,4 +329,4 @@ def test_d6_view_in_tissue_on_a_table_only_project_asks_for_the_image():
     flow = _js("scimapWorkflow.js")
     assert '"Link an image and mask"' in flow and "PlexoraPathPicker" in flow and "API().linkImage(" in flow
     assert 'kind === "link_image"' in _js("scimapError.js")
-    assert '"/api/notebooks/<notebook_id>/data/image"' in (PLUGIN / "server" / "routes.py").read_text()
+    assert '"/api/notebooks/<notebook_id>/data/image"' in (PLUGIN / "server" / "routes.py").read_text(encoding="utf-8")

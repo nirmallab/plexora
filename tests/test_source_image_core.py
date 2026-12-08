@@ -82,7 +82,10 @@ def test_the_shelf_reopens_an_image_rewritten_in_place(ds):
     with source_image.SHELF.reader(ds) as first:
         pass
     data = open(path, "rb").read()
-    os.replace(path, str(path) + ".old")          # POSIX: old inode stays open
+    if os.name != "nt":
+        os.replace(path, str(path) + ".old")      # POSIX: old inode stays open
+    # Windows refuses to rename a file the shelf holds open; there the new
+    # bytes can only be written over it in place (a sharing-mode open).
     with open(path, "wb") as out:
         out.write(data)
     stat = os.stat(path)

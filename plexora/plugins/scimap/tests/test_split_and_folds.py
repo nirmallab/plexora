@@ -265,7 +265,7 @@ def test_old_region_steps_leave_the_page_list_only():
         assert graph.tool(tool_id)
     assert not any(tools.TOOLS[t].get("retired") for t in tools.TOOLS
                    if t not in ("region_enrichment", "region_expression"))
-    page = (Path(tools.__file__).parents[1] / "static" / "scimapWorkspace.js").read_text()
+    page = (Path(tools.__file__).parents[1] / "static" / "scimapWorkspace.js").read_text(encoding="utf-8")
     assert "!t.retired" in page
 
 

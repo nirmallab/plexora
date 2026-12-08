@@ -101,7 +101,7 @@ def node(script: str):
     source = (STATIC / "scimapEmbed.js").read_text(encoding="utf-8")
     program = ("const window = globalThis;\n" + source + "\nconst E = window.ScimapEmbed;\n"
                "const P = E.Embed.prototype;\n(async () => {\n" + script + "\n})().catch((e) => { console.error(e); process.exit(1); });")
-    done = subprocess.run(["node", "-e", program], capture_output=True, text=True, timeout=120)
+    done = subprocess.run(["node", "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 

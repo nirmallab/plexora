@@ -70,7 +70,7 @@ def _node(script, *args):
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
-    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, timeout=60)
+    done = subprocess.run([node, "-e", script, *args], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout)
 
@@ -87,14 +87,14 @@ def test_make_a_figure_finds_the_first_step_that_drew_a_plot():
 
 
 def test_the_final_card_opens_the_figure_menu_or_says_there_is_none():
-    flow = (STATIC / "scimapWorkflow.js").read_text()
+    flow = (STATIC / "scimapWorkflow.js").read_text(encoding="utf-8")
     final = flow[flow.index("function finalCard(ws)"):flow.index("// -- D6")]
     figure = final[final.index("figure: async (anchor)"):final.index("export: () =>")]
     assert "figureOf(ws, f.sentences.filter((s) => s.kind === \"computed\")" in figure
     assert "ws.figureMenu(anchor, found.cell, found.entry)" in figure
     assert "ws.toast(" in figure and "ws.focusCell" not in figure
     # The menu it opens is the plot's own: the three files and Send to Figure Builder.
-    ws = (STATIC / "scimapWorkspace.js").read_text()
+    ws = (STATIC / "scimapWorkspace.js").read_text(encoding="utf-8")
     menu = ws[ws.index("figureMenu(anchor, cell, entry) {"):ws.index("async figureBlob(")]
     assert "this.sendToFigure(anchor, cell, entry)" in menu
     # The figures route's body carries the list under `figures` (what sendToFigure reads too).
@@ -205,7 +205,7 @@ def test_a_notebook_left_on_the_dataset_keeps_it_and_the_dialog_says_so(client, 
     assert {x["name"] for x in out["library"]["removed"]} == {"pca", "LSP1", "LSP2"}
     assert (folder / "LSP1.csv").is_file()
 
-    lib = (STATIC / "scimapLibrary.js").read_text()
+    lib = (STATIC / "scimapLibrary.js").read_text(encoding="utf-8")
     # The card names the dataset and its tables; what stays is said, and the button then claims no data.
     assert "imported tables" in lib and "are not touched." in lib and '"The data stays: "' in lib
     assert "&& !stays.length" in lib and "deletedText(out)" in lib

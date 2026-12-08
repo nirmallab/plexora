@@ -9,6 +9,7 @@ names the one that failed.
 import json
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -45,7 +46,8 @@ def test_specs_speak_the_cli_vocabulary(tmp_path):
         assert set(spec) <= set(api.PROJECT_SPEC_KEYS)
         api._as_spec(spec)
     spec = pairs[0][1]
-    assert spec["segmentation"].endswith("unmicst-LSP1/cell.ome.tif")
+    # Local paths are native (backslashed on Windows): compare in POSIX form.
+    assert Path(spec["segmentation"]).as_posix().endswith("unmicst-LSP1/cell.ome.tif")
     assert spec["data"].endswith("LSP1--unmicst_cell.csv")
     assert spec["channel_names"] == ["DNA", "CD3", "CD8"]
     assert spec["name"] == "LSP1"
@@ -187,7 +189,8 @@ def test_the_spec_document_round_trips_through_the_cli(tmp_path):
     dataset = plexora.create_dataset(loaded["name"], projects=loaded["projects"],
                                      description=loaded["description"])
     assert sorted(dataset) == ["Sample01", "Sample02", "Sample03"]
-    assert Project.find("Sample01").segmentation.source.endswith("Sample01/mask.ome.tiff")
+    assert Path(Project.find("Sample01").segmentation.source).as_posix().endswith(
+        "Sample01/mask.ome.tiff")
 
 
 def test_the_build_task_reports_each_project(tmp_path):

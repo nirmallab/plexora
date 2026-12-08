@@ -156,6 +156,7 @@ def test_beginner_r5_13_groups_no_gene_sets_apart_are_named(tmp_path):
 
 
 def test_interpretation_r5_13_find_markers_never_leads_with_a_stain_a_control_or_a_rare_feature(tmp_path):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     rows = [("0", "DNA1", 0.95, 400.0, 1.0, 1.0), ("0", "CD31", 0.8, 100.0, 1.0, 0.9),
             ("0", "FOXP3", 0.45, -5.0, -0.2, 0.3), ("1", "CD3", 0.9, 300.0, 2.0, 0.9),
             ("1", "RARE", 0.93, 50.0, 3.0, 0.01)]

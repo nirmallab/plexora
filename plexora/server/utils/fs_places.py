@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import shutil
 import socket
@@ -881,8 +882,10 @@ def _linux_volumes():
     automounted under it is only what was touched lately. `/` is always
     offered -- a container's root is an overlay, and still where its files are.
     """
+    # posixpath, not os.path: these are Linux paths, and the branch is run on
+    # every OS by the tests (on Windows `/n/scratch` is not absolute).
     hints = [value for value in (os.environ.get(name) for name in PROJECT_ENV)
-             if value and os.path.isabs(value)]
+             if value and posixpath.isabs(value)]
     best, root_fstype, automounts = {}, "", []
     for line in _read_mountinfo().splitlines():
         parsed = _parse_mount_line(line)

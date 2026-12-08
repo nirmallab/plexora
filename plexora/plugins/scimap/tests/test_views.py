@@ -135,6 +135,7 @@ def test_heatmaps_and_distributions_read_a_chosen_layer_and_log_it_when_asked():
 
 
 def test_a_logged_view_reads_scimap_pros_log1p_of_the_layer(tmp_path):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     ad = pytest.importorskip("anndata")
     import pandas as pd
 

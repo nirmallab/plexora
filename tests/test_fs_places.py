@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 from plexora.server.utils import fs_places
+from tests.helpers import symlink_or_skip
 
 Usage = namedtuple("Usage", "total used free")
 
@@ -178,7 +179,7 @@ def test_a_unc_path_with_no_share_names_nothing():
 def test_macos_volumes_come_from_volumes_and_mount(tmp_path, monkeypatch, no_usage):
     volumes = tmp_path / "Volumes"
     volumes.mkdir()
-    os.symlink("/", volumes / "Work Mac")
+    symlink_or_skip("/", volumes / "Work Mac")
     for name in ("USB", "share", "Stale", ".hidden",
                  "com.apple.TimeMachine.localsnapshots"):
         (volumes / name).mkdir()
@@ -201,6 +202,9 @@ def test_macos_volumes_come_from_volumes_and_mount(tmp_path, monkeypatch, no_usa
     assert "source" not in found[2]
 
 
+@pytest.mark.skipif(os.name == "nt", reason=(
+    "a folder under /Volumes is matched to its line in `mount` by its path, and "
+    "a Windows tmp_path (C:\\...) can never be a mount point in a macOS table"))
 def test_macos_network_shares_mounted_elsewhere_are_offered_unstat_ed(
         tmp_path, monkeypatch, no_usage):
     """A share mounted into a folder in home is in the mount table and nowhere
@@ -430,9 +434,17 @@ def test_project_roots_are_named_and_never_stat_ed(tmp_path, monkeypatch):
     shared = tmp_path / "lab-share"
     monkeypatch.setattr(paths, "shared_root_resolutions",
                         lambda: [paths.Resolution(shared, "test")])
-    monkeypatch.setenv("SCRATCH", "/n/scratch/users/a/aj")
+    # Absolute on this OS: on Windows a path with no drive is not. A drive
+    # this machine has not got, not a UNC share, so the check below is quick.
+    if os.name == "nt":
+        letter = next(letter for letter in "QRSTUVWXYJKLMNOP"
+                      if f"{letter}:\\" not in os.listdrives())
+        scratch = f"{letter}:\\n\\scratch\\users\\a\\aj"
+    else:
+        scratch = "/n/scratch/users/a/aj"
+    monkeypatch.setenv("SCRATCH", scratch)
     monkeypatch.setenv("WORK", "relative/path")
-    monkeypatch.setenv("PROJECT", "/n/scratch/users/a/aj")
+    monkeypatch.setenv("PROJECT", scratch)
     monkeypatch.delenv("DATA", raising=False)
 
     found = fs_places.project_places()
@@ -440,9 +452,9 @@ def test_project_roots_are_named_and_never_stat_ed(tmp_path, monkeypatch):
     assert found == [
         {"label": "Plexora data", "path": str(paths.data_root())},
         {"label": "Shared: lab-share", "path": str(shared)},
-        {"label": "$SCRATCH", "path": "/n/scratch/users/a/aj"},
+        {"label": "$SCRATCH", "path": scratch},
     ]
-    assert not Path("/n/scratch/users/a/aj").exists()
+    assert not Path(scratch).exists()
 
 
 # -- cloud folders ------------------------------------------------------------------
@@ -535,10 +547,10 @@ def test_onedrive_in_cloud_storage_takes_the_name_its_home_link_has(
     wins. A folder with no link is spelled out from its own name."""
     storage = _cloud_storage(tmp_path, "OneDrive-MGB", "OneDrive-ContosoLabs",
                              "OneDrive")
-    os.symlink(storage / "OneDrive-MGB", tmp_path / "OneDrive - Mass General Brigham")
+    symlink_or_skip(storage / "OneDrive-MGB", tmp_path / "OneDrive - Mass General Brigham")
     # Any other link in home is read and never followed: its target could be a
     # share whose server has gone.
-    os.symlink("/Volumes/gone/lab", tmp_path / "lab")
+    symlink_or_skip("/Volumes/gone/lab", tmp_path / "lab")
     resolved = []
     realpath = os.path.realpath
 
@@ -602,7 +614,7 @@ def test_a_link_to_a_folder_already_found_is_listed_once(tmp_path, no_cloud_env,
     personal = tmp_path / "Dropbox (Personal)"
     personal.mkdir()
     _info_json(tmp_path / ".dropbox", personal=personal)
-    os.symlink(personal, tmp_path / "Dropbox")
+    symlink_or_skip(personal, tmp_path / "Dropbox")
 
     assert fs_places.cloud_folders(tmp_path, platform) == [
         {"label": "Dropbox (Personal)", "path": str(personal),

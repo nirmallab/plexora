@@ -60,6 +60,9 @@ from importlib import metadata
 from pathlib import Path
 
 PYODIDE = "314.0.7"
+#: The Python that release runs (its pyodide-lock.json's info.python gives the
+#: patch level): what uv.lock's per-Python entries are chosen for.
+PYTHON = "3.14"
 URL = f"https://github.com/pyodide/pyodide/releases/download/{PYODIDE}/pyodide-{PYODIDE}.tar.bz2"
 #: The release archive's sha256, checked before it is unpacked (the archive
 #: this machine downloaded from URL on 2026-11-06, which every bundle so far
@@ -253,11 +256,30 @@ def lean(wheel: Path) -> None:
     out.replace(wheel)
 
 
-def locked_versions(lock_file: Path = REPO / "uv.lock") -> dict:
-    """{normalized name: {versions}} from this checkout's uv.lock."""
+def pyodide_markers(python: str) -> dict:
+    """The environment markers of Pyodide running `python` ("3.14" or "3.14.2")."""
+    return {"python_version": ".".join(python.split(".")[:2]), "python_full_version": python,
+            "sys_platform": "emscripten", "platform_system": "Emscripten", "os_name": "posix",
+            "implementation_name": "cpython", "platform_python_implementation": "CPython",
+            "platform_machine": "wasm32"}
+
+
+def locked_versions(lock_file: Path = REPO / "uv.lock", python: str = PYTHON) -> dict:
+    """{normalized name: {versions}} from this checkout's uv.lock, for Pyodide
+    running `python`. A package the lock pins per Python version (anndata
+    0.13.5 below 3.13, 0.14.0 from it) is listed once per resolution; only
+    the entries whose `resolution-markers` hold in Pyodide count, so the
+    bundle takes what uv resolved for the website's Python, not for whatever
+    Python runs this build. An entry with no markers holds everywhere."""
+    from packaging.markers import Marker
+
+    environment = pyodide_markers(python)
     lock = tomllib.loads(lock_file.read_text(encoding="utf-8"))
     out: dict = {}
     for package in lock.get("package", []):
+        markers = package.get("resolution-markers")
+        if markers and not any(Marker(m).evaluate(environment) for m in markers):
+            continue
         out.setdefault(_norm(package["name"]), set()).add(package["version"])
     return out
 
@@ -284,9 +306,10 @@ def pin(name: str, locked: dict) -> str:
                      f"{installed or 'none'}: no version to take (add it to pyproject.toml and uv lock)")
 
 
-def wheels(scratch: Path) -> dict:
+def wheels(scratch: Path, python: str = PYTHON) -> dict:
     """{distribution: wheel path}: plexora built from this checkout, the rest
-    downloaded as pure wheels at the versions uv.lock pins."""
+    downloaded as pure wheels at the versions uv.lock pins for Pyodide's
+    `python` (its pyodide-lock.json's info.python)."""
     pip = [sys.executable, "-m", "pip", "--disable-pip-version-check", "-q"]
     out = scratch / "wheels"
     out.mkdir(parents=True, exist_ok=True)
@@ -296,7 +319,7 @@ def wheels(scratch: Path) -> dict:
         lean(wheel)
     wanted = sorted(({name for stage in STAGES.values() for name in stage["wheels"]} - {"plexora"})
                     | set(NEWER_THAN_PYODIDE))
-    locked = locked_versions()
+    locked = locked_versions(python=python)
     pins = [f"{name}=={pin(name, locked)}" for name in wanted]
     subprocess.run([*pip, "download", "--no-deps", "--only-binary=:all:", "--python-version",
                     "3.14", "--platform", "any", "--implementation", "py", "-d", str(out), *pins],
@@ -398,11 +421,7 @@ def unmet(lock: dict, found: dict, stages: dict | None = None) -> dict:
     from packaging.requirements import Requirement
 
     stages = STAGES if stages is None else stages
-    python = lock["info"]["python"]
-    markers = {"python_version": ".".join(python.split(".")[:2]), "python_full_version": python,
-               "sys_platform": "emscripten", "platform_system": "Emscripten", "os_name": "posix",
-               "implementation_name": "cpython", "platform_python_implementation": "CPython",
-               "platform_machine": "wasm32"}
+    markers = pyodide_markers(lock["info"]["python"])
     base = (set(closure(lock, stages["base"]["pyodide"])) | {_norm(w) for w in stages["base"]["wheels"]}
             | {_norm(name) for name in PROVIDED})
     out = {}
@@ -602,7 +621,7 @@ def build(out_root: Path, python314: str | None, encoder: str | None, kernels=No
         stages[stage_name] = {"pyodide": packages, "wheels": [], "bytes": 0}
         shipped.update(packages)
     with tempfile.TemporaryDirectory(prefix="pxweb-wheels-") as scratch:
-        found = wheels(Path(scratch))
+        found = wheels(Path(scratch), lock["info"]["python"])
         sources = newer(lock, dist, found)
         for name in sorted(shipped):
             entry = lock["packages"][name]

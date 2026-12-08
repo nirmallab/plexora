@@ -69,6 +69,21 @@ const { SYNC_WAIT_MS, SUPERSEDE_AFTER_MS, SCRUB_SUPERSEDE_MS } = ViewState;
 const VOLUME = { volumetric: true, depth: 40, frames: 3, width: 2000, height: 1500, default_view: "z10" };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+//: node's timers on Windows fire on the system clock's ~15.6 ms tick, so a
+//: `setTimeout(fn, 5)` waits ~15 ms there and every timer in a chain is late
+//: by up to a tick. `pause` waits `ms` without a timer (the event loop keeps
+//: running between checks), for a drag whose steps must really be `ms`
+//: apart; TIMER_SLACK is what one timer overshoots by on this machine.
+async function pause(ms) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < ms) await new Promise((resolve) => setImmediate(resolve));
+}
+const TIMER_SLACK = await (async () => {
+    const t0 = performance.now();
+    for (let i = 0; i < 5; i += 1) await sleep(1);
+    return Math.max(0, (performance.now() - t0) / 5 - 1);
+})();
+
 async function volume() {
     const vs = new ViewState("vol", {
         saveDelay: 100000,
@@ -449,7 +464,10 @@ function contiguous(names) {
     vs.set({ z: 30 });
     await vs.settled();
     const at = performance.now() - t0;
-    check("but only up to its hold", log.includes("main:z30") && at < 100 + 150,
+    // Five timers in a row reach the commit (the frame, the plane's 5 ms,
+    // the hold, SYNC_WAIT_MS for the late surface, and settled()'s poll),
+    // each late by up to TIMER_SLACK; the 600 ms surface is what must not wait.
+    check("but only up to its hold", log.includes("main:z30") && at < 100 + 150 + 5 * TIMER_SLACK,
         `${at.toFixed(0)} ms`);
 }
 
@@ -497,7 +515,7 @@ function contiguous(names) {
     vs.registerSurface("main", { order: 20, prepare: (rev) => sleep(25).then(() => () => seen.push([rev.id, rev.state.z])) });
     for (let i = 0; i < 30; i += 1) {
         vs.step(1);
-        await sleep(5);
+        await pause(5);
     }
     await vs.settled();
     const zs = seen.map(([, z]) => z);
@@ -526,7 +544,7 @@ function contiguous(names) {
     vs.registerSurface("panes", { order: 40, prepare: (rev) => sleep(90).then(() => record("panes", rev)) });
     for (let i = 0; i < 30; i += 1) {
         vs.step(1);
-        await sleep(5);
+        await pause(5);
     }
     await vs.settled();
     await sleep(200);                      // the late commits

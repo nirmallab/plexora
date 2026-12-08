@@ -23,8 +23,8 @@ from plexora.server.models import recipes, remote_sessions
 from plexora.server.models import remotes as remote_store
 from plexora.server.utils import sftp
 from tests.remote_fixtures import cache_root  # noqa: F401
-from tests.sftp_fixtures import (TARGET, needs_sftp_server, sftp_host,  # noqa: F401
-                                 sftp_server_binary)
+from tests.sftp_fixtures import (TARGET, needs_sftp_server, served_path,  # noqa: F401
+                                 sftp_host, sftp_server_binary)
 
 O2_TRANSFER = "transfer.rc.hms.harvard.edu"
 
@@ -162,7 +162,7 @@ def test_a_files_session_registers_its_client_and_drops_it_on_stop(far_side):
     session.establish()
     try:
         assert spawned[0][-3:] == ["-s", TARGET, "sftp"]
-        assert session.home == str(home)
+        assert session.home == served_path(home)
         assert sftp.client_for(TARGET) is session.client
     finally:
         session.stop()
@@ -215,7 +215,7 @@ def test_connecting_a_saved_files_server_ends_connected_with_a_place(far_side,
         session.status()
     status = session.status()
     assert status["node"] is None
-    assert status["files"] == {"base": f"sftp://{TARGET}", "home": str(home)}
+    assert status["files"] == {"base": f"sftp://{TARGET}", "home": served_path(home)}
     remote_sessions.stop("o2-files", remote_sessions.KIND_NODE)
     assert wait_for(lambda: sftp.client_for(TARGET) is None)
 
@@ -278,7 +278,8 @@ def test_a_files_server_is_browsed_by_listing_only(client):
 
 def test_fetch_file_reads_a_small_file_off_a_files_server(client, sftp_host):
     host = sftp_host()
-    (host.root / "channels.csv").write_text("marker\nDNA\nCD3\n")
+    # Bytes, not write_text: on Windows that writes CRLF.
+    (host.root / "channels.csv").write_bytes(b"marker\nDNA\nCD3\n")
     reply = client.post("/fetch_file", json={"node": host.base,
                                              "path": "channels.csv"})
     assert reply.status_code == 200
@@ -287,7 +288,7 @@ def test_fetch_file_reads_a_small_file_off_a_files_server(client, sftp_host):
     whole = client.post("/fetch_file", json={"node": host.base,
                                              "path": host.url("channels.csv")})
     assert whole.data == b"marker\nDNA\nCD3\n"
-    folder = client.post("/fetch_file", json={"node": host.base, "path": str(host.root)})
+    folder = client.post("/fetch_file", json={"node": host.base, "path": host.path()})
     assert folder.status_code == 400
 
 

@@ -302,13 +302,15 @@ def _stale(lock) -> bool:
         held = {}
     if age > STALE_LOCK_S:
         return True
-    if held.get("host") == socket.gethostname() and os.name == "posix":
-        try:
-            os.kill(int(held["pid"]), 0)
-        except (ProcessLookupError, KeyError, ValueError, TypeError):
+    if held.get("host") == socket.gethostname():
+        # On Windows too: a builder that died there used to hold its file for
+        # the whole STALE_LOCK_S. `_alive` asks the kernel on Windows (os.kill
+        # would terminate the process) and answers True when it cannot tell.
+        from plexora.server.models import server_records
+
+        if "pid" not in held:
             return True
-        except PermissionError:
-            return False
+        return not server_records._alive(held["pid"])
     return False
 
 

@@ -26,7 +26,7 @@ def node(script: str):
         pytest.skip("node is not installed")
     source = (STATIC / "scimapRegionGeom.js").read_text(encoding="utf-8")
     program = "const window = {};\n" + source + "\nconst G = window.ScimapRegionGeom;\n" + script
-    done = subprocess.run(["node", "-e", program], capture_output=True, text=True, timeout=60)
+    done = subprocess.run(["node", "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 

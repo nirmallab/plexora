@@ -47,11 +47,17 @@ def _vectors() -> str:
     contract test holds its own copy equal to it)."""
     import biocognia
 
-    return str(Path(biocognia.__file__).parent / "vectors" / "biocognia-vectors.json")
+    package = Path(biocognia.__file__).parent
+    shipped = package / "vectors" / "biocognia-vectors.json"
+    # An editable install (pip -e of the biocognia checkout) has no copy inside
+    # the package: the wheel force-includes it from the checkout's top-level
+    # vectors/, two levels above src/biocognia.
+    source = package.parent.parent / "vectors" / "biocognia-vectors.json"
+    return str(shipped if shipped.is_file() or not source.is_file() else source)
 
 
 def test_probe():
-    done = subprocess.run([node, str(PROBE)], capture_output=True, text=True, timeout=120,
+    done = subprocess.run([node, str(PROBE)], capture_output=True, text=True, encoding="utf-8", timeout=120,
                           env={**os.environ, "BIOCOGNIA_VECTORS": _vectors()})
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
     lines = [line.strip()[4:] for line in done.stdout.splitlines() if line.strip().startswith("ok  ")]
@@ -72,7 +78,7 @@ CONNECT_CHECKS = (
 
 
 def test_connect_this_device_probe():
-    done = subprocess.run([node, str(CONNECT_PROBE)], capture_output=True, text=True, timeout=120)
+    done = subprocess.run([node, str(CONNECT_PROBE)], capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
     lines = [line.strip()[4:] for line in done.stdout.splitlines() if line.strip().startswith("ok  ")]
     assert tuple(lines) == CONNECT_CHECKS
@@ -98,7 +104,7 @@ CLIENT_CHECKS = (
 
 
 def test_licence_client_probe():
-    done = subprocess.run([node, str(CLIENT_PROBE)], capture_output=True, text=True, timeout=120)
+    done = subprocess.run([node, str(CLIENT_PROBE)], capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
     lines = [line.strip()[4:] for line in done.stdout.splitlines() if line.strip().startswith("ok  ")]
     assert tuple(lines) == CLIENT_CHECKS
@@ -109,7 +115,7 @@ def test_licence_client_probe():
                                     "services/licenseClient.js", "services/licenseVerify.js"])
 def test_syntax(source):
     path = REPO_ROOT / "plexora" / "client" / "src" / "js" / source
-    done = subprocess.run([node, "--check", str(path)], capture_output=True, text=True, timeout=60)
+    done = subprocess.run([node, "--check", str(path)], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr
 
 

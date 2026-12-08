@@ -60,19 +60,19 @@ pytestmark = pytest.mark.skipif(node is None, reason="node is not installed")
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda path: path.name)
 def test_the_scripts_parse(script):
-    done = subprocess.run([node, "--check", str(script)], capture_output=True, text=True,
+    done = subprocess.run([node, "--check", str(script)], capture_output=True, text=True, encoding="utf-8",
                           timeout=60)
     assert done.returncode == 0, done.stderr[-3000:]
 
 
 def test_the_probe_parses():
-    done = subprocess.run([node, "--check", str(PROBE)], capture_output=True, text=True,
+    done = subprocess.run([node, "--check", str(PROBE)], capture_output=True, text=True, encoding="utf-8",
                           timeout=60)
     assert done.returncode == 0, done.stderr[-3000:]
 
 
 def test_probe():
-    done = subprocess.run([node, str(PROBE)], capture_output=True, text=True, timeout=120)
+    done = subprocess.run([node, str(PROBE)], capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
     lines = [line.strip()[4:] for line in done.stdout.splitlines() if line.strip().startswith("ok  ")]
     assert tuple(lines) == CHECKS

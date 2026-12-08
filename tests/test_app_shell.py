@@ -286,12 +286,12 @@ def test_every_samples_tab_uses_the_one_toolbar():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1] / "plexora"
-    core = (root / "client/src/js/views/samplesTabs.js").read_text()
+    core = (root / "client/src/js/views/samplesTabs.js").read_text(encoding="utf-8")
     for part in ("open-project-select-all", "open-project-search", "open-project-location", "open-project-view-toggle",
                  "project-selection-bar", "toolbar: (config) => makeToolbar(panel, bar, selectionBar, config)"):
         assert part in core, part
-    notebooks = (root / "plugins/scimap/static/scimapLibrary.js").read_text()
-    figures = (root / "plugins/figure_builder/static/figureSamplesTabs.js").read_text()
+    notebooks = (root / "plugins/scimap/static/scimapLibrary.js").read_text(encoding="utf-8")
+    figures = (root / "plugins/figure_builder/static/figureSamplesTabs.js").read_text(encoding="utf-8")
     for source in (notebooks, figures):
         assert "toolbar({" in source and "select: {" in source and "sort: {" in source and "view: {" in source
     assert "capturesToolbar(grid, host, c)" in figures and "extras: chips" in figures

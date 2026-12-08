@@ -45,8 +45,8 @@ def _marked(doc):
 def test_owner_02_a_finished_step_stays_on_its_result():
     """The guided analysis no longer opens the next stage by itself when a
     step finishes (revert of b33532f9 and the pending move of ebc5d416)."""
-    workflow = (PLUGIN / "static" / "scimapWorkflow.js").read_text()
-    workspace = (PLUGIN / "static" / "scimapWorkspace.js").read_text()
+    workflow = (PLUGIN / "static" / "scimapWorkflow.js").read_text(encoding="utf-8")
+    workspace = (PLUGIN / "static" / "scimapWorkspace.js").read_text(encoding="utf-8")
     assert "function advance" not in workflow
     assert not re.search(r"return \{[^}]*\badvance\b", workflow), "advance is no longer exported"
     assert "_wfPendingUntil" not in workflow
@@ -64,7 +64,7 @@ def test_architecture_r2_05_only_lineage_writes_the_stale_mark():
     for path in (PLUGIN / "server").glob("*.py"):
         if path.name == "lineage.py":
             continue
-        for n, line in enumerate(path.read_text().splitlines(), 1):
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             # `out["stale"]` is the view's copy for the wire, not the stored mark.
             if re.search(r"""(?<!\bout)\[["']stale["']\]\s*=(?!=)""", line):
                 offenders.append(f"{path.name}:{n}")

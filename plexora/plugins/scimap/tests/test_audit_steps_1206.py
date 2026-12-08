@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 import pandas as pd
+import pytest
 
 from plexora.plugins.scimap.server import dataview, datacard, headlines, notebooks, palette, reading, runner, \
     store, views
@@ -20,7 +21,7 @@ STATIC = Path(__file__).resolve().parents[1] / "static"
 
 
 def _js(name):
-    return (STATIC / name).read_text()
+    return (STATIC / name).read_text(encoding="utf-8")
 
 
 def _texts(said):
@@ -32,6 +33,7 @@ def _texts(said):
 
 def test_hot_is_warm_and_cold_is_cool_whatever_the_order():
     """Hotspots' calls came out hot blue, cold orange (SCIMAP Pro's palette in category order)."""
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     out = palette.assign(pd.Series(pd.Categorical(["hot", "none"], categories=["hot", "cold", "none"])))
     assert out == {"hot": palette.SEMANTIC["hot"], "cold": palette.SEMANTIC["cold"], "none": palette.SEMANTIC["none"]}
     # A column of other values keeps SCIMAP Pro's colours.
@@ -188,15 +190,15 @@ def test_sidebar_details_that_read_wrong():
     card = inspector[inspector.index("        stepCard(cell) {"):inspector.index("        closeButton() {")]
     assert 'cell.state === "done" ? "This step has no plots."' in card
     # Reset view folds to its icon in the default sidebar, so Figure Builder keeps its words inside its border.
-    css = (STATIC / "scimap.css").read_text()
+    css = (STATIC / "scimap.css").read_text(encoding="utf-8")
     assert ".sm-insp-reset.is-view-reset > span:not(.sm-ic)" in css and "is-view-reset" in inspector
     # The notebook menu is as tall as the room under it, not a fixed 360 px that cut its last item.
     assert 'node.style.maxHeight = "360px"' not in _js("scimapWorkspace.js")
 
 
 def test_no_blue_rings_on_the_notebook_page():
-    css = (STATIC / "scimap.css").read_text()
-    embed = (STATIC / "scimapEmbed.css").read_text()
+    css = (STATIC / "scimap.css").read_text(encoding="utf-8")
+    embed = (STATIC / "scimapEmbed.css").read_text(encoding="utf-8")
 
     def rule(text, selector):
         start = text.index(selector + " {")

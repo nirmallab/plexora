@@ -2,6 +2,7 @@
 
 import os
 import time
+from pathlib import Path
 
 from plexora.agent import artifacts
 
@@ -14,7 +15,8 @@ def test_put_is_content_addressed(tmp_path):
     assert artifacts.ID_PATTERN.match(a["id"])
     png, sidecar = artifacts.get(a["id"])
     assert png == b"png-bytes" and sidecar["manifest"] == {"x": 1}
-    assert str(tmp_path) in a["path"] and "/.agent/artifacts/" in a["path"]
+    # A path on this computer, in its own separators.
+    assert str(tmp_path) in a["path"] and "/.agent/artifacts/" in Path(a["path"]).as_posix()
     assert len(artifacts.list_artifacts("p")) == 2
 
 

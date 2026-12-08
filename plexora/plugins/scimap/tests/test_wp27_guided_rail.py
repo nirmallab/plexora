@@ -31,7 +31,7 @@ SPATIAL = ("composition", "distance", "interaction", "neighborhoods")
 
 
 def _js(name):
-    return (STATIC / name).read_text()
+    return (STATIC / name).read_text(encoding="utf-8")
 
 
 def _cell(cid, tool, state="done", label=None, **extra):
@@ -196,7 +196,7 @@ global.requestAnimationFrame = () => 0;
 eval(fs.readFileSync(process.argv[1], "utf8"));
 const F = window.ScimapWorkflow;
 """ + script
-    done = subprocess.run([node, "-e", harness, str(STATIC / "scimapWorkflow.js")], capture_output=True, text=True,
+    done = subprocess.run([node, "-e", harness, str(STATIC / "scimapWorkflow.js")], capture_output=True, text=True, encoding="utf-8",
                           timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout)

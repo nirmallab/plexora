@@ -34,7 +34,8 @@ def probe():
         pytest.skip("node is not installed")
 
     proc = subprocess.run(
-        [node, str(PROBE)], capture_output=True, text=True, cwd=REPO_ROOT, timeout=60
+        [node, str(PROBE)], capture_output=True, text=True, encoding="utf-8",
+        cwd=REPO_ROOT, timeout=60
     )
     assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
     return proc.stdout

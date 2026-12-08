@@ -22,7 +22,7 @@ SERVER = Path(__file__).resolve().parents[1] / "server"
 
 
 def _js(name):
-    return (STATIC / name).read_text()
+    return (STATIC / name).read_text(encoding="utf-8")
 
 
 def test_no_stored_gates_answers_without_loading_the_table(monkeypatch):
@@ -51,7 +51,7 @@ def test_no_stored_gates_answers_without_loading_the_table(monkeypatch):
 
 
 def test_a_result_offer_passes_the_guided_lock():
-    source = (SERVER / "notebooks.py").read_text()
+    source = (SERVER / "notebooks.py").read_text(encoding="utf-8")
     at = source.index('if not op.get("offer"):')
     assert "workflow.check_add(document, tool_id)" in source[at:at + 400]
     cells = _js("scimapCells.js")
@@ -66,7 +66,7 @@ def test_leiden_opens_at_0_6_and_the_imaging_workflow_does_not_override_it():
 
 
 def test_no_share_on_the_image_for_a_project_with_no_image():
-    source = (SERVER / "settings.py").read_text()
+    source = (SERVER / "settings.py").read_text(encoding="utf-8")
     measure = source[source.index("def _measure("):source.index("#: The most cells one positions preview draws.")]
     assert 'if not (api.project_info(image["project"]) or {}).get("image"):' in measure
 

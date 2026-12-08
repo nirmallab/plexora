@@ -5,8 +5,8 @@ STATIC = Path(__file__).resolve().parents[1] / "static"
 
 
 def test_the_network_view_zooms_on_the_wheel_and_nothing_else_does():
-    views = (STATIC / "scimapViews.js").read_text()
-    figures = (STATIC / "scimapFigures.js").read_text()
+    views = (STATIC / "scimapViews.js").read_text(encoding="utf-8")
+    figures = (STATIC / "scimapFigures.js").read_text(encoding="utf-8")
     assert 'p.view === "network" ? { config: { scrollZoom: true } }' in views
     assert "ScimapFigures.mount(host, withNames(s, entry), k, config)" in views
     # The default stays off, so a long notebook scrolls past every other plot.

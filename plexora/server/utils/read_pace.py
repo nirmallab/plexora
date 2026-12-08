@@ -110,8 +110,11 @@ def _closed(key: tuple, state: dict, until: float) -> Optional[dict]:
         busy += until - state["since"]
         state["since"] = until
     cause, source = key
-    event = {"cause": cause, "source": source, "start": round(state["start"] * 1000),
-             "end": round(until * 1000), "busy": round(busy * 1000), "bytes": int(state["bytes"])}
+    start_ms, end_ms = round(state["start"] * 1000), round(until * 1000)
+    # Rounded apart, a short interval's busy could come out 1 ms longer than its own span
+    # (0.6 -> 1 to 1.4 -> 1, busy 0.8 -> 1): busy is never more than the interval it is part of.
+    event = {"cause": cause, "source": source, "start": start_ms, "end": end_ms,
+             "busy": max(0, min(round(busy * 1000), end_ms - start_ms)), "bytes": int(state["bytes"])}
     state["start"], state["bytes"], state["busy"] = None, 0, 0.0
     return event
 

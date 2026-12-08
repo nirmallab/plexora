@@ -197,6 +197,7 @@ def test_interpretation_r5_04_labels_0_to_21_in_natural_order_on_page_and_export
 
 
 def test_computational_r5_03_two_images_by_three_patients_is_n_3(monkeypatch, roles):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     monkeypatch.setattr(tools, "_sample_rows", lambda document: ROWS)
     roles.update({"patient": "samples", "condition": "samples", "ct": "labels"})
     work = {"images": sorted(ROWS), "image_column": "imageid", "uns": [],

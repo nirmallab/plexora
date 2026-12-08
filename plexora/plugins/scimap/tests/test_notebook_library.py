@@ -138,9 +138,9 @@ def test_the_samples_tab_lists_every_notebook(client):
     page = client.get("/plugins/scimap/notebooks")
     assert page.status_code == 302 and page.headers["Location"].endswith("/open_project?tab=notebooks")
     assert "scimapLibrary.js" in PLUGIN.scripts
-    ws = (STATIC / "scimapWorkspace.js").read_text()
+    ws = (STATIC / "scimapWorkspace.js").read_text(encoding="utf-8")
     assert "ScimapLibrary.confirmDelete(this, nb" in ws
-    lib = (STATIC / "scimapLibrary.js").read_text()
+    lib = (STATIC / "scimapLibrary.js").read_text(encoding="utf-8")
     # One notebook or several chosen in the list: one plan each, one delete for all of them.
     assert "many.map((x) => API.deletePlan(x.id))" in lib and "...many.slice(1).map((x) => x.id), ...also]" in lib
     # On the Samples page the dialog is core's, as every tab's delete is.

@@ -58,7 +58,7 @@ def test_markdown_links_artifacts_relatively(session, tmp_path):
     result = _ok(invoke(session, "session_report", {}))
     path = Path(result["path"])
     assert path.parent == tmp_path / ".agent" / "reports"
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")       # as written; not the locale's code page
     art = rendered["artifact"]["id"]
     assert f"](../artifacts/synth/{art}.png)" in text
     assert result["text"] == text and result["operations"] >= 4

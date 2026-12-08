@@ -74,7 +74,8 @@ def test_interpretation_r5_05_beginner_r5_10_distance_matrix_names_its_unit_on_a
         kw = views.spec("distance", views.find("distance", view_id, c), c, {})["kwargs"]
         assert kw["cmap"] == "viridis" and kw["distanceUnit"] == "µm", view_id
     kw = views.spec("distance", views.find("distance", "chance", c), c, {})["kwargs"]
-    assert "cmap" not in kw  # signed: SCIMAP Pro's diverging map, centred on 0
+    # Signed and diverging at 0, reversed so closer than chance is red, as on neighbors against chance.
+    assert kw["cmap"] == "RdBu"
 
 
 @pytest.fixture(scope="module")
@@ -208,6 +209,7 @@ def _region_roles(roles):
 
 
 def test_computational_07_imaging_compares_mean_log_intensity_paired_by_image(roles):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     _region_roles(roles)
     eff = tools.effective("region_expression", {"roi": "ROI", "target": "T", "reference": "S", "by_type": False},
                           _work(), {"cells": []}, "c1")
@@ -220,6 +222,7 @@ def test_computational_07_imaging_compares_mean_log_intensity_paired_by_image(ro
 
 
 def test_computational_07_spatial_rna_sums_counts_never_the_log_layer(roles):
+    pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
     _region_roles(roles)
     work = _work(data_mode="st-cell", layers=["raw", "X", "normalized", "log"], matrix={"raw": "counts"})
     eff = tools.effective("region_expression", {"roi": "ROI", "target": "T", "reference": "S", "by_type": False},
@@ -388,6 +391,12 @@ def test_biologist_r5_12_a_category_holding_named_regions_asks_category_or_name(
 
 
 def test_computational_r5_07_region_table_heads_cell_level_p_as_ranks_only(zoned):
+    from plexora.plugins.scimap.server import adapter
+
+    # Its own run: the module's file is shared, and a parallel worker never ran the test that wrote this before.
+    adapter.execute(zoned, "sp.roiEnrichment", {"roi": "ROI_name", "feature": "ct", "imageId": "imageid",
+                                                "perImage": True, "minCells": 10, "label": "roiEnrichment",
+                                                "exclude": ["Outside", "No regions"]}, label="roiEnrichment")
     eff = {"label": "roiEnrichment", "inputs": {"roi": "ROI_name", "source": "ct"},
            "kwargs": {"roi": "ROI_name", "feature": "ct"}}
     body = results.summarize("region_enrichment", eff, zoned, _work(zoned, images=["i0", "i1", "i2", "i3"]))

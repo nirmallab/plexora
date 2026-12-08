@@ -16,6 +16,7 @@ import pytest
 from plexora.server.models import dataset_plan, dataset_scan
 from plexora.server.models.dataset_scan import Entry, Inventory
 from tests import dataset_fixtures as fx
+from tests.helpers import symlink_or_skip
 
 
 def _plan(root, overrides=None, config=None):
@@ -250,7 +251,7 @@ def test_a_shared_csv_is_not_split(tmp_path):
 def test_duplicates_are_counted_once(tmp_path):
     root = tmp_path / "cohort"
     fx.image(root / "images" / "A.ome.tiff")
-    os.symlink(root / "images" / "A.ome.tiff", root / "A_link.ome.tiff")
+    symlink_or_skip(root / "images" / "A.ome.tiff", root / "A_link.ome.tiff")
     plan = _plan(root)
     assert len(plan["projects"]) == 1
     [duplicate] = plan["duplicates"]

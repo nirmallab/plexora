@@ -258,7 +258,8 @@ class Campaign:
                             node=c.get("node", ""))
         self.node = None
         self.snapshot = self.bench / "remote_cache.snapshot"
-        if self.cfg["bench_dir"] in ("", "/") or "Application Support/plexora" in str(self.bench):
+        # as_posix: str() of a Windows path is backslashed and never matched.
+        if self.cfg["bench_dir"] in ("", "/") or "Application Support/plexora" in self.bench.as_posix():
             raise SystemExit("refusing a bench directory that is the live data root")
 
     # -- bookkeeping
