@@ -1253,8 +1253,9 @@ window.ScimapEmbed = (function () {
                 if (hidden.size) shown = new Uint8Array(n);
                 // `focus` (Name groups' preview): one group in its colour, every other cell a faint grey, so the
                 // group is read against the whole tissue.
-                const focus = this.o.focus !== undefined && this.o.focus !== null
-                    ? (meta.categories || []).map(String).indexOf(String(this.o.focus)) : -1;
+                const want = this.o ? this.o.focus : undefined;
+                const focus = want !== undefined && want !== null
+                    ? (meta.categories || []).map(String).indexOf(String(want)) : -1;
                 const faint = [211, 217, 226];
                 const faintAlpha = Math.round(alpha * 0.5);
                 for (let i = 0, o = 0; i < n; i += 1, o += 4) {

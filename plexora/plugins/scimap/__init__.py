@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261207_no_amber_flash"
+VERSION = "20261207_focus_guard"
 
 
 def _blueprint():
