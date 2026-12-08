@@ -4067,19 +4067,91 @@ input[type="checkbox"].sm-check {
 /* Batch correction's Before and After, side by side (scimapViews.js `twin`): each plot titled at its bar's left,
    and as tall as half a row's width makes useful. */
 .sm-emb-twin {
-    color: var(--sm-ink);
-    font-size: 13px;
+    align-items: center;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    display: inline-flex;
+    font-size: 12.5px;
     font-weight: 600;
-    margin-right: 6px;
+    gap: 6px;
+    height: 26px;
+    margin-right: 4px;
+    padding: 0 11px;
     white-space: nowrap;
 }
 
+.sm-emb-twin::before {
+    border-radius: 50%;
+    content: "";
+    height: 7px;
+    width: 7px;
+}
+
+.sm-emb-twin.is-before {
+    background: var(--sm-hover);
+    border-color: var(--sm-field-edge);
+    color: var(--sm-icon-ink);
+}
+
+.sm-emb-twin.is-before::before {
+    background: var(--sm-disabled-ink);
+}
+
+.sm-emb-twin.is-after {
+    background: var(--sm-ok-fill);
+    border-color: color-mix(in srgb, var(--sm-ok-dot) 35%, transparent);
+    color: var(--sm-ok-ink);
+}
+
+.sm-emb-twin.is-after::before {
+    background: var(--sm-ok-dot);
+}
+
+/* The pair's plot: the cells take the whole width; the legend sits under them, its groups in columns. */
 .sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-plot {
     height: clamp(320px, 46vh, 500px);
 }
 
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-row {
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* In a column `flex: 1` would make the plot's height its basis of 0. */
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-row > .sm-emb-plot {
+    flex: none;
+}
+
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legcol {
+    max-width: none;
+    min-width: 0;
+    width: 100%;
+}
+
 .sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legcol .sm-emb-legend {
-    max-height: clamp(320px, 46vh, 500px);
+    max-height: 220px;
+}
+
+/* Fifty images and more: as many columns as fit, the list scrolling under its fixed head. A row shows its share;
+   its count and full name are in its tooltip. */
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legend:not(.is-scale) .sm-emb-legend-list {
+    column-gap: 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    min-height: 0;
+}
+
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legend:not(.is-scale) .sm-emb-legend-row {
+    gap: 6px;
+    height: 20px;
+}
+
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legend:not(.is-scale) .sm-emb-legend-n {
+    display: none;
+}
+
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legend:not(.is-scale) .sm-emb-legend-p {
+    width: auto;
 }
 
 .sm-view-table {
@@ -6561,9 +6633,15 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-annot-preview-plot {
-    margin: 0 auto;
-    max-width: 520px;
+    width: 100%;
 }
+
+/* Name groups' preview: the page's tissue map with one group picked out (scimapEmbed `focus`). Only the map:
+   its Color by, legend and selection tools would change what the preview is for. Zoom and Fit stay. */
+.sm-annot-preview-plot .sm-emb-bar,
+.sm-annot-preview-plot .sm-emb-legcol,
+.sm-annot-preview-plot .sm-emb-select { display: none; }
+.sm-annot-preview-plot .sm-emb.is-light .sm-emb-plot { height: 400px; }
 .sm-ui-pop-list.is-plain { min-height: 0; }
 
 /* -- Cell types from gates: the rules editor ---------------------------------- */
@@ -11830,7 +11908,8 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-dvs .sm-emb-legcol { max-height: 100%; overflow: auto; }
 
 /* A figure's own steps (scimapFigures.js stateControl): one chip above the plot. */
-.sm-fig-states { display: flex; justify-content: flex-start; margin: 0 0 6px; }
+/* Indented to the view's title over it (the plot host sits 10 px further out than the title bar). */
+.sm-fig-states { display: flex; justify-content: flex-start; margin: 0 0 6px 10px; }
 .sm-fig-state {
     align-items: center; background: var(--surface-0); border: 1px solid var(--border-subtle); border-radius: 8px; color: var(--sm-ink);
     cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; gap: 6px; height: 28px; max-width: 100%; padding: 0 8px 0 10px;
@@ -12278,7 +12357,21 @@ label.sm-start-split { cursor: pointer; justify-content: flex-start; }
 p.sm-name-line { margin: 0 0 6px; }
 .sm-names-table { max-width: 680px; }
 .sm-names-table .sm-stack-head { align-items: center; display: flex; gap: 10px; }
-.sm-names-table td { font-size: 12.5px; }
+.sm-names-table td { font-size: 12.5px; padding-bottom: 5px; padding-top: 5px; }
+/* Over six clusters: two tables side by side across the step's width, one under the other below 880 px. */
+.sm-names-table.is-split { max-width: none; }
+.sm-names-cols { align-items: start; column-gap: 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.sm-names-table td.is-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+.sm-names-more { align-self: flex-start; background: none; border: 0; color: var(--sm-run-ink); cursor: pointer; font: inherit; font-size: 12px; padding: 2px 0; }
+.sm-names-more:hover { text-decoration: underline; }
+/* Name groups' Mapping: the groups a label was made from, each a small chip in its own colour. */
+.sm-map-table { max-width: none; }
+/* A label is a name, not an id: the page's face, not the mono one ids are set in. */
+.sm-map-table .sm-swatch-id { font-family: inherit; font-weight: 500; }
+.sm-map-from { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.sm-map-chip { align-items: center; background: var(--sm-hover); border-radius: 999px; display: inline-flex; font-family: var(--sm-mono);
+    font-size: 11px; gap: 4px; line-height: 18px; padding: 0 7px 0 5px; }
+.sm-map-chip .sm-swatch { height: 7px; width: 7px; }
 /* The hover table: the top suggestions with their confidence, one note, the reminder. */
 .sm-name-pop { border-radius: 8px; }
 .sm-name-pop-body { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
@@ -12411,3 +12504,105 @@ p.sm-ui-combo-note {
 .sm-emb-legcol > .sm-view-quick {
     margin-top: 10px;
 }
+
+/* -- Find markers' Top markers (scimapMarkers.js): dots, bars or a heatmap of the stored ranking --------------
+   Dense by design: thin rules, no boxes around panels, labels that stay put while a large matrix scrolls. */
+.sm-mk { color: var(--sm-ink); display: flex; flex-direction: column; font-size: 12px; gap: 8px; min-width: 0; }
+.sm-mk-meta { align-items: center; color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 10px; }
+.sm-mk-inferred { margin-left: auto; }
+.sm-mk-empty { align-items: center; border: 1px dashed var(--sm-field-edge); border-radius: 8px; color: var(--text-secondary);
+    display: flex; flex-direction: column; gap: 2px; padding: 18px 12px; text-align: center; }
+.sm-mk-empty strong { color: var(--sm-ink); font-weight: 600; }
+
+/* Bars: a panel per group in a grid that fills the row, hairlines between them (the 1px gap shows the rule). */
+.sm-mk-bars { border: 1px solid var(--sm-rule); border-radius: 8px; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--mk-panel, 200px)), 1fr)); overflow: hidden; }
+/* Hairlines right and below each panel; the frame's own edge hides the outer ones. */
+.sm-mk-panel { background: #fff; box-shadow: 1px 0 0 var(--sm-rule), 0 1px 0 var(--sm-rule); display: flex; flex-direction: column;
+    gap: 5px; min-width: 0; padding: 7px 10px 9px; }
+.sm-mk-head { align-items: baseline; display: flex; gap: 6px; min-width: 0; }
+.sm-mk-dot { border-radius: 50%; display: inline-block; flex: none; height: 8px; width: 8px; }
+.sm-mk-head .sm-mk-dot { align-self: center; }
+.sm-mk-id { font-family: var(--sm-mono); font-size: 11.5px; font-weight: 600; }
+.sm-mk-name { flex: 1 1 auto; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-mk-tier { border-radius: 999px; color: var(--text-secondary); flex: none; font-size: 10.5px; font-weight: 600;
+    line-height: 16px; padding: 0 6px; background: var(--sm-hover); }
+.sm-mk-tier[data-tier="high"] { background: var(--sm-ok-fill); color: var(--sm-ok-ink); }
+.sm-mk-tier[data-tier="likely"] { background: var(--sm-run-fill); color: var(--sm-run-ink); }
+.sm-mk-tier[data-tier="low"], .sm-mk-tier[data-tier="mixed"] { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-mk-rows { display: flex; flex-direction: column; gap: 2px; }
+.sm-mk-bar-row { align-items: center; display: grid; gap: 6px; grid-template-columns: minmax(44px, 34%) 1fr auto; height: var(--mk-row, 16px); }
+.sm-mk-bar-name { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-mk-track { background: linear-gradient(90deg, transparent calc(50% - 0.5px), var(--sm-rule) calc(50% - 0.5px), var(--sm-rule) calc(50% + 0.5px), transparent calc(50% + 0.5px)), #f4f5f8;
+    border-radius: 3px; height: 8px; overflow: hidden; }
+.sm-mk-fill { border-radius: 3px; display: block; height: 100%; }
+.sm-mk-val { color: var(--text-secondary); font-family: var(--sm-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; min-width: 28px; text-align: right; }
+.sm-mk-none { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; padding: 2px 0; }
+.sm-mk-none span { display: block; }
+.sm-mk-axis { color: var(--text-muted); font-size: 11.5px; margin: 6px 0 0; }
+.sm-mk-short { color: var(--text-muted); font-size: 11px; margin-top: auto; padding-top: 2px; }
+
+/* The matrix: one scroller; the group row sticks to the top, the marker column to the left. Only the rows in
+   view are in the DOM (re-laid on scroll). */
+.sm-mk-matrix { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sm-mk-scroll { border: 1px solid var(--sm-rule); border-radius: 8px; max-width: 100%; overflow: auto; overscroll-behavior: contain; position: relative; }
+.sm-mk-scroll:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-mk-inner { min-width: 100%; position: relative; }
+.sm-mk-colhead { background: #fff; border-bottom: 1px solid var(--sm-rule); display: flex; height: var(--mk-head); position: sticky; top: 0; z-index: 2; }
+.sm-mk-corner { align-items: flex-end; background: #fff; color: var(--text-muted); display: flex; flex: none; font-size: 10.5px;
+    left: 0; padding: 0 8px 6px; position: sticky; width: var(--mk-label); z-index: 3; }
+.sm-mk-col { align-items: center; color: var(--text-secondary); cursor: default; display: flex; flex: none; flex-direction: column;
+    font-family: var(--sm-mono); font-size: 10.5px; gap: 4px; justify-content: flex-end; padding-bottom: 6px; width: var(--mk-col, var(--mk-cell)); }
+.sm-mk-col.is-rotated .sm-mk-colid { display: flex; gap: 5px; transform: rotate(180deg); white-space: nowrap; writing-mode: vertical-rl; }
+.sm-mk-colid b { color: var(--sm-ink); font-weight: 600; }
+/* A group's suggested name beside its id, read upward: muted, the sans face, an inference. */
+.sm-mk-colname { color: var(--text-secondary); font-family: var(--plx-font, system-ui, -apple-system, "Segoe UI", sans-serif); font-size: 11px; }
+.sm-mk-key-note { color: var(--text-muted); margin-left: 4px; }
+.sm-mk-col.is-hot { color: var(--sm-ink); font-weight: 600; }
+.sm-mk-body { position: relative; }
+.sm-mk-row { display: flex; height: var(--mk-cell); left: 0; position: absolute; right: 0; }
+.sm-mk-row:nth-child(even) .sm-mk-c { background-color: rgba(15, 23, 42, 0.018); }
+.sm-mk.is-heat .sm-mk-row .sm-mk-c { background-color: transparent; }
+.sm-mk-rl { align-items: center; background: #fff; border-right: 1px solid var(--sm-rule); display: flex; flex: none;
+    font-size: 11.5px; left: 0; overflow: hidden; padding: 0 8px; position: sticky; text-overflow: ellipsis; white-space: nowrap;
+    width: var(--mk-label); z-index: 1; }
+.sm-mk-rl.is-hot { color: var(--sm-ink); font-weight: 600; background: var(--sm-tint-solid); }
+.sm-mk-c { align-items: center; display: flex; flex: none; height: var(--mk-cell); justify-content: center; position: relative; width: var(--mk-col, var(--mk-cell)); }
+.sm-mk-c:hover { box-shadow: inset 0 0 0 1px var(--sm-icon-ink); }
+.sm-mk-mark { background: #a3abb9; border-radius: 50%; display: block; flex: none; }
+.sm-mk-c.is-low .sm-mk-mark { background: #c9ced8; }
+.sm-mk-c.is-rare .sm-mk-mark { background: transparent; box-shadow: inset 0 0 0 1.25px #8993a3; }
+.sm-mk.is-dots .sm-mk-c.is-none::after { background: #d5dae3; content: ""; height: 1.5px; width: 6px; }
+.sm-mk.is-heat .sm-mk-c { box-shadow: inset -1px -1px 0 rgba(255, 255, 255, 0.7); }
+.sm-mk.is-heat .sm-mk-c.is-none { background: #d9d9d9; }
+.sm-mk.is-heat .sm-mk-c.is-rare { background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.75) 0 2px, transparent 2px 5px); }
+.sm-mk-num { color: var(--sm-ink); font-family: var(--sm-mono); font-size: 9.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.sm-mk-num.is-light { color: #fff; }
+.sm-mk-num.is-under { bottom: 0; color: var(--text-muted); font-size: 8.5px; position: absolute; }
+
+/* The key under the matrix, the zoom at its right. */
+.sm-mk-foot { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: space-between; }
+.sm-mk-key { align-items: center; color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: 11.5px; gap: 4px 14px; }
+.sm-mk-key-item { align-items: center; display: inline-flex; gap: 6px; }
+.sm-mk-key-size { align-items: center; display: inline-flex; font-family: var(--sm-mono); font-size: 10.5px; gap: 3px; }
+.sm-mk-key-dot { background: #a3abb9; border-radius: 50%; display: inline-block; height: 8px; width: 8px; }
+.sm-mk-key-dot.is-top { background: conic-gradient(#1f77b4 0 25%, #E9730C 0 50%, #279e68 0 75%, #aa40fc 0); }
+.sm-mk-key-dot.is-rare { background: transparent; box-shadow: inset 0 0 0 1.25px #8993a3; }
+.sm-mk-key-dot.is-low { background: #c9ced8; height: 3px; width: 3px; }
+.sm-mk-key-dash { background: #d5dae3; display: inline-block; height: 1.5px; width: 8px; }
+.sm-mk-ramp { border-radius: 2px; display: inline-block; height: 8px; width: 96px; }
+.sm-mk-key-lo { font-family: var(--sm-mono); font-size: 10.5px; }
+.sm-mk-sw { border: 1px solid var(--sm-rule); display: inline-block; height: 10px; width: 14px; }
+.sm-mk-sw.is-none { background: #d9d9d9; }
+.sm-mk-sw.is-rare { background: #d6604d repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.75) 0 2px, transparent 2px 5px); }
+.sm-mk-zoom { align-items: center; border: 1px solid var(--sm-rule); border-radius: 7px; display: inline-flex; height: 24px; }
+.sm-mk-zbtn { background: none; border: 0; color: var(--sm-icon-ink); cursor: pointer; font: inherit; font-size: 13px; height: 22px; padding: 0 7px; }
+.sm-mk-zbtn:hover { background: var(--sm-hover); }
+.sm-mk-zoomval { color: var(--text-secondary); font-family: var(--sm-mono); font-size: 10.5px; min-width: 34px; text-align: center; }
+
+/* The hover card: on the page body, over everything. */
+.sm-mk-tip { background: #fff; border: 1px solid var(--sm-field-edge, #d5dae3); border-radius: 7px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 8px 24px rgba(15, 23, 42, 0.14);
+    color: #1d2939; font-size: 12px; max-width: 300px; padding: 7px 9px; pointer-events: none; position: fixed; z-index: 10000; }
+.sm-mk-tip[hidden] { display: none; }
+.sm-mk-tip-head { font-weight: 600; margin-bottom: 2px; }
+.sm-mk-tip-row { color: #526075; }

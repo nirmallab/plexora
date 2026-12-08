@@ -2570,7 +2570,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             raise ValueError(gone(source, field.get("role")))
     elif field is not None:
         choices = columns_for(field.get("role"), roles, work)
-        source = default_choice(field.get("role"), choices, roles, document, exclude=mine)
+        source = default_choice(field.get("role"), choices, roles, document, exclude=mine, tool=tool_id,
+                                cell_id=cell_id)
         if source is None:
             raise ValueError(f"{tool['name']} needs {ROLE_WORDS.get(field.get('role'), 'labels')} first.")
     # Clustering and UMAP: the corrected representation they read, or None for the marker values (as before any
@@ -3335,9 +3336,12 @@ def _named(key, *names):
     return next((n for n in names if n in known), names[-1])
 
 
-def default_choice(role, choices, roles, document, exclude=()):
+def default_choice(role, choices, roles, document, exclude=(), tool=None, cell_id=None):
     """The column a field reads when none is chosen: the latest made, and for
     Find markers and Name groups the latest clusters before any neighborhoods.
+    A new Name groups step (`tool`, `cell_id`) opens on the first grouping no
+    other Name groups step names yet: the clusters, then the neighborhoods
+    (the guided analysis names the neighborhoods after finding them).
 
     Cell labels default to the cell labels and clusters, never to
     neighborhoods or regions while those exist (BIOLOGIST-18); both stay
@@ -3351,6 +3355,18 @@ def default_choice(role, choices, roles, document, exclude=()):
     if role in ("labels", "labels_states"):
         plain = [c for c in choices if roles.get(c) not in ("regions", "neighborhoods", "states", "aggregates")]
         choices = plain or [c for c in choices if roles.get(c) != "regions"] or choices
+    if role == "clusters_first" and tool == "name_groups":
+        named = set()
+        for other in document.get("cells") or []:
+            if other.get("tool") != "name_groups" or other.get("id") == cell_id:
+                continue
+            read = ran_on(other).get("source") or (other.get("params") or {}).get("source")
+            if read:
+                named.add(read)
+        for kind in ("clusters", "neighborhoods"):
+            fresh = [c for c in choices if roles.get(c) == kind and c not in named]
+            if fresh:
+                return _latest(fresh, document)
     if role == "clusters_first":
         for kind in ("clusters", "neighborhoods"):
             own = [c for c in choices if roles.get(c) == kind]

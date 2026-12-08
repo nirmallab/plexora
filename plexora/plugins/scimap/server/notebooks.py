@@ -36,7 +36,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 19  # 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 20  # 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -1139,7 +1139,8 @@ def _cell_view(cell, document, work, roles):
     roles_of = {f["name"]: f.get("role") for f in tool.get("fields", [])}
     ran = tools.ran_on(cell)
     out["choice_defaults"] = {name: ran.get(name) or tools.default_choice(roles_of.get(name), choices, roles,
-                                                                         document, exclude=mine)
+                                                                         document, exclude=mine,
+                                                                         tool=cell["tool"], cell_id=cell["id"])
                               for name, choices in out["choices"].items()}
     if work.get("exists") and any(f["kind"] == "label" for f in tool.get("fields", [])):
         # The name an empty Result name field shows: what the next run would write (tools.auto_label).
@@ -4144,11 +4145,29 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
 
 def _expression_names_only(body, cell, run, document):
     """A Clustering result's suggested names only when it clustered expression (owner, 2026-12-06,
-    `tools.run_on_expression`): a summary kept from before the rule, of a spatial or aggregated layer, says none."""
+    `tools.run_on_expression`): a summary kept from before the rule, of a spatial or aggregated layer, says none.
+    Also, when served (never kept with the summary): the label columns' colours a step's tables draw their swatches
+    in (Clustering, Find markers, Name groups)."""
+    if cell.get("tool") == "name_groups" and body.get("mapping"):
+        # Mapping's swatches in the plots' colours: the new labels' and the groups they were named from, read from
+        # the data the step ran on (a subset's columns are not in the page's main-data lookup).
+        work = work_of(document, data_id_of(document, cell))
+        source = ((run.get("effective") or {}).get("inputs") or {}).get("source") or (cell.get("params") or {}).get("source")
+        colors = _column_colors(work, body.get("column")) if body.get("column") else None
+        source_colors = _column_colors(work, source) if source else None
+        return {**body, **({"colors": colors} if colors else {}), **({"source_colors": source_colors} if source_colors else {})}
+    if cell.get("tool") == "markers" and body.get("column"):
+        # Top markers' swatches in the colours the plots use, read from the data the step ran on (as below).
+        colors = _column_colors(work_of(document, data_id_of(document, cell)), body["column"])
+        return {**body, "colors": colors} if colors else body
     if cell.get("tool") != "cluster" or not (body.get("names") or body.get("names_note")):
         return body
-    if tools.run_on_expression(run.get("effective"), document, work_of(document, data_id_of(document, cell))):
-        return body
+    work = work_of(document, data_id_of(document, cell))
+    if tools.run_on_expression(run.get("effective"), document, work):
+        # The table's swatches in the plot's colours: the column is on the data the step ran on (a subset's,
+        # often), which the page's main-data lookup does not hold. Read when served, never kept with the summary.
+        colors = _column_colors(work, body.get("column") or body.get("label") or (run.get("effective") or {}).get("label"))
+        return {**body, "colors": colors} if colors else body
     return {k: v for k, v in body.items() if k not in ("names", "names_note")}
 
 

@@ -1666,6 +1666,29 @@ window.ScimapCells = (function () {
             const st = row.querySelector(".sm-annot-status");
             st.querySelector(":scope > span").textContent = on ? "Labeled" : "Unlabeled";
         };
+        // The preview opens and closes in place, never by redrawing the step: a redraw changed the page's height
+        // for a moment and the page jumped. The clicked row stays where it was on screen, even when a preview
+        // closing above it would pull it up.
+        const togglePreview = (eye, row, g) => {
+            const before = eye.getBoundingClientRect().top;
+            const table = row.parentNode;
+            const opening = local.preview !== g.id;
+            if (table) table.querySelectorAll(".sm-annot-previewrow").forEach((n) => n.remove());
+            if (table) table.querySelectorAll(".sm-annot-eye.is-on").forEach((b) => {
+                b.classList.remove("is-on");
+                b.setAttribute("aria-pressed", "false");
+                b.setAttribute("data-tooltip", "Where " + b.dataset.group + " is in the tissue");
+            });
+            local.preview = opening ? g.id : null;
+            if (opening) {
+                row.after(previewRow(cell, ctx, local, producer, g));
+                eye.classList.add("is-on");
+                eye.setAttribute("aria-pressed", "true");
+                eye.setAttribute("data-tooltip", "Hide the preview");
+            }
+            const drift = eye.getBoundingClientRect().top - before;
+            if (drift) scrollParent(eye).scrollBy(0, drift);
+        };
         const rows = shown.map((g, i) => {
             const markers = (summary.top_markers || [])[groups.indexOf(g)] || [];
             const row = h("div.sm-annot-row", { role: "row" });
@@ -1681,10 +1704,11 @@ window.ScimapCells = (function () {
                 onNav: (d) => { const next = combos[i + d]; if (next) next.focus(); } });
             combos.push(combo);
             const eye = h("button.sm-annot-eye" + (local.preview === g.id ? ".is-on" : ""), { type: "button",
+                "data-group": String(g.id),
                 "aria-pressed": String(local.preview === g.id), disabled: !producer || null,
                 "data-tooltip": producer ? (local.preview === g.id ? "Hide the preview" : "Where " + g.id + " is in the tissue")
                     : "This column came with the data: no tissue map here",
-                onclick: () => { local.preview = local.preview === g.id ? null : g.id; ctx.rerender(cell.id); } }, icon("eye", "sm"));
+                onclick: () => togglePreview(eye, row, g) }, icon("eye", "sm"));
             row.append(
                 h("span.sm-annot-id", { role: "cell" }, h("span.sm-annot-dot", { style: { background: colorOf(g.id, groups.indexOf(g)) } }), h("b", null, g.id)),
                 h("span.sm-annot-n", { role: "cell" }, n(g.count)),
@@ -1760,6 +1784,15 @@ window.ScimapCells = (function () {
 
     // Where one cluster is: the producing step's tissue map, the other
     // clusters in grey. Drawn once per image, restyled per cluster.
+    /** The nearest ancestor that scrolls, else the page. */
+    function scrollParent(node) {
+        for (let el = node.parentElement; el; el = el.parentElement) {
+            const y = getComputedStyle(el).overflowY;
+            if ((y === "auto" || y === "scroll") && el.scrollHeight > el.clientHeight) return el;
+        }
+        return document.scrollingElement || document.documentElement;
+    }
+
     function previewRow(cell, ctx, local, producer, g) {
         const host = h("div.sm-annot-preview-plot", null, h("p.sm-figure-wait", null, "Drawing the tissue…"));
         const images = ((ctx.work || {}).images || []).map(String);
@@ -1777,6 +1810,13 @@ window.ScimapCells = (function () {
             host);
         ctx.drawView(producer.id, "tissue", image ? { image } : {}).then((entry) => {
             host.textContent = "";
+            if (entry && !entry.error && entry.scatter && window.ScimapEmbed) {
+                // The tissue map is drawn by the page (scimapEmbed.js): the group in its colour, the rest faint.
+                window.ScimapEmbed.mount(host, "annot:" + producer.id + ":" + (image || "") + ":" + g.id, {
+                    notebookId: ctx.nb.id, cell: producer.id, theme: "light", scatter: entry.scatter, readOnly: true,
+                    focus: String(g.id) });
+                return;
+            }
             if (!entry || entry.error || !entry.figure) { host.append(h("p.sm-figure-error", null, (entry && entry.error) || "No tissue map")); return; }
             const fig = { ...entry, figure: { data: entry.figure.data, layout: { ...entry.figure.layout, showlegend: false, height: 300 } } };
             return window.ScimapFigures.mount(host, fig, "annot:" + producer.id + ":" + (image || "") + ":" + g.id).then((div) => {
@@ -2086,17 +2126,23 @@ window.ScimapCells = (function () {
         const tool = cell.tool;
         if (tool === "umap") return umapResult(cell, ctx, body, figs, run);
         const hooks = {};
+        if (tool === "markers" && body.table) {
+            // Top markers, drawn by the page (scimapMarkers.js); the swatches in the plots' colours (`body.colors`,
+            // from the data the step ran on) and each group's suggested name.
+            const column = body.column;
+            const lookup = ctx.colorOf(column);
+            const stored = body.colors || {};
+            const colorOf = (g, i) => stored[String(g)] || lookup(g, i);
+            const nameOf = ctx.nameOf(column, cell.data_id || "main");
+            hooks.markers = (opts, key) => window.ScimapMarkers.render({ body, opts, key, colorOf, nameOf });
+            hooks.markersCsv = (opts) => window.ScimapMarkers.csv(body, opts);
+        }
         if (tool === "composition") hooks.table = () => compositionTable(cell, ctx, body);
         else if (body.table) hooks.table = () => plainTable(cell, ctx, body.table);
         const out = [window.ScimapViews.grid(cell, ctx, run, figs, hooks)];
         if (tool === "neighborhoods" && body.niches && (body.niches.rows || []).length) out.push(nicheTable(cell, ctx, body.niches));
         if (tool === "cluster" && (body.names || []).length) out.push(namesTable(cell, ctx, body));
-        if (body.mapping && body.groups) {
-            const rows = Object.entries(body.mapping).map(([to, from]) => h("tr", null,
-                h("td", null, to), h("td.is-muted", null, from.join(", "))));
-            out.push(h("div.sm-stack", { style: { maxWidth: "520px" } }, h("span.sm-section-label", null, "Mapping"),
-                h("table.sm-table", null, h("thead", null, h("tr", null, h("th", null, "Label"), h("th", null, "From"))), h("tbody", null, rows))));
-        }
+        if (body.mapping && body.groups) out.push(mappingTable(cell, ctx, body));
         const notMet = (body.sure && body.sure.not_met) || [];
         if (notMet.length) {
             // Strict rules: the cells a written rule kept from a type, by why and image.
@@ -2260,15 +2306,21 @@ window.ScimapCells = (function () {
         return N ? h("p.sm-name-line", null, N.inferred()) : null;
     }
 
-    /** Clustering: each cluster's suggested name (tl.nameClusters) in a compact table after the plots. */
+    /** Clustering: each cluster's suggested name (tl.nameClusters) in a compact table after the plots. Over six
+     *  clusters the rows run down two tables side by side (one under 880 px, the CSS); over 24 the first 24 show,
+     *  the rest one click away. */
     function namesTable(cell, ctx, body) {
         const N = window.ScimapUi && window.ScimapUi.names;
         if (!N || !(body.names || []).length) return null;
         const column = body.column || body.label;
-        const colorOf = ctx.colorOf(column);
+        // The plot's colours: the step's own data carries them (`body.colors`, a subset's column the main lookup
+        // lacks), else the page's lookup.
+        const lookup = ctx.colorOf(column);
+        const stored = body.colors || {};
+        const colorOf = (id, i) => stored[String(id)] || lookup(id, i);
         const nameOf = ctx.nameOf(column, cell.data_id || "main");
         const cats = (body.groups || []).map((g) => String(g.id));
-        const rows = body.names.map((r) => {
+        const row = (r) => {
             const rec = nameOf(r.cluster) || { name: r.name, tier: r.tier, top: (r.candidates || []).map((c) => [c.name, c.confidence]),
                 note: null };
             // The markers behind the suggestion; an Unknown or a mixture has none of its own.
@@ -2280,13 +2332,59 @@ window.ScimapCells = (function () {
                 h("td.is-muted", null, (first.support || []).slice(0, 3).join(", ") || "—"),
                 h("td.is-num", null, n(r.nCells)),
                 h("td.is-num.is-muted", null, r.images && r.images.of ? r.images.agree + " of " + r.images.of : "—"));
-        });
-        return h("div.sm-stack.sm-names-table", null,
+        };
+        const table = (records) => h("table.sm-table", null,
+            h("thead", null, h("tr", null, h("th", null, "Cluster"), h("th", null, "Suggestion"), h("th", null, "Markers"),
+                h("th.is-num", null, "Cells"), h("th.is-num", { "data-tooltip": "Images where the cluster is found" }, "Images"))),
+            h("tbody", null, records.map(row)));
+        const local = ctx.local(cell.id);
+        const all = body.names;
+        const CAP = 24;
+        const shown = local.namesAll || all.length <= CAP ? all : all.slice(0, CAP);
+        const half = shown.length > 6 ? Math.ceil(shown.length / 2) : shown.length;
+        const parts = half < shown.length ? [shown.slice(0, half), shown.slice(half)] : [shown];
+        const more = all.length > CAP ? h("button.sm-link.sm-names-more", { type: "button",
+            onclick: () => { local.namesAll = !local.namesAll; ctx.rerender(cell.id); } },
+        local.namesAll ? "Show fewer" : "Show all " + all.length) : null;
+        return h("div.sm-stack.sm-names-table" + (parts.length > 1 ? ".is-split" : ""), null,
             h("div.sm-stack-head", null, h("span.sm-section-label", null, "Suggested names"), N.inferred()),
-            h("table.sm-table", null,
-                h("thead", null, h("tr", null, h("th", null, "Cluster"), h("th", null, "Suggestion"), h("th", null, "Markers"),
-                    h("th.is-num", null, "Cells"), h("th.is-num", { "data-tooltip": "Images where the cluster is found" }, "Images"))),
-                h("tbody", null, rows)));
+            h("div.sm-names-cols", null, parts.map(table)), more);
+    }
+
+    /** Name groups: each new label, the groups it was named from and its cells, as the Suggested names table --
+     *  two tables side by side over six labels (one under 880 px), the first 24 then Show all. */
+    function mappingTable(cell, ctx, body) {
+        const column = body.column;
+        const eff = (shownRun(cell) || {}).effective || {};
+        const source = (eff.inputs || {}).source || (cell.params || {}).source;
+        const lookup = ctx.colorOf(column);
+        const lookupFrom = ctx.colorOf(source);
+        const own = body.colors || {};
+        const from = body.source_colors || {};
+        const counts = new Map((body.groups || []).map((g) => [String(g.id), g.count]));
+        const labels = Object.keys(body.mapping);
+        const entries = labels.map((to, i) => ({ to, from: (body.mapping[to] || []).map(String),
+            color: own[to] || lookup(to, i), count: counts.get(String(to)) }));
+        const fromSwatch = (g, i) => from[g] || lookupFrom(g, i);
+        const row = (e) => h("tr", null,
+            h("td", null, h("span.sm-swatch-id", null, h("span.sm-swatch", { style: { background: e.color } }), e.to)),
+            h("td", null, h("span.sm-map-from", null, e.from.map((g) => h("span.sm-map-chip", null,
+                h("span.sm-swatch", { style: { background: fromSwatch(g, Number(g)) } }), g)))),
+            h("td.is-num", null, e.count === undefined ? "—" : n(e.count)));
+        const table = (list) => h("table.sm-table", null,
+            h("thead", null, h("tr", null, h("th", null, "Label"), h("th", null, "From"), h("th.is-num", null, "Cells"))),
+            h("tbody", null, list.map(row)));
+        const local = ctx.local(cell.id);
+        const CAP = 24;
+        const shown = local.mapAll || entries.length <= CAP ? entries : entries.slice(0, CAP);
+        const half = shown.length > 6 ? Math.ceil(shown.length / 2) : shown.length;
+        const parts = half < shown.length ? [shown.slice(0, half), shown.slice(half)] : [shown];
+        const more = entries.length > CAP ? h("button.sm-names-more", { type: "button",
+            onclick: () => { local.mapAll = !local.mapAll; ctx.rerender(cell.id); } },
+        local.mapAll ? "Show fewer" : "Show all " + entries.length) : null;
+        return h("div.sm-stack.sm-names-table.sm-map-table" + (parts.length > 1 ? ".is-split" : ""), null,
+            h("div.sm-stack-head", null, h("span.sm-section-label", null, "Mapping")),
+            h("div.sm-names-cols", null, parts.map(table)), more);
     }
 
     function plainTable(cell, ctx, table) {

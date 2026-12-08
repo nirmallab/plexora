@@ -228,7 +228,9 @@ class _Checker(_guides.Checker):
                 if arg.get("is") not in TOOL_STATES:
                     self.err(f"{where}.is must be one of {', '.join(TOOL_STATES)}")
         elif kind == "cell":
-            if self.keys(arg, {"tool", "ref", "is", "param"}, ("is",), where):
+            if self.keys(arg, {"tool", "ref", "is", "param", "source_role"}, ("is",), where):
+                if "source_role" in arg and arg["source_role"] not in ROLES:
+                    self.err(f"{where}: unknown source_role {arg['source_role']!r}")
                 if ("tool" in arg) == ("ref" in arg):
                     self.err(f"{where} takes one of tool or ref")
                 if "tool" in arg and arg["tool"] not in tools.TOOLS:
@@ -795,9 +797,24 @@ def _param_of(cell, name):
     return None
 
 
-def _cell_is(ctx, cell, is_, param):
+def _cell_is(ctx, cell, is_, param, source_role=None):
     if param and not all(_same(_param_of(cell, k), v) for k, v in param.items()):
         return False
+    if source_role:
+        # The column the step reads (what its run read, else its setting) has this role: Name groups on the
+        # neighborhoods, not on the clusters.
+        read = tools.ran_on(cell).get("source") or _param_of(cell, "source")
+        if not read:
+            # Not run and not chosen: the column its form opens on (tools.default_choice).
+            field = next((f for f in tools.TOOLS.get(cell.get("tool"), {}).get("fields") or ()
+                          if f["name"] == "source"), None)
+            if field is not None:
+                choices = tools.columns_for(field.get("role"), ctx.roles, ctx.work)
+                read = tools.default_choice(field.get("role"), choices, ctx.roles, ctx.document,
+                                            exclude=tools.own_outputs(cell), tool=cell.get("tool"),
+                                            cell_id=cell.get("id"))
+        if not read or read not in set(tools.columns_for(source_role, ctx.roles, ctx.work)):
+            return False
     if is_ == "present":
         return True
     if is_ == "result":
@@ -881,18 +898,18 @@ def evaluate(p, ctx) -> tuple:
 
 
 def _cell_pred(ctx, arg):
-    is_, param = arg["is"], arg.get("param")
+    is_, param, role = arg["is"], arg.get("param"), arg.get("source_role")
     if "ref" in arg:
         cell = ctx.by_id.get(ctx.bindings.get(arg["ref"][1:]))
-        if cell is None or not _cell_is(ctx, cell, is_, param):
+        if cell is None or not _cell_is(ctx, cell, is_, param, role):
             return False, None
         return True, _basis(ctx, cell)
     candidates = [c for c in ctx.cells if c.get("tool") == arg["tool"]]
     preferred = ctx.by_id.get(ctx.bindings.get(ctx.current)) if ctx.current else None
-    if preferred is not None and preferred.get("tool") == arg["tool"] and _cell_is(ctx, preferred, is_, param):
+    if preferred is not None and preferred.get("tool") == arg["tool"] and _cell_is(ctx, preferred, is_, param, role):
         return True, _basis(ctx, preferred)
     for cell in sorted(candidates, key=ctx.created, reverse=True):
-        if _cell_is(ctx, cell, is_, param):
+        if _cell_is(ctx, cell, is_, param, role):
             return True, _basis(ctx, cell)
     return False, None
 

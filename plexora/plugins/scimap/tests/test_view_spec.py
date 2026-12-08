@@ -96,8 +96,36 @@ def test_owner_04_top_markers_shows_every_group_and_narrows_to_one_on_request():
     assert every["kwargs"]["groups"] is None and every["title"] == "Top markers of each group"
     one = _spec("markers", "ranked", c, {"group": "3"})
     assert one["kwargs"]["groups"] == ["3"] and one["title"] == "Top markers of 3"
-    group = views.catalogue("markers", c)["controls"]["group"]
-    assert group["choices"][0] == "" and group["labels"][""] == "Every group"
+    # The page-drawn view (scimapMarkers.js) narrows with Groups (several at once) and switches its display
+    # without the server; the one-group setting above still narrows the download.
+    # One sidebar card per display (bars first, the one a step opens on), the same settings on each.
+    cat = views.catalogue("markers", c)
+    cards = [v for v in cat["views"] if v["kind"] == "markers"]
+    assert [v["id"] for v in cards] == ["ranked", "ranked_dots", "ranked_heat"]
+    assert [v["defaults"]["display"] for v in cards] == ["bars", "dots", "heat"]
+    assert all({"top", "groups", "markers", "floor"} <= set(v["controls"]) and "display" not in v["controls"]
+               for v in cards)
+    assert views.default_panels("markers", c)[0]["view"] == "ranked"
+    assert views.clean_opts({"floor": 0.7, "sort": "name"}) == {"floor": 0.7, "sort": "name"}
+
+
+def test_top_markers_downloads_draw_what_the_card_shows(monkeypatch):
+    from plexora.plugins.scimap.server import install
+
+    c = _ctx("markers", _work(["CD3", "CD20", "DNA1"]), label="rankFeatures")
+    c.hidden = ["DNA1"]
+    opts = {"top": 3, "floor": 0.6, "sort": "name", "values": False, "groups": ["3"]}
+    # An older SCIMAP Pro: bars only, nothing it does not take.
+    monkeypatch.setattr(install, "has_param", lambda key, name: False)
+    old = _spec("markers", "ranked_dots", c, opts)["kwargs"]
+    assert set(old) == {"label", "groups", "nFeatures", "sortBy"} and old["groups"] == ["3"]
+    # pl.rankFeatures(style=...): the card's display and the page's rule.
+    monkeypatch.setattr(install, "has_param", lambda key, name: True)
+    for view, style in (("ranked", "bar"), ("ranked_dots", "dots"), ("ranked_heat", "heatmap")):
+        kw = _spec("markers", view, c, opts)["kwargs"]
+        assert kw["style"] == style and kw["nFeatures"] == 3 and kw["minValue"] == 0.6
+        assert kw["exclude"] == ["DNA1"] and kw["order"] == "name" and kw["showValues"] is False
+        assert kw["minPct"] == 0.1 and kw["features"] is None
 
 
 def test_d4_many_features_show_the_top_of_each_group_with_show_all():
@@ -368,10 +396,15 @@ def test_principles_03_owner_04_through_scimap_pro(tmp_path):
     work = _work(genes, mode="st-cell")
     ranked = figures.draw("markers", {"label": "rankFeatures", "inputs": {"source": "kmeans"}}, str(path),
                           work, "ranked", {})
-    assert not ranked.get("error"), ranked
-    bars = [t for t in ranked["figure"]["data"] if t["type"] == "bar"]
-    assert len(bars) == 12 and all(t["visible"] for t in bars)
-    assert [t["name"] for t in bars][:3] == ["0", "1", "2"]
+    # Top markers is drawn by the page from the step's summary: nothing drawn here, no error.
+    assert not ranked.get("error") and "figure" not in ranked, ranked
+    from plexora.plugins.scimap.server import results
+
+    body = results.markers_summary(str(path), "rankFeatures", "kmeans", work)
+    groups = {r[0] for r in body["table"]["rows"]}
+    # Every group, every feature: what the page's dots, bars and heatmap read.
+    assert len(groups) == 12 and len(body["table"]["rows"]) == 12 * len(genes)
+    assert sorted(groups, key=int)[:3] == ["0", "1", "2"] and "hidden" in body and "prevalence" in body
     violin = figures.draw("cluster", {"label": "kmeans"}, str(path), work, "violin", {"markers": ["G0"]})
     assert not violin.get("error"), violin
     assert violin["figure"]["layout"].get("yaxis", {}).get("type") != "log"

@@ -18,7 +18,7 @@ window.ScimapViews = (function () {
     const { h, icon, iconButton } = window.ScimapDom;
 
     // Views that need the row to themselves.
-    const WIDE = new Set(["heatmap", "dotplot", "embedding", "markers", "correlation"]);
+    const WIDE = new Set(["heatmap", "dotplot", "embedding", "markers", "correlation", "ranked", "ranked_dots", "ranked_heat"]);
 
     const steps = new Map(); // cellId -> {cell, run, ctx, catalogue, panels, hooks, grid}
     const drawn = new Map(); // view key -> Promise<entry>
@@ -630,6 +630,12 @@ window.ScimapViews = (function () {
         return null;
     }
 
+    /** A Top markers view's settings: its defaults, the panel's own, and the display its card stands for (a
+     *  display saved before the cards were split never wins over the card). */
+    function markerOpts(view, p) {
+        return Object.assign({}, view.defaults || {}, p.opts || {}, { display: (view.defaults || {}).display || "bars" });
+    }
+
     function paintPlot(s, p, reg) {
         const view = viewOf(s, p.view);
         const host = reg.host;
@@ -641,6 +647,17 @@ window.ScimapViews = (function () {
             host.style.minHeight = "";
             caption(reg, view.name === "Table" ? "The numbers" : view.name, "");
             host.append(h("div.sm-view-table", null, s.hooks.table ? s.hooks.table() : h("p.sm-figure-error", null, "No table for this step.")));
+            return;
+        }
+        if (view.kind === "markers") {
+            // Find markers' Top markers (scimapMarkers.js): drawn here from the step's summary, so a change of
+            // display or setting is applied at once and nothing is asked of the server.
+            host.style.minHeight = "";
+            caption(reg, view.name, "");
+            const node = s.hooks.markers && window.ScimapMarkers
+                ? s.hooks.markers(markerOpts(view, p), s.cell.id + "/" + p.id) : null;
+            host.textContent = "";
+            host.append(node || h("p.sm-figure-error", null, "No ranking for this step."));
             return;
         }
         if (view.kind === "rows") {
@@ -715,7 +732,9 @@ window.ScimapViews = (function () {
         const scatter = Object.assign({}, entry.scatter, { cmap: p.opts.cmap || null });
         const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
             notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter,
-            leading: twin(s) && (p.view === "before" || p.view === "after") ? h("span.sm-emb-twin", null, view.name) : null,
+            // Which of the pair this is, a tag the eye finds first: Before grey, After tinted.
+            leading: twin(s) && (p.view === "before" || p.view === "after")
+                ? h("span.sm-emb-twin.is-" + p.view, null, p.view === "before" ? "Before correction" : "After correction") : null,
             trailing: [customizeButton(s, p)], legendExtras: quickSegments(s, p),
             onAnnotate: () => s.ctx.inspect(s.cell.id, p.id, "annotate"),
             // A colour, point size or colour map chosen on the plot is the
@@ -838,11 +857,21 @@ window.ScimapViews = (function () {
         return a >= 100 ? String(Math.round(value)) : a >= 1 ? value.toFixed(1) : value.toPrecision(2);
     }
 
-    function onlyLabel(opt, value) {
-        if (opt === "from") return "Only from " + value;
-        if (opt === "to") return "Only to " + value;
+    /** A plain "Only ..." for a click on a pair matrix. Cell-cell interaction: rows are the cells looked at, columns
+     *  their neighbors; distance: from the row's cells to the column's. */
+    function onlyLabel(opt, value, tool) {
+        if (tool === "interaction") {
+            if (opt === "from") return value + " with every cell type";
+            if (opt === "to") return "Every cell type next to " + value;
+        }
+        if (opt === "from") return "From " + value + " to every cell type";
+        if (opt === "to") return "Every cell type to " + value;
         return "Only " + value;
     }
+
+    // An axis category the figure labels with its cell count ("T cell (n=4,052)"): the category alone, for the
+    // menu's words and for what a click narrows to (a filter on "T cell (n=4,052)" matched nothing).
+    const bareCategory = (v) => (typeof v === "string" ? v.replace(/\s*\(n=[\d,.]+\)\s*$/, "") : v);
 
     function drill(where, ev) {
         const s = step(where.cellId);
@@ -854,18 +883,28 @@ window.ScimapViews = (function () {
         if (!Object.keys(axes).length) return;
         const horizontal = pt.data && pt.data.orientation === "h";
         const vals = {
-            x: horizontal ? pt.y : pt.x,
-            y: horizontal ? pt.x : pt.y,
+            x: bareCategory(horizontal ? pt.y : pt.x),
+            y: bareCategory(horizontal ? pt.x : pt.y),
             series: pt.data && pt.data.name,
         };
+        const tool = s.cell.tool;
         const value = pt.z !== undefined ? pt.z : (axes.y ? null : vals.y);
         const parts = [];
         if (axes.y && vals.y !== undefined) parts.push(String(vals.y));
         if (axes.x && vals.x !== undefined) parts.push(String(vals.x));
-        let head = parts.join(axes.x && axes.x.role === "to" ? " → " : " · ");
+        let head = parts.join(tool === "interaction" ? " next to " : axes.x && axes.x.role === "to" ? " → " : " · ");
         if (axes.series && vals.series) head += " · " + vals.series;
-        if (value !== null && value !== undefined && value !== "") head += "   " + fmt(value);
-        const items = [{ label: head, heading: true }];
+        const items = [];
+        if (tool === "interaction" && typeof value === "number" && isFinite(value)) {
+            // The matrix's number said in words: the log2 ratio of neighbors to chance.
+            const said = Math.abs(value) < 0.05 ? "About as often as chance"
+                : (value > 0 ? "More" : "Fewer") + " neighbors than chance";
+            items.push({ label: head, heading: true },
+                { label: said + " (log2 " + (value > 0 ? "+" : "−") + fmt(Math.abs(value)) + ")", heading: true });
+        } else {
+            if (value !== null && value !== undefined && value !== "") head += "   " + fmt(value);
+            items.push({ label: head, heading: true });
+        }
         const fill = (text) => String(text).replace(/\{(\w+)\}/g, (_, a) => (vals[a] === undefined ? "" : String(vals[a])));
         const offered = new Set((s.catalogue.views || []).map((v) => v.id));
         (view.actions || []).forEach((a) => {
@@ -894,8 +933,8 @@ window.ScimapViews = (function () {
             if (!a || v === undefined || v === null) return;
             const c = control(s, a.opt);
             if (a.opt && (view.controls || []).includes(a.opt) && c && c.type === "multi" && c.choices.includes(String(v)) &&
-                !covered.has(a.opt + ":" + axis) && !items.some((it) => it.label === onlyLabel(a.opt, v))) {
-                items.push({ label: onlyLabel(a.opt, v), icon: "check", onSelect: () => setOpt(s.cell.id, p.id, a.opt, [String(v)]) });
+                !covered.has(a.opt + ":" + axis) && !items.some((it) => it.label === onlyLabel(a.opt, v, tool))) {
+                items.push({ label: onlyLabel(a.opt, v, tool), icon: "check", onSelect: () => setOpt(s.cell.id, p.id, a.opt, [String(v)]) });
             }
             if (a.column && s.ctx.viewColumn) {
                 if (!tissue.has(a.column)) tissue.set(a.column, []);
@@ -903,9 +942,9 @@ window.ScimapViews = (function () {
             }
         });
         // Both kinds of a pair are one look at the tissue, not two.
-        tissue.forEach((values, column) => items.push({ label: "Show " + values.join(" and ") + " in the tissue", icon: "image",
+        tissue.forEach((values, column) => items.push({ label: (values.length > 1 ? "Show both" : "Show " + values[0]) + " in the tissue", icon: "image",
             onSelect: () => s.ctx.viewColumn(column, values) }));
-        if (items.length < 2) return;
+        if (items.filter((it) => !it.heading).length < 1) return;
         const e = ev.event || {};
         if (!drillAnchor || !drillAnchor.isConnected) {
             drillAnchor = h("span.sm-drill-anchor", { "aria-hidden": "true" });
@@ -1027,6 +1066,12 @@ window.ScimapViews = (function () {
         if (!s || !p) return false;
         const view = viewOf(s, p.view);
         if (view.kind === "table" || view.kind === "embedding") return false;
+        if (view.kind === "markers") {
+            if (!s.hooks.markersCsv) return false;
+            const [head, rows] = s.hooks.markersCsv(markerOpts(view, p));
+            window.ScimapPlots.csv(((s.run.effective || {}).label || s.cell.tool) + "_" + p.view + ".csv", head, rows);
+            return true;
+        }
         const entry = await fetchEntry(s, p);
         if (view.kind === "rows") {
             if (!entry || !entry.table) return false;

@@ -1251,10 +1251,20 @@ window.ScimapEmbed = (function () {
                 const off = new Uint8Array(65536);
                 hidden.forEach((code) => { off[code] = 1; });
                 if (hidden.size) shown = new Uint8Array(n);
+                // `focus` (Name groups' preview): one group in its colour, every other cell a faint grey, so the
+                // group is read against the whole tissue.
+                const focus = this.o.focus !== undefined && this.o.focus !== null
+                    ? (meta.categories || []).map(String).indexOf(String(this.o.focus)) : -1;
+                const faint = [211, 217, 226];
+                const faintAlpha = Math.round(alpha * 0.5);
                 for (let i = 0, o = 0; i < n; i += 1, o += 4) {
                     const code = values[i];
                     if (off[code]) continue;
                     if (shown) shown[i] = 1;
+                    if (focus >= 0 && code !== focus) {
+                        rgba[o] = faint[0]; rgba[o + 1] = faint[1]; rgba[o + 2] = faint[2]; rgba[o + 3] = faintAlpha;
+                        continue;
+                    }
                     const c = code === MISSING ? none : table[code] || none;
                     rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2];
                     rgba[o + 3] = code === MISSING ? noneAlpha : alpha;
@@ -2953,7 +2963,9 @@ window.ScimapEmbed = (function () {
                 this.placeholder.replaceWith(this.root);
                 this.placeholder = null;
             }
-            requestAnimationFrame(() => this.resize());
+            // The cells framed again at the new size, both ways: a larger copy of the same view is not what
+            // fullscreen is for (owner 2026-12-07).
+            requestAnimationFrame(() => { this.resize(); if (this.gl) this.gl.fit(false); });
         }
 
         resize() {

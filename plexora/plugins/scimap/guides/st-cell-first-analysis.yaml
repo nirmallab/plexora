@@ -22,6 +22,7 @@ stages:
   - {id: distance, title: How far apart the types are, module: distance, requires: [cluster]}
   - {id: interaction, title: Who is next to whom, module: interaction, requires: [cluster]}
   - {id: neighborhoods, title: Recurring neighborhoods, module: neighborhoods, requires: [cluster]}
+  - {id: name_neighborhoods, title: Name the neighborhoods, module: name_neighborhoods, requires: [neighborhoods], optional: true}
   - {id: svg, title: Genes patterned in space, module: svg, requires: [normalize], optional: true}
   - {id: compare, title: Compare groups of samples, module: compare, requires: [cluster], when: {images: {min: 2}}, optional: true}
   - {id: tissue, title: Check results on the tissue, module: tissue, optional: true}

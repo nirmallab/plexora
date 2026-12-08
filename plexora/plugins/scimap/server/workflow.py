@@ -733,8 +733,8 @@ def final_summary(document, work, listed, bits=None) -> dict:
             "sections": [{"id": "computed", "title": "Computed", "items": sentences},
                          {"id": "could_mean", "title": "Could mean", "items": hypotheses},
                          {"id": "look_next", "title": "Look next", "items": look}],
-            "actions": [{"id": "figure", "label": "Make a figure"},
-                        {"id": "export", "label": "Export report"}, action]}
+            # No "Make a figure" (owner 2026-12-07: every plot downloads from its own menu).
+            "actions": [{"id": "export", "label": "Export report"}, action]}
 
 
 #: Which guided steps' intros were read: one person's interface state, kept

@@ -688,8 +688,7 @@ window.ScimapWorkflow = (function () {
     /** BEGINNER-13: the guided analysis's last card, under the last step: one
      *  heading, the replicate caveat as one line under it, the findings
      *  (Computed, each with its check, then Interpretation; BIOLOGIST-12),
-     *  each linked to its step, Look next, and Make a figure / Export report /
-     *  Compare groups. */
+     *  each linked to its step, Look next, and Export report / Compare groups. */
     function finalCard(ws) {
         const w = wf(ws);
         const f = w.final;

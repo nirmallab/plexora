@@ -599,6 +599,17 @@ def controls(c: Ctx) -> dict:
         "group": {"label": "Group", "section": "data", "type": "one", "choices": [""] + c.groups,
                   "labels": {"": "Every group"}},
         "color": {"label": "Color by", "section": "data", "type": "one", "choices": c.colorable},
+        # Find markers' page-drawn view (scimapMarkers.js): how the ranking shows, and what it leaves out.
+        "display": {"label": "Show as", "section": "style", "type": "segment",
+                    "choices": _seg(("dots", "Dots"), ("bars", "Bars"), ("heat", "Heatmap"))},
+        "floor": {"label": "Minimum AUROC", "section": "data", "type": "range", "min": 0.5, "max": 0.95,
+                  "step": 0.05, "unit": "",
+                  "note": "A marker at or under it is never one of a group's top; 0.5 is no difference."},
+        "sort": {"label": "Order markers", "section": "order", "type": "segment",
+                 "choices": _seg(("group", "By group"), ("best", "Strongest"), ("name", "A-Z"))},
+        "values": {"label": "Value labels", "section": "style", "type": "toggle"},
+        "density": {"label": "Density", "section": "style", "type": "segment",
+                    "choices": _seg(("compact", "Compact"), ("comfortable", "Comfortable"))},
         "rank": {"label": "Rank by", "section": "order", "type": "segment",
                  # Short labels: the segments share the sidebar's width equally ("Fold change" was cut).
                  "choices": _seg(("auroc", "AUROC"), ("score", "Score"), ("logFC", "Log FC"))},
@@ -1254,12 +1265,12 @@ CATALOGUE = {
              _distance("chance"), lambda c, o: CHANCE_TITLE, controls=("images", "from", "to", "target_cells", "order"),
              quick=("images",), axes=PAIR, when=lambda c: c.shuffled, defaults=dict(DISTANCE_DEFAULTS),
              actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
-                      {"label": "Only from {y}, to every kind", "set": {"from": "y", "to": None}})),
+                      {"label": "From {y} to every cell type", "set": {"from": "y", "to": None}})),
         View("matrix", "Matrix", "Every pair at once", "grid", "spatialDistance", _distance("matrix"),
              _distance_title, controls=("images", "from", "to", "averaged", "scale", "target_cells", "order"),
              quick=("images", "scale"), axes=PAIR, defaults=dict(DISTANCE_DEFAULTS),
              actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
-                      {"label": "Only from {y}, to every kind", "set": {"from": "y", "to": None}},
+                      {"label": "From {y} to every cell type", "set": {"from": "y", "to": None}},
                       {"label": "{y} by distance to {x}, in the tissue", "view": "tissue", "set": {"target": "x"}})),
         View("distribution", "Distribution", "The spread behind a median", "violin", "spatialDistance",
              _distance("distribution"),
@@ -1285,8 +1296,8 @@ CATALOGUE = {
         View("matrix", "Matrix", "Every pair against chance", "grid", "spatialCooccurrence", _cooccurrence(),
              "Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)",
              controls=("from", "to") + SIGNIFICANCE + ("order",), axes=PAIR, defaults=dict(SIGNIFICANCE_DEFAULTS),
-             actions=({"label": "{y} and {x} in each image", "view": "byimage", "set": {"from": "y", "to": "x"}},
-                      {"label": "Only from {y}, to every kind", "set": {"from": "y", "to": None}})),
+             actions=({"label": "This pair in each image", "view": "byimage", "set": {"from": "y", "to": "x"}},
+                      {"label": "{y} with every cell type", "set": {"from": "y", "to": None}})),
         View("network", "Network", "The pairs that stand out, as a graph", "network", "spatialCooccurrence",
              _cooccurrence(kind="network"), "Pairs that are neighbors more or less than chance",
              controls=("from", "to") + SIGNIFICANCE, defaults=dict(SIGNIFICANCE_DEFAULTS)),
@@ -1342,20 +1353,64 @@ def _hist(c, o):
 #: What a Top markers panel can rank by, and its axis title.
 RANKS = {"auroc": "AUROC (0.5 = no difference)", "score": "Score", "logFC": "log fold change"}
 
+#: Top markers' settings, every display.
+RANKED_CONTROLS = ("top", "floor", "all", "groups", "markers", "rank", "sort", "values", "density")
+
+
+def _ranked_groups(c, o):
+    """The groups a Top markers view shows: the ones chosen, else the older one-group setting, else every one."""
+    chosen = [g for g in (o.get("groups") or []) if g in c.groups]
+    if chosen:
+        return chosen
+    one = _pick_group(c, o)
+    return [one] if one else None
+
+
+def _ranked_kw(style):
+    """SCIMAP Pro's `pl.rankFeatures` for a Top markers view, with the page's rule (scimapMarkers.js): never a
+    stain or a control probe, a group's top only above the floor (AUROC 0.5) and from `topmarkers.PREVALENCE`
+    of its cells. A SCIMAP Pro before `style="dots"` takes only the first four (`figures.export` says so)."""
+    from plexora.plugins.scimap.server import install, topmarkers
+
+    def kw(c, o):
+        rank = o.get("rank") if o.get("rank") in RANKS else "auroc"
+        out = dict(label=c.label, groups=_ranked_groups(c, o), nFeatures=int(o.get("top") or 5), sortBy=rank)
+        if not install.has_param("pl.rankFeatures", "minPct"):
+            return out
+        floor = float(o.get("floor") or 0.5) if rank == "auroc" else 0.0
+        markers = [m for m in (o.get("markers") or []) if m in c.markers]
+        out.update(style=style, minValue=floor, minPct=topmarkers.PREVALENCE, exclude=list(c.hidden) or None,
+                   order=o.get("sort") if o.get("sort") in ("group", "best", "name") else "group",
+                   colors=_custom_colors(c, c.group), showValues=o.get("values") is not False,
+                   features=markers or ([m for m in c.markers if m not in set(c.hidden)] if o.get("all") else None))
+        return out
+    return kw
+
+
+def _ranked(view_id, name, hint, icon, style):
+    return View(view_id, name, hint, icon, "rankFeatures", _ranked_kw(style),
+                lambda c, o: "Top markers of each group" if not _ranked_groups(c, o)
+                else "Top markers of " + ", ".join(_ranked_groups(c, o)),
+                controls=RANKED_CONTROLS, kind="markers",
+                # One statistic in the headline, the plot and its scale (INTERPRETATION-R5-08, UX-R5-18): AUROC, as
+                # the headline ranks; a ranking SCIMAP Pro made without AUROC falls back to its score.
+                defaults={"display": {"bar": "bars", "heatmap": "heat"}.get(style, style), "top": 5, "rank": "auroc",
+                          "floor": 0.5, "sort": "group", "values": True, "density": "compact"})
+
 CATALOGUE["markers"] = (
     # Every group at once, a small panel each (OWNER-04, PR-3): SCIMAP Pro's
     # page figure is one group per menu state, and figures.restyle lays those
     # out side by side. The Group setting narrows it to one group.
-    View("ranked", "Top markers", "The markers that set each group apart", "hbars", "rankFeatures",
-         lambda c, o: dict(label=c.label, groups=[_pick_group(c, o)] if _pick_group(c, o) else None,
-                           nFeatures=int(o.get("top") or 5),
-                           sortBy=o.get("rank") if o.get("rank") in RANKS else "auroc"),
-         lambda c, o: f"Top markers of {_pick_group(c, o)}" if _pick_group(c, o) else "Top markers of each group",
-         controls=("group", "top", "rank"), quick=("group",),
-         # One statistic in the headline, the bars and their axis (INTERPRETATION-R5-08, UX-R5-18): AUROC,
-         # as the headline ranks; a ranking SCIMAP Pro made without AUROC falls back to its score
-         # (figures.prepare).
-         defaults={"top": 5, "rank": "auroc"}),
+    # Drawn by the page from the step's stored ranking (`results.markers_summary`'s table: every group x every
+    # feature), as bars, dots or a heatmap (scimapMarkers.js): one view card each in the sidebar, as every other
+    # step's plots are chosen; a setting never reruns or redraws on the server. The download is SCIMAP Pro's own
+    # figure of the same ranking and settings (`_ranked_kw`). Bars first: the view a step opens on (owner
+    # 2026-12-07).
+    _ranked("ranked", "Top markers", "The markers that set each group apart, a panel each", "hbars", "bar"),
+    _ranked("ranked_dots", "Top markers: dots", "Every group against the markers that lead any of them",
+            "dots", "dots"),
+    _ranked("ranked_heat", "Top markers: heatmap", "Each marker's AUROC in each group, as colour", "grid",
+            "heatmap"),
     HEATMAP, DOTPLOT, TABLE,
 )
 def _compare_title(c, o) -> str:
@@ -1768,7 +1823,8 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
          "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
-         "significant", "pval", "heat", "cmap", "compare", "basis", "sample", "target_cells"}
+         "significant", "pval", "heat", "cmap", "compare", "basis", "sample", "target_cells",
+         "display", "floor", "sort", "values", "density"}
 
 
 def clean_opts(opts) -> dict:

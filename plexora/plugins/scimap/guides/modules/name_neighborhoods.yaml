@@ -1,0 +1,57 @@
+id: name_neighborhoods
+tool: name_groups
+title: Name the neighborhoods
+summary: Give each neighborhood a name; the same name on several neighborhoods joins them.
+# Done by a Name groups step on a neighborhoods column, never by the one that named the clusters.
+done_when: {cell: {tool: name_groups, is: result, source_role: neighborhoods}}
+intro:
+  what: >-
+    Gives each neighborhood a name you choose, such as Tumor core, Tumor edge or Immune aggregate.
+  why: >-
+    Neighborhood numbers mean nothing on their own and change between runs. Names make the later
+    plots readable, and giving two neighborhoods the same name merges them into one.
+  how: >-
+    Read what each neighborhood holds, type a name for each, then press Save names. A new column is
+    written; the neighborhoods' own column stays as it is.
+steps:
+  - id: add
+    title: What is each neighborhood?
+    target: {anchor: tool, tool: name_groups}
+    text:
+      why: >-
+        A neighborhood is a recurring mixture of {unit} kinds. Naming it is a judgment from what it
+        holds and where it sits in the tissue.
+      how: Press **Name groups** in the tool list to add a step for the neighborhoods.
+    complete: {when: {cell: {tool: name_groups, is: present, source_role: neighborhoods}}, on: click}
+    bind: {cell: {tool: name_groups, pick: new}}
+    advance: auto
+    docs:
+      - {label: "tl.rename reference", url: "https://pro.scimap.xyz/api/tl/rename/"}
+  - id: table
+    title: Name each neighborhood
+    target: {anchor: cell.form, cell: "@add"}
+    text:
+      how: |-
+        **Groups** opens on the neighborhoods column; if it shows the clusters, choose the neighborhoods there. Each row is one neighborhood with its size. Type a **Name** for each.
+
+        - Describe what it holds: mostly tumor, tumor with immune cells, stroma with vessels.
+        - The same name on several neighborhoods merges them into one.
+        - A neighborhood you leave without a name keeps its number in the new column.
+        - The eye in **Preview** shows where that neighborhood is in the tissue.
+      more: >-
+        Two neighborhoods that hold the same mixture are worth merging. One that mixes two kinds
+        of region cannot be split by naming: run Neighborhood detection again with more
+        neighborhoods.
+    advance: manual
+  - id: run
+    title: Save the names
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: >-
+        Press **Save names**. A new column is written; the neighborhoods' own column stays as it is.
+      done: The neighborhood names are in the column {@add.label}.
+      outdated: >-
+        The neighborhoods it names have changed, so the names may no longer fit. Check them and
+        save again, or keep the earlier result.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
