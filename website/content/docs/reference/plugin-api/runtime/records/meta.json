@@ -4,6 +4,7 @@
     "list-projects",
     "project-info",
     "update-project",
+    "delete-project",
     "preview-table",
     "create-table-project",
     "table-spans-images",
