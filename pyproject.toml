@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "plexora"
-version = "0.0.62"
+version = "0.0.63"
 description = "OpenSeadragon-based cellular image viewing and analysis tool."
 readme = "README.md"
 authors = [{ name = "BioCognia", email = "support@biocognia.com" }]
@@ -48,7 +48,7 @@ dependencies = [
     # Stdlib-only at import; it verifies certificates with `cryptography`
     # (imported only when a Pro feature or the licence status is asked for)
     # and locates its files with platformdirs.
-    "biocognia>=0.1.3,<0.2",
+    "biocognia>=0.1.4,<0.2",
     # Biocognia Intelligence (the `biocognia` app), installed with every
     # BioCognia product: Plexora registers in it (plexora_intelligence/) and,
     # in a SCIMAP Pro workspace, its tools -- its Pro AI gating and QC on a Pro
@@ -59,13 +59,13 @@ dependencies = [
     # 0.2 ignores both. 0.3.1 hands Plexora an image a person adds to a
     # workspace (`imports()`, the `import_image` guest tool); 0.3.0 only
     # labels it.
-    "biocognia-intelligence>=0.2.1,<0.4",
+    "biocognia-intelligence>=0.3.6,<0.4",
     # The marker graph SCIMAP Pro reads too (`plexora.ai.vocabulary` builds
     # its entries from it, `autogate.biology` its tissue and disease
     # contexts): markers, their relations and the overlay a user or an agent
     # adds to. Data and pure numpy; it brings platformdirs and scipy, both
     # here already.
-    "biocognia-markers>=0.2.6,<0.3",
+    "biocognia-markers>=0.2.7,<0.3",
     "Flask>=3.1",
     "fsspec>=2024.12",
     # Declared rather than leaned on transitively: gating reads and writes
@@ -158,13 +158,13 @@ dependencies = [
     # extra, because Auto Gating and Auto QC are core features gated by the
     # licence, like the biocognia client above. Stdlib-only at import; it adds
     # pydantic and pyyaml, both already here.
-    "spatialagents>=0.2,<0.3",
+    "spatialagents>=0.2.7,<0.3",
     # Which images, masks and tables under a folder belong together
     # (server/models/dataset_plan.py, import_proposal's name rules): the
     # grouping rules, shared with SCIMAP Pro so both pair a folder the same
     # way. Core because the dataset builder is. Stdlib-only at import without
     # its `mcp` extra; the bridge extra below adds that.
-    "spatialbridge>=0.2.1,<0.3",
+    "spatialbridge>=0.2.4,<0.3",
     # Called at import of the package itself (plexora/__init__.py), to cap the
     # BLAS thread pool before sklearn deadlocks in a threaded server.
     "threadpoolctl>=3.6.0",
@@ -294,7 +294,7 @@ ai = [
 # works alone; without it the bridge capabilities answer
 # `capability_unavailable` with this install line.
 bridge = [
-    "spatialbridge[mcp]>=0.2.1,<0.3",
+    "spatialbridge[mcp]>=0.2.4,<0.3",
 ]
 # Video Studio's server-side encoder (plexora/plugins/video_studio): an ffmpeg
 # binary, run only as a separate process -- never imported or linked. The
