@@ -5836,3 +5836,32 @@ def overlay_column(notebook_id, column, cell_id=None) -> dict:
         except Exception:  # noqa: BLE001
             pass
     return {"overlay": overlay.public(record), "annotation": overlay.ANNOTATION}
+
+
+def embedding_edges(notebook_id, image, *, column=None, a=None, b=None, radius=None, knn=None, cell_id=None,
+                    data_id=None) -> bytes:
+    """Neighbouring cells of one image as row pairs (the tissue viewer's edge layer)."""
+    from plexora.plugins.scimap.server import embedding
+
+    _, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
+    try:
+        with _reading(work["path"]):
+            meta, pairs = embedding.edges(work, image, column=column, a=a, b=b, radius=radius, knn=knn)
+    except KeyError as exc:
+        raise RunError("invalid_input", f"The working file has no {exc.args[0]}.") from exc
+    except ValueError as exc:
+        raise RunError("invalid_input", str(exc)) from exc
+    return embedding.pack({**meta, "stamp": work.get("mtime")}, [("pairs", pairs)])
+
+
+def embedding_links(notebook_id, image, *, column, source, target, cell_id=None, data_id=None) -> bytes:
+    """Each `source` cell of one image joined to its nearest `target` cell (the tissue viewer's link layer)."""
+    from plexora.plugins.scimap.server import embedding
+
+    _, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
+    try:
+        with _reading(work["path"]):
+            meta, pairs, dist = embedding.links(work, image, column=column, source=source, target=target)
+    except KeyError as exc:
+        raise RunError("invalid_input", f"The working file has no {exc.args[0]}.") from exc
+    return embedding.pack({**meta, "stamp": work.get("mtime")}, [("pairs", pairs), ("distance", dist)])

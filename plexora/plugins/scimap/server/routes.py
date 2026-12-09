@@ -16,6 +16,7 @@ starts a worker in a browser tab.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 
@@ -1770,3 +1771,107 @@ def celltypes_library(notebook_id):
     path = _phenocall(lambda: phenostep.save(work, params, str(body.get("name") or ""),
                                              overwrite=bool(body.get("overwrite"))), "workflows")
     return _ok(path=path, saved=_phenocall(phenostep.library, "workflows"))
+
+
+# -- the tissue viewer: the image under a map's cells (server/tissue.py) ------------------------------------------
+
+
+def _tissue_project(notebook_id, project):
+    """The project, when it is one of this notebook's: a tile URL never reads another project's pixels."""
+    document = store.load(notebook_id)
+    projects = [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
+    if str(project) not in projects:
+        raise RunError("invalid_input", "That image is not one of this notebook's.")
+    return str(project)
+
+
+def _tile_response(data, mimetype, version):
+    """A tile, cached for good when its address names the image's current version (as the main viewer's tiles)."""
+    from flask import Response
+
+    response = Response(data, mimetype=mimetype)
+    if version and request.args.get("c") == version:
+        response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    else:
+        response.headers["Cache-Control"] = "private, no-cache"
+    response.headers["ETag"] = '"' + hashlib.sha1(data).hexdigest()[:20] + '"'
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/tissue/frame", methods=["GET"])
+@_guarded
+def tissue_frame(notebook_id):
+    """Where one image's pixels sit under a map's cells, its channels and their windows; or why there is none."""
+    from plexora.plugins.scimap.server import tissue
+
+    found = tissue.frame(notebook_id, request.args.get("image") or "", cell_id=request.args.get("cell") or None,
+                         data_id=request.args.get("data") or None)
+    if not found.get("none"):
+        found = dict(found)
+        windows = {}
+        for name in found.get("channels") or []:
+            if found.get("kind") == "brightfield":
+                break
+            try:
+                windows[name] = tissue.window(found["project"], name)
+            except Exception:  # noqa: BLE001 - one unreadable channel does not cost the frame
+                continue
+        found["windows"] = windows
+    return _ok(frame=found)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/tissue/tile/<project>/<int:level>/<int:x>_<int:y>.webp",
+                 methods=["GET"])
+@_guarded
+def tissue_tile(notebook_id, project, level, x, y):
+    """One 512-pixel tile of one channel (`ch`), 8-bit grey over the channel's window; RGB for brightfield."""
+    import time
+
+    from plexora.plugins.scimap.server import tissue
+
+    project = _tissue_project(notebook_id, project)
+    started = time.perf_counter()
+    data, mimetype = tissue.tile(project, request.args.get("ch") or "", level, x, y)
+    response = _tile_response(data, mimetype, request.args.get("c") and tissue._image_stamp(project))  # noqa: SLF001
+    response.headers["Server-Timing"] = f"tile;dur={(time.perf_counter() - started) * 1000:.1f}"
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/tissue/labels/<project>/<int:level>/<int:x>_<int:y>.png",
+                 methods=["GET"])
+@_guarded
+def tissue_labels(notebook_id, project, level, x, y):
+    """The cell mask's labels under one tile (RGBA = uint32 little-endian), where cells are legible."""
+    import time
+
+    from plexora.plugins.scimap.server import tissue
+
+    project = _tissue_project(notebook_id, project)
+    started = time.perf_counter()
+    data, mimetype = tissue.label_tile(project, level, x, y)
+    response = _tile_response(data, mimetype, request.args.get("c") and tissue._image_stamp(project))  # noqa: SLF001
+    response.headers["Server-Timing"] = f"labels;dur={(time.perf_counter() - started) * 1000:.1f}"
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/embedding/edges.bin", methods=["GET"])
+@_guarded
+def embedding_edges(notebook_id):
+    """Neighbouring cells of one image, as row pairs: within `radius`, or each cell's `knn` nearest; with
+    `column`, `a`, `b`, only pairs of an `a` and a `b` cell."""
+    args = request.args
+    number = lambda k: float(args[k]) if args.get(k) not in (None, "") else None  # noqa: E731
+    return _binary(notebooks.embedding_edges(
+        notebook_id, args.get("image") or "", column=args.get("column") or None, a=args.get("a") or None,
+        b=args.get("b") or None, radius=number("radius"), knn=int(number("knn") or 0) or None,
+        cell_id=args.get("cell") or None, data_id=args.get("data") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/embedding/links.bin", methods=["GET"])
+@_guarded
+def embedding_links(notebook_id):
+    """Each `source` cell of one image joined to its nearest `target` cell, with the distance."""
+    args = request.args
+    return _binary(notebooks.embedding_links(
+        notebook_id, args.get("image") or "", column=args.get("column") or "", source=args.get("source") or "",
+        target=args.get("target") or "", cell_id=args.get("cell") or None, data_id=args.get("data") or None))
