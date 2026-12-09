@@ -326,6 +326,10 @@ def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, s
             if finding["id"] in missing:
                 entry = decisions.setdefault(finding["id"], {})
                 entry.update(choice=finding.get("suggest") or "keep", by="suggestion")
+                if finding["id"] == qcfindings.CYCLES and ledger.get("cycles"):
+                    # The cut and the images out SCIMAP Pro suggests, as the page's "use the suggestions" fills them.
+                    entry.setdefault("through", ledger["cycles"].get("suggest_through"))
+                    entry.setdefault("out", list(ledger["cycles"].get("suggest_out") or []))
         missing = []
     if missing:
         titles = [f["title"] for f in ledger["findings"] if f["id"] in missing]

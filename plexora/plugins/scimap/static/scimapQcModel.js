@@ -27,14 +27,19 @@ window.ScimapQcModel = (function () {
         if (!cycles) return null;
         const made = (decisions || {})[CYCLES] || {};
         const t = Number(made.through);
-        return made.through !== undefined && made.through !== null && Number.isFinite(t) ? t : Number(cycles.suggest_through || 0);
+        return made.through !== undefined && made.through !== null && Number.isFinite(t) ? t
+            : Number(cycles.start_through || cycles.suggest_through || 0);
     }
 
-    function outOf(ledger, decisions) {
+    /** The images left out whole for cell loss (qcledger.out_of): the ones chosen, else none; SCIMAP Pro's
+     *  suggested images only when the suggestions are taken for an undecided cycles finding. */
+    function outOf(ledger, decisions, suggested) {
         const cycles = ledger.cycles;
         if (!cycles) return [];
         const made = (decisions || {})[CYCLES] || {};
-        return (Array.isArray(made.out) ? made.out : cycles.suggest_out || []).map(String);
+        if (Array.isArray(made.out)) return made.out.map(String);
+        if (suggested && choice(decisions, { id: CYCLES }) === null) return (cycles.suggest_out || []).map(String);
+        return [];
     }
 
     function droppedMarkers(ledger, decisions, suggested) {
@@ -58,7 +63,7 @@ window.ScimapQcModel = (function () {
         const images = ledger.images || [];
         const findings = ledger.findings || [];
         const through = throughOf(ledger, decisions);
-        const outImages = new Set(outOf(ledger, decisions));
+        const outImages = new Set(outOf(ledger, decisions, suggested));
         const cycleFinding = findings.find((f) => f.id === CYCLES) || null;
         const cyclesOn = !!cycleFinding && effectiveChoice(decisions, cycleFinding, suggested) === "exclude";
         const excepted = {};
@@ -138,7 +143,10 @@ window.ScimapQcModel = (function () {
         (ledger.findings || []).forEach((f) => {
             if (choice(out, f) || none.has(f.id)) return;
             out[f.id] = Object.assign({}, out[f.id] || {}, { choice: f.suggest || "keep", by: "suggestion" });
-            if (f.id === CYCLES && ledger.cycles && out[f.id].through === undefined) out[f.id].through = ledger.cycles.suggest_through;
+            if (f.id === CYCLES && ledger.cycles) {
+                if (out[f.id].through === undefined) out[f.id].through = ledger.cycles.suggest_through;
+                if (!Array.isArray(out[f.id].out)) out[f.id].out = (ledger.cycles.suggest_out || []).map(String);
+            }
         });
         return out;
     }

@@ -207,3 +207,35 @@ def test_a_finding_that_flags_no_cell_needs_no_decision(tmp_path):
     assert "small" in qcledger.empty(ledger)
     assert "small" not in qcledger.undecided(ledger, {})
     assert "large" in qcledger.undecided(ledger, {})
+
+
+def _cycles_ledger(suggest_through, suggest_out, images=("a", "b")):
+    cycles = {"column": f"{L}_cycles", "suggest_through": suggest_through, "suggest_out": list(suggest_out),
+              "cycles": [{"index": 1, "stain": "DNA_1", "markers": []},
+                         {"index": 2, "stain": "DNA_2", "markers": ["CD3", "CD8"]},
+                         {"index": 3, "stain": "DNA_3", "markers": ["CD20", "CD68"]}],
+              "panel": {"keep_share": 0.95, "options": [{"kind": "best", "through": 3}]}}
+    found = [{"id": qcfindings.CYCLES, "suggest": "exclude", "suggest_why": "SCIMAP Pro's suggestion."}]
+    qcledger._cycle_suggestion(found, cycles, list(images), ["CD3", "CD8", "CD20", "CD68"])  # noqa: SLF001
+    return {"images": list(images), "findings": found, "cycles": cycles, "rows": [], "markers": []}, found[0]
+
+
+def test_no_image_leaves_for_cell_loss_unless_someone_says_so():
+    """PCA CyCIF, 2026-12-09: SCIMAP Pro named both slides, and Exclude left every cell out."""
+    ledger, _ = _cycles_ledger(3, ["a"])
+    assert qcledger.out_of(ledger, {qcfindings.CYCLES: {"choice": "exclude"}}) == []
+    assert qcledger.out_of(ledger, {}, suggested=True) == ["a"]
+    assert qcledger.out_of(ledger, {qcfindings.CYCLES: {"choice": "exclude", "out": ["b"]}}) == ["b"]
+
+
+def test_a_cut_that_names_every_image_or_drops_most_markers_is_not_suggested():
+    ledger, finding = _cycles_ledger(3, ["a", "b"])
+    assert ledger["cycles"]["suggest_out"] == [] and finding["suggest"] == "exclude"
+    assert "every image out" in finding["suggest_why"]
+    _, early = _cycles_ledger(1, [])
+    assert early["suggest"] == "keep" and "keeps 0 of 4 markers" in early["suggest_why"]
+    # Until a cycle is picked, the finding is counted at SCIMAP Pro's "Most data" option, not at its cut.
+    ledger, _ = _cycles_ledger(1, [])
+    assert qcledger.through_of(ledger, {}) == 3
+    _, fine = _cycles_ledger(2, [])
+    assert fine["suggest"] == "exclude"

@@ -18,7 +18,7 @@ import numpy as np
 from plexora.plugins.scimap.server import qcfindings
 
 #: Bumped when the ledger's shape changes, so a cached one is rebuilt.
-VERSION = 1
+VERSION = 3
 #: Bits a mask may hold and still travel to the page as an exact number.
 MAX_BITS = 52
 #: Most intersections the summary lists.
@@ -98,6 +98,7 @@ def build(path, eff, work, base=None, *, arrays=False, extents=None):
     else:
         images, codes = np.asarray(["all"]), np.zeros(n, dtype=np.int64)
     cycles = _cycles(path, eff, table)
+    _cycle_suggestion(found, cycles, [str(i) for i in images], [str(m) for m in (work or {}).get("markers") or []])
     last = (np.asarray(table.obsValues(cycles["column"]), dtype=np.int64) if cycles
             else np.full(n, -1, dtype=np.int64))
     key = np.stack([codes.astype(np.int64), masks, last], axis=1) if n else np.zeros((0, 3), dtype=np.int64)
@@ -175,15 +176,54 @@ def through_of(ledger, decisions) -> int | None:
     try:
         return int(made["through"])
     except (KeyError, TypeError, ValueError):
-        return int(cycles.get("suggest_through") or 0)
+        # Not chosen yet: where the review starts (`start_through`, set when SCIMAP Pro's cut is not suggested).
+        return int(cycles.get("start_through") or cycles.get("suggest_through") or 0)
 
 
-def out_of(ledger, decisions) -> list:
+def out_of(ledger, decisions, suggested=False) -> list:
+    """The images left out whole for cell loss: the ones chosen, else none. SCIMAP Pro's suggested images only when
+    the suggestions are taken for an undecided cycles finding: an image leaves only when someone says so."""
     cycles = ledger.get("cycles")
     if not cycles:
         return []
     made = (decisions or {}).get(qcfindings.CYCLES) or {}
-    return [str(i) for i in (made["out"] if isinstance(made.get("out"), list) else cycles.get("suggest_out") or [])]
+    if isinstance(made.get("out"), list):
+        return [str(i) for i in made["out"]]
+    if suggested and choice(decisions, {"id": qcfindings.CYCLES}) is None:
+        return [str(i) for i in cycles.get("suggest_out") or []]
+    return []
+
+
+def _cycle_suggestion(found, cycles, images, markers):
+    """What the review suggests for the cycles finding, from SCIMAP Pro's cut. Its rule (the last cycle where every
+    image keeps most of its nuclei; images below a share by the last cycle out) can name every image, or stop so
+    early that most markers go: then that part is not suggested, and why is said."""
+    finding = next((f for f in found if f["id"] == qcfindings.CYCLES), None)
+    if finding is None or not cycles:
+        return
+    notes = []
+    out = [str(i) for i in cycles.get("suggest_out") or []]
+    if out and set(out) >= {str(i) for i in images}:
+        cycles["suggest_out"] = []
+        notes.append("SCIMAP Pro's rule would leave every image out, so no image is suggested out.")
+    through = cycles.get("suggest_through")
+    share = round(100 * float(((cycles.get("panel") or {}).get("keep_share")) or 0.95))
+    if markers and through is not None and all(isinstance(c.get("markers"), list) for c in cycles.get("cycles") or []):
+        later = {str(m) for c in cycles["cycles"] if c["index"] > through for m in c["markers"]}
+        kept = sum(1 for m in markers if str(m) not in later)
+        if kept < len(markers) / 2:
+            best = next((o for o in (cycles.get("panel") or {}).get("options") or [] if o.get("kind") == "best"), None)
+            if best is not None:
+                # Counted and shown at SCIMAP Pro's "Most data" option until someone picks a cycle.
+                cycles["start_through"] = int(best["through"])
+            finding["suggest"] = "keep"
+            finding["suggest_why"] = (
+                f"SCIMAP Pro's cut (the last cycle where every image keeps {share}% of its nuclei) is cycle {through} "
+                f"here, which keeps {kept} of {len(markers)} markers: the loss is too broad for one cut. Compare the "
+                "options, or keep these cells and read late-cycle markers with care.")
+            return
+    if notes:
+        finding["suggest_why"] = finding["suggest_why"] + " " + " ".join(notes)
 
 
 def dropped_markers(ledger, decisions, suggested=False) -> list:
@@ -211,7 +251,7 @@ def impact(ledger, decisions, suggested=False) -> dict:
     images = ledger["images"]
     findings = ledger["findings"]
     through = through_of(ledger, decisions)
-    out_images = set(out_of(ledger, decisions))
+    out_images = set(out_of(ledger, decisions, suggested))
     cycle_finding = next((f for f in findings if f["id"] == qcfindings.CYCLES), None)
     cycles_on = cycle_finding is not None and effective_choice(decisions, cycle_finding, suggested) == "exclude"
     excepted = {}
