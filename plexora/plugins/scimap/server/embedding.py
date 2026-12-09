@@ -721,7 +721,8 @@ def edges(work, image, *, column=None, a=None, b=None, radius=None, knn=None) ->
     from scipy.spatial import cKDTree
 
     values = [v for v in (a, b) if v not in (None, "")]
-    rows, pts, cats, codes = _rows_of(work, image, column, values)
+    # A column with no kinds named: every pair of neighbors (an interaction with no pair chosen yet).
+    rows, pts, cats, codes = _rows_of(work, image, column if values else None, values)
     meta = {"image": image, "column": column, "a": a, "b": b, "radius": radius, "knn": knn, "cut": False}
     if len(rows) < 2:
         return {**meta, "n": 0}, np.zeros(0, dtype=np.int32)

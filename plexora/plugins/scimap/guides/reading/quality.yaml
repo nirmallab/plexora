@@ -6,6 +6,24 @@
 family: quality
 line: 'Could mean: flags in one patch are a local artifact (a fold, an edge). Flags spread evenly are cells far from their image''s usual size or stain.'
 views:
+  overlay:
+    question: Are the flagged cells a staining, segmentation or tissue problem?
+    note:
+      observed: The cells the check flagged, outlined in their flag's color, over the image they came from.
+      hypothesis: Flags that follow a fold, an edge or a bright blob are artifacts of the tissue or the stain.
+    patterns:
+    - see: Flagged cells line a fold, a tear or the tissue edge.
+      may_mean: Damaged tissue; leaving those cells out is safe.
+      or: A real border compartment (check its morphology).
+    - see: Flagged outlines cut through or merge nuclei.
+      may_mean: Segmentation errors.
+      or: Dense tissue where the mask is right but the cells are small.
+    - see: Flagged cells sit under a bright speck or a smear.
+      may_mean: A staining artifact or debris.
+      or: A real bright population (check it in another channel).
+    cannot_conclude: Whether to drop the cells; that is a decision on the study, not on one image.
+    mistakes: Judging at a zoom where the outlines are not drawn yet; zoom in until each cell is outlined.
+    next: Change the check's thresholds, or leave the flagged cells out of the next steps.
   tissue:
     # UX-R5-16: the flag map's own reading, not the generic tissue-map text about cell types.
     question: Where in the tissue are the flagged {units}, and for what reason?

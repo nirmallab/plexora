@@ -357,6 +357,14 @@ window.ScimapEmbed = (function () {
             return this.base + this.nb + "/tissue/labels/" + encodeURIComponent(frame.project) + "/" + level + "/" + x
                 + "_" + y + ".png?c=" + encodeURIComponent(frame.version);
         }
+        /** Neighbors of one image as row pairs: within `radius` or each cell's `knn` nearest, a pair of kinds of
+         *  `column` when `a` and `b` are named (an Image overlay's edges). */
+        edges(image, spec, stamp) {
+            const q = "image=" + encodeURIComponent(image || "") + "&column=" + encodeURIComponent(spec.column || "")
+                + "&a=" + encodeURIComponent(spec.a || "") + "&b=" + encodeURIComponent(spec.b || "")
+                + (spec.knn ? "&knn=" + encodeURIComponent(spec.knn) : "&radius=" + encodeURIComponent(spec.radius || ""));
+            return this.cached(this.key + "|edges|" + q, stamp, () => this.bin(this.at("/embedding/edges.bin?" + q)));
+        }
         /** Each cell of one image joined to its nearest cell of `target` (an Image overlay's links). */
         links(image, spec, stamp) {
             const q = "image=" + encodeURIComponent(image || "") + "&column=" + encodeURIComponent(spec.column || "")
@@ -960,7 +968,10 @@ window.ScimapEmbed = (function () {
             const named = ((this.scatter && this.scatter.overlay && this.scatter.overlay.channels) || [])
                 .filter((n) => have.has(n));
             const names = named.length ? named : [frame.nuclear || (frame.channels || [])[0]].filter(Boolean);
-            return names.slice(0, 6).map((name, k) => ({ name, color: IMAGE_COLORS[k % IMAGE_COLORS.length], visible: true }));
+            // A marker's own stain under its values (a colour scale on the cells): grey, so the scale is the colour.
+            const underScale = named.length === 1 && this.scatter.overlay.legend === "scale";
+            return names.slice(0, 6).map((name, k) => ({ name, visible: true,
+                color: underScale ? "#d9d9d9" : IMAGE_COLORS[k % IMAGE_COLORS.length] }));
         }
 
         /** Open, switch or close the image to match the view and the image chosen. */
@@ -1129,13 +1140,16 @@ window.ScimapEmbed = (function () {
             if (this.canvas.style.visibility !== value) this.canvas.style.visibility = value;
         }
 
-        /** An Image overlay's links (Spatial distance: each cell to its nearest cell of the kind measured to). */
+        /** An Image overlay's lines: links (Spatial distance: each cell to its nearest cell of the kind measured
+         *  to) or edges (Cell-cell interaction: the chosen pair's neighbors). */
         async loadLinks() {
-            const spec = this.tissue ? this.overlaySpec().links : null;
+            const ov = this.tissue ? this.overlaySpec() : {};
+            const spec = ov.links || ov.edges || null;
             const seq = (this.linksSeq = (this.linksSeq || 0) + 1);
             if (!spec || !this.state.info) { this.links = null; this.paintOverlay(); return; }
             try {
-                const got = await this.data.links(this.state.image || "", spec, this.state.info.stamp);
+                const read = ov.links ? this.data.links.bind(this.data) : this.data.edges.bind(this.data);
+                const got = await read(this.state.image || "", spec, this.state.info.stamp);
                 if (seq !== this.linksSeq) return;
                 this.links = { pairs: got.arrays.pairs, cut: Boolean(got.meta.cut) };
             } catch (err) {
@@ -1417,8 +1431,10 @@ window.ScimapEmbed = (function () {
             if (moved || Boolean(spec.overlay) !== Boolean(before.overlay)) {
                 this.syncImage();
             } else if (this.tissue && JSON.stringify(spec.overlay) !== JSON.stringify(before.overlay)) {
+                if (((spec.overlay || {}).focus || null) !== ((before.overlay || {}).focus || null)) this.paintColors();
                 this.paintCellsOnImage();
-                if (JSON.stringify((spec.overlay || {}).links) !== JSON.stringify((before.overlay || {}).links)) this.loadLinks();
+                const lines = (x) => JSON.stringify([(x.overlay || {}).links, (x.overlay || {}).edges]);
+                if (lines(spec) !== lines(before)) this.loadLinks();
             }
         }
 
@@ -1555,7 +1571,9 @@ window.ScimapEmbed = (function () {
                 if (hidden.size) shown = new Uint8Array(n);
                 // `focus` (Name groups' preview): one group in its colour, every other cell a faint grey, so the
                 // group is read against the whole tissue.
-                const want = this.o ? this.o.focus : undefined;
+                // An Image overlay's `focus`: a group clicked on another plot ("Show … on the image").
+                const ovFocus = this.scatter && this.scatter.overlay ? this.scatter.overlay.focus : null;
+                const want = ovFocus !== null && ovFocus !== undefined ? ovFocus : (this.o ? this.o.focus : undefined);
                 const focus = want !== undefined && want !== null
                     ? (meta.categories || []).map(String).indexOf(String(want)) : -1;
                 const faint = [211, 217, 226];

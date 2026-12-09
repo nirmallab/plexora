@@ -6,6 +6,25 @@
 family: expression
 line: 'Could mean: a {feature} high in one group marks that group. Check its spread before naming the group.'
 views:
+  overlay:
+    question: Does each cell's value of the marker follow its stain in the image?
+    note:
+      observed: Each cell filled by its value of the chosen marker, over that marker's own channel when the image
+        has one. The value is what the table holds for the cell; the stain is the pixels it was measured from.
+      hypothesis: A bright cell with a low value, or the reverse, points at segmentation or spillover.
+    patterns:
+    - see: High values sit on cells bright in the stain.
+      may_mean: The measurement follows the image.
+      or: Both are driven by a neighbor's signal (check where the stain sits in the cell).
+    - see: High values on cells whose own stain is dark, next to bright cells.
+      may_mean: Spillover from a neighbor through the segmentation.
+      or: A membrane stain read on a nucleus-only mask.
+    - see: A smooth haze of moderate values over a whole region.
+      may_mean: Background or autofluorescence in that region.
+      or: A real diffuse population (compare the channel's contrast in a clean region).
+    cannot_conclude: How much a group expresses; this is one image read by eye.
+    mistakes: Reading the stain at the wrong contrast; set the channel's range on a clean region first.
+    next: Re-gate the marker, or open a disagreeing cell in the viewer.
   heatmap:
     question: Which {features} are higher in which group?
     patterns:

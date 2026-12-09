@@ -255,3 +255,35 @@ def test_no_image_linked_no_image_overlay():
     assert overlay.when(c)
     spec = views.overlay_spec(overlay, c, {"mask": "nonsense", "range": ["1", "9"]})
     assert spec["mask"] == "outlines" and spec["show"] == "both" and spec["range"] == [1.0, 9.0]
+
+
+def test_a_group_clicked_on_a_heatmap_is_shown_on_the_image(prepared):
+    client, nb, work, info = prepared
+    cluster, label = _clustered(client, nb)
+    figures = _ok(client.get(f"{API}/{nb}/cells/{cluster}/figures"))["figures"]
+    heatmap = next(v for v in figures["catalogue"]["views"] if v["id"] == "heatmap")
+    show = [a for a in heatmap["actions"] if a.get("view") == "overlay"]
+    assert show and show[0]["set"] == {"group": "y"}
+    drawn = _ok(client.post(f"{API}/{nb}/cells/{cluster}/draw", json={"view": "overlay", "opts": {"group": "1"}}))
+    assert drawn["figure"]["scatter"]["overlay"]["focus"] == "1"
+
+
+def test_every_family_with_cells_in_place_has_an_overlay_and_each_reads_its_own_column():
+    from plexora.plugins.scimap.server import views
+
+    with_overlay = {f for f, vs in views.CATALOGUE.items() if any(v.id == "overlay" for v in vs)}
+    assert {"groups", "embedding", "composition", "expression", "distance", "interaction", "neighborhoods",
+            "markers", "proximity", "aggregates", "hotspots", "gradients", "boundary", "quality", "svg",
+            "nbh_labels"} <= with_overlay
+    # No per-cell result, no overlay.
+    assert not with_overlay & {"compare", "association", "survival", "mixed_model", "fold_change", "graph"}
+    c = views.Ctx(tool="expression", label=None, source=None, image="imageid", images=["A"],
+                  markers=["CD3", "CD8"], columns={}, layer="raw", log=None, x="X", y="Y", linked=True)
+    overlay = next(v for v in views.CATALOGUE["expression"] if v.id == "overlay")
+    spec = views.spec("expression", overlay, c, {"markerA": "CD8"})
+    assert spec["scatter"]["color"] == "CD8" and spec["scatter"]["overlay"]["channels"] == ["CD8"]
+    c = views.Ctx(tool="interaction", label="co", source="phenotype", image="imageid", images=["A"], markers=[],
+                  columns={}, layer="raw", log=None, x="X", y="Y", linked=True, graph={"radius": 30.0})
+    overlay = next(v for v in views.CATALOGUE["interaction"] if v.id == "overlay")
+    spec = views.spec("interaction", overlay, c, {"from": ["T"], "to": ["B"], "edges": True})
+    assert spec["scatter"]["overlay"]["edges"] == {"column": "phenotype", "a": "T", "b": "B", "radius": 30.0}

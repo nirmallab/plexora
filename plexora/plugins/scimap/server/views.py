@@ -161,6 +161,8 @@ class Ctx:
     reps: dict | None = None
     #: An image is linked to these cells (a Plexora project the notebook holds): an Image overlay can be shown.
     linked: bool = False
+    #: Cell-cell interaction: the neighbors the step scored, `{radius}` or `{knn}` (its own call's).
+    graph: dict | None = None
 
     @property
     def imaging(self) -> bool:
@@ -289,6 +291,12 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.top = _svg_top(work, label)
     if tool_id == "interaction":
         c.significance = across_test(eff, work)
+        k = eff.get("kwargs") or {}
+        method = k.get("graphMethod", k.get("method"))
+        if method == "knn" and k.get("knn"):
+            c.graph = {"knn": int(k["knn"])}
+        elif k.get("radius"):
+            c.graph = {"radius": float(k["radius"])}
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
         c.group = c.color
@@ -854,18 +862,24 @@ def _heatmap_title(c, o):
 #: The colour bar names the ratio (log2 share in domain / share in tissue); the title stays short enough to fit.
 ENRICHMENT_TITLE = "Each neighborhood against the tissue (log2 ratio)"
 
+#: A group clicked on a plot, shown on the image: the step's Image overlay with that group in its colour and every
+#: other cell faint (offered only where the step has an Image overlay, `catalogue`).
+SHOW_ON_IMAGE = {"label": "Show {y} on the image", "view": "overlay", "set": {"group": "y"}}
+
 HEATMAP = View("heatmap", "Heatmap", "Mean of each {feature} in each group", "grid", "heatmap", _heatmap,
                _heatmap_title,
                controls=("groups", "markers", "top", "all", "layer", "log", "standard", "prevalence", "order"),
                defaults={"order": "name", "top": TOP_EACH, **READING},
                axes={"x": "marker", "y": "group"},
-               actions=({"label": "{x} as violins across groups", "view": "violin", "set": {"markers": "x"}},))
+               actions=({"label": "{x} as violins across groups", "view": "violin", "set": {"markers": "x"}},
+                        SHOW_ON_IMAGE))
 DOTPLOT = View("dotplot", "Dot plot", "Mean and the share of cells expressing", "dots", "dotplot", _dotplot,
                _dotplot_title,
                controls=("markers", "top", "all", "images", "layer", "log", "dotscale", "points"),
                defaults={"points": 1.0, "top": TOP_EACH, **READING},
                axes={"x": "marker", "y": "group"},
-               actions=({"label": "{x} as violins across groups", "view": "violin", "set": {"markers": "x"}},),
+               actions=({"label": "{x} as violins across groups", "view": "violin", "set": {"markers": "x"}},
+                        SHOW_ON_IMAGE),
                # On imaging every cell has an intensity above zero, so the size
                # says nothing: the dot plot there is the gated one (D3).
                when=lambda c: not c.imaging or _gated_dots(c))
@@ -1339,7 +1353,7 @@ CATALOGUE = {
              "grid", "domainEnrichment",
              lambda c, o: dict(domains=c.label, label=f"{c.label}_enrichment",
                                subsetDomains=_clean(o, "groups")),
-             ENRICHMENT_TITLE, controls=("groups",), axes={"y": "group", "x": "kind"},
+             ENRICHMENT_TITLE, controls=("groups",), axes={"y": "group", "x": "kind"}, actions=(SHOW_ON_IMAGE,),
              when=lambda c: c.enriched and bool(c.source)),
         View("holds", "What each holds", "The kinds of cell in each neighborhood", "stacked", "barplot",
              lambda c, o: dict(xAxis=c.group, yAxis=c.source, method="percent",
@@ -1546,8 +1560,9 @@ def overlay_spec(view: View, c: Ctx, o) -> dict:
     cells or one of them, and the step's own part (`View.overlay`)."""
     mask = o.get("mask") if o.get("mask") in ("centroids", "outlines", "filled") else "outlines"
     show = o.get("show") if o.get("show") in ("both", "image", "overlay") else "both"
+    focus = o.get("group") if isinstance(o.get("group"), str) and o.get("group") else None
     out = {"mask": mask, "show": show, "channels": [], "highlight": None, "edges": None, "links": None,
-           "range": None, "legend": "auto"}
+           "range": None, "legend": "auto", "focus": focus}
     rng = o.get("range")
     if isinstance(rng, list) and len(rng) == 2:
         try:
@@ -1792,14 +1807,72 @@ def _distance_links(c, o):
     return {"links": {"column": c.source, "source": source, "target": target}}
 
 
-_with_overlay("groups", "Each group's cells on the image, outlined or filled")
+_with_overlay("groups", "Each group's cells on the image, outlined or filled", controls=("group",))
 _with_overlay("embedding", "The UMAP's colors on the image")
-_with_overlay("neighborhoods", "Each neighborhood on the image", defaults={"mask": "filled"})
+_with_overlay("neighborhoods", "Each neighborhood on the image", defaults={"mask": "filled"}, controls=("group",))
 _with_overlay("distance", "Distance to one kind on the image, with the nearest links",
               extra=_distance_links, controls=("links",), defaults={"links": False})
 _with_overlay("proximity", "The cells the zone reaches, on the image")
 _with_overlay("aggregates", "Each patch on the image", defaults={"mask": "filled"})
 _with_overlay("hotspots", "Hot and cold cells on the image")
+_with_overlay("quality", "The flagged cells on the image: is it the staining, the segmentation or the tissue?")
+_with_overlay("boundary", "Interface and interior cells on the image")
+_with_overlay("svg", "One gene's cells on the image")
+_with_overlay("nbh_labels", "Each neighborhood on the image", defaults={"mask": "filled"}, controls=("group",))
+
+
+def _add_overlay(family, base, hint, **kw):
+    """An Image overlay for a step with no tissue map of its own: `base` is the map it draws, never offered alone."""
+    CATALOGUE[family] = CATALOGUE[family] + (_overlay(base, hint, **kw),)
+
+
+def _marker_shown(c, o):
+    """The marker an expression overlay colours by: the one chosen, else the first."""
+    pick = _clean(o, "markerA")
+    return pick if pick in c.markers else (c.markers[0] if c.markers else None)
+
+
+def _marker_map(c, o):
+    marker = _marker_shown(c, o)
+    return {**_scatter(c, o, marker), "layer": o.get("layer") or c.layer}
+
+
+def _marker_channel(c, o):
+    """The marker's own stain shown under its values, when the image has a channel of that name."""
+    marker = _marker_shown(c, o)
+    return {"channels": [marker] if marker else [], "legend": "scale"}
+
+
+def _pair_edges(c, o):
+    """Cell-cell interaction: the chosen pair's neighbors, as the step scored them, joined by a line."""
+    a = (_clean(o, "from") or [None])[0] if isinstance(_clean(o, "from"), list) else None
+    b = (_clean(o, "to") or [None])[0] if isinstance(_clean(o, "to"), list) else None
+    if not (o.get("edges") and c.graph and c.source):
+        return {}
+    return {"edges": {"column": c.source, "a": a or "", "b": b or a or "", **c.graph}}
+
+
+_add_overlay("expression", View("tissue", "Tissue map", "", "map", "spatialScatterPlot", _marker_map,
+                                lambda c, o: f"{_marker_shown(c, o)} in " + (_one(c, o) or "the tissue"),
+                                controls=("markerA", "image", "layer", "points"), quick=("markerA", "image"),
+                                defaults={"points": 1.0, "markerA": lambda c: c.markers[0] if c.markers else None,
+                                          **READING},
+                                when=lambda c: bool(c.markers) and not c.compared),
+             "One marker's values on the cells, over its own stain", extra=_marker_channel,
+             defaults={"mask": "filled"})
+_add_overlay("interaction", _map("", lambda c, o: f"{_said_first(c.source)}", lambda c, o: c.source,
+                                 when=lambda c: bool(c.images) and bool(c.source)),
+             "The cell types on the image, the chosen pair's neighbors joined", extra=_pair_edges,
+             controls=("from", "to", "edges"), defaults={"edges": True})
+_add_overlay("composition", _map("", lambda c, o: f"{_said_first(c.source)}", lambda c, o: c.source,
+                                 when=lambda c: bool(c.images) and bool(c.source) and not c.per),
+             "Each kind of cell on the image")
+_add_overlay("markers", _map("", lambda c, o: f"{_said_first(c.group)}", lambda c, o: c.group,
+                             when=lambda c: bool(c.images) and bool(c.group)),
+             "The groups the markers were found for, on the image")
+_add_overlay("gradients", _map("", lambda c, o: f"Distance to {_from(c)}", lambda c, o: f"{c.label}_distance",
+                               when=lambda c: bool(c.images) and bool(c.label)),
+             "Each cell's distance to the structure, on the image")
 
 
 FAMILY = {
