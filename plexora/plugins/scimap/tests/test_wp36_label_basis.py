@@ -39,7 +39,7 @@ def labelled(tmp_path_factory):
     """The example image, named by tl.autoPhenotype under `ct` (643 cells settled by spill, 27 by neighbors)."""
     sm, adata = _example()
     warnings.filterwarnings("ignore")
-    out = sm.tl.autoPhenotype(adata, verbose=False, progress=False, label=LABEL)
+    out = sm.sc.phenotype(adata, verbose=False, progress=False, label=LABEL)
     path = tmp_path_factory.mktemp("wp36") / "labelled.h5ad"
     out.write_h5ad(path)
     return str(path), out
@@ -55,7 +55,7 @@ def no_treg(tmp_path_factory):
     X = np.asarray(adata.X, dtype=np.float64).copy()
     X[:, j] = np.where(X[:, cd45] < 0.5, 0.8, X[:, j])
     adata.X = X
-    out = sm.tl.autoPhenotype(adata, verbose=False, progress=False, label=LABEL)
+    out = sm.sc.phenotype(adata, verbose=False, progress=False, label=LABEL)
     path = tmp_path_factory.mktemp("wp36") / "no_treg.h5ad"
     out.write_h5ad(path)
     return str(path), out

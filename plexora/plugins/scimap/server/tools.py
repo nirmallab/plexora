@@ -1142,13 +1142,28 @@ def _tail_checks(area, dna, label, before, fold, tail, in_obs=False):
         fold({f"{label}_dna": "fail", label: "keep"}, QUALITY_REASONS["dna"])
 
 
+def _phenostep():
+    from plexora.plugins.scimap.server import phenostep
+
+    return phenostep
+
+
 def migrate(document) -> dict:
     """Open an older notebook's steps under today's tools, in place."""
+    from plexora.plugins.scimap.server import install
+
     for cell in document.get("cells") or []:
         if cell.get("tool") == "compare" and isinstance(cell.get("params"), dict) \
                 and cell["params"].get("what") in COMPARE_WHAT_OLD:
             # Compare groups' What was "shares" before Statistics: the same call, the new name.
             cell["params"] = {**cell["params"], "what": COMPARE_WHAT_OLD[cell["params"]["what"]]}
+        advanced = (cell.get("params") or {}).get("advanced") if isinstance(cell.get("params"), dict) else None
+        if isinstance(advanced, dict) and "tl.autoPhenotype" in advanced and install.feature_one_phenotype() \
+                and "sc.phenotype" not in advanced:
+            # Advanced lines a strict-rules step saved for tl.autoPhenotype: the same engine is sc.phenotype on
+            # SCIMAP Pro 0.1.38 or newer, and its box is keyed by the name it now has.
+            advanced = {("sc.phenotype" if k == "tl.autoPhenotype" else k): v for k, v in advanced.items()}
+            cell["params"] = {**cell["params"], "advanced": advanced}
         new = LEGACY.get(cell.get("tool"))
         if new is None:
             continue
@@ -1303,7 +1318,7 @@ def column_roles(document, work) -> dict:
             for name in present:
                 if column and name.startswith(f"{column}_"):
                     roles[name] = "flags"
-        elif produces == "labels" and eff.get("key") == "tl.autoPhenotype" and column:
+        elif produces == "labels" and _phenostep().is_graph(eff) and column:
             # Strict cell types write per-cell records beside the label (`<label>_reason`, `_outcome`,
             # `_rationale`, ...): read in the result, not offered as cell labels.
             for suffix in ("outcome", "reason", "rationale", "lineage", "competing"):
@@ -2825,12 +2840,14 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         # The layer it reads was just rewritten, which SCIMAP Pro's ledger
         # cannot see: recompute, never reuse an earlier answer.
         if strict:
-            # The table as a workflow SCIMAP Pro holds strictly (rows with markers) or weighs (suggested rows).
-            call = "tl.autoPhenotype"
+            # The table as a workflow SCIMAP Pro holds strictly (rows with markers) or weighs (suggested rows):
+            # its marker-graph engine, `sc.phenotype` (`tl.autoPhenotype` before SCIMAP Pro 0.1.38).
+            call = install.graph_key()
             kwargs = phenostep.plan_kwargs(p, work, rules, states, label, image, GATED_LAYER)
         else:
-            kwargs = {"phenotype": rules_frame(rules, used), "gate": 0.5, "label": label,
-                      "imageId": image, "layer": GATED_LAYER, "recompute": True}
+            # A step saved before strict rules: the classic gating engine, the same labels on every release.
+            kwargs = install.classic_kwargs(rules_frame(rules, used), gate=0.5, label=label, imageId=image,
+                                            layer=GATED_LAYER, recompute=True)
         gates_revision = _gates.revision(document)
         # The thresholds themselves, stored with the run (proposal A6).
         # The Automatic route names no markers: it reads every gate, so it keeps every one.
@@ -4386,17 +4403,20 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "markers":
         out += [f"By {k.get('groupBy')}", {"wilcoxon": "Wilcoxon"}.get(k.get("method"), "t-test")]
     elif tool_id == "celltypes":
-        if isinstance(k.get("workflow"), dict):
+        # The rules table: `phenotype=` before SCIMAP Pro 0.1.38, `workflow=` with method="classic" after.
+        table = k.get("phenotype") if "phenotype" in k else (k.get("workflow") if k.get("method") == "classic"
+                                                              else None)
+        if table is None and isinstance(k.get("workflow"), dict):
             # Strict rules: the workflow tree's cell types (each row of the table).
             def count(nodes):
                 return sum(1 + count(n.get("children")) for n in nodes or ())
             n = count(k["workflow"].get("types"))
             out += [f"{n} cell type" + ("" if n == 1 else "s"), "Gates from Plexora"]
-        elif "phenotype" not in k:
+        elif table is None:
             # The Cell Type Builder's Automatic route: SCIMAP Pro's automatic mode, no table.
             out += ["Automatic" + (f" · {k['tissue']}" if k.get("tissue") else ""), "Gates from Plexora"]
         else:
-            rows = ((k.get("phenotype") or {}).get("__frame__") or {}).get("rows") or []
+            rows = ((table or {}).get("__frame__") or {}).get("rows") or []
             out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]
         fit = eff.get("gmm_gates") or {}
         if fit.get("read"):

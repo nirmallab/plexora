@@ -226,7 +226,7 @@ NEW_STEP_PARAMS = {"quality": {"edge": True},
                    "cluster": {"on_log": True},
                    # A7: distances against the label-shuffle expectation.
                    "distance": {"shuffles": 20},
-                   # Strict rules (tl.autoPhenotype(workflow=)); a step saved before keeps sc.phenotype.
+                   # Strict rules (the marker-graph engine with workflow=); a step saved before keeps the classic one.
                    "celltypes": {"engine": "strict"}}
 
 
@@ -4758,8 +4758,10 @@ def _identity(document, effective, data_id=None) -> str:
     types also carry the version of SCIMAP Pro's assignment rules (D17): a
     result kept from older rules is computed again. An older SCIMAP Pro gives
     none, and the identity is the one it always was."""
+    from plexora.plugins.scimap.server import phenostep
+
     facets = _facets_now(document, effective)
-    if effective.get("key") == "tl.autoPhenotype":
+    if phenostep.is_graph(effective):
         engine = install.engine_version()
         if engine:
             facets = {**facets, "engine": engine}

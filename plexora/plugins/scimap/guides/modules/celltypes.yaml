@@ -28,7 +28,6 @@ steps:
     bind: {cell: {tool: celltypes, pick: new}}
     advance: auto
     docs:
-      - {label: "tl.autoPhenotype reference", url: "https://pro.scimap.xyz/api/tl/autoPhenotype/"}
       - {label: "sc.phenotype reference", url: "https://pro.scimap.xyz/api/sc/phenotype/"}
       - {label: "pp.rescale reference", url: "https://pro.scimap.xyz/api/pp/rescale/"}
   - id: rules

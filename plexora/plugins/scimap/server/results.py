@@ -2905,14 +2905,16 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
                     body["slide_effect"] = found
         if tool_id == "name_groups" and source:
             body["mapping"] = kwargs.get("rename")
-        if tool_id == "celltypes" and eff.get("key") == "tl.autoPhenotype":
+        from plexora.plugins.scimap.server import phenostep
+
+        if tool_id == "celltypes" and phenostep.is_graph(eff):
             body["sure"] = _strict_report(path, label)
         if tool_id == "celltypes":
             # WP36 (BIOLOGIST-R5-02, BIOLOGIST-R5-10): what the labels rest on, from SCIMAP Pro's counts; the
             # labels are unchanged.
             from plexora.plugins.scimap.server import labelbasis
 
-            found = labelbasis.read(path, label) if eff.get("key") == "tl.autoPhenotype" else None
+            found = labelbasis.read(path, label) if phenostep.is_graph(eff) else None
             lines = labelbasis.check_these(found, body.get("groups"), n_images)
             if lines:
                 body["check_these"] = lines

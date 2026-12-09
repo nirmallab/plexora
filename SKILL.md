@@ -9406,9 +9406,12 @@ spans projects and needs the width.
   `ValueError`/`KeyError` to `invalid_input` and `FileExistsError` to
   `conflict`, because SCIMAP Pro refusing a rule, file or name is about the
   input, not a missing release. A strict step's Advanced box is
-  `tl.autoPhenotype` (`advanced.analysis`/`functions(tool, params)`; `GET
-  /api/tools/<tool>/functions?engine=`), because the `sc.phenotype` lines it
-  offered never reached the run.
+  the graph engine's (`sc.phenotype`, `tl.autoPhenotype` before SCIMAP Pro
+  0.1.38; `install.graph_key`, `advanced.analysis`/`functions(tool, params)`;
+  `GET /api/tools/<tool>/functions?engine=`). From 0.1.38 one `sc.phenotype`
+  holds both engines: the rules step calls it with `method="classic"`
+  (`install.classic_kwargs`), and `phenostep.is_graph` tells them apart in a
+  saved record; `tools.migrate` re-keys old Advanced lines.
 - **A read Plexora makes itself never opens the working file while a step
   holds `working._file_lock`**, because HDF5 then refuses the step's write
   (seen as Prepare failing on a file the poll was reading). `describe` and

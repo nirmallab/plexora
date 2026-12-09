@@ -71,7 +71,7 @@ def _gated(monkeypatch, markers):
 def test_the_step_runs_the_route_it_was_left_on(monkeypatch):
     doc = _gated(monkeypatch, WORK["markers"])
     auto = tools.effective("celltypes", {"engine": "strict", "route": "auto", "tissue": "Tonsil"}, WORK, doc, "c1")
-    assert auto["key"] == "tl.autoPhenotype" and "workflow" not in auto["kwargs"]
+    assert auto["key"] == "sc.phenotype" and "workflow" not in auto["kwargs"]
     assert tools.chips("celltypes", auto, WORK)[:1] == ["Automatic · Tonsil"]
     custom = tools.effective("celltypes", {"engine": "strict", "route": "custom",
                                            "rules": [{"name": "Mac", "rule": "CD68+ or CD163+"}]}, WORK, doc, "c1")
@@ -115,16 +115,19 @@ def test_settings_reach_the_run_labels_and_the_knowledge_base_switch():
     assert phenostep.context_of(p) == "Lymphoma" and phenostep.context_of({"tissue": "Tonsil"}) == "Tonsil"
 
 
-def test_a_strict_steps_advanced_box_is_for_tl_autophenotype():
+def test_a_strict_steps_advanced_box_is_for_the_graph_engine():
     from plexora.plugins.scimap.server import advanced
 
-    assert advanced.functions("celltypes", {"engine": "strict"})[0]["key"] == "tl.autoPhenotype"
+    assert advanced.functions("celltypes", {"engine": "strict"})[0]["key"] == "sc.phenotype"
     assert advanced.functions("celltypes")[0]["key"] == "sc.phenotype"
-    # A line for what the builder sets is refused; anything else tl.autoPhenotype takes goes to the run.
-    refused = advanced.check("celltypes", "tl.autoPhenotype", 'tissue = "skin"', {"tissue": "skin"})
+    # A line for what the builder sets is refused; anything else sc.phenotype takes goes to the run.
+    refused = advanced.check("celltypes", "sc.phenotype", 'tissue = "skin"', {"tissue": "skin"})
     assert not refused["ok"] and "set by the Cell types step" in refused["errors"][0]["message"]
+    assert advanced.for_step("celltypes", {"sc.phenotype": 'thresholds = "fixed"'}, {}) == {
+        "sc.phenotype": {"thresholds": "fixed"}}
+    # A line saved before SCIMAP Pro 0.1.38, under the graph engine's old name, still reaches the run.
     assert advanced.for_step("celltypes", {"tl.autoPhenotype": 'thresholds = "fixed"'}, {}) == {
-        "tl.autoPhenotype": {"thresholds": "fixed"}}
+        "sc.phenotype": {"thresholds": "fixed"}}
 
 
 def test_each_markers_gate_threshold_and_who_set_it(monkeypatch):

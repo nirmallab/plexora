@@ -3,11 +3,12 @@
 Each row of the table is a cell type: its name, the type it sits inside, and chip groups -- Has, Any of, Lacks,
 May also have -- with an "only where measured" mark on any of their markers. A row with no markers is the
 knowledge base's type of that name (a suggested row), weighed as SCIMAP Pro's automatic mode weighs it; a row
-with markers is held strictly. The table goes to `sm.tl.autoPhenotype(workflow=...)` as its tree form, so every
-reading and naming step is SCIMAP Pro's; Plexora only orchestrates (owner 2026-11-27).
+with markers is held strictly. The table goes to SCIMAP Pro's marker-graph engine (`sm.sc.phenotype(workflow=...)`;
+`sm.tl.autoPhenotype` before SCIMAP Pro 0.1.38) as its tree form, so every reading and naming step is SCIMAP
+Pro's; Plexora only orchestrates (owner 2026-11-27).
 
-A step saved before strict rules (no `engine`) keeps `sm.sc.phenotype` until the person reruns it with strict
-rules (`engine: "strict"`).
+A step saved before strict rules (no `engine`) keeps the classic gating engine (`sm.sc.phenotype(method="classic")`;
+plain `sm.sc.phenotype` before 0.1.38) until the person reruns it with strict rules (`engine: "strict"`).
 """
 
 from __future__ import annotations
@@ -19,8 +20,20 @@ FEATURE = "strict_rules"
 
 
 def strict(p) -> bool:
-    """Whether this step runs the strict engine: new steps do, a step saved before them keeps sc.phenotype."""
+    """Whether this step runs the strict engine: new steps do, a step saved before them keeps the classic one."""
     return (p or {}).get("engine") == "strict"
+
+
+def is_graph(effective) -> bool:
+    """Whether a run, by its effective call (saved or new), ran SCIMAP Pro's marker-graph engine: `tl.autoPhenotype`
+    before SCIMAP Pro 0.1.38, `sc.phenotype` without `method="classic"` since. A run saved on the classic engine
+    (`sc.phenotype(phenotype=...)` before 0.1.38) did not."""
+    effective = effective or {}
+    key = effective.get("key")
+    if key == "tl.autoPhenotype":
+        return True
+    kwargs = effective.get("kwargs") or {}
+    return key == "sc.phenotype" and kwargs.get("method", "graph") != "classic" and "phenotype" not in kwargs
 
 
 def auto(p) -> bool:
@@ -322,7 +335,7 @@ def tree(rows, states=(), kb=True) -> dict:
             **({} if kb else {"header": {"knowledge_base": "none"}})}
 
 
-#: The names tl.autoPhenotype gives a cell it cannot call, one two types claim, and the suffix of a likely call.
+#: The names the marker-graph engine gives a cell it cannot call, one two types claim, and the suffix of a likely call.
 LABELS = {"unknown": "Unknown", "conflict": "Conflict", "likely": " (likely)"}
 
 
@@ -374,14 +387,14 @@ def used(rows, states=(), panel=(), names=None) -> list:
 
 def matched(p, work) -> dict:
     """The person's marker matches (`{channel: marker}`, the Cell Type Builder's Match markers) as
-    `tl.autoPhenotype(markers=)`: `{channel: {"target": marker}}`; a channel set aside is left out."""
+    `sc.phenotype(markers=)`: `{channel: {"target": marker}}`; a channel set aside is left out."""
     panel = set(work.get("markers") or [])
     return {str(ch): {"target": str(v)} for ch, v in ((p or {}).get("matches") or {}).items()
             if str(ch) in panel and v not in (None, "", "not", "not_a_marker")}
 
 
 def plan_kwargs(p, work, rows, states, label, image, layer) -> dict:
-    """`tl.autoPhenotype`'s arguments: the table as a workflow, or none on the Automatic route (SCIMAP Pro's
+    """The marker-graph engine's arguments (`sc.phenotype`, `tl.autoPhenotype` before 0.1.38): the table as a workflow, or none on the Automatic route (SCIMAP Pro's
     automatic mode as it is); the context (the disease when set, else the tissue); the person's matches."""
     kwargs = {"layer": layer, "label": label, "imageId": image, "mode": p.get("mode") or "conservative",
               "recompute": True}
@@ -572,7 +585,7 @@ def text(work, p) -> str:
 
 
 def read(work, source) -> dict:
-    """Rows and states from a workflow's text, an `sc.phenotype` table (CSV text) or a saved name."""
+    """Rows and states from a workflow's text, a classic gating table (CSV text) or a saved name."""
     import io
 
     import pandas as pd
@@ -580,7 +593,7 @@ def read(work, source) -> dict:
     sm = _sm()
     value = source
     if isinstance(source, str) and "\n" in source and source.split("\n", 1)[0].count(",") >= 2:
-        value = pd.read_csv(io.StringIO(source))           # an sc.phenotype table
+        value = pd.read_csv(io.StringIO(source))           # a classic gating table
     document = sm.hl.markerGraph.fromWorkflow(value, list(work.get("markers") or []), modality="protein")
     found = sm.hl.markerGraph.toWorkflow(document, form="tree", names="channel")
     rules, states = rows_from_tree(found), states_from_tree(found)
