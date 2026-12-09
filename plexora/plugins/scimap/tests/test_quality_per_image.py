@@ -59,6 +59,26 @@ def test_computational_r2_01_size_and_stain_are_judged_per_image_by_mads(support
     assert "3 MADs per image: size, DNA1" in chips and "Whole images: 2.5 MADs" in chips
 
 
+def test_a_cut_off_moved_in_the_qc_review_is_the_steps_own_for_that_finding_alone(supported):
+    """The QC review moves one finding's cut-off (`cutoffs`): that call takes it, the others keep the strictness."""
+    p = {"strict": "standard", "image_qc": False,
+         "cutoffs": {"small": 3.5, "dna": 7, "crowded": 8.0, "isolated": 2, "large": 999, "bogus": 1}}
+    eff = tools.effective("quality", p, WORK, DOC, "q")
+    label = eff["label"]
+    calls = {b["label"]: b for b in eff["before"] if b["key"] in ("pp.filterCells", "sp.filterSpatialOutliers")}
+    assert calls[f"{label}_small"]["kwargs"]["ranges"] == {"Area": {"minMads": 3.5}}
+    assert calls[f"{label}_large"]["kwargs"]["ranges"] == {"Area": {"maxMads": 5.0}}  # 999 is out of range
+    assert calls[f"{label}_dna"]["kwargs"]["markers"] == {"DNA1": {"minMads": 7.0}}
+    assert calls[f"{label}_crowded"]["kwargs"]["nDeviations"] == 8.0
+    assert eff["kwargs"]["minNeighbors"] == 2
+    checks = eff["checks"]
+    assert checks["position"]["min_neighbors"] == 2 and checks["position"]["default_mads"] == 5.0
+    assert checks["moved"] == {"small": 3.5, "dna": 7.0, "crowded": 8.0, "isolated": 2}
+    chips = tools.chips("quality", eff, WORK)
+    assert "Standard" in chips
+    assert "Moved in the QC review: Too small 3.5 MADs, Faint nucleus 7 MADs, Crowded 8 MADs, Isolated 2 neighbors" in chips
+
+
 @per_image
 def test_computational_r4_13_three_images_or_more_get_a_whole_image_check_folded_first(supported, monkeypatch):
     eff = tools.effective("quality", {"image_qc": False}, WORK, DOC, "q")

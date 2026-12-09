@@ -153,8 +153,10 @@ def test_the_scope_note_opens_the_review(nb, monkeypatch):
 def test_the_evidence_reads(nb):
     dist = qcreview.distribution("nb_r", "q", "small", "a")
     assert dist["image"] == "a" and dist["n"] == 300 and len(dist["edges"]) == qcreview.BINS + 1
+    # Isolated's cut-off is one number for every image: pooled in its own units, and it moves (fewest neighbors).
     pooled = qcreview.distribution("nb_r", "q", "isolated")
-    assert pooled["relative"] is True and pooled["n_flagged"] == int((nb["obs"][f"{L}_qc_neighbors"] < 1).sum())
+    assert pooled["relative"] is False and pooled["n_flagged"] == int((nb["obs"][f"{L}_qc_neighbors"] < 1).sum())
+    assert pooled["move"]["kind"] == "neighbors" and pooled["move"]["value"] == 1 and pooled["low"] == 1
     png = qcreview.map_png("nb_r", "q", "small", "b", size=200)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     gone = qcreview.excluded_cells(*qcreview.ledger_for("nb_r", nb["doc"], nb["quality"], nb["quality"]["run"],
@@ -182,3 +184,59 @@ def test_with_no_image_linked_the_cells_say_so_and_offer_the_link(nb):
     worst = qcexamples.examples("nb_r", "q", "small")
     small = nb["obs"][f"{L}_small"].astype(str) == "fail"
     assert worst["image"] == nb["obs"].loc[small, "imageid"].astype(str).value_counts().idxmax()
+
+
+def test_the_zoomable_map_reads_positions_and_one_findings_flags_in_the_same_order(nb):
+    import numpy as np
+
+    xy = np.frombuffer(qcreview.points("nb_r", "q", "a"), dtype="<f4")
+    lit = np.frombuffer(qcreview.flags("nb_r", "q", "small", "a"), dtype=np.uint8)
+    mine = nb["obs"][nb["obs"]["imageid"] == "a"]
+    assert len(xy) == 2 * len(mine) and len(lit) == len(mine)
+    assert int(lit.sum()) == int((mine[f"{L}_small"].astype(str) == "fail").sum())
+    assert np.allclose(np.sort(xy[0::2]), np.sort(mine["X_centroid"].to_numpy(dtype="float32")))
+    with pytest.raises(RunError):
+        qcreview.points("nb_r", "q", "nowhere")
+
+
+def test_a_pooled_distribution_places_cells_in_their_own_images_mads_so_the_cut_off_is_one_line(nb):
+    """Pooled, the size finding is drawn in MADs from each image's median on pp.filterCells' own scale: the
+    cut-off is +-k for every image, and the fine histogram counts what another k would flag."""
+    d = qcreview.distribution("nb_r", "q", "small")
+    assert d["relative"] is True and d["move"]["axis"] == "mads" and d["low"] == -5.0 and d["high"] is None
+    assert d["move"]["kind"] == "mads" and d["move"]["default"] == 5.0
+    assert sum(d["move"]["fine"]["counts"]) == d["n"]
+    one = qcreview.distribution("nb_r", "q", "small", "a")
+    assert one["move"]["axis"] == "raw" and {"median", "dev", "log"} <= set(one["move"]["center"])
+
+
+def test_moving_a_cut_off_sets_the_steps_setting_reruns_it_and_keeps_the_decision(nb):
+    qcreview.set_review(nb["doc"], {"id": "q", "run_id": "rq", "decisions": {"small": {"choice": "exclude"}},
+                                    "seen": {"small": 10}})
+    made = qcreview.move_cutoff("nb_r", "q", "small", 3.04)
+    assert made["value"] == 3.04 and nb["quality"]["params"]["cutoffs"] == {"small": 3.04} and nb["ran"] == ["q"]
+    assert nb["quality"]["review"]["moved"] == {"from": "rq", "ids": ["small"]}
+    # The rerun flags another number of small cells: on purpose, so the decision stands (not asked again).
+    nb["quality"]["run"] = {**nb["quality"]["run"], "run_id": "rq2", "version": 2}
+    state = qcreview.state("nb_r", "q")
+    assert state["decisions"]["small"] == {"choice": "exclude"} and "small" not in state["changed"]
+    # The strictness's own value, or None, puts it back.
+    nb["quality"]["run"] = {**nb["quality"]["run"], "run_id": "rq"}
+    assert qcreview.move_cutoff("nb_r", "q", "small", 5)["value"] is None
+    assert "cutoffs" not in nb["quality"]["params"]
+    with pytest.raises(RunError):
+        qcreview.move_cutoff("nb_r", "q", "small", 0.1)
+    with pytest.raises(RunError):
+        qcreview.move_cutoff("nb_r", "q", "edge", 2)
+
+
+def test_with_no_image_linked_the_map_draws_the_cells_alone_and_says_why(nb):
+    from plexora.plugins.scimap.server import qcimage
+
+    nb["doc"]["context"]["projects"] = []
+    found = qcimage.frame("nb_r", "q", "a")
+    assert found["link"] is True and "No image" in found["none"]
+    with pytest.raises(RunError):
+        qcimage.tile("nb_r", "q", "a", (0, 0, 10, 10), (64, 64))
+    with pytest.raises(RunError):
+        qcimage.frame("nb_r", "q", "nowhere")

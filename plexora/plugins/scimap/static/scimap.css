@@ -8482,7 +8482,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     fill: none;
     pointer-events: stroke;
     stroke: transparent;
-    stroke-width: 10;
+    stroke-width: 7;
 }
 .sm-cycles-rule {
     stroke: var(--sm-ink);
@@ -8503,6 +8503,23 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     z-index: 5;
 }
 .sm-cycles-card[hidden] {
+    display: none;
+}
+.sm-cycles-tip {
+    background: var(--sm-ink, #1f2937);
+    border-radius: 6px;
+    color: #fff;
+    font-size: 12px;
+    max-width: 260px;
+    overflow: hidden;
+    padding: 4px 8px;
+    pointer-events: none;
+    position: absolute;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    z-index: 4;
+}
+.sm-cycles-tip[hidden] {
     display: none;
 }
 .sm-cycles-card-name {

@@ -18,6 +18,20 @@ window.ScimapQc = (function () {
 
     let open_ = null;
 
+    // Where each review was left (page, image picked per finding), so closing it (Esc, Done) and opening it again
+    // comes back to the same place. Kept for the tab's life; a reload reads it too.
+    const LAST = (nbId) => "scimap.qcreview.last." + nbId;
+    function lastOf(nbId, cellId) {
+        try { return (JSON.parse(sessionStorage.getItem(LAST(nbId)) || "{}") || {})[cellId] || null; } catch (err) { return null; }
+    }
+    function keepLast(nbId, cellId, state) {
+        try {
+            const all = JSON.parse(sessionStorage.getItem(LAST(nbId)) || "{}") || {};
+            all[cellId] = state;
+            sessionStorage.setItem(LAST(nbId), JSON.stringify(all));
+        } catch (err) { /* not kept */ }
+    }
+
     /** A share of all cells in words: "0.35%", never "0.0%" above zero. */
     function share(part, of) {
         if (!of) return "0%";
@@ -101,9 +115,10 @@ window.ScimapQc = (function () {
         if (open_ && open_.cellId === cellId) { open_.go(o.route || open_.route); return open_; }
         if (open_) open_.close();
         const nbId = ws.notebookId;
+        const last = lastOf(nbId, cellId) || {};
         const S = {
-            ws, nbId, cellId, data: null, ledger: null, decisions: {}, undo: [], redo: [], route: o.route || OVERVIEW,
-            images: {}, cache: new Map(), folds: {}, closed: false, switch: (o.switch || []).slice(), imp: null, sug: null,
+            ws, nbId, cellId, data: null, ledger: null, decisions: {}, undo: [], redo: [], route: o.route || last.route || OVERVIEW,
+            images: Object.assign({}, last.images || {}), cache: new Map(), folds: {}, closed: false, switch: (o.switch || []).slice(), imp: null, sug: null,
         };
         const title = window.ScimapSheet.title(icon("shield"), "QC review", "Reading the findings…");
         const undoBtn = h("button.sm-qr-head-btn", { type: "button", "aria-label": "Undo", "data-tooltip": "Undo (⌘Z)", onclick: () => undo() }, icon("undo", "xs"));
@@ -119,8 +134,12 @@ window.ScimapQc = (function () {
 
         const sheet = window.ScimapSheet.open(ws, {
             label: "QC review", cls: "sm-qr-sheet", origin: o.origin, head, body, instant: o.instant,
+            onEscape: () => {
+                const focused = document.activeElement;
+                return !!(focused && typeof focused.qrCancel === "function" && focused.qrCancel());
+            },
             closeTo: () => { const node = ws.cellNodes && ws.cellNodes.get(cellId); return node || null; },
-            onClose: () => { flush(); S.closed = true; keep(nbId, null); document.removeEventListener("keydown", onKey, true); },
+            onClose: () => { flush(); S.closed = true; if (S.page && S.page.destroy) S.page.destroy(); keep(nbId, null); document.removeEventListener("keydown", onKey, true); },
             onClosed: () => { open_ = null; ws.apply(ws.view); },
         });
 
@@ -146,6 +165,12 @@ window.ScimapQc = (function () {
                 if (!S.cache.has(key)) S.cache.set(key, make().catch((err) => { S.cache.delete(key); throw err; }));
                 return S.cache.get(key);
             },
+            points: (image) => api.cached("p:" + image,
+                () => API().reviewPoints(nbId, cellId, image, S.data.run_id).then((b) => new Float32Array(b))),
+            flags: (fid, image, through) => api.cached("f:" + fid + ":" + image + ":" + (through === null || through === undefined ? "" : through),
+                () => API().reviewFlags(nbId, cellId, fid, image, S.data.run_id, through).then((b) => new Uint8Array(b))),
+            frame: (image) => api.cached("i:" + image, () => API().reviewFrame(nbId, cellId, image).then((a) => a.frame)),
+            tileUrl: (image, box, size, channels, outlines) => API().reviewTileUrl(nbId, cellId, image, box, size, channels, outlines, S.data.run_id),
             distribution: (fid, image) => api.cached("d:" + fid + ":" + (image || ""),
                 () => API().reviewDistribution(nbId, cellId, fid, image).then((a) => a.distribution)),
             examples: (body) => api.cached("e:" + JSON.stringify(body),
@@ -153,6 +178,7 @@ window.ScimapQc = (function () {
             byType: (decisions) => api.cached("t:" + JSON.stringify(decisions),
                 () => API().reviewByType(nbId, cellId, decisions).then((a) => a.by_type)),
             viewInTissue: (fid, image) => viewInTissue(fid, image),
+            moveCutoff: (fid, value) => moveCutoff(fid, value),
             apply: () => apply(),
             useSuggestions: () => {
                 const next = M().withSuggestions(S.ledger, S.decisions);
@@ -189,20 +215,78 @@ window.ScimapQc = (function () {
             return api;
         }
         if (S.closed) return api;
-        S.ledger = S.data.ledger;
-        S.empty = M().empty(S.ledger);
-        S.decisions = JSON.parse(JSON.stringify(S.data.decisions || {}));
-        if (S.route !== OVERVIEW && S.route !== SUMMARY && !api.finding(S.route)) S.route = OVERVIEW;
-        recount();
-        paintHead();
-        paintRail();
-        paintFoot();
-        go(S.route, true);
+        load(S.data, true);
         return api;
+
+        /** The review as the server gives it: on opening, and again after Check quality reran. */
+        function load(review, first) {
+            S.data = review;
+            S.ledger = review.ledger;
+            S.empty = M().empty(S.ledger);
+            S.decisions = JSON.parse(JSON.stringify(review.decisions || {}));
+            if (!first) { S.undo = []; S.redo = []; S.cache.clear(); }
+            if (S.route !== OVERVIEW && S.route !== SUMMARY && !api.finding(S.route)) S.route = OVERVIEW;
+            recount();
+            paintHead();
+            paintRail();
+            paintFoot();
+            const top = main.scrollTop;
+            go(S.route, first);
+            if (!first) main.scrollTop = top;
+        }
+
+        // -- a cut-off moved: the step's setting, then the step again ---------------------------------------
+
+        async function moveCutoff(fid, value) {
+            if (S.rerun) return;
+            await flush();
+            const title = api.title(fid);
+            const was = S.data.run_id;
+            const veil = h("div.sm-qr-rerun", { role: "status" }, h("span.sm-qr-spin", { "aria-hidden": "true" }),
+                h("div", null, h("strong", null, "Check quality is running again"),
+                    h("p", null, (value === null ? title + " back on the step's strictness." : "With the new cut-off for " + title.toLowerCase() + ".")
+                        + " Your decisions carry over.")));
+            S.rerun = true;
+            main.parentNode.append(veil);
+            const done = (said) => { S.rerun = false; veil.remove(); if (said) ws.toast(said); };
+            try {
+                const answer = await API().reviewCutoff(nbId, cellId, { finding: fid, value });
+                if (answer.view) ws.apply(answer.view);
+            } catch (err) {
+                done((err && err.message) || "The cut-off could not be changed.");
+                return;
+            }
+            const started = Date.now();
+            const tick = async () => {
+                if (S.closed) { S.rerun = false; return; }
+                const step = (ws.view.notebook.cells || []).find((c) => c.id === cellId);
+                const status = step && step.run && step.run.status;
+                if (status === "failed" || status === "cancelled") {
+                    done("Check quality did not finish" + (step.run.error && step.run.error.message ? ": " + step.run.error.message : ".")
+                        + " The review shows the run before.");
+                    return;
+                }
+                try {
+                    const answer = await API().review(nbId, cellId);
+                    if (answer.review && answer.review.run_id !== was) {
+                        load(answer.review, false);
+                        done(title + ": " + n(((S.imp.findings || {})[fid] || {}).flagged || 0) + " cells flagged "
+                            + (value === null ? "on the step's strictness." : "with the new cut-off."));
+                        return;
+                    }
+                } catch (err) { /* still running: try again */ }
+                if (Date.now() - started > 15 * 60 * 1000) { done("Check quality is still running. Open the review again when it is done."); return; }
+                setTimeout(tick, 1500);
+            };
+            setTimeout(tick, 1200);
+        }
 
         // -- routing ---------------------------------------------------------------------------------------
 
-        function keepRoute() { keep(nbId, { cell: cellId, route: S.route }); }
+        function keepRoute() {
+            keep(nbId, { cell: cellId, route: S.route });
+            keepLast(nbId, cellId, { route: S.route, images: S.images, run_id: S.data && S.data.run_id });
+        }
 
         function go(route, first) {
             if (!S.ledger) return;
@@ -210,6 +294,7 @@ window.ScimapQc = (function () {
             keepRoute();
             paintRail();
             paintFoot();
+            if (S.page && S.page.destroy) S.page.destroy();
             main.textContent = "";
             let page;
             if (S.route === OVERVIEW) page = window.ScimapQcSummary.overview(api);

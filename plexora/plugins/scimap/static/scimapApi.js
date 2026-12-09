@@ -103,6 +103,17 @@ window.ScimapApi = (function () {
         return payload || {};
     }
 
+    /** A binary answer (ArrayBuffer); a refusal still comes as JSON. */
+    async function binary(path) {
+        const response = await fetch(url(path));
+        if (!response.ok) {
+            let payload = null;
+            try { payload = await response.json(); } catch (err) { payload = null; }
+            throw new Refusal(response.status, payload);
+        }
+        return response.arrayBuffer();
+    }
+
     const nb = (id) => "/api/notebooks/" + encodeURIComponent(id);
     const cell = (id, cid) => nb(id) + "/cells/" + encodeURIComponent(cid);
 
@@ -154,9 +165,20 @@ window.ScimapApi = (function () {
         reviewMapUrl: (id, cid, finding, image, size, runId, through) => url(cell(id, cid) + "/review/map.png?finding="
             + encodeURIComponent(finding || "") + "&image=" + encodeURIComponent(image) + "&size=" + (size || 520)
             + "&run=" + encodeURIComponent(runId || "") + (through !== undefined && through !== null ? "&through=" + through : "")),
+        reviewPoints: (id, cid, image, runId) => binary(cell(id, cid) + "/review/points.bin?image=" + encodeURIComponent(image)
+            + "&run=" + encodeURIComponent(runId || "")),
+        reviewFlags: (id, cid, finding, image, runId, through) => binary(cell(id, cid) + "/review/flags.bin?finding="
+            + encodeURIComponent(finding || "") + "&image=" + encodeURIComponent(image) + "&run=" + encodeURIComponent(runId || "")
+            + (through !== undefined && through !== null ? "&through=" + through : "")),
         reviewByType: (id, cid, decisions, suggested) => request("POST", cell(id, cid) + "/review/by_type", { decisions, suggested: !!suggested }),
         reviewExamples: (id, cid, body) => request("POST", cell(id, cid) + "/review/examples", body),
         reviewView: (id, cid, finding, image) => request("POST", cell(id, cid) + "/review/view", { finding, image: image || null }),
+        reviewFrame: (id, cid, image) => request("GET", cell(id, cid) + "/review/frame?image=" + encodeURIComponent(image), undefined, { quiet: true }),
+        reviewTileUrl: (id, cid, image, box, size, channels, outlines, runId) => url(cell(id, cid) + "/review/tile.jpg?image="
+            + encodeURIComponent(image) + "&x=" + Math.round(box[0]) + "&y=" + Math.round(box[1]) + "&w=" + Math.round(box[2])
+            + "&h=" + Math.round(box[3]) + "&ow=" + Math.round(size[0]) + "&oh=" + Math.round(size[1])
+            + "&ch=" + encodeURIComponent((channels || []).join(",")) + (outlines ? "&outlines=1" : "") + "&run=" + encodeURIComponent(runId || "")),
+        reviewCutoff: (id, cid, body) => request("POST", cell(id, cid) + "/review/cutoff", body),
         reviewApply: (id, cid, body) => request("POST", cell(id, cid) + "/review/apply", body),
         figures: (id, cid) => request("GET", cell(id, cid) + "/figures"),
         figureUrl: (id, cid, name, fmt, view, opts) => url(cell(id, cid) + "/figures/" + encodeURIComponent(name) + "." + fmt +

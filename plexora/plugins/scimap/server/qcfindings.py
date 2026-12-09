@@ -153,8 +153,20 @@ def _image_finding(fid, title, test, reason) -> dict:
 def _cell_findings(label, checks, has) -> list[dict]:
     out = []
     mads = checks.get("mads")
-    per = (f"more than {mads:g} MADs from its image's median" if mads else
-           f"in the extreme {checks.get('tail', 1.0):g}% of all cells")
+    cut = checks.get("cut_mads") or {}
+
+    def per_of(fid):
+        k = cut.get(fid, mads)
+        return (f"more than {k:g} MADs from its image's median" if k else
+                f"in the extreme {checks.get('tail', 1.0):g}% of all cells")
+
+    def move(fid, measure):
+        # A cut-off in MADs per image can be moved in the review (Check quality's `cutoffs`, then a rerun).
+        if mads and checks.get("per_image"):
+            measure["move"] = {"kind": "mads", "value": cut.get(fid, mads), "default": mads}
+        return measure
+
+    per = per_of(None)
     area = checks.get("size")
     if area and checks.get("size_split"):
         for fid, title, side, word, cause, other in (
@@ -171,9 +183,10 @@ def _cell_findings(label, checks, has) -> list[dict]:
             out.append({"id": fid, "group": "cells", "title": title, "unit": "cells",
                         "short": f"Cells far {word} than their image's usual.",
                         "what": f"The segmented area ({area}) of each cell, judged against its own image.",
-                        "rule": f"Area {per}, on the {side} side.", "cause": cause, "other": other,
+                        "rule": f"Area {per_of(fid)}, on the {side} side.", "cause": cause, "other": other,
                         "test": _fail(column),
-                        "measure": {"column": area, "source": "obs", "side": side, "groups": f"{column}_groups"},
+                        "measure": move(fid, {"column": area, "source": "obs", "side": side,
+                                              "groups": f"{column}_groups"}),
                         "suggest": "exclude", "suggest_why": "A segment this far off is rarely one whole cell."})
     elif area and has(f"{label}_size"):
         column = f"{label}_size"
@@ -193,37 +206,38 @@ def _cell_findings(label, checks, has) -> list[dict]:
         out.append({"id": "dna", "group": "cells", "title": "Faint nucleus", "unit": "cells",
                     "short": f"Cells with almost no {dna} signal.",
                     "what": f"The nuclear stain ({dna}) of each cell, judged against its own image.",
-                    "rule": f"{dna} {per}, on the low side.",
+                    "rule": f"{dna} {per_of('dna')}, on the low side.",
                     "cause": "A segment with no nucleus in it: background, debris, or a cell out of the focal plane.",
                     "other": "Cells with a small or pale nucleus (some neutrophils, cells cut through their edge) "
                              "read faint too.",
                     "test": _fail(column),
-                    "measure": {"column": dna, "source": "marker" if checks.get("dna_source") != "obs" else "obs",
-                                "side": "low", "groups": f"{column}_groups"},
+                    "measure": move("dna", {"column": dna,
+                                            "source": "marker" if checks.get("dna_source") != "obs" else "obs",
+                                            "side": "low", "groups": f"{column}_groups"}),
                     "suggest": "exclude", "suggest_why": "Without a nucleus it is rarely a cell."})
     if checks.get("transcripts") and has(f"{label}_transcripts"):
         column = f"{label}_transcripts"
         out.append({"id": "transcripts", "group": "cells", "title": "Transcript count", "unit": "cells",
                     "short": "Cells with far fewer or far more transcripts than their image's usual.",
                     "what": "The total transcripts counted in each cell, judged against its own image.",
-                    "rule": f"Total counts {per}, either side.",
+                    "rule": f"Total counts {per_of('transcripts')}, either side.",
                     "cause": "Empty or partial segments at the low end; merged cells at the high end.",
                     "other": "Quiet cell types (some lymphocytes) and very active ones sit at the ends for real.",
                     "test": _fail(column),
-                    "measure": {"column": "total_counts", "source": "obs", "side": "both",
-                                "groups": f"{column}_groups"},
+                    "measure": move("transcripts", {"column": "total_counts", "source": "obs", "side": "both",
+                                                    "groups": f"{column}_groups"}),
                     "suggest": "exclude", "suggest_why": "Too few transcripts cannot place a cell."})
     if checks.get("controls") and has(f"{label}_controls"):
         column = f"{label}_controls"
         out.append({"id": "controls", "group": "cells", "title": "Control probes", "unit": "cells",
                     "short": "Cells where control probes make up an unusual share of the counts.",
                     "what": "The share of each cell's counts that come from negative-control probes.",
-                    "rule": f"Control share {per}, on the high side.",
+                    "rule": f"Control share {per_of('controls')}, on the high side.",
                     "cause": "Background binding: the cell's real signal is too low to read over it.",
                     "other": "Rarely biology.",
                     "test": _fail(column),
-                    "measure": {"column": "pct_counts_control", "source": "obs", "side": "high",
-                                "groups": f"{column}_groups"},
+                    "measure": move("controls", {"column": "pct_counts_control", "source": "obs", "side": "high",
+                                                 "groups": f"{column}_groups"}),
                     "suggest": "exclude", "suggest_why": "The counts are mostly noise."})
     return out
 
@@ -242,7 +256,8 @@ def _position(label, checks, kwargs, has) -> list[dict]:
                     "cause": "Debris or a false segment in empty space.",
                     "other": "Often biology: an infiltrating lymphocyte in stroma or a cell in a sparse region.",
                     "test": {"not": {"obs": neighbors, "min": least}},
-                    "measure": {"column": neighbors, "source": "obs", "side": "low", "fixed": {"low": least}},
+                    "measure": {"column": neighbors, "source": "obs", "side": "low", "fixed": {"low": least},
+                                "move": {"kind": "neighbors", "value": least, "default": 1}},
                     "suggest": "keep",
                     "suggest_why": "An isolated cell is as often a real cell as an error; look before leaving it "
                                    "out."})
@@ -263,7 +278,10 @@ def _position(label, checks, kwargs, has) -> list[dict]:
                     "cause": "Over-segmentation: one cell cut into several, or cells stacked in a thick section.",
                     "other": "Dense tissue is dense for real: lymphoid follicles, tumor nests.",
                     "test": test, "legacy": crowded is None or not has(crowded),
-                    "measure": {"column": neighbors, "source": "obs", "side": "high", "mads": mads},
+                    "measure": {"column": neighbors, "source": "obs", "side": "high", "mads": mads,
+                                **({"move": {"kind": "mads", "value": mads,
+                                             "default": position.get("default_mads") or mads}}
+                                   if crowded and has(crowded) else {})},
                     "suggest": "keep",
                     "suggest_why": "Dense regions are often real; look at the cells before leaving them out."})
     edge = f"{metrics}_isEdge"

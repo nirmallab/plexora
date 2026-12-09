@@ -232,7 +232,11 @@ def state(notebook_id, cell_id) -> dict:
         decisions = carried(review, ledger)
         before = review.get("seen") or {}
         now = qcledger.impact(ledger, {})["findings"]
-        changed = [fid for fid in decisions if fid in before and before[fid] != now.get(fid, {}).get("flagged")]
+        moved = review.get("moved") or {}
+        moved = set(moved.get("ids") or []) if moved.get("from") == review.get("run_id") else set()
+        # A finding whose cut-off was moved in the review changed its count on purpose: its decision stands.
+        changed = [fid for fid in decisions if fid in before and fid not in moved
+                   and before[fid] != now.get(fid, {}).get("flagged")]
         for fid in changed:
             decisions[fid].pop("choice", None)
     subset = review_subset(document, cell_id, (run.get("effective") or {}).get("label"))
@@ -399,6 +403,57 @@ def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, s
     return {"subset": made["id"], "impact": impact, "view": notebooks.view(notebook_id)}
 
 
+def move_cutoff(notebook_id, cell_id, finding_id, value, *, run=True) -> dict:
+    """Move one finding's cut-off for the whole Check quality step, and run it again.
+
+    The step's `cutoffs` param holds it (`tools.quality_cutoffs`): MADs from each image's median, or for Isolated
+    the fewest neighbors. `value` None puts the finding back on the step's strictness. The finding is marked
+    `moved` on the review, so the rerun keeps its decision instead of asking again (its count moved on purpose).
+    Returns `{value, view, queued}`."""
+    from plexora.plugins.scimap.server import notebooks, tools
+
+    document, cell, run_, work = _context(notebook_id, cell_id)
+    ledger = ledger_for(notebook_id, document, cell, run_, work)
+    finding = _finding(ledger, finding_id)
+    move = (finding.get("measure") or {}).get("move")
+    if not move:
+        raise RunError("invalid_input", f"The cut-off of {finding['title']} cannot be moved here.")
+    if value is not None:
+        lo, hi = tools.CUTOFF_LIMITS["neighbors" if move["kind"] == "neighbors" else "mads"]
+        try:
+            value = int(round(float(value))) if move["kind"] == "neighbors" else round(float(value), 2)
+        except (TypeError, ValueError):
+            raise RunError("invalid_input", "The cut-off must be a number.") from None
+        if not lo <= value <= hi:
+            unit = "neighbors" if move["kind"] == "neighbors" else "MADs"
+            raise RunError("invalid_input", f"The cut-off must be between {lo:g} and {hi:g} {unit}.")
+        if move["kind"] == "mads" and abs(value - float(move.get("default") or 0)) < 1e-9:
+            value = None  # the strictness's own: nothing to keep apart
+        if move["kind"] == "neighbors" and value == int(move.get("default") or 1):
+            value = None
+
+    def change(doc):
+        target = notebooks._find(doc, cell_id)  # noqa: SLF001
+        params = dict(target.get("params") or {})
+        cut = dict(params.get("cutoffs") or {}) if isinstance(params.get("cutoffs"), dict) else {}
+        if value is None:
+            cut.pop(finding_id, None)
+        else:
+            cut[finding_id] = value
+        if cut:
+            params["cutoffs"] = cut
+        else:
+            params.pop("cutoffs", None)
+        target["params"] = params
+        review = dict(target.get("review") or {})
+        review["moved"] = {"from": run_.get("run_id"),
+                           "ids": sorted(set((review.get("moved") or {}).get("ids") or []) | {finding_id})}
+        target["review"] = review
+    store.mutate(notebook_id, change)
+    queued = notebooks.run_cell(notebook_id, cell_id) if run else None
+    return {"value": value, "queued": queued, "view": notebooks.view(notebook_id)}
+
+
 def _count(document, work, where) -> int:
     """SCIMAP Pro's count of the cells `where` keeps, as the Subset step will make them."""
     from plexora.plugins.scimap.server import subsetstep
@@ -477,7 +532,11 @@ def _cut_table(path, key):
 def distribution(notebook_id, cell_id, finding_id, image=None) -> dict | None:
     """One finding's measured value: a histogram of the cells that passed and the flagged ones, and the
     cut-off. One image in its own units; all images pooled relative to each image's own median, since the
-    cut-offs are per image (pooled raw values would put one image's normal cells past another's cut-off)."""
+    cut-offs are per image (pooled raw values would put one image's normal cells past another's cut-off).
+
+    A finding whose cut-off the review can move (`measure.move`) also gets `move`: the cut-off now and the
+    strictness's, the image's centre (to turn a value into MADs) and a fine histogram of the drawn axis, so the
+    page counts what a dragged cut-off would flag before anything runs."""
     from plexora.plugins.scimap.server import notebooks, results
 
     document, cell, run, work = _context(notebook_id, cell_id)
@@ -499,21 +558,44 @@ def distribution(notebook_id, cell_id, finding_id, image=None) -> dict | None:
         table = _cut_table(work["path"], measure["groups"]) if measure.get("groups") else None
     flagged = _flagged(ledger, arrays, finding)
     cuts = _cuts(measure, table, values, arrays["codes"], names)
-    if image is not None or len(names) == 1:
-        one = str(image) if image is not None else str(names[0])
-        v, fl = values[pick], flagged[pick]
+    move = dict(measure.get("move") or {}) or None
+    side = measure.get("side")
+    codes = arrays["codes"]
+    if image is not None or len(names) == 1 or (move and move.get("kind") == "neighbors"):
+        # One image in its own units; or a cut-off that is one number for every image (the fewest neighbors), whose
+        # pooled raw values mislead no one.
+        one = str(image) if image is not None else (str(names[0]) if len(names) == 1 else None)
+        v, fl = (values[pick], flagged[pick]) if one is not None else (values, flagged)
         log = _use_log(v)
-        low, high = cuts.get(one, (None, None))
+        low, high = cuts.get(one, (None, None)) if one is not None else cuts.get(str(names[0]), (None, None))
         body = _histogram(v, fl, log)
         body.update(scale="log" if log else "linear", relative=False, image=one, low=low, high=high,
                     axis=measure.get("column"))
+        if move:
+            move["axis"] = "raw"
+            if move["kind"] == "mads" and one is not None:
+                move["center"] = _center_of(measure, values, codes, names, ledger["images"].index(one))
+            move["fine"] = _fine(np.log10(v) if log else v, log)
+            move["always"] = int((~np.isfinite(v) & fl).sum())
+    elif move and move.get("kind") == "mads":
+        # Pooled, each cell in MADs from its own image's median on the scale the cut-off was drawn on: every image's
+        # cut-off is then the same line, at the MADs the step used.
+        z = _deviations(measure, values, codes, names)
+        k = float(move["value"])
+        body = _histogram(z, flagged, False)
+        body.update(scale="linear", relative=True, image=None, unit="MADs from each image's median",
+                    low=-k if side in ("low", "both") else None, high=k if side in ("high", "both") else None,
+                    axis=measure.get("column"))
+        move["axis"] = "mads"
+        move["fine"] = _fine(z, False)
+        move["always"] = int((~np.isfinite(z) & flagged).sum())
     else:
         # Relative to each image's median: log2 fold for positive values, else MADs.
         rel = np.full(len(values), np.nan)
         lows, highs = [], []
         positive = np.nanmin(values) > 0 if np.isfinite(values).any() else False
         for code, name in enumerate(names):
-            rows = arrays["codes"] == code
+            rows = codes == code
             if not rows.any():
                 continue
             mine = values[rows]
@@ -536,8 +618,89 @@ def distribution(notebook_id, cell_id, finding_id, image=None) -> dict | None:
                     low=float(np.median(lows)) if lows else None, high=float(np.median(highs)) if highs else None,
                     low_range=[min(lows), max(lows)] if lows else None,
                     high_range=[min(highs), max(highs)] if highs else None, axis=measure.get("column"))
-    body.update(side=measure.get("side"), finding=finding_id)
+    if move:
+        move["side"] = side
+        body["move"] = move
+    body.update(side=side, finding=finding_id)
     return results.clean(body)
+
+
+#: Bins of the fine histogram a dragged cut-off is counted on.
+FINE = 1200
+
+
+def _fine(t, log) -> dict:
+    """A fine histogram of the drawn axis (`t`, already log10 when the axis is), to count cells past a cut-off."""
+    finite = t[np.isfinite(t)]
+    if not len(finite):
+        return {"lo": 0.0, "hi": 1.0, "counts": [], "log": bool(log)}
+    lo, hi = float(finite.min()), float(finite.max())
+    if hi <= lo:
+        hi = lo + 1.0
+    counts, _ = np.histogram(finite, bins=FINE, range=(lo, hi))
+    return {"lo": lo, "hi": hi, "counts": counts.tolist(), "log": bool(log)}
+
+
+def _min_cells():
+    from plexora.plugins.scimap.server.tools import MIN_IMAGE_CELLS
+
+    return MIN_IMAGE_CELLS
+
+
+def _scale_center(measure, values, rows):
+    """`(scaled values, median, deviation, log)` of `rows` on the scale the step's cut-off was drawn on:
+    `pp.filterCells`' (log1p for a size or a count) or, for crowding, `filterSpatialOutliers`' raw neighbors."""
+    if measure.get("mads") is not None:
+        mine = values[rows]
+        median = float(np.median(mine)) if len(mine) else np.nan
+        dev = 1.4826 * float(np.median(np.abs(mine - median))) if len(mine) else np.nan
+        if not dev:
+            dev = float(np.std(mine)) or 1.0
+        return values, median, dev, False
+    from scimappro.pp.filterCells import _center, _logged  # noqa: PLC0415 -- SCIMAP Pro's own maths, so the line is its
+
+    log = bool(_logged(str(measure.get("column")), values))
+    median, dev = _center(values[rows], log)
+    scaled = np.log1p(np.maximum(values, 0)) if log else values
+    return scaled, float(median), float(dev), log
+
+
+def _groups_of(measure, codes, names):
+    """Each image's rows, and the rows of the images too small to judge alone (pooled, as `pp.filterCells` does;
+    crowding judges every image alone)."""
+    sizes = np.bincount(codes, minlength=len(names))
+    small = (sizes < _min_cells()) if measure.get("mads") is None else np.zeros(len(names), dtype=bool)
+    return small
+
+
+def _deviations(measure, values, codes, names):
+    """Each cell's distance from its image's median, in that image's MADs, on the cut-off's own scale: a cell is
+    flagged at k MADs exactly when it lies past k here."""
+    small = _groups_of(measure, codes, names)
+    z = np.full(len(values), np.nan)
+    for code in range(len(names)):
+        rows = codes == code
+        if small[code] or not rows.any():
+            continue
+        scaled, median, dev, _log = _scale_center(measure, values, rows)
+        z[rows] = (scaled[rows] - median) / dev
+    pooled = small[codes]
+    if pooled.any():
+        together = pooled if np.isfinite(values[pooled]).sum() >= 3 else np.ones(len(values), dtype=bool)
+        scaled, median, dev, _log = _scale_center(measure, values, together)
+        z[pooled] = (scaled[pooled] - median) / dev
+    return z
+
+
+def _center_of(measure, values, codes, names, code) -> dict:
+    """One image's centre on the cut-off's scale, to turn a value on its axis into MADs on the page."""
+    small = _groups_of(measure, codes, names)
+    rows = codes == code
+    if small[code]:
+        pooled = small[codes]
+        rows = pooled if np.isfinite(values[pooled]).sum() >= 3 else np.ones(len(values), dtype=bool)
+    _scaled, median, dev, log = _scale_center(measure, values, rows)
+    return {"median": median, "dev": dev, "log": log}
 
 
 def _cuts(measure, table, values, codes, names) -> dict:
@@ -613,6 +776,40 @@ def _image_medians(path, measure, ledger) -> dict | None:
                      "median": _finite(r["median"]), "fail": bool(r["groupFail"]), "pooled": bool(r["pooled"]),
                      "n": int(r["nCells"])})
     return {"kind": "images", "rows": rows, "finding": "images"}
+
+
+def _image_cells(notebook_id, cell_id, image):
+    """One image's cells as the ledger counts them: the context, the ledger, its arrays and the image's pick."""
+    document, cell, run, work = _context(notebook_id, cell_id)
+    ledger, arrays = ledger_for(notebook_id, document, cell, run, work, arrays=True)
+    if str(image) not in ledger["images"]:
+        raise RunError("invalid_input", "That image is not in this run.")
+    pick = arrays["codes"] == ledger["images"].index(str(image))
+    return work, ledger, arrays, pick
+
+
+def points(notebook_id, cell_id, image) -> bytes:
+    """One image's cell positions for the review's zoomable map: x, y interleaved as little-endian float32, in
+    the ledger's order of that image's cells (the order of `flags`). A position not measured is NaN."""
+    from plexora.plugins.scimap.server import notebooks
+
+    work, _ledger, arrays, pick = _image_cells(notebook_id, cell_id, image)
+    rows = arrays["rows"][pick]
+    x_name, y_name = _xy(work)
+    with notebooks._reading(work["path"]):  # noqa: SLF001
+        xs = _values(work["path"], {"column": x_name, "source": "obs"}, rows)
+        ys = _values(work["path"], {"column": y_name, "source": "obs"}, rows)
+    xy = np.empty(2 * len(rows), dtype="<f4")
+    xy[0::2] = xs
+    xy[1::2] = ys
+    return xy.tobytes()
+
+
+def flags(notebook_id, cell_id, finding_id, image, decisions=None) -> bytes:
+    """One finding's flag for each of one image's cells, one byte each (1 flagged), in the order of `points`."""
+    _work, ledger, arrays, pick = _image_cells(notebook_id, cell_id, image)
+    lit = _flagged(ledger, arrays, _finding(ledger, finding_id), decisions)[pick]
+    return lit.astype(np.uint8).tobytes()
 
 
 def map_png(notebook_id, cell_id, finding_id, image, size=520, decisions=None) -> bytes:

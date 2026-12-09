@@ -121,6 +121,8 @@ PLUGIN = Plugin(
         "scimapSubsetSheet.js",
         "scimapQcModel.js",
         "scimapQc.js",
+        # The review's zoomable tissue map (the GPU scatter, loaded above with the embedding).
+        "scimapQcMap.js",
         "scimapQcFinding.js",
         "scimapQcSummary.js",
         "scimapData.js",

@@ -307,13 +307,17 @@ window.ScimapCells = (function () {
             return node;
         };
         const strip = cycles.length <= 3;
-        const W = 560, L = 40, R = 12, T = 8;
-        const H = strip ? 24 + 30 * last : 132, B = strip ? 20 : 24;
+        const W = cyc.width || 560, L = 40, R = 12, T = 8;
+        const H = strip ? 24 + 30 * last : cyc.height || 132, B = strip ? 20 : 24;
         const svg = el("svg", { class: "sm-cycles-chart", viewBox: "0 0 " + W + " " + H, role: "img",
             "aria-label": "Share of each image's cells keeping their nucleus, by cycle" });
         const card = { node: h("div.sm-cycles-card", { hidden: true, role: "dialog", "aria-label": "Image" }),
             image: null, pinned: null, timer: 0 };
-        const plot = h("div.sm-cycles-plot", null, svg, card.node);
+        // Hover only names the image (a passive tip); leaving an image out takes a click, which opens its card.
+        const tip = h("div.sm-cycles-tip", { hidden: true, "aria-hidden": "true" });
+        const marks = new Map();
+        let hovered = null;
+        const plot = h("div.sm-cycles-plot", null, svg, tip, card.node);
         const quantile = (sorted, q) => {
             if (!sorted.length) return 1;
             const p = (sorted.length - 1) * q;
@@ -351,24 +355,43 @@ window.ScimapCells = (function () {
             if (now) go(); else card.timer = setTimeout(go, 250);
         }
         card.node.addEventListener("pointerenter", () => clearTimeout(card.timer));
-        card.node.addEventListener("pointerleave", () => { if (!card.pinned) hideCard(); });
         const unpin = (e) => {
             if (!plot.isConnected && card.node.dataset.drawn) { document.removeEventListener("pointerdown", unpin); return; }
             if (card.pinned && !plot.contains(e.target)) { card.pinned = null; hideCard(true); }
         };
         document.addEventListener("pointerdown", unpin);
-        // A mark that names an image: hover shows its card, a click pins it.
+        const lightUp = (image) => {
+            if (hovered === image) return;
+            [hovered, image].forEach((name) => (marks.get(name) || []).forEach((m) => m.classList.toggle("is-hover",
+                name === image || name === card.image)));
+            hovered = image;
+        };
+        function showTip(img, event) {
+            if (card.pinned) return;
+            lightUp(img.image);
+            tip.textContent = img.image + " · " + Math.round(100 * img.kept[at()]) + "% at cycle " + cyc.through
+                + (cyc.out.has(img.image) ? " · left out" : "");
+            tip.hidden = false;
+            const box = plot.getBoundingClientRect();
+            tip.style.left = Math.min(Math.max(0, event.clientX - box.left + 12), Math.max(0, box.width - 200)) + "px";
+            tip.style.top = Math.max(0, event.clientY - box.top - 34) + "px";
+        }
+        function hideTip() { tip.hidden = true; lightUp(null); }
+        // A mark that names an image: hover names it, a click opens its card (and pins it).
         const hover = (mark, img) => {
+            if (!marks.has(img.image)) marks.set(img.image, []);
+            marks.get(img.image).push(mark);
             mark.addEventListener("pointerdown", (e) => e.stopPropagation());
-            mark.addEventListener("pointerenter", (e) => { if (!card.pinned) showCard(img, e); });
-            mark.addEventListener("pointerleave", () => { if (!card.pinned) hideCard(); });
+            mark.addEventListener("pointermove", (e) => showTip(img, e));
+            mark.addEventListener("pointerleave", () => hideTip());
             mark.addEventListener("click", (e) => {
+                hideTip();
                 card.pinned = card.pinned === img.image ? null : img.image;
                 if (card.pinned) showCard(img, e); else hideCard(true);
             });
         };
         const markClass = (img, flagged) => (cyc.out.has(img.image) ? " is-out" : flagged.has(img.image) ? " is-low" : "")
-            + (card.image === img.image ? " is-hover" : "");
+            + (card.image === img.image || hovered === img.image ? " is-hover" : "");
 
         function drawStrip(flagged) {
             // Up to 3 cycles: a row per later cycle, a dot per image at its share kept through it.
@@ -431,7 +454,10 @@ window.ScimapCells = (function () {
             const hits = [];
             lines.forEach((img) => {
                 const points = img.kept.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ");
-                svg.append(el("polyline", { points, class: "sm-cycles-line" + markClass(img, flagged) }));
+                const line = el("polyline", { points, class: "sm-cycles-line" + markClass(img, flagged) });
+                svg.append(line);
+                if (!marks.has(img.image)) marks.set(img.image, []);
+                marks.get(img.image).push(line);
                 const hit = el("polyline", { points, class: "sm-cycles-hit" });
                 hover(hit, img);
                 hits.push(hit);
@@ -444,6 +470,7 @@ window.ScimapCells = (function () {
         let geometry = null;
         const draw = () => {
             svg.textContent = "";
+            marks.clear();
             const flagged = worth();
             geometry = strip ? null : drawLines(flagged);
             if (strip) drawStrip(flagged);

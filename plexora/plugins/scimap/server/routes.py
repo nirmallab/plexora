@@ -349,18 +349,49 @@ def cell_review_map(notebook_id, cell_id):
         size = int(request.args.get("size") or 520)
     except ValueError:
         size = 520
-    decisions = None
-    if request.args.get("through"):
-        # The cycles finding's map follows the draft: the cycle kept through, from the page.
-        try:
-            decisions = {"cycles": {"through": int(request.args["through"])}}
-        except ValueError:
-            decisions = None
+    decisions = _through_decisions()
     data = qcreview.map_png(notebook_id, cell_id, request.args.get("finding") or None,
                             request.args.get("image") or "", size=size, decisions=decisions)
     response = Response(data, mimetype="image/png")
     response.headers["Cache-Control"] = "private, max-age=3600"
     return response
+
+
+def _through_decisions():
+    """The cycles finding follows the draft: the cycle kept through, from the page (`through`)."""
+    if request.args.get("through"):
+        try:
+            return {"cycles": {"through": int(request.args["through"])}}
+        except ValueError:
+            return None
+    return None
+
+
+def _binary(data):
+    from flask import Response
+
+    response = Response(data, mimetype="application/octet-stream")
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/points.bin", methods=["GET"])
+@_guarded
+def cell_review_points(notebook_id, cell_id):
+    """One image's cell positions for the zoomable map: float32 x, y interleaved."""
+    from plexora.plugins.scimap.server import qcreview
+
+    return _binary(qcreview.points(notebook_id, cell_id, request.args.get("image") or ""))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/flags.bin", methods=["GET"])
+@_guarded
+def cell_review_flags(notebook_id, cell_id):
+    """One finding's flag for each of one image's cells: a byte each, in the order of points.bin."""
+    from plexora.plugins.scimap.server import qcreview
+
+    return _binary(qcreview.flags(notebook_id, cell_id, request.args.get("finding") or "",
+                                  request.args.get("image") or "", decisions=_through_decisions()))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/by_type", methods=["POST"])
@@ -393,6 +424,46 @@ def cell_review_view(notebook_id, cell_id):
     body = _body()
     return _ok(**(qcreview.view_finding(notebook_id, cell_id, str(body.get("finding") or ""),
                                         image=body.get("image") or None) or {}))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/frame", methods=["GET"])
+@_guarded
+def cell_review_frame(notebook_id, cell_id):
+    """Where one image's pixels sit under the review's map (or why there is no image to show)."""
+    from plexora.plugins.scimap.server import qcimage
+
+    return _ok(frame=qcimage.frame(notebook_id, cell_id, request.args.get("image") or ""))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/tile.jpg", methods=["GET"])
+@_guarded
+def cell_review_tile(notebook_id, cell_id):
+    """A rectangle of one image, drawn at the size the map shows it."""
+    from flask import Response
+
+    from plexora.plugins.scimap.server import qcimage
+
+    try:
+        box = [float(request.args[k]) for k in ("x", "y", "w", "h")]
+        size = [int(float(request.args[k])) for k in ("ow", "oh")]
+    except (KeyError, ValueError):
+        raise RunError("invalid_input", "A picture needs x, y, w, h and ow, oh.") from None
+    channels = [c for c in (request.args.get("ch") or "").split(",") if c]
+    data = qcimage.tile(notebook_id, cell_id, request.args.get("image") or "", box, size, channels=channels,
+                        outlines=request.args.get("outlines") == "1")
+    response = Response(data, mimetype="image/jpeg")
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/cutoff", methods=["POST"])
+@_guarded
+def cell_review_cutoff(notebook_id, cell_id):
+    """Move one finding's cut-off for the whole Check quality step, and run it again."""
+    from plexora.plugins.scimap.server import qcreview
+
+    body = _body()
+    return _ok(**qcreview.move_cutoff(notebook_id, cell_id, str(body.get("finding") or ""), body.get("value")))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/apply", methods=["POST"])

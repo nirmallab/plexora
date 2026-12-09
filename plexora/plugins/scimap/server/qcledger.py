@@ -18,7 +18,7 @@ import numpy as np
 from plexora.plugins.scimap.server import qcfindings
 
 #: Bumped when the ledger's shape changes, so a cached one is rebuilt.
-VERSION = 3
+VERSION = 4
 #: Bits a mask may hold and still travel to the page as an exact number.
 MAX_BITS = 52
 #: Most intersections the summary lists.

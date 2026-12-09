@@ -729,6 +729,28 @@ def split_noun(column, roles) -> str:
 
 #: Strictness, as `filterSpatialOutliers`' `nDeviations`.
 STRICTNESS = {"lenient": 7.0, "standard": 5.0, "strict": 3.0}
+#: The cut-offs the QC review moves one at a time (Check quality's `cutoffs` param, by finding): MADs from the
+#: image's median for these, and for `isolated` the fewest neighbors a cell needs. Strictness sets the rest.
+CUTOFF_MADS = ("small", "large", "dna", "transcripts", "controls", "crowded")
+CUTOFF_LIMITS = {"mads": (0.5, 50.0), "neighbors": (1, 1000)}
+
+
+def quality_cutoffs(p) -> dict:
+    """Check quality's cut-offs moved in the QC review, checked: `{finding: MADs}` and `isolated`: neighbors."""
+    given = (p or {}).get("cutoffs")
+    out = {}
+    if not isinstance(given, dict):
+        return out
+    lo, hi = CUTOFF_LIMITS["mads"]
+    for key in CUTOFF_MADS:
+        value = given.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and lo <= float(value) <= hi:
+            out[key] = round(float(value), 2)
+    value = given.get("isolated")
+    lo, hi = CUTOFF_LIMITS["neighbors"]
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and lo <= int(value) <= hi:
+        out["isolated"] = int(value)
+    return out
 #: Strictness, as the percent of cells at each extreme of size and nuclear
 #: stain that `pp.filterCells` flags. Only on a SCIMAP Pro without per-image
 #: bounds (`sampleBy`); otherwise the bounds are MADs (STRICTNESS) per image.
@@ -954,6 +976,8 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
         checks.update(size=area, dna=dna, tail=tail)
         return
     k = STRICTNESS.get(p.get("strict"), 5.0)
+    moved = quality_cutoffs(p)
+    cut = {key: moved.get(key, k) for key in CUTOFF_MADS}
     rna = _rna(work)
     controls = rna and any(c.get("name") == "control_counts" for c in (work or {}).get("columns") or [])
     if rna:
@@ -977,7 +1001,6 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
                        "kwargs": kwargs})
         return column
 
-    both = {"minMads": k, "maxMads": k}
     # The whole-image check first: a cell of a failed image is named by that.
     n_images = len((work or {}).get("images") or [])
     whole, image_ranges, image_markers = IMAGE_MADS.get(p.get("strict"), 3.5), {}, {}
@@ -995,22 +1018,24 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
         checks["images"] = column
     if area:
         # Too small and too large are two findings with their own cut-off (the QC review): one call each.
-        fold({bound("small", ranges={area: {"minMads": k}}): "fail", label: "keep"}, QUALITY_REASONS["size"])
-        fold({bound("large", ranges={area: {"maxMads": k}}): "fail", label: "keep"}, QUALITY_REASONS["size"])
+        fold({bound("small", ranges={area: {"minMads": cut["small"]}}): "fail", label: "keep"}, QUALITY_REASONS["size"])
+        fold({bound("large", ranges={area: {"maxMads": cut["large"]}}): "fail", label: "keep"}, QUALITY_REASONS["size"])
         checks["size_split"] = True
     if dna:
-        stain = {dna: {"minMads": k}}
+        stain = {dna: {"minMads": cut["dna"]}}
         fold({(bound("dna", ranges=stain) if in_obs else bound("dna", markers=stain)): "fail", label: "keep"},
              QUALITY_REASONS["dna"])
     if not rna:
         _cycle_checks(p, work, label, image, before, checks)
     if rna:
-        fold({bound("transcripts", ranges={TRANSCRIPTS: both}): "fail", label: "keep"},
+        fold({bound("transcripts", ranges={TRANSCRIPTS: {"minMads": cut["transcripts"], "maxMads": cut["transcripts"]}}): "fail",
+              label: "keep"},
              QUALITY_REASONS["transcripts"])
         if controls:
-            fold({bound("controls", ranges={CONTROL_SHARE: {"maxMads": k}}): "fail", label: "keep"},
+            fold({bound("controls", ranges={CONTROL_SHARE: {"maxMads": cut["controls"]}}): "fail", label: "keep"},
                  QUALITY_REASONS["controls"])
     checks.update(size=area, dna=dna, dna_source="obs" if in_obs else "marker", mads=k,
+                  cut_mads={key: cut[key] for key in CUTOFF_MADS if key != "crowded"},
                   image_mads=whole if "images" in checks else None,
                   per_image=True, transcripts=bool(rna), controls=bool(controls), n_images=n_images)
 
@@ -2972,18 +2997,24 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                        "kwargs": {"radius": float(p.get("radius", 30)), "graphMethod": "radius",
                                   "label": qc, "imageId": image, **xy}})
         k = STRICTNESS.get(p.get("strict"), 5.0)
+        moved = quality_cutoffs(p)
         # Crowded on a column of its own: the main column holds one reason per cell, so a crowded cell that
         # image QC also excluded would read "image QC" there (the QC review counts every flag a cell has).
         crowded = f"{label}_crowded"
         before.append({"key": "sp.filterSpatialOutliers", "label": crowded,
                        "writes": [f"obs:{crowded}", f"uns:{crowded}_params"],
-                       "kwargs": {"metrics": qc, "minNeighbors": None, "nDeviations": k, "dropEdge": False,
+                       "kwargs": {"metrics": qc, "minNeighbors": None, "nDeviations": moved.get("crowded", k), "dropEdge": False,
                                   "removeCells": False, "label": crowded, "imageId": image}})
-        kwargs = {"metrics": qc, "nDeviations": k,
+        kwargs = {"metrics": qc, "nDeviations": moved.get("crowded", k),
                   "dropEdge": bool(p.get("edge")), "removeCells": False, "label": label,
                   "imageId": image}
-        checks.update(position={"metrics": qc, "crowded": crowded, "min_neighbors": 1, "mads": k,
+        if "isolated" in moved:
+            kwargs["minNeighbors"] = moved["isolated"]
+        checks.update(position={"metrics": qc, "crowded": crowded, "min_neighbors": moved.get("isolated", 1),
+                                "mads": moved.get("crowded", k), "default_mads": k,
                                 "edge": bool(p.get("edge"))})
+        if moved:
+            checks["moved"] = moved
         quality = checks
     elif tool_id in ("region_enrichment", "region_expression"):
         found = columns_for("regions", roles, work)
@@ -4551,9 +4582,10 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "region_expression":
         out += _pseudobulk_chips(k)
     elif tool_id == "quality":
-        word = {7.0: "Lenient", 5.0: "Standard", 3.0: "Strict"}.get(float(k.get("nDeviations", 5.0)), "Custom")
-        out += [word, "Edge cells suggested out" if k.get("dropEdge") else "Edge cells suggested kept"]
         checks = eff.get("checks") or {}
+        strict = (checks.get("position") or {}).get("default_mads") or k.get("nDeviations", 5.0)
+        word = {7.0: "Lenient", 5.0: "Standard", 3.0: "Strict"}.get(float(strict), "Custom")
+        out += [word, "Edge cells suggested out" if k.get("dropEdge") else "Edge cells suggested kept"]
         if checks.get("image"):
             n = len(checks["image"])
             out.append(f"Image QC of {n} image" + ("" if n == 1 else "s"))
@@ -4570,6 +4602,13 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out.append(f"Extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured))
         if (checks.get("cycles") or {}).get("column"):
             out.append("Cycles checked")
+        moved = checks.get("moved") or {}
+        if moved:
+            names = {"small": "Too small", "large": "Too large", "dna": "Faint nucleus", "transcripts": "Transcript count",
+                     "controls": "Control probes", "crowded": "Crowded", "isolated": "Isolated"}
+            said = [f"{names.get(key, key)} {value:g} " + ("neighbors" if key == "isolated" else "MADs")
+                    for key, value in moved.items()]
+            out.append("Moved in the QC review: " + ", ".join(said))
     from plexora.plugins.scimap.server import labelbasis
 
     # WP36 (BIOLOGIST-R5-01): a step on the leave-out Subset says what it left out.
