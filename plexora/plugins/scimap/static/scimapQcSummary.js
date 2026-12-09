@@ -68,10 +68,10 @@ window.ScimapQcSummary = (function () {
                     h("strong", null, plural(imp.any, "cell") + " carry at least one flag"),
                     " (" + api.share(imp.any, imp.n) + " of " + n(imp.n) + ")",
                     imp.multi ? " · " + plural(imp.multi, "cell") + " carry two or more, counted once" : "",
-                    edgeKept(list) ? ". Edge cells count here although the main flag column leaves them unflagged" : ""),
+                    edgeKept(list) ? " · edge cells included" : ""),
                 h("p.sm-qr-short", null, left === list.length - S.empty.size
-                    ? "Open each finding to see what it is, how big, where, and the cells themselves; then keep or exclude it. Nothing leaves the data until Apply."
-                    : left ? left + " of " + (list.length - S.empty.size) + " findings still to decide." : "Every finding is decided. The Summary shows what Apply will do."));
+                    ? "Open each finding, then keep or exclude it. Nothing changes until Apply."
+                    : left ? left + " of " + (list.length - S.empty.size) + " findings to decide." : "All decided. The Summary shows what Apply does."));
             const groups = (S.data.groups || []).map((g) => {
                 const mine = list.filter((f) => f.group === g.key);
                 if (!mine.length) return null;
@@ -122,8 +122,7 @@ window.ScimapQcSummary = (function () {
         }
         (S.data.notes || []).forEach((note) => parts.push(h("p.sm-qr-dnote", null, icon("info", "xs"), h("span", null, note.text))));
         if (!parts.length) return null;
-        return h("section.sm-qr-sec.sm-qr-dataset", null, h("h3.sm-qr-sec-title", null, "About the dataset"),
-            h("p.sm-qr-note", null, "Not decisions about cells: these say how far the images agree, and which checks did not run."), ...parts);
+        return h("section.sm-qr-sec.sm-qr-dataset", null, h("h3.sm-qr-sec-title", null, "About the dataset"), ...parts);
     }
 
     // -- Summary ----------------------------------------------------------------------------------------------
@@ -146,7 +145,7 @@ window.ScimapQcSummary = (function () {
                 sub ? h("span.sm-qr-tile-sub", null, sub) : null);
             const gone = imp.images_gone;
             const head = h("header.sm-qr-fhead", null, h("h2.sm-qr-ftitle", null, "Summary"),
-                h("p.sm-qr-short", null, "What your decisions change, before anything is applied. A cell with two flags is counted once."));
+                h("p.sm-qr-short", null, "What your decisions change. A cell with two flags counts once."));
             const tiles = h("div.sm-qr-tiles",
                 null,
                 tile("Cells", n(imp.n), n(imp.kept), imp.excluded ? n(imp.excluded) + " left out · " + api.share(imp.excluded, imp.n) : "none left out"),
@@ -156,7 +155,7 @@ window.ScimapQcSummary = (function () {
             // Not reviewed
             const open = left.length ? h("section.sm-qr-sec.sm-qr-open", null,
                 h("h3.sm-qr-sec-title", null, plural(left.length, "finding") + " not reviewed"),
-                h("p.sm-qr-note", null, "Apply needs a decision on each. Open them, or take the suggestion for each one as a decision you can still change."),
+                h("p.sm-qr-note", null, "Apply needs a decision on each: open them, or use the suggestions."),
                 h("ul.sm-qr-open-list", null, left.map((id) => {
                     const f = api.finding(id);
                     return h("li", null, h("button.sm-qr-link", { type: "button", onclick: () => api.go(id) }, f.title),
@@ -196,7 +195,7 @@ window.ScimapQcSummary = (function () {
                     bar(s.n, imp.excluded, s.ids.length > 1 ? "is-multi" : "is-flag"),
                     h("span.sm-qr-set-n", null, n(s.n)))))
                     : h("p.sm-qr-note", null, "No cell is excluded by more than one finding."),
-                sets.length ? h("p.sm-qr-note", null, "Each bar is a group of cells excluded by exactly these findings, so the bars add up to the "
+                sets.length ? h("p.sm-qr-note", null, "Each bar: cells excluded by exactly these findings. Together, the "
                     + n(imp.excluded) + " cells left out.") : null) : null;
 
             // Per image
@@ -232,7 +231,7 @@ window.ScimapQcSummary = (function () {
                         .sort((a, b) => String(a[0]).localeCompare(String(b[0]), undefined, { numeric: true }))
                         .map(([g, t]) => h("div.sm-qr-set", { role: "listitem" }, h("span.sm-qr-set-name", null, g),
                             bar(t.kept, t.n, "is-keep"), h("span.sm-qr-set-n", null, api.share(t.kept, t.n) + " kept · " + n(t.n - t.kept) + " out")))),
-                    h("p.sm-qr-note", null, "A group that loses far more than the others can bias a comparison between groups."));
+                    h("p.sm-qr-note", null, "A group losing far more than the others can bias comparisons."));
             })() : null;
 
             // Per cell type, read from the data when asked (one request per draft)
@@ -262,22 +261,22 @@ window.ScimapQcSummary = (function () {
                 }).catch((err) => { wait.replaceWith(h("p.sm-qr-empty.sm-qr-types", { role: "alert" }, (err && err.message) || "Not counted.")); });
             }
             const effects = h("section.sm-qr-sec", null, h("h3.sm-qr-sec-title", null, "Who is left out"),
-                h("p.sm-qr-note", null, "Exclusion that falls unevenly on some images, groups or cell types changes what later steps can compare."),
+                h("p.sm-qr-note", null, "Uneven losses limit what later steps can compare."),
                 perImage, samples, types);
 
             // What Apply does
             const subset = S.data.subset;
             const steps = [];
             if (!imp.excluded && !imp.markers.dropped.length) {
-                steps.push("Records that every finding was reviewed and kept; no Subset step is made.");
+                steps.push("Records every finding as kept; no Subset step is made.");
             } else {
                 steps.push((subset ? "Updates the Subset step “Passed quality”" : "Adds a Subset step “Passed quality”")
                     + " with the " + n(imp.kept) + " cells kept (" + api.share(imp.kept, imp.n) + ").");
                 if (imp.markers.dropped.length) steps.push("Drops " + plural(imp.markers.dropped.length, "marker") + " imaged after cycle " + imp.through + ": " + imp.markers.dropped.join(", ") + ".");
                 if (S.switch && S.switch.length) steps.push("Switches the step you came from to read Passed quality.");
-                else steps.push("Steps added after it read Passed quality; steps that already read it go out of date until they run again.");
+                else steps.push("New steps read Passed quality; steps already reading it need a rerun.");
             }
-            steps.push("Deletes nothing: the flags stay in the data for Color by, and you can review again at any time.");
+            steps.push("Deletes nothing: the flags stay in the data, and you can review again.");
             const applied = S.data.applied;
             const drift = applied && !applied.stale && JSON.stringify(applied.decisions || {}) !== JSON.stringify(S.decisions);
             const applyBtn = button(left.length ? "Apply (" + left.length + " not reviewed)" : "Apply", { kind: "primary", icon: "check",

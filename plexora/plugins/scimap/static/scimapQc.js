@@ -79,7 +79,7 @@ window.ScimapQc = (function () {
             kind = null;
         } else if (status.state === "stale") {
             line = h("span.sm-qr-card-said.is-warn", null, icon("warning", "xs"),
-                "Check quality ran again since the review. Your decisions carry over; look at what changed.");
+                "Check quality ran again: your decisions carry over; check what changed.");
             label = "Review findings";
         } else if (status.state === "draft") {
             line = h("span.sm-qr-card-said", null, status.reviewed + " finding" + (status.reviewed === 1 ? "" : "s")

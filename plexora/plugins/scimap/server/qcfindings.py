@@ -71,31 +71,27 @@ def findings(eff, work, table=None) -> list[dict]:
         out.append({
             "id": CYCLES, "group": "image", "title": "Lost across cycles", "unit": "cycles",
             "short": "Cells whose nucleus is gone by a later imaging cycle.",
-            "what": "On cyclic imaging, every cycle images a nuclear stain again. A cell whose nucleus is gone by a "
-                    "later cycle was lost from the slide (tissue lifted, folded or washed off); its later markers "
-                    "read glass.",
+            "what": "Every cycle images the nucleus again. A cell whose nucleus is gone was lost from the slide "
+                    "(lifted, folded, washed off); its later markers read glass.",
             "rule": f"Each cell's last cycle with its nucleus still there ({cycles.get('said') or 'the channel names'}"
                     " say which stain belongs to which cycle).",
             "cause": "Tissue loss during cycling, usually at the edges and in loose tissue.",
-            "other": "A nuclear stain that failed in one cycle loses every cell at once: check the stain before "
-                     "leaving cells out for it.",
+            "other": "A nuclear stain that failed in one cycle loses every cell at once: check the stain first.",
             "column": cycles["column"], "test": None, "measure": None,
             "suggest": "exclude",
-            "suggest_why": "Keep the cycles most cells kept: SCIMAP Pro's suggestion balances cells kept against "
-                           "markers kept."})
+            "suggest_why": "Balances cells kept against markers kept."})
     images_column = checks.get("images")
     if images_column and has(images_column):
         out.append({
             "id": "images", "group": "images", "title": "Images unlike the rest", "unit": "images",
-            "short": "Whole images whose typical cell is much bigger, smaller or fainter than in the other images.",
-            "what": "This check compares images, not cells. For each image it takes the median, over its cells, of cell "
-                    "size, nuclear stain and, on RNA data, transcript count. When one of these medians sits far from "
-                    "the other images', the whole image is flagged, and every one of its cells with it.",
+            "short": "Whole images whose typical cell is far bigger, smaller or fainter than the rest.",
+            "what": "Compares images, not cells: each image's median cell size, nuclear stain and (on RNA data) "
+                    "transcript count. An image far from the others is flagged whole, with all its cells.",
             "rule": f"An image's median cell size more than {checks.get('image_mads') or 3.5:g} MADs above or below "
                     "the other images' medians, or its median nuclear stain (or transcript count) more than "
                     f"{checks.get('image_mads') or 3.5:g} MADs below them.",
             "cause": "Staining, focus or acquisition of that slide, or a different tissue.",
-            "other": "A different tissue or condition can differ for real. Look at the image before leaving it out.",
+            "other": "A different tissue or condition can differ for real: look at the image first.",
             "test": _fail(images_column),
             "measure": {"kind": "images", "groups": f"{images_column}_groups"},
             "suggest": "exclude", "suggest_why": "An image this different usually reflects how it was made."})
@@ -147,7 +143,7 @@ def _image_finding(fid, title, test, reason) -> dict:
                     + (f" ({reason})" if reason else "") + ", and every cell inside them is flagged.",
             "rule": "Read from the viewer's image QC for each image that has one.",
             "cause": "Artifacts of the slide or its imaging: folds, bubbles, blur, debris, lost tissue.",
-            "other": "A QC region drawn too wide takes good cells with it. Look at the edges of the region.",
+            "other": "A region drawn too wide takes good cells with it: check its edges.",
             "test": test, "measure": None,
             "suggest": "exclude", "suggest_why": "Image QC saw the image itself, which the cell table cannot."}
 
@@ -174,8 +170,7 @@ def _cell_findings(label, checks, has) -> list[dict]:
         for fid, title, side, word, cause, other in (
                 ("small", "Too small", "low", "smaller",
                  "Debris, a fragment of a cell, or a nucleus cut at the edge of the section.",
-                 "Small cell types (lymphocytes, platelets) sit low on this scale for real; check that one type "
-                 "does not lose far more than the rest."),
+                 "Small cell types (lymphocytes, platelets) sit low for real: check no type loses far more than the rest."),
                 ("large", "Too large", "high", "larger",
                  "Two or more cells segmented as one, or a segment that spilled over background.",
                  "Large cell types (macrophages, tumor giant cells, adipocytes) sit high on this scale for real.")):
@@ -197,8 +192,7 @@ def _cell_findings(label, checks, has) -> list[dict]:
                     "what": f"The segmented area ({area}) of each cell, judged against its own image.",
                     "rule": f"Area {per}, either side.",
                     "cause": "Debris and fragments at the small end; merged cells at the large end.",
-                    "other": "Small and large cell types sit at the ends for real. Run Check quality again to see "
-                             "the two ends apart.",
+                    "other": "Small and large cell types sit at the ends for real; a rerun splits the two ends.",
                     "test": _fail(column),
                     "measure": {"column": area, "source": "obs", "side": "both", "groups": f"{column}_groups"},
                     "suggest": "exclude", "suggest_why": "A segment this far off is rarely one whole cell."})
@@ -261,8 +255,7 @@ def _position(label, checks, kwargs, has) -> list[dict]:
                     "measure": {"column": neighbors, "source": "obs", "side": "low", "fixed": {"low": least},
                                 "move": {"kind": "neighbors", "value": least, "default": 1}},
                     "suggest": "keep",
-                    "suggest_why": "An isolated cell is as often a real cell as an error; look before leaving it "
-                                   "out."})
+                    "suggest_why": "As often a real cell as an error: look first."})
     crowded = position.get("crowded")
     if crowded and has(crowded):
         test = {"obs": crowded, "in": ["crowded"]}
@@ -285,7 +278,7 @@ def _position(label, checks, kwargs, has) -> list[dict]:
                                              "default": position.get("default_mads") or mads}}
                                    if crowded and has(crowded) else {})},
                     "suggest": "keep",
-                    "suggest_why": "Dense regions are often real; look at the cells before leaving them out."})
+                    "suggest_why": "Dense regions are often real: look first."})
     edge = f"{metrics}_isEdge"
     if has(edge):
         out_by_default = bool(position.get("edge", kwargs.get("dropEdge")))
@@ -294,8 +287,7 @@ def _position(label, checks, kwargs, has) -> list[dict]:
                     "what": "The cells on the outline of each image's tissue.",
                     "rule": "On the outer boundary of the cells of their image.",
                     "cause": "Edge cells are often cut, torn or lifting, and have neighbors on one side only.",
-                    "other": "They are real cells: leaving them out matters most for analyses that count "
-                             "neighbors.",
+                    "other": "Real cells; leaving them out matters most for neighbor counts.",
                     "test": {"obs": edge, "in": ["edge"]}, "measure": None,
                     "suggest": "exclude" if out_by_default else "keep",
                     "suggest_why": ("The step was set to suggest leaving edge cells out." if out_by_default else

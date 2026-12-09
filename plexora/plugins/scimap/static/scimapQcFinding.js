@@ -382,7 +382,7 @@ window.ScimapQcFinding = (function () {
             h("div.sm-qr-fhead-row", null, h("h2.sm-qr-ftitle", null, f.title), status),
             h("p.sm-qr-short", null, f.short || ""),
             changedIds.has(f.id) ? h("p.sm-qr-changed", { role: "note" }, icon("info", "xs"),
-                "The flags changed since your last review, so this finding is asked again.") : null);
+                "Flags changed since your last review: decide again.") : null);
 
         // -- how much
         const tile = (label, value, sub) => h("div.sm-qr-tile", null, h("span.sm-qr-tile-label", null, label),
@@ -393,11 +393,9 @@ window.ScimapQcFinding = (function () {
             const withFlags = Object.keys(s.images).filter((k) => s.images[k]).length;
             tiles.textContent = "";
             tiles.append(...[
-                tile("Flagged", n(s.flagged), "cells"),
-                tile("Share", api.share(s.flagged, S.imp.n), "of all cells"),
-                single ? null : tile(f.unit === "images" ? "Images left out" : "Images", withFlags + " of " + imageNames.length,
-                    f.unit === "images" ? "whole images" : "with flagged cells"),
-                tile("Only this finding", n(s.only), s.flagged ? api.share(s.only, s.flagged) + " of these cells have no other flag" : null),
+                tile("Flagged", n(s.flagged) + " " + (s.flagged === 1 ? "cell" : "cells"), api.share(s.flagged, S.imp.n) + " of all cells"),
+                single ? null : tile(f.unit === "images" ? "Images left out" : "Images with flags", withFlags + " of " + imageNames.length, null),
+                tile("No other flag", n(s.only), s.flagged ? api.share(s.only, s.flagged) + " of the flagged cells" : null),
             ].filter(Boolean));
         };
         paintTiles();
@@ -436,10 +434,9 @@ window.ScimapQcFinding = (function () {
                     bar.textContent = "";
                     bar.classList.toggle("is-moved", moved);
                     if (!moved) {
-                        bar.append(icon("info", "xs"), h("span.sm-qr-move-text", null, "Drag the cut-off to see what another would flag. It is Check quality's setting "
-                            + "for " + f.title.toLowerCase() + ": using it runs the step again, for every image."));
+                        bar.append(icon("info", "xs"), h("span.sm-qr-move-text", null, "Drag the cut-off, or use the arrow keys, to preview another."));
                         if (mv.value !== mv.default) {
-                            bar.append(h("span.sm-qr-move-was", null, "Moved here from " + settingWords(mv, mv.default) + "."),
+                            bar.append(h("span.sm-qr-move-was", null, "Moved from " + settingWords(mv, mv.default) + "."),
                                 h("button.sm-qr-link", { type: "button", onclick: () => api.moveCutoff(f.id, null) },
                                     "Back to " + settingWords(mv, mv.default)));
                         }
@@ -449,14 +446,12 @@ window.ScimapQcFinding = (function () {
                         "New cut-off ", h("strong", null, settingWords(mv, value)), " (now " + settingWords(mv, mv.value) + ") · about ",
                         h("strong", null, n(count) + " cells"), " flagged" + where + " (now " + n(d.n_flagged) + ")"),
                     pendingActions(),
-                    h("p.sm-qr-move-note", null, "A preview: the chart and the map show it, nothing is changed yet. Apply runs Check quality again "
-                        + "with this cut-off, for every image; your decisions carry over."));
+                    h("p.sm-qr-move-note", null, "Preview only. Apply reruns Check quality for every image; your decisions carry over."));
                 }
                 dist.append(fig);
                 if (d.move && fig.reset) dist.append(bar);
-                if (d.relative) dist.append(h("p.sm-qr-note", null, "Pooled across images, each cell is placed relative to its own image's median, "
-                    + "because every image has its own cut-off. The dashed line is the median cut-off; the band, the range across images."));
-                else if (scope === "image" && !single) dist.append(h("p.sm-qr-note", null, "Image " + d.image + ", in its own units."));
+                const band = [d.low_range, d.high_range].some((r) => r && r[0] !== r[1]);
+                if (band) dist.append(h("p.sm-qr-note", null, "The band: the range of the images' own cut-offs."));
             }).catch((err) => {
                 if (ask !== distAsk) return;
                 dist.textContent = "";
@@ -499,8 +494,7 @@ window.ScimapQcFinding = (function () {
             tiles,
             isCycles ? (cycleNode || h("p.sm-qr-empty", null, "The cycle tables were not kept for this run."))
                 : f.measure ? h("div.sm-qr-dist-wrap", null, scopeControl ? h("div.sm-qr-dist-tools", null, scopeControl.node) : null, dist) : null,
-            isCycles ? h("p.sm-qr-note", null, "Pick the last cycle to keep: cells whose nucleus is gone before it are flagged, "
-                + "and markers imaged after it are dropped. Images left out whole lose every cell.") : null);
+            isCycles ? h("p.sm-qr-note", null, "Pick the last cycle to keep: cells lost before it are flagged, markers after it dropped.") : null);
         updaters.push(paintTiles);
 
         // -- where
@@ -775,7 +769,7 @@ window.ScimapQcFinding = (function () {
             box.append(h("div.sm-qr-gallery-tools", null, control.node, h("span.sm-spacer"),
                 button("View in tissue", { class: "sm-btn-sm", icon: "external", onclick: () => api.viewInTissue(f.id, image) })), grid, said);
             const node = isCycles && !image ? null : fold(api, "cells:" + f.id, [document.createTextNode("Look at the cells "),
-                h("span.sm-qr-fold-aside", null, "(thumbnails of a few selected cells, cut from the image)")], false, () => { shown = true; load(); return box; });
+                h("span.sm-qr-fold-aside", null, "(thumbnails of selected cells)")], false, () => { shown = true; load(); return box; });
             return { node, reload: () => load() };
         })();
 
@@ -810,8 +804,8 @@ window.ScimapQcFinding = (function () {
             suggestion.textContent = "";
             const what = isCycles && f.suggest === "exclude" ? "exclude, keeping cycles through " + ledger.cycles.suggest_through : f.suggest || "keep";
             suggestion.append(icon("info", "xs"), h("span", null, h("strong", null, "Suggested: " + what + ". "), f.suggest_why || "",
-                c ? null : h("button.sm-qr-link", { type: "button", onclick: () => api.decide(f.id, { choice: f.suggest || "keep" }) },
-                    " Use the suggestion")));
+                c ? null : " ", c ? null : h("button.sm-qr-link", { type: "button", onclick: () => api.decide(f.id, { choice: f.suggest || "keep" }) },
+                    "Use the suggestion")));
             onward.hidden = !c;
         };
         updaters.push(paintDecision);
@@ -820,7 +814,7 @@ window.ScimapQcFinding = (function () {
             const draw = () => {
                 box.textContent = "";
                 const except = new Set(((S.decisions[f.id] || {}).except || []).map(String));
-                box.append(h("p.sm-qr-note", null, "Cells in the images ticked here stay in, even when this finding is excluded."));
+                box.append(h("p.sm-qr-note", null, "Ticked images keep these cells."));
                 const rows = ranked().filter((r) => r.flagged);
                 box.append(h("div.sm-qr-refine-list", null, rows.map((r) => {
                     const tick = h("input", { type: "checkbox", checked: except.has(r.image), "aria-label": "Keep these cells in " + r.image,
@@ -842,11 +836,9 @@ window.ScimapQcFinding = (function () {
             const c = M().choice(S.decisions, f);
             impactLine.textContent = "";
             if (!s.flagged) { impactLine.textContent = "No cell carries this flag."; return; }
-            const already = s.already ? " (" + n(s.already) + " already excluded by other findings)" : "";
-            if (c === "exclude") impactLine.append(icon("minus", "xs"), h("span", null, "Takes ", h("strong", null, n(s.added) + " cells"),
-                " out of the total" + already + "."));
-            else impactLine.append(icon("minus", "xs"), h("span", null, "Excluding would take ", h("strong", null, n(s.added) + " more cells"),
-                " out" + already + "."));
+            const already = s.already ? " (" + n(s.already) + " already out through other findings)" : "";
+            impactLine.append(icon("minus", "xs"), h("span", null, c === "exclude" ? "Removes " : "Excluding removes ",
+                h("strong", null, n(s.added) + (c === "exclude" ? " cells" : " more cells")), already + "."));
             const except = (S.decisions[f.id] || {}).except || [];
             if (except.length) impactLine.append(h("span", null, " Kept in " + plural(except.length, "image") + "."));
         };
@@ -854,7 +846,7 @@ window.ScimapQcFinding = (function () {
         if (none) {
             card.dataset.state = "none";
             card.append(h("div.sm-qr-dc-main", null, h("div.sm-qr-dc-text", null, h("span.sm-qr-dc-kicker", null, "Nothing to decide"),
-                h("strong.sm-qr-dc-q", null, "No cell carries this flag in this run, so it keeps every cell."))));
+                h("strong.sm-qr-dc-q", null, "No cell has this flag in this run."))));
         } else {
             card.append(h("div.sm-qr-dc-main", null, h("div.sm-qr-dc-text", null, kicker, question), group),
                 h("div.sm-qr-dc-details", null, suggestion, impactLine,

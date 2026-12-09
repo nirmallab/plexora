@@ -68,6 +68,7 @@ def ledger_for(notebook_id, document, cell, run, work, arrays=False):
     ledger = store.get_result(notebook_id, key)
     saved = _arrays_path(notebook_id, run.get("run_id"))
     if ledger is not None and (not arrays or saved.is_file()):
+        _fresh_words(ledger, run, work)
         if not arrays:
             return ledger
         with np.load(saved) as found:
@@ -82,6 +83,21 @@ def ledger_for(notebook_id, document, cell, run, work, arrays=False):
     except OSError:
         pass
     return (ledger, per_cell) if arrays else ledger
+
+
+# The words of a finding, read from the registry each time: a kept ledger keeps its counts, not its wording.
+WORDS = ("short", "what", "rule", "cause", "other", "suggest_why")
+
+
+def _fresh_words(ledger, run, work):
+    try:
+        now = {f["id"]: f for f in qcfindings.findings(run.get("effective") or {}, work)}
+    except Exception:  # noqa: BLE001 - the kept words still read
+        return
+    for finding in ledger.get("findings") or []:
+        mine = now.get(finding.get("id"))
+        if mine:
+            finding.update({k: mine[k] for k in WORDS if k in mine})
 
 
 def _xy(work):
