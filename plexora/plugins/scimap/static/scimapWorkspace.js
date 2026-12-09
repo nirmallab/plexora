@@ -80,6 +80,9 @@ window.ScimapWorkspace = (function () {
             API.setBase(this.base);
             this.notebookId = root.dataset.notebookId || "";
             try { this.handoff = JSON.parse(root.dataset.handoff || "{}"); } catch (e) { this.handoff = {}; }
+            // `?open=celltypes` (SCIMAP Pro's viewImage(tool="celltypes")): the step the builder opens on,
+            // read by scimapBuilder.js once that step's data is in.
+            try { window.ScimapOpening = JSON.parse(root.dataset.opening || "{}"); } catch (e) { window.ScimapOpening = {}; }
             this.locals = new Map();
             this.signatures = new Map();
             this.sliding = new Set();

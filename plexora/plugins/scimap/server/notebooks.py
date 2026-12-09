@@ -909,6 +909,38 @@ def workflow_ops(notebook_id, ops) -> dict:
     return view(notebook_id)
 
 
+def open_celltypes(notebook_id) -> str | None:
+    """Ready the notebook for the Cell Type Builder, as `?open=celltypes` asks (SCIMAP Pro's
+    `sm.hl.viewImage(data, tool="celltypes")`): Custom when no way of working was chosen yet, a Cell types
+    step on strict rules (the builder's) unless one is there, and Prepare data started when there is no
+    working file. Returns the step's id, or None when the notebook still waits on a question only the page
+    can ask (copy the data, or use the same file)."""
+    from plexora.plugins.scimap.server import workflow
+
+    document = store.load(notebook_id)
+    if document.get("data_choice"):
+        return None
+    if not (document.get("workflow") or {}).get("mode"):
+        workflow_ops(notebook_id, [{"op": "choose_mode", "mode": workflow.CUSTOM}])
+        document = store.load(notebook_id)
+    cell = next((c for c in document["cells"]
+                 if c.get("tool") == "celltypes" and (c.get("params") or {}).get("engine") == "strict"), None)
+    if cell is None:
+        ops = [{"op": "add_cell", "tool": "celltypes", "params": {"engine": "strict"}}]
+        apply_ops(notebook_id, ops)
+        cell_id = ops[0].get("_created")
+    else:
+        cell_id = cell["id"]
+    document = store.load(notebook_id)
+    prepare = next((c for c in document["cells"] if c.get("tool") == "prepare"), None)
+    if prepare is not None and not document.get("working") and not runner.find(notebook_id, prepare["id"]):
+        try:
+            run_cell(notebook_id, prepare["id"])
+        except RunError:
+            pass  # the page shows Prepare data's own message and its Run button
+    return cell_id
+
+
 def _data_view(document) -> list:
     """The data objects as the page lists them: name, cells, saved or not,
     where, which step made each, and whether its file is still there."""
