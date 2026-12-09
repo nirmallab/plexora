@@ -240,3 +240,22 @@ def test_with_no_image_linked_the_map_draws_the_cells_alone_and_says_why(nb):
         qcimage.tile("nb_r", "q", "a", (0, 0, 10, 10), (64, 64))
     with pytest.raises(RunError):
         qcimage.frame("nb_r", "q", "nowhere")
+
+
+def test_a_dragged_cut_off_is_recounted_from_each_cells_value_on_the_cut_offs_own_scale(nb):
+    """review/values.bin: one float per cell of the image, in the order of `points`, in MADs from its image's
+    median (the image's own centre and spread, as the distribution of that image reports them), so the page
+    flags a cell at a dragged k when it is past -k with nothing run."""
+    import numpy as np
+
+    v = np.frombuffer(qcreview.setting_values("nb_r", "q", "small", "a"), dtype="<f4")
+    mine = nb["obs"][nb["obs"]["imageid"] == "a"]
+    assert len(v) == len(mine)
+    c = qcreview.distribution("nb_r", "q", "small", "a")["move"]["center"]
+    raw = mine["Area"].to_numpy(dtype=float)
+    want = ((np.log1p(raw) if c["log"] else raw) - c["median"]) / c["dev"]
+    assert np.allclose(np.sort(v), np.sort(want), atol=1e-3)
+    with pytest.raises(RunError):
+        qcreview.setting_values("nb_r", "q", "edge", "a")
+    with pytest.raises(RunError):
+        qcreview.setting_values("nb_r", "q", "small", "nowhere")

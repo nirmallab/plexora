@@ -18,8 +18,9 @@ window.ScimapQc = (function () {
 
     let open_ = null;
 
-    // Where each review was left (page, image picked per finding), so closing it (Esc, Done) and opening it again
-    // comes back to the same place. Kept for the tab's life; a reload reads it too.
+    // Where each review was left (page, image picked per finding, the map's channels, layers and view per image,
+    // what was folded, how far down the page was), so closing it (Esc, Done) or reloading the page comes back to
+    // the same place. Kept for the tab's life.
     const LAST = (nbId) => "scimap.qcreview.last." + nbId;
     function lastOf(nbId, cellId) {
         try { return (JSON.parse(sessionStorage.getItem(LAST(nbId)) || "{}") || {})[cellId] || null; } catch (err) { return null; }
@@ -118,7 +119,7 @@ window.ScimapQc = (function () {
         const last = lastOf(nbId, cellId) || {};
         const S = {
             ws, nbId, cellId, data: null, ledger: null, decisions: {}, undo: [], redo: [], route: o.route || last.route || OVERVIEW,
-            images: Object.assign({}, last.images || {}), cache: new Map(), folds: {}, closed: false, switch: (o.switch || []).slice(), imp: null, sug: null,
+            images: Object.assign({}, last.images || {}), cache: new Map(), folds: Object.assign({}, last.folds || {}), closed: false, switch: (o.switch || []).slice(), imp: null, sug: null,
         };
         const title = window.ScimapSheet.title(icon("shield"), "QC review", "Reading the findings…");
         const undoBtn = h("button.sm-qr-head-btn", { type: "button", "aria-label": "Undo", "data-tooltip": "Undo (⌘Z)", onclick: () => undo() }, icon("undo", "xs"));
@@ -128,6 +129,11 @@ window.ScimapQc = (function () {
         const head = [title, h("span.sm-spacer"), saving, undoBtn, redoBtn, h("span.sm-qr-head-rule"), done];
         const rail = h("nav.sm-qr-rail", { "aria-label": "Findings" });
         const main = h("main.sm-qr-main", { tabindex: "-1" });
+        // A pan or a scroll settles many times a second: kept once it rests. (Here, before the first await: the first
+        // page drawn already keeps its folds.)
+        let keepTimer = 0;
+        function keepSoon() { clearTimeout(keepTimer); keepTimer = setTimeout(() => { if (!S.closed) keepRoute(); }, 250); }
+        main.addEventListener("scroll", () => { if (S.ledger && S.page) { S.folds["scroll:" + S.route] = main.scrollTop; keepSoon(); } }, { passive: true });
         const foot = h("footer.sm-qr-foot", { "aria-live": "polite" });
         const body = h("div.sm-qr", null, rail, h("div.sm-qr-page", null, main, foot));
         main.append(h("div.sm-qr-loading", null, h("span.sm-qr-spin", { "aria-hidden": "true" }), "Reading every cell's flags…"));
@@ -169,6 +175,8 @@ window.ScimapQc = (function () {
                 () => API().reviewPoints(nbId, cellId, image, S.data.run_id).then((b) => new Float32Array(b))),
             flags: (fid, image, through) => api.cached("f:" + fid + ":" + image + ":" + (through === null || through === undefined ? "" : through),
                 () => API().reviewFlags(nbId, cellId, fid, image, S.data.run_id, through).then((b) => new Uint8Array(b))),
+            values: (fid, image) => api.cached("v:" + fid + ":" + image,
+                () => API().reviewValues(nbId, cellId, fid, image, S.data.run_id).then((b) => new Float32Array(b))),
             frame: (image) => api.cached("i:" + image, () => API().reviewFrame(nbId, cellId, image).then((a) => a.frame)),
             tileUrl: (image, box, size, channels, outlines, colors, only) => API().reviewTileUrl(nbId, cellId, image, box, size, channels, outlines, S.data.run_id, colors, only),
             distribution: (fid, image) => api.cached("d:" + fid + ":" + (image || ""),
@@ -185,7 +193,7 @@ window.ScimapQc = (function () {
                 commit(next);
             },
             fold: (key, fallback) => (key in S.folds ? S.folds[key] : fallback),
-            setFold: (key, on) => { S.folds[key] = on; },
+            setFold: (key, on) => { S.folds[key] = on; keepSoon(); },
             toast: (text) => ws.toast(text),
             ctx: () => ws.ctx(),
             cell: () => (ws.view.notebook.cells || []).find((c) => c.id === cellId) || null,
@@ -285,8 +293,9 @@ window.ScimapQc = (function () {
 
         function keepRoute() {
             keep(nbId, { cell: cellId, route: S.route });
-            keepLast(nbId, cellId, { route: S.route, images: S.images, run_id: S.data && S.data.run_id });
+            keepLast(nbId, cellId, { route: S.route, images: S.images, run_id: S.data && S.data.run_id, folds: S.folds });
         }
+
 
         function go(route, first) {
             if (!S.ledger) return;
@@ -302,7 +311,12 @@ window.ScimapQc = (function () {
             else page = window.ScimapQcFinding.render(api, api.finding(S.route));
             S.page = page;
             main.append(page.node);
-            main.scrollTop = 0;
+            // Opening the review (a reload, or coming back to it) returns to where the page was read to; moving to
+            // another page starts at its top.
+            const was = first ? S.folds["scroll:" + S.route] : 0;
+            main.scrollTop = was || 0;
+            if (first && was) requestAnimationFrame(() => { main.scrollTop = was; });
+            S.folds["scroll:" + S.route] = main.scrollTop;
             if (!first) main.focus({ preventScroll: true });
         }
 

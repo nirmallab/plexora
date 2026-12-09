@@ -170,6 +170,8 @@ window.ScimapApi = (function () {
         reviewFlags: (id, cid, finding, image, runId, through) => binary(cell(id, cid) + "/review/flags.bin?finding="
             + encodeURIComponent(finding || "") + "&image=" + encodeURIComponent(image) + "&run=" + encodeURIComponent(runId || "")
             + (through !== undefined && through !== null ? "&through=" + through : "")),
+        reviewValues: (id, cid, finding, image, runId) => binary(cell(id, cid) + "/review/values.bin?finding="
+            + encodeURIComponent(finding || "") + "&image=" + encodeURIComponent(image) + "&run=" + encodeURIComponent(runId || "")),
         reviewByType: (id, cid, decisions, suggested) => request("POST", cell(id, cid) + "/review/by_type", { decisions, suggested: !!suggested }),
         reviewExamples: (id, cid, body) => request("POST", cell(id, cid) + "/review/examples", body),
         reviewView: (id, cid, finding, image) => request("POST", cell(id, cid) + "/review/view", { finding, image: image || null }),

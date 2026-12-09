@@ -186,14 +186,17 @@ window.ScimapQcFinding = (function () {
         chart.append(svg("text", { class: "sm-qr-hist-label", x: L - 6, y: T + 4, "text-anchor": "end" }, n(top)),
             svg("text", { class: "sm-qr-hist-label", x: L - 6, y: Y(0), "text-anchor": "end" }, "0"));
         const inside = (v) => v !== null && v !== undefined && (!log || v > 0) && tx(v) >= x0 && tx(v) <= x1;
+        const cutLabels = [];
         const cut = (v, side) => {
             if (!inside(v)) return;
             // The label beside the line, inside the chart, under the handle when the line moves.
             const x = X(v);
             const left = side === "low" ? x - 8 > L + 70 : x + 8 > W - R - 70;
-            chart.append(svg("line", { class: "sm-qr-hist-cut", x1: x, x2: x, y1: T - 4, y2: Y(0) }),
-                svg("text", { class: "sm-qr-hist-cut-label", x: left ? x - 8 : x + 8, y: T + (movable ? 26 : 6),
-                    "text-anchor": left ? "end" : "start" }, "cut-off " + num(v)));
+            const label = svg("text", { class: "sm-qr-hist-cut-label", x: left ? x - 8 : x + 8, y: T + (movable ? 26 : 6),
+                "text-anchor": left ? "end" : "start" }, "cut-off " + num(v));
+            label.qrValue = v;
+            cutLabels.push(label);
+            chart.append(svg("line", { class: "sm-qr-hist-cut", x1: x, x2: x, y1: T - 4, y2: Y(0) }), label);
         };
         cut(d.low, "low");
         cut(d.high, "high");
@@ -214,24 +217,51 @@ window.ScimapQcFinding = (function () {
         const side = move.side === "high" ? "high" : "low";
         let grabbed = side;
         let value = move.value;
+        // A moved cut-off recolors the bars themselves: one bar per bin over the run's, orange past the new line, grey
+        // short of it, the color easing across as the line moves (CSS); the run's own bars fade out underneath.
+        const live = [];
+        const liveLayer = svg("g", { class: "sm-qr-hist-live" });
+        for (let i = 0; i < d.passed.length; i++) {
+            const c = d.passed[i] + d.flagged[i];
+            if (!c) continue;
+            const a = X(edges[i]) + 0.5, w = Math.max(0.5, X(edges[i + 1]) - X(edges[i]) - 1);
+            const mid = log ? Math.sqrt(edges[i] * edges[i + 1]) : (edges[i] + edges[i + 1]) / 2;
+            const rect = svg("rect", { class: "sm-qr-hist-bin", x: a, y: Y(c), width: w, height: Y(0) - Y(c) });
+            live.push({ rect, mid });
+            liveLayer.append(rect);
+        }
+        chart.insertBefore(liveLayer, chart.querySelector(".sm-qr-hist-axis"));
+        const zoneLayer = svg("g");
+        chart.insertBefore(zoneLayer, liveLayer);
         const layer = svg("g", { class: "sm-qr-move" });
         chart.append(layer);
         function paint() {
             layer.textContent = "";
+            zoneLayer.textContent = "";
             const cuts = cutsAt(move, value);
             const moved = value !== move.value;
+            chart.classList.toggle("is-moved", moved);
+            const lowAt = cuts.low === null || cuts.low === undefined ? null : move.kind === "neighbors" ? cuts.low - 0.5 : cuts.low;
+            const highAt = cuts.high === null || cuts.high === undefined ? null : cuts.high;
+            live.forEach((b) => b.rect.classList.toggle("is-flag", (lowAt !== null && b.mid < lowAt) || (highAt !== null && b.mid > highAt)));
+            cutLabels.forEach((t) => { t.textContent = (moved ? "now " : "cut-off ") + num(t.qrValue); });
             [["low", cuts.low], ["high", cuts.high]].forEach(([which, v]) => {
                 if (!inside(v)) return;
                 const x = X(v);
                 if (moved) {
                     const a = which === "low" ? L : x, b = which === "low" ? x : W - R;
-                    if (b > a) layer.append(svg("rect", { class: "sm-qr-move-zone", x: a, y: T, width: b - a, height: Y(0) - T }));
+                    if (b > a) zoneLayer.append(svg("rect", { class: "sm-qr-move-zone", x: a, y: T, width: b - a, height: Y(0) - T }));
                 }
                 layer.append(svg("line", { class: "sm-qr-move-line" + (moved ? " is-moved" : ""), x1: x, x2: x, y1: T - 6, y2: Y(0) }),
                     svg("rect", { class: "sm-qr-move-knob", x: x - 7, y: T - 12, width: 14, height: 20, rx: 4 }),
                     svg("line", { class: "sm-qr-move-grip", x1: x - 2, x2: x - 2, y1: T - 7, y2: T + 3 }),
                     svg("line", { class: "sm-qr-move-grip", x1: x + 2, x2: x + 2, y1: T - 7, y2: T + 3 }),
                     svg("rect", { class: "sm-qr-move-hit", "data-side": which, x: x - 10, y: T - 14, width: 20, height: Y(0) - T + 14 }));
+                if (moved) {
+                    const left = which === "low" ? x - 12 > L + 80 : x + 12 > W - R - 80;
+                    layer.append(svg("text", { class: "sm-qr-move-label", x: left ? x - 12 : x + 12, y: T + 46,
+                        "text-anchor": left ? "end" : "start" }, "new " + num(v)));
+                }
             });
             chart.setAttribute("aria-valuenow", String(value));
             chart.setAttribute("aria-valuetext", settingWords(move, value) + ", about " + n(countPast(move, cuts)) + " cells flagged");
@@ -394,9 +424,10 @@ window.ScimapQcFinding = (function () {
                 if (!d) { dist.append(h("p.sm-qr-empty", null, "This finding has no single measured value to draw.")); return; }
                 if (d.kind === "images") { dist.append(imageStrip(d)); return; }
                 const bar = h("div.sm-qr-move-bar", { "aria-live": "polite" });
+                watchBar(bar);
                 const where = d.image && !single ? " in " + d.image : "";
                 const fig = histogram(d, f, d.move ? {
-                    onPreview: (value, count, moved) => paintBar(value, count, moved),
+                    onPreview: (value, count, moved) => { preview(moved ? { value, count, now: d.n_flagged, move: d.move, fig, where } : null); paintBar(value, count, moved); },
                     onPick: (value) => { picked = value; },
                 } : null);
                 let picked = d.move ? d.move.value : null;
@@ -415,12 +446,11 @@ window.ScimapQcFinding = (function () {
                         return;
                     }
                     bar.append(h("span.sm-qr-move-said", null,
-                        "Cut-off ", h("strong", null, settingWords(mv, value)), " (now " + settingWords(mv, mv.value) + ") · about ",
+                        "New cut-off ", h("strong", null, settingWords(mv, value)), " (now " + settingWords(mv, mv.value) + ") · about ",
                         h("strong", null, n(count) + " cells"), " flagged" + where + " (now " + n(d.n_flagged) + ")"),
-                    h("span.sm-spacer"),
-                    button("Cancel", { class: "sm-btn-sm", onclick: () => { if (fig.reset) fig.reset(); } }),
-                    button("Use this cut-off", { class: "sm-btn-sm", kind: "primary", onclick: () => api.moveCutoff(f.id, picked !== null ? picked : value) }),
-                    h("p.sm-qr-move-note", null, "Check quality runs again with this cut-off for every image. Your decisions carry over."));
+                    pendingActions(),
+                    h("p.sm-qr-move-note", null, "A preview: the chart and the map show it, nothing is changed yet. Apply runs Check quality again "
+                        + "with this cut-off, for every image; your decisions carry over."));
                 }
                 dist.append(fig);
                 if (d.move && fig.reset) dist.append(bar);
@@ -511,6 +541,76 @@ window.ScimapQcFinding = (function () {
         const mapImg = viewer ? null : h("img.sm-qr-map-img", { alt: "", decoding: "async" });
         const mapWait = h("div.sm-qr-viewer-wait", { hidden: true }, h("span.sm-qr-spin", { "aria-hidden": "true" }), "Placing the cells…");
         let shownImage = null, mapAsk = 0;
+        // -- a dragged cut-off, live: the map's flags recounted from each cell's value on the cut-off's own scale
+        // (review/values.bin) as the line moves, nothing run; and a bar pinned to the foot of the page until it is
+        // applied or put back.
+        let baseLit = null, pending = null, liveFrame = 0;
+        // The controls sit in the bar under the chart; once that bar is scrolled away, the same ones slide in at the
+        // foot of the page, so a moved cut-off is never left without a way to apply it or put it back.
+        const pendingCard = h("div.sm-qr-pending", { role: "region", "aria-label": "Cut-off not applied yet", "aria-hidden": "true" });
+        const pendingDock = h("div.sm-qr-pending-dock", null, pendingCard);
+        let barSeen = true, barWatch = null;
+        function watchBar(bar) {
+            if (barWatch) barWatch.disconnect();
+            if (!window.IntersectionObserver) return;
+            barWatch = new IntersectionObserver((seen) => { barSeen = seen[seen.length - 1].isIntersecting; paintPending(); });
+            barWatch.observe(bar);
+        }
+        function preview(next) {
+            pending = next;
+            paintPending();
+            cancelAnimationFrame(liveFrame);
+            liveFrame = requestAnimationFrame(liveMap);
+        }
+        function liveMap() {
+            if (!viewer || !baseLit || !image) return;
+            if (!pending) { viewer.flags(baseLit); paintCount(null); return; }
+            const want = image, mine = pending;
+            api.values(f.id, want).then((vals) => {
+                if (pending !== mine || image !== want || !baseLit || vals.length !== baseLit.length) return;
+                const k = mine.value, side = mine.move.side, neighbors = mine.move.kind === "neighbors";
+                const lowSide = side === "low" || side === "both", highSide = side === "high" || side === "both";
+                const lit = new Uint8Array(vals.length);
+                let count = 0;
+                for (let i = 0; i < vals.length; i++) {
+                    const v = vals[i];
+                    const on = v !== v ? baseLit[i] : neighbors ? v < k : (lowSide && v < -k) || (highSide && v > k);
+                    if (on) { lit[i] = 1; count++; }
+                }
+                viewer.flags(lit);
+                paintCount(count);
+            }).catch(() => { /* the map keeps the run's flags */ });
+        }
+        function paintCount(live) {
+            const total = totals[image] || 0;
+            mapCount.classList.toggle("is-preview", live !== null);
+            if (live === null) { const k = stats().images[image] || 0; mapCount.textContent = n(k) + " of " + n(total) + " cells · " + api.share(k, total); return; }
+            mapCount.textContent = n(live) + " of " + n(total) + " cells with the new cut-off (now " + n(stats().images[image] || 0) + ") · preview";
+        }
+        function pendingActions() {
+            if (!pending) return null;
+            const mv = pending.move;
+            return h("div.sm-qr-pending-actions", null,
+                h("button.sm-qr-pending-reset", { type: "button", onclick: () => { if (pending && pending.fig.reset) pending.fig.reset(); } }, "Put it back"),
+                h("button.sm-qr-pending-apply", { type: "button", onclick: () => api.moveCutoff(f.id, pending.value) },
+                    icon("check", "xs"), h("span", null, "Apply " + settingWords(mv, pending.value))));
+        }
+        function paintPending() {
+            const on = !!pending && !barSeen;
+            pendingCard.classList.toggle("is-on", on);
+            pendingCard.setAttribute("aria-hidden", on ? "false" : "true");
+            pendingDock.classList.toggle("is-on", on);
+            if (!pending) return;
+            const mv = pending.move;
+            pendingCard.textContent = "";
+            pendingCard.append(
+                h("span.sm-qr-pending-dot", { "aria-hidden": "true" }),
+                h("div.sm-qr-pending-text", null,
+                    h("strong", null, f.title + ": " + settingWords(mv, pending.value)),
+                    h("span", null, "Not applied · about " + n(pending.count) + " cells (now " + n(pending.now) + ")")),
+                pendingActions());
+            pendingCard.querySelectorAll("button").forEach((b) => { b.tabIndex = on ? 0 : -1; });
+        }
         function drawMap() {
             if (!image) return;
             const k = stats().images[image] || 0;
@@ -528,6 +628,7 @@ window.ScimapQcFinding = (function () {
             Promise.all([api.points(want), api.flags(f.id, want, through)]).then(([xy, lit]) => {
                 if (ask !== mapAsk) return;
                 mapWait.hidden = true;
+                baseLit = lit;
                 if (fresh) {
                     viewer.show(xy, lit);
                     shownImage = want;
@@ -540,6 +641,7 @@ window.ScimapQcFinding = (function () {
                         viewer.image({ frame, url: (box, size, channels, outlines, colors, only) => api.tileUrl(want, box, size, channels, outlines, colors, only) });
                     }).catch(() => viewer.image(null, "The image could not be read; the cells are drawn on their own."));
                 } else viewer.flags(lit);
+                if (pending) liveMap();
             }).catch((err) => {
                 if (ask !== mapAsk) return;
                 mapWait.hidden = false;
@@ -778,10 +880,10 @@ window.ScimapQcFinding = (function () {
 
         // A finding that flags no cell still shows its map and cells: after a cut-off moves, they are how one sees
         // what the new line would leave.
-        const node = h("article.sm-qr-finding", { "data-finding": f.id }, head, decision, about, howMuch, where, gallery.node, nav);
+        const node = h("article.sm-qr-finding", { "data-finding": f.id }, head, decision, about, howMuch, where, gallery.node, nav, pendingDock);
         updaters.forEach((u) => u());
         drawDist();
-        return { node, update: () => updaters.forEach((u) => u()), destroy: () => { document.removeEventListener("keydown", onStepKey); if (viewer) viewer.destroy(); } };
+        return { node, update: () => updaters.forEach((u) => u()), destroy: () => { document.removeEventListener("keydown", onStepKey); if (barWatch) barWatch.disconnect(); if (viewer) viewer.destroy(); } };
     }
 
     return { render, histogram, num };

@@ -394,6 +394,17 @@ def cell_review_flags(notebook_id, cell_id):
                                   request.args.get("image") or "", decisions=_through_decisions()))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/values.bin", methods=["GET"])
+@_guarded
+def cell_review_values(notebook_id, cell_id):
+    """One image's cells on a movable cut-off's own scale (MADs, or neighbors): float32 each, in the order of
+    points.bin, so the map follows a dragged cut-off with nothing run."""
+    from plexora.plugins.scimap.server import qcreview
+
+    return _binary(qcreview.setting_values(notebook_id, cell_id, request.args.get("finding") or "",
+                                           request.args.get("image") or ""))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/by_type", methods=["POST"])
 @_guarded
 def cell_review_by_type(notebook_id, cell_id):

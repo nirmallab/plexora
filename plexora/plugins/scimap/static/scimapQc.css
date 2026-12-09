@@ -420,6 +420,41 @@
 .sm-qr-refine-row span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-qr-nav { border-top: 1px solid var(--border-subtle); display: grid; gap: 14px; grid-template-columns: 1fr 1fr; margin-top: 32px; padding-top: 20px; }
 .sm-qr-fold-aside { color: var(--text-muted); font-weight: 400; }
+/* A moved cut-off, not applied yet. Its controls sit in the bar under the chart (.sm-qr-move-bar); when that bar
+   is scrolled away the same controls slide up at the foot of the page. The dock is sticky and only takes room
+   while the card shows, so the last of the page can still be scrolled clear of it. */
+.sm-qr-pending-dock { bottom: 14px; height: 0; position: sticky; transition: height 220ms var(--qr-ease); z-index: 20; }
+.sm-qr-pending-dock.is-on { height: 76px; }
+.sm-qr-pending {
+    align-items: center; background: var(--surface-0); border: 1px solid #e9c46a; border-radius: 12px; bottom: 0;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, .16), 0 2px 6px rgba(15, 23, 42, .06); color: var(--text-primary); display: flex;
+    gap: 12px 16px; left: 0; margin: 0 auto; max-width: min(860px, 100%); opacity: 0; padding: 10px 10px 10px 16px; pointer-events: none;
+    position: absolute; right: 0; width: max-content;
+    transform: translateY(18px) scale(.985); transform-origin: 50% 100%;
+    transition: opacity 180ms var(--qr-ease), transform 260ms var(--qr-ease), visibility 0s linear 260ms; visibility: hidden;
+}
+.sm-qr-pending.is-on {
+    opacity: 1; pointer-events: auto; transform: none; transition: opacity 180ms var(--qr-ease), transform 260ms var(--qr-ease), visibility 0s;
+    visibility: visible;
+}
+.sm-qr-pending-dot { animation: sm-qr-pulse 1.6s var(--qr-ease) infinite; background: var(--qr-flag); border-radius: 50%; flex: none; height: 10px; width: 10px; }
+@keyframes sm-qr-pulse { 0% { box-shadow: 0 0 0 0 rgba(232, 93, 63, .45); } 70%, 100% { box-shadow: 0 0 0 8px rgba(232, 93, 63, 0); } }
+.sm-qr-pending-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.sm-qr-pending-text strong { color: var(--sm-ink); font-size: 14px; font-weight: 600; }
+.sm-qr-pending-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-qr-pending-text > span { color: var(--text-secondary); font-size: 12px; }
+.sm-qr-pending-actions { align-items: center; display: flex; flex: none; gap: 8px; }
+.sm-qr-move-bar .sm-qr-pending-actions { margin-left: auto; }
+.sm-qr-pending-reset, .sm-qr-pending-apply {
+    align-items: center; border-radius: 8px; cursor: pointer; display: inline-flex; font: inherit; font-size: 13px; font-weight: 600; gap: 6px;
+    height: 34px; padding: 0 14px; transition: background 120ms var(--qr-ease), border-color 120ms var(--qr-ease), box-shadow 120ms var(--qr-ease);
+}
+.sm-qr-pending-reset { background: var(--surface-0); border: 1px solid var(--border-subtle); color: var(--sm-ink); }
+.sm-qr-pending-reset:hover { border-color: var(--sm-ink); }
+.sm-qr-pending-apply { background: var(--sm-ink); border: 1px solid var(--sm-ink); color: #fff; }
+.sm-qr-pending-apply:hover { box-shadow: 0 2px 8px rgba(15, 23, 42, .22); }
+.sm-qr-pending-reset:focus-visible, .sm-qr-pending-apply:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-qr-map-count.is-preview { color: var(--qr-flag-ink); font-weight: 600; }
 .sm-qr-way {
     align-items: center; background: var(--surface-0); border: 1px solid var(--border-subtle); border-radius: 12px; color: var(--sm-ink); cursor: pointer;
     display: flex; font: inherit; gap: 14px; min-height: 76px; padding: 14px 20px; text-align: left;
@@ -546,14 +581,24 @@
 .sm-qr-move-knob { fill: var(--surface-0); stroke: var(--qr-flag-ink); stroke-width: 1.5; }
 .sm-qr-move-grip { stroke: var(--qr-flag-ink); stroke-width: 1.2; }
 .sm-qr-move-hit { cursor: ew-resize; fill: transparent; }
-.sm-qr-move-zone { fill: rgba(31, 41, 55, .07); }
+.sm-qr-move-zone { fill: var(--qr-flag-soft); }
+.sm-qr-move-label { fill: var(--sm-ink); font-size: 11px; font-weight: 700; }
+/* A moved cut-off: the run's bars and its shaded tail fade out, the live bars (one per bin) fade in and change
+   color as the line passes them; the run's line stays, faint, as "now". */
+.sm-qr-hist-bin { fill: var(--qr-pass); opacity: 0; transition: fill 220ms var(--qr-ease), opacity 200ms var(--qr-ease); }
+.sm-qr-hist-bin.is-flag { fill: var(--qr-flag); }
+.sm-qr-hist.is-moved .sm-qr-hist-bin { opacity: 1; }
+.sm-qr-hist-pass, .sm-qr-hist-flag, .sm-qr-hist-zone, .sm-qr-hist-rug, .sm-qr-hist-cut, .sm-qr-hist-cut-label { transition: opacity 200ms var(--qr-ease); }
+.sm-qr-hist.is-moved .sm-qr-hist-pass, .sm-qr-hist.is-moved .sm-qr-hist-flag, .sm-qr-hist.is-moved .sm-qr-hist-zone,
+.sm-qr-hist.is-moved .sm-qr-hist-rug { opacity: 0; }
+.sm-qr-hist.is-moved .sm-qr-hist-cut, .sm-qr-hist.is-moved .sm-qr-hist-cut-label { opacity: .55; }
 .sm-qr-move-bar {
-    align-items: center; background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: 8px; color: var(--text-secondary);
+    align-items: center; transition: background 200ms var(--qr-ease), border-color 200ms var(--qr-ease); background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: 8px; color: var(--text-secondary);
     display: flex; flex-wrap: wrap; font-size: 12px; gap: 8px 10px; margin-top: 10px; padding: 8px 12px;
 }
 .sm-qr-move-bar > svg { flex: none; }
 .sm-qr-move-text, .sm-qr-move-said { flex: 1 1 380px; }
-.sm-qr-move-bar.is-moved { background: #fffaf0; border-color: #e9c46a; color: var(--text-primary); font-size: 13px; }
+.sm-qr-move-bar.is-moved { background: #fffaf0; border-color: #e9c46a; color: var(--text-primary); font-size: 13px; padding: 10px 10px 10px 14px; }
 .sm-qr-move-said strong { color: var(--sm-ink); }
 .sm-qr-move-was { color: var(--text-muted); }
 .sm-qr-move-note { color: var(--text-muted); flex: 0 0 100%; font-size: 12px; margin: 0; }

@@ -812,6 +812,32 @@ def flags(notebook_id, cell_id, finding_id, image, decisions=None) -> bytes:
     return lit.astype(np.uint8).tobytes()
 
 
+def setting_values(notebook_id, cell_id, finding_id, image) -> bytes:
+    """Each of one image's cells on a movable cut-off's own scale, as little-endian float32 in the order of
+    `points`: MADs from its image's median for a cut-off in MADs, the neighbors counted for the fewest neighbors.
+    The page flags a cell at a dragged setting k exactly as the step would (past -k or k; fewer than k), so the map
+    follows the slider with nothing run. NaN: a cell with no value, flagged or not as the run left it."""
+    from plexora.plugins.scimap.server import notebooks
+
+    document, cell, run, work = _context(notebook_id, cell_id)
+    ledger, arrays = ledger_for(notebook_id, document, cell, run, work, arrays=True)
+    finding = _finding(ledger, finding_id)
+    measure = finding.get("measure") or {}
+    move = measure.get("move") or {}
+    if move.get("kind") not in ("mads", "neighbors"):
+        raise RunError("invalid_input", "This finding's cut-off cannot be moved.")
+    if str(image) not in ledger["images"]:
+        raise RunError("invalid_input", "That image is not in this run.")
+    names = np.asarray(ledger["images"])
+    codes = arrays["codes"]
+    pick = codes == ledger["images"].index(str(image))
+    with notebooks._reading(work["path"]):  # noqa: SLF001
+        values = _values(work["path"], measure, arrays["rows"])
+    # MADs need every image: the ones too small to judge alone are pooled, as the step pools them.
+    scale = _deviations(measure, values, codes, names) if move["kind"] == "mads" else values
+    return np.asarray(scale[pick], dtype="<f4").tobytes()
+
+
 def map_png(notebook_id, cell_id, finding_id, image, size=520, decisions=None) -> bytes:
     """The tissue map of one image: every cell a dim dot, the finding's cells lit. PNG, `size` px on its long
     side, y down as in the image."""

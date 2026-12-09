@@ -34,6 +34,9 @@ window.ScimapQcMap = (function () {
     const RINGS = 400;
     const MAX_ZOOM = 400;
     const TILE = 512;
+    // How far past one image pixel a screen pixel the view zooms (OpenSeadragon's maxZoomPixelRatio), and so how many
+    // levels the outlines have past full resolution: 2^4 = 16.
+    const MAX_PIXEL_RATIO = 16, BEYOND = 4;
     // Cell outlines are drawn once a cell is big enough on screen to read them: at least this many screen pixels per
     // image pixel. Further out they are a mesh that hides the tissue.
     const OUTLINE_MIN = 0.45;
@@ -327,16 +330,20 @@ window.ScimapQcMap = (function () {
         function busy() { loading.classList.toggle("is-on", unloaded.size > 0); }
 
         /** A pyramid of TILE-pixel tiles over the image; `url(box, size)` names one tile's picture. `floor`: only the
-         *  finest `floor + 1` levels. */
-        function source(url, floor) {
+         *  finest `floor + 1` levels of the image's own. `beyond`: that many levels past full resolution, each tile
+         *  a smaller part of the image drawn at TILE pixels, so a layer drawn in screen pixels (the outlines) stays
+         *  sharp and one pixel wide however far the view zooms in, instead of being magnified. */
+        function source(url, floor, beyond) {
             const W = pic.frame.width, H = pic.frame.height;
-            const maxLevel = Math.ceil(Math.log2(Math.max(W, H, 2)));
-            const fits = Math.max(0, maxLevel - Math.ceil(Math.log2(Math.max(1, Math.max(W, H) / TILE))));
+            const extra = beyond || 0;
+            const full = Math.ceil(Math.log2(Math.max(W, H, 2)));          // the level drawn at one image pixel a pixel
+            const maxLevel = full + extra;
+            const fits = Math.max(0, full - Math.ceil(Math.log2(Math.max(1, Math.max(W, H) / TILE))));
             return {
-                width: W, height: H, tileSize: TILE, tileOverlap: 0, maxLevel,
-                minLevel: Math.max(fits, floor === undefined ? 0 : maxLevel - floor),
+                width: W * Math.pow(2, extra), height: H * Math.pow(2, extra), tileSize: TILE, tileOverlap: 0, maxLevel,
+                minLevel: Math.max(fits, floor === undefined ? 0 : full - floor),
                 getTileUrl(level, x, y) {
-                    const s = Math.pow(2, level - maxLevel);
+                    const s = Math.pow(2, level - full);                      // screen pixels per image pixel at this level
                     const lw = Math.ceil(W * s), lh = Math.ceil(H * s);
                     const ow = Math.max(1, Math.min(TILE, lw - x * TILE)), oh = Math.max(1, Math.min(TILE, lh - y * TILE));
                     return url([x * TILE / s, y * TILE / s, ow / s, oh / s], [ow, oh]);
@@ -388,13 +395,20 @@ window.ScimapQcMap = (function () {
                 if (items.has(k)) return;
                 if (k === "outlines") {
                     // The two finest levels only: a coarser one is never shown (OUTLINE_MIN), and its mask is a mesh.
-                    addLayer(k, source((box, size) => pic.url(box, size, [], true, [], "outlines"), 1));
+                    addLayer(k, source((box, size) => pic.url(box, size, [], true, [], "outlines"), 1, BEYOND));
                 } else {
                     addLayer(k, source((box, size) => pic.url(box, size, [c.name], false, [c.color])));
                 }
             });
             order();
             drawScale();
+        }
+        /** The deepest zoom: MAX_PIXEL_RATIO screen pixels to an image pixel. Said outright, since OpenSeadragon would
+         *  otherwise reckon it from its largest layer, and the outlines' reaches past full resolution. */
+        function capZoom() {
+            if (!osd || !pic) return;
+            const width = osd.viewport.getContainerSize().x || 1;
+            osd.viewport.maxZoomLevel = MAX_PIXEL_RATIO * pic.frame.width / width;
         }
         /** The cells under OpenSeadragon's view, this frame. */
         function follow() {
@@ -435,7 +449,7 @@ window.ScimapQcMap = (function () {
                 tileRetryDelay: 1500,
                 visibilityRatio: 0.2,
                 minZoomImageRatio: 0.5,
-                maxZoomPixelRatio: 16,
+                maxZoomPixelRatio: MAX_PIXEL_RATIO,
                 homeFillsViewer: false,
                 preserveImageSizeOnResize: true,
                 gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: false, flickEnabled: true },
@@ -443,12 +457,25 @@ window.ScimapQcMap = (function () {
             });
             osd.addHandler("canvas-double-click", (e) => { e.preventDefaultAction = true; osd.viewport.goHome(); });
             ["animation", "update-viewport", "resize", "viewport-change"].forEach((name) => osd.addHandler(name, follow));
+            osd.addHandler("resize", capZoom);
+            osd.addHandler("animation-finish", () => {
+                if (!osd || !pic || !frameItem) return;
+                const c = osd.viewport.getCenter(true);
+                prefs.set("view:" + pic.frame.project, { x: c.x, y: c.y, zoom: osd.viewport.getZoom(true) });
+            });
             osd.addTiledImage({
                 tileSource: source(() => BLANK), opacity: 1,
                 success: (e) => {
                     if (!osd) return;
                     frameItem = e.item;
-                    osd.viewport.goHome(true);
+                    capZoom();
+                    // Where this image was last looked at, in this tab: kept across a reload and a change of page.
+                    const was = prefs.get("view:" + pic.frame.project, null);
+                    if (was && Number.isFinite(was.zoom) && was.zoom > 0) {
+                        osd.viewport.zoomTo(was.zoom, null, true);
+                        osd.viewport.panTo(new OSD.Point(was.x, was.y), true);
+                        osd.viewport.applyConstraints(true);
+                    } else osd.viewport.goHome(true);
                     follow();
                     syncLayers();
                 },
