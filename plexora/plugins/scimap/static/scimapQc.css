@@ -444,7 +444,21 @@
 .sm-qr-pending-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-qr-pending-text > span { color: var(--text-secondary); font-size: 12px; }
 .sm-qr-pending-actions { align-items: center; display: flex; flex: none; gap: 8px; }
-.sm-qr-move-bar .sm-qr-pending-actions { margin-left: auto; }
+/* Under the chart, a moved cut-off splits the bar in half: what it would do on the left, the two choices as
+   large buttons on the right. */
+.sm-qr-move-bar.is-moved {
+    align-items: center; display: grid; gap: 6px 24px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 14px 14px 14px 18px;
+}
+.sm-qr-move-bar.is-moved .sm-qr-move-said { align-self: end; font-size: 14px; grid-column: 1; grid-row: 1; }
+.sm-qr-move-bar.is-moved .sm-qr-move-note { align-self: start; grid-column: 1; grid-row: 2; }
+.sm-qr-move-bar.is-moved .sm-qr-pending-actions { gap: 10px; grid-column: 2; grid-row: 1 / span 2; }
+.sm-qr-move-bar .sm-qr-pending-actions button { border-radius: 10px; font-size: 15px; height: 52px; justify-content: center; }
+.sm-qr-move-bar .sm-qr-pending-reset { flex: 1 1 0; }
+.sm-qr-move-bar .sm-qr-pending-apply { flex: 1.6 1 0; }
+@media (max-width: 760px) {
+    .sm-qr-move-bar.is-moved { grid-template-columns: minmax(0, 1fr); }
+    .sm-qr-move-bar.is-moved .sm-qr-pending-actions { grid-column: 1; grid-row: 3; }
+}
 .sm-qr-pending-reset, .sm-qr-pending-apply {
     align-items: center; border-radius: 8px; cursor: pointer; display: inline-flex; font: inherit; font-size: 13px; font-weight: 600; gap: 6px;
     height: 34px; padding: 0 14px; transition: background 120ms var(--qr-ease), border-color 120ms var(--qr-ease), box-shadow 120ms var(--qr-ease);
