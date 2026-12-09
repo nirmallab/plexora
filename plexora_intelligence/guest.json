@@ -2659,6 +2659,11 @@
        "maxLength": 1000,
        "type": "string"
       },
+      "dataset": {
+       "description": "gating: every image of this dataset in one session; `project` is one of them.",
+       "maxLength": 200,
+       "type": "string"
+      },
       "dev": {
        "default": false,
        "description": "The gateway's dev route (internal testing accounts only).",
@@ -2866,6 +2871,10 @@
        },
        "maxItems": 200,
        "type": "array"
+      },
+      "dataset": {
+       "description": "gating: estimate a dataset-wide run instead, every image of this dataset (`project` may be left out).",
+       "type": "string"
       },
       "dev": {
        "default": false,
