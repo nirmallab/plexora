@@ -2334,3 +2334,32 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* -- the image under the cells (scimapTissue.js) ------------------------- */
+
+/* OpenSeadragon's stage: under the heat surface and the cells, and never the target of a pointer (the map's own
+   handlers drive its camera). */
+.sm-emb-osd {
+    inset: 0;
+    pointer-events: none;
+    position: absolute;
+}
+
+.sm-emb-osd .openseadragon-container,
+.sm-emb-osd .openseadragon-canvas {
+    background: transparent !important;
+    outline: none;
+}
+
+/* Fluorescence is read on black: the stage goes dark while an image is shown. */
+.sm-emb.has-image .sm-emb-plot {
+    background: #000;
+}
+
+/* While the view moves, the glass over it stops blurring what it moves over (a blur is redrawn every frame). */
+.sm-emb.is-moving .sm-glass,
+.sm-emb.is-moving .sm-emb-legend,
+.sm-emb.is-moving .sm-emb-heatkey {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}

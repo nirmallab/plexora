@@ -323,6 +323,22 @@ window.ScimapEmbed = (function () {
         identity(stamp) {
             return this.cached(this.key + "|id", stamp, () => this.bin(this.at("/embedding/identity")));
         }
+        /** Where one image's pixels sit under the cells, its channels and their windows (server/tissue.py), or
+         *  `{none, link}` saying why there is no image. */
+        frame(image, stamp) {
+            const q = "image=" + encodeURIComponent(image || "");
+            return this.cached(this.key + "|frame|" + q, stamp, () => this.json(this.at("/tissue/frame?" + q))
+                .then((a) => a.frame));
+        }
+        /** One tile of a channel, and of the mask's labels: the URL OpenSeadragon asks for. */
+        tileUrl(frame, level, x, y, channel) {
+            return this.base + this.nb + "/tissue/tile/" + encodeURIComponent(frame.project) + "/" + level + "/" + x
+                + "_" + y + ".webp?ch=" + encodeURIComponent(channel) + "&c=" + encodeURIComponent(frame.version);
+        }
+        labelUrl(frame, level, x, y) {
+            return this.base + this.nb + "/tissue/labels/" + encodeURIComponent(frame.project) + "/" + level + "/" + x
+                + "_" + y + ".png?c=" + encodeURIComponent(frame.version);
+        }
         color(column, stamp, layer) {
             const q = "column=" + encodeURIComponent(column) + (layer ? "&layer=" + encodeURIComponent(layer) : "");
             return this.cached(this.key + "|c|" + q, stamp, () => this.bin(this.at("/embedding/color?" + q)));
@@ -405,6 +421,10 @@ window.ScimapEmbed = (function () {
 
     /** Bins along the longer side of a heat surface, the blur in bins, the score at which colour starts (a
      *  score near 0 says nothing) and the score at full colour. */
+    //: The colours a channel takes when the image opens, in order: the nuclear stain blue (the main viewer's
+    //: first), then colours apart from it and each other on black.
+    const IMAGE_COLORS = ["#3d7bff", "#22e07a", "#ff4d4d", "#ffd23d", "#e64dff", "#2de2e6"];
+
     const HEAT_BINS = 160;
     const HEAT_SIGMA = 2.2;
     const HEAT_FROM = 0.5;
@@ -525,6 +545,9 @@ window.ScimapEmbed = (function () {
             this.selVersion = 0;
             this.sentVersion = -1;
             this.settings = readSettings();
+            // The image under the cells: its channels (kept when the image changes), why there is none.
+            this.imageState = { channels: [], note: null };
+            this.tissue = null;
             // A view's scatter spec (C5): which coordinates (an embedding, or
             // the cells' positions in one image), the colour and its layer,
             // the point size. The same spec the download draws from (A9b).
@@ -612,7 +635,11 @@ window.ScimapEmbed = (function () {
             this.selectButton = this.glass ? null : h("button.sm-emb-select", { type: "button", "aria-expanded": "false",
                 "data-tip": "Lasso, polygon, brush; add, take away, undo", onclick: () => this.setSelecting(!this.selecting) },
             icon("lasso", 13), h("span", null, "Select cells"));
-            this.plot = h("div.sm-emb-plot", { tabindex: "0", "aria-label": this.plotLabel() }, this.heatCanvas, this.canvas,
+            // The image under the cells (scimapTissue.js), never in the floating window: that one sits over the
+            // main viewer's own image.
+            this.osdHost = this.glass ? null : h("div.sm-emb-osd", { "aria-hidden": "true" });
+            this.plot = h("div.sm-emb-plot", { tabindex: "0", "aria-label": this.plotLabel() }, this.osdHost,
+                this.heatCanvas, this.canvas,
                 this.roiCanvas, this.overlay, this.heatKey, this.selectButton, this.rail, this.zoom, this.dock, this.glass ? this.legend : null, this.regionChip,
                 this.card, this.message);
             this.tipNode = h("div.sm-emb-tip", { role: "tooltip", hidden: true });
@@ -724,9 +751,9 @@ window.ScimapEmbed = (function () {
             const docked = Boolean(this.o.dock) && !this.glass;
             this.sizeButton = docked ? null : z("dots", "Point size", (e) => this.showSize(e.currentTarget));
             this.zoom = h("div.sm-emb-zooms", null,
-                z("plus", "Zoom in|+", () => this.gl && this.gl.zoomBy(1.5)),
-                z("minus", "Zoom out|−", () => this.gl && this.gl.zoomBy(1 / 1.5)),
-                z("fit", "Fit|0|or double-click", () => this.gl && this.gl.fit(true)),
+                z("plus", "Zoom in|+", () => this.gl && this.camera().zoomBy(1.5)),
+                z("minus", "Zoom out|−", () => this.gl && this.camera().zoomBy(1 / 1.5)),
+                z("fit", "Fit|0|or double-click", () => this.gl && this.camera().fit(true)),
                 this.sizeButton);
             this.dock = !docked ? null : h("div.sm-emb-dock", { role: "group", "aria-label": "Display" },
                 this.sliderRow("Point size", 0.3, 3, 0.1, this.pointScale(), "×", (v) => this.setPointScale(v)),
@@ -881,6 +908,75 @@ window.ScimapEmbed = (function () {
             return this.state.key === "spatial";
         }
 
+        // -- the image under the cells (scimapTissue.js) --------------------------------------------------------
+
+        /** What the map's own handlers move: the image's camera while one is shown (the cells follow it), else
+         *  the cells' own. */
+        camera() {
+            return this.tissue ? this.tissue.camera : this.gl;
+        }
+
+        /** An image is shown under a map of positions whose view asks for one (`scatter.overlay`); a map that does
+         *  not ask never reads a tile. */
+        wantsImage() {
+            return Boolean(this.osdHost && this.isSpatial() && this.scatter && this.scatter.overlay
+                && window.ScimapTissue && window.ScimapTissue.supported());
+        }
+
+        /** The channels shown on `frame`: the ones shown before that this image has too (moving between images
+         *  keeps them), else the view's, else the nuclear stain. */
+        imageChannels(frame) {
+            const have = new Set(frame.channels || []);
+            const before = (this.imageState.channels || []).filter((c) => have.has(c.name));
+            if (before.length) return before;
+            const named = ((this.scatter && this.scatter.overlay && this.scatter.overlay.channels) || [])
+                .filter((n) => have.has(n));
+            const names = named.length ? named : [frame.nuclear || (frame.channels || [])[0]].filter(Boolean);
+            return names.slice(0, 6).map((name, k) => ({ name, color: IMAGE_COLORS[k % IMAGE_COLORS.length], visible: true }));
+        }
+
+        /** Open, switch or close the image to match the view and the image chosen. */
+        async syncImage() {
+            const seq = (this.imageSeq = (this.imageSeq || 0) + 1);
+            if (!this.wantsImage() || !this.state.info) { this.closeImage(false); return; }
+            const image = this.state.image || "";
+            if (this.tissue && this.tissueImage === image) { this.tissue.follow(); return; }
+            let frame = null;
+            try {
+                frame = await this.data.frame(image, this.state.info.stamp);
+            } catch (err) {
+                frame = { none: true, link: err.message };
+            }
+            if (seq !== this.imageSeq || !this.gl) return;
+            const parked = this.parked && this.parked.image === image ? this.parked.view : null;
+            this.parked = null;
+            this.closeImage(false);
+            this.imageState.note = frame && frame.none ? (frame.link || "No image is linked to these cells.") : null;
+            if (!frame || frame.none) return;
+            this.tissue = window.ScimapTissue.create({
+                host: this.osdHost, frame, gl: () => this.gl,
+                tileUrl: (level, x, y, channel) => this.data.tileUrl(frame, level, x, y, channel),
+                labelUrl: (level, x, y) => this.data.labelUrl(frame, level, x, y),
+                onMoving: (on) => this.root.classList.toggle("is-moving", on),
+            });
+            this.tissueImage = image;
+            this.root.classList.add("has-image");
+            this.imageState.channels = this.imageChannels(frame);
+            this.tissue.setChannels(this.imageState.channels);
+            if (parked) requestAnimationFrame(() => this.tissue && this.tissue.setView(parked));
+        }
+
+        /** Take the image away; `park` keeps where it was looking, for when the map is shown again. */
+        closeImage(park) {
+            if (!this.tissue) return;
+            this.parked = park ? { image: this.tissueImage, view: this.tissue.view() } : null;
+            this.tissue.close();
+            this.tissue = null;
+            this.tissueImage = null;
+            this.root.classList.remove("has-image", "is-moving");
+            if (this.gl) { this.gl.fit(false); }
+        }
+
         plotLabel() {
             return this.isSpatial() ? "Tissue map: every cell where it is" : "Scatter plot: every cell";
         }
@@ -1006,6 +1102,7 @@ window.ScimapEmbed = (function () {
                 this.paintAll();
                 this.loadOutlines();
                 this.loadHeat();
+                this.syncImage();
             } catch (err) {
                 this.state.error = err.message;
                 this.message.textContent = err.message;
@@ -1118,6 +1215,7 @@ window.ScimapEmbed = (function () {
             if (Number(spec.points || 1) !== Number(before.points || 1)) this.gl.setStyle({ scale: this.pointScale() });
             this.paintAll();
             if (moved || ((spec.heat || {}).column || null) !== ((before.heat || {}).column || null)) this.loadHeat();
+            if (moved || Boolean(spec.overlay) !== Boolean(before.overlay)) this.syncImage();
         }
 
         // -- the heat surface (a Hotspots map's `scatter.heat`) ------------------
@@ -1560,7 +1658,7 @@ window.ScimapEmbed = (function () {
                 }
                 press.moved = Math.max(press.moved, Math.hypot(p[0] - press.start[0], p[1] - press.start[1]));
                 if (press.pan) {
-                    this.gl.panBy(p[0] - press.last[0], p[1] - press.last[1]);
+                    this.camera().panBy(p[0] - press.last[0], p[1] - press.last[1]);
                     press.last = p;
                     return;
                 }
@@ -1602,12 +1700,12 @@ window.ScimapEmbed = (function () {
                 if (!this.gl) return;
                 e.preventDefault();
                 const p = this.local(e);
-                this.gl.zoomAt(p[0], p[1], Math.exp(-e.deltaY * 0.0015));
+                this.camera().zoomAt(p[0], p[1], Math.exp(-e.deltaY * 0.0015));
             }, { passive: false });
             this.plot.addEventListener("dblclick", (e) => {
                 if (!this.gl || e.target.closest("button, .sm-emb-legend, .sm-emb-pill, .sm-emb-inspect")) return;
                 if (this.tool === "polygon") { this.closePolygon(e); return; }
-                this.gl.fit(true);
+                this.camera().fit(true);
             });
         }
 
@@ -1648,9 +1746,9 @@ window.ScimapEmbed = (function () {
                     this.paintOverlay();
                     return;
                 }
-                if ((key === "+" || key === "=") && this.gl) { this.gl.zoomBy(1.5); return; }
-                if ((key === "-" || key === "_") && this.gl) { this.gl.zoomBy(1 / 1.5); return; }
-                if (key === "0" && this.gl) { this.gl.fit(true); return; }
+                if ((key === "+" || key === "=") && this.gl) { this.camera().zoomBy(1.5); return; }
+                if ((key === "-" || key === "_") && this.gl) { this.camera().zoomBy(1 / 1.5); return; }
+                if (key === "0" && this.gl) { this.camera().fit(true); return; }
                 if (!this.glass && !this.readOnly && (key === "a" || key === "A")) {
                     if (this.external) this.o.onAnnotate(); else this.togglePanel();
                     return;
@@ -2966,11 +3064,12 @@ window.ScimapEmbed = (function () {
             }
             // The cells framed again at the new size, both ways: a larger copy of the same view is not what
             // fullscreen is for (owner 2026-12-07).
-            requestAnimationFrame(() => { this.resize(); if (this.gl) this.gl.fit(false); });
+            requestAnimationFrame(() => { this.resize(); if (this.gl) this.camera().fit(false); });
         }
 
         resize() {
             if (this.gl) { this.gl.redraw(); this.paintOverlay(); this.paintRois(); }
+            if (this.tissue) this.tissue.resize();
             const r = this.plot.getBoundingClientRect();
             this.root.classList.toggle("is-compact", r.height > 0 && (r.height < 380 || r.width < 360));
             this.root.classList.toggle("is-narrow", this.root.offsetWidth > 0 && this.root.offsetWidth < 440);
@@ -2989,6 +3088,8 @@ window.ScimapEmbed = (function () {
             cancelAnimationFrame(this.opacityFrame || 0);
             this.roi.seq += 1;
             if (this.sizes) this.sizes.disconnect();
+            this.imageSeq = (this.imageSeq || 0) + 1;
+            this.closeImage(false);
             if (this.gl) this.gl.destroy();
             this.gl = null;
             this.colorPicker.destroy();
@@ -3023,7 +3124,16 @@ window.ScimapEmbed = (function () {
         if (options.legendExtras || embed.legendExtras) embed.setLegendExtras(options.legendExtras);
         // A view in fullscreen stays on the page body until it leaves it.
         if (!embed.isFull()) host.append(embed.root);
-        requestAnimationFrame(() => embed.resize());
+        if (embed.parked && !embed.tissue && embed.gl) embed.syncImage();
+        requestAnimationFrame(() => {
+            embed.resize();
+            // A kept map off the page lets its image go (an OpenSeadragon viewer keeps a frame loop and its
+            // tiles); it comes back where it was when the map is shown again. After the frame, so a notebook
+            // drawn again mounts every map before any is judged gone.
+            for (const other of kept.values()) {
+                if (other.tissue && !other.root.isConnected) other.closeImage(true);
+            }
+        });
         return embed;
     }
 
