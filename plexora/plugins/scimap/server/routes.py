@@ -449,8 +449,9 @@ def cell_review_tile(notebook_id, cell_id):
     except (KeyError, ValueError):
         raise RunError("invalid_input", "A picture needs x, y, w, h and ow, oh.") from None
     channels = [c for c in (request.args.get("ch") or "").split(",") if c]
+    colors = ["#" + c for c in (request.args.get("co") or "").split(",") if c]
     data = qcimage.tile(notebook_id, cell_id, request.args.get("image") or "", box, size, channels=channels,
-                        outlines=request.args.get("outlines") == "1")
+                        outlines=request.args.get("outlines") == "1", colors=colors)
     response = Response(data, mimetype="image/jpeg")
     response.headers["Cache-Control"] = "private, max-age=3600"
     return response

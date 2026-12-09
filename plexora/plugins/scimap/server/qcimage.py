@@ -19,8 +19,9 @@ import numpy as np
 from plexora.plugins.scimap.server import qcexamples, qcreview, store
 from plexora.plugins.scimap.server.adapter import RunError
 
-#: Colours of the channels drawn: the nuclear stain, then up to two more.
-COLORS = ("#3d7bff", "#ffd23f", "#39e07a")
+#: Colours a channel can be drawn in, offered in this order: the nuclear stain's blue first. As many as
+#: `render_region` composites at once (plexora.agent.limits.MAX_CHANNELS).
+COLORS = ("#3d7bff", "#ffd23f", "#39e07a", "#ff4fd8", "#ff7a45", "#3fe0ff")
 #: Cells used to fit the table's positions to the image's.
 FIT_CELLS = 5000
 #: Largest side of a picture, in pixels.
@@ -28,6 +29,12 @@ MAX_SIDE = 2048
 
 _FRAMES: dict = {}
 _RENDER = threading.Lock()
+
+
+def _is_hex(value) -> bool:
+    import re
+
+    return bool(re.fullmatch(r"#[0-9a-fA-F]{6}", str(value or "")))
 
 
 def frame(notebook_id, cell_id, image) -> dict:
@@ -96,17 +103,29 @@ def frame(notebook_id, cell_id, image) -> dict:
     out = {"project": project, "width": int(record.image.width), "height": int(record.image.height),
            "transform": [float(ax), float(bx), float(ay), float(by)], "error_px": error,
            "channels": available, "nuclear": nuclear_channel(available),
-           "mask": bool(record.segmentation.available), "matched": len(pairs)}
+           "mask": bool(record.segmentation.available), "matched": len(pairs), "colors": list(COLORS),
+           "um_per_px": _microns(record)}
     if error > 5:
         out["warn"] = f"The cells line up with the image only to within {error:.0f} pixels."
     _FRAMES[key] = out
     return out
 
 
-def tile(notebook_id, cell_id, image, box, size, channels=None, outlines=False) -> bytes:
+def _microns(record):
+    """Microns per full-resolution pixel, for the map's scale bar; None when the image is not calibrated."""
+    try:
+        from plexora.server.utils.pixel_scale import pixel_size
+
+        found = pixel_size(record)
+    except Exception:  # noqa: BLE001 - a scale bar is never worth failing the map for
+        return None
+    return float(found["value"]) if found and found.get("value") else None
+
+
+def tile(notebook_id, cell_id, image, box, size, channels=None, outlines=False, colors=None) -> bytes:
     """A rectangle of the image (`box`: x, y, width, height in full-resolution pixels) as a JPEG of `size`
-    (width, height) pixels: the nuclear stain and up to two channels, the cell outlines when asked for and there
-    is a mask."""
+    (width, height) pixels: up to six channels, each in its colour from `colors` (#rrggbb, in the order of
+    `channels`; the palette's otherwise), the cell outlines when asked for and there is a mask."""
     from plexora.agent import render
     from plexora.agent.render_spec import Bounds, ChannelSpec, OutputSpec, RenderInput
 
@@ -120,11 +139,16 @@ def tile(notebook_id, cell_id, image, box, size, channels=None, outlines=False) 
         raise RunError("invalid_input", "That part of the image is empty.")
     width = int(max(16, min(MAX_SIDE, size[0])))
     height = int(max(16, min(MAX_SIDE, size[1])))
-    names = [c for c in (channels or []) if c in found["channels"]][:3]
-    if not names:
-        names = [found["nuclear"] or found["channels"][0]]
+    wanted = list(channels or [])
+    given = list(colors or [])
+    hexes = [given[k] if k < len(given) and _is_hex(given[k]) else None for k in range(len(wanted))]
+    picked = [(c, hexes[k]) for k, c in enumerate(wanted) if c in found["channels"]][:len(COLORS)]
+    if not picked:
+        picked = [(found["nuclear"] or found["channels"][0], None)]
+    names = [c for c, _h in picked]
+    shades = [h or COLORS[k] for k, (_c, h) in enumerate(picked)]
     spec = RenderInput(project=found["project"], bounds=Bounds(x=x0, y=y0, width=x1 - x0, height=y1 - y0),
-                       channels=[ChannelSpec(name=n, color=c) for n, c in zip(names, COLORS)],
+                       channels=[ChannelSpec(name=n, color=c) for n, c in zip(names, shades)],
                        segmentation="outlines" if outlines and found["mask"] else "none",
                        output=OutputSpec(width=width, height=height), scale_bar=False, layers="none")
     with _RENDER:

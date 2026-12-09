@@ -87,11 +87,13 @@ def findings(eff, work, table=None) -> list[dict]:
     if images_column and has(images_column):
         out.append({
             "id": "images", "group": "images", "title": "Images unlike the rest", "unit": "images",
-            "short": "Whole images whose cells differ from the other images' as a whole.",
-            "what": "Every cell of these images is flagged, because the image's median size, nuclear stain or "
-                    "transcript count lies far from the other images'.",
-            "rule": f"An image's median more than {checks.get('image_mads') or 3.5:g} MADs from the other images' "
-                    "medians.",
+            "short": "Whole images whose typical cell is much bigger, smaller or fainter than in the other images.",
+            "what": "This check compares images, not cells. For each image it takes the median, over its cells, of cell "
+                    "size, nuclear stain and, on RNA data, transcript count. When one of these medians sits far from "
+                    "the other images', the whole image is flagged, and every one of its cells with it.",
+            "rule": f"An image's median cell size more than {checks.get('image_mads') or 3.5:g} MADs above or below "
+                    "the other images' medians, or its median nuclear stain (or transcript count) more than "
+                    f"{checks.get('image_mads') or 3.5:g} MADs below them.",
             "cause": "Staining, focus or acquisition of that slide, or a different tissue.",
             "other": "A different tissue or condition can differ for real. Look at the image before leaving it out.",
             "test": _fail(images_column),

@@ -476,13 +476,14 @@ window.ScimapQcFinding = (function () {
         // -- where
         // A map that zooms (the GPU, ScimapQcMap) where the browser draws WebGL2, over the image when one is linked;
         // else the drawn picture.
-        const viewer = window.ScimapQcMap && window.ScimapQcMap.supported()
-            ? window.ScimapQcMap.create({ label: f.title + ": the image's cells, flagged ones in orange", onOpen: () => api.viewInTissue(f.id, image),
-                prefs: { get: (k, d) => api.fold("map:" + k, d), set: (k, v) => api.setFold("map:" + k, v) } })
-            : null;
-        const mapImg = viewer ? null : h("img.sm-qr-map-img", { alt: "", decoding: "async" });
         const mapName = h("span.sm-qr-map-name");
         const mapCount = h("span.sm-qr-map-count");
+        const viewer = window.ScimapQcMap && window.ScimapQcMap.supported()
+            ? window.ScimapQcMap.create({ label: f.title + ": the image's cells, flagged ones in orange", onOpen: () => api.viewInTissue(f.id, image),
+                prefs: { get: (k, d) => api.fold("map:" + k, d), set: (k, v) => api.setFold("map:" + k, v) },
+                caption: h("span.sm-qr-map-said", null, mapName, mapCount) })
+            : null;
+        const mapImg = viewer ? null : h("img.sm-qr-map-img", { alt: "", decoding: "async" });
         const mapWait = h("div.sm-qr-viewer-wait", { hidden: true }, h("span.sm-qr-spin", { "aria-hidden": "true" }), "Placing the cells…");
         let shownImage = null, mapAsk = 0;
         function drawMap() {
@@ -511,7 +512,7 @@ window.ScimapQcFinding = (function () {
                     api.frame(want).then((frame) => {
                         if (ask !== mapAsk && shownImage !== want) return;
                         if (!frame || frame.none) { viewer.image(null, frame && frame.none ? frame.none : ""); return; }
-                        viewer.image({ frame, url: (box, size, channels, outlines) => api.tileUrl(want, box, size, channels, outlines) });
+                        viewer.image({ frame, url: (box, size, channels, outlines, colors) => api.tileUrl(want, box, size, channels, outlines, colors) });
                     }).catch(() => viewer.image(null, "The image could not be read; the cells are drawn on their own."));
                 } else viewer.flags(lit);
             }).catch((err) => {
@@ -520,8 +521,9 @@ window.ScimapQcFinding = (function () {
                 mapWait.textContent = (err && err.message) || "The cells could not be placed.";
             });
         }
-        const map = h("figure.sm-qr-map", null,
-            viewer ? h("div.sm-qr-viewer-host", null, viewer.node, mapWait) : h("button.sm-qr-map-btn", { type: "button", "data-tooltip": "View in tissue", "aria-label": "View in tissue",
+        const map = viewer
+            ? h("figure.sm-qr-map", null, h("div.sm-qr-viewer-host", null, viewer.node, mapWait))
+            : h("figure.sm-qr-map", null, h("button.sm-qr-map-btn", { type: "button", "data-tooltip": "View in tissue", "aria-label": "View in tissue",
                 onclick: () => api.viewInTissue(f.id, image) }, mapImg),
             h("figcaption.sm-qr-cap", null, h("span.sm-qr-key.is-flag"), "Flagged", h("span.sm-qr-key.is-dim"), "Every other cell",
                 h("span.sm-spacer"), mapName, mapCount));
@@ -547,19 +549,22 @@ window.ScimapQcFinding = (function () {
                 ["2–10%", (s) => s >= 0.02 && s < 0.1], ["above 10%", (s) => s >= 0.1]];
             const counts = bands.map(([label, test]) => [label, rows.filter((r) => test(r.share)).length]).filter(([, k]) => k);
             const most = counts.slice().sort((a, b) => b[1] - a[1])[0];
-            const rest = counts.filter((c) => c !== most).map(([label, k]) => k + " " + label);
-            return "Most " + (most[0] === "none" ? "have none" : most[0]) + (rest.length ? " · " + rest.join(" · ") : "");
+            const rest = counts.filter((c) => c !== most).map(([label, k]) => k + (label === "none" ? " with none" : " at " + label));
+            // Each part kept on one line, so a narrow column wraps between them and never inside "2–10%".
+            const parts = ["Most " + (most[0] === "none" ? "have none" : "at " + most[0])].concat(rest);
+            return parts.flatMap((t, k) => (k ? [" · ", h("span.sm-qr-nowrap", null, t)] : [h("span.sm-qr-nowrap", null, t)]));
         }
         // The images beside the map, worst first: as tall as the map and scrolling, with a search and (when the
         // notebook has sample columns) a grouping, so a dataset of hundreds of images reads as easily as three.
         const list = h("div.sm-qr-images", { role: "list", "aria-label": "Images, worst first" });
-        const filter = h("input.sm-qr-filter", { type: "search", placeholder: "Search " + imageNames.length + " images",
-            "aria-label": "Search images", value: api.fold("imageFilter", "") });
+        const filter = h("input", { type: "search", placeholder: "Search " + imageNames.length + " images",
+            "aria-label": "Search images", value: api.fold("imageFilter", ""), autocomplete: "off", spellcheck: "false" });
+        filter.qrCancel = () => { if (!filter.value) return false; filter.value = ""; api.setFold("imageFilter", ""); paintList(); return true; };
         const samples = S.data.samples || [];
         const by = samples.length ? h("select.sm-qr-select", { "aria-label": "Group by" },
             h("option", { value: "" }, "No grouping"), samples.map((s) => h("option", { value: s.column }, "By " + s.column))) : null;
         if (by) by.value = api.fold("groupBy", "");
-        const listSaid = h("span.sm-qr-images-said");
+        const listSaid = h("p.sm-qr-images-said");
         function paintList() {
             const q = filter.value.trim().toLowerCase();
             const all = ranked();
@@ -567,7 +572,9 @@ window.ScimapQcFinding = (function () {
             const mine = all.filter((r) => !q || r.image.toLowerCase().includes(q));
             const thumbs = !many;
             list.textContent = "";
-            listSaid.textContent = q ? mine.length + " of " + all.length : many ? spread(all) : "";
+            listSaid.textContent = "";
+            if (q) listSaid.textContent = mine.length + " of " + all.length + " images";
+            else if (many) listSaid.append(...spread(all));
             if (!mine.length) { list.append(h("p.sm-qr-empty", null, "No image matches.")); return; }
             const column = by && by.value ? samples.find((s) => s.column === by.value) : null;
             if (!column) { mine.forEach((r) => list.append(imageRow(r, thumbs, top))); return; }
@@ -588,9 +595,10 @@ window.ScimapQcFinding = (function () {
         const where = single
             ? section("where", "Where", map)
             : section("where", "Where",
-                h("div.sm-qr-where", null, map, h("div.sm-qr-where-side", null,
-                    h("div.sm-qr-where-tools", null, filter, by),
-                    h("p.sm-qr-sub", null, h("strong", null, "Worst first"), listSaid),
+                h("div.sm-qr-where", null, map, h("aside.sm-qr-where-side", { "aria-label": "Images" },
+                    h("div.sm-qr-where-head", null, h("strong", null, "Images"), h("span", null, "worst first")),
+                    h("div.sm-qr-where-tools", null, h("label.sm-search.sm-qr-search", null, icon("search"), filter), by),
+                    listSaid,
                     list)));
         updaters.push(() => { paintList(); drawMap(); });
 
@@ -736,9 +744,9 @@ window.ScimapQcFinding = (function () {
             h("span.sm-spacer"),
             h("button.sm-btn.sm-btn-sm.sm-qr-next", { type: "button", onclick: () => api.go(nb.next) }, h("span", null, label(nb.next)), icon("chevR", "xs")));
 
-        // A finding that flags no cell: no map or cells to look at, only the numbers that show none crossed the cut-off.
-        const node = h("article.sm-qr-finding", { "data-finding": f.id }, head, decision, about, howMuch,
-            none ? null : where, none ? null : gallery.node, nav);
+        // A finding that flags no cell still shows its map and cells: after a cut-off moves, they are how one sees
+        // what the new line would leave.
+        const node = h("article.sm-qr-finding", { "data-finding": f.id }, head, decision, about, howMuch, where, gallery.node, nav);
         updaters.forEach((u) => u());
         drawDist();
         return { node, update: () => updaters.forEach((u) => u()), destroy: () => { if (viewer) viewer.destroy(); } };
