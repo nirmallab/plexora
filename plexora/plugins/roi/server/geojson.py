@@ -115,6 +115,36 @@ def export_document(state, datasource, plugin_version, image_key=schema.DEFAULT_
     }
 
 
+def for_image(document, image_id):
+    """The part of a document drawn on this project's image.
+
+    An export names its image on every feature (`image_id`, see
+    export_document) so that several slides' regions can travel in one file,
+    which is what a cohort's region file is. Importing such a file into one
+    project keeps the features of that project's image and the untagged ones,
+    and leaves the rest -- otherwise every slide's tumour outline lands on the
+    one image open. With no image id for the project (a single-image project)
+    or none in the file, the document is used whole.
+
+    Returns (document, skipped, images): the document to import, how many
+    features belonged to other images, and the image ids the file names.
+    """
+    features = document.get("features") if isinstance(document, dict) else None
+    if not isinstance(features, list):
+        return document, 0, []
+
+    def tag(feature):
+        properties = feature.get("properties") if isinstance(feature, dict) else None
+        value = properties.get("image_id") if isinstance(properties, dict) else None
+        return None if value is None else str(value)
+
+    images = sorted({tag(f) for f in features if tag(f) is not None})
+    if image_id is None or not images:
+        return document, 0, images
+    kept = [f for f in features if tag(f) in (None, str(image_id))]
+    return {**document, "features": kept}, len(features) - len(kept), images
+
+
 def validate_document(document, image_size=None):
     """Check an incoming document, returning what is wrong with it.
 
