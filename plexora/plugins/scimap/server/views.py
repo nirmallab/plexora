@@ -1549,7 +1549,9 @@ def _overlay(base: View, hint: str, *, extra: Callable | None = None, controls: 
     is linked. `extra(c, o)` is the step's own part of the overlay descriptor (a highlight, links, a range)."""
     base_when = base.when or (lambda c: bool(c.images))
     return View("overlay", "Image overlay", hint, "overlay", base.fn, base.kw, base.title,
-                controls=tuple(dict.fromkeys(base.controls + OVERLAY_CONTROLS + controls)), quick=base.quick,
+                controls=tuple(dict.fromkeys(base.controls + OVERLAY_CONTROLS + controls)),
+                # A step's own pick (the group it focuses) sits on the plot's bar, as every pick does.
+                quick=tuple(dict.fromkeys(base.quick + controls)),
                 defaults={**base.defaults, **OVERLAY_DEFAULTS, **(defaults or {})}, kind="embedding",
                 when=lambda c: c.linked and bool(c.images) and base_when(c) and (when is None or when(c)),
                 overlay=extra or (lambda c, o: {}))
