@@ -22,6 +22,7 @@
 // caller's caption and how to move.
 //
 // ScimapQcMap.create({ label, onOpen, prefs: {get, set}, caption }) ->
+//   ({ lead }: a node at the start of the bar, the caller's: the image's name and the previous / next buttons.)
 //   { node, stage, show(xy, flags), flags(flags), image({ frame, url } | null, why), fit(), destroy() }
 // ScimapQcMap.supported() -> whether this browser draws WebGL2 (else the review keeps the PNG map).
 window.ScimapQcMap = (function () {
@@ -102,7 +103,7 @@ window.ScimapQcMap = (function () {
         // -- the bar and the foot ----------------------------------------------------------------------------
         const chans = h("div.sm-qv-chans", { role: "group", "aria-label": "Channels" });
         const toggles = h("div.sm-qv-toggles", { role: "group", "aria-label": "Layers" });
-        const bar = h("div.sm-qv-bar", null, chans, toggles);
+        const bar = h("div.sm-qv-bar", null, o.lead ? h("div.sm-qv-lead", null, o.lead) : null, chans, toggles);
         const hint = h("span.sm-qv-hint", null, "Scroll to zoom · drag to move · double-click to fit");
         const foot = h("div.sm-qv-foot", null, o.caption || null, h("span.sm-spacer"), hint);
         const node = h("div.sm-qv", null, bar, stage, foot);

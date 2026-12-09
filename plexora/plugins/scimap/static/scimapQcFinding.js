@@ -505,7 +505,8 @@ window.ScimapQcFinding = (function () {
         const viewer = window.ScimapQcMap && window.ScimapQcMap.supported()
             ? window.ScimapQcMap.create({ label: f.title + ": the image's cells, flagged ones in orange", onOpen: () => api.viewInTissue(f.id, image),
                 prefs: { get: (k, d) => api.fold("map:" + k, d), set: (k, v) => api.setFold("map:" + k, v) },
-                caption: h("span.sm-qr-map-said", null, single ? null : stepper(), mapName, mapCount) })
+                lead: h("span.sm-qr-map-lead", null, single ? null : stepper(), mapName),
+                caption: h("span.sm-qr-map-said", null, mapCount) })
             : null;
         const mapImg = viewer ? null : h("img.sm-qr-map-img", { alt: "", decoding: "async" });
         const mapWait = h("div.sm-qr-viewer-wait", { hidden: true }, h("span.sm-qr-spin", { "aria-hidden": "true" }), "Placing the cells…");
@@ -671,7 +672,8 @@ window.ScimapQcFinding = (function () {
             }
             box.append(h("div.sm-qr-gallery-tools", null, control.node, h("span.sm-spacer"),
                 button("View in tissue", { class: "sm-btn-sm", icon: "external", onclick: () => api.viewInTissue(f.id, image) })), grid, said);
-            const node = isCycles && !image ? null : fold(api, "cells:" + f.id, "Look at the cells", false, () => { shown = true; load(); return box; });
+            const node = isCycles && !image ? null : fold(api, "cells:" + f.id, [document.createTextNode("Look at the cells "),
+                h("span.sm-qr-fold-aside", null, "(thumbnails of a few selected cells, cut from the image)")], false, () => { shown = true; load(); return box; });
             return { node, reload: () => load() };
         })();
 
@@ -765,10 +767,14 @@ window.ScimapQcFinding = (function () {
             () => h("dl.sm-qr-facts", null, facts.map(([k, v]) => [h("dt", null, k), h("dd", null, v)]))) : null;
 
         // -- previous / next
-        const nav = h("nav.sm-qr-nav", { "aria-label": "Findings" },
-            button(label(nb.prev), { class: "sm-btn-sm", icon: "chevL", onclick: () => api.go(nb.prev) }),
-            h("span.sm-spacer"),
-            h("button.sm-btn.sm-btn-sm.sm-qr-next", { type: "button", onclick: () => api.go(nb.next) }, h("span", null, label(nb.next)), icon("chevR", "xs")));
+        // Two large targets, the finding before and the one after, each named: the way through the review.
+        const way = (route, side) => h("button.sm-qr-way.is-" + side, { type: "button", onclick: () => api.go(route),
+            "aria-label": (side === "prev" ? "Previous: " : "Next: ") + label(route) },
+        side === "prev" ? h("span.sm-qr-way-arrow", { "aria-hidden": "true" }, icon("chevL")) : null,
+        h("span.sm-qr-way-text", null, h("span.sm-qr-way-kicker", null, side === "prev" ? "Previous" : "Next"),
+            h("span.sm-qr-way-title", null, label(route))),
+        side === "next" ? h("span.sm-qr-way-arrow", { "aria-hidden": "true" }, icon("chevR")) : null);
+        const nav = h("nav.sm-qr-nav", { "aria-label": "Findings" }, way(nb.prev, "prev"), way(nb.next, "next"));
 
         // A finding that flags no cell still shows its map and cells: after a cut-off moves, they are how one sees
         // what the new line would leave.
