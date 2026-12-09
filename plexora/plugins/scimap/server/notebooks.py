@@ -4215,7 +4215,11 @@ def _figure_inputs(notebook_id, cell_id):
     _in_file(document, cell, run)
     effective = dict(run.get("effective") or {})
     display = {"color": _umap_color(cell, document, work)} if cell["tool"] == "umap" else {}
-    from plexora.plugins.scimap.server import palette
+    from plexora.plugins.scimap.server import palette, tissue
+
+    if tissue.linked(document, work):
+        # An image is linked: the step offers its Image overlay (views._overlay).
+        display["linked"] = True
 
     picked = palette.picked_digest(notebook_id)
     if picked:

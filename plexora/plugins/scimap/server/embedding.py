@@ -763,10 +763,11 @@ def edges(work, image, *, column=None, a=None, b=None, radius=None, knn=None) ->
 
 def links(work, image, *, column, source, target) -> tuple[dict, np.ndarray, np.ndarray]:
     """Each `source` cell of one image joined to its nearest `target` cell: what a nearest-neighbour distance
-    measures, drawn. `(meta, int32 [n*2] row pairs, float32 [n] distances)`."""
+    measures, drawn. No `source`: every cell of the image (what Spatial distance measures from when no kind is
+    chosen). `(meta, int32 [n*2] row pairs, float32 [n] distances)`."""
     from scipy.spatial import cKDTree
 
-    src_rows, pts, _cats, _codes = _rows_of(work, image, column, [source])
+    src_rows, pts, _cats, _codes = _rows_of(work, image, column if source not in (None, "") else None, [source])
     dst_rows, _pts, _c, _k = _rows_of(work, image, column, [target])
     meta = {"image": image, "column": column, "source": source, "target": target, "cut": False}
     if not len(src_rows) or not len(dst_rows):

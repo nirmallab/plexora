@@ -60,6 +60,9 @@ class View:
     when: Callable | None = None
     #: A few words on what Compute costs, for compute views.
     cost: str = ""
+    #: An Image overlay's own part of the page's scatter spec (`overlay_spec`): `(c, o) -> dict`, merged over
+    #: the descriptor every overlay carries. Set by `_overlay`.
+    overlay: Callable | None = None
 
 
 #: SCIMAP Pro's scatter plots: drawn on the page by the one WebGL scatter
@@ -156,6 +159,8 @@ class Ctx:
     significance: dict | None = None
     #: Batch correction: the representations before and after (`{before, after}`, obsm keys) and the batch column.
     reps: dict | None = None
+    #: An image is linked to these cells (a Plexora project the notebook holds): an Image overlay can be shown.
+    linked: bool = False
 
     @property
     def imaging(self) -> bool:
@@ -269,6 +274,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
             y=(eff.get("kwargs") or {}).get("yCoordinate") or work.get("y_column") or "Y_centroid",
             layers=[str(v) for v in (work.get("layers") or (["raw", "X"] if raw else ["X"])) if v not in (None, "None", "")],
             color=(display or {}).get("color"),
+            linked=bool((display or {}).get("linked")),
             mode=work.get("data_mode"), unit=unit_of(work),
             matrix=dict(work.get("matrix") or {}), x_logged=bool(work.get("x_logged")),
             colors={name: dict(info.get("colors") or {}) for name, info in columns.items()},
@@ -616,6 +622,19 @@ def controls(c: Ctx) -> dict:
         # Cell-cell interaction's test across images: only the pairs below the cut, the rest grey or left out.
         "significant": {"label": "Significant only", "section": "statistic", "type": "toggle",
                         "note": _significant_note(c), "disabled": _significant_off(c)},
+        # An Image overlay (scimapTissue.js): how the cells sit on the image, and what is shown.
+        "mask": {"label": "Cells as", "section": "style", "type": "segment",
+                 "choices": _seg(("centroids", "Dots"), ("outlines", "Outlines"), ("filled", "Filled")),
+                 "note": "Outlines and fills come from the segmentation mask, drawn once the cells are large "
+                         "enough on screen to read; until then each cell is a dot."},
+        "show": {"label": "Show", "section": "style", "type": "segment",
+                 "choices": _seg(("both", "Both"), ("image", "Image"), ("overlay", "Cells"))},
+        "edges": {"label": "Neighbor links", "section": "style", "type": "toggle",
+                  "note": "A line between each pair of the chosen kinds within the radius the step scored, "
+                          "drawn when zoomed in."},
+        "links": {"label": "Nearest links", "section": "style", "type": "toggle",
+                  "note": "A line from each cell to the nearest cell of the kind measured to, drawn when "
+                          "zoomed in."},
         "pval": {"label": "Adjusted p below", "section": "statistic", "type": "range",
                  "min": 0.001, "max": P_MAX, "step": 0.001, "unit": "", "prefix": "p < ", "requires": "significant"},
     }
@@ -1504,6 +1523,41 @@ def _map(hint, title, color, *, controls=("image", "points"), quick=("image",), 
                 when=when or (lambda c: bool(c.images) and bool(c.label)))
 
 
+#: What an Image overlay adds to the tissue map it is made from.
+OVERLAY_CONTROLS = ("mask", "show")
+OVERLAY_DEFAULTS = {"mask": "outlines", "show": "both"}
+
+
+def _overlay(base: View, hint: str, *, extra: Callable | None = None, controls: tuple = (),
+             defaults: dict | None = None, when: Callable | None = None) -> View:
+    """The Image overlay of a step: its tissue map (`base`: the same colour, image and download) drawn over the
+    image the cells came from, with the mask's outlines or fills (scimapTissue.js). Offered only where an image
+    is linked. `extra(c, o)` is the step's own part of the overlay descriptor (a highlight, links, a range)."""
+    base_when = base.when or (lambda c: bool(c.images))
+    return View("overlay", "Image overlay", hint, "overlay", base.fn, base.kw, base.title,
+                controls=tuple(dict.fromkeys(base.controls + OVERLAY_CONTROLS + controls)), quick=base.quick,
+                defaults={**base.defaults, **OVERLAY_DEFAULTS, **(defaults or {})}, kind="embedding",
+                when=lambda c: c.linked and bool(c.images) and base_when(c) and (when is None or when(c)),
+                overlay=extra or (lambda c, o: {}))
+
+
+def overlay_spec(view: View, c: Ctx, o) -> dict:
+    """What the page's image layer draws for an Image overlay: the mask as dots, outlines or fills, image and
+    cells or one of them, and the step's own part (`View.overlay`)."""
+    mask = o.get("mask") if o.get("mask") in ("centroids", "outlines", "filled") else "outlines"
+    show = o.get("show") if o.get("show") in ("both", "image", "overlay") else "both"
+    out = {"mask": mask, "show": show, "channels": [], "highlight": None, "edges": None, "links": None,
+           "range": None, "legend": "auto"}
+    rng = o.get("range")
+    if isinstance(rng, list) and len(rng) == 2:
+        try:
+            out["range"] = [float(rng[0]), float(rng[1])]
+        except (TypeError, ValueError):
+            out["range"] = None
+    out.update(view.overlay(c, o) if view.overlay else {})
+    return out
+
+
 def _hot_name(c, o):
     """The cell type or marker a Hotspots map shows: the one chosen, else the one the headline names first, else
     the first mapped."""
@@ -1715,6 +1769,39 @@ CATALOGUE["regions"] = (
 CATALOGUE["nbh_labels"] = tuple(sorted((v for v in CATALOGUE["neighborhoods"] if v.id not in ("holds", "enrichment")),
                                        key=lambda v: v.id != "sizes"))
 
+# -- Image overlays: each step's tissue map over the image its cells came from ---------------------------------
+
+
+def _with_overlay(family, hint, **kw):
+    """`family`'s Image overlay, after its tissue map (each variant of it)."""
+    out = []
+    for view in CATALOGUE[family]:
+        out.append(view)
+        if view.id == "tissue":
+            out.append(_overlay(view, hint, **kw))
+    CATALOGUE[family] = tuple(out)
+
+
+def _distance_links(c, o):
+    """Spatial distance: a line from each cell to the nearest cell of the kind measured to (`links.bin`)."""
+    target = _clean(o, "target") or (c.kinds[0] if c.kinds else None)
+    if not (o.get("links") and target and c.source):
+        return {}
+    chosen = _clean(o, "from") or []
+    source = chosen[0] if isinstance(chosen, list) and len(chosen) == 1 else None
+    return {"links": {"column": c.source, "source": source, "target": target}}
+
+
+_with_overlay("groups", "Each group's cells on the image, outlined or filled")
+_with_overlay("embedding", "The UMAP's colors on the image")
+_with_overlay("neighborhoods", "Each neighborhood on the image", defaults={"mask": "filled"})
+_with_overlay("distance", "Distance to one kind on the image, with the nearest links",
+              extra=_distance_links, controls=("links",), defaults={"links": False})
+_with_overlay("proximity", "The cells the zone reaches, on the image")
+_with_overlay("aggregates", "Each patch on the image", defaults={"mask": "filled"})
+_with_overlay("hotspots", "Hot and cold cells on the image")
+
+
 FAMILY = {
     "cluster": "groups", "name_groups": "groups", "celltypes": "groups",
     "umap": "embedding", "composition": "composition", "expression": "expression",
@@ -1829,7 +1916,9 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
          "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
          "significant", "pval", "heat", "cmap", "compare", "basis", "sample", "target_cells",
-         "display", "floor", "sort", "values", "density"}
+         "display", "floor", "sort", "values", "density",
+         # An Image overlay's (`_overlay`).
+         "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines"}
 
 
 def clean_opts(opts) -> dict:
@@ -1916,6 +2005,8 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         out["names"] = dict(c.names[c.group])
     if view.kind == "embedding" and view.fn in SCATTER_FNS:
         out["scatter"] = scatter_spec(view.fn, kwargs, c, o)
+        if view.overlay is not None and view.fn == "spatialScatterPlot":
+            out["scatter"]["overlay"] = overlay_spec(view, c, o)
     if "layer" in view.controls or view.fn in ("heatmap", "dotplot", "rankFeatures"):
         # The view spec the page, the download and Figure Builder draw from.
         r = resolve(c, o)

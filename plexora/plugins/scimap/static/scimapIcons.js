@@ -79,6 +79,8 @@ window.ScimapIcons = (function () {
         swap: '<path d="M7 4 3 8l4 4"/><path d="M3 8h13"/><path d="m17 20 4-4-4-4"/><path d="M21 16H8"/>',
         violin: '<path d="M12 3c-1.6 3.4-4 5.6-4 9s2.4 5.6 4 9c1.6-3.4 4-5.6 4-9s-2.4-5.6-4-9z"/><path d="M9.5 12h5"/>',
         map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+        // An Image overlay: a picture with cells outlined on it.
+        overlay: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2.4"/><circle cx="15" cy="14" r="2.4"/><path d="M3 17l5-4 4 3"/>',
         pie: '<path d="M11 4a8 8 0 1 0 9 9h-9z"/><path d="M14 3.2A8 8 0 0 1 20.8 10H14z"/>',
         density: '<circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="6" opacity=".65"/><circle cx="12" cy="12" r="9.5" opacity=".35"/>',
         radii: '<circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="9"/>',

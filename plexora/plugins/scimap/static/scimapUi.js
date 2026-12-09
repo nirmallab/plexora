@@ -830,6 +830,16 @@ window.ScimapUi = (function () {
             }
             return s;
         },
+        // An Image overlay: cells outlined in colour over a dark stained image.
+        overlay(rand) {
+            let s = '<rect x="5" y="3" width="54" height="34" rx="3" fill="#0b0f16"/>';
+            for (let i = 0; i < 26; i += 1) {
+                const x = 9 + rand() * 46, y = 7 + rand() * 26;
+                s += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="2.4" fill="rgba(80,130,255,.35)" stroke="'
+                    + INK[1 + Math.floor(rand() * 3)] + '" stroke-width=".8"/>';
+            }
+            return s;
+        },
         columns(rand) {
             let s = '<path d="M5 36.5h54" stroke="var(--sm-pv-2)" stroke-width="1"/>';
             for (let i = 0; i < 6; i += 1) {

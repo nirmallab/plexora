@@ -238,7 +238,7 @@ window.ScimapTissue = (function () {
         const rgb = frame.kind === "brightfield";
         const stats = { tiles: 0, bytes: 0, ms: 0, failed: 0 };
         const items = new Map();          // key -> { item, source, record, pending }
-        const state = { channels: [], imageOpacity: 1, mask: { mode: "none", opacity: 0.45, white: false },
+        const state = { channels: [], imageOpacity: 1, showImage: true, mask: { mode: "none", opacity: 0.45, white: false },
                         lut: null, lutVersion: 0, moving: false, lastView: "" };
         let viewer = null;
         let frameItem = null;
@@ -352,7 +352,9 @@ window.ScimapTissue = (function () {
         function sync() {
             if (!viewer || !frameItem) return;
             const want = new Map();
-            if (rgb) {
+            if (!state.showImage) {
+                // The cells alone: no channel tile is read.
+            } else if (rgb) {
                 if (state.channels.length && state.channels[0].visible !== false) want.set("ch:rgb", null);
             } else {
                 state.channels.filter((c) => c.visible !== false).forEach((c) => want.set("ch:" + c.name, c));
@@ -504,6 +506,12 @@ window.ScimapTissue = (function () {
             setChannels(list) {
                 state.channels = (list || []).map((c) => ({ name: c.name, color: c.color, lo: c.lo, hi: c.hi,
                                                             visible: c.visible !== false }));
+                sync();
+            },
+            /** The image shown or not (an overlay's "Cells" only): its channels kept for when it comes back. */
+            setShowImage(on) {
+                if (state.showImage === Boolean(on)) return;
+                state.showImage = Boolean(on);
                 sync();
             },
             setImageOpacity(a) {

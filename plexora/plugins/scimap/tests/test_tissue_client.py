@@ -216,3 +216,35 @@ def test_the_cells_colours_by_mask_label_outline_and_fill_a_label_tile():
     row = got["outlines"][:4]
     assert row[0] == 0 and row[1] == red and row[2] == green and row[3] == 0
     assert got["centre"] == ((0xFF0000FF & 0x00FFFFFF) | (128 << 24)), "filled: the cell's colour at the fill's opacity"
+
+
+def test_the_overlay_spec_decides_the_mask_the_image_and_the_dots():
+    got = node("""
+        const seen = [];
+        const tissue = { frame: { project: "P2", mask: true }, maskLegible: () => true,
+            setShowImage: (on) => seen.push(["image", on]), setMask: (m) => seen.push(["mask", m.mode]),
+            setCells: (lut) => seen.push(["cells", lut && Array.from(lut.table)]) };
+        const run = (overlay, selected) => {
+            seen.length = 0;
+            const canvas = { style: { visibility: "" } };
+            const view = Object.assign(Object.create(P), { tissue, canvas, scatter: { overlay },
+                identity: { projects: ["P1", "P2"], codes: new Uint16Array([1, 1, 0]), labels: new Uint32Array([1, 2, 1]) },
+                lastRgba: new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]),
+                rows: new Uint8Array([selected ? 1 : 0, 0, 0]), count1: () => (selected ? 1 : 0) });
+            view.paintCellsOnImage();
+            return { seen: seen.slice(), dots: canvas.style.visibility };
+        };
+        console.log(JSON.stringify({ filled: run({ mask: "filled", show: "both" }, false),
+                                     picked: run({ mask: "outlines", show: "both" }, true),
+                                     dots: run({ mask: "centroids", show: "both" }, false),
+                                     cells: run({ mask: "outlines", show: "overlay" }, false),
+                                     image: run({ mask: "outlines", show: "image" }, false) }));
+    """, embed=True)
+    red, green = 0xFF0000FF, 0xFF00FF00
+    assert got["filled"]["seen"] == [["image", True], ["cells", [0, red, green]], ["mask", "filled"]], \
+        "the open image's own project, by mask label"
+    assert got["filled"]["dots"] == "hidden", "the fill is the cell: no dot over it"
+    assert got["picked"]["seen"][1][1][2] >> 24 == round(255 * 0.18), "a selection fades the rest"
+    assert got["dots"]["seen"][-1] == ["mask", "none"] and got["dots"]["dots"] == ""
+    assert ["image", False] in got["cells"]["seen"], "Cells only: no channel tile"
+    assert got["image"]["seen"][-1] == ["mask", "none"] and got["image"]["dots"] == "hidden", "the image alone"

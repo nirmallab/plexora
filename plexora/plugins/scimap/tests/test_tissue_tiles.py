@@ -173,11 +173,8 @@ def _unpack(data):
     return meta, arrays
 
 
-def test_edges_and_nearest_links_are_the_pairs_a_kd_tree_finds(prepared):
-    from scipy.spatial import cKDTree
-
-    client, nb, work, info = prepared
-    image = work["images"][0]
+def _clustered(client, nb):
+    """A k-means step (k=2) run on the notebook: `(cell id, its label column)`."""
     cluster = _ok(client.patch(f"{API}/{nb}", json={"ops": [{"op": "add_cell", "tool": "cluster",
                                                              "params": {"method": "kmeans", "k": 2}}]}))["created"][0]
     _ok(client.post(f"{API}/{nb}/cells/{cluster}/run", json={}))
@@ -189,7 +186,15 @@ def test_edges_and_nearest_links_are_the_pairs_a_kd_tree_finds(prepared):
             break
         time.sleep(0.2)
     assert state == "done"
-    label = next(c for c in view["notebook"]["cells"] if c["id"] == cluster)["run"]["effective"]["label"]
+    return cluster, next(c for c in view["notebook"]["cells"] if c["id"] == cluster)["run"]["effective"]["label"]
+
+
+def test_edges_and_nearest_links_are_the_pairs_a_kd_tree_finds(prepared):
+    from scipy.spatial import cKDTree
+
+    client, nb, work, info = prepared
+    image = work["images"][0]
+    _cluster_id, label = _clustered(client, nb)
     coords = _unpack(client.get(f"{API}/{nb}/embedding/coords", query_string={"key": "spatial", "image": image}).data)
     xy = coords[1]["xy"].reshape(-1, 2)
     groups = _unpack(client.get(f"{API}/{nb}/embedding/color", query_string={"column": label}).data)
@@ -216,3 +221,37 @@ def test_edges_and_nearest_links_are_the_pairs_a_kd_tree_finds(prepared):
     want, _idx = cKDTree(xy[dst]).query(xy[src])
     assert meta["n"] == len(src) and np.allclose(np.sort(dist), np.sort(want), atol=1e-3)
     assert np.all(codes[pairs[:, 0]] == 0) and np.all(codes[pairs[:, 1]] == 1)
+
+
+def test_a_linked_step_offers_its_image_overlay_and_its_spec_says_how_to_draw_it(prepared):
+    from plexora.plugins.scimap.server import views
+
+    client, nb, work, info = prepared
+    cluster, label = _clustered(client, nb)
+    figures = _ok(client.get(f"{API}/{nb}/cells/{cluster}/figures"))["figures"]
+    offered = [v["id"] for v in figures["catalogue"]["views"]]
+    assert offered.index("overlay") == offered.index("tissue") + 1, "beside the tissue map it is made from"
+    drawn = _ok(client.post(f"{API}/{nb}/cells/{cluster}/draw",
+                            json={"view": "overlay", "opts": {"mask": "filled", "show": "image", "junk": 1}}))["figure"]
+    scatter = drawn["scatter"]
+    assert scatter["color"] == label and scatter["image"] == work["images"][0]
+    assert scatter["overlay"]["mask"] == "filled" and scatter["overlay"]["show"] == "image"
+    # The plain tissue map asks for no image: it reads no tile.
+    plain = _ok(client.post(f"{API}/{nb}/cells/{cluster}/draw", json={"view": "tissue", "opts": {}}))["figure"]
+    assert "overlay" not in plain["scatter"]
+    assert views.clean_opts({"mask": "outlines", "show": "both", "links": True, "nope": 1}) == {
+        "mask": "outlines", "show": "both", "links": True}
+
+
+def test_no_image_linked_no_image_overlay():
+    from plexora.plugins.scimap.server import views
+
+    groups = views.CATALOGUE["groups"]
+    overlay = next(v for v in groups if v.id == "overlay")
+    c = views.Ctx(tool="cluster", label="kmeans", source=None, image="imageid", images=["A"], markers=["CD3"],
+                  columns={}, layer="raw", log=None, x="X_centroid", y="Y_centroid", group="kmeans")
+    assert not overlay.when(c)
+    c.linked = True
+    assert overlay.when(c)
+    spec = views.overlay_spec(overlay, c, {"mask": "nonsense", "range": ["1", "9"]})
+    assert spec["mask"] == "outlines" and spec["show"] == "both" and spec["range"] == [1.0, 9.0]

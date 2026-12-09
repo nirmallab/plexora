@@ -2363,3 +2363,190 @@
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
 }
+
+/* -- glass: controls that float on the map ------------------------------- */
+
+/* Three states and no layout shift: idle (nearly clear, the tissue shows through), hovered or focused (frosted),
+   active (a card open, a handle held) or pinned. Only colour, opacity and the blur change. */
+.sm-emb {
+    --glass-idle-bg: rgba(16, 20, 28, 0.28);
+    --glass-idle-edge: rgba(255, 255, 255, 0.12);
+    --glass-frosted-bg: rgba(18, 22, 30, 0.78);
+    --glass-frosted-edge: rgba(255, 255, 255, 0.18);
+    --glass-moving-bg: rgba(18, 22, 30, 0.92);
+    --glass-ink: rgba(255, 255, 255, 0.94);
+}
+
+.sm-glass {
+    background: var(--glass-idle-bg);
+    border: 1px solid var(--glass-idle-edge);
+    border-radius: 10px;
+    color: var(--glass-ink);
+    transition: background-color 160ms ease, border-color 160ms ease, opacity 160ms ease,
+                backdrop-filter 160ms ease, -webkit-backdrop-filter 160ms ease;
+}
+
+.sm-glass > * {
+    opacity: 0.74;
+    transition: opacity 160ms ease;
+}
+
+.sm-glass:hover,
+.sm-glass:focus-within,
+.sm-glass.is-active,
+.sm-glass.is-pinned {
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+    background: var(--glass-frosted-bg);
+    border-color: var(--glass-frosted-edge);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+}
+
+.sm-glass:hover > *,
+.sm-glass:focus-within > *,
+.sm-glass.is-active > *,
+.sm-glass.is-pinned > * {
+    opacity: 1;
+}
+
+.sm-emb.is-moving .sm-glass {
+    background: var(--glass-moving-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-glass,
+    .sm-glass > * {
+        transition: none;
+    }
+}
+
+/* -- the image's channels (scimapChannels.js) ---------------------------- */
+
+.sm-chan {
+    align-items: center;
+    display: flex;
+    gap: 4px;
+    max-width: calc(100% - 120px);
+    padding: 4px;
+    position: absolute;
+    /* Left of the zoom buttons, which hold the top right corner. */
+    right: 52px;
+    top: 8px;
+    z-index: 6;
+}
+
+.sm-chan-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: flex-end;
+}
+
+.sm-chan-chip,
+.sm-chan-add {
+    align-items: center;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    font: 500 11.5px/1 inherit;
+    gap: 6px;
+    height: 24px;
+    padding: 0 8px;
+}
+
+.sm-chan-chip:hover,
+.sm-chan-chip.is-open,
+.sm-chan-add:hover {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.16);
+}
+
+.sm-chan-chip:focus-visible,
+.sm-chan-add:focus-visible {
+    outline: 2px solid #7aa7ff;
+    outline-offset: 1px;
+}
+
+.sm-chan-chip.is-off .sm-chan-name {
+    opacity: 0.45;
+    text-decoration: line-through;
+}
+
+.sm-chan-dot {
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+    height: 9px;
+    width: 9px;
+}
+
+.sm-chan-name {
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-chan-add {
+    font-size: 15px;
+    padding: 0 7px;
+}
+
+.sm-chan-card {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    position: absolute;
+    right: 52px;
+    top: 48px;
+    width: 250px;
+    z-index: 7;
+}
+
+.sm-chan-head,
+.sm-chan-row {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+}
+
+.sm-chan-head strong {
+    flex: 1;
+    font: 600 12.5px/1.2 inherit;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-chan-label {
+    flex: 1;
+    font-size: 11px;
+    opacity: 0.72;
+}
+
+.sm-chan-readout {
+    font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.sm-chan-ib,
+.sm-chan-link {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    color: inherit;
+    cursor: pointer;
+    font: 500 11px/1 inherit;
+    padding: 4px 7px;
+}
+
+.sm-chan-link {
+    background: none;
+    border-color: transparent;
+    text-decoration: underline;
+}
+
+.sm-chan-range {
+    padding: 2px 2px 4px;
+}

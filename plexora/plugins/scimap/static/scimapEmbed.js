@@ -339,6 +339,12 @@ window.ScimapEmbed = (function () {
             return this.base + this.nb + "/tissue/labels/" + encodeURIComponent(frame.project) + "/" + level + "/" + x
                 + "_" + y + ".png?c=" + encodeURIComponent(frame.version);
         }
+        /** Each cell of one image joined to its nearest cell of `target` (an Image overlay's links). */
+        links(image, spec, stamp) {
+            const q = "image=" + encodeURIComponent(image || "") + "&column=" + encodeURIComponent(spec.column || "")
+                + "&source=" + encodeURIComponent(spec.source || "") + "&target=" + encodeURIComponent(spec.target || "");
+            return this.cached(this.key + "|links|" + q, stamp, () => this.bin(this.at("/embedding/links.bin?" + q)));
+        }
         color(column, stamp, layer) {
             const q = "column=" + encodeURIComponent(column) + (layer ? "&layer=" + encodeURIComponent(layer) : "");
             return this.cached(this.key + "|c|" + q, stamp, () => this.bin(this.at("/embedding/color?" + q)));
@@ -958,11 +964,15 @@ window.ScimapEmbed = (function () {
                 tileUrl: (level, x, y, channel) => this.data.tileUrl(frame, level, x, y, channel),
                 labelUrl: (level, x, y) => this.data.labelUrl(frame, level, x, y),
                 onMoving: (on) => this.root.classList.toggle("is-moving", on),
+                onView: () => this.placeDots(),
             });
             this.tissueImage = image;
             this.root.classList.add("has-image");
             this.imageState.channels = this.imageChannels(frame);
             this.tissue.setChannels(this.imageState.channels);
+            this.channelControls().set(frame, this.imageState.channels);
+            this.paintCellsOnImage();
+            this.loadLinks();
             if (parked) requestAnimationFrame(() => this.tissue && this.tissue.setView(parked));
         }
 
@@ -974,7 +984,138 @@ window.ScimapEmbed = (function () {
             this.tissue = null;
             this.tissueImage = null;
             this.root.classList.remove("has-image", "is-moving");
+            this.links = null;
+            if (this.chanUi) this.chanUi.hide();
+            if (this.canvas) this.canvas.style.visibility = "";
             if (this.gl) { this.gl.fit(false); }
+        }
+
+        /** The map as drawn now, image included, as a PNG: composed from its canvases (the image's tiles, the
+         *  heat surface, the cells, the ROIs, the links and the scale bar), never from the page, so no control
+         *  is in it. At the screen's resolution. Resolves to a Blob. */
+        exportPng() {
+            const w = this.plot.clientWidth, hgt = this.plot.clientHeight;
+            const dpr = window.devicePixelRatio || 1;
+            const out = document.createElement("canvas");
+            out.width = Math.max(1, Math.round(w * dpr));
+            out.height = Math.max(1, Math.round(hgt * dpr));
+            const g = out.getContext("2d");
+            g.fillStyle = this.tissue ? "#000" : "#fff";
+            g.fillRect(0, 0, out.width, out.height);
+            // The cells drawn in this task, so the WebGL canvas still holds them when it is read.
+            if (this.gl) this.gl.draw();
+            this.paintOverlay();
+            const layers = [this.tissue && this.tissue.canvas(), this.heatCanvas,
+                            this.canvas && this.canvas.style.visibility !== "hidden" ? this.canvas : null,
+                            this.roiCanvas, this.overlay];
+            layers.forEach((c) => { if (c && c.width && c.height) g.drawImage(c, 0, 0, out.width, out.height); });
+            return new Promise((resolve) => out.toBlob((blob) => resolve(blob), "image/png"));
+        }
+
+        /** The image's channel cluster (scimapChannels.js), made once, top right of the plot. */
+        channelControls() {
+            if (!this.chanUi) {
+                this.chanUi = window.ScimapChannels ? window.ScimapChannels.create({
+                    onChange: (list) => {
+                        this.imageState.channels = list;
+                        if (this.tissue) this.tissue.setChannels(list);
+                    },
+                }) : { set() {}, hide() {}, destroy() {}, root: null };
+                if (this.chanUi.root) this.plot.append(this.chanUi.root);
+            }
+            return this.chanUi;
+        }
+
+        /** The view's Image overlay descriptor (views.overlay_spec), with its defaults. */
+        overlaySpec() {
+            const ov = (this.scatter && this.scatter.overlay) || {};
+            return { mask: ov.mask || "outlines", show: ov.show || "both", links: ov.links || null,
+                     edges: ov.edges || null, range: ov.range || null };
+        }
+
+        imageCellsSoon() {
+            if (!this.tissue || this.imageCellsFrame) return;
+            this.imageCellsFrame = requestAnimationFrame(() => {
+                this.imageCellsFrame = 0;
+                this.paintCellsOnImage();
+            });
+        }
+
+        /** The image's mask coloured as the map's cells are now: outlines or fills by mask label, the unselected
+         *  faded when there is a selection; or no mask (dots, or the image alone). */
+        paintCellsOnImage() {
+            const t = this.tissue;
+            if (!t || !this.identity) return;
+            const ov = this.overlaySpec();
+            const cells = ov.show !== "image";
+            t.setShowImage(ov.show !== "overlay");
+            const masked = cells && ov.mask !== "centroids" && t.frame.mask;
+            const code = this.identity.projects.indexOf(t.frame.project);
+            if (masked && code >= 0 && this.lastRgba) {
+                const selected = this.count1() > 0;
+                t.setCells(window.ScimapTissue.lookup(this.identity, code, this.lastRgba, selected ? this.rows : null,
+                                                      selected ? 0.18 : null));
+                t.setMask({ mode: ov.mask });
+            } else {
+                t.setMask({ mode: "none" });
+            }
+            this.placeDots();
+        }
+
+        /** The cells' dots under an image: hidden when the image is shown alone, or once the mask draws each
+         *  cell large enough to read (its outline or fill is the cell, a dot over it only hides it). */
+        placeDots() {
+            if (!this.canvas) return;
+            const t = this.tissue;
+            let hide = false;
+            if (t) {
+                const ov = this.overlaySpec();
+                const code = this.identity ? this.identity.projects.indexOf(t.frame.project) : -1;
+                hide = ov.show === "image" || (ov.mask !== "centroids" && t.frame.mask && code >= 0 && t.maskLegible());
+            }
+            const value = hide ? "hidden" : "";
+            if (this.canvas.style.visibility !== value) this.canvas.style.visibility = value;
+        }
+
+        /** An Image overlay's links (Spatial distance: each cell to its nearest cell of the kind measured to). */
+        async loadLinks() {
+            const spec = this.tissue ? this.overlaySpec().links : null;
+            const seq = (this.linksSeq = (this.linksSeq || 0) + 1);
+            if (!spec || !this.state.info) { this.links = null; this.paintOverlay(); return; }
+            try {
+                const got = await this.data.links(this.state.image || "", spec, this.state.info.stamp);
+                if (seq !== this.linksSeq) return;
+                this.links = { pairs: got.arrays.pairs, cut: Boolean(got.meta.cut) };
+            } catch (err) {
+                this.links = null;
+            }
+            this.paintOverlay();
+        }
+
+        /** The links on screen, once cells are far enough apart to tell one line from another; culled to the
+         *  view and capped, so a zoomed-out tissue never draws 400,000 lines. */
+        paintLinks(g, w, hgt) {
+            const links = this.links;
+            if (!links || !this.gl || !this.tissue || this.tissue.pixelZoom() < 0.15) return;
+            const xy = this.gl.xy;
+            const pairs = links.pairs;
+            const CAP = 30000;
+            g.save();
+            g.lineWidth = 1;
+            g.strokeStyle = "rgba(255,255,255,0.7)";
+            g.beginPath();
+            let drawn = 0;
+            for (let k = 0; k < pairs.length && drawn < CAP; k += 2) {
+                const i = pairs[k], j = pairs[k + 1];
+                const a = this.gl.toScreen(xy[2 * i], xy[2 * i + 1]);
+                const b = this.gl.toScreen(xy[2 * j], xy[2 * j + 1]);
+                if ((a[0] < 0 && b[0] < 0) || (a[0] > w && b[0] > w) || (a[1] < 0 && b[1] < 0) || (a[1] > hgt && b[1] > hgt)) continue;
+                g.moveTo(a[0], a[1]);
+                g.lineTo(b[0], b[1]);
+                drawn += 1;
+            }
+            g.stroke();
+            g.restore();
         }
 
         plotLabel() {
@@ -1087,6 +1228,12 @@ window.ScimapEmbed = (function () {
                 if (!this.gl) {
                     this.gl = window.ScimapScatterGL.create(this.canvas);
                     this.gl.onView = () => { this.paintHeat(); this.paintOverlay(); this.paintRois(); this.placeCard(); };
+                    // What the cells are drawn in is what the image's mask is coloured from: every colour, opacity
+                    // or selection the map draws reaches the mask too (one lookup a frame, only with an image).
+                    const setColors = this.gl.setColors.bind(this.gl);
+                    const setFlags = this.gl.setFlags.bind(this.gl);
+                    this.gl.setColors = (rgba) => { this.lastRgba = rgba; setColors(rgba); this.imageCellsSoon(); };
+                    this.gl.setFlags = (flags, any) => { setFlags(flags, any); this.imageCellsSoon(); };
                 }
                 this.coordMeta = xy.meta;
                 this.gl.setPoints(xy.arrays.xy, xy.meta.extent, Boolean(xy.meta.y_down), xy.meta.frame);
@@ -1215,7 +1362,12 @@ window.ScimapEmbed = (function () {
             if (Number(spec.points || 1) !== Number(before.points || 1)) this.gl.setStyle({ scale: this.pointScale() });
             this.paintAll();
             if (moved || ((spec.heat || {}).column || null) !== ((before.heat || {}).column || null)) this.loadHeat();
-            if (moved || Boolean(spec.overlay) !== Boolean(before.overlay)) this.syncImage();
+            if (moved || Boolean(spec.overlay) !== Boolean(before.overlay)) {
+                this.syncImage();
+            } else if (this.tissue && JSON.stringify(spec.overlay) !== JSON.stringify(before.overlay)) {
+                this.paintCellsOnImage();
+                if (JSON.stringify((spec.overlay || {}).links) !== JSON.stringify((before.overlay || {}).links)) this.loadLinks();
+            }
         }
 
         // -- the heat surface (a Hotspots map's `scatter.heat`) ------------------
@@ -1824,6 +1976,7 @@ window.ScimapEmbed = (function () {
             g.setTransform(dpr, 0, 0, dpr, 0, 0);
             g.clearRect(0, 0, w, hgt);
             if (!this.gl || this.state.loading) return;
+            if (this.links) this.paintLinks(g, w, hgt);
             this.paintScale(g, w, hgt);
             const ink = this.glass ? "#ffffff" : "#2b324b";
             const accent = this.glass ? "#38bdf8" : "#0284c7";
@@ -1909,7 +2062,8 @@ window.ScimapEmbed = (function () {
          *  else the data's own unit), and the axis names of a PCA. */
         paintScale(g, w, hgt) {
             const meta = this.coordMeta || {};
-            const inkText = this.glass ? "rgba(255,255,255,0.86)" : "#3d4560";
+            const dark = this.glass || Boolean(this.tissue);
+            const inkText = dark ? "rgba(255,255,255,0.86)" : "#3d4560";
             g.save();
             g.font = "500 11.5px " + (getComputedStyle(this.root).fontFamily || "sans-serif");
             g.fillStyle = inkText;
@@ -1923,7 +2077,7 @@ window.ScimapEmbed = (function () {
                     // Bottom right: the selection pill holds the bottom left; beside the display dock when it is there.
                     const x1 = w - 16 - (this.dock && this.dock.offsetWidth ? this.dock.offsetWidth + 12 : 0);
                     const y0 = hgt - 14;
-                    g.fillStyle = this.glass ? "rgba(255,255,255,0.9)" : "#2b324b";
+                    g.fillStyle = dark ? "rgba(255,255,255,0.9)" : "#2b324b";
                     g.fillRect(x1 - px, y0 - 3, px, 3);
                     g.fillStyle = inkText;
                     g.textBaseline = "bottom";
@@ -3086,10 +3240,12 @@ window.ScimapEmbed = (function () {
             clearTimeout(this.inspect.timer);
             cancelAnimationFrame(this.inspect.frame || 0);
             cancelAnimationFrame(this.opacityFrame || 0);
+            cancelAnimationFrame(this.imageCellsFrame || 0);
             this.roi.seq += 1;
             if (this.sizes) this.sizes.disconnect();
             this.imageSeq = (this.imageSeq || 0) + 1;
             this.closeImage(false);
+            if (this.chanUi) this.chanUi.destroy();
             if (this.gl) this.gl.destroy();
             this.gl = null;
             this.colorPicker.destroy();
