@@ -477,11 +477,35 @@ window.ScimapQcFinding = (function () {
         // A map that zooms (the GPU, ScimapQcMap) where the browser draws WebGL2, over the image when one is linked;
         // else the drawn picture.
         const mapName = h("span.sm-qr-map-name");
+        // Previous and next image, in the list's order (worst first, as searched): buttons, and [ and ] anywhere in
+        // the review but a text field.
+        let shownRows = [];
+        function stepImage(by) {
+            const rows = shownRows.length ? shownRows : ranked();
+            if (!rows.length) return;
+            const k = rows.findIndex((r) => r.image === image);
+            const next = rows[(k < 0 ? 0 : (k + by + rows.length) % rows.length)];
+            if (next && next.image !== image) pick(next.image);
+        }
+        function stepper() {
+            const go = (by, glyph, tip) => h("button.sm-qr-step", { type: "button", "aria-label": tip, "data-tooltip": tip,
+                onclick: () => stepImage(by) }, icon(glyph, "xs"));
+            return h("span.sm-qr-steps", null, go(-1, "chevL", "Previous image ( [ )"), go(1, "chevR", "Next image ( ] )"));
+        }
+        const onStepKey = (e) => {
+            if (single || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
+            const t = e.target;
+            if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+            if (!node.isConnected) return;
+            e.preventDefault();
+            stepImage(e.key === "]" ? 1 : -1);
+        };
+        document.addEventListener("keydown", onStepKey);
         const mapCount = h("span.sm-qr-map-count");
         const viewer = window.ScimapQcMap && window.ScimapQcMap.supported()
             ? window.ScimapQcMap.create({ label: f.title + ": the image's cells, flagged ones in orange", onOpen: () => api.viewInTissue(f.id, image),
                 prefs: { get: (k, d) => api.fold("map:" + k, d), set: (k, v) => api.setFold("map:" + k, v) },
-                caption: h("span.sm-qr-map-said", null, mapName, mapCount) })
+                caption: h("span.sm-qr-map-said", null, single ? null : stepper(), mapName, mapCount) })
             : null;
         const mapImg = viewer ? null : h("img.sm-qr-map-img", { alt: "", decoding: "async" });
         const mapWait = h("div.sm-qr-viewer-wait", { hidden: true }, h("span.sm-qr-spin", { "aria-hidden": "true" }), "Placing the cells…");
@@ -512,7 +536,7 @@ window.ScimapQcFinding = (function () {
                     api.frame(want).then((frame) => {
                         if (ask !== mapAsk && shownImage !== want) return;
                         if (!frame || frame.none) { viewer.image(null, frame && frame.none ? frame.none : ""); return; }
-                        viewer.image({ frame, url: (box, size, channels, outlines, colors) => api.tileUrl(want, box, size, channels, outlines, colors) });
+                        viewer.image({ frame, url: (box, size, channels, outlines, colors, only) => api.tileUrl(want, box, size, channels, outlines, colors, only) });
                     }).catch(() => viewer.image(null, "The image could not be read; the cells are drawn on their own."));
                 } else viewer.flags(lit);
             }).catch((err) => {
@@ -522,11 +546,12 @@ window.ScimapQcFinding = (function () {
             });
         }
         const map = viewer
-            ? h("figure.sm-qr-map", null, h("div.sm-qr-viewer-host", null, viewer.node, mapWait))
+            ? h("figure.sm-qr-map", null, h("div.sm-qr-viewer-host", null, viewer.node))
             : h("figure.sm-qr-map", null, h("button.sm-qr-map-btn", { type: "button", "data-tooltip": "View in tissue", "aria-label": "View in tissue",
                 onclick: () => api.viewInTissue(f.id, image) }, mapImg),
             h("figcaption.sm-qr-cap", null, h("span.sm-qr-key.is-flag"), "Flagged", h("span.sm-qr-key.is-dim"), "Every other cell",
                 h("span.sm-spacer"), mapName, mapCount));
+        if (viewer) viewer.stage.append(mapWait);
         function pick(name) {
             image = name;
             api.setImage(f.id, name);
@@ -570,6 +595,7 @@ window.ScimapQcFinding = (function () {
             const all = ranked();
             const top = all.length ? all[0].share : 1;
             const mine = all.filter((r) => !q || r.image.toLowerCase().includes(q));
+            shownRows = mine;
             const thumbs = !many;
             list.textContent = "";
             listSaid.textContent = "";
@@ -749,7 +775,7 @@ window.ScimapQcFinding = (function () {
         const node = h("article.sm-qr-finding", { "data-finding": f.id }, head, decision, about, howMuch, where, gallery.node, nav);
         updaters.forEach((u) => u());
         drawDist();
-        return { node, update: () => updaters.forEach((u) => u()), destroy: () => { if (viewer) viewer.destroy(); } };
+        return { node, update: () => updaters.forEach((u) => u()), destroy: () => { document.removeEventListener("keydown", onStepKey); if (viewer) viewer.destroy(); } };
     }
 
     return { render, histogram, num };

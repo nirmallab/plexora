@@ -6,20 +6,23 @@
 // nothing else. Flagged cells are drawn on top in the review's orange; when few of those in view are flagged each
 // also gets a ring, since a handful of dots among thousands is found by eye only that way.
 //
-// The image lies under the cells (review/frame says where its pixels sit; review/tile.jpg draws a rectangle of
-// it): a small picture of all of it at once, then, a moment after the view stops moving, a sharp one of what is
-// on screen. The cells never wait for the pixels.
+// The image is drawn the way the main viewer draws it: OpenSeadragon, a pyramid of 512-pixel tiles loaded coarse
+// to fine for what is on screen, kept in its cache, each channel its own layer added onto the others ("lighter"),
+// and OpenSeadragon's springs for the pan and the zoom. The tiles come from the review (review/tile.jpg, Plexora's
+// render_region with the project's display calibration) rather than the main viewer's tile route, which serves one
+// loaded project at a time: asking it for another image would reload the main viewer's. Each channel's tiles are
+// drawn in its colour by the server, so adding a channel adds a layer and removing one drops it; nothing else is
+// fetched again. The cell outlines are a layer of their own, added only once cells are big enough on screen to read
+// them. The cells follow OpenSeadragon's view frame by frame.
 //
-// Moving about feels as the main viewer does (OpenSeadragon's springs): a drag, the wheel and the buttons set
-// where the view is going and the view eases there, so a pan glides to a stop; a quick drag carries on a little
-// once let go. Keys: arrows pan, + and - zoom, 0 fits.
+// With no image, the cells are drawn alone and the map moves itself, with the same springs.
 //
 // Above the stage, a bar: the channels drawn, each a chip with its colour and a remove button, "+ Channel" with a
-// search over the image's channels, and the layers (image, cell outlines when there is a mask, flagged cells,
-// other cells) as toggles whose swatches are the map's legend. Below: the caller's caption and how to move.
+// search over the image's channels, and the layers as toggles whose swatches are the map's legend. Below: the
+// caller's caption and how to move.
 //
 // ScimapQcMap.create({ label, onOpen, prefs: {get, set}, caption }) ->
-//   { node, show(xy, flags), flags(flags), image({ frame, url } | null, why), fit(), destroy() }
+//   { node, stage, show(xy, flags), flags(flags), image({ frame, url } | null, why), fit(), destroy() }
 // ScimapQcMap.supported() -> whether this browser draws WebGL2 (else the review keeps the PNG map).
 window.ScimapQcMap = (function () {
     "use strict";
@@ -28,16 +31,17 @@ window.ScimapQcMap = (function () {
     const FLAG = [232, 93, 63, 255];
     const REST = [176, 182, 192, 200];
     const RINGS = 400;
-    const SETTLE_MS = 260;
     const MAX_ZOOM = 400;
-    // OpenSeadragon's spring (1.2 s at stiffness 6.5) closes the gap with a time constant of about 0.18 s.
-    const TAU = 0.16;
-    // A drag let go faster than this (px/s) carries on for this long at the speed it had (OpenSeadragon's flick).
-    const FLICK_MIN = 120, FLICK_S = 0.25;
+    const TILE = 512;
     // Cell outlines are drawn once a cell is big enough on screen to read them: at least this many screen pixels per
     // image pixel. Further out they are a mesh that hides the tissue.
     const OUTLINE_MIN = 0.45;
+    // The cells-only map's springs: OpenSeadragon's (1.2 s at stiffness 6.5) close the gap with a time constant of
+    // about 0.18 s. A drag let go faster than FLICK_MIN (px/s) carries on for FLICK_S at the speed it had.
+    const TAU = 0.16;
+    const FLICK_MIN = 120, FLICK_S = 0.25;
     const PALETTE = ["#3d7bff", "#ffd23f", "#39e07a", "#ff4fd8", "#ff7a45", "#3fe0ff"];
+    const BLANK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
     let support = null;
     function supported() {
@@ -71,21 +75,19 @@ window.ScimapQcMap = (function () {
     function create(options) {
         const o = options || {};
         const prefs = o.prefs || { get: (k, d) => d, set: () => {} };
+        const OSD = window.OpenSeadragon || null;
 
         // -- the stage ---------------------------------------------------------------------------------------
+        const osdHost = h("div.sm-qv-osd", { hidden: true });
         const canvas = h("canvas.sm-qv-gl", { "aria-label": o.label || "Tissue map", role: "img" });
         const rings = h("canvas.sm-qv-rings", { "aria-hidden": "true" });
-        const under = h("div.sm-qv-under", { "aria-hidden": "true", hidden: true });
-        const overview = h("img.sm-qv-pic", { alt: "", decoding: "async", hidden: true });
-        const detail = h("img.sm-qv-pic.is-detail", { alt: "", decoding: "async", hidden: true });
-        under.append(overview, detail);
         const tool = (glyph, tip, fn) => h("button.sm-qv-btn", { type: "button", "aria-label": tip, "data-tooltip": tip, "data-tooltip-pos": "left",
             onclick: (e) => { e.stopPropagation(); fn(); } }, icon(glyph, "sm"));
         const tools = h("div.sm-qv-tools", null,
             h("div.sm-qv-tool-group", null,
-                tool("plus", "Zoom in", () => zoomAround(null, 1.6)),
-                tool("minus", "Zoom out", () => zoomAround(null, 1 / 1.6)),
-                tool("fit", "Fit the image", () => fitView(true))),
+                tool("plus", "Zoom in (+)", () => zoomStep(1.6)),
+                tool("minus", "Zoom out (−)", () => zoomStep(1 / 1.6)),
+                tool("fit", "Fit the image (0)", () => fitView(true))),
             o.onOpen ? h("div.sm-qv-tool-group", null, tool("external", "View in tissue", () => o.onOpen())) : null);
         const scaleLine = h("span.sm-qv-scale-line");
         const scaleText = h("span.sm-qv-scale-text");
@@ -95,7 +97,7 @@ window.ScimapQcMap = (function () {
         const loading = h("div.sm-qv-loading", { "aria-hidden": "true" });
         const note = h("div.sm-qv-note", { role: "status", "aria-live": "polite", hidden: true });
         const stage = h("div.sm-qv-stage", { tabindex: "0", "aria-label": (o.label || "Tissue map") + ". Arrow keys move, plus and minus zoom, 0 fits." },
-            under, canvas, rings, loading, tools, note, h("div.sm-qv-hud", null, scale, h("span.sm-spacer"), outlineHint, zoomRead));
+            osdHost, canvas, rings, loading, tools, note, h("div.sm-qv-hud", null, scale, h("span.sm-spacer"), outlineHint, zoomRead));
 
         // -- the bar and the foot ----------------------------------------------------------------------------
         const chans = h("div.sm-qv-chans", { role: "group", "aria-label": "Channels" });
@@ -117,7 +119,7 @@ window.ScimapQcMap = (function () {
         try { gl = window.ScimapScatterGL.create(canvas); } catch (err) { gl = null; }
         if (gl) {
             gl.setStyle({ sel: FLAG, rest: 1, base: 2.4, selOwn: false });
-            gl.onView = () => { drawRings(); placePictures(); drawScale(); settle(); };
+            gl.onView = () => { drawRings(); drawScale(); };
         }
 
         function say(text) { note.textContent = text || ""; note.hidden = !text; }
@@ -137,7 +139,7 @@ window.ScimapQcMap = (function () {
             layer.channels = list.map((c) => ({ name: c.name, color: c.color }));
             prefs.set("layer:channels", layer.channels);
             paintBar();
-            loadPictures(true);
+            syncLayers();
         }
         function addChannel(name) {
             const now = active();
@@ -203,16 +205,17 @@ window.ScimapQcMap = (function () {
         }
 
         // -- the bar: channels and layers --------------------------------------------------------------------
-        const othersOn = () => (layer.others === null ? !(pic && layer.image && active().length) : layer.others);
+        const othersOn = () => (layer.others === null ? !showing() : layer.others);
         function toggle(key, text, on, swatch, disabled, tip) {
-            return h("button.sm-qv-toggle" + (swatch ? ".has-swatch" : ""), {
-                type: "button", "aria-pressed": on ? "true" : "false", disabled: disabled ? true : null, title: tip || null,
+            return h("button.sm-qv-toggle", {
+                type: "button", "aria-pressed": on ? "true" : "false", disabled: disabled ? true : null,
+                title: tip || (on ? "Hide " : "Show ") + text.toLowerCase(),
                 onclick: () => {
                     layer[key] = !on;
                     prefs.set("layer:" + key, layer[key]);
                     changed(key);
                 },
-            }, swatch ? h("span.sm-qv-swatch.is-" + swatch, { "aria-hidden": "true" }) : null, h("span", null, text));
+            }, h("span.sm-qv-swatch.is-" + swatch, { "aria-hidden": "true" }), h("span", null, text));
         }
         function paintBar() {
             closePop(false);
@@ -239,19 +242,19 @@ window.ScimapQcMap = (function () {
                 toggles.append(toggle("image", "Image", layer.image, "image", !list.length, !list.length ? "Add a channel to show the image" : null));
                 if (pic.frame.mask) toggles.append(toggle("outlines", "Outlines", layer.outlines, "outline", !layer.image || !list.length));
             } else {
-                chans.append(h("span.sm-qv-label", null, "Cells"));
+                chans.append(h("span.sm-qv-none", null, "Cells only"));
             }
             toggles.append(toggle("flagged", "Flagged", layer.flagged, "flag"), toggle("others", "Other cells", othersOn(), "rest"));
         }
         function changed(key) {
             if (key === "image" || key === "outlines") {
                 if (key === "image" && layer.others === null) recolor();
-                loadPictures(true);
-                drawScale();
+                syncLayers();
             }
             if (key === "flagged") { if (gl && xy) gl.setFlags(layer.flagged ? lit : new Uint8Array(lit.length), true); recolor(); drawRings(); }
             if (key === "others") recolor();
             paintBar();
+            drawScale();
         }
 
         // -- the cells ---------------------------------------------------------------------------------------
@@ -297,8 +300,10 @@ window.ScimapQcMap = (function () {
         }
 
         // -- the scale bar and the zoom ----------------------------------------------------------------------
+        let osd = null;
         /** Screen pixels per image pixel at the current view. */
-        const pixelZoom = () => (pic ? 1 / (gl.unitsPerPixel() * Math.abs(pic.frame.transform[0])) : 0);
+        const pixelZoom = () => (pic && gl ? 1 / (gl.unitsPerPixel() * Math.abs(pic.frame.transform[0])) : 0);
+        const showing = () => !!(pic && osd && layer.image && active().length);
         const outlinesWanted = () => !!(showing() && layer.outlines && pic.frame.mask);
         function drawScale() {
             if (!gl) return;
@@ -314,104 +319,152 @@ window.ScimapQcMap = (function () {
             scale.hidden = false;
         }
 
-        // -- the image under them ----------------------------------------------------------------------------
-        // Pixel = a * value + b on each axis (review/frame), so a rectangle of pixels has a place on the map.
-        const toData = (px, py) => { const [ax, bx, ay, by] = pic.frame.transform; return [(px - bx) / ax, (py - by) / ay]; };
-        const toPixel = (x, y) => { const [ax, bx, ay, by] = pic.frame.transform; return [ax * x + bx, ay * y + by]; };
-        function place(img) {
-            const box = img.box;
-            if (!box || !gl || !img.naturalWidth) return;
-            const [dx0, dy0] = toData(box[0], box[1]);
-            const [dx1, dy1] = toData(box[0] + box[2], box[1] + box[3]);
-            const [sx0, sy0] = gl.toScreen(dx0, dy0);
-            const [sx1, sy1] = gl.toScreen(dx1, dy1);
-            // A transform, not a size: the picture moves on the compositor and never lays the page out again.
-            const w = img.naturalWidth, ht = img.naturalHeight;
-            if (img.style.width !== w + "px") { img.style.width = w + "px"; img.style.height = ht + "px"; }
-            img.style.transform = "translate(" + Math.min(sx0, sx1) + "px," + Math.min(sy0, sy1) + "px) scale("
-                + (Math.abs(sx1 - sx0) / w) + "," + (Math.abs(sy1 - sy0) / ht) + ")";
-        }
-        function placePictures() { if (pic) { place(overview); place(detail); } }
-        let settleTimer = 0, ask = 0, pending = 0;
-        function busy(delta) { pending = Math.max(0, pending + delta); loading.classList.toggle("is-on", pending > 0); }
-        function settle() {
-            clearTimeout(settleTimer);
-            if (!pic || !layer.image) return;
-            settleTimer = setTimeout(() => loadDetail(), SETTLE_MS);
-        }
-        const showing = () => !!(pic && layer.image && active().length);
-        function urlFor(box, size, outlines) {
-            const list = active();
-            return pic.url(box, size, list.map((c) => c.name), !!outlines, list.map((c) => c.color));
-        }
-        function loadPictures(fresh) {
-            under.hidden = !showing();
-            if (!showing()) return;
-            if (fresh) { detail.hidden = true; detail.box = null; detail.dataset.url = ""; }
+        // -- the image: OpenSeadragon, as the main viewer ----------------------------------------------------
+        let frameItem = null;                 // a blank layer the size of the image: the world, and the view's frame
+        const items = new Map();              // key -> { item, pending, key }
+        let unloaded = new Set();             // layers still loading what is on screen
+        function busy() { loading.classList.toggle("is-on", unloaded.size > 0); }
+
+        /** A pyramid of TILE-pixel tiles over the image; `url(box, size)` names one tile's picture. `floor`: only the
+         *  finest `floor + 1` levels. */
+        function source(url, floor) {
             const W = pic.frame.width, H = pic.frame.height;
-            const scaleTo = 1024 / Math.max(W, H);
-            const box = [0, 0, W, H];
-            // The picture of the whole image never has outlines: at that size they would only hide the tissue.
-            const url = urlFor(box, [Math.max(16, Math.round(W * scaleTo)), Math.max(16, Math.round(H * scaleTo))], false);
-            if (overview.dataset.url !== url) {
-                overview.dataset.url = url;
-                const next = new Image();
-                next.decoding = "async";
-                busy(1);
-                next.onload = () => {
-                    busy(-1);
-                    if (overview.dataset.url !== url) return;
-                    overview.src = url; overview.box = box; overview.hidden = false;
-                    (overview.decode ? overview.decode() : Promise.resolve()).catch(() => {}).then(() => place(overview));
-                };
-                // A picture that cannot be drawn: the cells stay, and the map says why the image is not under them.
-                next.onerror = () => { busy(-1); if (overview.dataset.url !== url) return; say("The image could not be drawn; the cells are shown on their own."); };
-                next.src = url;
-            }
-            loadDetail();
-        }
-        /** A sharp picture of what is on screen, when the view is closer than the overview can show. */
-        function loadDetail() {
-            if (!showing() || !gl) return;
-            const w = canvas.clientWidth, hgt = canvas.clientHeight;
-            const dpr = Math.min(2, window.devicePixelRatio || 1);
-            const a = toPixel(...gl.toData(0, 0)), b = toPixel(...gl.toData(w, hgt));
-            const W = pic.frame.width, H = pic.frame.height;
-            const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0]))), x1 = Math.min(W, Math.ceil(Math.max(a[0], b[0])));
-            const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1]))), y1 = Math.min(H, Math.ceil(Math.max(a[1], b[1])));
-            if (x1 - x0 < 2 || y1 - y0 < 2) return;
-            const shownW = w * (x1 - x0) / Math.abs(b[0] - a[0]), shownH = hgt * (y1 - y0) / Math.abs(b[1] - a[1]);
-            // The overview holds 1024 pixels across the whole image: enough while the view shows less detail.
-            const overviewScale = 1024 / Math.max(W, H);
-            const outlines = outlinesWanted() && shownW / (x1 - x0) >= OUTLINE_MIN;
-            if (shownW * dpr <= (x1 - x0) * overviewScale * 1.15 && !outlines) { detail.hidden = true; detail.dataset.url = ""; return; }
-            const ow = Math.round(Math.min(2048, Math.min(shownW * dpr, (x1 - x0) * 2)));
-            const oh = Math.round(Math.min(2048, Math.min(shownH * dpr, (y1 - y0) * 2)));
-            const box = [x0, y0, x1 - x0, y1 - y0];
-            const url = urlFor(box, [Math.max(16, ow), Math.max(16, oh)], outlines);
-            if (detail.dataset.url === url) return;
-            const mine = ++ask;
-            const next = new Image();
-            next.decoding = "async";
-            busy(1);
-            const done = () => busy(-1);
-            next.onerror = done;
-            next.onload = () => {
-                done();
-                if (mine !== ask || !pic) return;
-                detail.src = url;
-                detail.dataset.url = url;
-                detail.box = box;
-                (detail.decode ? detail.decode() : Promise.resolve()).catch(() => {}).then(() => {
-                    if (mine !== ask) return;
-                    detail.hidden = false;
-                    place(detail);
-                });
+            const maxLevel = Math.ceil(Math.log2(Math.max(W, H, 2)));
+            const fits = Math.max(0, maxLevel - Math.ceil(Math.log2(Math.max(1, Math.max(W, H) / TILE))));
+            return {
+                width: W, height: H, tileSize: TILE, tileOverlap: 0, maxLevel,
+                minLevel: Math.max(fits, floor === undefined ? 0 : maxLevel - floor),
+                getTileUrl(level, x, y) {
+                    const s = Math.pow(2, level - maxLevel);
+                    const lw = Math.ceil(W * s), lh = Math.ceil(H * s);
+                    const ow = Math.max(1, Math.min(TILE, lw - x * TILE)), oh = Math.max(1, Math.min(TILE, lh - y * TILE));
+                    return url([x * TILE / s, y * TILE / s, ow / s, oh / s], [ow, oh]);
+                },
             };
-            next.src = url;
+        }
+        function addLayer(key, tileSource) {
+            const held = { item: null, key };
+            items.set(key, held);
+            unloaded.add(key); busy();
+            osd.addTiledImage({
+                tileSource, compositeOperation: "lighter", opacity: 1,
+                success: (e) => {
+                    if (items.get(key) !== held || !osd) { if (osd) osd.world.removeItem(e.item); return; }
+                    held.item = e.item;
+                    e.item.addHandler("fully-loaded-change", (ev) => {
+                        if (ev.fullyLoaded) unloaded.delete(key); else unloaded.add(key);
+                        busy();
+                    });
+                    order();
+                },
+                error: () => { unloaded.delete(key); busy(); },
+            });
+        }
+        function dropLayer(key) {
+            const held = items.get(key);
+            if (!held) return;
+            items.delete(key);
+            unloaded.delete(key); busy();
+            if (held.item && osd) osd.world.removeItem(held.item);
+        }
+        /** Channels draw in the order chosen, the outlines on top of them. */
+        function order() {
+            if (!osd) return;
+            const list = active().map((c) => items.get("ch:" + c.name + c.color)).concat([items.get("outlines")]).filter((x) => x && x.item);
+            const count = osd.world.getItemCount();
+            list.forEach((held, k) => osd.world.setItemIndex(held.item, Math.min(count - 1, k + 1)));
+        }
+        /** The layers the view wants now: a channel each while the image shows, the outlines once legible. */
+        function syncLayers() {
+            if (!osd || !pic || !frameItem) return;
+            const want = new Map();
+            if (showing()) {
+                active().forEach((c) => want.set("ch:" + c.name + c.color, c));
+                if (outlinesWanted() && pixelZoom() >= OUTLINE_MIN) want.set("outlines", null);
+            }
+            Array.from(items.keys()).forEach((k) => { if (!want.has(k)) dropLayer(k); });
+            want.forEach((c, k) => {
+                if (items.has(k)) return;
+                if (k === "outlines") {
+                    // The two finest levels only: a coarser one is never shown (OUTLINE_MIN), and its mask is a mesh.
+                    addLayer(k, source((box, size) => pic.url(box, size, [], true, [], "outlines"), 1));
+                } else {
+                    addLayer(k, source((box, size) => pic.url(box, size, [c.name], false, [c.color])));
+                }
+            });
+            order();
+            drawScale();
+        }
+        /** The cells under OpenSeadragon's view, this frame. */
+        function follow() {
+            if (!osd || !frameItem || !gl || !xy) return;
+            const w = canvas.clientWidth, ht = canvas.clientHeight;
+            if (!w || !ht) return;
+            const centre = frameItem.viewerElementToImageCoordinates(new OSD.Point(w / 2, ht / 2));
+            const p0 = frameItem.imageToViewerElementCoordinates(new OSD.Point(0, 0));
+            const p1 = frameItem.imageToViewerElementCoordinates(new OSD.Point(1000, 0));
+            const perImagePx = (p1.x - p0.x) / 1000;
+            if (!(perImagePx > 0)) return;
+            const [ax, bx, ay, by] = pic.frame.transform;
+            const u = 1 / (perImagePx * Math.abs(ax));
+            const span = gl.unitsPerPixel() * gl.view.zoom;
+            gl.view = { cx: (centre.x - bx) / ax, cy: (centre.y - by) / ay, zoom: span / u };
+            gl.draw();
+            // The outlines come and go with the zoom; checked as cheaply as a comparison, every frame.
+            const legible = outlinesWanted() && pixelZoom() >= OUTLINE_MIN;
+            if (legible !== items.has("outlines")) syncLayers();
+        }
+        function openImage() {
+            closeImage();
+            if (!pic || !OSD) return;
+            osdHost.hidden = false;
+            node.classList.add("is-image");
+            osd = OSD({
+                element: osdHost,
+                // As the main viewer (imageViewer.js): the canvas drawer, its springs, a cache of tiles.
+                drawer: "canvas",
+                showNavigationControl: false,
+                loadTilesWithAjax: false,
+                immediateRender: false,
+                blendTime: 0,
+                maxImageCacheCount: 400,
+                imageLoaderLimit: 6,
+                timeout: 60000,
+                tileRetryMax: 2,
+                tileRetryDelay: 1500,
+                visibilityRatio: 0.2,
+                minZoomImageRatio: 0.5,
+                maxZoomPixelRatio: 16,
+                homeFillsViewer: false,
+                preserveImageSizeOnResize: true,
+                gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: false, flickEnabled: true },
+                gestureSettingsTouch: { flickEnabled: true },
+            });
+            osd.addHandler("canvas-double-click", (e) => { e.preventDefaultAction = true; osd.viewport.goHome(); });
+            ["animation", "update-viewport", "resize", "viewport-change"].forEach((name) => osd.addHandler(name, follow));
+            osd.addTiledImage({
+                tileSource: source(() => BLANK), opacity: 1,
+                success: (e) => {
+                    if (!osd) return;
+                    frameItem = e.item;
+                    osd.viewport.goHome(true);
+                    follow();
+                    syncLayers();
+                },
+            });
+        }
+        function closeImage() {
+            items.clear();
+            unloaded = new Set(); busy();
+            frameItem = null;
+            if (osd) { try { osd.destroy(); } catch (err) { /* already gone */ } }
+            osd = null;
+            osdHost.textContent = "";
+            osdHost.hidden = true;
+            node.classList.remove("is-image");
         }
 
-        // -- the camera: where the view is going, and the view easing there ----------------------------------
+        // -- the cells-only camera: where the view is going, and the view easing there -----------------------
         let target = null;       // { cx, cy, zoom }
         let anchor = null;       // { data: [x, y], px, py }: the point a zoom keeps under the pointer
         let raf = 0, last = 0;
@@ -461,6 +514,8 @@ window.ScimapQcMap = (function () {
             run();
         }
         function panPixels(dx, dy) {
+            if (osd) { osd.viewport.panBy(osd.viewport.deltaPointsFromPixels(new OSD.Point(-dx, -dy))); osd.viewport.applyConstraints(); return; }
+            if (!gl) return;
             const t = aim();
             anchor = null;
             const u = unitsAt(t.zoom);
@@ -469,7 +524,12 @@ window.ScimapQcMap = (function () {
             clampTarget();
             run();
         }
+        function zoomStep(factor) {
+            if (osd) { osd.viewport.zoomBy(factor); osd.viewport.applyConstraints(); return; }
+            zoomAround(null, factor);
+        }
         function fitView(animate) {
+            if (osd) { osd.viewport.goHome(!animate); return; }
             if (!gl) return;
             const [x0, x1, y0, y1] = gl.bounds;
             anchor = null;
@@ -477,9 +537,11 @@ window.ScimapQcMap = (function () {
             if (animate) run(); else step(performance.now(), true);
         }
 
-        // -- moving about: the wheel zooms about the pointer, a drag pans, a double-click fits, keys too
+        // -- moving about the cells-only map: the wheel zooms about the pointer, a drag pans, a double-click fits.
+        // Over an image the canvas lets every event through to OpenSeadragon (.is-image), which does all of it.
         if (gl) {
             canvas.addEventListener("wheel", (e) => {
+                if (osd) return;
                 e.preventDefault();
                 const box = canvas.getBoundingClientRect();
                 const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
@@ -487,8 +549,7 @@ window.ScimapQcMap = (function () {
             }, { passive: false });
             let drag = null;
             canvas.addEventListener("pointerdown", (e) => {
-                if (e.button !== 0) return;
-                closePop(false);
+                if (osd || e.button !== 0) return;
                 drag = { x: e.clientX, y: e.clientY, trail: [[performance.now(), e.clientX, e.clientY]] };
                 canvas.setPointerCapture(e.pointerId);
                 node.classList.add("is-dragging");
@@ -516,23 +577,25 @@ window.ScimapQcMap = (function () {
             };
             canvas.addEventListener("pointerup", end);
             canvas.addEventListener("pointercancel", end);
-            canvas.addEventListener("dblclick", () => fitView(true));
-            stage.addEventListener("keydown", (e) => {
-                if (e.target !== stage) return;
-                const step = 80;
-                const keys = { ArrowLeft: () => panPixels(step, 0), ArrowRight: () => panPixels(-step, 0), ArrowUp: () => panPixels(0, step),
-                    ArrowDown: () => panPixels(0, -step), "+": () => zoomAround(null, 1.6), "=": () => zoomAround(null, 1.6),
-                    "-": () => zoomAround(null, 1 / 1.6), "_": () => zoomAround(null, 1 / 1.6), 0: () => fitView(true) };
-                const fn = keys[e.key];
-                if (fn) { e.preventDefault(); fn(); }
-            });
+            canvas.addEventListener("dblclick", () => { if (!osd) fitView(true); });
         }
-        const watch = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (gl) gl.redraw(); }) : null;
+        stage.addEventListener("pointerdown", () => closePop(false), true);
+        stage.addEventListener("keydown", (e) => {
+            if (e.target.closest && e.target.closest(".sm-qv-tools")) return;
+            const by = 80;
+            const keys = { ArrowLeft: () => panPixels(by, 0), ArrowRight: () => panPixels(-by, 0), ArrowUp: () => panPixels(0, by),
+                ArrowDown: () => panPixels(0, -by), "+": () => zoomStep(1.6), "=": () => zoomStep(1.6),
+                "-": () => zoomStep(1 / 1.6), "_": () => zoomStep(1 / 1.6), 0: () => fitView(true) };
+            const fn = keys[e.key];
+            if (fn && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); fn(); }
+        }, true);
+        const watch = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (gl) { gl.redraw(); if (osd) follow(); } }) : null;
         if (watch) watch.observe(stage);
         paintBar();
 
         return {
             node,
+            stage,
             /** One image: its positions (Float32Array, x,y interleaved) and the finding's flags (Uint8Array). */
             show(points, flagged) {
                 if (!gl) return;
@@ -540,6 +603,7 @@ window.ScimapQcMap = (function () {
                 target = null; anchor = null;
                 gl.setPoints(points, extentOf(points), true);
                 this.flags(flagged);
+                if (osd) follow();
             },
             /** The finding's flags changed (another cycle, another finding): one byte a cell, nothing else re-sent. */
             flags(flagged) {
@@ -549,23 +613,22 @@ window.ScimapQcMap = (function () {
                 recolor();
                 drawRings();
             },
-            /** The image under the cells (`{frame, url(box, size, channels, outlines, colors)}`), or null for none,
-             *  with why. */
+            /** The image under the cells (`{frame, url(box, size, channels, outlines, colors, only)}`), or null for
+             *  none, with why. */
             image(next, why) {
                 pic = next && next.frame && !next.frame.none ? next : null;
-                overview.hidden = true; overview.dataset.url = ""; overview.box = null;
-                detail.hidden = true; detail.dataset.url = ""; detail.box = null;
+                if (pic && !OSD) { pic = null; why = "The image cannot be drawn in this window; the cells are shown on their own."; }
                 say(pic ? (pic.frame.warn || "") : (why || ""));
+                if (pic) openImage(); else closeImage();
                 paintBar();
                 recolor();
-                loadPictures(true);
                 drawScale();
             },
             fit() { fitView(false); },
             destroy() {
-                clearTimeout(settleTimer);
                 cancelAnimationFrame(raf);
                 closePop(false);
+                closeImage();
                 if (watch) watch.disconnect();
                 if (gl) gl.destroy();
                 gl = null;

@@ -174,11 +174,11 @@ window.ScimapApi = (function () {
         reviewExamples: (id, cid, body) => request("POST", cell(id, cid) + "/review/examples", body),
         reviewView: (id, cid, finding, image) => request("POST", cell(id, cid) + "/review/view", { finding, image: image || null }),
         reviewFrame: (id, cid, image) => request("GET", cell(id, cid) + "/review/frame?image=" + encodeURIComponent(image), undefined, { quiet: true }),
-        reviewTileUrl: (id, cid, image, box, size, channels, outlines, runId, colors) => url(cell(id, cid) + "/review/tile.jpg?image="
+        reviewTileUrl: (id, cid, image, box, size, channels, outlines, runId, colors, only) => url(cell(id, cid) + "/review/tile.jpg?image="
             + encodeURIComponent(image) + "&x=" + Math.round(box[0]) + "&y=" + Math.round(box[1]) + "&w=" + Math.round(box[2])
             + "&h=" + Math.round(box[3]) + "&ow=" + Math.round(size[0]) + "&oh=" + Math.round(size[1])
             + "&ch=" + encodeURIComponent((channels || []).join(",")) + "&co=" + encodeURIComponent((colors || []).map((c) => String(c).replace("#", "")).join(","))
-            + (outlines ? "&outlines=1" : "") + "&run=" + encodeURIComponent(runId || "")),
+            + (outlines ? "&outlines=1" : "") + (only ? "&only=" + encodeURIComponent(only) : "") + "&run=" + encodeURIComponent(runId || "")),
         reviewCutoff: (id, cid, body) => request("POST", cell(id, cid) + "/review/cutoff", body),
         reviewApply: (id, cid, body) => request("POST", cell(id, cid) + "/review/apply", body),
         figures: (id, cid) => request("GET", cell(id, cid) + "/figures"),

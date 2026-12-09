@@ -122,10 +122,11 @@ def _microns(record):
     return float(found["value"]) if found and found.get("value") else None
 
 
-def tile(notebook_id, cell_id, image, box, size, channels=None, outlines=False, colors=None) -> bytes:
-    """A rectangle of the image (`box`: x, y, width, height in full-resolution pixels) as a JPEG of `size`
-    (width, height) pixels: up to six channels, each in its colour from `colors` (#rrggbb, in the order of
-    `channels`; the palette's otherwise), the cell outlines when asked for and there is a mask."""
+def tile(notebook_id, cell_id, image, box, size, channels=None, outlines=False, colors=None, only=None):
+    """A rectangle of the image (`box`: x, y, width, height in full-resolution pixels) at `size` (width, height)
+    pixels, as `(bytes, mimetype)`: a JPEG of up to six channels, each in its colour from `colors` (#rrggbb, in the
+    order of `channels`; the palette's otherwise), with the cell outlines when asked for and there is a mask. With
+    `only="outlines"`, a PNG of the outlines alone on black, which the map adds over its channels' own tiles."""
     from plexora.agent import render
     from plexora.agent.render_spec import Bounds, ChannelSpec, OutputSpec, RenderInput
 
@@ -137,8 +138,13 @@ def tile(notebook_id, cell_id, image, box, size, channels=None, outlines=False, 
     x1, y1 = min(float(found["width"]), x + w), min(float(found["height"]), y + h)
     if x1 - x0 < 1 or y1 - y0 < 1:
         raise RunError("invalid_input", "That part of the image is empty.")
-    width = int(max(16, min(MAX_SIDE, size[0])))
-    height = int(max(16, min(MAX_SIDE, size[1])))
+    want = (int(max(1, min(MAX_SIDE, size[0]))), int(max(1, min(MAX_SIDE, size[1]))))
+    # render_region draws at least 16 pixels a side; a sliver at the image's edge is drawn so and shrunk.
+    width, height = max(16, want[0]), max(16, want[1])
+    if only == "outlines":
+        if not found["mask"]:
+            raise RunError("precondition_missing", "This image has no cell mask, so there are no outlines to draw.")
+        channels, colors, outlines = [found["nuclear"] or found["channels"][0]], ["#000000"], True
     wanted = list(channels or [])
     given = list(colors or [])
     hexes = [given[k] if k < len(given) and _is_hex(given[k]) else None for k in range(len(wanted))]
@@ -158,6 +164,13 @@ def tile(notebook_id, cell_id, image, box, size, channels=None, outlines=False, 
 
     from PIL import Image
 
+    picture = Image.open(io.BytesIO(rendered["png"])).convert("RGB")
+    if picture.size != want:
+        picture = picture.resize(want, Image.BILINEAR)
     buf = io.BytesIO()
-    Image.open(io.BytesIO(rendered["png"])).convert("RGB").save(buf, format="JPEG", quality=86)
-    return buf.getvalue()
+    if only == "outlines":
+        # A PNG: a JPEG would ring around every thin line, and the map adds these pixels onto the image's.
+        picture.save(buf, format="PNG", compress_level=1)
+        return buf.getvalue(), "image/png"
+    picture.save(buf, format="JPEG", quality=86)
+    return buf.getvalue(), "image/jpeg"

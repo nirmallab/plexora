@@ -170,7 +170,7 @@ window.ScimapQc = (function () {
             flags: (fid, image, through) => api.cached("f:" + fid + ":" + image + ":" + (through === null || through === undefined ? "" : through),
                 () => API().reviewFlags(nbId, cellId, fid, image, S.data.run_id, through).then((b) => new Uint8Array(b))),
             frame: (image) => api.cached("i:" + image, () => API().reviewFrame(nbId, cellId, image).then((a) => a.frame)),
-            tileUrl: (image, box, size, channels, outlines, colors) => API().reviewTileUrl(nbId, cellId, image, box, size, channels, outlines, S.data.run_id, colors),
+            tileUrl: (image, box, size, channels, outlines, colors, only) => API().reviewTileUrl(nbId, cellId, image, box, size, channels, outlines, S.data.run_id, colors, only),
             distribution: (fid, image) => api.cached("d:" + fid + ":" + (image || ""),
                 () => API().reviewDistribution(nbId, cellId, fid, image).then((a) => a.distribution)),
             examples: (body) => api.cached("e:" + JSON.stringify(body),
