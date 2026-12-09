@@ -231,15 +231,14 @@ def test_moving_a_cut_off_sets_the_steps_setting_reruns_it_and_keeps_the_decisio
 
 
 def test_with_no_image_linked_the_map_draws_the_cells_alone_and_says_why(nb):
-    from plexora.plugins.scimap.server import qcimage
+    """The review's map asks the notebook's one tissue frame (server/tissue.py) for its image."""
+    from plexora.plugins.scimap.server import tissue
 
     nb["doc"]["context"]["projects"] = []
-    found = qcimage.frame("nb_r", "q", "a")
+    found = tissue.frame("nb_r", "a", cell_id="q")
     assert found["link"] is True and "No image" in found["none"]
     with pytest.raises(RunError):
-        qcimage.tile("nb_r", "q", "a", (0, 0, 10, 10), (64, 64))
-    with pytest.raises(RunError):
-        qcimage.frame("nb_r", "q", "nowhere")
+        tissue.frame("nb_r", "nowhere", cell_id="q")
 
 
 def test_a_dragged_cut_off_is_recounted_from_each_cells_value_on_the_cut_offs_own_scale(nb):

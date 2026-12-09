@@ -254,8 +254,6 @@
 .sm-qv.is-dragging .sm-qv-stage { cursor: grabbing; }
 .sm-qv-gl, .sm-qv-rings { display: block; height: 100%; left: 0; position: absolute; top: 0; width: 100%; }
 .sm-qv-rings { pointer-events: none; }
-/* Over an image OpenSeadragon moves the view, so the cells let every pointer event through to it. */
-.sm-qv.is-image .sm-qv-gl { pointer-events: none; }
 .sm-qv-osd { inset: 0; position: absolute; }
 .sm-qv-osd[hidden] { display: none; }
 .sm-qv-osd .openseadragon-container { background: transparent !important; }

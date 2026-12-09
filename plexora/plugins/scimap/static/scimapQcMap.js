@@ -6,14 +6,10 @@
 // nothing else. Flagged cells are drawn on top in the review's orange; when few of those in view are flagged each
 // also gets a ring, since a handful of dots among thousands is found by eye only that way.
 //
-// The image is drawn the way the main viewer draws it: OpenSeadragon, a pyramid of 512-pixel tiles loaded coarse
-// to fine for what is on screen, kept in its cache, each channel its own layer added onto the others ("lighter"),
-// and OpenSeadragon's springs for the pan and the zoom. The tiles come from the review (review/tile.jpg, Plexora's
-// render_region with the project's display calibration) rather than the main viewer's tile route, which serves one
-// loaded project at a time: asking it for another image would reload the main viewer's. Each channel's tiles are
-// drawn in its colour by the server, so adding a channel adds a layer and removing one drops it; nothing else is
-// fetched again. The cell outlines are a layer of their own, added only once cells are big enough on screen to read
-// them. The cells follow OpenSeadragon's view frame by frame.
+// The image is the notebook's one image layer (scimapTissue.js), as every map with an image draws it: the main
+// viewer's tiles and colourise pass, each channel its own layer added onto the others, a colour or a contrast a
+// repaint and never a request, the cell outlines from the mask's own labels once cells are big enough to read
+// them. The map's handlers move the image's camera and the cells follow it frame by frame.
 //
 // With no image, the cells are drawn alone and the map moves itself, with the same springs.
 //
@@ -33,19 +29,14 @@ window.ScimapQcMap = (function () {
     const REST = [176, 182, 192, 200];
     const RINGS = 400;
     const MAX_ZOOM = 400;
-    const TILE = 512;
-    // How far past one image pixel a screen pixel the view zooms (OpenSeadragon's maxZoomPixelRatio), and so how many
-    // levels the outlines have past full resolution: 2^4 = 16.
-    const MAX_PIXEL_RATIO = 16, BEYOND = 4;
-    // Cell outlines are drawn once a cell is big enough on screen to read them: at least this many screen pixels per
-    // image pixel. Further out they are a mesh that hides the tissue.
-    const OUTLINE_MIN = 0.45;
+    // Cell outlines are drawn once a cell is big enough on screen to read them (the image layer's own threshold):
+    // further out they are a mesh that hides the tissue.
+    const OUTLINE_MIN = () => (window.ScimapTissue ? window.ScimapTissue.MASK_MIN : 0.4);
     // The cells-only map's springs: OpenSeadragon's (1.2 s at stiffness 6.5) close the gap with a time constant of
     // about 0.18 s. A drag let go faster than FLICK_MIN (px/s) carries on for FLICK_S at the speed it had.
     const TAU = 0.16;
     const FLICK_MIN = 120, FLICK_S = 0.25;
     const PALETTE = ["#3d7bff", "#ffd23f", "#39e07a", "#ff4fd8", "#ff7a45", "#3fe0ff"];
-    const BLANK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
     let support = null;
     function supported() {
@@ -79,7 +70,6 @@ window.ScimapQcMap = (function () {
     function create(options) {
         const o = options || {};
         const prefs = o.prefs || { get: (k, d) => d, set: () => {} };
-        const OSD = window.OpenSeadragon || null;
 
         // -- the stage ---------------------------------------------------------------------------------------
         const osdHost = h("div.sm-qv-osd", { hidden: true });
@@ -304,7 +294,7 @@ window.ScimapQcMap = (function () {
         }
 
         // -- the scale bar and the zoom ----------------------------------------------------------------------
-        let osd = null;
+        let osd = null;              // the image layer while one is shown (scimapTissue.js), else null
         /** Screen pixels per image pixel at the current view. */
         const pixelZoom = () => (pic && gl ? 1 / (gl.unitsPerPixel() * Math.abs(pic.frame.transform[0])) : 0);
         const showing = () => !!(pic && osd && layer.image && active().length);
@@ -312,7 +302,7 @@ window.ScimapQcMap = (function () {
         function drawScale() {
             if (!gl) return;
             zoomRead.textContent = (gl.view.zoom >= 10 ? Math.round(gl.view.zoom) : gl.view.zoom.toFixed(1)) + "×";
-            outlineHint.hidden = !(outlinesWanted() && pixelZoom() < OUTLINE_MIN);
+            outlineHint.hidden = !(outlinesWanted() && pixelZoom() < OUTLINE_MIN());
             const um = pic && pic.frame.um_per_px;
             if (!um) { scale.hidden = true; return; }
             const perCss = gl.unitsPerPixel() * Math.abs(pic.frame.transform[0]) * um;   // microns per CSS pixel
@@ -323,173 +313,44 @@ window.ScimapQcMap = (function () {
             scale.hidden = false;
         }
 
-        // -- the image: OpenSeadragon, as the main viewer ----------------------------------------------------
-        let frameItem = null;                 // a blank layer the size of the image: the world, and the view's frame
-        const items = new Map();              // key -> { item, pending, key }
-        let unloaded = new Set();             // layers still loading what is on screen
-        function busy() { loading.classList.toggle("is-on", unloaded.size > 0); }
-
-        /** A pyramid of TILE-pixel tiles over the image; `url(box, size)` names one tile's picture. `floor`: only the
-         *  finest `floor + 1` levels of the image's own. `beyond`: that many levels past full resolution, each tile
-         *  a smaller part of the image drawn at TILE pixels, so a layer drawn in screen pixels (the outlines) stays
-         *  sharp and one pixel wide however far the view zooms in, instead of being magnified. */
-        function source(url, floor, beyond) {
-            const W = pic.frame.width, H = pic.frame.height;
-            const extra = beyond || 0;
-            const full = Math.ceil(Math.log2(Math.max(W, H, 2)));          // the level drawn at one image pixel a pixel
-            const maxLevel = full + extra;
-            const fits = Math.max(0, full - Math.ceil(Math.log2(Math.max(1, Math.max(W, H) / TILE))));
-            return {
-                width: W * Math.pow(2, extra), height: H * Math.pow(2, extra), tileSize: TILE, tileOverlap: 0, maxLevel,
-                minLevel: Math.max(fits, floor === undefined ? 0 : full - floor),
-                getTileUrl(level, x, y) {
-                    const s = Math.pow(2, level - full);                      // screen pixels per image pixel at this level
-                    const lw = Math.ceil(W * s), lh = Math.ceil(H * s);
-                    const ow = Math.max(1, Math.min(TILE, lw - x * TILE)), oh = Math.max(1, Math.min(TILE, lh - y * TILE));
-                    return url([x * TILE / s, y * TILE / s, ow / s, oh / s], [ow, oh]);
-                },
-            };
-        }
-        function addLayer(key, tileSource) {
-            const held = { item: null, key };
-            items.set(key, held);
-            unloaded.add(key); busy();
-            osd.addTiledImage({
-                tileSource, compositeOperation: "lighter", opacity: 1,
-                success: (e) => {
-                    if (items.get(key) !== held || !osd) { if (osd) osd.world.removeItem(e.item); return; }
-                    held.item = e.item;
-                    e.item.addHandler("fully-loaded-change", (ev) => {
-                        if (ev.fullyLoaded) unloaded.delete(key); else unloaded.add(key);
-                        busy();
-                    });
-                    order();
-                },
-                error: () => { unloaded.delete(key); busy(); },
-            });
-        }
-        function dropLayer(key) {
-            const held = items.get(key);
-            if (!held) return;
-            items.delete(key);
-            unloaded.delete(key); busy();
-            if (held.item && osd) osd.world.removeItem(held.item);
-        }
-        /** Channels draw in the order chosen, the outlines on top of them. */
-        function order() {
-            if (!osd) return;
-            const list = active().map((c) => items.get("ch:" + c.name + c.color)).concat([items.get("outlines")]).filter((x) => x && x.item);
-            const count = osd.world.getItemCount();
-            list.forEach((held, k) => osd.world.setItemIndex(held.item, Math.min(count - 1, k + 1)));
-        }
-        /** The layers the view wants now: a channel each while the image shows, the outlines once legible. */
+        // -- the image: the notebook's one image layer (scimapTissue.js), as every map draws it ---------------
+        let tissue = null;
+        /** The layers the view wants now: the channels while the image shows, the outlines once legible. */
         function syncLayers() {
-            if (!osd || !pic || !frameItem) return;
-            const want = new Map();
-            if (showing()) {
-                active().forEach((c) => want.set("ch:" + c.name + c.color, c));
-                if (outlinesWanted() && pixelZoom() >= OUTLINE_MIN) want.set("outlines", null);
-            }
-            Array.from(items.keys()).forEach((k) => { if (!want.has(k)) dropLayer(k); });
-            want.forEach((c, k) => {
-                if (items.has(k)) return;
-                if (k === "outlines") {
-                    // The two finest levels only: a coarser one is never shown (OUTLINE_MIN), and its mask is a mesh.
-                    addLayer(k, source((box, size) => pic.url(box, size, [], true, [], "outlines"), 1, BEYOND));
-                } else {
-                    addLayer(k, source((box, size) => pic.url(box, size, [c.name], false, [c.color])));
-                }
-            });
-            order();
+            if (!tissue) return;
+            tissue.setChannels(showing() ? active().map((c) => ({ name: c.name, color: c.color, visible: true })) : []);
+            tissue.setMask({ mode: outlinesWanted() ? "outlines" : "none", white: true });
             drawScale();
-        }
-        /** The deepest zoom: MAX_PIXEL_RATIO screen pixels to an image pixel. Said outright, since OpenSeadragon would
-         *  otherwise reckon it from its largest layer, and the outlines' reaches past full resolution. */
-        function capZoom() {
-            if (!osd || !pic) return;
-            const width = osd.viewport.getContainerSize().x || 1;
-            osd.viewport.maxZoomLevel = MAX_PIXEL_RATIO * pic.frame.width / width;
-        }
-        /** The cells under OpenSeadragon's view, this frame. */
-        function follow() {
-            if (!osd || !frameItem || !gl || !xy) return;
-            const w = canvas.clientWidth, ht = canvas.clientHeight;
-            if (!w || !ht) return;
-            const centre = frameItem.viewerElementToImageCoordinates(new OSD.Point(w / 2, ht / 2));
-            const p0 = frameItem.imageToViewerElementCoordinates(new OSD.Point(0, 0));
-            const p1 = frameItem.imageToViewerElementCoordinates(new OSD.Point(1000, 0));
-            const perImagePx = (p1.x - p0.x) / 1000;
-            if (!(perImagePx > 0)) return;
-            const [ax, bx, ay, by] = pic.frame.transform;
-            const u = 1 / (perImagePx * Math.abs(ax));
-            const span = gl.unitsPerPixel() * gl.view.zoom;
-            gl.view = { cx: (centre.x - bx) / ax, cy: (centre.y - by) / ay, zoom: span / u };
-            gl.draw();
-            // The outlines come and go with the zoom; checked as cheaply as a comparison, every frame.
-            const legible = outlinesWanted() && pixelZoom() >= OUTLINE_MIN;
-            if (legible !== items.has("outlines")) syncLayers();
         }
         function openImage() {
             closeImage();
-            if (!pic || !OSD) return;
+            if (!pic || !window.ScimapTissue || !window.ScimapTissue.supported()) return;
             osdHost.hidden = false;
             node.classList.add("is-image");
-            osd = OSD({
-                element: osdHost,
-                // As the main viewer (imageViewer.js): the canvas drawer, its springs, a cache of tiles.
-                drawer: "canvas",
-                showNavigationControl: false,
-                loadTilesWithAjax: false,
-                immediateRender: false,
-                blendTime: 0,
-                maxImageCacheCount: 400,
-                imageLoaderLimit: 6,
-                timeout: 60000,
-                tileRetryMax: 2,
-                tileRetryDelay: 1500,
-                visibilityRatio: 0.2,
-                minZoomImageRatio: 0.5,
-                maxZoomPixelRatio: MAX_PIXEL_RATIO,
-                homeFillsViewer: false,
-                preserveImageSizeOnResize: true,
-                gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: false, flickEnabled: true },
-                gestureSettingsTouch: { flickEnabled: true },
-            });
-            osd.addHandler("canvas-double-click", (e) => { e.preventDefaultAction = true; osd.viewport.goHome(); });
-            ["animation", "update-viewport", "resize", "viewport-change"].forEach((name) => osd.addHandler(name, follow));
-            osd.addHandler("resize", capZoom);
-            osd.addHandler("animation-finish", () => {
-                if (!osd || !pic || !frameItem) return;
-                const c = osd.viewport.getCenter(true);
-                prefs.set("view:" + pic.frame.project, { x: c.x, y: c.y, zoom: osd.viewport.getZoom(true) });
-            });
-            osd.addTiledImage({
-                tileSource: source(() => BLANK), opacity: 1,
-                success: (e) => {
-                    if (!osd) return;
-                    frameItem = e.item;
-                    capZoom();
+            tissue = window.ScimapTissue.create({
+                host: osdHost, frame: pic.frame, gl: () => gl, tileUrl: pic.tileUrl, labelUrl: pic.labelUrl,
+                onView: () => drawScale(),
+                onMoving: (on) => {
+                    if (on || !tissue || !pic) return;
                     // Where this image was last looked at, in this tab: kept across a reload and a change of page.
-                    const was = prefs.get("view:" + pic.frame.project, null);
-                    if (was && Number.isFinite(was.zoom) && was.zoom > 0) {
-                        osd.viewport.zoomTo(was.zoom, null, true);
-                        osd.viewport.panTo(new OSD.Point(was.x, was.y), true);
-                        osd.viewport.applyConstraints(true);
-                    } else osd.viewport.goHome(true);
-                    follow();
-                    syncLayers();
+                    prefs.set("view:" + pic.frame.project, tissue.view());
                 },
             });
+            osd = tissue;
+            const was = prefs.get("view:" + pic.frame.project, null);
+            if (was && Number.isFinite(was.zoom) && was.zoom > 0) {
+                requestAnimationFrame(() => requestAnimationFrame(() => tissue && tissue.setView(was)));
+            }
+            syncLayers();
         }
         function closeImage() {
-            items.clear();
-            unloaded = new Set(); busy();
-            frameItem = null;
-            if (osd) { try { osd.destroy(); } catch (err) { /* already gone */ } }
+            if (tissue) tissue.close();
+            tissue = null;
             osd = null;
             osdHost.textContent = "";
             osdHost.hidden = true;
             node.classList.remove("is-image");
+            if (gl && xy) gl.fit(false);
         }
 
         // -- the cells-only camera: where the view is going, and the view easing there -----------------------
@@ -542,7 +403,7 @@ window.ScimapQcMap = (function () {
             run();
         }
         function panPixels(dx, dy) {
-            if (osd) { osd.viewport.panBy(osd.viewport.deltaPointsFromPixels(new OSD.Point(-dx, -dy))); osd.viewport.applyConstraints(); return; }
+            if (osd) { osd.camera.panBy(dx, dy); return; }
             if (!gl) return;
             const t = aim();
             anchor = null;
@@ -553,11 +414,11 @@ window.ScimapQcMap = (function () {
             run();
         }
         function zoomStep(factor) {
-            if (osd) { osd.viewport.zoomBy(factor); osd.viewport.applyConstraints(); return; }
+            if (osd) { osd.camera.zoomBy(factor); return; }
             zoomAround(null, factor);
         }
         function fitView(animate) {
-            if (osd) { osd.viewport.goHome(!animate); return; }
+            if (osd) { osd.camera.fit(animate); return; }
             if (!gl) return;
             const [x0, x1, y0, y1] = gl.bounds;
             anchor = null;
@@ -565,19 +426,20 @@ window.ScimapQcMap = (function () {
             if (animate) run(); else step(performance.now(), true);
         }
 
-        // -- moving about the cells-only map: the wheel zooms about the pointer, a drag pans, a double-click fits.
-        // Over an image the canvas lets every event through to OpenSeadragon (.is-image), which does all of it.
+        // -- moving about the map: the wheel zooms about the pointer, a drag pans, a double-click fits. Over an image
+        // the same handlers move the image's camera, and the cells follow it.
         if (gl) {
             canvas.addEventListener("wheel", (e) => {
-                if (osd) return;
                 e.preventDefault();
                 const box = canvas.getBoundingClientRect();
                 const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-                zoomAround([e.clientX - box.left, e.clientY - box.top], Math.exp(-Math.max(-300, Math.min(300, delta)) * 0.0022));
+                const factor = Math.exp(-Math.max(-300, Math.min(300, delta)) * 0.0022);
+                if (osd) { osd.camera.zoomAt(e.clientX - box.left, e.clientY - box.top, factor); return; }
+                zoomAround([e.clientX - box.left, e.clientY - box.top], factor);
             }, { passive: false });
             let drag = null;
             canvas.addEventListener("pointerdown", (e) => {
-                if (osd || e.button !== 0) return;
+                if (e.button !== 0) return;
                 drag = { x: e.clientX, y: e.clientY, trail: [[performance.now(), e.clientX, e.clientY]] };
                 canvas.setPointerCapture(e.pointerId);
                 node.classList.add("is-dragging");
@@ -605,7 +467,7 @@ window.ScimapQcMap = (function () {
             };
             canvas.addEventListener("pointerup", end);
             canvas.addEventListener("pointercancel", end);
-            canvas.addEventListener("dblclick", () => { if (!osd) fitView(true); });
+            canvas.addEventListener("dblclick", () => fitView(true));
         }
         stage.addEventListener("pointerdown", () => closePop(false), true);
         stage.addEventListener("keydown", (e) => {
@@ -617,7 +479,7 @@ window.ScimapQcMap = (function () {
             const fn = keys[e.key];
             if (fn && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); fn(); }
         }, true);
-        const watch = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (gl) { gl.redraw(); if (osd) follow(); } }) : null;
+        const watch = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (gl) { gl.redraw(); if (osd) osd.resize(); } }) : null;
         if (watch) watch.observe(stage);
         paintBar();
 
@@ -631,7 +493,7 @@ window.ScimapQcMap = (function () {
                 target = null; anchor = null;
                 gl.setPoints(points, extentOf(points), true);
                 this.flags(flagged);
-                if (osd) follow();
+                if (osd) osd.follow();
             },
             /** The finding's flags changed (another cycle, another finding): one byte a cell, nothing else re-sent. */
             flags(flagged) {
@@ -641,11 +503,14 @@ window.ScimapQcMap = (function () {
                 recolor();
                 drawRings();
             },
-            /** The image under the cells (`{frame, url(box, size, channels, outlines, colors, only)}`), or null for
-             *  none, with why. */
+            /** The image under the cells (`{frame, tileUrl(level, x, y, channel), labelUrl(level, x, y)}`: the
+             *  notebook's tissue routes), or null for none, with why. */
             image(next, why) {
                 pic = next && next.frame && !next.frame.none ? next : null;
-                if (pic && !OSD) { pic = null; why = "The image cannot be drawn in this window; the cells are shown on their own."; }
+                if (pic && !(window.ScimapTissue && window.ScimapTissue.supported())) {
+                    pic = null;
+                    why = "The image cannot be drawn in this window; the cells are shown on their own.";
+                }
                 say(pic ? (pic.frame.warn || "") : (why || ""));
                 if (pic) openImage(); else closeImage();
                 paintBar();

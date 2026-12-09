@@ -632,7 +632,8 @@ window.ScimapQcFinding = (function () {
                     api.frame(want).then((frame) => {
                         if (ask !== mapAsk && shownImage !== want) return;
                         if (!frame || frame.none) { viewer.image(null, frame && frame.none ? frame.none : ""); return; }
-                        viewer.image({ frame, url: (box, size, channels, outlines, colors, only) => api.tileUrl(want, box, size, channels, outlines, colors, only) });
+                        viewer.image({ frame, tileUrl: (level, x, y, channel) => api.tileUrl(frame, level, x, y, channel),
+                            labelUrl: (level, x, y) => api.labelUrl(frame, level, x, y) });
                     }).catch(() => viewer.image(null, "The image could not be read; the cells are drawn on their own."));
                 } else viewer.flags(lit);
                 if (pending) liveMap();

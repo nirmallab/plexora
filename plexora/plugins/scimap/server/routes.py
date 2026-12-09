@@ -438,38 +438,6 @@ def cell_review_view(notebook_id, cell_id):
                                         image=body.get("image") or None) or {}))
 
 
-@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/frame", methods=["GET"])
-@_guarded
-def cell_review_frame(notebook_id, cell_id):
-    """Where one image's pixels sit under the review's map (or why there is no image to show)."""
-    from plexora.plugins.scimap.server import qcimage
-
-    return _ok(frame=qcimage.frame(notebook_id, cell_id, request.args.get("image") or ""))
-
-
-@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/tile.jpg", methods=["GET"])
-@_guarded
-def cell_review_tile(notebook_id, cell_id):
-    """A rectangle of one image, drawn at the size the map shows it."""
-    from flask import Response
-
-    from plexora.plugins.scimap.server import qcimage
-
-    try:
-        box = [float(request.args[k]) for k in ("x", "y", "w", "h")]
-        size = [int(float(request.args[k])) for k in ("ow", "oh")]
-    except (KeyError, ValueError):
-        raise RunError("invalid_input", "A picture needs x, y, w, h and ow, oh.") from None
-    channels = [c for c in (request.args.get("ch") or "").split(",") if c]
-    colors = ["#" + c for c in (request.args.get("co") or "").split(",") if c]
-    data, mimetype = qcimage.tile(notebook_id, cell_id, request.args.get("image") or "", box, size, channels=channels,
-                                  outlines=request.args.get("outlines") == "1", colors=colors,
-                                  only=request.args.get("only") or None)
-    response = Response(data, mimetype=mimetype)
-    response.headers["Cache-Control"] = "private, max-age=3600"
-    return response
-
-
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/cutoff", methods=["POST"])
 @_guarded
 def cell_review_cutoff(notebook_id, cell_id):

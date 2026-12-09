@@ -199,7 +199,8 @@ window.ScimapTissue = (function () {
         const w = rendered.canvas.width, h = rendered.canvas.height;
         rendered.clearRect(0, 0, w, h);
         const arr = tile._array;
-        if (!arr || !lut || mode === "none") return;
+        // White with no lookup: every cell outlined (a map whose cells are not tied to the mask's labels).
+        if (!arr || (!lut && !white) || mode === "none") return;
         const n = w * h;
         if (arr.length < n * 4) return;
         const labels = new Uint32Array(arr.buffer, arr.byteOffset, n);
@@ -207,14 +208,14 @@ window.ScimapTissue = (function () {
         const px = new Uint32Array(out.data.buffer);
         const fill = Math.max(0, Math.min(255, Math.round(fillAlpha * 255)));
         const filled = mode === "filled";
-        const table = lut.table;
-        const map = lut.map;
+        const table = lut ? lut.table : null;
+        const map = lut ? lut.map : null;
         const WHITE = 0xe6ffffff;
         for (let y = 0, p = 0; y < h; y += 1) {
             for (let x = 0; x < w; x += 1, p += 1) {
                 const l = labels[p];
                 if (!l) continue;
-                const c = table ? (l < table.length ? table[l] : 0) : (map.get(l) || 0);
+                const c = !lut ? 0xffffffff : table ? (l < table.length ? table[l] : 0) : (map.get(l) || 0);
                 if (!(c >>> 24)) continue;
                 const edge = (x > 0 && labels[p - 1] !== l) || (x < w - 1 && labels[p + 1] !== l)
                     || (y > 0 && labels[p - w] !== l) || (y < h - 1 && labels[p + w] !== l);
@@ -346,7 +347,8 @@ window.ScimapTissue = (function () {
         }
 
         function maskWanted() {
-            return Boolean(frame.mask && state.mask.mode !== "none" && state.lut && pixelZoom() >= MASK_MIN);
+            return Boolean(frame.mask && state.mask.mode !== "none" && (state.lut || state.mask.white)
+                && pixelZoom() >= MASK_MIN);
         }
 
         function sync() {
