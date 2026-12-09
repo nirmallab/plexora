@@ -422,6 +422,7 @@ def test_plan_4_2_the_matrix_lists_every_function_from_the_command_line(registry
 
 
 def _expected() -> int:
-    """150 functions; one fewer from SCIMAP Pro 0.1.38, where tl.autoPhenotype became sc.phenotype."""
+    """150 functions; from SCIMAP Pro 0.1.38 one fewer, where tl.autoPhenotype became sc.phenotype, and one
+    more, io.fetchExampleData for the tutorials."""
     from plexora.plugins.scimap.server import install
-    return 150 - bool(install.feature_one_phenotype())
+    return 150 - bool(install.feature_one_phenotype()) + bool(install.has_function("io.fetchExampleData"))
