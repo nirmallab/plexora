@@ -59,7 +59,7 @@ def test_a_strict_step_calls_autophenotype_with_the_workflow(monkeypatch):
     doc = {"context": {"projects": ["a", "b"]}, "cells": []}
     eff = tools.effective("celltypes", {"engine": "strict", "rules": ROWS, "states": []}, WORK, doc, "c1")
     assert [b["key"] for b in eff["before"]] == ["hl.syncFromViewer", "hl.syncFromViewer", "pp.rescale"]
-    assert eff["key"] == "tl.autoPhenotype"
+    assert eff["key"] == "sc.phenotype"
     kw = eff["kwargs"]
     assert kw["layer"] == tools.GATED_LAYER and kw["mode"] == "conservative" and kw["recompute"] is True
     assert kw["workflow"]["types"][0]["name"] == "Immune"
@@ -68,6 +68,10 @@ def test_a_strict_step_calls_autophenotype_with_the_workflow(monkeypatch):
     # The same rows on a step saved before strict rules: sc.phenotype on Has and Lacks.
     old = tools.effective("celltypes", {"rules": [{"name": "T", "pos": ["CD3"]}]}, WORK, doc, "c1")
     assert old["key"] == "sc.phenotype"
+    # SCIMAP Pro 0.1.38 and on: the gating table is workflow= and the engine is named.
+    assert old["kwargs"]["method"] == "classic" and "phenotype" not in old["kwargs"]
+    assert not phenostep.is_graph(old) and phenostep.is_graph(eff)
+    assert phenostep.is_graph({"key": "tl.autoPhenotype", "kwargs": {}})   # a run saved before 0.1.38
     assert tools.chips("celltypes", old, WORK)[:1] == ["1 rule"]
 
 
@@ -158,7 +162,7 @@ def test_the_planned_call_runs_in_scimap_pro_and_holds_the_rules(lab):
     work = {**WORK, "markers": markers}
     rows = phenostep.clean_rows(ROWS[:4], work)
     kwargs = phenostep.plan_kwargs({}, work, rows, [], "celltypes", "imageid", "gated")
-    out = sm.tl.autoPhenotype(adata, **kwargs, verbose=False, progress=False)
+    out = sm.sc.phenotype(adata, **kwargs, verbose=False, progress=False)
     got = out.obs["celltypes"].astype(str)
     assert (got[out.obs["truth"] == "DP"] == "Double positive").mean() > 0.9
     assert (got[out.obs["truth"] == "Mac"] == "Macrophage").mean() > 0.9

@@ -857,7 +857,7 @@ functions:
     annotation and trajectories not offered yet: [sc.annotateCells, sc.classify, sc.consensusAnnotation,
       sc.differentialExpression, sc.diffusionMap, sc.findRarePopulations, sc.geneSetEnrichment,
       sc.harmonizeAnnotations, sc.labelTransfer, sc.lineageDrivers, sc.markerScore, sc.nmfPrograms, sc.paga,
-      sc.pathwayActivity, sc.pseudotime, tl.autoPhenotype]
+      sc.pathwayActivity, sc.pseudotime]
     spatial analyses not offered yet: [sp.cellCellCommunication, sp.communicationDifferential,
       sp.communicationPathways, sp.defineRois, sp.detectSections, sp.neighborhoodComposition, sp.nicheDifferential,
       sp.normalizeSpatialDensity, sp.spatialColocalization, sp.spatialNeighbors, sp.spatialSimilarityLookup,

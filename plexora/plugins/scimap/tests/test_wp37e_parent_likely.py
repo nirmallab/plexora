@@ -80,7 +80,7 @@ def test_biologist_r5_08_wp37e_the_cell_types_result_shows_the_likely_calls_by_t
     labels' own, and every label it names carries "(likely)"."""
     sm, adata = _example()
     warnings.filterwarnings("ignore")
-    out = sm.tl.autoPhenotype(adata, verbose=False, progress=False, label=LABEL)
+    out = sm.sc.phenotype(adata, verbose=False, progress=False, label=LABEL)
     path = str(tmp_path / "labelled.h5ad")
     out.write_h5ad(path)
     work = {"exists": True, "path": path, "images": list(out.obs["imageid"].astype(str).unique()),

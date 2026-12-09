@@ -52,7 +52,7 @@ def test_biologist_r5_08_wp37f_check_these_counts_the_cells_given_the_new_reason
     labels and the Cell types groups are identical."""
     sm, I, adata = _example()
     warnings.filterwarnings("ignore")
-    out = sm.tl.autoPhenotype(adata.copy(), verbose=False, progress=False, label=LABEL)
+    out = sm.sc.phenotype(adata.copy(), verbose=False, progress=False, label=LABEL)
     reason = out.obs[f"{LABEL}_reason"].astype(str)
     moved = (reason == "LIKELY_PARENT_NEGATIVE").values
     assert moved.any(), "the example image has lineage-inferred calls under a negative CD45"
@@ -64,7 +64,7 @@ def test_biologist_r5_08_wp37f_check_these_counts_the_cells_given_the_new_reason
     [line] = [x for x in body["check_these"] if "reads negative" in x["text"]]
 
     monkeypatch.setattr(I, "REASON", {k: v for k, v in I.REASON.items() if k != "LIKELY_PARENT_NEGATIVE"})
-    stale = sm.tl.autoPhenotype(adata.copy(), verbose=False, progress=False, label=LABEL)
+    stale = sm.sc.phenotype(adata.copy(), verbose=False, progress=False, label=LABEL)
     monkeypatch.undo()
     assert "LIKELY_PARENT_NEGATIVE" not in set(stale.obs[f"{LABEL}_reason"].astype(str))
     assert (stale.obs[LABEL].astype(str) == out.obs[LABEL].astype(str)).all()

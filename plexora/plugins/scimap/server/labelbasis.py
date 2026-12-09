@@ -37,7 +37,7 @@ OFFER = "Leave neighbor-decided cells out"
 
 
 def read(path, label) -> dict | None:
-    """SCIMAP Pro's counts for the labels in `label`, or None (no autoPhenotype result there, or a SCIMAP Pro
+    """SCIMAP Pro's counts for the labels in `label`, or None (no marker-graph result there, or a SCIMAP Pro
     without `hl.markerGraph.checks`)."""
     from plexora.plugins.scimap.server.adapter import scimappro
 

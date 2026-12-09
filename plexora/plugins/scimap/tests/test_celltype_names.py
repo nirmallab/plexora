@@ -53,7 +53,8 @@ def test_qa_r5_02_the_legacy_engine_runs_prolif_b_on_both_markers(monkeypatch):
     doc = _doc(monkeypatch)
     eff = tools.effective("celltypes", {"rules": QA_RULES, "label": "qa_ambig"}, WORK, doc, "c1")
     assert eff["key"] == "sc.phenotype"
-    frame = eff["kwargs"]["phenotype"]["__frame__"]
+    assert eff["kwargs"]["method"] == "classic"
+    frame = eff["kwargs"]["workflow"]["__frame__"]
     header, rows = frame["columns"], {r[1]: dict(zip(frame["columns"], r)) for r in frame["rows"]}
     assert "KI67" in header and rows["Prolif B"]["KI67"] == "allpos" and rows["Prolif B"]["CD20"] == "allpos"
     assert rows["Tfh"]["PD1"] == "allpos" and rows["T (CD3E)"]["CD3"] == "pos"
@@ -67,7 +68,7 @@ def test_qa_r5_02_a_strict_step_says_which_names_it_read_and_exact_names_add_not
     eff = tools.effective("celltypes", {"engine": "strict", "rules": [{"name": "T", "pos": ["cd3"]},
                                                                       {"name": "B", "pos": ["CD20"]}]},
                           WORK, doc, "c1")
-    assert eff["key"] == "tl.autoPhenotype"
+    assert eff["key"] == "sc.phenotype"
     assert eff["kwargs"]["workflow"]["types"][0]["parts"]["has"] == ["CD3"]
     assert tools.chips("celltypes", eff, WORK)[-1] == "Read cd3 as CD3"
     exact = tools.effective("celltypes", {"engine": "strict", "rules": [{"name": "T", "pos": ["CD3"]}]},

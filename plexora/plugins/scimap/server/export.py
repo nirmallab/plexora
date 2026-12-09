@@ -342,7 +342,7 @@ def _out_of_date(document, cell) -> str | None:
 
 
 #: What a table argument is called in the script, by the argument it fills.
-_FRAME_NAMES = {"gate": "gates", "phenotype": "rules", "metadata": "samples"}
+_FRAME_NAMES = {"gate": "gates", "phenotype": "rules", "workflow": "rules", "metadata": "samples"}
 
 
 def _args(kwargs, lines) -> str:

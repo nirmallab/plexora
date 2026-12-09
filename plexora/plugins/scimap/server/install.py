@@ -94,9 +94,14 @@ NEEDS = {
     "metadata": (("tl.addMetadata", "overwrite"), "Sample metadata needs a newer SCIMAP Pro (tl.addMetadata)."),
     "gated_layer": (("pp.rescale", "targetLayer"), "Cell types from gates needs a newer SCIMAP Pro (pp.rescale with targetLayer)."),
     # Strict rules: Any of, May also have, only where measured, states and suggested types
-    # (tl.autoPhenotype(workflow=)). Without it the step runs sc.phenotype on Has and Lacks.
+    # (tl.autoPhenotype(workflow=), sc.phenotype since 0.1.38). Without it the step runs the classic engine on
+    # Has and Lacks. `supports` also counts `one_phenotype` (below) as having it.
     "strict_rules": (("tl.autoPhenotype", "workflow"),
                      "Strict cell-type rules need SCIMAP Pro 0.1.35 or newer (tl.autoPhenotype with workflow)."),
+    # SCIMAP Pro 0.1.38: one phenotyping function. sc.phenotype is the marker-graph engine that was
+    # tl.autoPhenotype, and the classic gating engine sc.phenotype ran before is method="classic" (`graph_key`,
+    # `classic_kwargs`).
+    "one_phenotype": (("sc.phenotype", "method"), "Needs SCIMAP Pro 0.1.38 or newer (sc.phenotype with method)."),
     "labels": (("tl.labelCells", None), "Naming chosen cells needs a newer SCIMAP Pro (tl.labelCells)."),
     # Statistics: an outcome of three or more values pooled into two arms, and a hazard ratio per 10 points
     # of share computed by SCIMAP Pro itself (0.1.35). Without them: two-valued outcomes only, and the ratio
@@ -176,11 +181,43 @@ def _module_supports(module, attr, name) -> bool:
 
 
 def supports(feature: str) -> bool:
+    if feature == "strict_rules" and feature_one_phenotype():
+        return True
     (key, name), _why = NEEDS[feature]
     for prefix, module in _MODULES.items():
         if key.startswith(prefix):
             return _module_supports(module, key[len(prefix):], name)
     return has_function(key) and (name is None or has_param(key, name))
+
+
+def feature_one_phenotype() -> bool:
+    """Whether the installed SCIMAP Pro has the one phenotyping function (0.1.38: `sc.phenotype(method=)`)."""
+    (key, name), _why = NEEDS["one_phenotype"]
+    return has_function(key) and has_param(key, name)
+
+
+#: Every key a marker-graph Cell types run has been saved under: `tl.autoPhenotype` before SCIMAP Pro 0.1.38,
+#: `sc.phenotype` since.
+GRAPH_KEYS = ("sc.phenotype", "tl.autoPhenotype")
+
+
+def graph_key() -> str:
+    """The function a strict-rules Cell types step calls on the installed SCIMAP Pro."""
+    return "sc.phenotype" if feature_one_phenotype() else "tl.autoPhenotype"
+
+
+def current_key(key: str) -> str:
+    """A function key as the installed SCIMAP Pro spells it: a saved `tl.autoPhenotype` is `sc.phenotype` on
+    0.1.38 or newer. Anything else is unchanged."""
+    return graph_key() if key == "tl.autoPhenotype" else key
+
+
+def classic_kwargs(table, **rest) -> dict:
+    """The classic gating engine's arguments for a rules table: `sc.phenotype(phenotype=)` before SCIMAP Pro
+    0.1.38, `sc.phenotype(workflow=, method="classic")` since. The labels are the same either way."""
+    if feature_one_phenotype():
+        return {"workflow": table, "method": "classic", **rest}
+    return {"phenotype": table, **rest}
 
 
 def why_not(feature: str) -> str:
@@ -189,7 +226,7 @@ def why_not(feature: str) -> str:
 
 @functools.lru_cache(maxsize=1)
 def engine_version() -> str | None:
-    """The version of `tl.autoPhenotype`'s assignment in the installed SCIMAP Pro (`hl.markerGraph.engine`, 6
+    """The version of the marker-graph engine's assignment (`tl.autoPhenotype`, `sc.phenotype` since 0.1.38) in the installed SCIMAP Pro (`hl.markerGraph.engine`, 6
     from the direct marker match, D17), or None on a release without it. Part of a Cell types run's identity, so
     a result an older engine made is computed again, not put back as "Same settings"."""
     info = _engine()

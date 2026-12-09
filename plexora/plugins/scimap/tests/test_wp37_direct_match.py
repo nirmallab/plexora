@@ -136,7 +136,7 @@ def test_biologist_r5_08_the_cell_types_headline_and_check_these_read_the_new_la
     import anndata as ad
 
     warnings.filterwarnings("ignore")
-    out = sm.tl.autoPhenotype(ad.read_h5ad(found), verbose=False, progress=False, label=LABEL)
+    out = sm.sc.phenotype(ad.read_h5ad(found), verbose=False, progress=False, label=LABEL)
     path = str(tmp_path / "labelled.h5ad")
     out.write_h5ad(path)
     work = {"exists": True, "path": path, "images": list(out.obs["imageid"].astype(str).unique()),

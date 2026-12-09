@@ -47,7 +47,7 @@ FIELD_ARGS = {
     "name_groups": {"rename": "names", "fromColumn": "source", "toColumn": "label"},
     "markers": {"groupBy": "source", "method": "method", "label": "label", "layer": None},
     "celltypes": {"phenotype": "rules", "gate": None, "label": "label", "layer": None,
-                  "workflow": "rules", "imageId": None, "mode": None, "tissue": None},
+                  "workflow": "rules", "method": None, "imageId": None, "mode": None, "tissue": None},
     "compare": {"groupBy": "by", "what": "what", "values": "source", "replicateBy": "replicate",
                 "reference": "reference", "label": "label", "pairBy": "pair", "strataBy": "strata",
                 "layer": "layer", "minReplicates": None},
@@ -99,12 +99,13 @@ def docs_url(key) -> str:
 
 
 def analysis(tool_id, params=None):
-    """The function a step's run calls: the tool's own, except a Cell types step on strict rules, which runs
-    `tl.autoPhenotype` (tools.effective)."""
-    from plexora.plugins.scimap.server import tools
+    """The function a step's run calls: the tool's own, except a Cell types step on strict rules, which runs the
+    marker-graph engine (`install.graph_key`: `sc.phenotype`, `tl.autoPhenotype` before SCIMAP Pro 0.1.38;
+    tools.effective). On 0.1.38 both are `sc.phenotype`, the classic one with `method="classic"`."""
+    from plexora.plugins.scimap.server import install, tools
 
     if tool_id == "celltypes" and (params or {}).get("engine") == "strict":
-        return "tl.autoPhenotype"
+        return install.graph_key()
     return (tools.TOOLS.get(tool_id) or {}).get("call")
 
 
@@ -178,6 +179,9 @@ def check(tool_id, key, text, form=None) -> dict:
     the form holds."""
     from plexora.plugins.scimap.server import tools
 
+    from plexora.plugins.scimap.server import install
+
+    key = install.current_key(key)
     rows, errors = parse(text)
     names, extra = signature(key)
     known = set(names)
@@ -232,10 +236,14 @@ def check(tool_id, key, text, form=None) -> dict:
 def for_step(tool_id, advanced, form=None) -> dict:
     """`{key: params}` for every function with a box, or ValueError naming the
     first problem -- a run never starts with an unchecked line."""
+    from plexora.plugins.scimap.server import install
+
     out = {}
     for key, text in (advanced or {}).items():
         if not str(text or "").strip():
             continue
+        # Lines saved for `tl.autoPhenotype` go to `sc.phenotype` on SCIMAP Pro 0.1.38 or newer.
+        key = install.current_key(key)
         result = check(tool_id, key, text, form if key in _analyses(tool_id) else None)
         if not result["ok"]:
             first = result["errors"][0]
