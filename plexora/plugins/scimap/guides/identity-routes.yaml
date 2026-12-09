@@ -6,7 +6,8 @@ summary: >-
 version: 1
 applies: {mode: [imaging]}
 docs:
-  - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}
+  - {label: "Tutorial: name cell types with the knowledge base", url: "https://pro.scimap.xyz/tutorials/phenotyping/"}
+  - {label: "Tutorial: cluster cells and name them", url: "https://pro.scimap.xyz/tutorials/clustering/"}
 stages:
   - id: identity
     title: Decide how to name the cells

@@ -6,7 +6,7 @@ summary: >-
 version: 1
 applies: {mode: [imaging]}
 docs:
-  - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}
+  - {label: "SCIMAP Pro tutorials", url: "https://pro.scimap.xyz/tutorials/"}
 stages:
   - {id: welcome, title: How this guide works, module: welcome, optional: true}
   - {id: prepare, title: Prepare the data, module: prepare}
