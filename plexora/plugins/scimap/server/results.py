@@ -1581,7 +1581,7 @@ def _image_check(path, eff) -> dict:
     checks = (eff or {}).get("checks") or {}
     out = {}
     pooled = 0
-    for key in ("size", "dna", "transcripts"):
+    for key in ("size", "small", "large", "dna", "transcripts"):
         params = _uns_dict(path, f"{eff.get('label')}_{key}_params")
         if params:
             pooled = max(pooled, int(params.get("nPooled") or 0))

@@ -162,26 +162,22 @@ def _quality_doc(subset_status=None, current=None):
     return doc, quality
 
 
-def test_ux_r5_04_the_leave_out_bar_is_a_proposal_until_applied_then_past_tense():
+def test_ux_r5_04_an_applied_leave_out_is_said_in_the_past_tense():
     doc, quality = _quality_doc()
-    offer = notebooks._followups(quality, doc)[0]
-    assert not offer.get("applied") and offer["label"] == "Leave flagged cells out"
+    # What leaves is decided in Check quality's QC review (test_qc_review); no bar under the step offers it.
+    assert notebooks._followups(quality, doc) == []
     assert notebooks.leave_out_words(4119, 35000) == \
         "Leave out 4,119 flagged cells? 30,881 would stay. Nothing is deleted."
     # Queued but not run: nothing was done, nothing is said as done.
     doc, quality = _quality_doc("queued")
-    assert notebooks._followups(quality, doc) == []
+    assert notebooks._left_out(doc, notebooks._leave_out_step(doc, "spatialOutlier", "q")) is None
     doc, quality = _quality_doc("done", current="d_s")
-    applied = notebooks._followups(quality, doc)[0]
+    applied = notebooks._left_out(doc, notebooks._leave_out_step(doc, "spatialOutlier", "q"))
     assert applied["applied"] is True and applied["data_id"] == "d_s" and applied["kept"] == 30881
     assert applied["text"] == "4,119 flagged cells left out; 30,881 stay in Passed quality."
-    # The page shows it with the data chip, and never "left out" before the click.
-    cells = _js("scimapCells.js")
-    assert "if (offer.applied)" in cells and "sm-data-chip.is-subset.is-static" in cells
-    assert '" cells left out; "' not in cells
 
 
-def test_ux_r5_04_the_page_words_the_proposal_as_the_server_does():
+def test_ux_r5_04_the_page_words_the_scope_note_as_the_server_does():
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
@@ -190,15 +186,12 @@ const fs = require("fs");
 const n = (v) => Number(v).toLocaleString("en-US");
 global.window = { ScimapDom: { h() {}, icon() {}, button() {}, iconButton() {}, n, pct() {}, seconds() {}, clock() {}, tildePath() {} } };
 eval(fs.readFileSync(process.argv[1], "utf8"));
-process.stdout.write(JSON.stringify([window.ScimapCells.leaveOutWords(4119, 35000),
-    window.ScimapCells.scopeWords({ text: "Includes 7,352 flagged cells." })]));
+process.stdout.write(JSON.stringify(window.ScimapCells.scopeWords({ text: "Includes 7,352 flagged cells." })));
 """
     done = subprocess.run([node, "-e", harness, str(STATIC / "scimapCells.js")], capture_output=True, text=True, encoding="utf-8",
                           timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
-    words, scope = json.loads(done.stdout)
-    assert words == notebooks.leave_out_words(4119, 35000)
-    assert scope == "includes 7,352 flagged cells"
+    assert json.loads(done.stdout) == "includes 7,352 flagged cells"
 
 
 def test_ux_r5_04_the_next_blocks_check_line_says_which_cells_the_next_step_uses():
@@ -213,13 +206,14 @@ def test_ux_r5_04_the_next_blocks_check_line_says_which_cells_the_next_step_uses
     assert workflow.check_line("quality", body)["text"] == "Looks fine: 11.8% of cells flagged."
 
 
-def test_biologist_r5_04_isolated_and_crowded_start_kept_and_flagged():
-    doc, quality = _quality_doc()
-    offer = notebooks._followups(quality, doc)[0]
-    assert offer["kept_by_default"] == ["isolated", "crowded"]
-    assert offer["params"]["where"] == {"spatialOutlier": ["keep"]}, "the page adds the kept reasons"
-    cells = _js("scimapCells.js")
-    assert "checked: !off" in cells and '"kept, flagged"' in cells
+def test_biologist_r5_04_isolated_and_crowded_are_suggested_kept():
+    from plexora.plugins.scimap.server import qcfindings
+
+    eff = {"label": "spatialOutlier", "checks": {"position": {"metrics": "spatialOutlier_qc",
+                                                               "crowded": "spatialOutlier_crowded"}}}
+    found = {f["id"]: f for f in qcfindings.findings(eff, {"image_column": "imageid"})}
+    assert found["isolated"]["suggest"] == found["crowded"]["suggest"] == "keep"
+    assert "infiltrating lymphocyte" in found["isolated"]["other"]
 
 
 # -- flagged by cell type (BIOLOGIST-R5-04, BIOLOGIST-R2-01) ------------------------------------------------------------
@@ -286,8 +280,8 @@ def test_qa_r5_12_a_step_after_check_quality_says_it_includes_the_flagged_cells(
     monkeypatch.setattr(store, "get_result", lambda nb, run_id: {"flagged": 7352} if run_id == "rq" else None)
     note = notebooks.scope_note(doc, later)
     assert note["text"] == "Includes 7,352 flagged cells." and note["data_id"] is None
-    assert note["leave_out"] == {"tool": "subset", "after": "q", "params": {
-        "where": {"spatialOutlier": ["keep", "isolated", "crowded"]}, "name": "Passed quality"}}
+    # The one click opens Check quality's QC review.
+    assert note["review"] == "q" and "leave_out" not in note
     assert notebooks.scope_note(doc, quality) is None, "Check quality itself says nothing"
     # A step before Check quality is not told.
     doc["cells"].insert(1, {"id": "e", "tool": "cluster", "params": {}})

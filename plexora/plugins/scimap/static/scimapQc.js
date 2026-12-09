@@ -1,0 +1,409 @@
+// SCIMAP notebook: Check quality's QC review, a full-screen sheet (ScimapSheet) over the notebook.
+//
+// Check quality's findings, one at a time: what each is, how big, where, the cells themselves, and a decision.
+// Detection (Overview) -> inspection and decision (one page per finding) -> final review (Summary) -> Apply.
+// Decisions are a draft kept on the step (the `set_review` op, a moment after each change, undoable); nothing
+// leaves the data until Apply, which makes or updates the one "Passed quality" Subset step (server: qcreview.py).
+// Every count follows the draft at once: ScimapQcModel recounts the ledger's rows, overlap counted once.
+//
+// ScimapQc.open(ws, cellId, { origin, route, switch })   ScimapQc.restore(ws)   ScimapQc.card(cell, ctx, body, plots)
+window.ScimapQc = (function () {
+    "use strict";
+
+    const { h, icon, button, n } = window.ScimapDom;
+    const M = () => window.ScimapQcModel;
+    const API = () => window.ScimapApi;
+    const KEY = (nbId) => "scimap.qcreview.open." + nbId;
+    const OVERVIEW = "overview", SUMMARY = "summary";
+
+    let open_ = null;
+
+    /** A share of all cells in words: "0.35%", never "0.0%" above zero. */
+    function share(part, of) {
+        if (!of) return "0%";
+        const v = 100 * part / of;
+        if (v > 0 && v < 0.01) return "<0.01%";
+        return (v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(1) : v.toFixed(2)) + "%";
+    }
+
+    function keep(nbId, state) {
+        try {
+            if (state) sessionStorage.setItem(KEY(nbId), JSON.stringify(state));
+            else sessionStorage.removeItem(KEY(nbId));
+        } catch (err) { /* not kept */ }
+    }
+
+    /** The page was reloaded with the review open: it opens again where it was. */
+    function restore(ws) {
+        let state = null;
+        try { state = JSON.parse(sessionStorage.getItem(KEY(ws.notebookId)) || "null"); } catch (err) { state = null; }
+        if (!state || open_) return;
+        const cell = ((ws.view && ws.view.notebook && ws.view.notebook.cells) || []).find((c) => c.id === state.cell);
+        if (!cell || cell.tool !== "quality" || !cell.review_status) { keep(ws.notebookId, null); return; }
+        open(ws, state.cell, { route: state.route || null, instant: true });
+    }
+
+    // -- the step's card -------------------------------------------------------------------------------------
+
+    /** Check quality's card after a run: the count, where the review stands and the one way into it. The plots
+     *  (By image, Tissue map, Table) stay one click away, folded. */
+    function card(cell, ctx, body, plots) {
+        const status = cell.review_status || { state: "open" };
+        const total = body.n_cells || 0;
+        const flagged = body.flagged || 0;
+        const head = h("p.sm-qr-card-count", null, h("strong", null, n(flagged) + " of " + n(total) + " cells flagged"),
+            h("span.sm-muted", null, " · " + share(flagged, total) + " · nothing deleted"));
+        let line, label, kind = "primary";
+        if (status.state === "applied") {
+            const out = status.out || 0, kept = status.kept_findings || 0;
+            line = status.subset
+                ? h("span.sm-qr-card-said", null, icon("filter", "xs"), h("strong", null, "Passed quality"),
+                    " · " + n(status.kept) + " cells · " + out + " finding" + (out === 1 ? "" : "s") + " excluded, " + kept + " kept")
+                : h("span.sm-qr-card-said", null, icon("check", "xs"), "Reviewed: every finding kept, every cell stays");
+            label = "Review again";
+            kind = null;
+        } else if (status.state === "stale") {
+            line = h("span.sm-qr-card-said.is-warn", null, icon("warning", "xs"),
+                "Check quality ran again since the review. Your decisions carry over; look at what changed.");
+            label = "Review findings";
+        } else if (status.state === "draft") {
+            line = h("span.sm-qr-card-said", null, status.reviewed + " finding" + (status.reviewed === 1 ? "" : "s")
+                + " reviewed · nothing applied yet");
+            label = "Continue review";
+        } else {
+            line = h("span.sm-qr-card-said", null, flagged ? "Decide what to leave out, finding by finding." : "No cell was flagged.");
+            label = "Review findings";
+        }
+        const go = button(label, { kind, icon: "shield", class: "sm-qr-card-go", onclick: (e) => open(ctx.ws, cell.id, { origin: e.currentTarget }) });
+        go.setAttribute("data-guide", "quality.review");
+        const local = ctx.local(cell.id);
+        const fold = plots ? h("details.sm-qr-card-plots", { open: local.qrPlots ? true : null,
+            ontoggle: (e) => {
+                local.qrPlots = e.currentTarget.open;
+                if (e.currentTarget.open && !e.currentTarget.dataset.drawn) {
+                    e.currentTarget.dataset.drawn = "1";
+                    const drawn = plots();
+                    if (drawn) e.currentTarget.append(drawn);
+                }
+            } }, h("summary", null, icon("chevR", "xs"), h("span", null, "Plots: by image, on the tissue, as a table"))) : null;
+        if (fold && local.qrPlots) {
+            fold.dataset.drawn = "1";
+            const drawn = plots();
+            if (drawn) fold.append(drawn);
+        }
+        return h("div.sm-qr-card", null, head, h("div.sm-qr-card-row", null, line, h("span.sm-spacer"), go), fold);
+    }
+
+    // -- the sheet -------------------------------------------------------------------------------------------
+
+    async function open(ws, cellId, options) {
+        const o = options || {};
+        if (open_ && open_.cellId === cellId) { open_.go(o.route || open_.route); return open_; }
+        if (open_) open_.close();
+        const nbId = ws.notebookId;
+        const S = {
+            ws, nbId, cellId, data: null, ledger: null, decisions: {}, undo: [], redo: [], route: o.route || OVERVIEW,
+            images: {}, cache: new Map(), folds: {}, closed: false, switch: (o.switch || []).slice(), imp: null, sug: null,
+        };
+        const title = window.ScimapSheet.title(icon("shield"), "QC review", "Reading the findings…");
+        const undoBtn = h("button.sm-qr-head-btn", { type: "button", "aria-label": "Undo", "data-tooltip": "Undo (⌘Z)", onclick: () => undo() }, icon("undo", "xs"));
+        const redoBtn = h("button.sm-qr-head-btn", { type: "button", "aria-label": "Redo", "data-tooltip": "Redo (⇧⌘Z)", onclick: () => redo() }, icon("redo", "xs"));
+        const saving = h("span.sm-qr-saving", { "aria-live": "polite" });
+        const done = button("Done", { kind: "primary", class: "sm-qr-done", onclick: () => api.close() });
+        const head = [title, h("span.sm-spacer"), saving, undoBtn, redoBtn, h("span.sm-qr-head-rule"), done];
+        const rail = h("nav.sm-qr-rail", { "aria-label": "Findings" });
+        const main = h("main.sm-qr-main", { tabindex: "-1" });
+        const foot = h("footer.sm-qr-foot", { "aria-live": "polite" });
+        const body = h("div.sm-qr", null, rail, h("div.sm-qr-page", null, main, foot));
+        main.append(h("div.sm-qr-loading", null, h("span.sm-qr-spin", { "aria-hidden": "true" }), "Reading every cell's flags…"));
+
+        const sheet = window.ScimapSheet.open(ws, {
+            label: "QC review", cls: "sm-qr-sheet", origin: o.origin, head, body, instant: o.instant,
+            closeTo: () => { const node = ws.cellNodes && ws.cellNodes.get(cellId); return node || null; },
+            onClose: () => { flush(); S.closed = true; keep(nbId, null); document.removeEventListener("keydown", onKey, true); },
+            onClosed: () => { open_ = null; ws.apply(ws.view); },
+        });
+
+        const api = {
+            S, ws, cellId, nbId, share,
+            close: () => sheet.close(),
+            go: (route) => go(route),
+            decide: (fid, patch) => decide(fid, patch),
+            impact: () => S.imp,
+            suggested: () => S.sug,
+            finding: (fid) => (S.ledger.findings || []).find((f) => f.id === fid) || null,
+            title: (fid) => { const f = api.finding(fid); return f ? f.title : fid; },
+            neighbors: (fid) => {
+                const list = S.ledger.findings || [];
+                const i = list.findIndex((f) => f.id === fid);
+                return { prev: i > 0 ? list[i - 1].id : OVERVIEW, next: i >= 0 && i < list.length - 1 ? list[i + 1].id : SUMMARY };
+            },
+            imageOf: (fid) => S.images[fid] || null,
+            setImage: (fid, image) => { S.images[fid] = image; keepRoute(); },
+            mapUrl: (fid, image, size) => API().reviewMapUrl(nbId, cellId, fid, image, size, S.data.run_id,
+                fid === M().CYCLES ? M().throughOf(S.ledger, S.decisions) : null),
+            cached: (key, make) => {
+                if (!S.cache.has(key)) S.cache.set(key, make().catch((err) => { S.cache.delete(key); throw err; }));
+                return S.cache.get(key);
+            },
+            distribution: (fid, image) => api.cached("d:" + fid + ":" + (image || ""),
+                () => API().reviewDistribution(nbId, cellId, fid, image).then((a) => a.distribution)),
+            examples: (body) => api.cached("e:" + JSON.stringify(body),
+                () => API().reviewExamples(nbId, cellId, body).then((a) => a.examples)),
+            byType: (decisions) => api.cached("t:" + JSON.stringify(decisions),
+                () => API().reviewByType(nbId, cellId, decisions).then((a) => a.by_type)),
+            viewInTissue: (fid, image) => viewInTissue(fid, image),
+            apply: () => apply(),
+            useSuggestions: () => {
+                const next = M().withSuggestions(S.ledger, S.decisions);
+                commit(next);
+            },
+            fold: (key, fallback) => (key in S.folds ? S.folds[key] : fallback),
+            setFold: (key, on) => { S.folds[key] = on; },
+            toast: (text) => ws.toast(text),
+            ctx: () => ws.ctx(),
+            cell: () => (ws.view.notebook.cells || []).find((c) => c.id === cellId) || null,
+        };
+        open_ = { cellId, close: () => sheet.close(), go: (r) => go(r), get route() { return S.route; } };
+        // The draft's saving: declared before the first await, so a close while the review loads finds them.
+        let saveTimer = 0, saveRun = Promise.resolve(), dirty = false;
+
+        const onKey = (e) => {
+            if (S.closed || !S.ledger) return;
+            const mod = e.metaKey || e.ctrlKey;
+            if (mod && (e.key === "z" || e.key === "Z")) {
+                if (e.target && /input|textarea/i.test(e.target.tagName)) return;
+                e.preventDefault();
+                if (e.shiftKey) redo(); else undo();
+            }
+        };
+        document.addEventListener("keydown", onKey, true);
+
+        // -- data ------------------------------------------------------------------------------------------
+        try {
+            const answer = await API().review(nbId, cellId);
+            S.data = answer.review;
+        } catch (err) {
+            main.textContent = "";
+            main.append(h("div.sm-qr-error", { role: "alert" }, icon("warning"), h("p", null, (err && err.message) || "The review could not be read.")));
+            return api;
+        }
+        if (S.closed) return api;
+        S.ledger = S.data.ledger;
+        S.empty = M().empty(S.ledger);
+        S.decisions = JSON.parse(JSON.stringify(S.data.decisions || {}));
+        if (S.route !== OVERVIEW && S.route !== SUMMARY && !api.finding(S.route)) S.route = OVERVIEW;
+        recount();
+        paintHead();
+        paintRail();
+        paintFoot();
+        go(S.route, true);
+        return api;
+
+        // -- routing ---------------------------------------------------------------------------------------
+
+        function keepRoute() { keep(nbId, { cell: cellId, route: S.route }); }
+
+        function go(route, first) {
+            if (!S.ledger) return;
+            S.route = route === SUMMARY || route === OVERVIEW || api.finding(route) ? route : OVERVIEW;
+            keepRoute();
+            paintRail();
+            paintFoot();
+            main.textContent = "";
+            let page;
+            if (S.route === OVERVIEW) page = window.ScimapQcSummary.overview(api);
+            else if (S.route === SUMMARY) page = window.ScimapQcSummary.summary(api);
+            else page = window.ScimapQcFinding.render(api, api.finding(S.route));
+            S.page = page;
+            main.append(page.node);
+            main.scrollTop = 0;
+            if (!first) main.focus({ preventScroll: true });
+        }
+
+        // -- the draft -------------------------------------------------------------------------------------
+
+        function recount() {
+            S.imp = M().impact(S.ledger, S.decisions, false);
+            S.sug = M().impact(S.ledger, S.decisions, true);
+        }
+
+        function snapshot() { return JSON.stringify(S.decisions); }
+
+        function decide(fid, patch) {
+            const next = JSON.parse(snapshot());
+            const entry = Object.assign({}, next[fid] || {}, patch);
+            // A decision the person made is theirs, no longer the suggestion taken on trust.
+            if (patch.choice) entry.by = "you";
+            Object.keys(entry).forEach((k) => { if (entry[k] === null || entry[k] === undefined) delete entry[k]; });
+            if (Object.keys(entry).length) next[fid] = entry; else delete next[fid];
+            commit(next);
+        }
+
+        function commit(next) {
+            S.undo.push(snapshot());
+            if (S.undo.length > 100) S.undo.shift();
+            S.redo = [];
+            S.decisions = next;
+            changed();
+        }
+
+        function undo() {
+            if (!S.undo.length) return;
+            S.redo.push(snapshot());
+            S.decisions = JSON.parse(S.undo.pop());
+            changed();
+        }
+
+        function redo() {
+            if (!S.redo.length) return;
+            S.undo.push(snapshot());
+            S.decisions = JSON.parse(S.redo.pop());
+            changed();
+        }
+
+        function changed() {
+            recount();
+            paintHead();
+            paintRail();
+            paintFoot();
+            if (S.page && S.page.update) S.page.update();
+            persistSoon();
+        }
+
+        function persistSoon() {
+            dirty = true;
+            clearTimeout(saveTimer);
+            saving.textContent = "Saving…";
+            saveTimer = setTimeout(persist, 500);
+        }
+        function persist() {
+            clearTimeout(saveTimer);
+            if (!dirty) return saveRun;
+            dirty = false;
+            const seen = {};
+            Object.entries(M().impact(S.ledger, {}, false).findings).forEach(([fid, s]) => { seen[fid] = s.flagged; });
+            const op = { op: "set_review", id: cellId, run_id: S.data.run_id, decisions: S.decisions, seen };
+            saveRun = saveRun.then(async () => {
+                const answer = await ws.op(op, { quiet: true });
+                if (S.closed) return;
+                saving.textContent = answer ? "Saved" : "Not saved";
+                setTimeout(() => { if (saving.textContent === "Saved") saving.textContent = ""; }, 1400);
+            });
+            return saveRun;
+        }
+        function flush() { if (dirty) persist(); return saveRun; }
+
+        // -- painting --------------------------------------------------------------------------------------
+
+        function paintHead() {
+            const list = S.ledger.findings || [];
+            const decidable = list.length - S.empty.size;
+            const reviewed = decidable - M().undecided(S.ledger, S.decisions).length;
+            const version = S.data.version ? "Check quality v" + S.data.version + " · " : "";
+            title.setSub(version + list.length + " finding" + (list.length === 1 ? "" : "s") + " · " + reviewed + " of " + decidable + " decided");
+            undoBtn.disabled = !S.undo.length;
+            redoBtn.disabled = !S.redo.length;
+        }
+
+        function statusMark(f) {
+            if (S.empty.has(f.id)) return h("span.sm-qr-mark.is-none", { "aria-label": "Nothing flagged", "data-tooltip": "Nothing flagged" });
+            const c = M().choice(S.decisions, f);
+            if (c === "exclude") return h("span.sm-qr-mark.is-out", { "aria-label": "Excluded", "data-tooltip": "Excluded" }, icon("minus", "xs"));
+            if (c === "keep") return h("span.sm-qr-mark.is-kept", { "aria-label": "Kept", "data-tooltip": "Kept" }, icon("check", "xs"));
+            return h("span.sm-qr-mark.is-open", { "aria-label": "Not reviewed", "data-tooltip": "Not reviewed" });
+        }
+
+        function railItem(route, label, extra, mark) {
+            const on = S.route === route;
+            return h("button.sm-qr-rail-item" + (on ? ".is-on" : ""), { type: "button", "aria-current": on ? "page" : null,
+                onclick: () => go(route) }, mark || null, h("span.sm-qr-rail-name", null, label), extra ? h("span.sm-qr-rail-n", null, extra) : null);
+        }
+
+        function paintRail() {
+            rail.textContent = "";
+            rail.append(railItem(OVERVIEW, "Overview", null, h("span.sm-qr-mark.is-icon", null, icon("list", "xs"))));
+            const changedIds = new Set(S.data.changed || []);
+            (S.data.groups || []).forEach((g) => {
+                const mine = (S.ledger.findings || []).filter((f) => f.group === g.key);
+                if (!mine.length) return;
+                rail.append(h("h3.sm-qr-rail-group", null, g.title));
+                mine.forEach((f) => {
+                    const flagged = (S.imp.findings[f.id] || {}).flagged || 0;
+                    const item = railItem(f.id, f.title, n(flagged), statusMark(f));
+                    if (changedIds.has(f.id) && !M().choice(S.decisions, f)) {
+                        item.classList.add("is-changed");
+                        item.setAttribute("data-tooltip", "Flags changed since the last review");
+                    }
+                    rail.append(item);
+                });
+            });
+            const left = M().undecided(S.ledger, S.decisions).length;
+            rail.append(h("div.sm-qr-rail-rule"),
+                railItem(SUMMARY, "Summary", left ? left + " open" : "Ready", h("span.sm-qr-mark.is-icon", null, icon("check", "xs"))));
+        }
+
+        function paintFoot() {
+            foot.textContent = "";
+            const imp = S.imp;
+            const parts = [h("strong", null, "Excluding " + n(imp.excluded) + " of " + n(imp.n) + " cells"),
+                h("span.sm-qr-foot-pct", null, share(imp.excluded, imp.n))];
+            const bits = [];
+            if (imp.images_gone) bits.push(imp.images_gone + " image" + (imp.images_gone === 1 ? "" : "s") + " left with no cells");
+            if (imp.markers.dropped.length) bits.push(imp.markers.dropped.length + " marker" + (imp.markers.dropped.length === 1 ? "" : "s") + " dropped");
+            const left = M().undecided(S.ledger, S.decisions).length;
+            if (left) bits.push(left + " not reviewed (kept until decided)");
+            const bar = h("span.sm-qr-foot-bar", { "aria-hidden": "true" },
+                h("span", { style: { width: Math.min(100, 100 * imp.excluded / Math.max(1, imp.n)).toFixed(2) + "%" } }));
+            const action = S.route === SUMMARY ? null
+                : button("Summary", { class: "sm-btn-sm", icon: "chevR", onclick: () => go(SUMMARY) });
+            foot.append(...[h("div.sm-qr-foot-said", null, ...parts, bits.length ? h("span.sm-qr-foot-bits", null, " · " + bits.join(" · ")) : null),
+                bar, h("span.sm-spacer"), action].filter(Boolean));
+        }
+
+        // -- outward -------------------------------------------------------------------------------------
+
+        async function viewInTissue(fid, image) {
+            await flush();
+            try {
+                const answer = await API().reviewView(nbId, cellId, fid, image || null);
+                if ((ws.view.images_missing || []).includes(answer.project) && window.ScimapWorkflow) {
+                    window.ScimapWorkflow.linkImage(ws, answer.project);
+                    return;
+                }
+                keep(nbId, { cell: cellId, route: S.route });
+                sheet.close({ leaving: true });
+                // The review opens again when the page comes back (restore).
+                setTimeout(() => keep(nbId, { cell: cellId, route: fid }), 0);
+                ws.leaveReturn();
+                ws.go(ws.viewerHref(answer.project, answer.annotation ? "tool=cell_explorer" : ""));
+            } catch (err) {
+                ws.toast((err && err.message) || "The viewer could not open on these cells.");
+            }
+        }
+
+        async function apply() {
+            await flush();
+            const left = M().undecided(S.ledger, S.decisions);
+            if (left.length) {
+                ws.toast(left.length + " finding" + (left.length === 1 ? " is" : "s are") + " not reviewed. Decide each, or use the suggestions for them.");
+                return false;
+            }
+            try {
+                const answer = await API().reviewApply(nbId, cellId, { decisions: S.decisions, switch: S.switch });
+                const imp = answer.impact || S.imp;
+                sheet.close();
+                if (answer.view) ws.apply(answer.view);
+                ws.toast(answer.subset
+                    ? "Passed quality: " + n(imp.kept) + " cells. The next steps use them."
+                    : "Every cell kept. The flags stay in the data for Color by.");
+                return true;
+            } catch (err) {
+                ws.toast((err && err.message) || "The review could not be applied.");
+                return false;
+            }
+        }
+    }
+
+    return { open, restore, card, share, current: () => open_ };
+})();

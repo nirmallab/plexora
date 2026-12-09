@@ -114,8 +114,9 @@ TEXT = {
                            "cells": {"help": "Flag {units} far from their {sample}'s usual size and nuclear stain "
                                              "(on spatial RNA, transcripts and control share). Also flags "
                                              "{sample}s whose {units} differ as a whole."},
-                           "edge": {"label": "Flag edge {units}",
-                                    "help": "Also flag {units} on the outer edge of the tissue."}}},
+                           "edge": {"label": "Suggest leaving edge {units} out",
+                                    "help": "Edge {units} are always measured; this sets what the review suggests "
+                                            "for them. You decide in the review."}}},
     "normalize": {"summary": "Scales each {unit} to the same total count, then logs it, into a layer every later "
                              "step reads.",
                   "fields": {"target": {"label": "Counts per {unit}",

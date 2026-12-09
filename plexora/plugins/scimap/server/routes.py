@@ -316,6 +316,97 @@ def cell_flagged_by_type(notebook_id, cell_id):
                                                  None if keep is None else [k for k in keep.split(",") if k]))
 
 
+# -- the QC review (qcreview) ----------------------------------------------------
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review", methods=["GET"])
+@_guarded
+def cell_review(notebook_id, cell_id):
+    """A Check quality step's QC review: its findings, the ledger of every cell's flags and the draft."""
+    from plexora.plugins.scimap.server import qcreview
+
+    return _ok(review=qcreview.state(notebook_id, cell_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/distribution", methods=["GET"])
+@_guarded
+def cell_review_distribution(notebook_id, cell_id):
+    from plexora.plugins.scimap.server import qcreview
+
+    return _ok(distribution=qcreview.distribution(notebook_id, cell_id, request.args.get("finding") or "",
+                                                  request.args.get("image") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/map.png", methods=["GET"])
+@_guarded
+def cell_review_map(notebook_id, cell_id):
+    """One image's cells, the finding's lit: a PNG, y down as in the image."""
+    from flask import Response
+
+    from plexora.plugins.scimap.server import qcreview
+
+    try:
+        size = int(request.args.get("size") or 520)
+    except ValueError:
+        size = 520
+    decisions = None
+    if request.args.get("through"):
+        # The cycles finding's map follows the draft: the cycle kept through, from the page.
+        try:
+            decisions = {"cycles": {"through": int(request.args["through"])}}
+        except ValueError:
+            decisions = None
+    data = qcreview.map_png(notebook_id, cell_id, request.args.get("finding") or None,
+                            request.args.get("image") or "", size=size, decisions=decisions)
+    response = Response(data, mimetype="image/png")
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/by_type", methods=["POST"])
+@_guarded
+def cell_review_by_type(notebook_id, cell_id):
+    from plexora.plugins.scimap.server import qcreview
+
+    body = _body()
+    return _ok(by_type=qcreview.by_type(notebook_id, cell_id, body.get("decisions") or {},
+                                        suggested=bool(body.get("suggested"))))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/examples", methods=["POST"])
+@_guarded
+def cell_review_examples(notebook_id, cell_id):
+    from plexora.plugins.scimap.server import qcexamples
+
+    body = _body()
+    return _ok(examples=qcexamples.examples(notebook_id, cell_id, str(body.get("finding") or ""),
+                                            image=body.get("image") or None, how=body.get("how") or "extreme",
+                                            channels=body.get("channels") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/view", methods=["POST"])
+@_guarded
+def cell_review_view(notebook_id, cell_id):
+    """View in tissue: the viewer opens on one finding's cells."""
+    from plexora.plugins.scimap.server import qcreview
+
+    body = _body()
+    return _ok(**(qcreview.view_finding(notebook_id, cell_id, str(body.get("finding") or ""),
+                                        image=body.get("image") or None) or {}))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/apply", methods=["POST"])
+@_guarded
+def cell_review_apply(notebook_id, cell_id):
+    """Make or update Passed quality from the review's decisions, and run it."""
+    from plexora.plugins.scimap.server import qcreview
+
+    body = _body()
+    switch = [str(s) for s in body.get("switch") or []][:50]
+    return _ok(**qcreview.apply(notebook_id, cell_id, body.get("decisions") or {},
+                                use_suggestions=bool(body.get("use_suggestions")), switch=switch))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/history", methods=["GET"])
 @_guarded
 def cell_history(notebook_id, cell_id):

@@ -747,6 +747,11 @@ window.ScimapWorkspace = (function () {
                 this.subsetsRestored = true;
                 setTimeout(() => { if (!this.destroyed) window.ScimapSubsetSheet.restore(this); }, 300);
             }
+            // So was the QC review (scimapQc.js).
+            if (!this.qcRestored && window.ScimapQc && !this.setupOpen) {
+                this.qcRestored = true;
+                setTimeout(() => { if (!this.destroyed) window.ScimapQc.restore(this); }, 300);
+            }
             const top = this.header("project", { notebook: true, actions: true });
             this.root.append(top);
             if (window.ScimapLoad) window.ScimapLoad.under(top);
@@ -1412,6 +1417,8 @@ window.ScimapWorkspace = (function () {
                 cell.confirm ? cell.confirm.text || true : null,
                 // Check quality's flags ignored: its own bar and the "Includes N flagged cells" notes after it.
                 cell.flags_ignored || null, cell.scope_note ? cell.scope_note.text : null,
+                // Check quality's QC review: its card says where the review stands (a draft, applied, the counts).
+                cell.review_status || null,
                 // A spatial step's "No pixel size" note: it goes as soon as the size is set.
                 cell.pixel_ask || null, cell.unplaced || null,
                 this.view.working && this.view.working.mtime, this.view.notebook.cells.length,
@@ -1511,7 +1518,6 @@ window.ScimapWorkspace = (function () {
                     if (run) this.results.delete(id + ":" + run.run_id);
                     this.rerender(id);
                 },
-                flaggedByType: (id, keep) => API.flaggedByType(this.notebookId, id, keep).then((a) => a.by_type),
                 figures: (id, runId) => this.figures(id, runId),
                 recolor: (id, column) => this.recolor(id, column),
                 // The embedding's Color by: kept with the step (View in tissue

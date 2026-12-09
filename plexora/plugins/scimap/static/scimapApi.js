@@ -147,8 +147,17 @@ window.ScimapApi = (function () {
         colors: (id, cid, column) => request("GET", cell(id, cid) + "/colors?column=" + encodeURIComponent(column)),
         setColor: (id, column, category, color) => request("POST", nb(id) + "/colors", { column, category, color }),
         stability: (id, cid, compute) => request(compute ? "POST" : "GET", cell(id, cid) + "/stability", compute ? {} : undefined),
-        flaggedByType: (id, cid, keep) => request("GET", cell(id, cid) + "/flagged_by_type?keep="
-            + encodeURIComponent((keep || []).join(","))),
+        // Check quality's QC review (server: qcreview.py).
+        review: (id, cid) => request("GET", cell(id, cid) + "/review"),
+        reviewDistribution: (id, cid, finding, image) => request("GET", cell(id, cid) + "/review/distribution?finding="
+            + encodeURIComponent(finding) + (image ? "&image=" + encodeURIComponent(image) : "")),
+        reviewMapUrl: (id, cid, finding, image, size, runId, through) => url(cell(id, cid) + "/review/map.png?finding="
+            + encodeURIComponent(finding || "") + "&image=" + encodeURIComponent(image) + "&size=" + (size || 520)
+            + "&run=" + encodeURIComponent(runId || "") + (through !== undefined && through !== null ? "&through=" + through : "")),
+        reviewByType: (id, cid, decisions, suggested) => request("POST", cell(id, cid) + "/review/by_type", { decisions, suggested: !!suggested }),
+        reviewExamples: (id, cid, body) => request("POST", cell(id, cid) + "/review/examples", body),
+        reviewView: (id, cid, finding, image) => request("POST", cell(id, cid) + "/review/view", { finding, image: image || null }),
+        reviewApply: (id, cid, body) => request("POST", cell(id, cid) + "/review/apply", body),
         figures: (id, cid) => request("GET", cell(id, cid) + "/figures"),
         figureUrl: (id, cid, name, fmt, view, opts) => url(cell(id, cid) + "/figures/" + encodeURIComponent(name) + "." + fmt +
             (view ? "?view=" + encodeURIComponent(view) + "&opts=" + encodeURIComponent(JSON.stringify(opts || {})) : "")),

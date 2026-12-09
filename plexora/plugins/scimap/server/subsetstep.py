@@ -119,12 +119,18 @@ def with_leave_out(document, work, where) -> dict:
     as clean as one of Measured cells and expression steps run on it."""
     from plexora.plugins.scimap.server import validate
 
+    from plexora.plugins.scimap.server import subsets
+
     left = (document.get("working") or {}).get("left_out") or {}
     column = validate.FLAG_COLUMN
-    if (validate.policy(document) != "leave_out" or not left.get("cells") or column in where
+    expression = subsets.is_expression(where)
+    named = subsets.columns_read(where) if expression else where
+    if (validate.policy(document) != "leave_out" or not left.get("cells") or column in named
             or validate.is_clean(document, work.get("data_id"))
             or column not in {c["name"] for c in work.get("columns") or []}):
         return where
+    if expression:
+        return {"all": [where, {"obs": column, "in": ["keep"]}]}
     return {**where, column: ["keep"]}
 
 
@@ -150,11 +156,22 @@ def plan(document, work, p, cell_id) -> dict:
         raise RunError("not_available", install.why_not("subset"))
     if p.get("node"):
         return _node_plan(document, work, p, cell_id)
-    where = clean_where(p.get("where"), work)
-    if not where:
-        raise ValueError("Add a condition: a column and what to keep from it.")
-    conditions = describe(where)
-    where = with_leave_out(document, work, where)
+    from plexora.plugins.scimap.server import subsets
+
+    if p.get("review") and subsets.is_expression(p.get("where")):
+        # Check quality's QC review (qcreview): one expression of what its decisions leave out.
+        if not install.supports("subset_tree"):
+            from plexora.plugins.scimap.server.adapter import RunError
+
+            raise RunError("not_available", install.why_not("subset_tree"))
+        where = with_leave_out(document, work, p["where"])
+        conditions = [str((p.get("review") or {}).get("words") or "QC review")]
+    else:
+        where = clean_where(p.get("where"), work)
+        if not where:
+            raise ValueError("Add a condition: a column and what to keep from it.")
+        conditions = describe(where)
+        where = with_leave_out(document, work, where)
     name = str(p.get("name") or "").strip()[:60] or "Subset"
     path = target(document, cell_id, name)
     kwargs = {"where": where, "label": _slug(name), "outputDir": path,
@@ -177,7 +194,8 @@ def plan(document, work, p, cell_id) -> dict:
     return {"key": "tl.subset", "kwargs": kwargs, "label": None, "before": [],
             # The columns it reads: a rewrite of any of them (regions updated,
             # cell types rerun) marks it outdated by the usual rule.
-            "inputs": {f"where:{column}": column for column in where},
+            "inputs": {f"where:{column}": column for column in (subsets.columns_read(where)
+                                                                 if subsets.is_expression(where) else where)},
             "derives": True, "conditions": conditions, "data": data}
 
 

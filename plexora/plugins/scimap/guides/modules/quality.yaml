@@ -11,8 +11,8 @@ intro:
     Every spatial result counts neighbors. A few hundred false {units} in one corner can change
     those counts, so it is worth finding them before anything depends on them.
   how: >-
-    Keep the suggested settings and press Run. Look at the map of flagged {units}, then choose
-    whether to leave them out of the steps that follow.
+    Keep the suggested settings and press Run, then open **Review findings**: each kind of flag on
+    its own page, with how many, where and the {units} themselves, and a keep or exclude for each.
 steps:
   - id: add
     title: Which {units} sit where no {unit} should?
@@ -61,8 +61,9 @@ steps:
         Strictness decides when a {unit} counts as crowded: how many median absolute deviations
         above its {sample}'s median neighbor count it must be. Lenient is 7, Standard 5, Strict 3.
       how: >-
-        Start with **Standard**. **Flag edge {units}**, under the form's other settings, also flags
-        {units} on the outer edge of the tissue, whose neighborhood is half missing.
+        Start with **Standard**. Edge {units}, whose neighborhood is half missing, are always measured;
+        **Suggest leaving edge {units} out**, under the form's other settings, only changes what the
+        review proposes for them.
       more: >-
         The bound is set from each {sample}'s own crowding, so a dense {sample} is not judged
         against a sparse one. Strictness sets the size and nuclear-stain bounds the same way: 7, 5
@@ -84,9 +85,8 @@ steps:
       more: >-
         Size and stain are judged against each {sample}'s own median, so a {sample} that stains
         brighter is not flagged for it; a {sample} whose {units} as a whole differ from the others
-        is flagged as an odd image. Each {unit} gets one reason: image QC first, then position,
-        then the odd image, size and a faint nucleus. Each check's own verdict stays in its own
-        column.
+        is flagged as an odd image. Each check's verdict stays in its own column, so the review
+        can show where they overlap and count a {unit} with two flags once.
     advance: manual
   - id: run
     title: Run the check
@@ -99,34 +99,21 @@ steps:
         or keep the earlier result.
     complete: {when: {cell: {ref: "@add", is: result}}, on: click}
     advance: auto
-  - id: perimage
-    title: How many were flagged, and why
-    target: {anchor: cell.figure, cell: "@add", panel: perimage}
+  - id: review
+    title: Review what was flagged
+    target: {anchor: cell.result, cell: "@add"}
     text:
       look: |-
-        The headline counts the flagged {units} and the reason for each: image QC, isolated,
-        crowded, odd image, size or a faint nucleus. It also says which {sample}s had image QC to bring back.
+        The step says how many {units} carry a flag. **Review findings** opens each kind of flag on
+        its own: what it is and why the {units} were flagged, how many and in which {sample}s, the
+        distribution with its cut-off, the map, and the {units} themselves cut out of the image.
 
-        Compare the {sample}s: one far above the others is worth opening on the tissue.
+        Every finding starts not reviewed. Decide keep or exclude for each, or take the suggestions
+        in one step on the Summary.
       more: >-
-        Nothing is deleted, and no later step leaves the flagged {units} out by itself. The flags
-        are a column you can show on the tissue, color plots by, or use to judge whether a result
-        rests on a problem area. **Leave flagged cells out**, under the result, adds a Subset step
-        that keeps the {units} that passed, for the steps that follow.
-    advance: manual
-  - id: tissue
-    title: Where the flagged {units} are
-    target: {anchor: cell.figure, cell: "@add", panel: tissue}
-    text:
-      look: >-
-        Look at the edge of the tissue, at folds and tears, and at empty background. Flags
-        scattered evenly through healthy tissue suggest the radius or strictness does not suit
-        this data.
-      more: >-
-        A sparse region is not always an artifact: an isolated {unit} in sparse stroma can be
-        real. Judge the flags against the image, not only the count.
-      next: >-
-        **View in tissue** below shows the same flags on the image itself.
+        Nothing is deleted. Apply makes one Subset step, Passed quality, from your decisions, with a
+        {unit} flagged twice counted once; the Summary shows what it changes per {sample} and per
+        cell type before you apply. Review again at any time: Apply then updates the same step.
     advance: manual
   - id: next
     title: What next

@@ -1227,6 +1227,9 @@ def _cell_view(cell, document, work, roles):
     followups = _followups(cell, document)
     if followups:
         out["followups"] = followups
+    status = review_status(document, cell)
+    if status:
+        out["review_status"] = status
     # The stored run id becomes a yes or no for the page: an older run's choice is not this run's.
     out.pop("flags_ignored", None)
     if flags_ignored(document, cell):
@@ -1383,29 +1386,9 @@ def _derived_view(derived, cell, why) -> dict:
 
 
 def _followups(cell, document) -> list:
-    """Actions a result offers next, each a prefilled step to add after it:
-    `[{label, tool, params, count}]`. Check quality offers to leave the
-    flagged cells out (a Subset step keeping `keep`)."""
-    run = cell.get("run") or {}
-    if run.get("status") != "done" or cell.get("tool") != "quality":
-        return []
-    label = (run.get("effective") or {}).get("label")
-    if not label:
-        return []
-    where = {label: ["keep"]}
-    subset = _leave_out_step(document, label)
-    if subset is not None:
-        # Offered once: the step is there (whichever reasons it kept). Once it
-        # has run, the bar says what was done, in the past tense (UX-R5-04).
-        applied = _left_out(document, subset)
-        return [applied] if applied else []
-    # `column`: the page lists the result's `reasons` to choose from; a reason
-    # left unticked is kept, so its value joins "keep" in the condition.
-    # `kept_by_default`: reasons that start unticked (BIOLOGIST-R5-04: an
-    # isolated or crowded cell is often a real one, an infiltrating lymphocyte).
-    return [{"label": "Leave flagged cells out", "tool": "subset",
-             "params": {"where": where, "name": "Passed quality"}, "count": where,
-             "column": label, "run": True, "kept_by_default": list(KEPT_FLAGS)}]
+    """Actions a result offers next, each a prefilled step to add after it. Check quality's flagged cells are
+    decided in its QC review (`qcreview`), whose state the card reads from `review_status`: none here."""
+    return []
 
 
 #: Check quality's reasons the leave-out keeps unless ticked ("kept, flagged"):
@@ -1413,12 +1396,47 @@ def _followups(cell, document) -> list:
 KEPT_FLAGS = ("isolated", "crowded")
 
 
-def _leave_out_step(document, label):
-    """The Subset step that reads Check quality's flag column `label`, or None."""
+def _leave_out_step(document, label, cell_id=None):
+    """The Subset step that leaves Check quality's flagged cells out: the one its QC review made
+    (`params.review.cell`, when `cell_id` names the step, else the run whose label it is), else an older one
+    that reads its flag column `label`, or None."""
+    owners = {cell_id} if cell_id else {c["id"] for c in document.get("cells") or [] if c.get("tool") == "quality"
+                                        and ((c.get("run") or {}).get("effective") or {}).get("label") == label}
     for other in document.get("cells") or []:
-        if other.get("tool") == "subset" and label in ((other.get("params") or {}).get("where") or {}):
+        made = (other.get("params") or {}).get("review") or {}
+        if other.get("tool") == "subset" and made.get("cell") in owners:
+            return other
+    for other in document.get("cells") or []:
+        where = (other.get("params") or {}).get("where") or {}
+        if other.get("tool") == "subset" and isinstance(where, dict) and label in where:
             return other
     return None
+
+
+def review_status(document, cell) -> dict | None:
+    """Where a Check quality step's QC review stands, for its card: `{state: open|draft|applied|stale,
+    reviewed, excluded, kept, n, subset}`. None before a finished run."""
+    run = cell.get("run") or {}
+    if cell.get("tool") != "quality" or run.get("status") != "done" or not run.get("run_id"):
+        return None
+    review = cell.get("review") or {}
+    applied = review.get("applied") or {}
+    decided = {k: v for k, v in (review.get("decisions") or {}).items()
+               if isinstance(v, dict) and v.get("choice") in ("exclude", "keep")}
+    out = {"state": "open", "reviewed": len(decided) if review.get("run_id") == run["run_id"] else 0}
+    if applied:
+        out.update(excluded=applied.get("excluded"), kept=applied.get("kept"), n=applied.get("n"),
+                   subset=applied.get("subset"),
+                   out=sum(1 for v in (applied.get("decisions") or {}).values() if v.get("choice") == "exclude"),
+                   kept_findings=sum(1 for v in (applied.get("decisions") or {}).values()
+                                     if v.get("choice") == "keep"))
+        out["state"] = "applied" if applied.get("run_id") == run["run_id"] else "stale"
+    elif out["reviewed"]:
+        out["state"] = "draft"
+    flagged = _flagged_count(document, run)
+    if flagged is not None:
+        out["flagged"] = flagged
+    return out
 
 
 def _left_out(document, subset) -> dict | None:
@@ -1762,6 +1780,11 @@ def _apply(document, op):
             c["collapsed"] = bool(op.get("collapsed"))
     elif kind == "dismiss_interrupted":
         _find(document, op["id"]).pop("interrupted", None)
+    elif kind == "set_review":
+        # The QC review's draft decisions on a Check quality step (qcreview): saved as they are made.
+        from plexora.plugins.scimap.server import qcreview
+
+        qcreview.set_review(document, op)
     elif kind == "ignore_flags":
         # Check quality's flags kept and no longer said after it, for this run only (`flags_ignored`).
         cell = _find(document, op["id"])
@@ -1999,15 +2022,15 @@ def _flagged_note(document, cell, mine, index) -> dict | None:
         if (other.get("data_id") or MAIN) != mine:
             return None
         label = (run.get("effective") or {}).get("label")
-        if not label or _leave_out_step(document, label) is not None or flags_ignored(document, other):
+        if not label or _leave_out_step(document, label, other["id"]) is not None \
+                or flags_ignored(document, other):
             return None
         flagged = _flagged_count(document, run)
         if not flagged:
             return None
+        # The one click opens Check quality's QC review; its Apply moves this step onto Passed quality.
         return {"text": f"Includes {flagged:,} flagged cells.", "data_id": None, "name": "Passed quality",
-                "quality": other["id"], "flagged": flagged,
-                "leave_out": {"tool": "subset", "after": other["id"],
-                              "params": {"where": {label: ["keep", *KEPT_FLAGS]}, "name": "Passed quality"}}}
+                "quality": other["id"], "flagged": flagged, "review": other["id"]}
     return None
 
 
@@ -2022,7 +2045,7 @@ def flags_ignored(document, cell) -> bool:
     if cell.get("flags_ignored") not in (True, run["run_id"]):
         return False
     label = (run.get("effective") or {}).get("label")
-    return not (label and _leave_out_step(document, label) is not None)
+    return not (label and _leave_out_step(document, label, cell["id"]) is not None)
 
 
 def _flagged_count(document, run) -> int:

@@ -117,17 +117,15 @@ def test_the_export_gives_each_data_object_a_variable(monkeypatch):
     assert line == 'adata_tumour = sm.tl.subset(adata, where={"ROI": ["Tumor"]}, label=\'tumour\')'
 
 
-def test_check_quality_offers_to_leave_the_flagged_cells_out():
+def test_check_quality_leaves_the_flagged_cells_to_its_review():
     doc = document()
-    quality = {"id": "q", "tool": "quality", "run": {"status": "done", "effective": {"label": "spatialOutlier"}}}
+    quality = {"id": "q", "tool": "quality",
+               "run": {"status": "done", "run_id": "r1", "effective": {"label": "spatialOutlier"}}}
     doc["cells"].append(quality)
-    offer = notebooks._followups(quality, doc)
-    assert offer == [{"label": "Leave flagged cells out", "tool": "subset",
-                      "params": {"where": {"spatialOutlier": ["keep"]}, "name": "Passed quality"},
-                      "count": {"spatialOutlier": ["keep"]}, "column": "spatialOutlier", "run": True,
-                      "kept_by_default": ["isolated", "crowded"]}]
+    assert notebooks._followups(quality, doc) == []
+    assert notebooks.review_status(doc, quality)["state"] == "open"
     doc["cells"].append({"id": "s", "tool": "subset", "params": {"where": {"spatialOutlier": ["keep"]}}})
-    assert notebooks._followups(quality, doc) == [], "offered once"
+    assert notebooks._leave_out_step(doc, "spatialOutlier", "q")["id"] == "s", "an older leave-out is found"
 
 
 def test_missing_files_are_found_nearby_or_listed(monkeypatch, tmp_path):

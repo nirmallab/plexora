@@ -146,6 +146,14 @@ def check_line(tool, body, document=None, cell=None) -> dict | None:
         if document is not None and cell is not None:
             from plexora.plugins.scimap.server import notebooks
 
+            status = notebooks.review_status(document, cell) or {}
+            if status.get("state") == "applied" and status.get("n"):
+                out_pct = 100.0 * (status.get("excluded") or 0) / max(int(status["n"]), 1)
+                kept = status.get("kept")
+                if not status.get("excluded"):
+                    return {"tone": "ok", "text": "Reviewed: every finding kept." + uses}
+                return {"tone": "ok", "text": f"Reviewed: {status['excluded']:,} cells left out ({out_pct:.1f}%), "
+                                              f"{kept:,} stay in Passed quality." + uses}
             if notebooks.flags_ignored(document, cell):
                 return {"tone": "ok", "text": "Flags ignored." + uses}
         slide = body.get("slide_effect") or {}
@@ -157,7 +165,7 @@ def check_line(tool, body, document=None, cell=None) -> dict | None:
                                             f"{pct:.1f}% of cells flagged." + uses}
         if pct > FLAGGED_PCT:
             return {"tone": "warn", "text": f"Check this first: {pct:.1f}% of cells are flagged. "
-                                            "Look at where they sit before leaving them out." + uses}
+                                            "Review the findings before leaving them out." + uses}
         return {"tone": "ok", "text": f"Looks fine: {pct:.1f}% of cells flagged." + uses}
     return None
 
@@ -321,10 +329,14 @@ def _leave_outs(cells, quality_cells) -> list:
     (they read a Check quality run's flag column): part of its stage."""
     labels = {((c.get("run") or {}).get("effective") or {}).get("label") for c in quality_cells}
     labels.discard(None)
-    if not labels:
+    owners = {c["id"] for c in quality_cells}
+    if not labels and not owners:
         return []
+    # The QC review's Passed quality step names its Check quality step; an older leave-out reads its column.
     return [c for c in cells if c.get("tool") == "subset"
-            and labels & set(((c.get("params") or {}).get("where") or {}))]
+            and (((c.get("params") or {}).get("review") or {}).get("cell") in owners
+                 or (isinstance((c.get("params") or {}).get("where"), dict)
+                     and labels & set((c.get("params") or {}).get("where") or {})))]
 
 
 def stages(document, work, bits, wf=None) -> list:

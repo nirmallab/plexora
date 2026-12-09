@@ -688,8 +688,9 @@ TOOLS = {
                    _f("cells", "Size and nuclear stain", "toggle", True,
                       help="Flag cells far from their image's usual size and nuclear stain (on spatial RNA, "
                            "transcripts and control share). Also flags images whose cells differ as a whole."),
-                   _f("edge", "Flag edge cells", "toggle", False, group="advanced",
-                      help="Also flag cells on the outer edge of the tissue."),
+                   _f("edge", "Suggest leaving edge cells out", "toggle", False, group="advanced",
+                      help="Edge cells are always measured; this sets what the review suggests for them. "
+                           "You decide in the review."),
                    _f("nuclear", "Nuclear stain", "column", None, role="nuclear", optional=True,
                       group="advanced",
                       empty="No channel is named like a nuclear stain (DNA, DAPI, Hoechst), so the faint-nucleus "
@@ -993,7 +994,10 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
         fold({column: "fail", label: "keep"}, QUALITY_REASONS["images"])
         checks["images"] = column
     if area:
-        fold({bound("size", ranges={area: both}): "fail", label: "keep"}, QUALITY_REASONS["size"])
+        # Too small and too large are two findings with their own cut-off (the QC review): one call each.
+        fold({bound("small", ranges={area: {"minMads": k}}): "fail", label: "keep"}, QUALITY_REASONS["size"])
+        fold({bound("large", ranges={area: {"maxMads": k}}): "fail", label: "keep"}, QUALITY_REASONS["size"])
+        checks["size_split"] = True
     if dna:
         stain = {dna: {"minMads": k}}
         fold({(bound("dna", ranges=stain) if in_obs else bound("dna", markers=stain)): "fail", label: "keep"},
@@ -1006,7 +1010,8 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
         if controls:
             fold({bound("controls", ranges={CONTROL_SHARE: {"maxMads": k}}): "fail", label: "keep"},
                  QUALITY_REASONS["controls"])
-    checks.update(size=area, dna=dna, mads=k, image_mads=whole if "images" in checks else None,
+    checks.update(size=area, dna=dna, dna_source="obs" if in_obs else "marker", mads=k,
+                  image_mads=whole if "images" in checks else None,
                   per_image=True, transcripts=bool(rna), controls=bool(controls), n_images=n_images)
 
 
@@ -2966,9 +2971,19 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         before.append({"key": "sp.spatialQcMetrics", "label": qc,
                        "kwargs": {"radius": float(p.get("radius", 30)), "graphMethod": "radius",
                                   "label": qc, "imageId": image, **xy}})
-        kwargs = {"metrics": qc, "nDeviations": STRICTNESS.get(p.get("strict"), 5.0),
+        k = STRICTNESS.get(p.get("strict"), 5.0)
+        # Crowded on a column of its own: the main column holds one reason per cell, so a crowded cell that
+        # image QC also excluded would read "image QC" there (the QC review counts every flag a cell has).
+        crowded = f"{label}_crowded"
+        before.append({"key": "sp.filterSpatialOutliers", "label": crowded,
+                       "writes": [f"obs:{crowded}", f"uns:{crowded}_params"],
+                       "kwargs": {"metrics": qc, "minNeighbors": None, "nDeviations": k, "dropEdge": False,
+                                  "removeCells": False, "label": crowded, "imageId": image}})
+        kwargs = {"metrics": qc, "nDeviations": k,
                   "dropEdge": bool(p.get("edge")), "removeCells": False, "label": label,
                   "imageId": image}
+        checks.update(position={"metrics": qc, "crowded": crowded, "min_neighbors": 1, "mads": k,
+                                "edge": bool(p.get("edge"))})
         quality = checks
     elif tool_id in ("region_enrichment", "region_expression"):
         found = columns_for("regions", roles, work)
@@ -4537,7 +4552,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += _pseudobulk_chips(k)
     elif tool_id == "quality":
         word = {7.0: "Lenient", 5.0: "Standard", 3.0: "Strict"}.get(float(k.get("nDeviations", 5.0)), "Custom")
-        out += [word, "Edge cells flagged" if k.get("dropEdge") else "Edge cells kept"]
+        out += [word, "Edge cells suggested out" if k.get("dropEdge") else "Edge cells suggested kept"]
         checks = eff.get("checks") or {}
         if checks.get("image"):
             n = len(checks["image"])

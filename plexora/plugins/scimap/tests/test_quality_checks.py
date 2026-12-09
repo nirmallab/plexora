@@ -49,8 +49,12 @@ def test_the_checks_run_before_and_fold_into_the_reasons_after(supported, tails)
     eff = tools.effective("quality", {"strict": "strict"}, WORK, DOC, "q")
     label = eff["label"]
     assert eff["key"] == "sp.filterSpatialOutliers"
+    # Crowded is measured on a column of its own after the spatial metrics (the QC review counts every flag).
     assert [b["key"] for b in eff["before"]] == ["hl.syncFromViewer", "pp.filterCells", "pp.filterCells",
-                                                 "sp.spatialQcMetrics"]
+                                                 "sp.spatialQcMetrics", "sp.filterSpatialOutliers"]
+    crowded = eff["before"][-1]
+    assert crowded["kwargs"]["minNeighbors"] is None and crowded["kwargs"]["label"] == f"{label}_crowded"
+    assert crowded["kwargs"]["nDeviations"] == 3.0 and crowded["kwargs"]["dropEdge"] is False
     sync, size, dna = eff["before"][:3]
     # Plexora's QC, for the one image that has it, from this server's own store.
     assert sync["kwargs"]["what"] == ["qc"] and sync["kwargs"]["subset"] == ["b"]
@@ -73,17 +77,19 @@ def test_the_checks_run_before_and_fold_into_the_reasons_after(supported, tails)
 
 def test_a_chosen_stain_and_switched_off_checks(supported, tails):
     eff = tools.effective("quality", {"nuclear": "DNA2", "image_qc": False}, WORK, DOC, "q")
-    assert [b["key"] for b in eff["before"]] == ["pp.filterCells", "pp.filterCells", "sp.spatialQcMetrics"]
+    assert [b["key"] for b in eff["before"]] == ["pp.filterCells", "pp.filterCells", "sp.spatialQcMetrics",
+                                                 "sp.filterSpatialOutliers"]
     assert eff["before"][1]["kwargs"]["markers"] == {"DNA2": {"minPercentile": 1.0}}
     eff = tools.effective("quality", {"cells": False, "image_qc": False}, WORK, DOC, "q")
-    assert [b["key"] for b in eff["before"]] == ["sp.spatialQcMetrics"] and "after" not in eff
+    assert [b["key"] for b in eff["before"]] == ["sp.spatialQcMetrics", "sp.filterSpatialOutliers"] \
+        and "after" not in eff
 
 
 def test_no_area_no_stain_and_counts_data_have_nothing_to_cut(supported, tails):
     bare = {**WORK, "markers": ["CD3", "CD8"], "columns": []}
     eff = tools.effective("quality", {"image_qc": False}, bare, DOC, "q")
-    assert [b["key"] for b in eff["before"]] == ["sp.spatialQcMetrics"]
-    assert eff["checks"] == {"size": None, "dna": None, "tail": 1.0}
+    assert [b["key"] for b in eff["before"]] == ["sp.spatialQcMetrics", "sp.filterSpatialOutliers"]
+    assert {k: v for k, v in eff["checks"].items() if k != "position"} == {"size": None, "dna": None, "tail": 1.0}
     # Counts data has no stain to read.
     assert tools.nuclear_marker(None, {**WORK, "data_mode": "st-cell"}) is None
     assert tools.nuclear_choices({**WORK, "data_mode": "st-spot"}) == []
@@ -96,7 +102,8 @@ def test_an_older_scimap_pro_runs_the_spatial_check_alone_and_says_why(monkeypat
     real = install.supports
     monkeypatch.setattr(install, "supports", lambda f: False if f == "quality_checks" else real(f))
     eff = tools.effective("quality", {}, WORK, DOC, "q")
-    assert [b["key"] for b in eff["before"]] == ["sp.spatialQcMetrics"] and "after" not in eff
+    assert [b["key"] for b in eff["before"]] == ["sp.spatialQcMetrics", "sp.filterSpatialOutliers"] \
+        and "after" not in eff
     assert "newer SCIMAP Pro" in results._quality_checks_note(eff)
 
 
