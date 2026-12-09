@@ -1857,7 +1857,7 @@ def tissue_labels(notebook_id, project, level, x, y):
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/edges.bin", methods=["GET"])
 @_guarded
 def embedding_edges(notebook_id):
-    """Neighbouring cells of one image, as row pairs: within `radius`, or each cell's `knn` nearest; with
+    """Neighboring cells of one image, as row pairs: within `radius`, or each cell's `knn` nearest; with
     `column`, `a`, `b`, only pairs of an `a` and a `b` cell."""
     args = request.args
     number = lambda k: float(args[k]) if args.get(k) not in (None, "") else None  # noqa: E731

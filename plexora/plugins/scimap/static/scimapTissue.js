@@ -194,7 +194,7 @@ window.ScimapTissue = (function () {
     // -- painting a mask tile from the cells' colours --------------------------------------------------------------
 
     /** Paint one label tile: each cell outlined (and filled) in its colour from `lut` (packed RGBA by mask label,
-     *  0 = not drawn). A pixel is on the outline when a neighbour in the tile holds another label. */
+     *  0 = not drawn). A pixel is on the outline when a neighbor in the tile holds another label. */
     function paintLabels(rendered, tile, lut, mode, fillAlpha, white) {
         const w = rendered.canvas.width, h = rendered.canvas.height;
         rendered.clearRect(0, 0, w, h);

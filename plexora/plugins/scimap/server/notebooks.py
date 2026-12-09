@@ -5844,7 +5844,7 @@ def overlay_column(notebook_id, column, cell_id=None) -> dict:
 
 def embedding_edges(notebook_id, image, *, column=None, a=None, b=None, radius=None, knn=None, cell_id=None,
                     data_id=None) -> bytes:
-    """Neighbouring cells of one image as row pairs (the tissue viewer's edge layer)."""
+    """Neighboring cells of one image as row pairs (the tissue viewer's edge layer)."""
     from plexora.plugins.scimap.server import embedding
 
     _, work = _embedding_work(notebook_id, cell_id, data_id=data_id)

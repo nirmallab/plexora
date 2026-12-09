@@ -167,8 +167,26 @@ window.ScimapEmbed = (function () {
                 nameOf && code !== MISSING ? N.tag(nameOf(name), { focusable: false }) : null),
             h("span.sm-emb-legend-n", null, fmt(count)), h("span.sm-emb-legend-p", null, pct(count, sel ? sel.total : o.n || 0))));
         });
+        if (codes.length > LEGEND_SEARCH) {
+            // Many groups: a search over their names, kept across repaints (a colour, a selection).
+            const filter = () => {
+                const q = (legend.smQuery || "").trim().toLowerCase();
+                list.querySelectorAll(".sm-emb-legend-row").forEach((row) => {
+                    row.hidden = Boolean(q) && !row.textContent.toLowerCase().includes(q);
+                });
+            };
+            const search = h("input.sm-emb-legend-search", { type: "search", placeholder: "Search " + codes.length + " groups",
+                "aria-label": "Search the groups", value: legend.smQuery || "", spellcheck: "false", autocomplete: "off" });
+            search.addEventListener("input", () => { legend.smQuery = search.value; filter(); });
+            search.addEventListener("keydown", (e) => e.stopPropagation());
+            legend.append(search);
+            filter();
+        }
         legend.append(list);
     }
+
+    //: Past this many groups a legend has a search.
+    const LEGEND_SEARCH = 12;
 
     //: The picker's one-click colours: SCIMAP Pro's Okabe-Ito, then a grey (palette.py).
     const PICK_PRESETS = [
@@ -701,10 +719,14 @@ window.ScimapEmbed = (function () {
                     : h("div.sm-emb-bar", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
                         this.imageField, this.keyField, this.roiButton, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer,
                         this.panelToggle, this.o.download ? this.downloadButton : null, this.fullButton);
-                // The legend in its own column beside the plot: it never covers cells.
-                this.legendCol = h("div.sm-emb-legcol", null, this.legend);
+                // The legend floats on the plot as glass (owner, 2026-12-09): the plot takes the whole width, the
+                // legend folds to its title, and is nearly clear until the pointer is on it. Its extras (a
+                // distance map's Linear / Log) go in the bar.
+                this.legendCol = null;
+                this.legend.classList.add("sm-glass", "is-floating");
+                this.plot.append(this.legend);
                 this.body = h("div.sm-emb-body" + (this.panelOpen ? "" : ".is-closed"), null,
-                    h("div.sm-emb-stage", null, h("div.sm-emb-row", null, this.plot, this.legendCol)),
+                    h("div.sm-emb-stage", null, h("div.sm-emb-row", null, this.plot)),
                     this.external || !this.panel ? null : h("div.sm-emb-panel-wrap", null, this.panel));
                 append(this.root, this.bar, this.body, this.toast, this.tipNode);
                 this.paintPanelToggle();
@@ -971,6 +993,7 @@ window.ScimapEmbed = (function () {
             this.imageState.channels = this.imageChannels(frame);
             this.tissue.setChannels(this.imageState.channels);
             this.channelControls().set(frame, this.imageState.channels);
+            this.paintImageNav();
             this.paintCellsOnImage();
             this.loadLinks();
             if (parked) requestAnimationFrame(() => this.tissue && this.tissue.setView(parked));
@@ -986,6 +1009,7 @@ window.ScimapEmbed = (function () {
             this.root.classList.remove("has-image", "is-moving");
             this.links = null;
             if (this.chanUi) this.chanUi.hide();
+            if (this.nav) { this.nav.root.hidden = true; this.nav.chip.hidden = true; this.paintImageField(); }
             if (this.canvas) this.canvas.style.visibility = "";
             if (this.gl) { this.gl.fit(false); }
         }
@@ -1010,6 +1034,34 @@ window.ScimapEmbed = (function () {
                             this.roiCanvas, this.overlay];
             layers.forEach((c) => { if (c && c.width && c.height) g.drawImage(c, 0, 0, out.width, out.height); });
             return new Promise((resolve) => out.toBlob((blob) => resolve(blob), "image/png"));
+        }
+
+        /** The images of a multi-image dataset beside an Image overlay (scimapImageNav.js): it changes the one image
+         *  every map shows, in place of the bar's picker. The number beside each is its cells. */
+        async paintImageNav() {
+            const info = this.state.info;
+            const images = info && info.positions ? info.positions.images || [] : [];
+            const pick = window.ScimapImagePick;
+            if (!this.tissue || images.length < 2 || !window.ScimapImageNav || !pick || !this.plot.parentNode) return;
+            if (!this.nav) {
+                this.nav = window.ScimapImageNav.create({ notebookId: this.o.notebookId,
+                    display: (v) => pick.display(v), onPick: (v) => pick.set(v) });
+                this.plot.parentNode.insertBefore(this.nav.root, this.plot);
+                this.plot.append(this.nav.chip);
+            }
+            this.nav.root.hidden = false;
+            if (this.imageField) this.imageField.hidden = true;
+            this.nav.set({ images, current: this.state.image, metric: this.navMetric || null, metricLabel: "Cells" });
+            const column = info.image_column;
+            if (!column || this.navCounts === info.stamp) return;
+            try {
+                const got = await this.data.color(column, info.stamp);
+                const metric = {};
+                (got.meta.categories || []).forEach((v, k) => { metric[v] = (got.meta.counts || [])[k] || 0; });
+                this.navCounts = info.stamp;
+                this.navMetric = metric;
+                if (this.nav && this.tissue) this.nav.set({ images, current: this.state.image, metric, metricLabel: "Cells" });
+            } catch (err) { /* the list works without its numbers */ }
         }
 
         /** The image's channel cluster (scimapChannels.js), made once, top right of the plot. */
@@ -3246,6 +3298,7 @@ window.ScimapEmbed = (function () {
             this.imageSeq = (this.imageSeq || 0) + 1;
             this.closeImage(false);
             if (this.chanUi) this.chanUi.destroy();
+            if (this.nav) this.nav.destroy();
             if (this.gl) this.gl.destroy();
             this.gl = null;
             this.colorPicker.destroy();

@@ -715,7 +715,7 @@ def _rows_of(work, image, column, values):
 
 
 def edges(work, image, *, column=None, a=None, b=None, radius=None, knn=None) -> tuple[dict, np.ndarray]:
-    """Pairs of cells of one image that are neighbours: within `radius` (the working file's units), or each cell's
+    """Pairs of cells of one image that are neighbors: within `radius` (the working file's units), or each cell's
     `knn` nearest. With `column`, `a` and `b`, only pairs of an `a` cell and a `b` cell (the pair an interaction
     scores). `(meta, int32 [n*2] row pairs)`, at most MAX_PAIRS, the nearest first when cut."""
     from scipy.spatial import cKDTree
@@ -741,7 +741,7 @@ def edges(work, image, *, column=None, a=None, b=None, radius=None, knn=None) ->
     else:
         r = float(radius or 0)
         if not r > 0:
-            raise ValueError("A radius or a number of neighbours is needed.")
+            raise ValueError("A radius or a number of neighbors is needed.")
         pair = tree.query_pairs(r, output_type="ndarray")
         if not len(pair):
             return {**meta, "n": 0}, np.zeros(0, dtype=np.int32)
@@ -762,7 +762,7 @@ def edges(work, image, *, column=None, a=None, b=None, radius=None, knn=None) ->
 
 
 def links(work, image, *, column, source, target) -> tuple[dict, np.ndarray, np.ndarray]:
-    """Each `source` cell of one image joined to its nearest `target` cell: what a nearest-neighbour distance
+    """Each `source` cell of one image joined to its nearest `target` cell: what a nearest-neighbor distance
     measures, drawn. No `source`: every cell of the image (what Spatial distance measures from when no kind is
     chosen). `(meta, int32 [n*2] row pairs, float32 [n] distances)`."""
     from scipy.spatial import cKDTree

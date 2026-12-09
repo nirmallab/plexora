@@ -2550,3 +2550,245 @@
 .sm-chan-range {
     padding: 2px 2px 4px;
 }
+
+/* -- the legend, floating (light theme; the glass window's floats already) -- */
+
+/* Light glass over a map of cells alone; the dark glass above over an image. */
+.sm-emb.is-light:not(.has-image) {
+    --glass-idle-bg: rgba(255, 255, 255, 0.62);
+    --glass-idle-edge: rgba(43, 50, 75, 0.1);
+    --glass-frosted-bg: rgba(255, 255, 255, 0.92);
+    --glass-frosted-edge: rgba(43, 50, 75, 0.16);
+    --glass-moving-bg: rgba(255, 255, 255, 0.96);
+    --glass-ink: #2b324b;
+}
+
+/* Over an image the legend's own inks turn light. */
+.sm-emb.has-image .sm-emb-legend.sm-glass,
+.sm-emb.has-image .sm-chan-card {
+    --e-ink: rgba(255, 255, 255, 0.94);
+    --e-ink-2: rgba(255, 255, 255, 0.8);
+    --e-ink-3: rgba(255, 255, 255, 0.62);
+    --e-face-2: rgba(255, 255, 255, 0.1);
+    --e-edge: rgba(255, 255, 255, 0.16);
+}
+
+/* Top right, left of the zoom buttons; under the channels when an image is shown. */
+.sm-emb-legend.is-floating {
+    bottom: auto;
+    box-shadow: none;
+    max-height: calc(100% - 24px);
+    right: 52px;
+    top: 8px;
+    z-index: 5;
+}
+
+.sm-emb.has-image .sm-emb-legend.is-floating {
+    max-height: calc(100% - 64px);
+    top: 48px;
+}
+
+.sm-emb-legend.is-floating:hover,
+.sm-emb-legend.is-floating:focus-within {
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+
+.sm-emb-legend.is-floating.is-collapsed {
+    border-radius: 999px;
+    padding: 2px 6px;
+}
+
+/* A legend's search, past LEGEND_SEARCH groups. */
+.sm-emb-legend-search {
+    background: var(--e-face-2, rgba(0, 0, 0, 0.04));
+    border: 1px solid var(--e-edge);
+    border-radius: 6px;
+    color: inherit;
+    font: inherit;
+    margin: 2px 4px 4px;
+    padding: 4px 7px;
+}
+
+/* -- the images beside an Image overlay (scimapImageNav.js) --------------- */
+
+.sm-nav {
+    display: flex;
+    flex: none;
+    min-width: 0;
+    position: relative;
+}
+
+.sm-nav[hidden],
+.sm-nav.is-folded {
+    display: none;
+}
+
+.sm-nav-panel {
+    border: 1px solid var(--e-edge);
+    border-radius: 10px;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px 6px 6px;
+}
+
+.sm-nav-head {
+    align-items: center;
+    color: var(--e-ink);
+    display: flex;
+    font-size: 12px;
+    gap: 6px;
+    padding: 0 4px;
+}
+
+.sm-nav-count {
+    color: var(--e-ink-3);
+    flex: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.sm-nav-fold,
+.sm-nav-step,
+.sm-nav-chipname {
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    padding: 2px 6px;
+}
+
+.sm-nav-fold:hover,
+.sm-nav-step:hover,
+.sm-nav-chipname:hover {
+    background: var(--e-face-2);
+}
+
+.sm-nav-search {
+    background: var(--e-face-2);
+    border: 1px solid var(--e-edge);
+    border-radius: 6px;
+    color: var(--e-ink);
+    font: inherit;
+    font-size: 12px;
+    margin: 0 2px;
+    padding: 5px 8px;
+}
+
+.sm-nav-sorts {
+    display: flex;
+    gap: 2px;
+    padding: 0 2px;
+}
+
+.sm-nav-sort {
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--e-ink-3);
+    cursor: pointer;
+    flex: 1;
+    font-size: 11px;
+    padding: 3px 4px;
+}
+
+.sm-nav-sort.is-on {
+    background: var(--e-face-2);
+    border-color: var(--e-edge);
+    color: var(--e-ink);
+}
+
+.sm-nav-list {
+    flex: 1;
+    min-height: 120px;
+    outline: none;
+    overflow-y: auto;
+    position: relative;
+}
+
+.sm-nav-spacer {
+    position: relative;
+}
+
+.sm-nav-row {
+    align-items: center;
+    border-radius: 6px;
+    color: var(--e-ink-2);
+    cursor: pointer;
+    display: flex;
+    font-size: 12px;
+    gap: 8px;
+    height: 28px;
+    left: 0;
+    padding: 0 8px 0 10px;
+    position: absolute;
+    right: 0;
+}
+
+.sm-nav-row:hover {
+    background: var(--e-face-2);
+}
+
+/* The image shown: a quiet bar at the left and the name at full ink, nothing louder. */
+.sm-nav-row.is-current {
+    color: var(--e-ink);
+    font-weight: 600;
+}
+
+.sm-nav-row.is-current::before {
+    background: #3d7bff;
+    border-radius: 2px;
+    bottom: 7px;
+    content: "";
+    left: 2px;
+    position: absolute;
+    top: 7px;
+    width: 3px;
+}
+
+.sm-nav-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-nav-metric {
+    color: var(--e-ink-3);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.sm-nav-grip {
+    bottom: 0;
+    cursor: col-resize;
+    position: absolute;
+    right: -5px;
+    top: 0;
+    width: 8px;
+}
+
+/* Folded: a chip on the plot, top centre. */
+.sm-nav-chip {
+    align-items: center;
+    display: flex;
+    font-size: 12px;
+    gap: 2px;
+    left: 50%;
+    padding: 2px;
+    position: absolute;
+    top: 8px;
+    transform: translateX(-50%);
+    z-index: 6;
+}
+
+.sm-nav-chip[hidden] {
+    display: none;
+}
+
+.sm-emb-row:has(> .sm-nav:not([hidden]):not(.is-folded)) {
+    gap: 10px;
+}

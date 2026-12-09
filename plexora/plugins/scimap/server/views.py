@@ -1102,7 +1102,7 @@ DISTANCE_DEFAULTS = {"target_cells": DISTANCE_MIN_CELLS}
 def _cooccurrence(**fixed):
     def kw(c, o):
         out = dict(kind="heatmap", label=c.label, subsetPhenotype=_clean(o, "from"),
-                   subsetNeighbourPhenotype=_clean(o, "to"),
+                   subsetNeighborPhenotype=_clean(o, "to"),
                    clusterRows=_cluster(o, "name"), clusterColumns=_cluster(o, "name"))
         out.update(fixed)
         if out["kind"] != "heatmap":
@@ -1138,7 +1138,7 @@ SIGNIFICANCE_DEFAULTS = {"significant": lambda c: bool((getattr(c, "significance
 
 def _radii(c, o):
     return dict(kind="scale", label="spatialColocalization",
-                subsetPhenotype=_clean(o, "from"), subsetNeighbourPhenotype=_clean(o, "to"))
+                subsetPhenotype=_clean(o, "from"), subsetNeighborPhenotype=_clean(o, "to"))
 
 
 def _has_splits(c):
