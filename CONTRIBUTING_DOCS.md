@@ -256,6 +256,16 @@ node tools/docs/screenshots.mjs --base http://127.0.0.1:8791
 node tools/docs/screenshots.mjs --base http://127.0.0.1:8791 --only plugins/roi
 ```
 
+Another project's shots use the same runner: `--shots` names a table in the
+format of `tools/docs/shots.mjs` and `--out` the folder to write into. SCIMAP
+Pro's tutorials keep theirs next to the notebooks:
+
+```bash
+node tools/docs/screenshots.mjs --base http://127.0.0.1:8791 \
+  --shots ../scimappro/website/notebooks/media/shots.mjs \
+  --out ../scimappro/website/notebooks/media
+```
+
 A shot marked `manual: true` (the notebook cell) is taken by hand at the same
 size. Only public data appears on the site.
 

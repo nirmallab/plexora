@@ -2,9 +2,12 @@
 // Captures the documentation's screenshots from a running Plexora.
 //
 //   node tools/docs/screenshots.mjs --base http://127.0.0.1:8791 [--only a,b] [--headed]
+//                                   [--shots other/shots.mjs] [--out other/media]
 //
 // The shots are data, in tools/docs/shots.mjs: a page, the steps that set it
-// up, and the file it becomes under website/public/media/. Every shot renders
+// up, and the file it becomes under website/public/media/. `--shots` names
+// another table in the same format and `--out` another folder, so a sister
+// project's docs (SCIMAP Pro's tutorials) are captured by the same runner. Every shot renders
 // at 1280x800 CSS pixels and is saved at 2000x1250, so the interface reads at
 // the size the docs column shows it and <Media highlights> coordinates are in
 // that 2000x1250 space.
@@ -21,10 +24,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { SHOTS } from "./shots.mjs";
+import { SHOTS as PLEXORA_SHOTS } from "./shots.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.resolve(HERE, "..", "..", "website", "public", "media");
+const DEFAULT_OUT = path.resolve(HERE, "..", "..", "website", "public", "media");
+// Where shots are written; `--out` changes it for one run.
+let OUT = DEFAULT_OUT;
 const CHROME = process.env.PLEXORA_DOCS_CHROME || {
     darwin: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     win32: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -33,11 +38,13 @@ const VIEW = { width: 1280, height: 800, scale: 2000 / 1280 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function parseArgs(argv) {
-    const out = { headed: false, only: null, base: "" };
+    const out = { headed: false, only: null, base: "", shots: null, out: null };
     for (let i = 0; i < argv.length; i += 1) {
         if (argv[i] === "--base") out.base = argv[++i].replace(/\/$/, "");
         else if (argv[i] === "--only") out.only = new Set(argv[++i].split(","));
         else if (argv[i] === "--headed") out.headed = true;
+        else if (argv[i] === "--shots") out.shots = path.resolve(argv[++i]);
+        else if (argv[i] === "--out") out.out = path.resolve(argv[++i]);
     }
     if (!out.base) throw new Error("--base http://127.0.0.1:PORT is required");
     return out;
@@ -274,6 +281,9 @@ export async function run(page, base, shot) {
 
 async function main() {
     const args = parseArgs(process.argv.slice(2));
+    const SHOTS = args.shots ? (await import(pathToFileURL(args.shots).href)).SHOTS : PLEXORA_SHOTS;
+    if (args.out) OUT = args.out;
+    mkdirSync(OUT, { recursive: true });
     const todo = SHOTS.filter((s) => !s.manual && (!args.only || args.only.has(s.name)));
     const page = new Page();
     let failed = 0;
