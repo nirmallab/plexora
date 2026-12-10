@@ -207,7 +207,7 @@ def test_gate_saves_from_its_footer():
     acts = gate[gate.index("function saveActs(view)"):gate.index("function iconAct(")]
     # Done is the step's run (data-run), applying every changed gate; a moved gate is auto-saved, said by a tag
     # beside undo / redo, so there is no Save gate or Save all (owner, 2026-12-10).
-    assert 'C.runButton("Done", () => saveGates(view, null), { icon: "check" })' in acts
+    assert 'C.runButton("Done", () => done(view), { icon: "check" })' in acts
     assert "Save all" not in acts and '"Save gate"' not in acts
     assert 'h("span", null, "Auto-saved")' in acts
     assert "bar: C.stepBar(cell, ctx, { primary: saveBtn })" in acts

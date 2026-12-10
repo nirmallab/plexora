@@ -93,3 +93,46 @@ def test_refusals_read_as_plain_sentences_on_the_page():
     assert lines == ["b: the viewer's values don't match this dataset's, so CD3 and PANCK can't be shared with the viewer.",
                      "a: locked in the viewer, so CD8 can't be shared with the viewer.",
                      "a: the viewer refused it, so SMA can't be shared with the viewer."]
+
+
+_GMM_HARNESS = """
+const fs = require("fs");
+global.window = { ScimapDom: { h() {}, icon() {}, button() {}, n() {} } };
+global.document = { getElementById() { return null; }, querySelector() { return null; } };
+eval(fs.readFileSync(process.argv[1], "utf8"));
+const R = window.ScimapGate.rules;
+const c = JSON.parse(process.argv[2]);
+const g = { setup: c.setup, p: { drafts: c.drafts, images: null, mode: "same", autoGmm: c.autoGmm, layer: null, log: false } };
+const view = { g, stamp: "s" };
+Object.assign(R.gmmTable(g, "s"), c.gmm);
+process.stdout.write(JSON.stringify({ fill: R.gmmFill(view), pending: R.gmmPending(view) }));
+"""
+
+
+def _gmm(case):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    done = subprocess.run([node, "-e", _GMM_HARNESS, str(STATIC / "scimapGate.js"), json.dumps(case)],
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    return json.loads(done.stdout)
+
+
+def test_done_applies_gmm_only_where_there_is_no_gate_and_no_change():
+    """Done with Auto GMM on (owner 2026-12-10): a marker only looked at gets its GMM gate; a gate in the
+    viewer, a moved gate and a locked marker are kept as they are; an ungated marker not proposed yet is
+    pending (Done fetches it first)."""
+    case = {"autoGmm": True,
+            "setup": {"images": IMAGES, "markers": ["CD3", "CD8", "CD4", "SMA", "KI67"],
+                      "stored": {"CD3": {"a": 4.0}}, "status": {"SMA": "locked"}},
+            "drafts": {"CD8": {"a": {"value": 2.0, "base": None}}},
+            "gmm": {"CD3": {"a": 3.0, "b": 3.5}, "CD8": {"a": 1.0, "b": 1.5}, "CD4": {"a": 5.0, "b": 5.5},
+                    "SMA": {"a": 6.0, "b": 6.5}}}
+    got = _gmm(case)
+    assert got["fill"] == {"CD3": {"b": {"value": 3.5, "base": None}},
+                           "CD8": {"b": {"value": 1.5, "base": None}},
+                           "CD4": {"a": {"value": 5.0, "base": None}, "b": {"value": 5.5, "base": None}}}
+    assert got["pending"] == ["CD3", "CD8", "CD4", "KI67"]
+    case["autoGmm"] = False
+    assert _gmm(case) == {"fill": {}, "pending": []}

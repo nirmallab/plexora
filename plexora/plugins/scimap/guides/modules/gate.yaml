@@ -90,8 +90,9 @@ steps:
     target: {anchor: gate.save}
     text:
       how: >-
-        Every gate you move is auto-saved here. Press **Done** to apply the changed gates; a gate not
-        applied yet is not used anywhere else.
+        Every gate you move is auto-saved here. Press **Done** to apply the changed gates; with Auto GMM
+        on, Done also applies the GMM gate to every marker you left without one. A gate not applied yet
+        is not used anywhere else.
       done: Gates are applied. Cell types from gates reads them.
     complete: {when: {gates: {min: 1}}, on: click}
     advance: auto

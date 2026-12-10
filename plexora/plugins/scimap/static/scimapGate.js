@@ -156,6 +156,69 @@ window.ScimapGate = (function () {
         return !(g.p.drafts[m] && Object.keys(g.p.drafts[m]).length) && !images(g).some((img) => stored(g, m, img) !== null);
     }
 
+    /** Done with Auto GMM on: the GMM proposal for every marker and image with no gate and no change of the
+     *  person's, so a marker only looked at is applied as its plot showed it, never left ungated (owner,
+     *  2026-12-10). A gate in the viewer, a moved one and a locked marker are never replaced.
+     *  `{marker: {image: draft}}`. */
+    function gmmFill(view) {
+        const { g } = view;
+        if (!g.p.autoGmm || !g.setup || view.stamp === undefined) return {};
+        const table = gmmTable(g, view.stamp);
+        const all = (g.setup.images || []).map((i) => i.name);
+        const out = {};
+        (g.setup.markers || []).forEach((m) => {
+            const per = table[m];
+            if (!per || locked(g, m)) return;
+            all.forEach((img) => {
+                const v = per[img];
+                if (typeof v !== "number" || !isFinite(v) || stored(g, m, img) !== null || draft(g, m, img)) return;
+                (out[m] = out[m] || {})[img] = { value: v, base: null };
+            });
+        });
+        return out;
+    }
+
+    /** Markers Done would gate by GMM: proposed and fillable, or ungated with no proposal fetched yet. */
+    function gmmPending(view) {
+        const { g } = view;
+        if (!g.p.autoGmm || !g.setup || view.stamp === undefined) return [];
+        const table = gmmTable(g, view.stamp);
+        const fill = gmmFill(view);
+        return (g.setup.markers || []).filter((m) => m in fill || (!(m in table) && !locked(g, m) && ungated(g, m)));
+    }
+
+    /** The footer's Done: fetch the proposals Auto GMM has not reached yet, take them as changes (one undo
+     *  step), then apply every change. */
+    async function done(view) {
+        const { g, ctx } = view;
+        if (g.p.autoGmm && g.setup && view.stamp !== undefined) {
+            const key = gmmKey(g, view.stamp);
+            const table = gmmTable(g, view.stamp);
+            const todo = (g.setup.markers || []).filter((m) => !(m in table) && !locked(g, m) && ungated(g, m));
+            if (todo.length) {
+                view.refs.save.disabled = true;
+                try {
+                    for (let i = 0; i < todo.length; i += 4) await fetchGmm(view, todo.slice(i, i + 4));
+                    // Ones Auto GMM was already fetching: wait for them (a minute at most).
+                    for (let t = 0; t < 300 && todo.some((m) => shared.gmmBusy.has(key + "|" + m)); t += 1) {
+                        await new Promise((r) => setTimeout(r, 200));
+                    }
+                } catch (err) {
+                    ctx.toast("GMM gates could not be proposed: " + err.message);
+                    update(view);
+                    return false;
+                }
+            }
+        }
+        const fill = gmmFill(view);
+        if (Object.keys(fill).length) {
+            pushUndo(g);
+            Object.entries(fill).forEach(([m, per]) => { g.p.drafts[m] = Object.assign(g.p.drafts[m] || {}, per); });
+            commit(view);
+        }
+        return saveGates(view, null);
+    }
+
     /** Auto GMM: every marker without a gate, the ones ahead of the user
      *  first, a few at a time so the server stays free for the plots. */
     async function autoGmm(view) {
@@ -723,7 +786,7 @@ window.ScimapGate = (function () {
         const auto = h("span.sm-gate-auto", { hidden: true,
             "data-tooltip": "Your gate moves are kept as you make them. Done applies them to the viewer and the next steps." },
         icon("check", "xs"), h("span", null, "Auto-saved"));
-        const saveBtn = C.runButton("Done", () => saveGates(view, null), { icon: "check" });
+        const saveBtn = C.runButton("Done", () => done(view), { icon: "check" });
         view.refs.undo = undo;
         view.refs.redo = redo;
         view.refs.reset = reset;
@@ -1800,9 +1863,12 @@ window.ScimapGate = (function () {
         if (view.refs.save) {
             const changed = changedMarkers(g);
             const k = changed.length;
-            view.refs.save.disabled = !k || !g.setup.savable;
+            const filled = gmmPending(view).filter((m) => !changed.includes(m)).length;
+            const gmmText = filled ? "GMM gates for " + (filled === 1 ? "1 marker" : filled + " markers") + " with no gate" : "";
+            view.refs.save.disabled = (!k && !filled) || !g.setup.savable;
             view.refs.save.setAttribute("data-tooltip", !g.setup.savable ? "Explore only: these values can't be applied"
-                : k ? "Apply the " + (k === 1 ? changed[0] + " gate" : k + " changed gates") + " to the viewer and the next steps"
+                : k || filled ? "Apply " + [k ? "the " + (k === 1 ? changed[0] + " gate" : k + " changed gates") : "", gmmText]
+                    .filter(Boolean).join(", and ") + " to the viewer and the next steps"
                     : "Every gate is applied");
             view.refs.auto.hidden = !k;
             view.refs.undo.disabled = !g.undo.length;
@@ -2063,6 +2129,6 @@ window.ScimapGate = (function () {
 
     // `pairs`: the second marker's rules, for the tests (tests/test_gate_pairs.py); `rules`, the
     // drafts and counts (tests/test_gate_page_rules.py).
-    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count, refusalLines },
+    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count, refusalLines, gmmFill, gmmPending, gmmTable },
         pairs: { partnersIn, openingB, followB, yItems: (setup, p) => yItems({ setup, p }), pairOf: (setup, a, b) => pairOf({ setup }, a, b) } };
 })();
