@@ -620,3 +620,21 @@
 .sm-workspace .sb-result-big b { font-size: 17px; }
 .sm-workspace .sb-result-big span { font-size: 12px; }
 .sm-workspace .sb-result-sub { font-size: 11px; }
+
+/* Map or Image: the segmented choice in the head; the image under the cells in Image overlay. */
+.sm-workspace .sb-map-mode { flex: none; width: 112px; }
+.sm-workspace .sb-map-osd { inset: 0; pointer-events: none; position: absolute; }
+.sm-workspace .sb-map-osd .openseadragon-canvas { background: transparent !important; outline: none; }
+.sm-workspace .sb-map.has-image .sb-map-body {
+    --glass-idle-bg: rgba(16, 20, 28, 0.58);
+    --glass-idle-edge: rgba(255, 255, 255, 0.16);
+    --glass-frosted-bg: rgba(18, 22, 30, 0.78);
+    --glass-frosted-edge: rgba(255, 255, 255, 0.18);
+    --glass-moving-bg: rgba(18, 22, 30, 0.92);
+    --glass-ink: rgba(255, 255, 255, 0.94);
+    background: #000;
+}
+.sm-workspace .sb-map-body.is-moving .sm-glass { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* The image's name gives way first, so the head's buttons always fit. */
+.sm-workspace .sb-map-image { flex: 0 1 auto; min-width: 0; }
+.sm-workspace .sb-map-btn { flex: none; }

@@ -28,7 +28,7 @@ window.ScimapSubsetMap = (function () {
     function create(stage, options) {
         const o = options || {};
         const images = (o.images || []).map(String);
-        const place = Object.assign({ w: 360, h: 300, dx: MARGIN, dy: MARGIN, folded: false, wide: false }, stored());
+        const place = Object.assign({ w: 360, h: 300, dx: MARGIN, dy: MARGIN, folded: false, wide: false, mode: "map" }, stored());
         let image = place.image && images.includes(place.image) ? place.image : images[0] || null;
         let gl = null, mask = null, total = 0, n = 0, loading = null, drawing = null, shape = null;
         const cache = new Map();
@@ -40,15 +40,21 @@ window.ScimapSubsetMap = (function () {
             onclick: (e) => pickImage(e.currentTarget) }, h("span", null, image || ""), icon("chevD", "xs")) : null;
         const lassoBtn = h("button.sb-map-btn", { type: "button", "aria-label": "Draw a shape (L)", "data-tooltip": "Draw a shape (L)",
             "aria-pressed": "false", onclick: () => (drawing ? stopDrawing() : startDrawing(null)) }, icon("lasso", "xs"));
+        // Tissue map or Image overlay, the choice every map offers (short words: the panel is small).
+        const modeSeg = window.ScimapUi.segmented({ className: "sb-map-mode", label: "Tissue map or image overlay", value: place.mode,
+            choices: [{ value: "map", label: "Map", tip: "Tissue map: the cells" }, { value: "overlay", label: "Image", tip: "Image overlay: the cells over the image" }],
+            onChange: (v) => { place.mode = v; remember(Object.assign({}, place, { image })); syncImage(); } });
         const head = h("div.sb-map-head", null,
-            h("span.sb-map-title", null, "Tissue"), imageBtn, h("span.sb-grow"),
+            modeSeg.node, imageBtn, h("span.sb-grow"),
             lassoBtn,
-            h("button.sb-map-btn", { type: "button", "aria-label": "Fit", "data-tooltip": "Fit (F)", onclick: () => gl && gl.fit(true) }, icon("fit", "xs")),
+            h("button.sb-map-btn", { type: "button", "aria-label": "Fit", "data-tooltip": "Fit (F)", onclick: () => gl && cam().fit(true) }, icon("fit", "xs")),
             h("button.sb-map-btn", { type: "button", "aria-label": "Larger", "data-tooltip": "Over the tree",
                 onclick: () => { place.wide = !place.wide; layout(true); } }, icon("expand", "xs")),
             h("button.sb-map-btn", { type: "button", "aria-label": "Fold", "data-tooltip": "Fold", onclick: () => fold(true) }, icon("minus", "xs")));
         const grip = h("span.sb-map-grip", { "aria-hidden": "true" });
-        const body = h("div.sb-map-body", null, canvas, ink);
+        // The image under the cells (scimapTissue.js) in Image overlay: OpenSeadragon draws it and drives the camera.
+        const osdHost = h("div.sb-map-osd", { "aria-hidden": "true" });
+        const body = h("div.sb-map-body", null, osdHost, canvas, ink);
         const panel = h("section.sb-map", { "aria-label": "Tissue map" }, head, body, h("div.sb-map-foot", null, status), grip);
         const pill = h("button.sb-map-pill", { type: "button", onclick: () => fold(false) }, icon("map", "xs"), h("span", null, "Tissue"));
         stage.append(panel, pill);
@@ -56,6 +62,7 @@ window.ScimapSubsetMap = (function () {
         try {
             gl = window.ScimapScatterGL.create(canvas);
             gl.setStyle({ sel: ACCENT, rest: 1, base: 1.6 });
+            gl.onView = () => paintInk();
         } catch (err) {
             gl = null;
             body.replaceChildren(h("div.sb-map-none", null, "This browser cannot draw the map (WebGL2)."));
@@ -157,9 +164,59 @@ window.ScimapSubsetMap = (function () {
                 for (let i = 0; i < n; i += 1) rgba.set(REST, i * 4);
                 gl.setColors(rgba);
                 paintMask();
+                syncImage();
             } catch (err) {
                 status.textContent = err.message;
             }
+        }
+
+        // -- the image ----------------------------------------------------------------------------
+
+        let tissue = null, tissueImage = null, imageSeq = 0, chanUi = null, channels = null;
+        const cam = () => (tissue ? tissue.camera : gl);
+
+        async function syncImage() {
+            const seq = ++imageSeq;
+            const want = place.mode === "overlay" && gl && n && window.ScimapTissue && window.ScimapTissue.supported();
+            if (!want) { closeImage(); return; }
+            if (tissue && tissueImage === image) { tissue.follow(); return; }
+            let frame = null;
+            try { frame = (await window.ScimapApi.tissueFrame(o.notebookId, image || "")).frame; } catch (err) { frame = { none: true, link: err.message }; }
+            if (seq !== imageSeq || !gl) return;
+            closeImage();
+            if (!frame || frame.none) { status.textContent = (frame && frame.link) || "No image is linked to these cells."; return; }
+            tissue = window.ScimapTissue.create({
+                host: osdHost, frame, gl: () => gl,
+                tileUrl: (level, x, y, channel) => window.ScimapApi.tissueTileUrl(o.notebookId, frame, level, x, y, channel),
+                labelUrl: (level, x, y) => window.ScimapApi.tissueLabelUrl(o.notebookId, frame, level, x, y),
+                onMoving: (on) => body.classList.toggle("is-moving", on),
+                onView: () => paintInk(),
+            });
+            tissueImage = image;
+            panel.classList.add("has-image");
+            const dots = (window.ScimapEmbed && window.ScimapEmbed.IMAGE_DOTS) || { floor: 5, fill: 0.7 };
+            gl.setStyle({ floor: dots.floor, fill: dots.fill });
+            const have = new Set(frame.channels || []);
+            const kept = (channels || []).filter((c) => have.has(c.name));
+            const first = frame.nuclear || (frame.channels || [])[0];
+            channels = kept.length ? kept : (first ? [{ name: first, visible: true, color: "#3d7bff" }] : []);
+            tissue.setChannels(channels);
+            if (!chanUi && window.ScimapChannels) {
+                chanUi = window.ScimapChannels.create({ onChange: (list) => { channels = list; if (tissue) tissue.setChannels(list); } });
+                body.append(chanUi.root);
+            }
+            if (chanUi) chanUi.set(frame, channels);
+        }
+
+        function closeImage() {
+            if (!tissue) return;
+            tissue.close();
+            tissue = null;
+            tissueImage = null;
+            panel.classList.remove("has-image");
+            body.classList.remove("is-moving");
+            if (chanUi) chanUi.hide();
+            if (gl) { gl.setStyle({ floor: 0, fill: 0 }); gl.fit(false); }
         }
 
         function bit(bytes, i) { return (bytes[i >> 3] >> (i & 7)) & 1; }
@@ -249,7 +306,7 @@ window.ScimapSubsetMap = (function () {
             if (!gl) return;
             e.preventDefault();
             const box = canvas.getBoundingClientRect();
-            gl.zoomAt(e.clientX - box.left, e.clientY - box.top, Math.exp(-e.deltaY * 0.0015));
+            cam().zoomAt(e.clientX - box.left, e.clientY - box.top, Math.exp(-e.deltaY * 0.0015));
             paintInk();
         }, { passive: false });
 
@@ -279,13 +336,13 @@ window.ScimapSubsetMap = (function () {
             }
             let lx = e.clientX, ly = e.clientY;
             body.classList.add("is-panning");
-            const move = (ev) => { gl.panBy(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; paintInk(); };
+            const move = (ev) => { cam().panBy(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; paintInk(); };
             const up = () => { body.removeEventListener("pointermove", move); body.removeEventListener("pointerup", up); body.classList.remove("is-panning"); };
             body.addEventListener("pointermove", move);
             body.addEventListener("pointerup", up);
         });
 
-        const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => { sizeInk(); if (gl) gl.redraw(); }) : null;
+        const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => { sizeInk(); if (gl) gl.redraw(); if (tissue) tissue.resize(); }) : null;
         if (observer) observer.observe(body);
 
         requestAnimationFrame(() => { layout(false); load(image); });
@@ -297,7 +354,7 @@ window.ScimapSubsetMap = (function () {
             draw(onShape) { startDrawing(onShape); },
             clearShape() { shape = null; paintInk(); },
             toggleDrawing() { if (drawing) stopDrawing(); else startDrawing(null); },
-            fit() { if (gl) gl.fit(true); },
+            fit() { if (gl) cam().fit(true); },
             image: () => image,
             /** What the panel covers of the stage, for the tree to fit around. */
             insets() {
@@ -305,7 +362,14 @@ window.ScimapSubsetMap = (function () {
                 return { right: panel.offsetWidth + place.dx + 12, bottom: panel.offsetHeight + place.dy + 12 };
             },
             relayout() { layout(false); },
-            destroy() { if (observer) observer.disconnect(); if (gl) gl.destroy(); panel.remove(); pill.remove(); },
+            destroy() {
+                if (observer) observer.disconnect();
+                closeImage();
+                if (chanUi) chanUi.destroy();
+                if (gl) gl.destroy();
+                panel.remove();
+                pill.remove();
+            },
         };
     }
 
