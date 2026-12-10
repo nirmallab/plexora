@@ -61,7 +61,7 @@ def plan_writes(document, work, body) -> dict:
         project = projects.get(str(image))
         if project is None:
             raise RunError("invalid_input", f"{image} is not an image of this notebook.")
-        return out.setdefault(project, {"create": [], "change": [], "delete": []})
+        return out.setdefault(project, {"create": [], "change": [], "delete": [], "categories": []})
 
     def frame(image):
         found = made.get(str(image)) or {}
@@ -75,6 +75,8 @@ def plan_writes(document, work, body) -> dict:
                  "method": "lasso", "origin": {"source": "notebook", "at": time.strftime("%Y-%m-%dT%H:%M:%S")}}
         if _color(item.get("color")):
             entry["color"] = _color(item.get("color"))
+        if item.get("locked"):
+            entry["locked"] = True
         slot(item.get("image"))["create"].append(entry)
     for item in body.get("change") or []:
         entry = {"id": str(item.get("id"))}
@@ -84,7 +86,18 @@ def plan_writes(document, work, body) -> dict:
             entry["category"] = str(item["category"])
         if item.get("geometry"):
             entry["geometry"] = regions.to_pixels(frame(item.get("image")), _geometry(item["geometry"]))
+        if "locked" in item:
+            entry["locked"] = bool(item["locked"])
         slot(item.get("image"))["change"].append(entry)
+    for item in body.get("categories") or []:
+        # A category's colour or lock, on the project of one image.
+        entry = {"label": str(item.get("label") or "")}
+        if _color(item.get("color")):
+            entry["color"] = _color(item.get("color"))
+        if "locked" in item:
+            entry["locked"] = bool(item["locked"])
+        if entry["label"] and len(entry) > 1:
+            slot(item.get("image"))["categories"].append(entry)
     for item in body.get("delete") or []:
         slot(item.get("image"))["delete"].append(str(item.get("id")))
     for item in body.get("files") or []:
@@ -114,7 +127,8 @@ def save(notebook_id, body) -> dict:
     """Write the regions, record the step's choices, and run it.
 
     `body`: `create` / `change` / `delete` (each with its `image`; outlines in
-    the working file's coordinates), `files` (`{file, image, scale, offset,
+    the working file's coordinates), `categories` (`{image, label, color?,
+    locked?}`), `files` (`{file, image, scale, offset,
     ids}`), `step` (`skip` as `{project: ids}`, `label`, `overlap`), `run`.
     Returns `{view, cell, saved}`.
     """
@@ -128,11 +142,11 @@ def save(notebook_id, body) -> dict:
     writes = plan_writes(document, work, body)
     saved, receipts = {}, []
     for project, write in writes.items():
-        if not (write["create"] or write["change"] or write["delete"]):
+        if not (write["create"] or write["change"] or write["delete"] or write["categories"]):
             continue
         try:
             out = service.save_regions(project, create=write["create"], change=write["change"],
-                                       delete=write["delete"])
+                                       delete=write["delete"], categories=write["categories"])
         except ValueError as exc:
             raise RunError("invalid_input", f"{project}: {exc}") from exc
         service.broadcast(project, out["after"])

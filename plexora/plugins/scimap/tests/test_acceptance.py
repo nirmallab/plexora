@@ -394,7 +394,7 @@ def test_pr_2_3_a_nuclear_channel_left_out_at_prepare_is_named_with_the_skipped_
 def test_pr_2_5_new_step_defaults_that_differ_from_the_tools_own_show_on_the_step(built, client):
     from plexora.plugins.scimap.server import notebooks
 
-    said = {"edge": "edge cells flagged", "on_log": "matrix log", "shuffles": "shuffles", "engine": None}
+    said = {"edge": "edge cells suggested out", "on_log": "matrix log", "shuffles": "shuffles", "engine": None}
     assert {k for v in notebooks.NEW_STEP_PARAMS.values() for k in v} <= set(said)
     b = built["three"]
     distance = _add(client, b["nb"], "distance", {"source": "kmeans_k12"})

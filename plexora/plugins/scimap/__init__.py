@@ -82,6 +82,10 @@ PLUGIN = Plugin(
         "scimapColormaps.js",
         "scimapPicker.js",
         "scimapScatterGL.js",
+        "scimapTissue.js",
+        "scimapChannels.js",
+        "scimapImageNav.js",
+        "scimapSideCol.js",
         "scimapEmbed.js",
         "scimapUi.js",
         # A spatial step's "Set pixel size", set in place.
@@ -119,6 +123,12 @@ PLUGIN = Plugin(
         "scimapSubsetMap.js",
         "scimapSubsetBrowser.js",
         "scimapSubsetSheet.js",
+        "scimapQcModel.js",
+        "scimapQc.js",
+        # The review's zoomable tissue map (the GPU scatter, loaded above with the embedding).
+        "scimapQcMap.js",
+        "scimapQcFinding.js",
+        "scimapQcSummary.js",
         "scimapData.js",
         # View data's other tabs (scimapData.js opens them): what the data holds, the tissue, the values.
         "scimapDataOverview.js",
@@ -134,7 +144,7 @@ PLUGIN = Plugin(
         "scimapWorkflow.js",
         "scimapWorkspace.js",
     ),
-    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css", "scimapRegions.css", "scimapSubsets.css"),
+    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css", "scimapRegions.css", "scimapSubsets.css", "scimapQc.css"),
     # On every viewer page: re-applies the overlay a step put on the image
     # (it persists across the projects of a dataset) and offers the way back
     # to the notebook. Asks the server nothing until a step has been viewed.

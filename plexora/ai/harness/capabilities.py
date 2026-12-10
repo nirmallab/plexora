@@ -93,6 +93,8 @@ class RunInput(AgentModel):
                     "drawn, no gating; qc: AutoQC of the image; qc_gating: AutoQC, then Auto "
                     "Gating on QC's stain verdicts and the cells QC kept.")
     project: str
+    dataset: str | None = Field(None, max_length=200, description="gating: every image of this "
+                                "dataset in one session; `project` is one of them.")
     markers: list[str] | None = Field(None, max_length=200, description="gating, contrast: the "
                                       "markers (default: every marker of the table).")
     channels: list[str] | None = Field(None, max_length=200, description="qc: the channels "
@@ -243,6 +245,8 @@ def run_session(call, inp):
 
     if inp.model and not inp.dev:
         raise AgentError("invalid_input", "a model may be named only with dev=true")
+    if inp.dataset and inp.kind != "gating":
+        raise AgentError("invalid_input", "a dataset-wide run is gating only (kind gating)")
     try:
         gateway = _gateway(inp.dev)
     except GatewayError as exc:
@@ -283,7 +287,10 @@ def _run_one(call, inp, gateway, run_id):
               "resume_session": inp.resume_session, "start_options": dict(inp.start_options or {}),
               "context": inp.context if inp.kind == "gating" else None}
     if inp.kind == "gating":
-        options = GatingOptions(markers=inp.markers, parallel_markers=inp.parallel_markers, **common)
+        if inp.dataset and inp.project not in _dataset_members(inp.dataset):
+            raise AgentError("invalid_input", f"{inp.project!r} is not in dataset {inp.dataset!r}")
+        options = GatingOptions(markers=inp.markers, parallel_markers=inp.parallel_markers,
+                                dataset=inp.dataset, **common)
     elif inp.kind == "contrast":
         options = GatingOptions(markers=inp.markers, **common)
     else:
@@ -580,6 +587,8 @@ def run_control(call, inp):
 
 class BalanceInput(AgentModel):
     project: str | None = Field(None, description="Estimate a run of this project too.")
+    dataset: str | None = Field(None, description="gating: estimate a dataset-wide run instead, "
+                                "every image of this dataset (`project` may be left out).")
     kind: Literal["gating", "contrast", "qc", "qc_gating", "both"] = Field(
         "both", description="The run to estimate; both: every kind.")
     markers: list[str] | None = Field(None, max_length=200)
@@ -627,6 +636,36 @@ class _EstimateCall:
             order, _skipped, _panel = _markers_for(self, [project], None)
             self._matches[project] = (order, channel_match(self, [project], order))
         return self._matches[project]
+
+
+def _dataset_members(name) -> list:
+    """The projects of dataset `name` (name or id), or a refusal."""
+    from plexora import datasets
+
+    try:
+        members = list(datasets.dataset(name).projects)
+    except KeyError:
+        raise AgentError("invalid_input", f"no dataset named {name!r}") from None
+    if not members:
+        raise AgentError("precondition_missing", f"dataset {name!r} holds no project")
+    return members
+
+
+def _dataset_units(call, members, picked) -> tuple[int, str | None, dict]:
+    """A dataset-wide gating run's units: each image's, added up. The images
+    after the reference start from its gates, so the run usually spends less;
+    the quote is a ceiling either way. An image that cannot be gated makes the
+    run unavailable, named; one asking first (markers without a channel)
+    makes the run ask."""
+    total, words = 0, {}
+    for project in members:
+        units, why, said = _units(call, "gating", project, picked)
+        if why or said.get("blocked"):
+            return 0, f"{project}: {why or said['blocked']}", {}
+        total += units
+        if said.get("confirm") and not words:
+            words = said
+    return total, None, words
 
 
 def _units(call, kind, project, picked) -> tuple[int, str | None, dict]:
@@ -712,7 +751,11 @@ def balance(call, inp):
     from plexora import _work
     from plexora.ai.harness.gateway import GatewayError
 
-    wanted = () if not inp.project else RUN_KINDS if inp.kind == "both" \
+    if inp.dataset and inp.kind not in ("gating", "both"):
+        raise AgentError("invalid_input", "a dataset is estimated for gating only")
+    members = _dataset_members(inp.dataset) if inp.dataset else None
+    scope = inp.project or (members[0] if members else None)
+    wanted = () if not scope else ("gating",) if members else RUN_KINDS if inp.kind == "both" \
         else ("qc", "gating") if inp.kind == "qc_gating" else (inp.kind,)
 
     try:
@@ -732,7 +775,8 @@ def balance(call, inp):
         counted = {}
         for kind in wanted:
             picked = inp.markers if kind in ("gating", "contrast") else inp.channels
-            counted[kind] = _units(estimating, kind, inp.project, picked)
+            counted[kind] = (_dataset_units(estimating, members, picked) if members
+                             else _units(estimating, kind, inp.project, picked))
         try:
             account, prices = asked_balance.result(), asked_prices.result()
         except GatewayError as exc:
@@ -754,7 +798,7 @@ def balance(call, inp):
            "top_up_url": action_url,
            "features": {name: {k: f.get(k) for k in ("unit", "credits", "base_credits")}
                         for name, f in (prices.get("features") or {}).items() if name in ("gating", "qc")}}
-    if inp.project:
+    if scope:
         estimates = {}
         for kind in wanted:
             # A contrast grid is priced as one gating unit (ContrastWorkflow).
@@ -778,7 +822,9 @@ def balance(call, inp):
                 estimates = {"qc_gating": estimates["qc_gating"]}
         out["estimates"] = estimates
         out["charging"] = CHARGING
-        out["project"] = inp.project
+        out["project"] = scope
+        if members:
+            out["dataset"] = {"name": inp.dataset, "projects": members}
     return out
 
 

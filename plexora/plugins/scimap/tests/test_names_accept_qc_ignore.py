@@ -242,9 +242,8 @@ def test_ignore_flags_silences_the_steps_after_and_undo_brings_them_back(flagged
     assert quality["flags_ignored"] == "rq", "stored in the notebook, keyed to that run"
     assert notebooks.flags_ignored(doc, quality) is True
     assert notebooks.scope_note(doc, later) is None, "no strip, no head chip"
-    # Nothing is deleted and the leave-out stays on offer.
-    offer = notebooks._followups(quality, doc)[0]
-    assert offer["label"] == "Leave flagged cells out" and not offer.get("applied")
+    # Nothing is deleted and the QC review stays open to decide.
+    assert notebooks.review_status(doc, quality)["state"] == "open"
     notebooks._apply(doc, {"op": "ignore_flags", "id": "q", "ignore": False})
     assert "flags_ignored" not in quality
     assert notebooks.scope_note(doc, later)["text"] == "Includes 3,294 flagged cells."
@@ -293,32 +292,40 @@ def test_the_check_line_stops_warning_once_the_flags_are_ignored(flagged):
     assert 'out.pop("flags_ignored", None)\n    if flags_ignored(document, cell):\n        out["flags_ignored"] = True' in src
 
 
-_FOLLOW = _DOM + r"""
-load(process.argv[1]); load(process.argv[2]); load(process.argv[3]);
-const ops = [];
-const offer = { label: "Leave flagged cells out", tool: "subset", params: { where: { spatialOutlier: ["keep"] }, name: "Passed quality" },
-    count: { spatialOutlier: ["keep"] }, column: "spatialOutlier", run: true, kept_by_default: ["isolated", "crowded"] };
-const added = [];
-const ctx = { op: (op) => { ops.push(op); return Promise.resolve({}); }, result: () => new Promise(() => {}),
-    addTool: (tool, params) => { added.push(params.where); return Promise.resolve(null); } };
-const cell = { id: "q", tool: "quality", state: "done", run: { run_id: "rq" }, followups: [offer] };
-const bar = window.ScimapCells.followups(cell, ctx)[0];
-find(bar, "button.sm-btn", "Ignore").click();
-const ignored = window.ScimapCells.followups(Object.assign({}, cell, { flags_ignored: true }), ctx)[0];
-find(ignored, "button.sm-btn", "Undo").click();
-find(ignored, "button.sm-btn", "Leave flagged cells out").click();
-process.stdout.write(JSON.stringify({ bar: text(bar), ignored: text(ignored), ignoredClass: ignored.className, ops, added }));
+_CARD = _DOM + r"""
+load(process.argv[1]); load(process.argv[2]);
+const opened = [];
+const ctx = { ws: { id: "ws" }, local: () => ({}) };
+window.ScimapSheet = null;
+const body = { flagged: 4119, n_cells: 35000 };
+const said = (status) => {
+    const cell = { id: "q", tool: "quality", state: "done", run: { run_id: "rq" }, review_status: status };
+    const card = window.ScimapQc.card(cell, ctx, body, () => null);
+    const go = card.querySelector("button.sm-qr-card-go");
+    return { text: text(card), go: text(go), guide: go.getAttribute("data-guide") };
+};
+process.stdout.write(JSON.stringify({
+    open: said({ state: "open", reviewed: 0 }),
+    draft: said({ state: "draft", reviewed: 3 }),
+    applied: said({ state: "applied", subset: "s", kept: 30881, out: 5, kept_findings: 4 }),
+    kept: said({ state: "applied", subset: null, out: 0, kept_findings: 9 }),
+    stale: said({ state: "stale" }),
+}));
 """
 
 
-def test_check_quality_offers_ignore_then_says_flags_ignored_with_undo():
-    got = _node(_FOLLOW, str(STATIC / "scimapApi.js"), str(STATIC / "scimapUi.js"), str(STATIC / "scimapCells.js"))
-    assert "Leave flagged cells out" in got["bar"] and "Ignore" in got["bar"]
-    assert got["ignored"] == "Flags ignored·UndoLeave flagged cells out"
-    assert "is-ignored" in got["ignoredClass"]
-    assert got["ops"] == [{"op": "ignore_flags", "id": "q", "ignore": True}, {"op": "ignore_flags", "id": "q", "ignore": False}]
-    # "Use passed quality" stays here: the leave-out as offered (isolated and crowded stay).
-    assert got["added"] == [{"spatialOutlier": ["keep", "isolated", "crowded"]}]
+def test_check_quality_card_says_where_its_review_stands_and_opens_it():
+    """The step's card is one count, the review's state and the one way into it (the old leave-out bar is gone)."""
+    got = _node(_CARD, str(STATIC / "scimapApi.js"), str(STATIC / "scimapQc.js"))
+    assert got["open"]["text"].startswith("4,119 of 35,000 cells flagged · 11.8% · nothing deleted")
+    assert got["open"]["go"] == "Review findings" and got["open"]["guide"] == "quality.review"
+    assert "3 findings reviewed · nothing applied yet" in got["draft"]["text"] and got["draft"]["go"] == "Continue review"
+    assert "Passed quality · 30,881 cells · 5 findings excluded, 4 kept" in got["applied"]["text"]
+    assert got["applied"]["go"] == "Review again"
+    assert "every finding kept, every cell stays" in got["kept"]["text"]
+    assert "Ran again: your decisions carry over" in got["stale"]["text"]
+    cells = (STATIC / "scimapCells.js").read_text(encoding="utf-8")
+    assert "function followups(" not in cells and "leaveOutWords" not in cells
 
 
 def test_the_steps_after_redraw_when_the_note_goes():

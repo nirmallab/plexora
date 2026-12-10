@@ -182,6 +182,8 @@ def after_run(document, cell, run, previous, name) -> None:
                      untracked=True)
     else:
         label = label_of(run)
+        # A failed attempt between two good runs replaced nothing: what this run replaced is the result shown.
+        previous = shown_run({"run": previous}) or previous or {}
         same = run.get("result_of") and run.get("result_of") == previous.get("result_of", previous.get("run_id"))
         if label and previous.get("status") == "done" and not same:
             stamp = time.strftime("%H:%M", time.localtime(run["finished_at"]))
@@ -214,8 +216,9 @@ def dependents(document) -> dict:
     date when they are rerun. Steps no rerun would touch are left out."""
     direct = {}
     for cell in document.get("cells") or []:
-        run = cell.get("run") or {}
-        if run.get("status") != "done":
+        # A step whose last attempt failed still shows (and its readers still read) its earlier result.
+        run = shown_run(cell)
+        if not run:
             continue
         if cell.get("tool") == "prepare":
             # Preparing again outdates every other step with a result.

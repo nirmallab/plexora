@@ -47,6 +47,19 @@ window.ScimapData = (function () {
     const keepState = (nb, patch) => {
         try { localStorage.setItem(STATE_KEY + nb, JSON.stringify(Object.assign(keptState(nb), patch))); } catch (_) { /* private mode */ }
     };
+    // Open when the page was left, for this browser tab only (as the Subsets and ROIs sheets): a reload opens it again.
+    const OPEN_KEY = (nb) => "plexora:scimap-dv-open:" + nb;
+    function keepOpen(nb, dataId) {
+        try { if (dataId) sessionStorage.setItem(OPEN_KEY(nb), JSON.stringify({ dataId })); else sessionStorage.removeItem(OPEN_KEY(nb)); } catch (_) { /* not kept */ }
+    }
+    /** The page was reloaded with View data open: it opens again, on its data and its tab. */
+    function restore(ws) {
+        let kept = null;
+        try { kept = JSON.parse(sessionStorage.getItem(OPEN_KEY(ws.notebookId)) || "null"); } catch (_) { kept = null; }
+        if (!kept || current || !((ws.view || {}).working || {}).exists) return;
+        const known = (ws.view.data || []).some((d) => !d.missing && d.id === kept.dataId);
+        open(ws, { dataId: known ? kept.dataId : undefined });
+    }
 
     const WORDS = {
         obs: ["obs", "One row per cell: what each cell is and where (its image, position, labels the steps added)."],
@@ -157,6 +170,7 @@ window.ScimapData = (function () {
 
         const nbKey = ws.view.notebook.id;
         const was = keptState(nbKey);
+        keepOpen(nbKey, o.dataId || ws.view.notebook.data_current || "main");
         const state = { dataId: o.dataId || ws.view.notebook.data_current || "main", block: was.block || "obs", s: null, error: null,
             fallback: false, search: "", sort: was.sort || null, table: null, seq: 0 };
         // On the notebook's sheet (scimapSheet.js): under the header, over both sidebars; it rises in and falls out.
@@ -214,6 +228,8 @@ window.ScimapData = (function () {
             focus: shut,
             onClose: () => {
                 current = null;
+                // Closed by hand: a reload no longer brings it back.
+                keepOpen(nbKey, null);
                 if (state.table) state.table.destroy();
                 Object.values(built).forEach((b) => b && b.destroy && b.destroy());
                 listeners.clear();
@@ -269,6 +285,7 @@ window.ScimapData = (function () {
         function switchTo(id) {
             if (!id || id === state.dataId) return;
             state.dataId = id;
+            keepOpen(nbKey, id);
             state.search = "";
             state.sort = null;
             // A selection belongs to the cells it was made on.
@@ -656,5 +673,5 @@ window.ScimapData = (function () {
         return current;
     }
 
-    return { open, normalize, fromWorking, get current() { return current; } };
+    return { open, restore, normalize, fromWorking, get current() { return current; } };
 })();

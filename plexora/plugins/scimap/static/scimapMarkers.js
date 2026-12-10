@@ -256,8 +256,8 @@ window.ScimapMarkers = (function () {
                 panel.append(rows);
                 // Fewer bars than asked: said, so Top per group never seems to do nothing.
                 if (list.length < m.top) {
-                    panel.append(h("div.sm-mk-short", null, list.length + " of " + m.top + ": the rest are " +
-                        (m.isAuc ? "at or under " + m.floor.toFixed(2) + " here" : "not higher here")));
+                    const rest = m.top - list.length;
+                    panel.append(h("div.sm-mk-short", null, rest + " more " + (m.isAuc ? "≤ " + m.floor.toFixed(2) : "not higher")));
                 }
             }
             wrap.append(panel);

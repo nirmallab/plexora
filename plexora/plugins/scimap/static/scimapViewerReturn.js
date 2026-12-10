@@ -210,14 +210,38 @@
         }
     }
 
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { arrive(); focusCell(); });
-    else { arrive(); focusCell(); }
+    // A notebook map's share button (scimapWorkspace.openMapInViewer): the image as the map showed it -- its
+    // channels (colour and window), how the cells are drawn, and the box it looked at -- for this project, once.
+    // Through the agent bridge's own commands, run here as a launch link's are (no lease: the user's view after).
+    const HANDOFF_KEY = "plexora:scimap-handoff";
+    async function applyHandoff() {
+        let note = null;
+        try { note = JSON.parse(window.sessionStorage.getItem(HANDOFF_KEY) || "null"); } catch (err) { note = null; }
+        if (!note || note.project !== project() || Date.now() - (note.t || 0) > 120000) return;
+        window.sessionStorage.removeItem(HANDOFF_KEY);
+        if (!(await whenReady(30000))) return;
+        const run = async (type, args) => {
+            for (let i = 0; i < 8; i += 1) {
+                try { return await window.PlexoraAgentBridge.run(type, args); } catch (err) { await new Promise((r) => setTimeout(r, 400)); }
+            }
+            return null;
+        };
+        if (Array.isArray(note.channels) && note.channels.length) await run("set_channels", { channels: note.channels, mode: "replace" });
+        if (note.cells) await run("set_cell_render_mode", { mode: note.cells });
+        const v = note.view;
+        if (v && [v.x, v.y, v.width, v.height].every(Number.isFinite) && v.width > 0 && v.height > 0) {
+            await run("fit_region", { x: v.x, y: v.y, width: v.width, height: v.height });
+        }
+    }
+
+    const land = () => { arrive().then(applyHandoff, applyHandoff); focusCell(); };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", land);
+    else land();
     // The router keeps the viewer alive (hidden) behind other pages: the card
     // leaves with it and comes back with it.
     window.addEventListener("plexora:viewer-hidden", () => remove(false));
     window.addEventListener("plexora:viewer-shown", () => {
         window.__scimapReturnShown = (window.__scimapReturnShown || 0) + 1;
-        arrive();
-        focusCell();
+        land();
     });
 })();

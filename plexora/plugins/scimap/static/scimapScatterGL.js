@@ -268,10 +268,21 @@ void main() {
         }
 
         /** A point size that keeps a dense embedding readable: smaller with
-         *  more cells, larger as one zooms in. */
+         *  more cells, larger as one zooms in. `style.floor` (CSS pixels) is the
+         *  least it may be, and `style.fill` sizes a dot to that share of the mean
+         *  spacing between cells on screen: a map over an image sets both, so the
+         *  dots read as colour zoomed out over bright tissue and keep the size of
+         *  the cells under them as one zooms in. */
         pointSize(dpr) {
+            const scale = this.style.scale || 1;
             const density = Math.max(0.6, Math.min(this.style.base * 1.6, this.style.base * Math.sqrt(150000 / Math.max(1, this.n))));
-            return Math.min(18, density * Math.sqrt(this.view.zoom) * (this.style.scale || 1)) * dpr;
+            let size = Math.min(18, density * Math.sqrt(this.view.zoom) * scale);
+            if (this.style.fill) {
+                const [x0, x1, y0, y1] = this.extent;
+                const spacing = Math.sqrt(Math.abs((x1 - x0) * (y1 - y0)) / Math.max(1, this.n)) / this.unitsPerPixel();
+                size = Math.max(size, Math.min(18, this.style.fill * spacing * scale));
+            }
+            return Math.max(size, (this.style.floor || 0) * scale) * dpr;
         }
 
         redraw() {

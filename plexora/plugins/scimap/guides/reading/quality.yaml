@@ -6,6 +6,24 @@
 family: quality
 line: 'Could mean: flags in one patch are a local artifact (a fold, an edge). Flags spread evenly are cells far from their image''s usual size or stain.'
 views:
+  overlay:
+    question: Are the flagged cells a staining, segmentation or tissue problem?
+    note:
+      observed: The cells the check flagged, outlined in their flag's color, over the image they came from.
+      hypothesis: Flags that follow a fold, an edge or a bright blob are artifacts of the tissue or the stain.
+    patterns:
+    - see: Flagged cells line a fold, a tear or the tissue edge.
+      may_mean: Damaged tissue; leaving those cells out is safe.
+      or: A real border compartment (check its morphology).
+    - see: Flagged outlines cut through or merge nuclei.
+      may_mean: Segmentation errors.
+      or: Dense tissue where the mask is right but the cells are small.
+    - see: Flagged cells sit under a bright speck or a smear.
+      may_mean: A staining artifact or debris.
+      or: A real bright population (check it in another channel).
+    cannot_conclude: Whether to drop the cells; that is a decision on the study, not on one image.
+    mistakes: Judging at a zoom where the outlines are not drawn yet; zoom in until each cell is outlined.
+    next: Change the check's thresholds, or leave the flagged cells out of the next steps.
   tissue:
     # UX-R5-16: the flag map's own reading, not the generic tissue-map text about cell types.
     question: Where in the tissue are the flagged {units}, and for what reason?
@@ -25,7 +43,7 @@ views:
       or: A rare kind of {unit} that is naturally larger, smaller or brighter.
     cannot_conclude: That each flagged {unit} is wrong; a flag says it is unusual, not that it is an artifact.
     mistakes: Leaving out a whole patch without looking at the image; it may be real tissue.
-    next: View in tissue, then Leave flagged {units} out or keep them.
+    next: View in tissue, then decide each finding in the QC review.
   table:
     # Text audit 2026-12-06: the table counts flags per image, by reason; it has no p.
     question: How many {units} of each {sample} were flagged, and for which reason?
@@ -63,6 +81,6 @@ views:
       or: A different tissue type with naturally crowded, larger or smaller cells.
     cannot_conclude: That flagged cells are wrong one by one.
     mistakes: Leaving a whole image out without looking at it; it may be the patient that differs.
-    next: Tissue map; Leave flagged {units} out, under the result, before analysis.
+    next: Tissue map; decide each finding in the QC review before analysis.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
-look_next: 'View the flagged {units} in the tissue, then leave them out or keep them.'
+look_next: 'Review the flagged {units}, finding by finding, then keep or exclude each.'

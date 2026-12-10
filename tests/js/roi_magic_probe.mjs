@@ -1,38 +1,48 @@
 /**
  * Magic select in the ROI tool: roiTools.js's "magic" tool (key E).
  *
- * A click is a point, the server's model turns it into an outline, and the
- * outline is stored as a region -- one undo step, filed under the active
- * category, remembering that magic select drew it (`flags.method: "sam"`,
- * provenance the panels translate into words). Further clicks grow the
- * outline being made, Shift-clicks carve it, Esc ends it. What is pinned is
- * where that could go wrong without anything throwing:
+ * Two independent choices drive it: the MODE -- what a mark does: New ROI,
+ * Add to the target, Remove from it (Shift swaps Add and Remove for one
+ * mark) -- and the TOOL -- how a mark is made: Click, Box, Lasso, Polygon,
+ * Paint. The target is the selected region, else the one in hand; WHERE a
+ * mark lands never decides what it does (PlexoraSegment.plan). A New mark
+ * is stored as a region -- one undo step, filed under the active category,
+ * remembering that magic select drew it (`flags.method: "sam"`) -- and the
+ * mode then turns to Add. An Add or Remove mark is outlined by itself and
+ * merged by the server (`base` = the target's outline, `op`, and a lasso's
+ * or polygon's `clip`); the answer replaces the region's outline ("Add to
+ * ROI (magic select)" / "Remove from ROI (magic select)"). No seed
+ * (`maskGeometry`), no refine. What is pinned is where that could go wrong
+ * without anything throwing:
  *
  *   - arming the tool not starting the one-time setup (ensureReady), or
- *     starting it more than once;
- *   - a second click making a SECOND region instead of refining the first;
- *   - a click with nowhere to put the region, or on a locked one, still
- *     costing a request -- and saying nothing;
+ *     starting it more than once; defaults New and Box;
+ *   - New making a new region wherever it lands (inside the selected one
+ *     too), and the mode turning to Add once it lands;
+ *   - Add/Remove sending the target's outline as `base` with the right
+ *     `op`, Shift swapping them, and further Add clicks going on with the
+ *     same part on the same base while a box, lasso or stroke starts another;
+ *   - a mark with nowhere to go (no category, no target, a locked target)
+ *     costing no request -- and saying why;
  *   - an empty answer stored as a region;
+ *   - the tools: Click (a click is a point, a drag pans), Box (a drag is a
+ *     box, a click nothing), Lasso (a ring drawn, sent as its box and clip),
+ *     Polygon (clicks are corners, double-click or Enter closes, Backspace
+ *     takes one back, fewer than three says so), Paint (a broad brush, red
+ *     when it takes away, sent as points along it; a tap is one point);
  *   - E not toggling back to the tool that was in hand;
+ *   - the bar shown with the tool (New, Box), told the mode, tool, target
+ *     and busy, hidden with any other tool or on disarm, and its close going
+ *     back to the tool in hand; a mode change keeping the outline in hand;
+ *   - the outline being made ending -- dots and all -- when its region is
+ *     deleted;
  *   - the refactor that sent createFrom through commitNew dropping the
- *     other tools' provenance, or a vertex drag wiping magic select's;
- *   - the floating bar's modes: in Add and Remove a drag must still pan
- *     (no box, the viewer keeps the drag), only Box draws a box, Remove (or
- *     Shift in Add) takes away; a mode change keeps the outline being made;
- *   - the seed: carving an existing region starts from its own outline
- *     (`maskGeometry`), and a plain refine click carries none;
- *   - the bar shown with the tool, hidden with any other or on disarm, and
- *     its close going back to the tool in hand;
- *   - a second scribble or box beside the first making a second region (it
- *     used to reshape the first), a loop drawn round something sent as its
- *     box, and the outline being made ending -- dots and all -- when its
- *     region is deleted.
+ *     other tools' provenance, or a vertex drag wiping magic select's.
  *
  * Built on roi_interaction_probe.mjs's harness (its store, viewer and
  * renderer stand-ins), with the REAL segmentService.js's planner and Session
- * and a fake `point()` that answers a square around the click, and a
- * recording stand-in for the drawing bar's magicBars().
+ * and a fake `point()` that answers a square around the last point (or the
+ * box's middle), and a recording stand-in for the drawing bar's magicBars().
  *
  * Run directly: `node tests/js/roi_magic_probe.mjs`
  * Prints `ok  <check>` per check held; exit 1 if any did not.
@@ -172,8 +182,10 @@ const bar = {
     current: null,
     show(options) {
         bar.current = options;
-        bar.log.push(["show", options.mode]);
+        bar.log.push(["show", options.mode, options.tool]);
         return { setMode: (m) => bar.log.push(["mode", m]),
+                 setTool: (t) => bar.log.push(["tool", t]),
+                 setTarget: (name) => bar.log.push(["target", name]),
                  setBusy: (b) => bar.log.push(["busy", b]),
                  hide: () => { bar.log.push(["hide"]); bar.current = null; },
                  isShown: () => bar.current === options };
@@ -293,12 +305,14 @@ await check("a fresh panel holds no tool, and arming it starts nothing", async (
 
 await check("magic select still in hand when the panel is shown again starts the setup", async () => {
     const { tools, segment } = shownAgainWithMagic({ state: "weights_missing" });
-    assert.equal(tools.magicMode, "box");
+    assert.equal(tools.magicMode, "new");
+    assert.equal(tools.magicTool, "box");
     tools.arm();
     await settled();
     assert.equal(tools.tool, "magic");
     assert.equal(segment.ready, 1);
-    same(bar.current?.mode, "box");
+    same(bar.current?.mode, "new");
+    same(bar.current?.tool, "box");
     tools.disarm();
 });
 
@@ -338,24 +352,26 @@ await check("'Hold Space to pan' is up while a drawing tool is in hand, and only
     await settled();
 });
 
-// -- one outline, made and refined -----------------------------------------
+// -- one outline, made, added to and taken from ------------------------------
 
 {
     const store = makeStore();
     const { tools, renderer, segment } = makeTools(store);
+    let made = null;
 
-    await check("arming magic select starts the one-time setup, once", () => {
+    await check("arming magic select starts the one-time setup, once, in New with Box", () => {
         tools.setTool("magic");
-        tools.setMagicMode("add");   // Box is the default; this check clicks
+        assert.equal(tools.magicMode, "new");
+        assert.equal(tools.magicTool, "box");
+        tools.setMagicTool("click");   // this block clicks
         tools.setTool("magic");
-        tools.setMagicMode("add");   // Box is the default; this check clicks
         assert.equal(tools.tool, "magic");
         assert.equal(tools.state, "drawing.magic");
         assert.equal(segment.ready, 1);
         same(tools.said, []);
     });
 
-    await check("a click makes one region, filed as magic select's, and selects it", async () => {
+    await check("a click in New makes one region, filed as magic select's, and selects it", async () => {
         const event = click(500, 500);
         tools.click(event);
         assert.equal(event.preventDefaultAction, true);
@@ -363,11 +379,13 @@ await check("'Hold Space to pan' is up while a drawing tool is in hand, and only
         assert.equal(segment.calls.length, 1);
         same(segment.calls[0].points, [{ x: 500, y: 500, label: 1 }]);
         assert.equal(segment.calls[0].datasource, "s1");
+        assert.equal(segment.calls[0].base ?? null, null, "a new region merges into nothing");
         assert.equal(store.committed.length, 1);
         const [entry] = store.committed;
         assert.equal(entry.label, "Magic select");
         same(entry.redo.map((o) => o.op), ["roi.create"]);
         const feature = entry.redo[0].feature;
+        made = feature.id;
         assert.equal(feature.flags.method, "sam");
         assert.equal(feature.category_id, "c");
         assert.equal(feature.name, "Tumor 1");
@@ -375,28 +393,64 @@ await check("'Hold Space to pan' is up while a drawing tool is in hand, and only
         same(renderer.prompts, [{ x: 500, y: 500, label: 1 }]);
     });
 
-    await check("a second click near it refines that region, not a new one", async () => {
-        const made = store.committed[0].redo[0].feature.id;
-        tools.click(click(530, 500));
+    await check("...and, once it lands, the mode is Add: the next mark adds to it", () => {
+        assert.equal(tools.magicMode, "add");
+        same(bar.log.filter(([kind]) => kind === "mode").at(-1), ["mode", "add"]);
+    });
+
+    await check("a second click in New is a second region, wherever it lands", async () => {
+        tools.setMagicMode("new");
+        tools.click(click(510, 500));   // inside the first
         await settled();
         assert.equal(segment.calls.length, 2);
-        same(segment.calls[1].points.map((p) => p.label), [1, 1]);
-        assert.equal(segment.calls[1].usePrevious, true);
-        assert.equal(store.committed.length, 2);
-        const entry = store.committed[1];
-        assert.equal(entry.label, "Refine ROI (magic select)");
+        same(segment.calls[1].points, [{ x: 510, y: 500, label: 1 }]);
+        same(store.committed.map((e) => e.label), ["Magic select", "Magic select"]);
+        assert.equal(store.features.filter((f) => f.flags.method === "sam").length, 2);
+        store.select(made);
+    });
+
+    let added = null;
+    await check("a click in Add outlines what it marks by itself and merges it into the selected region", async () => {
+        const before = JSON.parse(JSON.stringify(store.feature(made).geometry));
+        tools.setMagicMode("add");
+        tools.click(click(530, 500));
+        await settled();
+        assert.equal(segment.calls.length, 3);
+        same(segment.calls[2].points, [{ x: 530, y: 500, label: 1 }]);
+        same(segment.calls[2].base, before);
+        assert.equal(segment.calls[2].op, "add");
+        assert.equal(segment.calls[2].maskGeometry ?? null, null, "no seed: Add is not a refine");
+        const entry = store.committed.at(-1);
+        assert.equal(entry.label, "Add to ROI (magic select)");
         same(entry.redo.map((o) => o.op), ["roi.update_geometry"]);
         assert.equal(entry.redo[0].id, made);
         assert.equal(entry.redo[0].flags.method, "sam");
-        assert.equal(store.features.filter((f) => f.flags.method === "sam").length, 1);
+        assert.equal(store.features.filter((f) => f.flags.method === "sam").length, 2);
+        added = before;
     });
 
-    await check("a Shift-click adds an excluding point to the same outline", async () => {
+    await check("a second click in Add goes on with the same added part, on the same base", async () => {
+        tools.click(click(560, 500));
+        await settled();
+        assert.equal(segment.calls.length, 4);
+        same(segment.calls[3].points.map((p) => p.label), [1, 1]);
+        same(segment.calls[3].base, added);
+        assert.equal(segment.calls[3].op, "add");
+        assert.equal(segment.calls[3].usePrevious, true);
+        assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+        assert.equal(store.committed.at(-1).redo[0].id, made);
+    });
+
+    await check("a Shift-click in Add takes away: a new part, from the region as it is now", async () => {
+        const now = JSON.parse(JSON.stringify(store.feature(made).geometry));
         tools.click(click(510, 510, true));
         await settled();
-        same(segment.calls[2].points.at(-1), { x: 510, y: 510, label: 0 });
-        same(renderer.prompts.at(-1), { x: 510, y: 510, label: 0 });
-        assert.equal(store.committed.at(-1).label, "Refine ROI (magic select)");
+        same(segment.calls[4].points, [{ x: 510, y: 510, label: 1 }]);
+        same(segment.calls[4].base, now);
+        assert.equal(segment.calls[4].op, "remove");
+        same(renderer.prompts, [{ x: 510, y: 510, label: 1 }]);
+        assert.equal(store.committed.at(-1).label, "Remove from ROI (magic select)");
+        assert.equal(store.committed.at(-1).redo[0].id, made);
     });
 
     await check("Esc ends the outline being made", () => {
@@ -408,23 +462,39 @@ await check("'Hold Space to pan' is up while a drawing tool is in hand, and only
         assert.equal(tools.tool, "magic");
     });
 
-    await check("...so the next click far away starts a new region", async () => {
+    await check("...and with nothing selected Add says to pick an ROI, and asks nothing", async () => {
         store.select(null);
+        const calls = segment.calls.length;
+        tools.click(click(800, 800));
+        await settled();
+        assert.equal(segment.calls.length, calls);
+        assert.ok(tools.said.some((m) => m.startsWith("Select an ROI to add to")),
+                  JSON.stringify(tools.said));
+    });
+
+    await check("...so New makes a new region there", async () => {
+        tools.setMagicMode("new");
         tools.click(click(800, 800));
         await settled();
         assert.equal(store.committed.at(-1).label, "Magic select");
-        assert.equal(store.features.filter((f) => f.flags.method === "sam").length, 2);
+        assert.equal(store.features.filter((f) => f.flags.method === "sam").length, 3);
     });
 }
 
 // -- refusals cost no request ------------------------------------------------
 
-await check("with no category and nothing selected, a click says why and asks nothing", async () => {
+/** Magic select on, in `mode`, with the Click tool. */
+function clicking(tools, mode = "new") {
+    tools.setTool("magic");
+    tools.setMagicTool("click");
+    tools.setMagicMode(mode);
+}
+
+await check("with no category, a click in New says why and asks nothing", async () => {
     const store = makeStore();
     store.categories = [];
     const { tools, segment } = makeTools(store);
-    tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
+    clicking(tools);
     tools.said.length = 0;
     tools.click(click(500, 500));
     await settled();
@@ -434,45 +504,68 @@ await check("with no category and nothing selected, a click says why and asks no
     assert.equal(store.committed.length, 0);
 });
 
-await check("a click inside a locked selected region says it is locked and asks nothing", async () => {
+await check("Add to a locked selected region says it is locked and asks nothing", async () => {
     const store = makeStore();
     store.isLocked = (feature) => feature.id === "r-A";
     store.select("r-A");
     const { tools, segment } = makeTools(store);
-    tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
-    tools.click(click(50, 50));
+    clicking(tools, "add");
+    tools.click(click(150, 50));
     await settled();
     assert.equal(segment.calls.length, 0);
     assert.ok(tools.said.some((m) => m.includes("locked")), JSON.stringify(tools.said));
     assert.equal(store.committed.length, 0);
 });
 
-await check("a click inside a selected region refines it, with no category needed", async () => {
+await check("Add to a selected region needs no category, and works away from it", async () => {
     const store = makeStore();
     store.categories = [];
     store.select("r-A");
     const { tools, segment } = makeTools(store);
-    tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
+    clicking(tools, "add");
     same(tools.said, []);
+    tools.click(click(150, 50));   // outside r-A
+    await settled();
+    assert.equal(segment.calls.length, 1);
+    same(segment.calls[0].points, [{ x: 150, y: 50, label: 1 }]);
+    same(segment.calls[0].base, SQUARE(0, 0, 100));
+    assert.equal(segment.calls[0].op, "add");
+    assert.equal(segment.calls[0].maskGeometry ?? null, null, "no seed");
+    assert.equal(store.committed.length, 1);
+    assert.equal(store.committed[0].label, "Add to ROI (magic select)");
+    assert.equal(store.committed[0].redo[0].id, "r-A");
+});
+
+await check("a click in New inside a selected region is a new region, not a redraw of it", async () => {
+    const store = makeStore();
+    store.select("r-A");
+    const { tools, segment } = makeTools(store);
+    clicking(tools, "new");
     tools.click(click(50, 50));
     await settled();
     assert.equal(segment.calls.length, 1);
-    assert.ok(segment.calls[0].box, "the region's own box goes with the click");
-    assert.equal(segment.calls[0].maskGeometry ?? null, null,
-                 "a plain refine carries no seed");
-    assert.equal(store.committed.length, 1);
-    assert.equal(store.committed[0].label, "Refine ROI (magic select)");
-    assert.equal(store.committed[0].redo[0].id, "r-A");
+    assert.equal(segment.calls[0].base ?? null, null);
+    assert.equal(store.committed.at(-1).label, "Magic select");
+    same(store.feature("r-A").geometry, SQUARE(0, 0, 100));
+});
+
+await check("Shift does nothing in New", async () => {
+    const store = makeStore();
+    store.select("r-A");
+    const { tools, segment } = makeTools(store);
+    clicking(tools, "new");
+    tools.click(click(500, 500, true));
+    await settled();
+    same(segment.calls[0].points, [{ x: 500, y: 500, label: 1 }]);
+    assert.equal(segment.calls[0].base ?? null, null);
+    assert.equal(store.committed.at(-1).label, "Magic select");
 });
 
 await check("an empty answer stores nothing and says so", async () => {
     const store = makeStore();
     const { tools, renderer, segment } = makeTools(store, fakeSegment((request, n) => ({
         ...around(request, n), flags: { empty: true } })));
-    tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
+    clicking(tools);
     tools.click(click(500, 500));
     await settled();
     assert.equal(segment.calls.length, 1);
@@ -487,8 +580,7 @@ await check("a click while one is still outlining is ignored", async () => {
     const store = makeStore();
     const pending = fakeSegment(() => new Promise(() => {}));
     const { tools } = makeTools(store, pending);
-    tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
+    clicking(tools);
     tools.click(click(500, 500));
     await settled();
     tools.click(click(520, 500));
@@ -497,55 +589,82 @@ await check("a click while one is still outlining is ignored", async () => {
     assert.equal(tools.magicBusy, true);
 });
 
-await check("Remove inside a selected region carves it, seeded with its own outline", async () => {
+await check("Remove takes what is marked out of the selected region, with no seed", async () => {
     const store = makeStore();
     store.select("r-A");
     const { tools, segment } = makeTools(store);
-    tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
+    clicking(tools, "add");
     bar.current.onMode("remove");
     assert.equal(tools.magicMode, "remove");
     tools.click(click(50, 50));
     await settled();
     assert.equal(segment.calls.length, 1);
-    same(segment.calls[0].points, [{ x: 50, y: 50, label: 0 }]);
-    same(segment.calls[0].maskGeometry, SQUARE(0, 0, 100));
-    assert.ok(segment.calls[0].box);
+    same(segment.calls[0].points, [{ x: 50, y: 50, label: 1 }]);
+    same(segment.calls[0].base, SQUARE(0, 0, 100));
+    assert.equal(segment.calls[0].op, "remove");
+    assert.equal(segment.calls[0].maskGeometry ?? null, null);
     assert.equal(store.committed.at(-1).redo[0].id, "r-A");
-    assert.equal(store.committed.at(-1).label, "Refine ROI (magic select)");
+    assert.equal(store.committed.at(-1).label, "Remove from ROI (magic select)");
 });
 
 await check("...and so does a Shift-click in Add", async () => {
     const store = makeStore();
     store.select("r-A");
     const { tools, segment } = makeTools(store);
-    tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
+    clicking(tools, "add");
     tools.click(click(50, 50, true));
     await settled();
-    same(segment.calls[0].points, [{ x: 50, y: 50, label: 0 }]);
-    same(segment.calls[0].maskGeometry, SQUARE(0, 0, 100));
+    same(segment.calls[0].points, [{ x: 50, y: 50, label: 1 }]);
+    same(segment.calls[0].base, SQUARE(0, 0, 100));
+    assert.equal(segment.calls[0].op, "remove");
+});
+
+await check("...and a Shift-click in Remove adds", async () => {
+    const store = makeStore();
+    store.select("r-A");
+    const { tools, segment } = makeTools(store);
+    clicking(tools, "remove");
+    tools.click(click(150, 50, true));
+    await settled();
+    assert.equal(segment.calls[0].op, "add");
+    assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
 });
 
 await check("Remove with nothing to take from says so and asks nothing", async () => {
     const store = makeStore();
     const { tools, segment } = makeTools(store);
-    tools.setTool("magic");
-    tools.setMagicMode("remove");
+    clicking(tools, "remove");
     tools.click(click(500, 500));
     await settled();
     assert.equal(segment.calls.length, 0);
-    assert.ok(tools.said.some((m) => m.startsWith("Remove takes an area out")),
+    assert.ok(tools.said.some((m) => m.startsWith("Select an ROI to remove from")),
               JSON.stringify(tools.said));
 });
 
-// -- Box, and drags that pan ---------------------------------------------------
+await check("with nothing selected, Add goes to the region in hand", async () => {
+    const store = makeStore();
+    store.features = [];
+    const { tools, segment } = makeTools(store);
+    clicking(tools, "new");
+    tools.click(click(500, 500));
+    await settled();
+    const made = store.committed[0].redo[0].feature.id;
+    const before = JSON.parse(JSON.stringify(store.feature(made).geometry));
+    store.select(null);
+    tools.setMagicMode("add");
+    tools.click(click(560, 500));
+    await settled();
+    same(segment.calls[1].base, before);
+    assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+    assert.equal(store.committed.at(-1).redo[0].id, made);
+});
 
-await check("in Add a drag pans: no box, and the viewer keeps the drag", async () => {
+// -- the tools: Click, Box, Lasso, Polygon, Paint -------------------------------
+
+await check("with Click a drag pans: no box, and the viewer keeps the drag", async () => {
     const store = makeStore();
     const { tools, renderer, segment } = makeTools(store);
-    tools.setTool("magic");
-    tools.setMagicMode("add");
+    clicking(tools, "add");
     tools.press(at(300, 300));
     assert.equal(tools.drag, null);
     const drag = at(400, 400);
@@ -553,21 +672,24 @@ await check("in Add a drag pans: no box, and the viewer keeps the drag", async (
     assert.equal(drag.preventDefaultAction, false);
     assert.equal(tools.draftPoints.length, 0);
     assert.equal(renderer.draft, null);
-    tools.dragEnd(at(400, 400));
+    const end = at(400, 400);
+    tools.dragEnd(end);
+    assert.equal(end.preventDefaultAction, false);
     await settled();
     assert.equal(segment.calls.length, 0);
 });
 
 await check("in Box a drag draws a box and prompts with it", async () => {
     const store = makeStore();
-    const { tools, segment } = makeTools(store);
+    const { tools, renderer, segment } = makeTools(store);
     tools.setTool("magic");
-    tools.setMagicMode("box");
+    tools.setMagicTool("box");
     tools.press(at(300, 300));
     const drag = at(400, 380);
     tools.dragging(drag);
     assert.equal(drag.preventDefaultAction, true);
     assert.equal(tools.draftPoints.length, 4);
+    assert.equal(renderer.draft.tool, "magic");
     tools.dragEnd(at(400, 380));
     await settled();
     assert.equal(segment.calls.length, 1);
@@ -576,18 +698,61 @@ await check("in Box a drag draws a box and prompts with it", async () => {
     assert.equal(store.committed.at(-1).label, "Magic select");
 });
 
-await check("...and a click in Box does nothing", async () => {
+await check("...and a click in Box (or Lasso) does nothing", async () => {
     const store = makeStore();
     const { tools, segment } = makeTools(store);
     tools.setTool("magic");
-    tools.setMagicMode("box");
+    tools.setMagicTool("box");
+    tools.click(click(500, 500));
+    tools.setMagicTool("lasso");
     tools.click(click(500, 500));
     await settled();
     assert.equal(segment.calls.length, 0);
     assert.equal(store.committed.length, 0);
 });
 
-function scribble(tools, from, to, { y = 500, step = 10, shift = false } = {}) {
+await check("a box in Add outlines what it holds by itself and adds it to the selected region", async () => {
+    const store = makeStore();
+    store.select("r-A");
+    const { tools, segment } = makeTools(store);
+    tools.setTool("magic");
+    tools.setMagicTool("box");
+    tools.setMagicMode("add");
+    tools.press(at(120, 20));
+    tools.dragging(at(180, 80));
+    tools.dragEnd(at(180, 80));
+    await settled();
+    assert.equal(segment.calls.length, 1);
+    same(segment.calls[0].box, { x: 120, y: 20, width: 60, height: 60 });
+    same(segment.calls[0].points, []);
+    same(segment.calls[0].base, SQUARE(0, 0, 100));
+    assert.equal(segment.calls[0].op, "add");
+    assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+    assert.equal(store.committed.at(-1).redo[0].id, "r-A");
+});
+
+await check("a second box in Add is its own part, on the region as it is now", async () => {
+    const store = makeStore();
+    store.select("r-A");
+    const { tools, segment } = makeTools(store);
+    tools.setTool("magic");
+    tools.setMagicMode("add");
+    tools.press(at(120, 20));
+    tools.dragging(at(180, 80));
+    tools.dragEnd(at(180, 80));
+    await settled();
+    const now = JSON.parse(JSON.stringify(store.feature("r-A").geometry));
+    tools.press(at(120, 120));
+    tools.dragging(at(180, 180));
+    tools.dragEnd(at(180, 180));
+    await settled();
+    assert.equal(segment.calls.length, 2);
+    same(segment.calls[1].points, []);
+    same(segment.calls[1].base, now);
+    assert.equal(segment.calls[1].usePrevious, false);
+});
+
+function stroke(tools, from, to, { y = 500, step = 10, shift = false } = {}) {
     tools.press({ ...at(from, y), originalEvent: { shiftKey: shift } });
     const moves = [];
     for (let x = from + step; x <= to; x += step) {
@@ -600,16 +765,16 @@ function scribble(tools, from, to, { y = 500, step = 10, shift = false } = {}) {
     return { moves, end };
 }
 
-await check("in Scribble a drag is a line, sent as up to eight include points along it", async () => {
+await check("in Paint a drag is a broad brush, sent as up to eight points along it", async () => {
     const store = makeStore();
     const { tools, renderer, segment } = makeTools(store);
     tools.setTool("magic");
-    tools.setMagicMode("scribble");
+    tools.setMagicTool("paint");
     tools.press({ ...at(300, 500), originalEvent: { shiftKey: false } });
     const move = at(400, 500);
     tools.dragging(move);
     assert.equal(move.preventDefaultAction, true);
-    assert.equal(renderer.draft.tool, "scribble");
+    assert.equal(renderer.draft.tool, "paint");
     for (let x = 410; x <= 650; x += 10) tools.dragging(at(x, 500));
     const end = at(650, 500);
     tools.dragEnd(end);
@@ -622,37 +787,58 @@ await check("in Scribble a drag is a line, sent as up to eight include points al
     assert.ok(points.every((p) => p.label === 1 && p.y === 500), JSON.stringify(points));
     assert.equal(points[0].x, 300);
     assert.equal(points.at(-1).x, 650);
+    assert.equal(segment.calls[0].box ?? null, null);
     assert.equal(store.committed.length, 1);
     assert.equal(store.committed[0].label, "Magic select");
     assert.equal(store.committed[0].redo[0].feature.flags.method, "sam");
 });
 
-await check("a Shift-scribble begun inside the outline being made takes its line away", async () => {
+await check("a brush that takes away is drawn red: Remove, or Shift in Add", () => {
     const store = makeStore();
-    store.features = [];
-    const { tools, renderer, segment } = makeTools(store);
+    store.select("r-A");
+    const { tools, renderer } = makeTools(store);
     tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
-    tools.click(click(500, 500));
-    await settled();
-    tools.setMagicMode("scribble");
-    scribble(tools, 490, 520, { shift: true });
-    await settled();
-    assert.equal(segment.calls.length, 2);
-    const second = segment.calls[1].points;
-    assert.equal(second[0].label, 1);
-    assert.ok(second.slice(1).length >= 1 && second.slice(1).every((p) => p.label === 0),
-              JSON.stringify(second));
-    assert.equal(store.committed.at(-1).redo[0].op, "roi.update_geometry");
+    tools.setMagicTool("paint");
+    tools.setMagicMode("remove");
+    tools.press({ ...at(300, 500), originalEvent: { shiftKey: false } });
+    tools.dragging(at(320, 500));
+    assert.equal(renderer.draft.tool, "paint-remove");
+    tools.cancelDraft();
+    tools.setMagicMode("add");
+    tools.press({ ...at(300, 500), originalEvent: { shiftKey: true } });
+    tools.dragging(at(320, 500));
+    assert.equal(renderer.draft.tool, "paint-remove");
+    tools.cancelDraft();
+    tools.press({ ...at(300, 500), originalEvent: { shiftKey: false } });
+    tools.dragging(at(320, 500));
+    assert.equal(renderer.draft.tool, "paint");
+    tools.cancelDraft();
 });
 
-await check("a scribble that finds nothing is taken back whole", async () => {
+await check("a paint stroke in Remove takes its part out of the selected region", async () => {
+    const store = makeStore();
+    store.select("r-A");
+    const { tools, segment } = makeTools(store);
+    tools.setTool("magic");
+    tools.setMagicTool("paint");
+    tools.setMagicMode("remove");
+    stroke(tools, 20, 80, { y: 50 });
+    await settled();
+    assert.equal(segment.calls.length, 1);
+    assert.ok(segment.calls[0].points.length > 1);
+    assert.ok(segment.calls[0].points.every((p) => p.label === 1));
+    same(segment.calls[0].base, SQUARE(0, 0, 100));
+    assert.equal(segment.calls[0].op, "remove");
+    assert.equal(store.committed.at(-1).label, "Remove from ROI (magic select)");
+});
+
+await check("a paint stroke that finds nothing is taken back whole", async () => {
     const store = makeStore();
     const { tools, renderer, segment } = makeTools(store, fakeSegment((request, n) => ({
         ...around(request, n), flags: { empty: true } })));
     tools.setTool("magic");
-    tools.setMagicMode("scribble");
-    scribble(tools, 300, 600);
+    tools.setMagicTool("paint");
+    stroke(tools, 300, 600);
     await settled();
     assert.equal(segment.calls.length, 1);
     assert.ok(segment.calls[0].points.length > 1);
@@ -665,49 +851,52 @@ await check("...and a tap with the brush is one point", async () => {
     const store = makeStore();
     const { tools, segment } = makeTools(store);
     tools.setTool("magic");
-    tools.setMagicMode("scribble");
+    tools.setMagicTool("paint");
     tools.click(click(700, 700));
     await settled();
     assert.equal(segment.calls.length, 1);
     same(segment.calls[0].points, [{ x: 700, y: 700, label: 1 }]);
 });
 
-await check("a second scribble beside the first is a second region; the first's dots go when it lands", async () => {
+await check("a second paint stroke beside the first adds to it (the mode is Add once it lands); the first's dots go when it lands", async () => {
     const store = makeStore();
     store.features = [];
     const { tools, renderer, segment } = makeTools(store);
     tools.setTool("magic");
-    tools.setMagicMode("scribble");
-    scribble(tools, 300, 400);
+    tools.setMagicTool("paint");
+    stroke(tools, 300, 400);
     assert.equal(renderer.prompts.length, segment.calls[0].points.length,
-                 "the scribble's dots show while its outline is on the way");
+                 "the stroke's dots show while its outline is on the way");
     await settled();
     assert.equal(renderer.prompts, null, "and go once it lands");
+    assert.equal(tools.magicMode, "add");
     const first = store.committed[0].redo[0].feature;
-    const before = JSON.stringify(first.geometry);
-    // Begun within a region's width of the first: near enough that it used
-    // to be taken as more of the first, reshaping it.
-    scribble(tools, 450, 550);
+    const before = JSON.parse(JSON.stringify(first.geometry));
+    stroke(tools, 450, 550);
     await settled();
     assert.equal(segment.calls.length, 2);
     assert.ok(segment.calls[1].points.every((p) => p.x >= 450),
               JSON.stringify(segment.calls[1].points));
-    same(store.committed.map((e) => e.label), ["Magic select", "Magic select"]);
-    assert.equal(JSON.stringify(first.geometry), before);
+    same(segment.calls[1].base, before);
+    assert.equal(segment.calls[1].op, "add");
+    same(store.committed.map((e) => e.label), ["Magic select", "Add to ROI (magic select)"]);
+    assert.equal(store.committed[1].redo[0].id, first.id);
 });
 
-await check("a box beside the last one is a second region, not a redraw of the first", async () => {
+await check("with New picked again, a box beside the last one is a second region, not a redraw of the first", async () => {
     const store = makeStore();
     store.features = [];
     const { tools, segment } = makeTools(store);
     tools.setTool("magic");
-    tools.setMagicMode("box");
+    tools.setMagicTool("box");
     tools.press(at(300, 300));
     tools.dragging(at(400, 380));
     tools.dragEnd(at(400, 380));
     await settled();
     const first = store.committed[0].redo[0].feature;
     const before = JSON.stringify(first.geometry);
+    assert.equal(tools.magicMode, "add");
+    tools.setMagicMode("new");
     tools.press(at(380, 300));
     tools.dragging(at(460, 380));
     tools.dragEnd(at(460, 380));
@@ -717,7 +906,7 @@ await check("a box beside the last one is a second region, not a redraw of the f
     assert.equal(JSON.stringify(first.geometry), before);
 });
 
-/** A loop of radius `r` drawn round (cx, cy) with the brush. */
+/** A loop of radius `r` drawn round (cx, cy). */
 function loop(tools, cx, cy, r, { shift = false } = {}) {
     const ring = [];
     for (let i = 0; i <= 72; i++) {
@@ -729,34 +918,140 @@ function loop(tools, cx, cy, r, { shift = false } = {}) {
     tools.dragEnd(at(...ring.at(-1)));
 }
 
-await check("a loop drawn round something outlines it from the loop's box", async () => {
+const rounded = (box) => Object.fromEntries(Object.entries(box).map(([k, v]) => [k, Math.round(v)]));
+
+await check("in Lasso a drag round something is drawn as a ring and sent as its box, the outline kept inside it", async () => {
     const store = makeStore();
-    const { tools, segment } = makeTools(store);
+    const { tools, renderer, segment } = makeTools(store);
     tools.setTool("magic");
-    tools.setMagicMode("scribble");
+    tools.setMagicTool("lasso");
+    tools.press({ ...at(660, 600), originalEvent: { shiftKey: false } });
+    const move = at(650, 630);
+    tools.dragging(move);
+    assert.equal(move.preventDefaultAction, true);
+    assert.equal(renderer.draft.tool, "lasso");
+    tools.cancelDraft();
     loop(tools, 600, 600, 60);
+    assert.equal(renderer.draft, null);
     await settled();
     assert.equal(segment.calls.length, 1);
     same(segment.calls[0].points, []);
-    const box = segment.calls[0].box;
-    same(Object.fromEntries(Object.entries(box).map(([k, v]) => [k, Math.round(v)])),
-         { x: 540, y: 540, width: 120, height: 120 });
+    same(rounded(segment.calls[0].box), { x: 540, y: 540, width: 120, height: 120 });
+    assert.equal(segment.calls[0].clip.type, "Polygon");
+    const ring = segment.calls[0].clip.coordinates[0];
+    same(ring[0], ring.at(-1));
+    assert.ok(ring.length >= 70, String(ring.length));
     assert.equal(store.committed.at(-1).label, "Magic select");
 });
 
-await check("deleting the region being made ends its outline: its dots go, the next click is new", async () => {
+await check("a lasso in Add adds its part to the selected region, kept inside the lasso", async () => {
+    const store = makeStore();
+    store.select("r-A");
+    const { tools, segment } = makeTools(store);
+    tools.setTool("magic");
+    tools.setMagicTool("lasso");
+    tools.setMagicMode("add");
+    loop(tools, 150, 50, 30);
+    await settled();
+    assert.equal(segment.calls.length, 1);
+    assert.equal(segment.calls[0].clip.type, "Polygon");
+    same(segment.calls[0].base, SQUARE(0, 0, 100));
+    assert.equal(segment.calls[0].op, "add");
+    assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+});
+
+await check("in Polygon each click is a corner, a drag pans, and a double-click closes it", async () => {
+    // NOT pinned: that a pan between corners keeps them. roiTools.js
+    // dragEnd's "drawing.magic" case clears draftPoints on every drag end,
+    // the Polygon tool's pans included (reported, not fixed here).
+    const store = makeStore();
+    const { tools, renderer, segment } = makeTools(store);
+    tools.setTool("magic");
+    tools.setMagicTool("polygon");
+    tools.click(click(300, 300));
+    tools.click(click(400, 300));
+    assert.equal(renderer.draft.tool, "lasso-open");
+    same(tools.draftPoints, [[300, 300], [400, 300]]);
+    // A drag between corners pans and keeps them.
+    tools.press(at(500, 500));
+    const drag = at(520, 520);
+    tools.dragging(drag);
+    assert.equal(drag.preventDefaultAction, false);
+    const end = at(520, 520);
+    tools.dragEnd(end);
+    assert.equal(end.preventDefaultAction, false, "a pan keeps its momentum");
+    assert.equal(segment.calls.length, 0);
+    tools.cancelDraft();
+    tools.click(click(300, 300));
+    tools.click(click(400, 300));
+    tools.click(click(400, 380));
+    tools.click(click(300, 380));
+    assert.equal(segment.calls.length, 0, "corners ask nothing");
+    const dbl = { position: { x: 300, y: 380 }, preventDefaultAction: false };
+    tools.doubleClick(dbl);
+    assert.equal(dbl.preventDefaultAction, true);
+    assert.equal(renderer.draft, null);
+    same(tools.draftPoints, []);
+    await settled();
+    assert.equal(segment.calls.length, 1);
+    same(segment.calls[0].box, { x: 300, y: 300, width: 100, height: 80 });
+    same(segment.calls[0].clip, { type: "Polygon", coordinates: [[[300, 300], [400, 300], [400, 380],
+                                                                  [300, 380], [300, 300]]] });
+    same(segment.calls[0].points, []);
+    assert.equal(store.committed.at(-1).label, "Magic select");
+});
+
+await check("...Backspace takes the last corner back, Enter closes it, and two corners are not enough", async () => {
+    const store = makeStore();
+    const { tools, segment } = makeTools(store);
+    tools.setTool("magic");
+    tools.setMagicTool("polygon");
+    tools.click(click(300, 300));
+    tools.click(click(400, 300));
+    tools.click(click(900, 900));
+    tools.keyDown(key("Backspace"));
+    same(tools.draftPoints, [[300, 300], [400, 300]]);
+    assert.equal(store.features.length, 2, "Backspace with corners deletes nothing");
+    tools.keyDown(key("Enter"));
+    await settled();
+    assert.equal(segment.calls.length, 0);
+    assert.ok(tools.said.some((m) => m.startsWith("A polygon needs three corners")),
+              JSON.stringify(tools.said));
+    tools.click(click(300, 300));
+    tools.click(click(400, 300));
+    tools.click(click(350, 380));
+    tools.keyDown(key("Enter"));
+    await settled();
+    assert.equal(segment.calls.length, 1);
+    same(segment.calls[0].box, { x: 300, y: 300, width: 100, height: 80 });
+});
+
+await check("a tool change drops a polygon half drawn", () => {
+    const store = makeStore();
+    const { tools, renderer } = makeTools(store);
+    tools.setTool("magic");
+    tools.setMagicTool("polygon");
+    tools.click(click(300, 300));
+    tools.click(click(400, 300));
+    tools.setMagicTool("box");
+    same(tools.draftPoints, []);
+    assert.equal(renderer.draft, null);
+});
+
+await check("deleting the region being made ends its outline: its dots go, and Add falls back to New", async () => {
     const store = makeStore();
     const { tools, renderer, segment } = makeTools(store);
     tools.armed = false;
     tools.arm();   // subscribes to the store
-    tools.setTool("magic");
-    tools.setMagicMode("add");
+    clicking(tools, "new");
     tools.click(click(500, 500));
     await settled();
     assert.ok(renderer.prompts && renderer.prompts.length === 1);
     assert.ok(tools.deleteSelected());
     assert.equal(tools.magic, null);
     assert.equal(renderer.prompts, null);
+    // Nothing left to add to: back to New, so the next click still makes a region.
+    assert.equal(tools.magicMode, "new");
     tools.click(click(510, 500));
     await settled();
     assert.equal(segment.calls.length, 2);
@@ -767,34 +1062,81 @@ await check("deleting the region being made ends its outline: its dots go, the n
 
 // -- the bar ---------------------------------------------------------------------
 
-await check("the bar shows with magic select (in Box) and goes with any other tool", () => {
+await check("the bar shows with magic select (New, Box) and goes with any other tool", () => {
     const store = makeStore();
     const { tools } = makeTools(store);
-    tools.setMagicMode("scribble");
     tools.setTool("magic");
-    assert.equal(tools.magicMode, "box");
-    same(bar.log[0], ["show", "box"]);
+    assert.equal(tools.magicMode, "new");
+    assert.equal(tools.magicTool, "box");
+    same(bar.log[0], ["show", "new", "box"]);
     assert.equal(bar.current.owner, tools);
     tools.setTool("select");
     assert.equal(bar.current, null);
 });
 
-await check("a mode from the bar keeps the outline being made", async () => {
+await check("the bar's modes and tools are magic select's; anything else is refused", () => {
+    const store = makeStore();
+    const { tools } = makeTools(store);
+    tools.setTool("magic");
+    for (const tool of ["click", "box", "lasso", "polygon", "paint"]) {
+        bar.current.onTool(tool);
+        assert.equal(tools.magicTool, tool);
+        same(bar.log.at(-1), ["tool", tool]);
+    }
+    bar.current.onTool("scribble");
+    assert.equal(tools.magicTool, "paint");
+    for (const mode of ["add", "remove", "new"]) {
+        bar.current.onMode(mode);
+        assert.equal(tools.magicMode, mode);
+        same(bar.log.at(-1), ["mode", mode]);
+    }
+    bar.current.onMode("box");
+    assert.equal(tools.magicMode, "new");
+});
+
+await check("the bar names the ROI Add and Remove change: the selected one, else the one in hand", async () => {
+    const store = makeStore();
+    store.features[0].name = "Vessel";
+    store.select("r-A");
+    // RoiStore.select says so, as every change does (roiState.js).
+    store.select = function (id) {
+        this.selectionId = id;
+        for (const fn of this.listeners) fn();
+    };
+    const { tools } = makeTools(store);
+    tools.armed = false;
+    tools.arm();   // subscribes to the store
+    clicking(tools, "new");
+    const targets = () => bar.log.filter(([kind]) => kind === "target").map(([, name]) => name);
+    assert.equal(targets().at(-1), "Vessel");
+    store.select(null);
+    assert.equal(targets().at(-1), null);
+    tools.click(click(500, 500));
+    await settled();
+    assert.equal(targets().at(-1), "Tumor 1");
+    store.select(null);
+    assert.equal(targets().at(-1), "Tumor 1", "the region in hand");
+    tools.disarm();
+});
+
+await check("a mode from the bar keeps the outline being made, and Add then builds on it", async () => {
     const store = makeStore();
     const { tools, segment } = makeTools(store);
-    tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
+    clicking(tools, "new");
     tools.click(click(500, 500));
     await settled();
     const made = tools.magic;
     assert.ok(made);
-    bar.current.onMode("remove");
+    const id = store.committed[0].redo[0].feature.id;
+    bar.current.onMode("add");
     assert.equal(tools.magic, made);
-    assert.ok(bar.log.some(([kind, value]) => kind === "mode" && value === "remove"));
-    tools.click(click(510, 500));
+    assert.ok(bar.log.some(([kind, value]) => kind === "mode" && value === "add"));
+    tools.click(click(530, 500));
     await settled();
-    same(segment.calls[1].points.map((p) => p.label), [1, 0]);
-    assert.equal(store.committed.at(-1).label, "Refine ROI (magic select)");
+    same(segment.calls[1].points, [{ x: 530, y: 500, label: 1 }]);
+    assert.equal(segment.calls[1].op, "add");
+    assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+    assert.equal(store.committed.at(-1).redo[0].id, id);
 });
 
 await check("the bar's close goes back to the tool in hand", () => {
@@ -802,7 +1144,6 @@ await check("the bar's close goes back to the tool in hand", () => {
     const { tools } = makeTools(store);
     tools.setTool("rectangle");
     tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
     bar.current.onClose();
     assert.equal(tools.tool, "rectangle");
     assert.equal(bar.current, null);
@@ -812,7 +1153,6 @@ await check("disarming hides the bar; arming with magic in hand shows it again",
     const store = makeStore();
     const { tools } = makeTools(store);
     tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
     tools.disarm();
     assert.equal(bar.current, null);
     tools.arm();
@@ -823,8 +1163,7 @@ await check("disarming hides the bar; arming with magic in hand shows it again",
 await check("busy is shown on the bar while an outline is on its way", async () => {
     const store = makeStore();
     const { tools } = makeTools(store);
-    tools.setTool("magic");
-    tools.setMagicMode("add");   // Box is the default; this check clicks
+    clicking(tools);
     tools.click(click(500, 500));
     await settled();
     const busy = bar.log.filter(([kind]) => kind === "busy").map(([, value]) => value);

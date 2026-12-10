@@ -31,7 +31,7 @@ steps:
     bind: {cell: {tool: gate, pick: new}}
     advance: auto
     docs:
-      - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}
+      - {label: "Tutorial: gate markers against the image", url: "https://pro.scimap.xyz/tutorials/gating/"}
   - id: markers
     title: Pick a {feature}
     target: {anchor: gate.markers}

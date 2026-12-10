@@ -1,0 +1,462 @@
+// SCIMAP notebook: the QC review's tissue map, one image's cells drawn on the GPU (ScimapScatterGL) over the image
+// itself when one is linked.
+//
+// The positions come once per image (review/points.bin, float32 x,y) and the finding's flags once per finding and
+// image (review/flags.bin, a byte a cell), so changing the finding or the cycle re-uploads one byte per cell and
+// nothing else. Flagged cells are drawn on top in the review's orange; when few of those in view are flagged each
+// also gets a ring, since a handful of dots among thousands is found by eye only that way.
+//
+// The image is the notebook's one image layer (scimapTissue.js), as every map with an image draws it: the main
+// viewer's tiles and colourise pass, each channel its own layer added onto the others, a colour or a contrast a
+// repaint and never a request, the cell outlines from the mask's own labels once cells are big enough to read
+// them. The map's handlers move the image's camera and the cells follow it frame by frame.
+//
+// With no image, the cells are drawn alone and the map moves itself, with the same springs.
+//
+// Inside the stage, top left, the image's channels (scimapChannels.js, as every map with an image has them): a chip
+// per channel drawn, the Channels panel with a search, a check per channel and the selected marker's contrast.
+// Bottom centre, the layers as glass toggles whose swatches are the map's legend. Above the stage, the caller's
+// lead (the image's name, previous / next); below, the caller's caption and how to move.
+//
+// ScimapQcMap.create({ label, onOpen, prefs: {get, set}, caption }) ->
+//   ({ lead }: a node at the start of the bar, the caller's: the image's name and the previous / next buttons.)
+//   { node, stage, show(xy, flags), flags(flags), image({ frame, url } | null, why), fit(), destroy() }
+// ScimapQcMap.supported() -> whether this browser draws WebGL2 (else the review keeps the PNG map).
+window.ScimapQcMap = (function () {
+    "use strict";
+
+    const { h, icon } = window.ScimapDom;
+    const FLAG = [232, 93, 63, 255];
+    const REST = [176, 182, 192, 200];
+    const RINGS = 400;
+    const MAX_ZOOM = 400;
+    // Cell outlines are drawn once a cell is big enough on screen to read them (the image layer's own threshold):
+    // further out they are a mesh that hides the tissue.
+    // The cells-only map's springs: OpenSeadragon's (1.2 s at stiffness 6.5) close the gap with a time constant of
+    // about 0.18 s. A drag let go faster than FLICK_MIN (px/s) carries on for FLICK_S at the speed it had.
+    const TAU = 0.16;
+    const FLICK_MIN = 120, FLICK_S = 0.25;
+    const PALETTE = ["#3d7bff", "#ffd23f", "#39e07a", "#ff4fd8", "#ff7a45", "#3fe0ff"];
+
+    let support = null;
+    function supported() {
+        if (support === null) {
+            try { support = !!(window.ScimapScatterGL && document.createElement("canvas").getContext("webgl2")); } catch (err) { support = false; }
+        }
+        return support;
+    }
+
+    function extentOf(xy) {
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (let i = 0; i < xy.length; i += 2) {
+            const x = xy[i], y = xy[i + 1];
+            if (x !== x || y !== y) continue;
+            if (x < x0) x0 = x; if (x > x1) x1 = x;
+            if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+        if (!Number.isFinite(x0)) return [0, 1, 0, 1];
+        if (x1 === x0) x1 = x0 + 1;
+        if (y1 === y0) y1 = y0 + 1;
+        return [x0, x1, y0, y1];
+    }
+
+    /** A round length for a scale bar about `target` microns long. */
+    function niceLength(target) {
+        const p = Math.pow(10, Math.floor(Math.log10(target)));
+        const m = target / p;
+        return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p;
+    }
+
+    function create(options) {
+        const o = options || {};
+        const prefs = o.prefs || { get: (k, d) => d, set: () => {} };
+
+        // -- the stage ---------------------------------------------------------------------------------------
+        const osdHost = h("div.sm-qv-osd", { hidden: true });
+        const canvas = h("canvas.sm-qv-gl", { "aria-label": o.label || "Tissue map", role: "img" });
+        const rings = h("canvas.sm-qv-rings", { "aria-hidden": "true" });
+        const tool = (glyph, tip, fn) => h("button.sm-qv-btn", { type: "button", "aria-label": tip, "data-tooltip": tip, "data-tooltip-pos": "left",
+            onclick: (e) => { e.stopPropagation(); fn(); } }, icon(glyph, "sm"));
+        const tools = h("div.sm-qv-tools", null,
+            h("div.sm-qv-tool-group.sm-glass", null,
+                tool("plus", "Zoom in (+)", () => zoomStep(1.6)),
+                tool("minus", "Zoom out (−)", () => zoomStep(1 / 1.6)),
+                tool("fit", "Fit the image (0)", () => fitView(true))),
+            o.onOpen ? h("div.sm-qv-tool-group.sm-glass", null, tool("external", "View in tissue", () => o.onOpen())) : null);
+        const scaleLine = h("span.sm-qv-scale-line");
+        const scaleText = h("span.sm-qv-scale-text");
+        const scale = h("div.sm-qv-scale", { hidden: true, "aria-hidden": "true" }, scaleLine, scaleText);
+        const zoomRead = h("span.sm-qv-zoom", { "aria-hidden": "true" });
+        const loading = h("div.sm-qv-loading", { "aria-hidden": "true" });
+        const note = h("div.sm-qv-note", { role: "status", "aria-live": "polite", hidden: true });
+        const stage = h("div.sm-qv-stage", { tabindex: "0", "aria-label": (o.label || "Tissue map") + ". Arrow keys move, plus and minus zoom, 0 fits." },
+            osdHost, canvas, rings, loading, tools, note, h("div.sm-qv-hud", null, scale, h("span.sm-spacer"), zoomRead));
+
+        const toggles = h("div.sm-qv-toggles.sm-glass", { role: "group", "aria-label": "Layers" });
+        // A press on the toggles is not a pan of the map under them.
+        ["pointerdown", "wheel", "dblclick"].forEach((type) => toggles.addEventListener(type, (e) => e.stopPropagation()));
+        stage.append(toggles);
+        const chanUi = window.ScimapChannels ? window.ScimapChannels.create({
+            onChange: (list) => {
+                layer.channels = list.map((c) => ({ name: c.name, color: c.color, lo: c.lo, hi: c.hi, visible: c.visible }));
+                prefs.set("layer:channels", layer.channels);
+                if (list.length && !layer.image) { layer.image = true; prefs.set("layer:image", true); }
+                syncLayers();
+                paintToggles();
+            },
+        }) : null;
+        if (chanUi) stage.append(chanUi.root);
+
+        // -- the bar and the foot ----------------------------------------------------------------------------
+        const bar = h("div.sm-qv-bar", { hidden: !o.lead }, o.lead ? h("div.sm-qv-lead", null, o.lead) : null);
+        const hint = h("span.sm-qv-hint", null, "Scroll to zoom · drag to move · double-click to fit");
+        const foot = h("div.sm-qv-foot", null, o.caption || null, h("span.sm-spacer"), hint);
+        const node = h("div.sm-qv", null, bar, stage, foot);
+
+        let gl = null;
+        let lit = null;
+        let xy = null;
+        let pic = null;          // { frame, url }: the image under the cells, when there is one
+        const layer = {
+            image: prefs.get("layer:image", true), outlines: prefs.get("layer:outlines", false),
+            flagged: prefs.get("layer:flagged", true), others: prefs.get("layer:others", null),
+            channels: prefs.get("layer:channels", null),     // [{name, color}], or null for the nuclear stain alone
+        };
+        try { gl = window.ScimapScatterGL.create(canvas); } catch (err) { gl = null; }
+        if (gl) {
+            gl.setStyle({ sel: FLAG, rest: 1, base: 2.4, selOwn: false });
+            gl.onView = () => { drawRings(); drawScale(); };
+        }
+
+        function say(text) { note.textContent = text || ""; note.hidden = !text; }
+
+        // -- channels ----------------------------------------------------------------------------------------
+        const palette = () => (pic && pic.frame.colors && pic.frame.colors.length ? pic.frame.colors : PALETTE);
+        function active() {
+            if (!pic) return [];
+            const names = pic.frame.channels || [];
+            if (layer.channels === null) {
+                const first = pic.frame.nuclear || names[0];
+                return first ? [{ name: first, color: palette()[0] }] : [];
+            }
+            return layer.channels.filter((c) => names.includes(c.name));
+        }
+        // -- the bar: channels and layers --------------------------------------------------------------------
+        const othersOn = () => (layer.others === null ? !showing() : layer.others);
+        function toggle(key, text, on, swatch, disabled, tip) {
+            return h("button.sm-qv-toggle", {
+                type: "button", "aria-pressed": on ? "true" : "false", disabled: disabled ? true : null,
+                title: tip || (on ? "Hide " : "Show ") + text.toLowerCase(),
+                onclick: () => {
+                    layer[key] = !on;
+                    prefs.set("layer:" + key, layer[key]);
+                    changed(key);
+                },
+            }, h("span.sm-qv-swatch.is-" + swatch, { "aria-hidden": "true" }), h("span", null, text));
+        }
+        /** The channels inside the stage, then the layer toggles. */
+        function paintBar() {
+            if (chanUi) {
+                if (pic && osd) chanUi.set(pic.frame, active());
+                else chanUi.hide();
+            }
+            paintToggles();
+        }
+        function paintToggles() {
+            toggles.textContent = "";
+            if (pic) {
+                const list = active();
+                toggles.append(toggle("image", "Image", layer.image, "image", !list.length, !list.length ? "Add a channel to show the image" : null));
+                if (pic.frame.mask) toggles.append(toggle("outlines", "Outlines", layer.outlines, "outline", !layer.image || !list.length));
+            }
+            toggles.append(toggle("flagged", "Flagged", layer.flagged, "flag"), toggle("others", "Other cells", othersOn(), "rest"));
+        }
+        function changed(key) {
+            if (key === "image" || key === "outlines") {
+                if (key === "image" && layer.others === null) recolor();
+                syncLayers();
+            }
+            if (key === "flagged") { if (gl && xy) gl.setFlags(layer.flagged ? lit : new Uint8Array(lit.length), true); recolor(); drawRings(); }
+            if (key === "others") recolor();
+            paintBar();
+            drawScale();
+        }
+
+        // -- the cells ---------------------------------------------------------------------------------------
+        function recolor() {
+            if (!gl || !xy) return;
+            const n = xy.length >> 1;
+            const rgba = new Uint8Array(4 * n);
+            const rest = othersOn();
+            for (let i = 0; i < n; i++) {
+                const flagged = layer.flagged && lit && lit[i];
+                // A flagged cell stays drawn when the others are hidden (its colour is the flag's; alpha keeps it).
+                if (flagged || rest) rgba.set(REST, 4 * i);
+            }
+            gl.setColors(rgba);
+        }
+
+        function drawRings() {
+            const dpr = window.devicePixelRatio || 1;
+            const cw = rings.clientWidth, ch = rings.clientHeight;
+            const w = Math.max(1, Math.round(cw * dpr)), hgt = Math.max(1, Math.round(ch * dpr));
+            if (rings.width !== w || rings.height !== hgt) { rings.width = w; rings.height = hgt; }
+            const ctx = rings.getContext("2d");
+            ctx.clearRect(0, 0, w, hgt);
+            if (!gl || !lit || !xy || !layer.flagged) return;
+            // Rings for the flagged cells in view, when they are few enough to be told apart.
+            const spots = [];
+            for (let i = 0; i < lit.length; i++) {
+                if (!lit[i]) continue;
+                const [sx, sy] = gl.toScreen(xy[2 * i], xy[2 * i + 1]);
+                if (sx < -10 || sy < -10 || sx > cw + 10 || sy > ch + 10) continue;
+                spots.push(sx, sy);
+                if (spots.length > 2 * RINGS) return;
+            }
+            if (!spots.length) return;
+            ctx.strokeStyle = "rgba(255, 120, 80, 0.95)";
+            ctx.lineWidth = 1.5 * dpr;
+            ctx.beginPath();
+            for (let k = 0; k < spots.length; k += 2) {
+                ctx.moveTo(spots[k] * dpr + 7 * dpr, spots[k + 1] * dpr);
+                ctx.arc(spots[k] * dpr, spots[k + 1] * dpr, 7 * dpr, 0, 2 * Math.PI);
+            }
+            ctx.stroke();
+        }
+
+        // -- the scale bar and the zoom ----------------------------------------------------------------------
+        let osd = null;              // the image layer while one is shown (scimapTissue.js), else null
+        const showing = () => !!(pic && osd && layer.image && active().length);
+        const outlinesWanted = () => !!(showing() && layer.outlines && pic.frame.mask);
+        function drawScale() {
+            if (!gl) return;
+            zoomRead.textContent = (gl.view.zoom >= 10 ? Math.round(gl.view.zoom) : gl.view.zoom.toFixed(1)) + "×";
+            const um = pic && pic.frame.um_per_px;
+            if (!um) { scale.hidden = true; return; }
+            const perCss = gl.unitsPerPixel() * Math.abs(pic.frame.transform[0]) * um;   // microns per CSS pixel
+            if (!(perCss > 0)) { scale.hidden = true; return; }
+            const length = niceLength(perCss * 110);
+            scaleLine.style.width = Math.round(length / perCss) + "px";
+            scaleText.textContent = length >= 1000 ? (length / 1000) + " mm" : length + " µm";
+            scale.hidden = false;
+        }
+
+        // -- the image: the notebook's one image layer (scimapTissue.js), as every map draws it ---------------
+        let tissue = null;
+        /** The layers the view wants now: the channels while the image shows, the outlines once legible. */
+        function syncLayers() {
+            if (!tissue) return;
+            tissue.setChannels(showing() ? active().map((c) => ({ name: c.name, color: c.color, lo: c.lo ?? null, hi: c.hi ?? null,
+                                                                  visible: c.visible !== false })) : []);
+            tissue.setMask({ mode: outlinesWanted() ? "outlines" : "none", white: true });
+            drawScale();
+        }
+        function openImage() {
+            closeImage();
+            if (!pic || !window.ScimapTissue || !window.ScimapTissue.supported()) return;
+            osdHost.hidden = false;
+            node.classList.add("is-image");
+            tissue = window.ScimapTissue.create({
+                host: osdHost, frame: pic.frame, gl: () => gl, tileUrl: pic.tileUrl, labelUrl: pic.labelUrl,
+                onView: () => drawScale(),
+                onMoving: (on) => {
+                    if (on || !tissue || !pic) return;
+                    // Where this image was last looked at, in this tab: kept across a reload and a change of page.
+                    prefs.set("view:" + pic.frame.project, tissue.view());
+                },
+            });
+            osd = tissue;
+            const was = prefs.get("view:" + pic.frame.project, null);
+            if (was && Number.isFinite(was.zoom) && was.zoom > 0) {
+                requestAnimationFrame(() => requestAnimationFrame(() => tissue && tissue.setView(was)));
+            }
+            syncLayers();
+        }
+        function closeImage() {
+            if (tissue) tissue.close();
+            tissue = null;
+            osd = null;
+            osdHost.textContent = "";
+            osdHost.hidden = true;
+            node.classList.remove("is-image");
+            if (gl && xy) gl.fit(false);
+        }
+
+        // -- the cells-only camera: where the view is going, and the view easing there -----------------------
+        let target = null;       // { cx, cy, zoom }
+        let anchor = null;       // { data: [x, y], px, py }: the point a zoom keeps under the pointer
+        let raf = 0, last = 0;
+        const reduce = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        const unitsAt = (zoom) => gl.unitsPerPixel() * gl.view.zoom / zoom;
+        function centreFor(zoom, data, px, py) {
+            const u = unitsAt(zoom);
+            return [data[0] - (px - canvas.clientWidth / 2) * u, data[1] + (py - canvas.clientHeight / 2) * u * gl.ySign];
+        }
+        function aim() { if (!target) target = { cx: gl.view.cx, cy: gl.view.cy, zoom: gl.view.zoom }; return target; }
+        function clampTarget() {
+            const [x0, x1, y0, y1] = gl.extent;
+            target.zoom = Math.min(MAX_ZOOM, Math.max(gl.minZoom(), target.zoom));
+            target.cx = Math.min(x1, Math.max(x0, target.cx));
+            target.cy = Math.min(y1, Math.max(y0, target.cy));
+        }
+        function run() {
+            if (reduce()) { step(performance.now(), true); return; }
+            if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); }
+        }
+        function step(now, jump) {
+            raf = 0;
+            if (!gl || !target) return;
+            const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+            last = now;
+            const k = jump ? 1 : 1 - Math.exp(-dt / TAU);
+            const v = gl.view;
+            const zoom = Math.exp(Math.log(v.zoom) + (Math.log(target.zoom) - Math.log(v.zoom)) * k);
+            let cx, cy;
+            if (anchor) [cx, cy] = centreFor(zoom, anchor.data, anchor.px, anchor.py);
+            else { cx = v.cx + (target.cx - v.cx) * k; cy = v.cy + (target.cy - v.cy) * k; }
+            gl.view = { cx, cy, zoom };
+            const u = gl.unitsPerPixel();
+            const near = Math.abs(Math.log(target.zoom / zoom)) < 1e-3 && Math.hypot(target.cx - cx, target.cy - cy) / u < 0.3;
+            if (near) { gl.view = { cx: target.cx, cy: target.cy, zoom: target.zoom }; target = null; anchor = null; }
+            gl.draw();
+            if (target) raf = requestAnimationFrame(step);
+        }
+        function zoomAround(at, factor) {
+            if (!gl) return;
+            const t = aim();
+            const px = at ? at[0] : canvas.clientWidth / 2, py = at ? at[1] : canvas.clientHeight / 2;
+            const data = gl.toData(px, py);
+            t.zoom = Math.min(MAX_ZOOM, Math.max(gl.minZoom(), t.zoom * factor));
+            [t.cx, t.cy] = centreFor(t.zoom, data, px, py);
+            anchor = { data, px, py };
+            run();
+        }
+        function panPixels(dx, dy) {
+            if (osd) { osd.camera.panBy(dx, dy); return; }
+            if (!gl) return;
+            const t = aim();
+            anchor = null;
+            const u = unitsAt(t.zoom);
+            t.cx -= dx * u;
+            t.cy += dy * u * gl.ySign;
+            clampTarget();
+            run();
+        }
+        function zoomStep(factor) {
+            if (osd) { osd.camera.zoomBy(factor); return; }
+            zoomAround(null, factor);
+        }
+        function fitView(animate) {
+            if (osd) { osd.camera.fit(animate); return; }
+            if (!gl) return;
+            const [x0, x1, y0, y1] = gl.bounds;
+            anchor = null;
+            target = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, zoom: 1 };
+            if (animate) run(); else step(performance.now(), true);
+        }
+
+        // -- moving about the map: the wheel zooms about the pointer, a drag pans, a double-click fits. Over an image
+        // the same handlers move the image's camera, and the cells follow it.
+        if (gl) {
+            canvas.addEventListener("wheel", (e) => {
+                e.preventDefault();
+                const box = canvas.getBoundingClientRect();
+                const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+                const factor = Math.exp(-Math.max(-300, Math.min(300, delta)) * 0.0022);
+                if (osd) { osd.camera.zoomAt(e.clientX - box.left, e.clientY - box.top, factor); return; }
+                zoomAround([e.clientX - box.left, e.clientY - box.top], factor);
+            }, { passive: false });
+            let drag = null;
+            canvas.addEventListener("pointerdown", (e) => {
+                if (e.button !== 0) return;
+                drag = { x: e.clientX, y: e.clientY, trail: [[performance.now(), e.clientX, e.clientY]] };
+                canvas.setPointerCapture(e.pointerId);
+                node.classList.add("is-dragging");
+            });
+            canvas.addEventListener("pointermove", (e) => {
+                if (!drag) return;
+                panPixels(e.clientX - drag.x, e.clientY - drag.y);
+                drag.x = e.clientX; drag.y = e.clientY;
+                const now = performance.now();
+                drag.trail.push([now, e.clientX, e.clientY]);
+                while (drag.trail.length > 2 && now - drag.trail[0][0] > 100) drag.trail.shift();
+            });
+            const end = (e) => {
+                if (!drag) return;
+                const trail = drag.trail;
+                drag = null;
+                node.classList.remove("is-dragging");
+                if (!e || e.type !== "pointerup" || trail.length < 2) return;
+                const [t0, x0, y0] = trail[0], [t1, x1, y1] = trail[trail.length - 1];
+                const dt = (performance.now() - t0) / 1000;
+                if (dt <= 0 || performance.now() - t1 > 60) return;
+                const vx = (x1 - x0) / dt, vy = (y1 - y0) / dt;
+                if (Math.hypot(vx, vy) < FLICK_MIN) return;
+                panPixels(vx * FLICK_S, vy * FLICK_S);
+            };
+            canvas.addEventListener("pointerup", end);
+            canvas.addEventListener("pointercancel", end);
+            canvas.addEventListener("dblclick", () => fitView(true));
+        }
+        stage.addEventListener("keydown", (e) => {
+            if (e.target.closest && e.target.closest(".sm-qv-tools")) return;
+            const by = 80;
+            const keys = { ArrowLeft: () => panPixels(by, 0), ArrowRight: () => panPixels(-by, 0), ArrowUp: () => panPixels(0, by),
+                ArrowDown: () => panPixels(0, -by), "+": () => zoomStep(1.6), "=": () => zoomStep(1.6),
+                "-": () => zoomStep(1 / 1.6), "_": () => zoomStep(1 / 1.6), 0: () => fitView(true) };
+            const fn = keys[e.key];
+            if (fn && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); fn(); }
+        }, true);
+        const watch = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (gl) { gl.redraw(); if (osd) osd.resize(); } }) : null;
+        if (watch) watch.observe(stage);
+        paintBar();
+
+        return {
+            node,
+            stage,
+            /** One image: its positions (Float32Array, x,y interleaved) and the finding's flags (Uint8Array). */
+            show(points, flagged) {
+                if (!gl) return;
+                xy = points;
+                target = null; anchor = null;
+                gl.setPoints(points, extentOf(points), true);
+                this.flags(flagged);
+                if (osd) osd.follow();
+            },
+            /** The finding's flags changed (another cycle, another finding): one byte a cell, nothing else re-sent. */
+            flags(flagged) {
+                if (!gl || !xy) return;
+                lit = flagged && flagged.length === (xy.length >> 1) ? flagged : new Uint8Array(xy.length >> 1);
+                gl.setFlags(layer.flagged ? lit : new Uint8Array(lit.length), true);
+                recolor();
+                drawRings();
+            },
+            /** The image under the cells (`{frame, tileUrl(level, x, y, channel), labelUrl(level, x, y)}`: the
+             *  notebook's tissue routes), or null for none, with why. */
+            image(next, why) {
+                pic = next && next.frame && !next.frame.none ? next : null;
+                if (pic && !(window.ScimapTissue && window.ScimapTissue.supported())) {
+                    pic = null;
+                    why = "The image cannot be drawn in this window; the cells are shown on their own.";
+                }
+                say(pic ? (pic.frame.warn || "") : (why || ""));
+                if (pic) openImage(); else closeImage();
+                paintBar();
+                recolor();
+                drawScale();
+            },
+            fit() { fitView(false); },
+            destroy() {
+                cancelAnimationFrame(raf);
+                if (chanUi) chanUi.destroy();
+                closeImage();
+                if (watch) watch.disconnect();
+                if (gl) gl.destroy();
+                gl = null;
+                pic = null;
+            },
+        };
+    }
+
+    return { create, supported };
+})();

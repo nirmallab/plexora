@@ -526,12 +526,26 @@ def _layer_node(f, layer):
     return f["layers"][layer], f["var"]
 
 
+_var_names_cache = {}
+
+
 def _var_index(var, name):
+    """A gene's position in a layer's own var index, the index read once per file and version."""
     from anndata.io import read_elem
 
     index_key = var.attrs.get("_index", "_index")
-    names = [str(v) for v in read_elem(var[index_key])]
-    return names.index(str(name))
+    import os
+
+    key = (var.file.filename, var.name, index_key, os.path.getmtime(var.file.filename))
+    positions = _var_names_cache.get(key)
+    if positions is None:
+        positions = {str(v): i for i, v in enumerate(read_elem(var[index_key]))}
+        if len(_var_names_cache) > 8:
+            _var_names_cache.clear()
+        _var_names_cache[key] = positions
+    if str(name) not in positions:
+        raise ValueError(f"{name} is not in this layer")
+    return positions[str(name)]
 
 
 def _marker(path, j, layer=None) -> np.ndarray:
@@ -552,10 +566,49 @@ def _marker(path, j, layer=None) -> np.ndarray:
             for start in range(0, n, step):
                 out[start:start + step] = X[start:start + step, j]
             return out
+        found = _sparse_column(X, j)
+        if found is not None:
+            return found
         matrix = read_elem(X)
         column = matrix[:, j]
         column = column.toarray() if sp.issparse(column) else np.asarray(column)
         return np.asarray(column, dtype=np.float32).reshape(-1)
+
+
+#: Stored entries a CSR column read takes per block (data and indices, about 100 MB at float32/int32).
+SPARSE_BLOCK = 12_000_000
+
+
+def _sparse_column(group, j):
+    """Column `j` of an AnnData sparse group read from its arrays, never the whole matrix (a 1M-cell, 5,000-gene
+    file was read whole per marker). CSC: the column's own slice. CSR: the entries in blocks, those of column
+    `j` kept and placed on their rows. None when the group is not one of these."""
+    import h5py
+
+    if not isinstance(group, h5py.Group) or not {"data", "indices", "indptr"} <= set(group.keys()):
+        return None
+    kind = str(group.attrs.get("encoding-type", ""))
+    shape = tuple(int(v) for v in group.attrs.get("shape", ()))
+    if len(shape) != 2:
+        return None
+    n_rows = shape[0]
+    out = np.zeros(n_rows, dtype=np.float32)
+    indptr = group["indptr"][...]
+    if kind == "csc_matrix":
+        lo, hi = int(indptr[j]), int(indptr[j + 1])
+        out[group["indices"][lo:hi]] = group["data"][lo:hi]
+        return out
+    if kind != "csr_matrix":
+        return None
+    nnz = int(indptr[-1])
+    for start in range(0, nnz, SPARSE_BLOCK):
+        stop = min(nnz, start + SPARSE_BLOCK)
+        hit = np.flatnonzero(group["indices"][start:stop] == j)
+        if not hit.size:
+            continue
+        rows = np.searchsorted(indptr, start + hit, side="right") - 1
+        out[rows] = group["data"][start:stop][hit]
+    return out
 
 
 # -- labels ---------------------------------------------------------------
@@ -692,3 +745,98 @@ def undo_label(path, undo_path, run_id=None) -> dict:
     # A column the label made stays, emptied: SCIMAP Pro writes columns, it
     # does not delete them.
     return {"column": column, "removed": False, "emptied": not existed}
+
+
+# -- cells in relation: edges and nearest partners on one image (the tissue viewer's link layers) --------------
+
+#: Most pairs one answer carries: past it the page would draw a mesh nobody can read, and the bytes cost a frame.
+MAX_PAIRS = 400_000
+
+
+def _rows_of(work, image, column, values):
+    """`(rows, xy)`: the image's rows whose `column` is one of `values` (every row of the image when no column),
+    and every row's position (NaN off the image)."""
+    xy, _extent = positions(work, image)
+    pts = xy.reshape(-1, 2)
+    keep = np.isfinite(pts).all(axis=1)
+    if column:
+        cats, codes = categorical_codes(work["path"], column)
+        wanted = [cats.index(str(v)) for v in values or [] if str(v) in cats]
+        keep &= np.isin(codes, wanted) if wanted else False
+        return np.flatnonzero(keep), pts, cats, codes
+    return np.flatnonzero(keep), pts, None, None
+
+
+def edges(work, image, *, column=None, a=None, b=None, radius=None, knn=None) -> tuple[dict, np.ndarray]:
+    """Pairs of cells of one image that are neighbors: within `radius` (the working file's units), or each cell's
+    `knn` nearest. With `column`, `a` and `b`, only pairs of an `a` cell and a `b` cell (the pair an interaction
+    scores). `(meta, int32 [n*2] row pairs)`, at most MAX_PAIRS, the nearest first when cut."""
+    from scipy.spatial import cKDTree
+
+    values = [v for v in (a, b) if v not in (None, "")]
+    # A column with no kinds named: every pair of neighbors (an interaction with no pair chosen yet).
+    rows, pts, cats, codes = _rows_of(work, image, column if values else None, values)
+    meta = {"image": image, "column": column, "a": a, "b": b, "radius": radius, "knn": knn, "cut": False}
+    if len(rows) < 2:
+        return {**meta, "n": 0}, np.zeros(0, dtype=np.int32)
+    tree = cKDTree(pts[rows])
+    if knn:
+        k = int(max(1, min(30, knn)))
+        dist, idx = tree.query(pts[rows], k=min(k + 1, len(rows)))
+        i = np.repeat(np.arange(len(rows)), idx.shape[1])
+        j = idx.reshape(-1)
+        d = dist.reshape(-1)
+        ok = (i != j) & np.isfinite(d)
+        i, j, d = i[ok], j[ok], d[ok]
+        lo, hi = np.minimum(i, j), np.maximum(i, j)
+        pair = np.unique(np.stack([lo, hi], axis=1), axis=0)
+        i, j = pair[:, 0], pair[:, 1]
+        d = np.hypot(*(pts[rows[i]] - pts[rows[j]]).T)
+    else:
+        r = float(radius or 0)
+        if not r > 0:
+            raise ValueError("A radius or a number of neighbors is needed.")
+        pair = tree.query_pairs(r, output_type="ndarray")
+        if not len(pair):
+            return {**meta, "n": 0}, np.zeros(0, dtype=np.int32)
+        i, j = pair[:, 0], pair[:, 1]
+        d = np.hypot(*(pts[rows[i]] - pts[rows[j]]).T)
+    if column and len(values) == 2 and values[0] != values[1]:
+        ca, cb = cats.index(str(values[0])), cats.index(str(values[1]))
+        ci, cj = codes[rows[i]], codes[rows[j]]
+        across = ((ci == ca) & (cj == cb)) | ((ci == cb) & (cj == ca))
+        i, j, d = i[across], j[across], d[across]
+    if len(i) > MAX_PAIRS:
+        order = np.argsort(d, kind="stable")[:MAX_PAIRS]
+        i, j = i[order], j[order]
+        meta["cut"] = True
+    out = np.empty(2 * len(i), dtype=np.int32)
+    out[0::2], out[1::2] = rows[i], rows[j]
+    return {**meta, "n": int(len(i))}, out
+
+
+def links(work, image, *, column, source, target) -> tuple[dict, np.ndarray, np.ndarray]:
+    """Each `source` cell of one image joined to its nearest `target` cell: what a nearest-neighbor distance
+    measures, drawn. No `source`: every cell of the image (what Spatial distance measures from when no kind is
+    chosen). `(meta, int32 [n*2] row pairs, float32 [n] distances)`."""
+    from scipy.spatial import cKDTree
+
+    src_rows, pts, _cats, _codes = _rows_of(work, image, column if source not in (None, "") else None, [source])
+    dst_rows, _pts, _c, _k = _rows_of(work, image, column, [target])
+    meta = {"image": image, "column": column, "source": source, "target": target, "cut": False}
+    if not len(src_rows) or not len(dst_rows):
+        return {**meta, "n": 0}, np.zeros(0, dtype=np.int32), np.zeros(0, dtype=np.float32)
+    tree = cKDTree(pts[dst_rows])
+    same = str(source) == str(target)
+    dist, idx = tree.query(pts[src_rows], k=2 if same and len(dst_rows) > 1 else 1)
+    if dist.ndim == 2:
+        dist, idx = dist[:, 1], idx[:, 1]
+    ok = np.isfinite(dist)
+    i, j, d = src_rows[ok], dst_rows[idx[ok]], dist[ok].astype(np.float32)
+    if len(i) > MAX_PAIRS:
+        keep = np.argsort(d, kind="stable")[:MAX_PAIRS]
+        i, j, d = i[keep], j[keep], d[keep]
+        meta["cut"] = True
+    out = np.empty(2 * len(i), dtype=np.int32)
+    out[0::2], out[1::2] = i, j
+    return {**meta, "n": int(len(i))}, out, d

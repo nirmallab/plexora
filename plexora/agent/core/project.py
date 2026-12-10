@@ -415,6 +415,88 @@ def get_dataset(call, inp):
             "summaries": manifest}
 
 
+class CreateDatasetInput(AgentModel):
+    name: str = Field(min_length=1, max_length=200, description="The dataset's name; an "
+                      "existing dataset of that name is added to.")
+    projects: list[str] = Field(default_factory=list, max_length=2000, description="Projects to "
+                                "put in it, taking each out of any other dataset.")
+    description: str | None = Field(None, max_length=2000, description="A note about the "
+                                    "dataset; left as it is when not given.")
+
+
+def create_dataset(call, inp):
+    """Group projects into a dataset -- the folder a cohort lives in, and the
+    scope dataset-wide gating runs over. Made when it does not exist, added to
+    when it does; projects already in it are left where they are. Undone by
+    taking the added projects back to where each was (`assign_to_dataset`)."""
+    from plexora import datasets
+    from plexora.agent.receipts import make_receipt
+
+    known = {d.name: d for d in datasets.list_datasets()}
+    missing = [name for name in inp.projects
+               if not _project_exists(call, name)]
+    if missing:
+        raise AgentError("invalid_input", f"No project named {', '.join(map(repr, missing))}; "
+                         "register the image first (bridge_bind, or import_image).",
+                         detail={"missing": missing})
+    existing = known.get(inp.name)
+    before = list(existing.projects) if existing else []
+    previous = {name: next((d.name for d in known.values() if name in d.projects), None)
+                for name in inp.projects}
+    target = datasets.create_dataset(inp.name, description=inp.description or "",
+                                     exist_ok=True)
+    if inp.description is not None and existing is not None:
+        target = target.describe(inp.description)
+    added = [name for name in inp.projects if name not in before]
+    if added:
+        target = target.add(*added)
+    receipt = make_receipt(
+        call, changed=bool(added) or existing is None,
+        before={"dataset": inp.name if existing else None, "projects": before},
+        after={"dataset": target.name, "projects": list(target.projects)},
+        persistent_state="project_config",
+        undo_hint={"tool": "assign_to_dataset", "arguments": {
+            "moves": {name: previous[name] for name in added}}})
+    return {"receipt": receipt.model_dump(mode="json"), "id": target.id, "name": target.name,
+            "projects": list(target.projects), "added": added, "created": existing is None,
+            "moved_from": {name: previous[name] for name in added if previous[name]}}
+
+
+class AssignToDatasetInput(AgentModel):
+    moves: dict[str, str | None] = Field(description="{project: dataset name, or null for "
+                                         "none}: where each project goes.")
+
+
+def assign_to_dataset(call, inp):
+    """Move projects between datasets, or out of every one (null)."""
+    from plexora import datasets
+    from plexora.agent.receipts import make_receipt
+    from plexora.server.models import datasets as registry
+
+    known = {d.name: d for d in datasets.list_datasets()}
+    unknown = sorted({name for name in inp.moves.values() if name and name not in known})
+    if unknown:
+        raise AgentError("invalid_input", f"No dataset named {', '.join(map(repr, unknown))}.")
+    before = {name: next((d.name for d in known.values() if name in d.projects), None)
+              for name in inp.moves}
+    for project, name in inp.moves.items():
+        registry.assign([project], known[name].id if name else None)
+    receipt = make_receipt(
+        call, changed=before != dict(inp.moves), before={"moves": before},
+        after={"moves": dict(inp.moves)}, persistent_state="project_config",
+        undo_hint={"tool": "assign_to_dataset", "arguments": {"moves": before}})
+    return {"receipt": receipt.model_dump(mode="json"), "before": before,
+            "after": dict(inp.moves)}
+
+
+def _project_exists(call, name):
+    try:
+        call.session.project(name)
+    except Exception:  # noqa: BLE001 - any refusal means it cannot be grouped
+        return False
+    return True
+
+
 def resource_status(call, inp):
     """Where each resource of a project is, and whether it can be read now."""
     from plexora.server.models import nodes as node_registry
@@ -797,6 +879,22 @@ def capabilities():
             purpose="List datasets -- the folders cohorts of projects are grouped in.",
             permission="read", input_model=ListDatasetsInput, handler=list_datasets,
             tags=("dataset", "datasets", "cohort", "list"),
+        ),
+        Capability(
+            name="dataset.create", tool_name="create_dataset", owner="core",
+            purpose="Group projects into a dataset (made if it does not exist, added to if it "
+                    "does): the cohort folder, and what dataset-wide gating runs over. Each "
+                    "project leaves any other dataset. Undoable.",
+            permission="reversible_write", input_model=CreateDatasetInput,
+            handler=create_dataset, writes=("project",), persistent=True, egress="metadata",
+            tags=("dataset", "datasets", "cohort", "create", "group", "folder"),
+        ),
+        Capability(
+            name="dataset.assign", tool_name="assign_to_dataset", owner="core",
+            purpose="Move projects between datasets, or out of every one. Undoable.",
+            permission="reversible_write", input_model=AssignToDatasetInput,
+            handler=assign_to_dataset, writes=("project",), persistent=True, egress="metadata",
+            tags=("dataset", "datasets", "cohort", "move", "assign"),
         ),
         Capability(
             name="dataset.get", tool_name="get_dataset", owner="core",

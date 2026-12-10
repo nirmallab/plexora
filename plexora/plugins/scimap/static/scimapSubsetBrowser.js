@@ -316,7 +316,11 @@ window.ScimapSubsetBrowser = (function () {
             const up = () => { if (drag) { drag = null; paintMarkersBar(); } window.removeEventListener("pointerup", up); };
             function paint() {
                 grid.textContent = "";
-                names.filter((m) => !q || m.toLowerCase().includes(q)).forEach((m) => {
+                // At most PILLS drawn (5,000 markers made 5,000 pills and 15,000 listeners per keystroke); a search
+                // or Paste a list reaches the rest.
+                const PILLS = 400;
+                const matches = names.filter((m) => !q || m.toLowerCase().includes(q));
+                matches.slice(0, PILLS).forEach((m) => {
                     const pill = h("button.sbb-mpill" + (picked.has(m) ? ".is-on" : ""), { type: "button", role: "checkbox",
                         "aria-checked": picked.has(m) ? "true" : "false" }, h("i.sbb-dot", null, icon("check", "xs")), h("span", null, m));
                     pill.addEventListener("pointerdown", (e) => {
@@ -333,6 +337,10 @@ window.ScimapSubsetBrowser = (function () {
                     grid.append(pill);
                 });
                 if (!grid.children.length) grid.append(h("div.sbb-empty", null, "No marker matches “" + q + "”."));
+                else if (matches.length > PILLS) {
+                    grid.append(h("div.sbb-empty", null, "First " + PILLS + " of " + matches.length.toLocaleString()
+                        + " · search, or Paste a list"));
+                }
             }
             paint();
             requestAnimationFrame(() => search.input.focus());

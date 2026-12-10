@@ -103,6 +103,17 @@ window.ScimapApi = (function () {
         return payload || {};
     }
 
+    /** A binary answer (ArrayBuffer); a refusal still comes as JSON. */
+    async function binary(path) {
+        const response = await fetch(url(path));
+        if (!response.ok) {
+            let payload = null;
+            try { payload = await response.json(); } catch (err) { payload = null; }
+            throw new Refusal(response.status, payload);
+        }
+        return response.arrayBuffer();
+    }
+
     const nb = (id) => "/api/notebooks/" + encodeURIComponent(id);
     const cell = (id, cid) => nb(id) + "/cells/" + encodeURIComponent(cid);
 
@@ -147,14 +158,39 @@ window.ScimapApi = (function () {
         colors: (id, cid, column) => request("GET", cell(id, cid) + "/colors?column=" + encodeURIComponent(column)),
         setColor: (id, column, category, color) => request("POST", nb(id) + "/colors", { column, category, color }),
         stability: (id, cid, compute) => request(compute ? "POST" : "GET", cell(id, cid) + "/stability", compute ? {} : undefined),
-        flaggedByType: (id, cid, keep) => request("GET", cell(id, cid) + "/flagged_by_type?keep="
-            + encodeURIComponent((keep || []).join(","))),
+        // Check quality's QC review (server: qcreview.py).
+        review: (id, cid) => request("GET", cell(id, cid) + "/review"),
+        reviewDistribution: (id, cid, finding, image) => request("GET", cell(id, cid) + "/review/distribution?finding="
+            + encodeURIComponent(finding) + (image ? "&image=" + encodeURIComponent(image) : "")),
+        reviewMapUrl: (id, cid, finding, image, size, runId, through) => url(cell(id, cid) + "/review/map.png?finding="
+            + encodeURIComponent(finding || "") + "&image=" + encodeURIComponent(image) + "&size=" + (size || 520)
+            + "&run=" + encodeURIComponent(runId || "") + (through !== undefined && through !== null ? "&through=" + through : "")),
+        reviewPoints: (id, cid, image, runId) => binary(cell(id, cid) + "/review/points.bin?image=" + encodeURIComponent(image)
+            + "&run=" + encodeURIComponent(runId || "")),
+        reviewFlags: (id, cid, finding, image, runId, through) => binary(cell(id, cid) + "/review/flags.bin?finding="
+            + encodeURIComponent(finding || "") + "&image=" + encodeURIComponent(image) + "&run=" + encodeURIComponent(runId || "")
+            + (through !== undefined && through !== null ? "&through=" + through : "")),
+        reviewValues: (id, cid, finding, image, runId) => binary(cell(id, cid) + "/review/values.bin?finding="
+            + encodeURIComponent(finding || "") + "&image=" + encodeURIComponent(image) + "&run=" + encodeURIComponent(runId || "")),
+        reviewByType: (id, cid, decisions, suggested) => request("POST", cell(id, cid) + "/review/by_type", { decisions, suggested: !!suggested }),
+        reviewExamples: (id, cid, body) => request("POST", cell(id, cid) + "/review/examples", body),
+        reviewView: (id, cid, finding, image) => request("POST", cell(id, cid) + "/review/view", { finding, image: image || null }),
+        tissueFrame: (id, image, cid) => request("GET", nb(id) + "/tissue/frame?image=" + encodeURIComponent(image)
+            + (cid ? "&cell=" + encodeURIComponent(cid) : ""), undefined, { quiet: true }),
+        tissueTileUrl: (id, frame, level, x, y, channel) => url(nb(id) + "/tissue/tile/" + encodeURIComponent(frame.project)
+            + "/" + level + "/" + x + "_" + y + ".webp?ch=" + encodeURIComponent(channel) + "&c=" + encodeURIComponent(frame.version)),
+        tissueLabelUrl: (id, frame, level, x, y) => url(nb(id) + "/tissue/labels/" + encodeURIComponent(frame.project)
+            + "/" + level + "/" + x + "_" + y + ".png?c=" + encodeURIComponent(frame.version)),
+        reviewCutoff: (id, cid, body) => request("POST", cell(id, cid) + "/review/cutoff", body),
+        reviewApply: (id, cid, body) => request("POST", cell(id, cid) + "/review/apply", body),
         figures: (id, cid) => request("GET", cell(id, cid) + "/figures"),
         figureUrl: (id, cid, name, fmt, view, opts) => url(cell(id, cid) + "/figures/" + encodeURIComponent(name) + "." + fmt +
             (view ? "?view=" + encodeURIComponent(view) + "&opts=" + encodeURIComponent(JSON.stringify(opts || {})) : "")),
         drawView: (id, cid, view, opts, compute) => request("POST", cell(id, cid) + "/draw", { view, opts: opts || {}, compute: Boolean(compute) }),
         lasso: (id, cid, polygon, color) => request("POST", cell(id, cid) + "/lasso", { polygon, color }),
         show: (id, cid, body) => request("POST", cell(id, cid) + "/view", body || {}),
+        /** A map that is no step's (View data, ROIs, Subsets) in the image viewer. */
+        showMap: (id, body) => request("POST", nb(id) + "/view", body || {}),
         column: (id, name, cell) => request("GET", nb(id) + "/column?name=" + encodeURIComponent(name)
             + (cell ? "&cell=" + encodeURIComponent(cell) : "")),
         estimate: (id) => request("GET", nb(id) + "/export/estimate"),

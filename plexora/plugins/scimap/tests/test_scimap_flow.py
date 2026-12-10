@@ -124,6 +124,39 @@ def test_notebook_page_opens_a_notebook_for_the_project(client):
     assert b"scimapWorkspace.js" in page.data
 
 
+def test_open_celltypes_readies_the_cell_type_builder(client):
+    """SCIMAP Pro's `sm.hl.viewImage(data, tool="celltypes")` opens
+    `/<project>/tools/scimap?open=celltypes`: the notebook it lands on is Custom,
+    has a Cell types step on strict rules (the builder's) with Prepare data
+    started, and tells the page which step to open the builder on. A second
+    visit reuses the step."""
+    import re
+
+    first = client.get("/tonsil/tools/scimap?open=celltypes")
+    assert first.status_code == 302
+    assert "/plugins/scimap/notebook?" in first.headers["Location"]
+    assert "open=celltypes" in first.headers["Location"] and "project=tonsil" in first.headers["Location"]
+    second = client.get(first.headers["Location"])
+    assert second.status_code == 302 and second.headers["Location"].endswith("?open=celltypes")
+    nb = second.headers["Location"].split("/notebook/")[1].split("?")[0]
+    page = client.get(second.headers["Location"])
+    assert page.status_code == 200
+    opening = json.loads(re.search(rb"data-opening='([^']*)'", page.data).group(1))
+    view = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}"))["view"]
+    cells = view["notebook"]["cells"]
+    assert view["notebook"]["workflow"]["mode"] == "custom"
+    assert [c["tool"] for c in cells] == ["prepare", "celltypes"]
+    assert cells[1]["params"]["engine"] == "strict"
+    assert opening == {"tool": "celltypes", "cell": cells[1]["id"]}
+    _view, state = _wait(client, nb, cells[0]["id"])
+    assert state == "done"
+
+    again = client.get(f"/plugins/scimap/notebook/{nb}?open=celltypes")
+    assert again.status_code == 200
+    view = _ok(client.get(f"/plugins/scimap/api/notebooks/{nb}"))["view"]
+    assert [c["tool"] for c in view["notebook"]["cells"]] == ["prepare", "celltypes"]
+
+
 def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     made = _ok(client.post("/plugins/scimap/api/notebooks", json={"kind": "project", "ref": "tonsil"}))
     nb = made["notebook_id"]
@@ -212,7 +245,8 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     # Check quality flags cells and deletes none.
     quality = _add(client, nb, "quality", {})
     view, step = _run(client, nb, quality)
-    assert [b["key"] for b in step["run"]["effective"]["before"]] == ["sp.spatialQcMetrics"]
+    # The crowded check has its own column, so the review can tell it from the other position flags.
+    assert [b["key"] for b in step["run"]["effective"]["before"]] == ["sp.spatialQcMetrics", "sp.filterSpatialOutliers"]
     flagged = _result(client, nb, quality)
     assert flagged["n_cells"] == body["n_cells"] and flagged["table"]["rows"]
     # A flag column is not offered as cell labels.

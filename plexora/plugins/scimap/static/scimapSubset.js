@@ -119,6 +119,7 @@ window.ScimapSubset = (function () {
      *  subset; both follow the conditions as they change (`paintLeft`). */
     function form(cell, ctx) {
         const params = cell.params || {};
+        if (params.review && params.review.cell) return reviewForm(cell, ctx, params.review);
         const tree = ctx.view.subsets && ctx.view.subsets.tree ? nodeOf(cell, ctx) : null;
         if (tree) return treeCard(cell, ctx, tree);
         const Cells = window.ScimapCells;
@@ -509,6 +510,17 @@ window.ScimapSubset = (function () {
         return column + " " + ruleShort(rule);
     }
 
+    /** A subset Check quality's QC review made: its conditions are the review's decisions, so they are changed
+     *  there, not here. What it leaves out, and the way back into the review. */
+    function reviewForm(cell, ctx, review) {
+        const open = button("Open the QC review", { kind: "primary", icon: "shield",
+            onclick: (e) => window.ScimapQc && window.ScimapQc.open(ctx.ws, review.cell, { origin: e.currentTarget }) });
+        const bar = window.ScimapCells.stepBar(cell, ctx, { primary: open, next: false });
+        return [h("div.sm-sub.sm-sub-review", null,
+            h("p.sm-sub-review-said", null, review.words || "Made by the QC review of Check quality."),
+            h("p.sm-sub-review-note", null, "Change what it leaves out in the review; Apply there updates this step.")), bar];
+    }
+
     // -- done: what it kept, and the way onto it --------------------------------------
 
     function done(cell, ctx) {
@@ -530,8 +542,11 @@ window.ScimapSubset = (function () {
         const local = ctx.local(cell.id);
         // The footer: the way back to its conditions and Save data, quiet; using it below, the way on, outlined and
         // last, as View in tissue is on a finished step.
-        const back = tree ? button("Open in Subsets", { kind: "quiet", icon: "filter",
-            onclick: (e) => ctx.ws.openSubsets(e.currentTarget, tree.id) })
+        const review = (cell.params || {}).review;
+        const back = review && review.cell && window.ScimapQc ? button("Open the QC review", { kind: "quiet", icon: "shield",
+            onclick: (e) => window.ScimapQc.open(ctx.ws, review.cell, { origin: e.currentTarget }) })
+            : tree ? button("Open in Subsets", { kind: "quiet", icon: "filter",
+                onclick: (e) => ctx.ws.openSubsets(e.currentTarget, tree.id) })
             : button("Edit filters", { kind: "quiet", icon: "pen", onclick: () => {
                 local.settings = true;
                 local.history = false;

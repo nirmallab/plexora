@@ -621,6 +621,23 @@ window.ScimapInspector = (function () {
             const tiles = formats.map((fmt) => h("button.sm-insp-format", { type: "button",
                 "data-tooltip": fmt.toUpperCase() + ", drawn by SCIMAP Pro",
                 onclick: () => this.ctx.figureFile(cell, entry(), fmt) }, icon("download", "xs"), h("span", null, fmt.toUpperCase())));
+            // An Image overlay: the image with the cells on it, as drawn on the page (SCIMAP Pro's download above
+            // is the map alone).
+            const embed = view.id === "overlay" ? this.embedOf(cur) : null;
+            if (embed && embed.exportPng) {
+                tiles.unshift(h("button.sm-insp-format", { type: "button",
+                    "data-tooltip": "The image with the cells on it, as on the page, without the controls",
+                    onclick: async () => {
+                        const blob = await embed.exportPng();
+                        if (!blob) return;
+                        const url = URL.createObjectURL(blob);
+                        const a = h("a", { href: url, download: (cur.view.name || "overlay").replace(/[^\w.-]+/g, "_") + ".png" });
+                        document.body.append(a);
+                        a.click();
+                        a.remove();
+                        setTimeout(() => URL.revokeObjectURL(url), 4000);
+                    } }, icon("download", "xs"), h("span", null, "Image PNG")));
+            }
             tiles.push(h("button.sm-insp-format", { type: "button", "data-tooltip": "The plotted numbers",
                 onclick: async () => {
                     const now = V().current() || cur;
@@ -738,7 +755,7 @@ window.ScimapInspector = (function () {
                 const c = V().control(s, key);
                 const made = c && this.control(s, p, key, c);
                 // A distance map's Linear / Log is how it is drawn: under Display, as on the other distance views.
-                if (made) (c.section === "statistic" ? display : data).push(this.row(c.label, made, c.note));
+                if (made) (c.section === "statistic" || c.section === "style" ? display : data).push(this.row(c.label, made, c.note));
             });
             const bus = window.PlexoraCellSelection;
             if (bus) {

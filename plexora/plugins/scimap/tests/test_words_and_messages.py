@@ -68,7 +68,8 @@ def test_ux_14_every_jump_to_the_tissue_is_view_in_tissue():
 
 
 def test_ux_29_one_spelling_of_the_brand_and_of_neighbor():
-    identifiers = re.compile(r"neighbour_phenotype|NeighbourPhenotype|neighbour\(")
+    # Identifiers, and a page's address on the SCIMAP Pro site (/tutorials/neighbourhoods/), are not words.
+    identifiers = re.compile(r"neighbour_phenotype|NeighbourPhenotype|neighbour\(|/neighbourhoods/")
     for top in ("static", "server", "guides", "tutorials", "templates"):
         for path in (PLUGIN / top).rglob("*"):
             if path.suffix not in (".js", ".py", ".yaml", ".html", ".css") or "__pycache__" in path.parts:

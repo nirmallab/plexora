@@ -164,8 +164,14 @@ LEIDEN_RESOLUTION = 0.6
 
 #: The Use field's value for the marker values themselves, uncorrected (Clustering, UMAP).
 MARKER_VALUES = "expression"
-USE_HELP = ("Automatic uses the latest Batch correction of this data, else the marker values. The marker values "
-            "themselves are never changed.")
+USE_HELP = "Automatic: the latest Batch correction, else the marker values (never changed)."
+#: Help shared by many fields (one wording each, short: owner, 2026-12-09).
+LAYER_HELP = "Automatic: Prepare's log layer, else raw (logged), else X."
+UNIT_HELP = "Unit of replication, e.g. a patient with several images."
+LABELS_HELP = "Automatic: the labels the spatial steps read, else the latest."
+SHARE_HELP = "Share of each label per sample."
+NUMBER_HELP = "A per-cell number; its mean per sample is {}."
+WHAT_HELP = "Label shares, or a number column's mean, per sample."
 #: Batch correction's methods, as `pp.integrate`'s `method`.
 BATCH_METHODS = ("harmony", "combat")
 
@@ -178,13 +184,12 @@ TOOLS = {
     },
     "gate": {
         "name": "Gate on the data", "icon": "sliders", "call": "hl.syncToViewer", "produces": "table",
-        "summary": "A marker's distribution and two markers against each other, with the gate dragged on them. "
-                   "Saves to the viewer's gates, which Gate in the viewer shows too.",
+        "summary": "Drag gates on a marker's histogram or a two-marker plot. Shared with the viewer's gates.",
         "fields": [],
     },
     "gating": {
         "name": "Gate in the viewer", "icon": "image", "call": None, "viewer": True,
-        "summary": "Opens Plexora's gating in the image viewer, on the tissue: the same gates as Gate on the data.",
+        "summary": "Gate on the tissue in the image viewer: the same gates as Gate on the data.",
         "fields": [],
     },
     "celltypes": {
@@ -201,7 +206,7 @@ TOOLS = {
                choices=[["leiden", "Leiden"], ["kmeans", "k-means"]],
                help="Leiden finds the number of clusters; k-means makes as many as asked."),
             _f("resolution", "Resolution", "slider", LEIDEN_RESOLUTION, min=0.1, max=3.0, step=0.1,
-               show_if={"method": "leiden"}, help="Higher finds more, smaller clusters. The default is 0.6."),
+               show_if={"method": "leiden"}, help="Higher: more, smaller clusters."),
             _f("k", "Clusters", "number", 10, min=2, max=60, step=1, show_if={"method": "kmeans"}),
             _f("markers", "Markers", "markers", None),
             # Shown once a Batch correction step has run on this data (scimapCells.js `visible`).
@@ -212,7 +217,7 @@ TOOLS = {
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]],
                help="A sample of 200,000 cells, chosen per image, then every cell is assigned."),
             _f("layer", "Expression values", "layer", None, group="advanced",
-               help="Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."),
+               help=LAYER_HELP),
         ],
     },
     "umap": {
@@ -229,12 +234,12 @@ TOOLS = {
             _f("fit", "Fit on", "segmented", "auto", group="advanced", short="fit",
                choices=[["auto", "A sample of large tables"], ["all", "Every cell"]]),
             _f("layer", "Expression values", "layer", None, group="advanced",
-               help="Which expression values to read. Automatic uses the log layer Prepare wrote when the file has one; else the raw layer, logged; else X."),
+               help=LAYER_HELP),
         ],
     },
     "markers": {
         "name": "Find markers", "icon": "list", "call": "sc.rankFeatures", "produces": "table",
-        "summary": "The markers that set each cluster apart from the rest: what to read before naming it.",
+        "summary": "The markers that set each cluster apart. Read before naming.",
         "fields": [_f("source", "Groups", "column", None, role="clusters_first"),
                    _f("method", "Test", "segmented", "ttest",
                       choices=[["ttest", "t-test"], ["wilcoxon", "Wilcoxon"]], group="advanced",
@@ -271,12 +276,12 @@ TOOLS = {
                       placeholder="Not set", show_if_area="source"),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       show_if_area="source",
-                      help="The unit of replication: a patient when several images come from one patient."),
+                      help=UNIT_HELP),
                    _f("by_type", "Within each cell type", "toggle", True, group="advanced", show_if_area="source",
                       help="Compare within each cell type. Off pools every cell of a value."),
                    _f("labels", "Cell labels", "column", None, role="labels", optional=True, group="advanced",
                       show_if={"by_type": True}, show_if_area="source",
-                      help="Automatic uses the labels this notebook's spatial steps read, else the latest.")],
+                      help=LABELS_HELP)],
     },
     "distance": {
         "name": "Spatial distance", "icon": "distance", "call": "sp.spatialDistance",
@@ -286,8 +291,7 @@ TOOLS = {
                    _f("statistic", "Summary", "segmented", "median",
                       choices=[["median", "Median"], ["mean", "Mean"]]),
                    _f("shuffles", "Shuffles", "number", 0, min=0, max=200, step=10, group="advanced",
-                      help="Label shuffles within each image that give the distance expected by chance. 0 skips "
-                           "the comparison; each shuffle costs one more measurement."),
+                      help="Label shuffles per image for the distance expected by chance. 0 skips it."),
                    # INTERPRETATION-R5-01: the headline's kinds, as Cell-cell interaction's.
                    # What the headline names, not what is computed: never part of the result's name.
                    _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
@@ -311,13 +315,11 @@ TOOLS = {
                       show_if={"graph": "knn"}),
                    # POWER-USER-13: Permutations first, then Seed, both under More settings.
                    _f("permutations", "Permutations", "number", 1000, min=10, max=10000, step=10,
-                      group="advanced", help="Label shuffles within each image that set the chance level. More is "
-                                             "slower and resolves smaller p-values."),
+                      group="advanced", help="Label shuffles per image. More: slower, finer p-values."),
                    _f("seed", "Seed", "seed", 0, group="advanced"),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       group="advanced",
-                      help="With 3 images or more, each pair is tested across them, once per this unit: "
-                           "a patient when several images come from one patient."),
+                      help="With 3+ images, each pair is tested across them, once per this unit (e.g. a patient)."),
                    # INTERPRETATION-R5-01: the headline's kinds; smaller ones stay in the matrix.
                    _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
                       unit="cells", group="advanced", naming=False,
@@ -346,8 +348,8 @@ TOOLS = {
     },
     "compare": {
         "name": "Compare groups", "icon": "compare", "call": "tl.compareGroups", "produces": "table",
-        "summary": "Tests whether a share, a marker, a measure or a spatial result differs between groups of "
-                   "samples, counting each sample once.",
+        "summary": "Tests a share, marker, measure or spatial result between sample groups, counting each "
+                    "sample once.",
         "fields": [_f("what", "What", "segmented", "composition",
                       choices=[["composition", "Composition"], ["expression", "Marker expression"],
                                ["measure", "Numeric measure"], ["result", "A spatial result"]],
@@ -355,17 +357,16 @@ TOOLS = {
                            "a spatial step's result."),
                    _f("by", "Compare", "column", None, role="samples"),
                    _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
-                      help="Cell types, clusters, neighborhoods or ROIs: the share of each, per sample."),
+                      help=SHARE_HELP),
                    _f("markers", "Markers", "markers", None, show_if={"what": "expression"},
                       help="Leave empty to compare every marker."),
                    _f("layer", "Expression values", "layer", None, group="advanced", show_if={"what": "expression"},
-                      help="Which expression values to read. Automatic uses the log layer Prepare wrote when the "
-                           "file has one; else the raw layer, logged; else X."),
+                      help=LAYER_HELP),
                    _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
-                      help="A number per cell, such as a score: its mean per sample is compared."),
+                      help=NUMBER_HELP.format("compared")),
                    _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
-                      help="The unit of replication: a patient when several images come from one patient."),
+                      help=UNIT_HELP),
                    _f("pair", "Paired by", "column", None, role="samples", optional=True, group="advanced",
                       help="A column naming the pairs, such as a patient seen before and after. Two groups only."),
                    _f("strata", "Adjusted for", "column", None, role="samples", optional=True, group="advanced",
@@ -378,20 +379,19 @@ TOOLS = {
     },
     "association": {
         "name": "Association with outcome", "icon": "strip", "call": "cl.responseAssociation", "produces": "table",
-        "summary": "Whether a share or a measure tracks an outcome with two groups, such as responder and "
-                   "non-responder, counting each sample or patient once.",
+        "summary": "Tests a share or measure against a two-group outcome (e.g. responders), counting each sample or patient once.",
         "fields": [_f("what", "What", "segmented", "composition",
                       choices=[["composition", "Composition"], ["measure", "Numeric measure"]],
-                      help="The share of each label per sample, or the mean of a number column per sample."),
+                      help=WHAT_HELP),
                    _f("outcome", "Outcome", "column", None, role="outcome",
                       help="A sample column with two values, such as responder and non-responder. With more "
                            "(CR, PR, SD, PD), Responding group splits them in two."),
                    _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
-                      help="Cell types, clusters, neighborhoods or ROIs: the share of each, per sample."),
+                      help=SHARE_HELP),
                    _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
-                      help="A number per cell, such as a score: its mean per sample is tested."),
+                      help=NUMBER_HELP.format("tested")),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
-                      help="The unit of replication: a patient when several images come from one patient."),
+                      help=UNIT_HELP),
                    _f("responder", "Responding group", "text", None, optional=True, group="advanced",
                       help="The outcome value that counts as responding, which sets which way higher reads. "
                            "Several, with commas (CR, PR), are pooled. Empty: the second value in sorted order."),
@@ -399,22 +399,21 @@ TOOLS = {
     },
     "survival": {
         "name": "Survival", "icon": "survival", "call": "cl.survivalAnalysis", "produces": "table",
-        "summary": "Whether a share or a measure goes with how long patients go without an event, from a "
-                   "follow-up time and an event per sample, counting each sample or patient once.",
+        "summary": "Tests a share or measure against time to an event, counting each sample or patient once.",
         "fields": [_f("what", "What", "segmented", "composition",
                       choices=[["composition", "Composition"], ["measure", "Numeric measure"]],
-                      help="The share of each label per sample, or the mean of a number column per sample."),
+                      help=WHAT_HELP),
                    _f("time", "Follow-up time", "column", None, role="time",
                       help="A sample column holding the time each was followed for, in one unit."),
                    _f("event", "Event", "column", None, role="event",
                       help="A sample column holding whether the event happened (1, yes, dead) or not "
                            "(0, no, alive)."),
                    _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
-                      help="Cell types, clusters, neighborhoods or ROIs: the share of each, per sample."),
+                      help=SHARE_HELP),
                    _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
-                      help="A number per cell, such as a score: its mean per sample is tested."),
+                      help=NUMBER_HELP.format("tested")),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
-                      help="The unit of replication: a patient when several images come from one patient."),
+                      help=UNIT_HELP),
                    _f("label", "Result name", "label", None)],
     },
     "normalize": {
@@ -428,8 +427,7 @@ TOOLS = {
     },
     "pca": {
         "name": "PCA & neighbors", "icon": "layers", "call": "pp.neighbors", "produces": "graph",
-        "summary": "Reduces the genes to their main axes of variation and links each cell to the cells most like "
-                   "it: the graph clustering and UMAP read.",
+        "summary": "PCA, then the nearest-neighbor graph Clustering and UMAP read.",
         "fields": [_f("components", "Components", "number", 30, min=2, max=200, step=1,
                       help="How many principal components are kept. At most one fewer than the markers used."),
                    _f("variable", "Variable genes only", "toggle", True, only="counts",
@@ -443,8 +441,8 @@ TOOLS = {
     },
     "batch": {
         "name": "Batch correction", "icon": "layers", "call": "pp.integrate", "produces": "representation",
-        "summary": "Measures how strongly cells group by image or batch, corrects it into a new representation "
-                   "Clustering and UMAP can use, and measures again. The marker values are never changed.",
+        "summary": ("Corrects batch effects into a new representation, mixing measured before and after. "
+                    "Marker values unchanged."),
         "fields": [_f("by", "Batch", "column", None, role="batches",
                       help="The images by default, or a sample column such as batch, slide or patient."),
                    _f("method", "Method", "segmented", "harmony",
@@ -477,24 +475,20 @@ TOOLS = {
                    # BIOLOGIST-14 (WP32): genes that mark a cell type are patterned wherever that type
                    # clusters; within each type, each type's mean is taken out first.
                    _f("within", "Within each cell type", "toggle", False,
-                      help="Takes each cell type's mean out of its cells first, so a gene patterned only because "
-                           "its cell type is drops out."),
+                      help="Removes each cell type's mean first, so genes patterned only by cell type drop out."),
                    _f("labels", "Cell labels", "column", None, role="labels", optional=True,
                       show_if={"within": True},
-                      help="Automatic uses the labels this notebook's spatial steps read, else the latest."),
+                      help=LABELS_HELP),
                    _f("label", "Result name", "label", None)],
     },
     "regions": {
         "name": "ROIs", "icon": "map", "call": "hl.syncFromViewer", "produces": "regions",
-        "summary": "Labels each cell with the ROI it is in. Draw ROIs in the viewer or on the tissue map, "
-                   "or bring them in from Plexora or external tools. Follows the viewer: an ROI drawn, reshaped "
-                   "or deleted there updates the labels.",
+        "summary": "Labels each cell with its ROI. Draw ROIs here or in the viewer, or import them; kept in sync.",
         "fields": [],
     },
     "subset": {
         "name": "Subset", "icon": "filter", "call": "tl.subset", "produces": "data",
-        "summary": "Keeps the cells that meet your conditions, as data of its own for the steps that follow. "
-                   "Nothing is deleted.",
+        "summary": "Keeps the matching cells as data for later steps. Nothing is deleted.",
         "fields": [],
     },
     # Retired from the page's tool list (owner, 2026-12-05): Cell composition split by ROIs and Marker
@@ -530,16 +524,15 @@ TOOLS = {
                    # DEFENDER-R2-01: which labels, named and pinned, never the latest in silence.
                    _f("labels", "Cell labels", "column", None, role="labels", optional=True,
                       show_if={"by_type": True},
-                      help="Automatic uses the labels this notebook's spatial steps read, else the latest."),
+                      help=LABELS_HELP),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
-                      help="The unit of replication: a patient when several images come from one patient."),
+                      help=UNIT_HELP),
                    _f("label", "Result name", "label", None)],
     },
     # Advanced: spatial steps used less often than the Spatial ones, each image on its own.
     "proximity": {
         "name": "Proximity score", "icon": "radii", "call": "sp.spatialProximityScore", "produces": "table",
-        "summary": "How much of each image lies where the chosen cell types all meet, as a share per image. "
-                   "No test against chance: Cell–cell interaction has one.",
+        "summary": "Share of each image where the chosen cell types meet. No test against chance.",
         "fields": [_f("source", "Cell labels", "column", None, role="labels"),
                    # A value list of the column chosen above (scimapCells.js `categories`).
                    _f("types", "Cell types", "categories", None, of="source", noun="cell types",
@@ -565,8 +558,8 @@ TOOLS = {
     },
     "hotspots": {
         "name": "Hotspots", "icon": "crosshair", "call": "sp.spatialHotspots", "produces": "table",
-        "summary": "Where a cell type or a marker is locally concentrated, or sparse, with a p-value per cell "
-                   "(Getis-Ord), each cell against the rest of its own image.",
+        "summary": "Where a cell type or marker is concentrated or sparse, a p-value per cell (Getis-Ord, per "
+                    "image).",
         "fields": [_f("what", "Map", "segmented", "celltype",
                       choices=[["celltype", "A cell type"], ["marker", "A marker"]],
                       help="Hot where it is higher than in the rest of its image, cold where lower. For patches "
@@ -597,8 +590,8 @@ TOOLS = {
                    _f("markers", "Markers", "markers", None,
                       help="The markers scored for a rise or fall with distance. Leave empty for every marker."),
                    _f("labels", "Cell types", "column", None, role="labels", optional=True,
-                      help="For the By cell type view: how far each cell type sits from the structure. Trends "
-                           "are scored for markers only."),
+                      help="By cell type view only: each cell type's distance from the structure. Only markers get a "
+                    "trend score."),
                    _f("bins", "Distance bins", "number", 10, min=3, max=50, step=1, group="advanced",
                       help="Points on each image's profile, cut at its own distance quantiles. More bins show "
                            "more shape, with fewer cells behind each."),
@@ -631,8 +624,7 @@ TOOLS = {
     # Advanced, from Statistics' side: images kept as repeated measurements of their patient.
     "mixed_model": {
         "name": "Mixed model", "icon": "forest", "call": "tl.mixedModel", "produces": "table",
-        "summary": "Whether a share or a spatial result differs between groups when several images come from each "
-                   "patient: every image kept, each patient its own baseline, counting each patient once.",
+        "summary": "Group differences with several images per patient, counting each patient once.",
         "fields": [_f("what", "What", "segmented", "composition",
                       choices=[["composition", "Composition"], ["result", "A spatial result"]],
                       help="Each label's share per image, or each image's Spatial distance or Cell–cell "
@@ -641,7 +633,7 @@ TOOLS = {
                       help="A sample column whose groups are compared, such as condition. Each patient sits in "
                            "one group."),
                    _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
-                      help="Cell types, clusters, neighborhoods or ROIs: the share of each, per image."),
+                      help="Share of each label per image."),
                    _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
                    _f("patient", "Patient", "column", None, role="samples",
                       help="The sample column naming each image's patient. Each patient gets its own baseline, "
@@ -656,8 +648,7 @@ TOOLS = {
     },
     "fold_change": {
         "name": "Fold change", "icon": "hbars", "call": "tl.foldChange", "produces": "table",
-        "summary": "How much more of each cell type a sample, or a group of samples, has than a reference, as a "
-                   "ratio of shares. No test.",
+        "summary": "Each cell type's share against a reference, as a ratio. No test.",
         "fields": [_f("source", "Cell labels", "column", None, role="labels"),
                    _f("by", "Compare", "column", None, role="replicates",
                       help="Each image, or a sample column such as condition, whose images' cells are pooled "
@@ -674,26 +665,25 @@ TOOLS = {
     },
     "quality": {
         "name": "Check quality", "icon": "shield", "call": "sp.filterSpatialOutliers", "produces": "flags",
-        "summary": "Flags cells that image QC left out, cells alone or in pile-ups, cells of odd size or "
-                   "with a faint nuclear stain, and on cyclic imaging cells whose nucleus is gone by a later cycle. "
-                   "Nothing is deleted.",
+        "summary": ("Flags cells image QC left out, isolated or crowded cells, odd sizes, faint nuclei, "
+                    "and nuclei lost in later cycles. Nothing is deleted."),
         "fields": [_f("radius", "Radius", "number", 30, min=1, max=1000, step=1, unit="px",
                       help="How far around each cell its neighbors are counted."),
                    _f("strict", "Strictness", "segmented", "standard",
                       choices=[["lenient", "Lenient"], ["standard", "Standard"], ["strict", "Strict"]],
                       help="How far from its image's usual crowding, size and stain a cell must be to be flagged."),
                    _f("image_qc", "Plexora image QC", "toggle", True,
-                      help="Flag the cells the viewer's image QC excluded (artifacts, blur, lost tissue). Images "
-                           "with no QC are skipped."),
+                      help="Flag the cells image QC excluded (artifacts, blur, lost tissue). Images with no QC are "
+                    "skipped."),
                    _f("cells", "Size and nuclear stain", "toggle", True,
                       help="Flag cells far from their image's usual size and nuclear stain (on spatial RNA, "
                            "transcripts and control share). Also flags images whose cells differ as a whole."),
-                   _f("edge", "Flag edge cells", "toggle", False, group="advanced",
-                      help="Also flag cells on the outer edge of the tissue."),
+                   _f("edge", "Suggest leaving edge cells out", "toggle", False, group="advanced",
+                      help="Edge cells are always measured; this sets what the review suggests for them. "
+                           "You decide in the review."),
                    _f("nuclear", "Nuclear stain", "column", None, role="nuclear", optional=True,
                       group="advanced",
-                      empty="No channel is named like a nuclear stain (DNA, DAPI, Hoechst), so the faint-nucleus "
-                            "check is skipped.",
+                      empty="No channel is named like a nuclear stain: the faint-nucleus check is skipped.",
                       help="The channel whose faintest cells are flagged. Automatic finds DNA, DAPI or Hoechst by "
                            "name."),
                    _f("cycle_stains", "Nuclear stain of each cycle", "channels", None, optional=True,
@@ -728,6 +718,28 @@ def split_noun(column, roles) -> str:
 
 #: Strictness, as `filterSpatialOutliers`' `nDeviations`.
 STRICTNESS = {"lenient": 7.0, "standard": 5.0, "strict": 3.0}
+#: The cut-offs the QC review moves one at a time (Check quality's `cutoffs` param, by finding): MADs from the
+#: image's median for these, and for `isolated` the fewest neighbors a cell needs. Strictness sets the rest.
+CUTOFF_MADS = ("small", "large", "dna", "transcripts", "controls", "crowded")
+CUTOFF_LIMITS = {"mads": (0.5, 50.0), "neighbors": (1, 1000)}
+
+
+def quality_cutoffs(p) -> dict:
+    """Check quality's cut-offs moved in the QC review, checked: `{finding: MADs}` and `isolated`: neighbors."""
+    given = (p or {}).get("cutoffs")
+    out = {}
+    if not isinstance(given, dict):
+        return out
+    lo, hi = CUTOFF_LIMITS["mads"]
+    for key in CUTOFF_MADS:
+        value = given.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and lo <= float(value) <= hi:
+            out[key] = round(float(value), 2)
+    value = given.get("isolated")
+    lo, hi = CUTOFF_LIMITS["neighbors"]
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and lo <= int(value) <= hi:
+        out["isolated"] = int(value)
+    return out
 #: Strictness, as the percent of cells at each extreme of size and nuclear
 #: stain that `pp.filterCells` flags. Only on a SCIMAP Pro without per-image
 #: bounds (`sampleBy`); otherwise the bounds are MADs (STRICTNESS) per image.
@@ -953,6 +965,8 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
         checks.update(size=area, dna=dna, tail=tail)
         return
     k = STRICTNESS.get(p.get("strict"), 5.0)
+    moved = quality_cutoffs(p)
+    cut = {key: moved.get(key, k) for key in CUTOFF_MADS}
     rna = _rna(work)
     controls = rna and any(c.get("name") == "control_counts" for c in (work or {}).get("columns") or [])
     if rna:
@@ -976,7 +990,6 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
                        "kwargs": kwargs})
         return column
 
-    both = {"minMads": k, "maxMads": k}
     # The whole-image check first: a cell of a failed image is named by that.
     n_images = len((work or {}).get("images") or [])
     whole, image_ranges, image_markers = IMAGE_MADS.get(p.get("strict"), 3.5), {}, {}
@@ -993,20 +1006,26 @@ def _cell_checks(p, work, label, image, before, fold, checks, tail):
         fold({column: "fail", label: "keep"}, QUALITY_REASONS["images"])
         checks["images"] = column
     if area:
-        fold({bound("size", ranges={area: both}): "fail", label: "keep"}, QUALITY_REASONS["size"])
+        # Too small and too large are two findings with their own cut-off (the QC review): one call each.
+        fold({bound("small", ranges={area: {"minMads": cut["small"]}}): "fail", label: "keep"}, QUALITY_REASONS["size"])
+        fold({bound("large", ranges={area: {"maxMads": cut["large"]}}): "fail", label: "keep"}, QUALITY_REASONS["size"])
+        checks["size_split"] = True
     if dna:
-        stain = {dna: {"minMads": k}}
+        stain = {dna: {"minMads": cut["dna"]}}
         fold({(bound("dna", ranges=stain) if in_obs else bound("dna", markers=stain)): "fail", label: "keep"},
              QUALITY_REASONS["dna"])
     if not rna:
         _cycle_checks(p, work, label, image, before, checks)
     if rna:
-        fold({bound("transcripts", ranges={TRANSCRIPTS: both}): "fail", label: "keep"},
+        fold({bound("transcripts", ranges={TRANSCRIPTS: {"minMads": cut["transcripts"], "maxMads": cut["transcripts"]}}): "fail",
+              label: "keep"},
              QUALITY_REASONS["transcripts"])
         if controls:
-            fold({bound("controls", ranges={CONTROL_SHARE: {"maxMads": k}}): "fail", label: "keep"},
+            fold({bound("controls", ranges={CONTROL_SHARE: {"maxMads": cut["controls"]}}): "fail", label: "keep"},
                  QUALITY_REASONS["controls"])
-    checks.update(size=area, dna=dna, mads=k, image_mads=whole if "images" in checks else None,
+    checks.update(size=area, dna=dna, dna_source="obs" if in_obs else "marker", mads=k,
+                  cut_mads={key: cut[key] for key in CUTOFF_MADS if key != "crowded"},
+                  image_mads=whole if "images" in checks else None,
                   per_image=True, transcripts=bool(rna), controls=bool(controls), n_images=n_images)
 
 
@@ -2759,12 +2778,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         elif p.get("layer"):
             # A chosen matrix is embedded as it is: not X_pca, not a stored graph.
             kwargs.update(useRep=None, useGraph=False)
-        elif (_graph_neighbors(document) is None and not _rna(work)) or \
-                _graph_neighbors(document) not in (None, kwargs["nNeighbors"]):
-            # The stored graph has another neighbor count (or, on imaging,
-            # no step built one): UMAP builds its own under its own key instead
-            # of writing the graph Clustering reads (COMPUTATIONAL-R4-01).
-            kwargs["graphKey"] = f"connectivities_{label}"
+        else:
+            # Only a graph a PCA & neighbors step built on this data object counts, as for Clustering: a subset
+            # keeps its parent's graph cut to its cells (tl.subset keeps obsp), and reusing that laid the subset
+            # out on the parent's neighbors with every edge to a dropped cell gone.
+            built = _graph_neighbors(document, work)
+            subset = ((work or {}).get("data_id") or "main") != "main"
+            if (built is None and (subset or not _rna(work))) or built not in (None, kwargs["nNeighbors"]):
+                # The stored graph has another neighbor count (or no step built one here): UMAP builds its own
+                # under its own key instead of writing the graph Clustering reads (COMPUTATIONAL-R4-01).
+                kwargs["graphKey"] = f"connectivities_{label}"
     elif tool_id == "name_groups":
         names = {str(k): str(v).strip() for k, v in (p.get("names") or {}).items() if str(v).strip()}
         rename = {}
@@ -2966,9 +2989,25 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         before.append({"key": "sp.spatialQcMetrics", "label": qc,
                        "kwargs": {"radius": float(p.get("radius", 30)), "graphMethod": "radius",
                                   "label": qc, "imageId": image, **xy}})
-        kwargs = {"metrics": qc, "nDeviations": STRICTNESS.get(p.get("strict"), 5.0),
+        k = STRICTNESS.get(p.get("strict"), 5.0)
+        moved = quality_cutoffs(p)
+        # Crowded on a column of its own: the main column holds one reason per cell, so a crowded cell that
+        # image QC also excluded would read "image QC" there (the QC review counts every flag a cell has).
+        crowded = f"{label}_crowded"
+        before.append({"key": "sp.filterSpatialOutliers", "label": crowded,
+                       "writes": [f"obs:{crowded}", f"uns:{crowded}_params"],
+                       "kwargs": {"metrics": qc, "minNeighbors": None, "nDeviations": moved.get("crowded", k), "dropEdge": False,
+                                  "removeCells": False, "label": crowded, "imageId": image}})
+        kwargs = {"metrics": qc, "nDeviations": moved.get("crowded", k),
                   "dropEdge": bool(p.get("edge")), "removeCells": False, "label": label,
                   "imageId": image}
+        if "isolated" in moved:
+            kwargs["minNeighbors"] = moved["isolated"]
+        checks.update(position={"metrics": qc, "crowded": crowded, "min_neighbors": moved.get("isolated", 1),
+                                "mads": moved.get("crowded", k), "default_mads": k,
+                                "edge": bool(p.get("edge"))})
+        if moved:
+            checks["moved"] = moved
         quality = checks
     elif tool_id in ("region_enrichment", "region_expression"):
         found = columns_for("regions", roles, work)
@@ -4278,10 +4317,18 @@ def _matrix_chip(kwargs, work) -> list:
     return [f"Matrix {layer}" + (", logged" if kwargs.get("log") else "")]
 
 
+def _run_unit(k, work) -> str:
+    """The unit a spatial run's distances are in: µm when the data's coordinates are, or when the run read the
+    per-image µm columns `pp.micronCoordinates` wrote (images of different pixel sizes); else px."""
+    from plexora.plugins.scimap.server import units
+
+    converted = str((k or {}).get("xCoordinate") or "") == units.X_UM
+    return "µm" if converted or (work or {}).get("coordinate_unit") == "um" else "px"
+
+
 def _radius_chip(k, work) -> str:
-    """A radius in the coordinates' own units, as the data records them."""
-    unit = "µm" if (work or {}).get("coordinate_unit") == "um" else "px"
-    return f"Radius {float(k.get('radius') or 0):g} {unit}"
+    """A radius in the unit the run measured in."""
+    return f"Radius {float(k.get('radius') or 0):g} {_run_unit(k, work)}"
 
 
 def _pseudobulk_chips(k) -> list:
@@ -4501,7 +4548,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
                            f"Every type of {k.get('feature')}"),
                 "Getis-Ord", _radius_chip(k, work), f"False discovery rate {float(k.get('alpha') or 0.05):g} per image"]
     elif tool_id == "gradients":
-        unit = "µm" if (work or {}).get("coordinate_unit") == "um" else "px"
+        unit = _run_unit(k, work)
         n = len(k.get("features") or ())
         out += [f"From {k.get('referenceValue')} of {k.get('reference')}", f"{n} marker{'' if n == 1 else 's'}",
                 f"{int(k.get('nBins') or 10)} bins"]
@@ -4536,9 +4583,10 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "region_expression":
         out += _pseudobulk_chips(k)
     elif tool_id == "quality":
-        word = {7.0: "Lenient", 5.0: "Standard", 3.0: "Strict"}.get(float(k.get("nDeviations", 5.0)), "Custom")
-        out += [word, "Edge cells flagged" if k.get("dropEdge") else "Edge cells kept"]
         checks = eff.get("checks") or {}
+        strict = (checks.get("position") or {}).get("default_mads") or k.get("nDeviations", 5.0)
+        word = {7.0: "Lenient", 5.0: "Standard", 3.0: "Strict"}.get(float(strict), "Custom")
+        out += [word, "Edge cells suggested out" if k.get("dropEdge") else "Edge cells suggested kept"]
         if checks.get("image"):
             n = len(checks["image"])
             out.append(f"Image QC of {n} image" + ("" if n == 1 else "s"))
@@ -4555,6 +4603,13 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out.append(f"Extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured))
         if (checks.get("cycles") or {}).get("column"):
             out.append("Cycles checked")
+        moved = checks.get("moved") or {}
+        if moved:
+            names = {"small": "Too small", "large": "Too large", "dna": "Faint nucleus", "transcripts": "Transcript count",
+                     "controls": "Control probes", "crowded": "Crowded", "isolated": "Isolated"}
+            said = [f"{names.get(key, key)} {value:g} " + ("neighbors" if key == "isolated" else "MADs")
+                    for key, value in moved.items()]
+            out.append("Moved in the QC review: " + ", ".join(said))
     from plexora.plugins.scimap.server import labelbasis
 
     # WP36 (BIOLOGIST-R5-01): a step on the leave-out Subset says what it left out.

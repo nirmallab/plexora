@@ -9,7 +9,8 @@
 <div class="sm-workspace" id="sm_workspace"
      data-notebook-id="{{ data.notebook_id | default('') }}"
      data-base="{{ data.scimap_url }}"
-     data-handoff='{{ (data.handoff or {}) | tojson }}'>
+     data-handoff='{{ (data.handoff or {}) | tojson }}'
+     data-opening='{{ (data.opening or {}) | tojson }}'>
     {# The loader, drawn before any script runs: a 2 px bar along the top and
        the thinking orb in the middle. scimapLoad.js moves the bar by the
        boot's phases and takes it away once the notebook is drawn. #}

@@ -318,12 +318,12 @@ def test_ux_r5_16_check_quality_has_its_own_reading():
     assert "flagged cells" in tissue["question"]
     words = json.dumps(tissue)
     assert "Spatial distance" not in words and "macrophages" not in words and "tumour nests" not in words
-    assert tissue["next"] == "View in tissue, then Leave flagged cells out or keep them."
+    assert tissue["next"] == "View in tissue, then decide each finding in the QC review."
     assert [p["see"] for p in tissue["patterns"]] == ["Flagged cells fill a patch.", "Flagged cells line the tissue edge.",
                                                      "Flagged cells are scattered evenly."]
     assert reading.for_view("quality", "tissue", "st-spot")["question"].endswith("flagged spots, and for what reason?")
     # Every family has its next experiment for the last card, and the files are sound.
-    assert reading.look_next("quality", "imaging") == "View the flagged cells in the tissue, then leave them out or keep them."
+    assert reading.look_next("quality", "imaging") == "Review the flagged cells, finding by finding, then keep or exclude each."
     assert reading.check() == []
 
 

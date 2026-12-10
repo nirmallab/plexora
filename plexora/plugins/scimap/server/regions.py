@@ -144,7 +144,8 @@ def selected(params, inv) -> tuple[list, list]:
 
 def listing(document, work) -> list:
     """Every region of every image, one row each, for the Regions sheet:
-    `{id, project, image, name, category, color, qc, method, origin, solid}`.
+    `{id, project, image, name, category, color, qc, method, origin, solid,
+    locked, cat_locked}`.
     A region is its project's (ids are unique within a project only), placed
     on the image value its project's image shows."""
     primaries = _primaries(document, work)
@@ -164,7 +165,8 @@ def listing(document, work) -> list:
                          "name": feature.get("name") or "", "category": category["label"],
                          "color": category.get("color"), "qc": bool(category.get("qc")),
                          "method": feature.get("method"), "origin": feature.get("origin") or "viewer",
-                         "solid": bool(feature.get("solid")), "hash": feature["hash"]})
+                         "solid": bool(feature.get("solid")), "hash": feature["hash"],
+                         "locked": bool(feature.get("locked")), "cat_locked": bool(category.get("locked"))})
     return rows
 
 

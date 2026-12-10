@@ -249,9 +249,16 @@ window.ScimapGate = (function () {
     }
 
     function images(g) {
-        const all = ((g.setup && g.setup.images) || []).map((i) => i.name);
-        const chosen = (g.p.images || []).filter((i) => all.indexOf(i) >= 0);
-        return chosen.length ? chosen : all.slice(0, 1);
+        const list = (g.setup && g.setup.images) || [];
+        // A Set, not indexOf per chosen image: with 1,000 chosen, the marker list (which asks per marker) took
+        // seconds. The answer is kept until the setup or the choice changes.
+        const key = g.p.images;
+        if (g._images && g._images.setup === list && g._images.key === key && g._images.n === (key || []).length) return g._images.out;
+        const all = new Set(list.map((i) => i.name));
+        const chosen = (key || []).filter((i) => all.has(i));
+        const out = chosen.length ? chosen : list.slice(0, 1).map((i) => i.name);
+        g._images = { setup: list, key, n: (key || []).length, out };
+        return out;
     }
 
     /** The images a moved line changes. */

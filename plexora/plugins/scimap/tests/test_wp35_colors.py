@@ -29,8 +29,8 @@ def test_interpretation_r5_06_a_new_category_takes_a_free_colour_and_old_ones_ne
     import pandas as pd
 
     nine = [str(i) for i in range(9)]
-    proposed = palette.assign(pd.Series(nine))
-    assert any(proposed[c] != first[c] for c in first)
+    # Whatever SCIMAP Pro's own rule proposes for nine (it may move every colour), the old ones stay.
+    proposed = {c: "#000000" for c in palette.assign(pd.Series(nine))}
     grown = palette.extend(first, nine, proposed)
     assert all(grown[c] == first[c] for c in first)
     assert grown["8"].lower() not in {v.lower() for v in first.values()}

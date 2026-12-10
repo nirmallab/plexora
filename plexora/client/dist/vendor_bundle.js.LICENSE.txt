@@ -1,6 +1,6 @@
 /*!
-  * Bootstrap v5.3.8 (https://getbootstrap.com/)
-  * Copyright 2011-2025 The Bootstrap Authors (https://github.com/twbs/bootstrap/graphs/contributors)
+  * Bootstrap v5.3.9 (https://getbootstrap.com/)
+  * Copyright 2011-2026 The Bootstrap Authors (https://github.com/twbs/bootstrap/graphs/contributors)
   * Licensed under MIT (https://github.com/twbs/bootstrap/blob/main/LICENSE)
   */
 
@@ -297,12 +297,12 @@
  *    kim3er, mfo, alnorth, Flamenco
  */
 
-//! Built on 2026-08-06
+//! Built on 2026-09-09
 
-//! Git commit: v6.1.0-0-1dc52bd0
+//! Git commit: v6.1.1-0-201d4783
 
 //! License: http://openseadragon.github.io/license/
 
 //! http://openseadragon.github.io
 
-//! openseadragon 6.1.0
+//! openseadragon 6.1.1

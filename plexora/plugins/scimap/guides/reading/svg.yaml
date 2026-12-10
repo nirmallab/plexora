@@ -6,6 +6,25 @@
 family: svg
 line: 'Could mean: a {feature} with a strong pattern marks a structure. If it follows one {identity}, it marks that type, not a separate program.'
 views:
+  overlay:
+    question: Does the gene's pattern follow a structure in the image?
+    note:
+      observed: The step's colors on the cells, over the image they came from. Outlines and fills are the
+        segmentation mask, drawn once cells are large enough on screen to read.
+      hypothesis: Agreement between a color and the staining supports the call; disagreement is a cell to check.
+    patterns:
+    - see: A colored cell's outline sits on a cell bright in the marker that defines its label.
+      may_mean: The label agrees with the image there.
+      or: A neighbor's signal spilled into it (check the cell's own outline).
+    - see: A colored cell sits on dark or empty tissue.
+      may_mean: A segmentation or staining artifact, or a cell called on a dim marker.
+      or: A real dim population (check the channel's contrast before judging).
+    - see: Outlines do not line up with the nuclei.
+      may_mean: The image and the cells are offset (registration or a different image).
+      or: The mask is not the one the cells were measured on.
+    cannot_conclude: Statistics; this is one image, read by eye.
+    mistakes: Judging a marker at the wrong contrast; raise or lower the channel's range before deciding.
+    next: Open a disagreeing cell in the viewer, or re-gate the marker that defines its label.
   tissue:
     # Text audit 2026-12-06: this map colors every {unit} by one gene, not by a label.
     question: Where in one {sample} is this {feature} expressed?

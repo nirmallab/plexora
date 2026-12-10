@@ -185,8 +185,8 @@ window.ScimapSheet = (function () {
                 return;
             }
             if (e.key !== "Escape" || e.defaultPrevented) return;
-            // A popover, a menu or a dialog over the sheet answers Escape first.
-            if (document.querySelector(".sm-ui-pop, .sm-dialog, .sm-ctb-pop, .sm-menu, .sm-vpick")) return;
+            // A popover, a menu, a dialog or a map in full screen over the sheet answers Escape first.
+            if (document.querySelector(".sm-ui-pop, .sm-dialog, .sm-ctb-pop, .sm-menu, .sm-vpick, .sm-emb.is-full")) return;
             if (o.onEscape && o.onEscape(e)) return;
             e.preventDefault();
             e.stopPropagation();

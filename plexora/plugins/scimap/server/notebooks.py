@@ -909,6 +909,38 @@ def workflow_ops(notebook_id, ops) -> dict:
     return view(notebook_id)
 
 
+def open_celltypes(notebook_id) -> str | None:
+    """Ready the notebook for the Cell Type Builder, as `?open=celltypes` asks (SCIMAP Pro's
+    `sm.hl.viewImage(data, tool="celltypes")`): Custom when no way of working was chosen yet, a Cell types
+    step on strict rules (the builder's) unless one is there, and Prepare data started when there is no
+    working file. Returns the step's id, or None when the notebook still waits on a question only the page
+    can ask (copy the data, or use the same file)."""
+    from plexora.plugins.scimap.server import workflow
+
+    document = store.load(notebook_id)
+    if document.get("data_choice"):
+        return None
+    if not (document.get("workflow") or {}).get("mode"):
+        workflow_ops(notebook_id, [{"op": "choose_mode", "mode": workflow.CUSTOM}])
+        document = store.load(notebook_id)
+    cell = next((c for c in document["cells"]
+                 if c.get("tool") == "celltypes" and (c.get("params") or {}).get("engine") == "strict"), None)
+    if cell is None:
+        ops = [{"op": "add_cell", "tool": "celltypes", "params": {"engine": "strict"}}]
+        apply_ops(notebook_id, ops)
+        cell_id = ops[0].get("_created")
+    else:
+        cell_id = cell["id"]
+    document = store.load(notebook_id)
+    prepare = next((c for c in document["cells"] if c.get("tool") == "prepare"), None)
+    if prepare is not None and not document.get("working") and not runner.find(notebook_id, prepare["id"]):
+        try:
+            run_cell(notebook_id, prepare["id"])
+        except RunError:
+            pass  # the page shows Prepare data's own message and its Run button
+    return cell_id
+
+
 def _data_view(document) -> list:
     """The data objects as the page lists them: name, cells, saved or not,
     where, which step made each, and whether its file is still there."""
@@ -1227,6 +1259,9 @@ def _cell_view(cell, document, work, roles):
     followups = _followups(cell, document)
     if followups:
         out["followups"] = followups
+    status = review_status(document, cell)
+    if status:
+        out["review_status"] = status
     # The stored run id becomes a yes or no for the page: an older run's choice is not this run's.
     out.pop("flags_ignored", None)
     if flags_ignored(document, cell):
@@ -1383,29 +1418,9 @@ def _derived_view(derived, cell, why) -> dict:
 
 
 def _followups(cell, document) -> list:
-    """Actions a result offers next, each a prefilled step to add after it:
-    `[{label, tool, params, count}]`. Check quality offers to leave the
-    flagged cells out (a Subset step keeping `keep`)."""
-    run = cell.get("run") or {}
-    if run.get("status") != "done" or cell.get("tool") != "quality":
-        return []
-    label = (run.get("effective") or {}).get("label")
-    if not label:
-        return []
-    where = {label: ["keep"]}
-    subset = _leave_out_step(document, label)
-    if subset is not None:
-        # Offered once: the step is there (whichever reasons it kept). Once it
-        # has run, the bar says what was done, in the past tense (UX-R5-04).
-        applied = _left_out(document, subset)
-        return [applied] if applied else []
-    # `column`: the page lists the result's `reasons` to choose from; a reason
-    # left unticked is kept, so its value joins "keep" in the condition.
-    # `kept_by_default`: reasons that start unticked (BIOLOGIST-R5-04: an
-    # isolated or crowded cell is often a real one, an infiltrating lymphocyte).
-    return [{"label": "Leave flagged cells out", "tool": "subset",
-             "params": {"where": where, "name": "Passed quality"}, "count": where,
-             "column": label, "run": True, "kept_by_default": list(KEPT_FLAGS)}]
+    """Actions a result offers next, each a prefilled step to add after it. Check quality's flagged cells are
+    decided in its QC review (`qcreview`), whose state the card reads from `review_status`: none here."""
+    return []
 
 
 #: Check quality's reasons the leave-out keeps unless ticked ("kept, flagged"):
@@ -1413,12 +1428,47 @@ def _followups(cell, document) -> list:
 KEPT_FLAGS = ("isolated", "crowded")
 
 
-def _leave_out_step(document, label):
-    """The Subset step that reads Check quality's flag column `label`, or None."""
+def _leave_out_step(document, label, cell_id=None):
+    """The Subset step that leaves Check quality's flagged cells out: the one its QC review made
+    (`params.review.cell`, when `cell_id` names the step, else the run whose label it is), else an older one
+    that reads its flag column `label`, or None."""
+    owners = {cell_id} if cell_id else {c["id"] for c in document.get("cells") or [] if c.get("tool") == "quality"
+                                        and ((c.get("run") or {}).get("effective") or {}).get("label") == label}
     for other in document.get("cells") or []:
-        if other.get("tool") == "subset" and label in ((other.get("params") or {}).get("where") or {}):
+        made = (other.get("params") or {}).get("review") or {}
+        if other.get("tool") == "subset" and made.get("cell") in owners:
+            return other
+    for other in document.get("cells") or []:
+        where = (other.get("params") or {}).get("where") or {}
+        if other.get("tool") == "subset" and isinstance(where, dict) and label in where:
             return other
     return None
+
+
+def review_status(document, cell) -> dict | None:
+    """Where a Check quality step's QC review stands, for its card: `{state: open|draft|applied|stale,
+    reviewed, excluded, kept, n, subset}`. None before a finished run."""
+    run = cell.get("run") or {}
+    if cell.get("tool") != "quality" or run.get("status") != "done" or not run.get("run_id"):
+        return None
+    review = cell.get("review") or {}
+    applied = review.get("applied") or {}
+    decided = {k: v for k, v in (review.get("decisions") or {}).items()
+               if isinstance(v, dict) and v.get("choice") in ("exclude", "keep")}
+    out = {"state": "open", "reviewed": len(decided) if review.get("run_id") == run["run_id"] else 0}
+    if applied:
+        out.update(excluded=applied.get("excluded"), kept=applied.get("kept"), n=applied.get("n"),
+                   subset=applied.get("subset"),
+                   out=sum(1 for v in (applied.get("decisions") or {}).values() if v.get("choice") == "exclude"),
+                   kept_findings=sum(1 for v in (applied.get("decisions") or {}).values()
+                                     if v.get("choice") == "keep"))
+        out["state"] = "applied" if applied.get("run_id") == run["run_id"] else "stale"
+    elif out["reviewed"]:
+        out["state"] = "draft"
+    flagged = _flagged_count(document, run)
+    if flagged is not None:
+        out["flagged"] = flagged
+    return out
 
 
 def _left_out(document, subset) -> dict | None:
@@ -1695,7 +1745,9 @@ def _apply(document, op):
             raise RunError("invalid_input", "Stop the step before deleting it.")
         # A summary step's stored label was the column it read: deleting it
         # outdates and drops nothing (ARCHITECTURE-R5-08).
-        label = lineage.label_of(cell.get("run"))
+        # The result on show, not a failed rerun's attempt: that attempt's label (its new settings) was never
+        # written, and readers of the shown column were left Done while it stayed in the file.
+        label = lineage.label_of(lineage.shown_run(cell) or cell.get("run"))
         index = next(i for i, c in enumerate(document["cells"]) if c["id"] == cell["id"])
         document["cells"] = [c for c in document["cells"] if c["id"] != cell["id"]]
         # C8: a deleted step is kept with the notebook, so its Undo lasts
@@ -1762,6 +1814,11 @@ def _apply(document, op):
             c["collapsed"] = bool(op.get("collapsed"))
     elif kind == "dismiss_interrupted":
         _find(document, op["id"]).pop("interrupted", None)
+    elif kind == "set_review":
+        # The QC review's draft decisions on a Check quality step (qcreview): saved as they are made.
+        from plexora.plugins.scimap.server import qcreview
+
+        qcreview.set_review(document, op)
     elif kind == "ignore_flags":
         # Check quality's flags kept and no longer said after it, for this run only (`flags_ignored`).
         cell = _find(document, op["id"])
@@ -1999,15 +2056,15 @@ def _flagged_note(document, cell, mine, index) -> dict | None:
         if (other.get("data_id") or MAIN) != mine:
             return None
         label = (run.get("effective") or {}).get("label")
-        if not label or _leave_out_step(document, label) is not None or flags_ignored(document, other):
+        if not label or _leave_out_step(document, label, other["id"]) is not None \
+                or flags_ignored(document, other):
             return None
         flagged = _flagged_count(document, run)
         if not flagged:
             return None
+        # The one click opens Check quality's QC review; its Apply moves this step onto Passed quality.
         return {"text": f"Includes {flagged:,} flagged cells.", "data_id": None, "name": "Passed quality",
-                "quality": other["id"], "flagged": flagged,
-                "leave_out": {"tool": "subset", "after": other["id"],
-                              "params": {"where": {label: ["keep", *KEPT_FLAGS]}, "name": "Passed quality"}}}
+                "quality": other["id"], "flagged": flagged, "review": other["id"]}
     return None
 
 
@@ -2022,7 +2079,7 @@ def flags_ignored(document, cell) -> bool:
     if cell.get("flags_ignored") not in (True, run["run_id"]):
         return False
     label = (run.get("effective") or {}).get("label")
-    return not (label and _leave_out_step(document, label) is not None)
+    return not (label and _leave_out_step(document, label, cell["id"]) is not None)
 
 
 def _flagged_count(document, run) -> int:
@@ -2697,10 +2754,21 @@ def run_all(notebook_id, unverified=False) -> list:
         return refused
     queued = []
     path = (document.get("working") or {}).get("path") or ""
+    # The steps that read a step queued here go out of date only once it finishes, so a Run all stopped one
+    # level down and needed a click per level. Everything downstream of a queued step comes along; a step
+    # whose inputs turn out unchanged reuses its result (same call, same read stamps).
+    due = {c["id"] for c in document["cells"]
+           if _cell_view(c, document, {}, {})["state"] in ("idle", "failed", "outdated", "cancelled")} | again
+    reach = lineage.dependents(document)
+    downstream = set()
+    for cell_id in due:
+        downstream |= set((reach.get(cell_id) or {}).get("direct") or ()) | set((reach.get(cell_id) or {}).get("later") or ())
     with sharing.chain(path, notebook_id, document.get("title") or "another notebook") as jobs:
         for cell in document["cells"]:
             shown = _cell_view(cell, document, {}, {})
             state = shown["state"]
+            if cell["id"] in downstream and cell["id"] not in due and cell["tool"] != "prepare":
+                state = "outdated"
             if (shown.get("derived") or {}).get("switch") and not lineage.stale(cell) and cell["id"] not in again:
                 # The step it reads now writes another column (a rerun with other settings): it keeps
                 # reading the old one until the person keeps it or switches. Running it again changes nothing.
@@ -4192,7 +4260,11 @@ def _figure_inputs(notebook_id, cell_id):
     _in_file(document, cell, run)
     effective = dict(run.get("effective") or {})
     display = {"color": _umap_color(cell, document, work)} if cell["tool"] == "umap" else {}
-    from plexora.plugins.scimap.server import palette
+    from plexora.plugins.scimap.server import palette, tissue
+
+    if tissue.linked(document, work):
+        # An image is linked: the step offers its Image overlay (views._overlay).
+        display["linked"] = True
 
     picked = palette.picked_digest(notebook_id)
     if picked:
@@ -4586,23 +4658,34 @@ def lasso(notebook_id, cell_id, polygon, color=None) -> dict:
 
 
 def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project=None, cells=None,
-                   image=None) -> dict:
+                   image=None, column=None, data_id=None) -> dict:
     """Record what to colour, and where to open the viewer. `cells`: a bitmask
     over the working file's rows the page chose (Gate cells' quadrant), kept
     as the step's selection first. `image`: the image value the page is
-    showing; the viewer opens that image's project."""
+    showing; the viewer opens that image's project. `column`: the category
+    column a map is coloured by now (its Color by), in place of the step's own;
+    with no `cell_id` (a map that is no step's: View data, ROIs, Subsets) the
+    viewer is opened on the notebook's data `data_id` with it."""
     from plexora.plugins.scimap.server import images as _images
 
     document = store.load(notebook_id)
-    cell = _find(document, cell_id)
-    run = _shown_run(cell)
-    work = work_for(document, cell_id)
+    cell = _find(document, cell_id) if cell_id else None
+    run = _shown_run(cell) if cell else None
+    work = work_for(document, cell_id) if cell_id else work_of(document, data_id or MAIN)
     if not work.get("exists"):
         raise RunError("invalid_input", "Prepare the data first.")
-    tool_id = cell["tool"]
+    if column is not None:
+        known = {c.get("name") for c in work.get("columns") or [] if isinstance(c, dict)}
+        if str(column) not in known:
+            raise RunError("invalid_input", f"There is no column {column!r} in these cells.")
+        column = str(column)
+    chosen_column = column
+    tool_id = cell["tool"] if cell else None
     effective = (run or {}).get("effective") or {}
     column = None
-    if tool_id in tools.LABEL_TOOLS:
+    if tool_id is None:
+        pass
+    elif tool_id in tools.LABEL_TOOLS:
         column = effective.get("label")
     elif tool_id in ("composition", "expression", "distance", "interaction", "markers", "compare", "association",
                      "survival", "mixed_model", "fold_change"):
@@ -4633,17 +4716,21 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         column = _umap_color(cell, document, work)
     elif tool_id == "quality":
         column = effective.get("label")
-    if run is None and tool_id not in ("prepare", "gate"):
+    if chosen_column is not None:
+        column = chosen_column
+    if cell is not None and run is None and tool_id not in ("prepare", "gate"):
         raise RunError("invalid_input", "Run this step first.")
+    # A map that is no step's keeps its selection under its own name.
+    sel_key = cell_id or "map"
     if cells is not None:
         import numpy as np
 
         from plexora.plugins.scimap.server import embedding
 
         chosen = embedding.rows_from_bitmask(cells, int(work.get("n_cells") or 0))
-        np.save(store.notebook_dir(notebook_id) / f"selection_{cell_id}.npy", np.flatnonzero(chosen))
+        np.save(store.notebook_dir(notebook_id) / f"selection_{sel_key}.npy", np.flatnonzero(chosen))
         with _reading(work["path"]):
-            overlay.save_selection(store.notebook_dir(notebook_id) / f"selection_{cell_id}.npz", work["path"],
+            overlay.save_selection(store.notebook_dir(notebook_id) / f"selection_{sel_key}.npz", work["path"],
                                    work.get("image_column") or "imageid", work.get("cell_column"),
                                    np.flatnonzero(chosen))
         selection = True
@@ -4657,15 +4744,16 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
               "images_by_project": shown_by_project,
               "cell_column": work.get("cell_column"), "projects": projects,
               "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
-              "title": f"{tools.TOOLS[tool_id]['name']}" + (f" v{run['version']}" if (run or {}).get("version")
-                                                             else "") + (f" ({column})" if column else ""),
+              "title": (f"{tools.TOOLS[tool_id]['name']}" + (f" v{run['version']}" if (run or {}).get("version")
+                                                              else "") + (f" ({column})" if column else ""))
+              if tool_id else (column or "Selected cells"),
               "column": column, "focus": [str(f) for f in focus] if focus else None, "kind": "labels",
               # Keyed to the file it was made on and the step's version
               # (ARCHITECTURE-14): a record on another file is dropped.
-              "data_id": data_id_of(document, cell), "version": (run or {}).get("version"),
+              "data_id": data_id_of(document, cell) if cell else (data_id or MAIN), "version": (run or {}).get("version"),
               "workspace": _file_workspace(work["path"]), "colors": _column_colors(work, column)}
     if selection:
-        path = store.notebook_dir(notebook_id) / f"selection_{cell_id}.npy"
+        path = store.notebook_dir(notebook_id) / f"selection_{sel_key}.npy"
         if not path.is_file():
             raise RunError("invalid_input", "Draw a selection first.")
         ids = path.with_suffix(".npz")
@@ -5813,3 +5901,32 @@ def overlay_column(notebook_id, column, cell_id=None) -> dict:
         except Exception:  # noqa: BLE001
             pass
     return {"overlay": overlay.public(record), "annotation": overlay.ANNOTATION}
+
+
+def embedding_edges(notebook_id, image, *, column=None, a=None, b=None, radius=None, knn=None, cell_id=None,
+                    data_id=None) -> bytes:
+    """Neighboring cells of one image as row pairs (the tissue viewer's edge layer)."""
+    from plexora.plugins.scimap.server import embedding
+
+    _, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
+    try:
+        with _reading(work["path"]):
+            meta, pairs = embedding.edges(work, image, column=column, a=a, b=b, radius=radius, knn=knn)
+    except KeyError as exc:
+        raise RunError("invalid_input", f"The working file has no {exc.args[0]}.") from exc
+    except ValueError as exc:
+        raise RunError("invalid_input", str(exc)) from exc
+    return embedding.pack({**meta, "stamp": work.get("mtime")}, [("pairs", pairs)])
+
+
+def embedding_links(notebook_id, image, *, column, source, target, cell_id=None, data_id=None) -> bytes:
+    """Each `source` cell of one image joined to its nearest `target` cell (the tissue viewer's link layer)."""
+    from plexora.plugins.scimap.server import embedding
+
+    _, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
+    try:
+        with _reading(work["path"]):
+            meta, pairs, dist = embedding.links(work, image, column=column, source=source, target=target)
+    except KeyError as exc:
+        raise RunError("invalid_input", f"The working file has no {exc.args[0]}.") from exc
+    return embedding.pack({**meta, "stamp": work.get("mtime")}, [("pairs", pairs), ("distance", dist)])

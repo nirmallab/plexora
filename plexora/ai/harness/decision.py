@@ -347,6 +347,9 @@ class GatingWorkflow(Workflow):
         arguments = {"scope": "project", "project": options.project, "mode": options.mode, "reading": "once",
                      "evidence": "full", "sheets": "full", "agent": _agent(options),
                      "known_guide": self.guide_version(), "setup": options.on_setup}
+        if getattr(options, "dataset", None):
+            arguments.pop("project")
+            arguments.update(scope="dataset", dataset=options.dataset)
         if self.selected(options):
             arguments["markers"] = list(self.selected(options))
         if options.parallel_markers:
@@ -354,6 +357,9 @@ class GatingWorkflow(Workflow):
         return arguments
 
     def units_started(self, started, options):
+        if getattr(options, "dataset", None):
+            # A dataset's session counts a unit per marker and image itself.
+            return max(1, super().units_started(started, options))
         # A marker no image channel matches (a start with `force`) is skipped,
         # never gated: it is not quoted either. One image here (project scope),
         # so an unmatched marker is one unit.
@@ -562,6 +568,9 @@ class DecisionOptions:
 @dataclass
 class GatingOptions(DecisionOptions):
     markers: list | None = None
+    #: Gate every image of this dataset in one session (`scope: dataset`);
+    #: `project` is then the image the run is shown on.
+    dataset: str | None = None
 
 
 @dataclass

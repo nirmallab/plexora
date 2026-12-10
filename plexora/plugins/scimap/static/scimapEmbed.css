@@ -1001,6 +1001,7 @@
 }
 
 .sm-emb-stage {
+    container-type: inline-size;
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -2280,7 +2281,7 @@
 .sm-emb-dock-row { align-items: center; display: flex; gap: 8px; min-width: 0; }
 .sm-emb-dock-row > .sm-emb-slider { flex: 1; }
 .sm-emb-dock-row[hidden] { display: none; }
-.sm-emb-dock-label { color: var(--e-ink-3); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.sm-emb-dock-label { color: var(--e-ink-3); font-size: 11.5px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-emb-dock .sm-emb-slider { min-width: 0; }
 
 /* A number's colour map (scimapColormaps.js): small gradient swatches, the chosen one ringed in ink. In the
@@ -2333,4 +2334,1078 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* -- the image under the cells (scimapTissue.js) ------------------------- */
+
+/* OpenSeadragon's stage: under the heat surface and the cells, and never the target of a pointer (the map's own
+   handlers drive its camera). */
+.sm-emb-osd {
+    inset: 0;
+    pointer-events: none;
+    position: absolute;
+}
+
+.sm-emb-osd .openseadragon-container,
+.sm-emb-osd .openseadragon-canvas {
+    background: transparent !important;
+    outline: none;
+}
+
+/* Fluorescence is read on black: the stage goes dark while an image is shown. */
+.sm-emb.has-image .sm-emb-plot {
+    background: #000;
+}
+
+/* While the view moves, the glass over it stops blurring what it moves over (a blur is redrawn every frame). */
+.sm-emb.is-moving .sm-glass,
+.sm-emb.is-moving .sm-emb-legend,
+.sm-emb.is-moving .sm-emb-heatkey {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+
+/* -- glass: controls that float on the map ------------------------------- */
+
+/* Three states and no layout shift: idle (nearly clear, the tissue shows through), hovered or focused (frosted),
+   active (a card open, a handle held) or pinned. Only colour, opacity and the blur change. */
+.sm-emb {
+    /* Idle is dark enough to read over bright stain (owner, 2026-12-09); the blur still waits for a hover. */
+    --glass-idle-bg: rgba(16, 20, 28, 0.58);
+    --glass-idle-edge: rgba(255, 255, 255, 0.16);
+    --glass-frosted-bg: rgba(18, 22, 30, 0.78);
+    --glass-frosted-edge: rgba(255, 255, 255, 0.18);
+    --glass-moving-bg: rgba(18, 22, 30, 0.92);
+    --glass-ink: rgba(255, 255, 255, 0.94);
+}
+
+/* A shadow under the text only over the image, where it has to read on bright stain; the light cards have none. */
+.has-image .sm-glass {
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.sm-glass {
+    background: var(--glass-idle-bg);
+    border: 1px solid var(--glass-idle-edge);
+    border-radius: 10px;
+    color: var(--glass-ink);
+    transition: background-color 160ms ease, border-color 160ms ease, opacity 160ms ease,
+                backdrop-filter 160ms ease, -webkit-backdrop-filter 160ms ease;
+}
+
+.sm-glass > * {
+    opacity: 0.9;
+    transition: opacity 160ms ease;
+}
+
+.sm-glass:hover,
+.sm-glass:focus-within,
+.sm-glass.is-active,
+.sm-glass.is-pinned {
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+    background: var(--glass-frosted-bg);
+    border-color: var(--glass-frosted-edge);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+}
+
+.sm-glass:hover > *,
+.sm-glass:focus-within > *,
+.sm-glass.is-active > *,
+.sm-glass.is-pinned > * {
+    opacity: 1;
+}
+
+.sm-emb.is-moving .sm-glass {
+    background: var(--glass-moving-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-glass,
+    .sm-glass > * {
+        transition: none;
+    }
+}
+
+/* -- the image's channels (scimapChannels.js): a bar top left, the panel under it -- */
+
+.sm-chan {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    left: 8px;
+    max-width: calc(100% - 72px);
+    position: absolute;
+    top: 8px;
+    z-index: 6;
+}
+
+.sm-chan[hidden] {
+    display: none;
+}
+
+.sm-chan-bar {
+    align-items: center;
+    align-self: flex-start;
+    display: flex;
+    gap: 2px;
+    max-width: 100%;
+    min-height: 36px;
+    padding: 3px 4px;
+}
+
+.sm-chan-chips {
+    align-items: center;
+    display: flex;
+    gap: 2px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.sm-chan-chip {
+    align-items: center;
+    border-radius: 7px;
+    display: inline-flex;
+    flex: none;
+    max-width: 150px;
+}
+
+.sm-chan-chip.is-open,
+.sm-chan-chip:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.sm-chan-chipname,
+.sm-chan-x,
+.sm-chan-btn,
+.sm-chan-more,
+.sm-chan-empty {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    justify-content: center;
+}
+
+.sm-chan-chipname {
+    font-size: 13px;
+    font-weight: 500;
+    gap: 7px;
+    min-width: 0;
+    padding: 5px 4px 5px 6px;
+}
+
+.sm-chan-x {
+    height: 24px;
+    opacity: 0.7;
+    width: 22px;
+}
+
+.sm-chan-x:hover {
+    opacity: 1;
+}
+
+.sm-chan-btn {
+    height: 28px;
+    width: 28px;
+}
+
+.sm-chan-btn:hover,
+.sm-chan-more:hover,
+.sm-chan-empty:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.sm-chan-chipname:focus-visible,
+.sm-chan-x:focus-visible,
+.sm-chan-btn:focus-visible,
+.sm-chan-more:focus-visible,
+.sm-chan-empty:focus-visible {
+    outline: 2px solid rgba(120, 160, 255, 0.9);
+    outline-offset: 1px;
+}
+
+.sm-chan-more {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    padding: 5px 7px;
+}
+
+.sm-chan-rule {
+    align-self: stretch;
+    background: currentColor;
+    flex: none;
+    margin: 6px 4px;
+    opacity: 0.25;
+    width: 1px;
+}
+
+.sm-chan-empty {
+    font-size: 13px;
+    padding: 0 6px 0 8px;
+}
+
+.sm-chan-chip.is-off .sm-chan-name {
+    opacity: 0.5;
+    text-decoration: line-through;
+}
+
+.sm-chan-dot {
+    border-radius: 50%;
+    flex: none;
+    height: 10px;
+    width: 10px;
+}
+
+/* The chip's colour: the main viewer's swatch button, as a dot. */
+.sm-chan-chipcolor {
+    align-items: center;
+    display: inline-flex;
+    flex: none;
+    padding-left: 7px;
+}
+
+.sm-chan-chipcolor .channel-color-swatch {
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+    height: 12px;
+    padding: 0;
+    width: 12px;
+}
+
+.sm-chan-chipcolor .channel-color-swatch:hover,
+.sm-chan-chipcolor .channel-color-swatch[aria-expanded="true"] {
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55);
+}
+
+.sm-chan-dot.is-hollow {
+    box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35);
+}
+
+.sm-chan-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-chan-icon {
+    display: inline-flex;
+}
+
+/* The panel, under the bar: the search, a row per channel; the open row shows its contrast. The bar's arrow
+   stays put and turns over, so the click that opened the panel closes it again. */
+.sm-chan-panel {
+    animation: sm-chan-open 0.16s ease-out;
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 100%;
+    min-height: 0;
+    padding: 8px;
+    transform-origin: top left;
+    width: 272px;
+}
+
+@keyframes sm-chan-open {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+}
+
+.sm-chan-bar > .sm-chan-btn svg {
+    transition: transform 0.16s ease-out;
+}
+
+.sm-chan-bar > .sm-chan-btn[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-chan-panel { animation: none; }
+    .sm-chan-bar > .sm-chan-btn svg { transition: none; }
+}
+
+.sm-chan-panel > * {
+    opacity: 1;
+}
+
+.sm-chan {
+    max-height: calc(100% - 16px);
+}
+
+.sm-chan-bar[hidden] {
+    display: none;
+}
+
+.sm-chan-find {
+    align-items: center;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    display: flex;
+    flex: none;
+    gap: 7px;
+    padding: 0 9px;
+}
+
+.sm-chan-find:focus-within {
+    border-color: rgba(140, 170, 255, 0.7);
+}
+
+.sm-chan-find .sm-chan-icon {
+    opacity: 0.6;
+}
+
+.sm-chan-search {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    flex: 1;
+    font: inherit;
+    font-size: 13px;
+    min-width: 0;
+    outline: none;
+    padding: 7px 0;
+}
+
+.sm-chan-search::placeholder {
+    color: currentColor;
+    opacity: 0.5;
+}
+
+.sm-chan-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 300px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.sm-chan-none {
+    font-size: 12px;
+    opacity: 0.6;
+    padding: 6px 10px;
+}
+
+/* The rows and the contrast bar: the main viewer's (client/src/css/viewer.css, .channel-slot and
+   .channel-contrast), whose sheet this page does not load; the same values, kept to the panel. */
+.sm-chan-panel .channel-slot {
+    background: rgba(8, 21, 30, 0.76);
+    border: 1px solid rgba(56, 189, 248, 0.18);
+    border-radius: var(--radius-control);
+    cursor: pointer;
+    flex: none;
+    padding: 2px 4px 2px 6px;
+    position: relative;
+    transition: border-color var(--duration-fast) var(--ease-standard),
+                background var(--duration-fast) var(--ease-standard);
+}
+
+.sm-chan-panel .channel-slot:hover {
+    border-color: rgba(56, 189, 248, 0.3);
+}
+
+.sm-chan-panel .channel-slot:focus-visible {
+    outline: 2px solid var(--accent-channel);
+    outline-offset: 1px;
+}
+
+.sm-chan-panel .channel-slot-top {
+    align-items: center;
+    display: grid;
+    gap: 4px;
+    grid-template-columns: 22px 18px minmax(0, 1fr) auto;
+    min-height: 24px;
+    min-width: 0;
+}
+
+.sm-chan-panel .channel-slot-eye,
+.sm-chan-panel .channel-contrast-icon {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 11px;
+    height: 22px;
+    justify-content: center;
+    padding: 0;
+    width: 22px;
+}
+
+.sm-chan-panel .channel-slot-eye:hover,
+.sm-chan-panel .channel-contrast-icon:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+}
+
+.sm-chan-panel .channel-contrast-icon:disabled {
+    cursor: default;
+    opacity: 0.4;
+}
+
+.sm-chan-panel .channel-slot .channel-eye-off,
+.sm-chan-panel .channel-slot.is-disabled .channel-eye-on {
+    display: none;
+}
+
+.sm-chan-panel .channel-slot.is-disabled .channel-eye-off {
+    display: inline-flex;
+}
+
+.sm-chan-panel .channel-slot.is-disabled .channel-slot-eye,
+.sm-chan-panel .channel-slot.is-disabled .channel-slot-name {
+    color: var(--text-muted);
+}
+
+.sm-chan-panel .channel-slot .channel-color-swatch {
+    border-radius: 4px;
+    height: 16px;
+    width: 16px;
+}
+
+/* A channel not shown has no colour yet: a hollow swatch, not the colour it would get. */
+.sm-chan-panel .channel-slot.is-disabled .channel-color-swatch {
+    background: transparent !important;
+    box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28);
+}
+
+.sm-chan-panel .channel-slot-top > .color-swatch-mount {
+    display: flex;
+}
+
+/* The marker's name: the viewer draws its search field here, as wide as the name. */
+.sm-chan-panel .channel-slot-name {
+    font-size: 13px;
+    min-width: 0;
+    overflow: hidden;
+    padding: 0 4px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-chan-panel .channel-slot-actions {
+    align-items: center;
+    display: inline-flex;
+    gap: 2px;
+}
+
+.sm-chan-panel .channel-slot-badge {
+    background: rgba(56, 189, 248, 0.16);
+    border-radius: 999px;
+    color: #7dd3fc;
+    display: none;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 16px;
+    padding: 0 7px;
+}
+
+.sm-chan-panel .channel-slot.is-selected .channel-slot-badge {
+    display: inline-block;
+    margin-right: 4px;
+}
+
+.sm-chan-panel .channel-contrast {
+    background: rgba(56, 189, 248, 0.06);
+    border: 1px solid rgba(56, 189, 248, 0.18);
+    border-radius: 7px;
+    flex: none;
+    padding: 2px 4px;
+}
+
+.sm-chan-contrast-line {
+    align-items: center;
+    display: flex;
+    gap: 2px;
+}
+
+.sm-chan-panel .channel-contrast-range {
+    flex: 1;
+    min-width: 0;
+}
+
+.sm-chan-panel .channel-contrast-range .plx-slider.is-range .plx-number-group:first-child .plx-number {
+    padding-left: 4px;
+    text-align: left;
+}
+
+.sm-chan-panel .channel-contrast-range .plx-slider.is-range .plx-number-group:last-child .plx-number {
+    --plx-number-pad: 10px;
+    padding-right: 6px;
+    text-align: right;
+}
+
+.sm-chan-panel .channel-contrast-range .plx-number {
+    text-overflow: ellipsis;
+    transition: width 140ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-chan-panel .channel-contrast-range .plx-number {
+        transition: none;
+    }
+}
+
+.sm-chan-panel .channel-contrast.is-empty .channel-contrast-range {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+/* Over a map of cells alone the glass is light: the panel's own lines turn dark. */
+.sm-emb.is-light:not(.has-image) .sm-chan-find {
+    background: rgba(43, 50, 75, 0.06);
+}
+
+/* With an image the selection tools sit under the channel bar. */
+.sm-emb.has-image .sm-emb-select {
+    top: 52px;
+}
+
+.sm-emb.has-image .sm-emb-select ~ .sm-emb-rail {
+    top: 86px;
+}
+
+/* Light glass over a map of cells alone; the dark glass above over an image. */
+.sm-emb.is-light:not(.has-image) {
+    --glass-idle-bg: rgba(255, 255, 255, 0.62);
+    --glass-idle-edge: rgba(43, 50, 75, 0.1);
+    --glass-frosted-bg: rgba(255, 255, 255, 0.92);
+    --glass-frosted-edge: rgba(43, 50, 75, 0.16);
+    --glass-moving-bg: rgba(255, 255, 255, 0.96);
+    --glass-ink: #2b324b;
+}
+
+/* A legend's search, past LEGEND_SEARCH groups. */
+.sm-emb-legend-search {
+    background: var(--e-face-2, rgba(0, 0, 0, 0.04));
+    border: 1px solid var(--e-edge);
+    border-radius: 6px;
+    color: inherit;
+    font: inherit;
+    margin: 2px 4px 4px;
+    padding: 4px 7px;
+}
+
+
+/* -- the column beside a map (scimapSideCol.js): the legend and the images, as sections that fold ----------- */
+/* Folded sections stay on top, one header each; the open one sits under them and takes the rest of the column. */
+
+.sm-side {
+    align-self: stretch;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    position: relative;
+}
+
+.sm-side[hidden],
+.sm-scol-sec[hidden] {
+    display: none;
+}
+
+.sm-scol-sec {
+    border-bottom: 1px solid var(--e-edge);
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.sm-scol-sec.is-open {
+    border-bottom: 0;
+    flex: 1 1 0;
+}
+
+.sm-scol-bar {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 2px;
+}
+
+.sm-scol-head {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    color: var(--e-ink);
+    cursor: pointer;
+    display: flex;
+    flex: 1;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    gap: 7px;
+    min-width: 0;
+    padding: 7px 6px;
+    text-align: left;
+}
+
+.sm-scol-head:hover {
+    background: var(--e-face-2, rgba(0, 0, 0, 0.04));
+}
+
+.sm-scol-head:focus-visible {
+    outline: 2px solid var(--e-acc-soft, rgba(80, 110, 255, 0.5));
+    outline-offset: -2px;
+}
+
+.sm-scol-chev {
+    color: var(--e-ink-3);
+    display: inline-flex;
+    flex: none;
+    transition: transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.sm-scol-sec.is-open .sm-scol-chev {
+    transform: rotate(90deg);
+}
+
+.sm-scol-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-scol-count {
+    color: var(--e-ink-3);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+    margin-left: auto;
+}
+
+.sm-scol-actions {
+    display: inline-flex;
+    flex: none;
+}
+
+.sm-scol-actions:empty {
+    display: none;
+}
+
+/* The body opens from nothing to the rest of the column: its one grid row goes from 0fr to 1fr. */
+.sm-scol-body {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-rows: 0fr;
+    min-height: 0;
+    opacity: 0;
+    transition: grid-template-rows 240ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity 180ms ease;
+}
+
+.sm-scol-sec.is-open .sm-scol-body {
+    grid-template-rows: 1fr;
+    opacity: 1;
+}
+
+.sm-scol-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0 2px 4px;
+}
+
+.sm-scol-grip {
+    bottom: 0;
+    cursor: col-resize;
+    left: -7px;
+    position: absolute;
+    top: 0;
+    width: 8px;
+    z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-scol-body,
+    .sm-scol-chev {
+        transition: none;
+    }
+}
+
+/* The legend inside its section: no box of its own, its list scrolls. */
+.sm-side .sm-emb-legend {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    max-height: none;
+    max-width: none;
+    min-height: 0;
+    min-width: 0;
+    padding: 0;
+    position: static;
+}
+
+.sm-side .sm-emb-legend[hidden] {
+    display: none;
+}
+
+.sm-side .sm-emb-legend-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.sm-side .sm-emb-legend.is-scale {
+    align-items: center;
+    display: grid;
+    flex: none;
+    gap: 6px;
+    grid-template-columns: auto 1fr auto;
+}
+
+.sm-side .sm-emb-legend.is-scale .sm-emb-scale-name {
+    grid-column: 1 / -1;
+    max-width: 100%;
+}
+
+.sm-side .sm-emb-legend.is-scale .sm-emb-ramp {
+    flex: none;
+    min-width: 40px;
+}
+
+.sm-side .sm-emb-legend-all {
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--e-ink-2);
+    cursor: pointer;
+    display: inline-flex;
+    padding: 5px;
+}
+
+.sm-side .sm-emb-legend-all:hover {
+    background: var(--e-face-2, rgba(0, 0, 0, 0.04));
+}
+
+/* The images (scimapImageNav.js, bare: its section is its head). */
+.sm-nav-bare {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+}
+
+.sm-nav-search {
+    background: var(--e-face-2);
+    border: 1px solid var(--e-edge);
+    border-radius: 6px;
+    color: var(--e-ink);
+    font: inherit;
+    font-size: 12px;
+    margin: 0 2px;
+    padding: 5px 8px;
+}
+
+.sm-nav-sorts {
+    display: flex;
+    gap: 2px;
+    padding: 0 2px;
+}
+
+.sm-nav-sort {
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--e-ink-3);
+    cursor: pointer;
+    flex: 1;
+    font-size: 11px;
+    padding: 3px 4px;
+}
+
+.sm-nav-sort.is-on {
+    background: var(--e-face-2);
+    border-color: var(--e-edge);
+    color: var(--e-ink);
+}
+
+.sm-nav-list {
+    flex: 1;
+    min-height: 120px;
+    outline: none;
+    overflow-y: auto;
+    position: relative;
+}
+
+.sm-nav-spacer {
+    position: relative;
+}
+
+.sm-nav-row {
+    align-items: center;
+    border-radius: 6px;
+    color: var(--e-ink-2);
+    cursor: pointer;
+    display: flex;
+    font-size: 12px;
+    gap: 8px;
+    height: 28px;
+    left: 0;
+    padding: 0 8px 0 10px;
+    position: absolute;
+    right: 0;
+}
+
+.sm-nav-row:hover {
+    background: var(--e-face-2);
+}
+
+/* The image shown: a quiet bar at the left and the name at full ink, nothing louder. */
+.sm-nav-row.is-current {
+    color: var(--e-ink);
+    font-weight: 600;
+}
+
+.sm-nav-row.is-current::before {
+    background: #3d7bff;
+    border-radius: 2px;
+    bottom: 7px;
+    content: "";
+    left: 2px;
+    position: absolute;
+    top: 7px;
+    width: 3px;
+}
+
+.sm-nav-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-nav-metric {
+    color: var(--e-ink-3);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+
+/* -- every tool inside the viewer is glass: nearly clear until the pointer or the keyboard is on it --------- */
+
+.sm-emb-zooms.sm-glass {
+    gap: 0;
+    padding: 2px;
+    z-index: 4;
+}
+
+.sm-emb-zooms.sm-glass .sm-emb-zoom,
+.sm-emb-select.sm-glass,
+.sm-emb-rail.sm-glass .sm-emb-tool {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+}
+
+.sm-emb-zooms.sm-glass .sm-emb-zoom {
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    color: inherit;
+    height: 30px;
+    width: 30px;
+}
+
+.sm-emb-zooms.sm-glass .sm-emb-zoom:hover,
+.sm-emb-rail.sm-glass .sm-emb-tool:hover:not(.is-on) {
+    background: rgba(127, 127, 127, 0.18);
+}
+
+.sm-emb-select.sm-glass {
+    color: var(--glass-ink);
+}
+
+.sm-emb-select.sm-glass.is-on {
+    background: var(--glass-frosted-bg);
+}
+
+.sm-emb-rail.sm-glass {
+    color: var(--glass-ink);
+}
+
+/* The layers, bottom centre: the mask as dots, outlines or fills; the image and the cells on or off. */
+.sm-emb-layers {
+    align-items: center;
+    bottom: 10px;
+    display: flex;
+    font-size: 12.5px;
+    gap: 2px;
+    left: 50%;
+    padding: 3px;
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    z-index: 4;
+}
+
+.sm-emb-layers[hidden] {
+    display: none;
+}
+
+.sm-emb-layer-seg {
+    display: inline-flex;
+    gap: 1px;
+}
+
+.sm-emb-layer {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    gap: 7px;
+    height: 28px;
+    padding: 0 10px;
+}
+
+.sm-emb-layer:hover:not(:disabled) {
+    background: rgba(127, 127, 127, 0.18);
+}
+
+.sm-emb-layer.is-on:not(.is-toggle) {
+    background: rgba(127, 127, 127, 0.28);
+    font-weight: 600;
+}
+
+.sm-emb-layer.is-toggle:not(.is-on) {
+    opacity: 0.68;
+    text-decoration: line-through;
+}
+
+.sm-emb-layer:disabled {
+    cursor: default;
+    opacity: 0.4;
+}
+
+.sm-emb-layer:focus-visible {
+    outline: 2px solid rgba(120, 160, 255, 0.9);
+    outline-offset: -2px;
+}
+
+.sm-emb-layer-rule {
+    align-self: stretch;
+    background: currentColor;
+    margin: 6px 4px;
+    opacity: 0.25;
+    width: 1px;
+}
+
+.sm-emb-layer-sw {
+    border-radius: 3px;
+    display: inline-block;
+    height: 10px;
+    width: 10px;
+}
+
+.sm-emb-layer-sw.is-image {
+    background: linear-gradient(135deg, #3d7bff, #ffd23f);
+}
+
+.sm-emb-layer-sw.is-cells {
+    background: #e85d3f;
+    border-radius: 50%;
+}
+
+
+/* A narrow map (two views side by side): the column goes under the plot, the plot keeps the whole width. */
+@container (max-width: 600px) {
+    .sm-emb-row:has(> .sm-side) {
+        flex-direction: column;
+    }
+
+    /* Its own height, not a share of the row's (the row has none of its own now). */
+    .sm-emb-row:has(> .sm-side) > .sm-emb-plot {
+        flex: none;
+    }
+
+    .sm-emb-row > .sm-side {
+        /* Its open section takes what the folded ones leave: a height to share. */
+        height: 260px;
+        width: auto !important;
+    }
+
+    .sm-emb-row > .sm-side .sm-scol-grip {
+        display: none;
+    }
+}
+
+/* Tissue map or Image overlay (View data's Spatial): sized to its words, beside Color by. */
+.sm-emb-bar .sm-emb-imagemode {
+    flex: none;
+    width: 228px;
+}
+
+/* Over an image the display dock is glass, like every control on it (owner, 2026-12-09): the shared states and
+   core's slider in light ink. Over the cells alone it keeps the light map's own card. */
+.sm-emb.has-image .sm-emb-dock.sm-glass {
+    --text-primary: rgba(255, 255, 255, 0.94);
+    --text-secondary: rgba(255, 255, 255, 0.74);
+    --text-muted: rgba(255, 255, 255, 0.56);
+    --border-strong: rgba(255, 255, 255, 0.26);
+    --border-subtle: rgba(255, 255, 255, 0.14);
+    --surface-2: rgba(255, 255, 255, 0.08);
+    --e-ink: rgba(255, 255, 255, 0.94);
+    --e-ink-2: rgba(255, 255, 255, 0.74);
+    --e-ink-3: rgba(255, 255, 255, 0.56);
+    --plx-slider-rail: rgba(255, 255, 255, 0.24);
+    background: var(--glass-idle-bg);
+    border: 1px solid var(--glass-idle-edge);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.sm-emb.has-image .sm-emb-dock.sm-glass:hover,
+.sm-emb.has-image .sm-emb-dock.sm-glass:focus-within {
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+    background: var(--glass-frosted-bg);
+    border-color: var(--glass-frosted-edge);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+}
+
+/* The cells bar of a map that is not an Embed (ScimapTissue.cellsBar: the Subsets and ROI maps): the layer bar's
+   look; its Opacity sits in the map's display card, as on every map. */
+.sm-cells-bar {
+    color: var(--glass-ink, #fff);
+    max-width: calc(100% - 16px);
+}
+
+.sm-cells-bar[hidden] {
+    display: none;
+}
+
+/* Over the image the slider takes the glass's light ink (scimap.css sets the notebook's dark ink on the slider itself). */
+.sm-emb.has-image .sm-emb-dock.sm-glass .plx-slider {
+    --plx-slider-accent: rgba(255, 255, 255, 0.92);
+    --plx-slider-rail: rgba(255, 255, 255, 0.24);
+    --plx-slider-halo: rgba(255, 255, 255, 0.12);
+    --plx-slider-halo-active: rgba(255, 255, 255, 0.2);
+    --plx-slider-ring-gap: rgba(16, 20, 28, 0.9);
 }

@@ -80,6 +80,9 @@ window.ScimapWorkspace = (function () {
             API.setBase(this.base);
             this.notebookId = root.dataset.notebookId || "";
             try { this.handoff = JSON.parse(root.dataset.handoff || "{}"); } catch (e) { this.handoff = {}; }
+            // `?open=celltypes` (SCIMAP Pro's viewImage(tool="celltypes")): the step the builder opens on,
+            // read by scimapBuilder.js once that step's data is in.
+            try { window.ScimapOpening = JSON.parse(root.dataset.opening || "{}"); } catch (e) { window.ScimapOpening = {}; }
             this.locals = new Map();
             this.signatures = new Map();
             this.sliding = new Set();
@@ -688,7 +691,7 @@ window.ScimapWorkspace = (function () {
             const card = h("div.sm-card", null,
                 h("div.sm-card-icon", null, icon("warning")),
                 h("h1", null, install.installed ? "This SCIMAP Pro is too old for SCIMAP" : "SCIMAP Pro is not installed in this copy of Plexora"),
-                h("p.sm-lede", null, "SCIMAP runs its analyses with SCIMAP Pro. The desktop app includes it; reinstalling the app puts it back. Your notebooks and results are kept and open again once it is installed."),
+                h("p.sm-lede", null, "SCIMAP needs SCIMAP Pro, which the desktop app includes. Reinstall the app; your notebooks and results are kept."),
                 h("div.sm-card-actions", null,
                     desktop ? h("a.sm-btn.sm-btn-primary", { href: "https://plexoraapp.com/download", target: "_blank", rel: "noopener" }, "Get the desktop app") : null,
                     button("Check again", { icon: "refresh", onclick: () => window.location.reload() })),
@@ -716,9 +719,9 @@ window.ScimapWorkspace = (function () {
                 h("div", { style: { display: "flex", alignItems: "center", gap: "12px" } }, window.ScimapIcons.mark(),
                     h("h1", null, "SCIMAP Pro")),
                 h("p", null, "Single-cell and spatial analysis of multiplexed imaging data."),
-                h("p.sm-lede", null, lic.tier === "expired" ? "Your SCIMAP Pro license has ended. A valid SCIMAP Pro license is required to use this plugin."
-                    : lic.tier === "invalid" ? "The SCIMAP Pro license on this computer could not be verified. A valid SCIMAP Pro license is required to use this plugin."
-                        : "A valid SCIMAP Pro license is required to use this plugin."),
+                h("p.sm-lede", null, lic.tier === "expired" ? "Your SCIMAP Pro license has ended."
+                    : lic.tier === "invalid" ? "The SCIMAP Pro license on this computer could not be verified."
+                        : "SCIMAP needs a SCIMAP Pro license."),
                 h("div.sm-card-actions", null,
                     button("Add license", { kind: "primary", icon: "key", onclick: () => this.licenceDialog() }),
                     h("a.sm-btn", { href: lic.purchase_url, target: "_blank", rel: "noopener" }, icon("external"), h("span", null, "Purchase license"))),
@@ -746,6 +749,21 @@ window.ScimapWorkspace = (function () {
             if (!this.subsetsRestored && window.ScimapSubsetSheet && !this.setupOpen) {
                 this.subsetsRestored = true;
                 setTimeout(() => { if (!this.destroyed) window.ScimapSubsetSheet.restore(this); }, 300);
+            }
+            // So was the ROIs sheet (scimapRegions.js): at once, not after the server's answer (afterViewer then finds it open).
+            if (!this.regionsRestored && window.ScimapRegions && !this.setupOpen && (this.view.working || {}).exists) {
+                this.regionsRestored = true;
+                setTimeout(() => { if (!this.destroyed) window.ScimapRegions.reopenSheet(this); }, 300);
+            }
+            // So was View data (scimapData.js), on its data and tab.
+            if (!this.dataViewRestored && window.ScimapData && window.ScimapData.restore && !this.setupOpen) {
+                this.dataViewRestored = true;
+                setTimeout(() => { if (!this.destroyed) window.ScimapData.restore(this); }, 300);
+            }
+            // So was the QC review (scimapQc.js).
+            if (!this.qcRestored && window.ScimapQc && !this.setupOpen) {
+                this.qcRestored = true;
+                setTimeout(() => { if (!this.destroyed) window.ScimapQc.restore(this); }, 300);
             }
             const top = this.header("project", { notebook: true, actions: true });
             this.root.append(top);
@@ -800,7 +818,6 @@ window.ScimapWorkspace = (function () {
             this.sidebar = null;
             this.column = null;
             this.titleRow = null;
-            this.introNode = null;
             this.afterNode = null;
             this.emptyNode = null;
             this.painted = false;
@@ -1185,8 +1202,9 @@ window.ScimapWorkspace = (function () {
             this.collapsed = !this.collapsed;
             store(SIDEBAR_KEY, this.collapsed ? "collapsed" : "open");
             this.paintSidebar();
-            // The rail animates its width; reflow when it has settled.
-            setTimeout(() => this.reflow(), 220);
+            // The rail animates its width (its contents fade in, only now: not on every repaint); reflow when settled.
+            this.sidebar.classList.add("is-toggling");
+            setTimeout(() => { this.sidebar.classList.remove("is-toggling"); this.reflow(); }, 220);
         }
 
         // A tool picked on the page. `opts.stage` false (an error's own fix)
@@ -1288,7 +1306,7 @@ window.ScimapWorkspace = (function () {
                     this.stopTicker(id);
                 }
             }
-            let anchor = this.introNode && column.contains(this.introNode) ? this.introNode : this.titleRow;
+            let anchor = this.titleRow;
             if (this.pageNoticeNode) {
                 anchor.after(this.pageNoticeNode);
                 anchor = this.pageNoticeNode;
@@ -1354,23 +1372,14 @@ window.ScimapWorkspace = (function () {
 
         paintIntro(show) {
             if (!show) {
-                if (this.introNode) this.introNode.remove();
                 if (this.afterNode) this.afterNode.remove();
                 return;
             }
-            const context = this.view.notebook.context;
-            const csv = context.kind === "project";
-            if (!this.introNode) {
-                this.introNode = h("div.sm-note", null, icon("info"), h("p", null,
-                    context.kind === "dataset"
-                        ? "SCIMAP Pro works on one AnnData file. The first step reads each project's table and joins them on their shared markers, once. The other tools unlock when it finishes."
-                        : "SCIMAP Pro works on an AnnData file. The first step makes one from this project's cell table, once. The other tools unlock when it finishes."));
+            // Prepare explains itself; only the "after this step" line is drawn.
+            if (!this.afterNode) {
                 this.afterNode = h("div.sm-after", null, icon("chevR", "sm"),
-                    "After this step: Clustering, UMAP, the summaries and the spatial tools.");
+                    "Next: clustering, UMAP, summaries and spatial tools.");
             }
-            // Round 2: Prepare explains itself; only the "after this step" line stays.
-            if (this.introNode.isConnected) this.introNode.remove();
-            void csv;
         }
 
         paintEmpty(nb, anchor) {
@@ -1393,7 +1402,7 @@ window.ScimapWorkspace = (function () {
             const w = this.view.working;
             const empty = h("div.sm-empty", null,
                 h("div", null, h("h2", null, "Start an analysis"),
-                    h("p", null, "Pick a tool on the left. Each one adds a step you can set up and run. Nothing runs until you press Run, and every step keeps its settings so you can rerun or export it.")),
+                    h("p", null, "Pick a tool on the left to add a step. Nothing runs until you press Run; each step keeps its settings.")),
                 // UX-11: the cards follow the data kind (modes.start_cards: ST starts on Normalize).
                 h("div.sm-suggest", null, (this.view.start || []).map((s) => card(s.id, s.icon, s.title, s.text))),
                 window.ScimapGuide ? window.ScimapGuide.offerRow(this) : null,
@@ -1412,6 +1421,8 @@ window.ScimapWorkspace = (function () {
                 cell.confirm ? cell.confirm.text || true : null,
                 // Check quality's flags ignored: its own bar and the "Includes N flagged cells" notes after it.
                 cell.flags_ignored || null, cell.scope_note ? cell.scope_note.text : null,
+                // Check quality's QC review: its card says where the review stands (a draft, applied, the counts).
+                cell.review_status || null,
                 // A spatial step's "No pixel size" note: it goes as soon as the size is set.
                 cell.pixel_ask || null, cell.unplaced || null,
                 this.view.working && this.view.working.mtime, this.view.notebook.cells.length,
@@ -1511,7 +1522,6 @@ window.ScimapWorkspace = (function () {
                     if (run) this.results.delete(id + ":" + run.run_id);
                     this.rerender(id);
                 },
-                flaggedByType: (id, keep) => API.flaggedByType(this.notebookId, id, keep).then((a) => a.by_type),
                 figures: (id, runId) => this.figures(id, runId),
                 recolor: (id, column) => this.recolor(id, column),
                 // The embedding's Color by: kept with the step (View in tissue
@@ -2446,6 +2456,29 @@ window.ScimapWorkspace = (function () {
             }
         }
 
+        /** A map in the image viewer as it is shown (the share button of every tissue map): the server records
+         *  what to colour (the step's map, else the notebook's), and `note` -- where the map looks, the image's
+         *  channels and cells -- waits for the viewer page (scimapViewerReturn.js applies it once). */
+        async openMapInViewer(cellId, body, note) {
+            await this.flush();
+            try {
+                const answer = cellId ? await API.show(this.notebookId, cellId, body || {})
+                    : await API.showMap(this.notebookId, body || {});
+                if ((this.view.images_missing || []).includes(answer.project) && window.ScimapWorkflow) {
+                    window.ScimapWorkflow.linkImage(this, answer.project);
+                    return;
+                }
+                try {
+                    window.sessionStorage.setItem("plexora:scimap-handoff",
+                        JSON.stringify(Object.assign({ project: answer.project, t: Date.now() }, note || {})));
+                } catch (err) { /* private mode: the viewer opens where it was */ }
+                this.leaveReturn();
+                this.go(this.viewerHref(answer.project, answer.annotation ? "tool=cell_explorer" : ""));
+            } catch (err) {
+                this.refusal(err);
+            }
+        }
+
         // The same embedding in a window over the tissue: the viewer script
         // (scimapEmbedWindow.js) reads this note and opens it there.
         openEmbedding(cellId, handoff) {
@@ -2646,10 +2679,9 @@ window.ScimapWorkspace = (function () {
                         h("p", null, "Every step of the guided analysis is done.")),
                     iconButton("x", "Close", close)),
                 h("div.sm-dialog-body", null,
-                    h("p", null, found ? "The summary at the end of the notebook lists what each step found, "
-                        + "what it could mean and what to look at next." : "The summary at the end of the notebook "
-                        + "says what each step found."),
-                    h("p.sm-muted", null, "You can still change any step, add steps of your own, or export the report.")),
+                    h("p", null, found ? "The summary at the end lists what each step found, what it may mean "
+                        + "and what to check next." : "The summary at the end says what each step found."),
+                    h("p.sm-muted", null, "You can still change or add steps, or export the report.")),
                 h("div.sm-dialog-foot", null,
                     button("Close", { onclick: close }),
                     button("See the summary", { kind: "primary", icon: "check", onclick: () => {
@@ -3133,7 +3165,7 @@ window.ScimapWorkspace = (function () {
                 return [
                     h("div.sm-dialog-head", null,
                         h("div", null, h("h1", null, "Add a SCIMAP Pro license"),
-                            h("p", null, "Any one of these works. SCIMAP unlocks as soon as the license checks out; no restart.")),
+                            h("p", null, "Any one works. SCIMAP unlocks at once; no restart.")),
                         iconButton("x", "Close", close)),
                     h("div.sm-dialog-body", null, connectBox,
                         h("div.sm-option", { style: { flexDirection: "column", alignItems: "stretch", gap: "6px" } },
@@ -3142,14 +3174,14 @@ window.ScimapWorkspace = (function () {
                                 button("Activate", { onclick: async () => {
                                     try { succeed(close, (await API.activate(key.value)).licence); } catch (err) { fail(err); }
                                 } })),
-                            h("span.sm-form-help", null, "The key from your account's Licenses page or the email that came with your seat.")),
+                            h("span.sm-form-help", null, "From your account's Licenses page or your seat email.")),
                         h("div.sm-option.is-dashed", null, icon("file"),
                             h("span.sm-option-text", null, h("strong", null, "Use a license file"),
-                                h("span", null, "For a computer without internet: choose the .bioc file.")),
+                                h("span", null, "Offline: choose the .bioc file.")),
                             button("Choose file…", { onclick: () => file.click() }), file),
                         message),
                     h("div.sm-dialog-foot", null, icon("lock", "sm"),
-                        h("span.sm-foot-note", null, "SCIMAP Pro keeps the license on this computer. It never goes into notebooks, exports or logs."),
+                        h("span.sm-foot-note", null, "The license stays on this computer, never in notebooks, exports or logs."),
                         h("a.sm-btn-link", { href: lic.purchase_url, target: "_blank", rel: "noopener" }, "Purchase license ↗")),
                 ];
             }, { width: 520 });

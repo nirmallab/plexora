@@ -1544,7 +1544,7 @@ window.ScimapSetup = (function () {
             paint();
             this.countNodes.push(paint);
             return Kit.row({ icon: "nucleus", title: "DNA, autofluorescence and background",
-                desc: "SCIMAP Pro's list of channels that mark no cell type: nuclear stains, blank and secondary channels, autofluorescence, background. Left out by default; they stay in your table.",
+                desc: "Channels that mark no cell type (nuclear, blank, secondary, autofluorescence, background). Left out by default; kept in your table.",
                 control: h("label.sm-setup-switch", null, sw.node, state),
                 below: h("div.sm-setup-below.is-row", null, chips, h("span.sm-setup-count", null, count)) });
         }
@@ -1835,7 +1835,7 @@ window.ScimapSetup = (function () {
                 h("div.sm-setup-drop-main", null,
                     h("span.sm-setup-drop-icon", null, icon("fileTable")),
                     h("strong.sm-setup-drop-title", null, "Add your cell table"),
-                    h("span.sm-setup-drop-sub", null, "CSV, TSV, Parquet, .h5ad or SpatialData (.zarr) · it becomes a project in Plexora"),
+                    h("span.sm-setup-drop-sub", null, "CSV, TSV, Parquet, .h5ad or SpatialData (.zarr)"),
                     browse,
                     desktopDrop ? h("span.sm-setup-drop-or", null, "or drag and drop it here") : null,
                     status),

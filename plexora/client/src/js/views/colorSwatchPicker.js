@@ -205,6 +205,7 @@ ColorSwatchPicker.DEFAULT_PRESETS = [
     { label: "Orange", hex: "#f97316" },
     { label: "Violet", hex: "#a78bfa" },
     { label: "Gray", hex: "#94a3b8" },
+    { label: "Black", hex: "#000000" },
 ];
 
 ColorSwatchPicker.activeInstance = null;

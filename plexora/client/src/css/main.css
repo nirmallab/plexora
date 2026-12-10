@@ -19248,6 +19248,11 @@ html.plx-reduced-motion .plx-dialog.plx-tutorial-about.is-leaving {
     width: 26px;
 }
 
+.color-swatch-option {
+    /* A neutral hairline, so black on the dark popover and white on a light one still read as swatches. */
+    box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.45);
+}
+
 .color-swatch-option:hover {
     transform: scale(1.12);
 }

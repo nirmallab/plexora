@@ -43,6 +43,11 @@ window.ScimapIcons = (function () {
         playAll: '<path d="M5 5v14l8-7z M13 5v14l8-7z" fill="currentColor" stroke="none"/>',
         x: '<path d="M6 6l12 12M18 6 6 18"/>',
         eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+        eyeOff: '<path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.4M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>',
+        // Magic select's modes (the draw bar's Add, Remove, Scribble).
+        plusCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+        minusCircle: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+        brush: '<path d="M9.1 14.9 19 5a2.1 2.1 0 0 1 3 3l-9.9 9.9"/><path d="M7 14c-2 0-3.5 1.5-3.5 3.5 0 1.2-.5 2-1.5 2.5 1 .7 2.3 1 3.5 1C8 21 10 19 10 17a3 3 0 0 0-3-3z"/>',
         lasso: '<path d="M7 18c-2.5-1-4-3-4-5.5C3 8 7 5 12 5s9 3 9 7.5S17 20 12 20c-1.2 0-2.3-.2-3.3-.5"/><circle cx="7" cy="19" r="1.6"/>',
         tv: '<rect x="2.5" y="7" width="19" height="13" rx="2"/><path d="m8 3 4 4 4-4"/><path d="M6 20.5h12" opacity="0"/>',
         external: '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
@@ -79,6 +84,8 @@ window.ScimapIcons = (function () {
         swap: '<path d="M7 4 3 8l4 4"/><path d="M3 8h13"/><path d="m17 20 4-4-4-4"/><path d="M21 16H8"/>',
         violin: '<path d="M12 3c-1.6 3.4-4 5.6-4 9s2.4 5.6 4 9c1.6-3.4 4-5.6 4-9s-2.4-5.6-4-9z"/><path d="M9.5 12h5"/>',
         map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+        // An Image overlay: a picture with cells outlined on it.
+        overlay: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2.4"/><circle cx="15" cy="14" r="2.4"/><path d="M3 17l5-4 4 3"/>',
         pie: '<path d="M11 4a8 8 0 1 0 9 9h-9z"/><path d="M14 3.2A8 8 0 0 1 20.8 10H14z"/>',
         density: '<circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="6" opacity=".65"/><circle cx="12" cy="12" r="9.5" opacity=".35"/>',
         radii: '<circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="9"/>',
@@ -106,6 +113,12 @@ window.ScimapIcons = (function () {
         arrowL: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
         nucleus: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/>',
         fileTable: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h8M12 13v4"/>',
+        // The ROI map's drawing tools (the main viewer's draw bar: Select, Polygon, Rectangle; Freehand is `pen`).
+        hand: '<path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>',
+        polygon: '<path d="M12 3 21 9.5 17.5 20h-11L3 9.5z"/><circle cx="12" cy="3" r="1.3"/><circle cx="21" cy="9.5" r="1.3"/><circle cx="17.5" cy="20" r="1.3"/><circle cx="6.5" cy="20" r="1.3"/><circle cx="3" cy="9.5" r="1.3"/>',
+        square: '<rect x="4" y="4" width="16" height="16" rx="1.5"/>',
+        squarePlus: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.5v7M8.5 12h7"/>',
+        pointer: '<path d="M6 3.5 18.5 12l-5.6 1.3 3.2 6.2-2.3 1.2-3.2-6.2L6.5 18z"/>',
     };
 
     function svg(name, extra) {

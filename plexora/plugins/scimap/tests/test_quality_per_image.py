@@ -45,16 +45,38 @@ def test_computational_r2_01_size_and_stain_are_judged_per_image_by_mads(support
     eff = tools.effective("quality", {"strict": "strict", "image_qc": False}, WORK, DOC, "q")
     label = eff["label"]
     calls = {b["label"]: b for b in eff["before"] if b["key"] == "pp.filterCells"}
-    size, dna = calls[f"{label}_size"]["kwargs"], calls[f"{label}_dna"]["kwargs"]
-    assert size["ranges"] == {"Area": {"minMads": 3.0, "maxMads": 3.0}}
+    # Too small and too large are two findings of the QC review: a call each, with its own cut-off.
+    small, large = calls[f"{label}_small"]["kwargs"], calls[f"{label}_large"]["kwargs"]
+    dna = calls[f"{label}_dna"]["kwargs"]
+    assert small["ranges"] == {"Area": {"minMads": 3.0}} and large["ranges"] == {"Area": {"maxMads": 3.0}}
     assert dna["markers"] == {"DNA1": {"minMads": 3.0}}
-    assert size["sampleBy"] == dna["sampleBy"] == "imageid"
-    assert size["minGroupCells"] == tools.MIN_IMAGE_CELLS
+    assert small["sampleBy"] == large["sampleBy"] == dna["sampleBy"] == "imageid"
+    assert small["minGroupCells"] == tools.MIN_IMAGE_CELLS
     # Nothing is a percentile any more: a clean image loses nothing by definition.
     assert "Percentile" not in json.dumps(eff["before"])
-    assert f"uns:{label}_size_groups" in calls[f"{label}_size"]["writes"]
+    assert f"uns:{label}_small_groups" in calls[f"{label}_small"]["writes"]
     chips = tools.chips("quality", eff, WORK)
     assert "3 MADs per image: size, DNA1" in chips and "Whole images: 2.5 MADs" in chips
+
+
+def test_a_cut_off_moved_in_the_qc_review_is_the_steps_own_for_that_finding_alone(supported):
+    """The QC review moves one finding's cut-off (`cutoffs`): that call takes it, the others keep the strictness."""
+    p = {"strict": "standard", "image_qc": False,
+         "cutoffs": {"small": 3.5, "dna": 7, "crowded": 8.0, "isolated": 2, "large": 999, "bogus": 1}}
+    eff = tools.effective("quality", p, WORK, DOC, "q")
+    label = eff["label"]
+    calls = {b["label"]: b for b in eff["before"] if b["key"] in ("pp.filterCells", "sp.filterSpatialOutliers")}
+    assert calls[f"{label}_small"]["kwargs"]["ranges"] == {"Area": {"minMads": 3.5}}
+    assert calls[f"{label}_large"]["kwargs"]["ranges"] == {"Area": {"maxMads": 5.0}}  # 999 is out of range
+    assert calls[f"{label}_dna"]["kwargs"]["markers"] == {"DNA1": {"minMads": 7.0}}
+    assert calls[f"{label}_crowded"]["kwargs"]["nDeviations"] == 8.0
+    assert eff["kwargs"]["minNeighbors"] == 2
+    checks = eff["checks"]
+    assert checks["position"]["min_neighbors"] == 2 and checks["position"]["default_mads"] == 5.0
+    assert checks["moved"] == {"small": 3.5, "dna": 7.0, "crowded": 8.0, "isolated": 2}
+    chips = tools.chips("quality", eff, WORK)
+    assert "Standard" in chips
+    assert "Moved in the QC review: Too small 3.5 MADs, Faint nucleus 7 MADs, Crowded 8 MADs, Isolated 2 neighbors" in chips
 
 
 @per_image
@@ -65,7 +87,7 @@ def test_computational_r4_13_three_images_or_more_get_a_whole_image_check_folded
     assert images["ranges"] == {"Area": {"minGroupMads": 3.5, "maxGroupMads": 3.5}}
     assert images["markers"] == {"DNA1": {"minGroupMads": 3.5}}
     folds = [a["kwargs"] for a in eff["after"]]
-    assert [f["value"] for f in folds] == ["odd image", "size", "faint nucleus"]
+    assert [f["value"] for f in folds] == ["odd image", "size", "size", "faint nucleus"]
     assert folds[0]["where"] == {f"{label}_images": "fail", label: "keep"}
     two = tools.effective("quality", {"image_qc": False}, {**WORK, "images": ["a", "b"]}, DOC, "q")
     assert not any(b["label"] == f"{label}_images" for b in two["before"])
@@ -86,7 +108,7 @@ def test_st_transcript_count_and_control_share_are_checked_per_image(supported):
     assert calls[f"{label}_transcripts"]["ranges"] == {"total_counts": {"minMads": 5.0, "maxMads": 5.0}}
     assert calls[f"{label}_controls"]["ranges"] == {"pct_counts_control": {"maxMads": 5.0}}
     assert calls[f"{label}_images"]["ranges"]["total_counts"] == {"minGroupMads": 3.5}
-    assert [a["kwargs"]["value"] for a in eff["after"]] == ["odd image", "size", "transcript count",
+    assert [a["kwargs"]["value"] for a in eff["after"]] == ["odd image", "size", "size", "transcript count",
                                                             "control probes"]
     assert "pp.qcMetrics" in [c["key"] for c in __import__(
         "plexora.plugins.scimap.server.graph", fromlist=["load"]).load()["tools"]["quality"]["calls"]]
@@ -163,12 +185,9 @@ def test_computational_r2_01_leave_flagged_out_by_reason_with_the_share_per_type
     rows = {r["type"]: r for r in by_type["rows"]}
     assert rows["T"]["flagged"] >= 3
     assert by_type["column"] == "phenotype" and by_type["overall"] is not None
-    # The step offers its reasons, and an unticked reason stays in.
+    # What leaves is decided in the QC review (test_qc_review), not on a leave-out bar under the step.
     label = eff["label"]
     doc = {"cells": [{"id": "q", "tool": "quality", "run": {"status": "done", "effective": {"label": label}}}]}
-    offer = notebooks._followups(doc["cells"][0], doc)[0]
-    assert offer["column"] == label and offer["params"]["where"] == {label: ["keep"]}
-    doc["cells"].append({"id": "s", "tool": "subset", "params": {"where": {label: ["keep", "size"]}}})
     assert notebooks._followups(doc["cells"][0], doc) == []
 
 

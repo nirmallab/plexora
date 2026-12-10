@@ -16,8 +16,10 @@ starts a worker in a browser tab.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 
 from flask import Blueprint, Response, jsonify, redirect, render_template, request
 
@@ -314,6 +316,149 @@ def cell_flagged_by_type(notebook_id, cell_id):
     keep = request.args.get("keep")
     return _ok(by_type=notebooks.flagged_by_type(notebook_id, cell_id,
                                                  None if keep is None else [k for k in keep.split(",") if k]))
+
+
+# -- the QC review (qcreview) ----------------------------------------------------
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review", methods=["GET"])
+@_guarded
+def cell_review(notebook_id, cell_id):
+    """A Check quality step's QC review: its findings, the ledger of every cell's flags and the draft."""
+    from plexora.plugins.scimap.server import qcreview
+
+    return _ok(review=qcreview.state(notebook_id, cell_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/distribution", methods=["GET"])
+@_guarded
+def cell_review_distribution(notebook_id, cell_id):
+    from plexora.plugins.scimap.server import qcreview
+
+    return _ok(distribution=qcreview.distribution(notebook_id, cell_id, request.args.get("finding") or "",
+                                                  request.args.get("image") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/map.png", methods=["GET"])
+@_guarded
+def cell_review_map(notebook_id, cell_id):
+    """One image's cells, the finding's lit: a PNG, y down as in the image."""
+    from flask import Response
+
+    from plexora.plugins.scimap.server import qcreview
+
+    try:
+        size = int(request.args.get("size") or 520)
+    except ValueError:
+        size = 520
+    decisions = _through_decisions()
+    data = qcreview.map_png(notebook_id, cell_id, request.args.get("finding") or None,
+                            request.args.get("image") or "", size=size, decisions=decisions)
+    response = Response(data, mimetype="image/png")
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return response
+
+
+def _through_decisions():
+    """The cycles finding follows the draft: the cycle kept through, from the page (`through`)."""
+    if request.args.get("through"):
+        try:
+            return {"cycles": {"through": int(request.args["through"])}}
+        except ValueError:
+            return None
+    return None
+
+
+def _binary(data):
+    from flask import Response
+
+    response = Response(data, mimetype="application/octet-stream")
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/points.bin", methods=["GET"])
+@_guarded
+def cell_review_points(notebook_id, cell_id):
+    """One image's cell positions for the zoomable map: float32 x, y interleaved."""
+    from plexora.plugins.scimap.server import qcreview
+
+    return _binary(qcreview.points(notebook_id, cell_id, request.args.get("image") or ""))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/flags.bin", methods=["GET"])
+@_guarded
+def cell_review_flags(notebook_id, cell_id):
+    """One finding's flag for each of one image's cells: a byte each, in the order of points.bin."""
+    from plexora.plugins.scimap.server import qcreview
+
+    return _binary(qcreview.flags(notebook_id, cell_id, request.args.get("finding") or "",
+                                  request.args.get("image") or "", decisions=_through_decisions()))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/values.bin", methods=["GET"])
+@_guarded
+def cell_review_values(notebook_id, cell_id):
+    """One image's cells on a movable cut-off's own scale (MADs, or neighbors): float32 each, in the order of
+    points.bin, so the map follows a dragged cut-off with nothing run."""
+    from plexora.plugins.scimap.server import qcreview
+
+    return _binary(qcreview.setting_values(notebook_id, cell_id, request.args.get("finding") or "",
+                                           request.args.get("image") or ""))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/by_type", methods=["POST"])
+@_guarded
+def cell_review_by_type(notebook_id, cell_id):
+    from plexora.plugins.scimap.server import qcreview
+
+    body = _body()
+    return _ok(by_type=qcreview.by_type(notebook_id, cell_id, body.get("decisions") or {},
+                                        suggested=bool(body.get("suggested"))))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/examples", methods=["POST"])
+@_guarded
+def cell_review_examples(notebook_id, cell_id):
+    from plexora.plugins.scimap.server import qcexamples
+
+    body = _body()
+    return _ok(examples=qcexamples.examples(notebook_id, cell_id, str(body.get("finding") or ""),
+                                            image=body.get("image") or None, how=body.get("how") or "extreme",
+                                            channels=body.get("channels") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/view", methods=["POST"])
+@_guarded
+def cell_review_view(notebook_id, cell_id):
+    """View in tissue: the viewer opens on one finding's cells."""
+    from plexora.plugins.scimap.server import qcreview
+
+    body = _body()
+    return _ok(**(qcreview.view_finding(notebook_id, cell_id, str(body.get("finding") or ""),
+                                        image=body.get("image") or None) or {}))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/cutoff", methods=["POST"])
+@_guarded
+def cell_review_cutoff(notebook_id, cell_id):
+    """Move one finding's cut-off for the whole Check quality step, and run it again."""
+    from plexora.plugins.scimap.server import qcreview
+
+    body = _body()
+    return _ok(**qcreview.move_cutoff(notebook_id, cell_id, str(body.get("finding") or ""), body.get("value")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/apply", methods=["POST"])
+@_guarded
+def cell_review_apply(notebook_id, cell_id):
+    """Make or update Passed quality from the review's decisions, and run it."""
+    from plexora.plugins.scimap.server import qcreview
+
+    body = _body()
+    switch = [str(s) for s in body.get("switch") or []][:50]
+    return _ok(**qcreview.apply(notebook_id, cell_id, body.get("decisions") or {},
+                                use_suggestions=bool(body.get("use_suggestions")), switch=switch))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/history", methods=["GET"])
@@ -688,6 +833,15 @@ def cell_draw(notebook_id, cell_id):
                                          compute=bool(body.get("compute"))))
 
 
+def _attachment(name) -> str:
+    """A download's Content-Disposition: an ASCII name every browser reads, and the real one (a label in
+    another script, or with a quote) as RFC 5987's filename*. A raw quote or non-Latin-1 name broke the header."""
+    from urllib.parse import quote
+
+    plain = re.sub(r'[^A-Za-z0-9._ -]+', "_", str(name)).strip() or "download"
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(str(name), safe='')}"
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/figures/<name>.<fmt>", methods=["GET"])
 @_guarded
 def cell_figure_file(notebook_id, cell_id, name, fmt):
@@ -703,8 +857,7 @@ def cell_figure_file(notebook_id, cell_id, name, fmt):
     data, filename = notebooks.figure_file(notebook_id, cell_id, name, fmt, view=view,
                                            opts=opts if isinstance(opts, dict) else {})
     return Response(data, mimetype=figures.FORMATS[fmt],
-                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
-                             "Cache-Control": "no-store"})
+                    headers={"Content-Disposition": _attachment(filename), "Cache-Control": "no-store"})
 
 
 @scimap_bp.route("/vendor/plotly.min.js", methods=["GET"])
@@ -1240,7 +1393,37 @@ def cell_view(notebook_id, cell_id):
     shown = notebooks.show_in_viewer(notebook_id, cell_id, focus=body.get("focus"),
                                      selection=bool(body.get("selection")),
                                      project=body.get("project"), cells=cells,
-                                     image=body.get("image"))
+                                     image=body.get("image"), column=body.get("column"))
+    return _ok(**shown)
+
+
+def _cells_of(body):
+    """The page's bitmask of chosen rows, base64, as `cell_view` reads it."""
+    if not body.get("cells"):
+        return None
+    import base64
+    import binascii
+
+    try:
+        cells = base64.b64decode(str(body["cells"]), validate=True)
+    except (binascii.Error, ValueError):
+        raise RunError("invalid_input", "The selection could not be read.")
+    if len(cells) > 64 * 1024 * 1024:
+        raise RunError("invalid_input", "The selection is too large.")
+    return cells
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/view", methods=["POST"])
+@_guarded
+def notebook_view(notebook_id):
+    """A map that is no step's (View data, ROIs, Subsets) in the image viewer: its colour column, the groups shown
+    and the cells chosen, on the image it shows."""
+    body = _body()
+    cells = _cells_of(body)
+    shown = notebooks.show_in_viewer(notebook_id, None, focus=body.get("focus"),
+                                     selection=bool(body.get("selection")) or cells is not None,
+                                     project=body.get("project"), cells=cells, image=body.get("image"),
+                                     column=body.get("column"), data_id=body.get("data_id"))
     return _ok(**shown)
 
 
@@ -1261,8 +1444,11 @@ def export_notebook(notebook_id):
     fmt = request.args.get("format", "ipynb")
     include = request.args.get("include", "workflow")
     name, mimetype, payload = export.build(notebook_id, fmt, include)
-    return Response(payload, mimetype=mimetype,
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    if not isinstance(payload, (bytes, str)):
+        from flask import send_file
+
+        return send_file(payload, mimetype=mimetype, as_attachment=True, download_name=name)
+    return Response(payload, mimetype=mimetype, headers={"Content-Disposition": _attachment(name)})
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/export/estimate", methods=["GET"])
@@ -1281,7 +1467,7 @@ def import_notebook():
     upload = request.files.get("file")
     if upload is None:
         raise RunError("invalid_input", "Choose a .scimap file.")
-    made = export.import_native(upload.read(), kind=request.form.get("kind"),
+    made = export.import_native(upload.stream, kind=request.form.get("kind"),
                                 ref=request.form.get("ref"))
     return _ok(notebook_id=made["id"])
 
@@ -1412,6 +1598,10 @@ def _loaded_datasource():
         return ""
 
 
+#: What `?open=` may ask a notebook page to open on arrival.
+_OPENINGS = ("celltypes",)
+
+
 @scimap_bp.route("/notebook", methods=["GET"])
 def notebook_page():
     """Open the right notebook for what was asked: `?notebook=`, a context
@@ -1421,9 +1611,11 @@ def notebook_page():
     if _on_the_website():
         return render_template("scimap/workspace.html",
                                data=_page_data(notebook_id="", handoff=_website_notice()))
+    # `?open=celltypes` (SCIMAP Pro's viewImage(tool="celltypes")) goes with every redirect below.
+    opening = f"?open={request.args['open']}" if request.args.get("open") in _OPENINGS else ""
     wanted = request.args.get("notebook")
     if wanted and store.exists(wanted):
-        return redirect(f"{PLUGIN.url_prefix}/notebook/{wanted}")
+        return redirect(f"{PLUGIN.url_prefix}/notebook/{wanted}{opening}")
     kind, ref = None, None
     if request.args.get("dataset"):
         kind, ref = "dataset", request.args["dataset"]
@@ -1437,9 +1629,9 @@ def notebook_page():
         try:
             existing = notebooks.for_context(kind, ref)
             if existing and request.args.get("new") != "1":
-                return redirect(f"{PLUGIN.url_prefix}/notebook/{existing[0]['id']}")
+                return redirect(f"{PLUGIN.url_prefix}/notebook/{existing[0]['id']}{opening}")
             document = notebooks.create(kind, ref, data="ask")
-            return redirect(f"{PLUGIN.url_prefix}/notebook/{document['id']}")
+            return redirect(f"{PLUGIN.url_prefix}/notebook/{document['id']}{opening}")
         except ContextError:
             pass
     return render_template("scimap/workspace.html", data=_page_data(notebook_id=""))
@@ -1462,10 +1654,17 @@ def notebook_by_id(notebook_id):
                                data=_page_data(notebook_id="", handoff=_website_notice()))
     if not store.exists(notebook_id):
         return redirect(f"{PLUGIN.url_prefix}/notebook")
+    opening = {}
+    if request.args.get("open") == "celltypes":
+        # Straight into the Cell Type Builder: the step it lives in, made ready here, and the page
+        # opens the builder on it once its data is in (scimapBuilder.js, `open`).
+        cell_id = notebooks.open_celltypes(notebook_id)
+        if cell_id:
+            opening = {"tool": "celltypes", "cell": cell_id}
     runner.warm()
     # The page's first view reads the working file: start reading it now, while the page loads.
     notebooks.warm_open(notebook_id)
-    return render_template("scimap/workspace.html", data=_page_data(notebook_id=notebook_id))
+    return render_template("scimap/workspace.html", data=_page_data(notebook_id=notebook_id, opening=opening))
 
 
 # -- Cell types with strict rules: helpers the rule table calls (each only SCIMAP Pro) ---------------------------
@@ -1595,3 +1794,107 @@ def celltypes_library(notebook_id):
     path = _phenocall(lambda: phenostep.save(work, params, str(body.get("name") or ""),
                                              overwrite=bool(body.get("overwrite"))), "workflows")
     return _ok(path=path, saved=_phenocall(phenostep.library, "workflows"))
+
+
+# -- the tissue viewer: the image under a map's cells (server/tissue.py) ------------------------------------------
+
+
+def _tissue_project(notebook_id, project):
+    """The project, when it is one of this notebook's: a tile URL never reads another project's pixels."""
+    document = store.load(notebook_id)
+    projects = [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
+    if str(project) not in projects:
+        raise RunError("invalid_input", "That image is not one of this notebook's.")
+    return str(project)
+
+
+def _tile_response(data, mimetype, version):
+    """A tile, cached for good when its address names the image's current version (as the main viewer's tiles)."""
+    from flask import Response
+
+    response = Response(data, mimetype=mimetype)
+    if version and request.args.get("c") == version:
+        response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    else:
+        response.headers["Cache-Control"] = "private, no-cache"
+    response.headers["ETag"] = '"' + hashlib.sha1(data).hexdigest()[:20] + '"'
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/tissue/frame", methods=["GET"])
+@_guarded
+def tissue_frame(notebook_id):
+    """Where one image's pixels sit under a map's cells, its channels and their windows; or why there is none."""
+    from plexora.plugins.scimap.server import tissue
+
+    found = tissue.frame(notebook_id, request.args.get("image") or "", cell_id=request.args.get("cell") or None,
+                         data_id=request.args.get("data") or None)
+    if not found.get("none"):
+        found = dict(found)
+        windows = {}
+        for name in found.get("channels") or []:
+            if found.get("kind") == "brightfield":
+                break
+            try:
+                windows[name] = tissue.window(found["project"], name)
+            except Exception:  # noqa: BLE001 - one unreadable channel does not cost the frame
+                continue
+        found["windows"] = windows
+    return _ok(frame=found)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/tissue/tile/<project>/<int:level>/<int:x>_<int:y>.webp",
+                 methods=["GET"])
+@_guarded
+def tissue_tile(notebook_id, project, level, x, y):
+    """One 512-pixel tile of one channel (`ch`), 8-bit grey over the channel's window; RGB for brightfield."""
+    import time
+
+    from plexora.plugins.scimap.server import tissue
+
+    project = _tissue_project(notebook_id, project)
+    started = time.perf_counter()
+    data, mimetype = tissue.tile(project, request.args.get("ch") or "", level, x, y)
+    response = _tile_response(data, mimetype, request.args.get("c") and tissue._image_stamp(project))  # noqa: SLF001
+    response.headers["Server-Timing"] = f"tile;dur={(time.perf_counter() - started) * 1000:.1f}"
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/tissue/labels/<project>/<int:level>/<int:x>_<int:y>.png",
+                 methods=["GET"])
+@_guarded
+def tissue_labels(notebook_id, project, level, x, y):
+    """The cell mask's labels under one tile (RGBA = uint32 little-endian), where cells are legible."""
+    import time
+
+    from plexora.plugins.scimap.server import tissue
+
+    project = _tissue_project(notebook_id, project)
+    started = time.perf_counter()
+    data, mimetype = tissue.label_tile(project, level, x, y)
+    response = _tile_response(data, mimetype, request.args.get("c") and tissue._image_stamp(project))  # noqa: SLF001
+    response.headers["Server-Timing"] = f"labels;dur={(time.perf_counter() - started) * 1000:.1f}"
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/embedding/edges.bin", methods=["GET"])
+@_guarded
+def embedding_edges(notebook_id):
+    """Neighboring cells of one image, as row pairs: within `radius`, or each cell's `knn` nearest; with
+    `column`, `a`, `b`, only pairs of an `a` and a `b` cell."""
+    args = request.args
+    number = lambda k: float(args[k]) if args.get(k) not in (None, "") else None  # noqa: E731
+    return _binary(notebooks.embedding_edges(
+        notebook_id, args.get("image") or "", column=args.get("column") or None, a=args.get("a") or None,
+        b=args.get("b") or None, radius=number("radius"), knn=int(number("knn") or 0) or None,
+        cell_id=args.get("cell") or None, data_id=args.get("data") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/embedding/links.bin", methods=["GET"])
+@_guarded
+def embedding_links(notebook_id):
+    """Each `source` cell of one image joined to its nearest `target` cell, with the distance."""
+    args = request.args
+    return _binary(notebooks.embedding_links(
+        notebook_id, args.get("image") or "", column=args.get("column") or "", source=args.get("source") or "",
+        target=args.get("target") or "", cell_id=args.get("cell") or None, data_id=args.get("data") or None))

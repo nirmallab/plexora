@@ -274,7 +274,7 @@
 
 /* -- the floating map ---------------------------------------------------------------------------- */
 .sm-workspace .sb-map { position: absolute; z-index: 3; background: var(--sb-card); border: 1px solid var(--sb-edge); border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 14px 40px rgba(15,23,42,.14); display: grid; grid-template-rows: 36px 1fr 24px; overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 14px 40px rgba(15,23,42,.14); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 36px 1fr 24px; overflow: hidden;
   animation: sb-map-in 320ms var(--sb-ease-out) 160ms both; }
 .sm-workspace .sb-map[hidden] { display: none; }
 .sm-workspace .sb-map.is-moving { transition: none; user-select: none; }
@@ -620,3 +620,81 @@
 .sm-workspace .sb-result-big b { font-size: 17px; }
 .sm-workspace .sb-result-big span { font-size: 12px; }
 .sm-workspace .sb-result-sub { font-size: 11px; }
+
+/* Map or Image: the segmented choice in the head; the image under the cells in Image overlay. */
+.sm-workspace .sb-map-mode { flex: none; width: 112px; }
+.sm-workspace .sb-map-osd { inset: 0; pointer-events: none; position: absolute; }
+.sm-workspace .sb-map-osd .openseadragon-canvas { background: transparent !important; outline: none; }
+.sm-workspace .sb-map.has-image .sb-map-body {
+    --glass-idle-bg: rgba(16, 20, 28, 0.58);
+    --glass-idle-edge: rgba(255, 255, 255, 0.16);
+    --glass-frosted-bg: rgba(18, 22, 30, 0.78);
+    --glass-frosted-edge: rgba(255, 255, 255, 0.18);
+    --glass-moving-bg: rgba(18, 22, 30, 0.92);
+    --glass-ink: rgba(255, 255, 255, 0.94);
+    background: #000;
+}
+.sm-workspace .sb-map-body.is-moving .sm-glass { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* The image's name gives way first, so the head's buttons always fit. */
+.sm-workspace .sb-map-image { flex: 0 1 auto; min-width: 0; }
+.sm-workspace .sb-map-btn { flex: none; }
+
+/* The Subsets map's display card (Opacity): the Embed's dock, small; glass over the image, as the Embed's. */
+.sb-map-body .sb-map-dock {
+    bottom: 8px;
+    right: 8px;
+    width: 180px;
+}
+
+.sb-map.has-image .sb-map-dock.sm-glass {
+    --text-primary: rgba(255, 255, 255, 0.94);
+    --text-secondary: rgba(255, 255, 255, 0.74);
+    --text-muted: rgba(255, 255, 255, 0.56);
+    --border-strong: rgba(255, 255, 255, 0.26);
+    --border-subtle: rgba(255, 255, 255, 0.14);
+    --surface-2: rgba(255, 255, 255, 0.08);
+    --e-ink: rgba(255, 255, 255, 0.94);
+    --e-ink-2: rgba(255, 255, 255, 0.74);
+    --e-ink-3: rgba(255, 255, 255, 0.56);
+    --plx-slider-rail: rgba(255, 255, 255, 0.24);
+    background: var(--glass-idle-bg);
+    border: 1px solid var(--glass-idle-edge);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.sb-map.has-image .sb-map-dock.sm-glass:hover,
+.sb-map.has-image .sb-map-dock.sm-glass:focus-within {
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+    background: var(--glass-frosted-bg);
+    border-color: var(--glass-frosted-edge);
+}
+
+/* The cells bar in the small floating map, tighter; it keeps clear of the display card. */
+.sb-map:not(.is-wide) .sm-cells-bar {
+    bottom: 8px;
+    font-size: 11.5px;
+    left: 8px;
+    transform: none;
+}
+
+.sb-map:not(.is-wide) .sm-cells-bar .sm-emb-layer {
+    height: 24px;
+    padding: 0 7px;
+}
+
+/* With the Image and Cells toggles the bar spans the small map, so the display card sits above it. */
+.sb-map:not(.is-wide) .sb-map-dock {
+    bottom: 50px;
+}
+
+/* Over the image the slider takes the glass's light ink (scimap.css sets the notebook's dark ink on the slider itself). */
+.sb-map.has-image .sb-map-dock.sm-glass .plx-slider {
+    --plx-slider-accent: rgba(255, 255, 255, 0.92);
+    --plx-slider-rail: rgba(255, 255, 255, 0.24);
+    --plx-slider-halo: rgba(255, 255, 255, 0.12);
+    --plx-slider-halo-active: rgba(255, 255, 255, 0.2);
+    --plx-slider-ring-gap: rgba(16, 20, 28, 0.9);
+}

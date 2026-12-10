@@ -830,10 +830,12 @@ def distance(path, label, source, work, floor=None, min_cells=None):
     cats = natural(sorted({a for a, _ in pairs} | {b for _, b in pairs}))
     images = [str(i) for i in frame.index.tolist()]
     per = {}
+    at = {c: k for k, c in enumerate(cats)}
+    cells = [(at[a], at[b]) for a, b in pairs]
     for image, row in zip(images, frame.itertuples(index=False)):
         matrix = [[None] * len(cats) for _ in cats]
-        for (a, b), v in zip(pairs, row):
-            matrix[cats.index(a)][cats.index(b)] = None if v is None or (isinstance(v, float) and math.isnan(v)) else float(v)
+        for (i, j), v in zip(cells, row):
+            matrix[i][j] = None if v is None or (isinstance(v, float) and math.isnan(v)) else float(v)
         per[image] = matrix
     params = _uns_dict(path, f"{label}_params")
     pixel = (work.get("pixel_size") or {})
@@ -933,11 +935,15 @@ def interaction(path, label, source, work, floor=None):
     images = natural(sorted(set(frame["image"].astype(str))))
     per = {}
     has = {c: c in frame.columns for c in ("logRatio", "observed", "expected")}
+    # Positions by a dict and the rows by one groupby: `cats.index` per row and a filter of the whole frame per
+    # image made this O(images x rows x kinds).
+    at = {c: k for k, c in enumerate(cats)}
+    by_image = {str(k): g for k, g in frame.groupby(frame["image"].astype(str), sort=False, observed=True)}
     for image in images:
-        sub = frame[frame["image"].astype(str) == image]
+        sub = by_image.get(image, frame.iloc[0:0])
         grids = {k: [[None] * len(cats) for _ in cats] for k in ("score", "log_ratio", "p", "observed", "expected")}
         for row in sub.itertuples(index=False):
-            i, j = cats.index(str(row.phenotype)), cats.index(str(row.neighbour_phenotype))
+            i, j = at[str(row.phenotype)], at[str(row.neighbour_phenotype)]
             grids["score"][i][j] = clean(float(row.score))
             grids["log_ratio"][i][j] = clean(float(row.logRatio)) if has["logRatio"] else None
             grids["p"][i][j] = clean(float(row.pval_adj))
@@ -1581,7 +1587,7 @@ def _image_check(path, eff) -> dict:
     checks = (eff or {}).get("checks") or {}
     out = {}
     pooled = 0
-    for key in ("size", "dna", "transcripts"):
+    for key in ("size", "small", "large", "dna", "transcripts"):
         params = _uns_dict(path, f"{eff.get('label')}_{key}_params")
         if params:
             pooled = max(pooled, int(params.get("nPooled") or 0))

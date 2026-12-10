@@ -76,7 +76,7 @@ def test_only_a_segment_quick_control_reaches_the_plot_bar():
     assert "setLegendExtras(nodes) {" in embed and "embed.setLegendExtras(options.legendExtras)" in embed
     # The sidebar: a tissue map's Scale under Display, as on the other distance views.
     insp = _js("scimapInspector.js")
-    assert '(c.section === "statistic" ? display : data).push(' in insp
+    assert '(c.section === "statistic" || c.section === "style" ? display : data).push(' in insp
     css = _js("scimap.css")
     assert ".sm-ui-seg.sm-view-quick {" in css and ".sm-emb-tick {" in css
 

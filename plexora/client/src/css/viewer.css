@@ -4615,6 +4615,55 @@ body.sidebar-collapsed .viewer-shell,
 .plx-draw-bar.is-magic .plx-draw-bar-mode:nth-child(2) { transition-delay: calc(var(--duration-fast) * 0.25); }
 .plx-draw-bar.is-magic .plx-draw-bar-mode:nth-child(3) { transition-delay: calc(var(--duration-fast) * 0.5); }
 .plx-draw-bar.is-magic .plx-draw-bar-mode:nth-child(4) { transition-delay: calc(var(--duration-fast) * 0.75); }
+.plx-draw-bar.is-magic .plx-draw-bar-mode:nth-child(5) { transition-delay: var(--duration-fast); }
+
+/* Magic select's modes: words, not icons, each naming the ROI it changes
+   ("Add to Vessel"), so what a mark will do is read before it is made. Under
+   the bar (its hover names move below them), or on the owner's map. */
+.plx-magic-modes {
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+    backdrop-filter: blur(18px) saturate(170%);
+    background: linear-gradient(180deg, rgba(34, 40, 52, 0.72), rgba(12, 16, 22, 0.68) 70%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 22px rgba(0, 0, 0, 0.32);
+    display: flex;
+    gap: 2px;
+    left: 50%;
+    padding: 3px;
+    pointer-events: auto;
+    position: absolute;
+    top: 12px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    z-index: 262;
+}
+.plx-magic-modes[hidden] { display: none; }
+.plx-magic-modes.is-under-bar { top: calc(100% + 8px); }
+.plx-draw-bar.has-mode-strip .plx-draw-bar-name { top: calc(100% + 50px); }
+.plx-magic-mode {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 999px;
+    color: rgba(255, 255, 255, 0.78);
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 550;
+    gap: 6px;
+    height: 30px;
+    padding: 0 12px 0 10px;
+    transition: background-color var(--duration-fast, 0.12s) ease, color var(--duration-fast, 0.12s) ease;
+}
+.plx-magic-mode:hover:not([aria-disabled="true"]) { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.plx-magic-mode:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6); outline: none; }
+.plx-magic-mode[aria-disabled="true"] { cursor: default; opacity: 0.42; }
+.plx-magic-mode > :first-child { font-size: 12px; }
+.plx-magic-mode.is-new[aria-checked="true"] { background: rgba(255, 255, 255, 0.92); color: #111827; }
+.plx-magic-mode.is-add[aria-checked="true"] { background: rgba(52, 211, 153, 0.9); color: #052e1f; }
+.plx-magic-mode.is-remove[aria-checked="true"] { background: rgba(248, 113, 113, 0.92); color: #3b0707; }
 
 .plx-draw-bar.is-magic .plx-draw-bar-mode:active:not(:disabled) {
     transform: scale(0.94);

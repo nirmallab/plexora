@@ -50,6 +50,8 @@ class RoiRenderer {
     //: Screen-space appearance, divided by the zoom at draw time.
     static get STROKE() { return 1.6; }
     static get SELECTED_STROKE() { return 2.6; }
+    /** Magic select's paint brush, in screen px: broad, so a stroke reads as paint laid over the object. */
+    static get BRUSH_PX() { return 26; }
     static get HANDLE_RADIUS() { return 4.5; }
     static get FILL_ALPHA() { return 0.15; }
 
@@ -364,6 +366,54 @@ class RoiRenderer {
         if (!points.length) return;
         const color = (this.store.activeCategory || {}).color || "#38bdf8";
 
+        if (tool === "paint" || tool === "paint-remove") {
+            // Magic select's brush: a broad, soft stroke laid over the object,
+            // so it reads as painting it (not drawing round it) -- the
+            // category's colour to add, red to take away.
+            context.save();
+            context.lineJoin = "round";
+            context.lineCap = "round";
+            context.setLineDash([]);
+            context.globalAlpha = 0.45;
+            context.beginPath();
+            context.moveTo(points[0][0], points[0][1]);
+            for (let i = 1; i < points.length; i++) context.lineTo(points[i][0], points[i][1]);
+            if (points.length === 1) context.lineTo(points[0][0] + 0.01, points[0][1]);
+            context.strokeStyle = tool === "paint" ? color : "#ef4444";
+            context.lineWidth = RoiRenderer.BRUSH_PX / zoom;
+            context.stroke();
+            context.restore();
+            return;
+        }
+        if (tool === "lasso" || tool === "lasso-open") {
+            // Magic select's lasso and polygon: the line round the object,
+            // white over dark so it reads on any channel; a polygon's corners dotted.
+            context.save();
+            context.lineJoin = "round";
+            context.lineCap = "round";
+            context.setLineDash([6 / zoom, 4 / zoom]);
+            context.beginPath();
+            context.moveTo(points[0][0], points[0][1]);
+            for (let i = 1; i < points.length; i++) context.lineTo(points[i][0], points[i][1]);
+            if (tool === "lasso") context.closePath();
+            context.strokeStyle = "rgba(0, 0, 0, 0.6)";
+            context.lineWidth = 4 / zoom;
+            context.stroke();
+            context.strokeStyle = "#ffffff";
+            context.lineWidth = 2 / zoom;
+            context.stroke();
+            if (tool === "lasso-open") {
+                context.setLineDash([]);
+                for (const [x, y] of points) {
+                    context.beginPath();
+                    context.arc(x, y, 3.5 / zoom, 0, Math.PI * 2);
+                    context.fillStyle = "#ffffff";
+                    context.fill();
+                }
+            }
+            context.restore();
+            return;
+        }
         if (tool === "scribble" || tool === "scribble-remove") {
             // Magic select's scribble: an open line, solid, in the colour its
             // points will be (the category's to include, red to leave out),

@@ -3936,7 +3936,9 @@ ViewerSidebar.slotPalette = function slotPalette() {
     const presets = typeof ColorSwatchPicker !== "undefined"
         && Array.isArray(ColorSwatchPicker.DEFAULT_PRESETS)
         ? ColorSwatchPicker.DEFAULT_PRESETS.filter(
-            (preset) => /^#[0-9a-f]{6}$/i.test(String(preset?.hex || "")))
+            (preset) => /^#[0-9a-f]{6}$/i.test(String(preset?.hex || ""))
+                //: Black is offered to pick, never dealt to a channel: added to the others it shows nothing.
+                && String(preset.hex).toLowerCase() !== "#000000")
         : [];
     return presets.length ? presets : ViewerSidebar.FALLBACK_PALETTE;
 };

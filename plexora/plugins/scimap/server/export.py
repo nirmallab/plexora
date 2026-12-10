@@ -652,7 +652,8 @@ def report(document, work) -> str:
                 what = "log2 neighbors vs chance, " if isinstance(matrix, dict) and matrix.get("log_ratio") else ""
                 parts.append(f"<p class='meta'>{html.escape(image)}: {what}from row to column</p>")
                 parts.append(_table_html([""] + body["categories"],
-                                         [[c] + [None if v is None else f"{v:.2f}" for v in row]
+                                         [[c] + [None if v is None or v != v or v in (float("inf"), float("-inf")) else f"{v:.2f}"
+                                                 for v in row]
                                           for c, row in zip(body["categories"], grid)]))
         parts.append("</section>")
     style = ("body{font-family:'Source Sans 3','Source Sans Pro',system-ui,sans-serif;color:#344054;"
@@ -714,8 +715,12 @@ def _label_history(document) -> dict:
     return out
 
 
-def native(document, work, include) -> bytes:
-    buffer = io.BytesIO()
+def native(document, work, include):
+    """The `.scimap` file: bytes, or with the data a temporary file positioned at its start (a working file of
+    several GB is streamed into the zip and out to the download, never held in memory twice)."""
+    import tempfile
+
+    buffer = tempfile.TemporaryFile() if include == "data" and work.get("exists") else io.BytesIO()
     # The cells of every Label cells run, so an imported notebook replays its
     # hand-drawn labels (WP12 left, ARCHITECTURE-13). A file without them is
     # still version 1, which an older Plexora opens.
@@ -767,8 +772,12 @@ def native(document, work, include) -> bytes:
                     frame.insert(1, work["cell_column"], results.obs_column(work["path"], work["cell_column"]))
                 zf.writestr("results/columns.csv", frame.to_csv(index=False))
         if include == "data" and work.get("exists"):
-            zf.write(work["path"], f"data/{Path(work['path']).name}")
-    return buffer.getvalue()
+            # Stored, not deflated: an h5ad is compressed already, and DEFLATE over it only cost time.
+            zf.write(work["path"], f"data/{Path(work['path']).name}", compress_type=zipfile.ZIP_STORED)
+    if isinstance(buffer, io.BytesIO):
+        return buffer.getvalue()
+    buffer.seek(0)
+    return buffer
 
 
 def _label_member(step_id, version) -> str:
@@ -880,11 +889,12 @@ def estimate(notebook_id) -> dict:
     return {"workflow": workflow, "results": results_size, "data": data}
 
 
-def import_native(payload: bytes, kind=None, ref=None) -> dict:
+def import_native(payload, kind=None, ref=None) -> dict:
     """Open a `.scimap` file as a new notebook. Runs nothing; refuses anything
-    it does not recognise."""
+    it does not recognise. `payload`: the file's bytes, or a seekable file (an
+    upload is read from its stream, never into memory whole)."""
     try:
-        zf = zipfile.ZipFile(io.BytesIO(payload))
+        zf = zipfile.ZipFile(io.BytesIO(payload) if isinstance(payload, (bytes, bytearray)) else payload)
     except zipfile.BadZipFile as exc:
         raise RunError("invalid_input", "That is not a .scimap file.") from exc
     with zf:
@@ -894,6 +904,11 @@ def import_native(payload: bytes, kind=None, ref=None) -> dict:
                 raise RunError("invalid_input", f"The file holds something unexpected: {name}")
             if name.endswith(".npz") and not re.fullmatch(r"labels/c_[0-9a-f]{8}/v\d+\.npz", name):
                 raise RunError("invalid_input", f"The file holds something unexpected: {name}")
+            # Every member read here is checked by its unpacked size first: a small zip can unpack to
+            # gigabytes. The data member is never read (the notebook attaches its data itself).
+            if not name.startswith("data/") and info.file_size > _IMPORT_MAX_BYTES:
+                raise RunError("invalid_input", f"{name} in that file is too large to open "
+                               f"({info.file_size / 1e6:,.0f} MB).")
         try:
             manifest = json.loads(zf.read("manifest.json"))
             document = json.loads(zf.read("notebook.json"))

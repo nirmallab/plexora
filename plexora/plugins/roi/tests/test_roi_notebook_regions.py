@@ -92,3 +92,35 @@ def test_inventory_says_where_a_region_came_from(ds):
                                            "method": "lasso", "origin": {"source": "notebook"}}])
     feature = service.inventory(ds.name)["features"][0]
     assert feature["origin"] == "notebook" and feature["method"] == "lasso"
+
+
+def test_locks_and_a_category_colour_are_saved_and_undone(ds):
+    """The notebook's ROI sheet: a region locked after its reshape in one save, a category's colour and lock by
+    label, a new region made locked; undo puts every one back."""
+    _, _, one = service.create_roi(ds, category="Tumor", points=[[0, 0], [50, 0], [50, 50]])
+    repo = ROIRepository(ds.name)
+    look = lambda: (sorted((f["id"], bool(f.get("locked")), str(f["geometry"])) for f in
+                           schema.image_entry(repo.load(), schema.DEFAULT_IMAGE)["features"]),
+                    # A category a save made stays after its undo (as before): the ones there before are compared.
+                    sorted((c["label"], c.get("color"), bool(c.get("locked"))) for c in repo.load()["categories"]
+                           if c["label"] != "Margin"))
+    was = look()
+    out = service.save_regions(ds.name, create=[{"category": "Margin", "geometry": square(1, 1, 5, 5), "locked": True}],
+                               change=[{"id": one["id"], "geometry": square(0, 0, 30, 30), "locked": True}],
+                               categories=[{"label": "tumor", "color": "#123456", "locked": True},
+                                           {"label": "Absent", "color": "#654321"}])
+    state = repo.load()
+    features = {f["id"]: f for f in schema.image_entry(state, schema.DEFAULT_IMAGE)["features"]}
+    assert features[one["id"]]["locked"] and features[one["id"]]["geometry"]["coordinates"][0][1] == [30, 0]
+    assert features[out["created"][0]]["locked"]
+    tumor = next(c for c in state["categories"] if c["label"] == "Tumor")
+    assert tumor["color"] == "#123456" and tumor["locked"]
+    inv = service.inventory(ds.name)
+    assert next(c for c in inv["categories"] if c["label"] == "Tumor")["locked"] is True
+    repo.apply(out["after"], out["undo"])
+    assert look() == was
+    # Unlocked and reshaped in one save: the lock comes off first.
+    service.update_roi(ds, one["id"], locked=True)
+    service.save_regions(ds.name, change=[{"id": one["id"], "geometry": square(0, 0, 20, 20), "locked": False}])
+    feature = next(f for f in schema.image_entry(repo.load(), schema.DEFAULT_IMAGE)["features"] if f["id"] == one["id"])
+    assert not feature.get("locked") and feature["geometry"]["coordinates"][0][1] == [20, 0]

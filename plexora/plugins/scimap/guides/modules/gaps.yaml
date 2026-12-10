@@ -7,11 +7,12 @@ steps:
     target: {anchor: header.guide}
     text:
       why: >-
-        The SCIMAP tutorial series covers more than the tools here. These steps have no notebook tool
+        The SCIMAP Pro tutorial series covers more than the tools here. These steps have no notebook tool
         yet; an exported Jupyter notebook or script can add them with SCIMAP Pro directly.
       how: |-
         - **Pattern search**: finding regions that look like one you point at.
         - **Neighborhoods from expression or LDA**: Neighborhood detection here clusters the mix of labeled kinds only.
     advance: manual
     docs:
-      - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}
+      - {label: "Tutorial: pattern search, in regions of interest", url: "https://pro.scimap.xyz/tutorials/rois/"}
+      - {label: "Tutorial: neighborhoods by count, LDA, NMF or expression", url: "https://pro.scimap.xyz/tutorials/neighbourhoods/"}

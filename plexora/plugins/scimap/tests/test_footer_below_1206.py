@@ -67,7 +67,8 @@ def test_a_finished_steps_footer_is_under_its_result_and_its_notes():
     # After the result slot (its headline and Suggestions and notes fold are inside it) and after the leave-out
     # offers: the bottom of the card.
     assert step.index('const slot = h("div.sm-result"') < step.index("section.append(slot)") < done
-    assert step.index("const next = followups(cell, ctx);") < done
+    # Check quality's card draws inside the result slot (scimapQc.js), so nothing sits between it and the footer.
+    assert "followups(cell, ctx)" not in step
     assert step.index("Promise.all([ctx.result(cell.id, run.run_id)") > done
     # Running, failed, unrun: the footer stays after the settings (or the progress line), above any result.
     assert "section.append(progress(cell, ctx), runningBar(cell, ctx))" in step

@@ -106,7 +106,7 @@ def test_the_choice_is_remembered_where_the_point_size_is():
     assert "this.saveSettings({ cmap: next })" in set_cmap and "this.o.onCmap(next)" in set_cmap
     assert "onCmap: options.onCmap" in embed  # a kept plot takes its new owner
     views_js = _js("scimapViews.js")
-    assert 'new Set(["points", "cmap"])' in views_js
+    assert 'new Set(["points", "cmap", "mask", "show"])' in views_js
     assert 'onCmap: (name) => setOpt(s.cell.id, p.id, "cmap", name)' in views_js
     assert "cmap: p.opts.cmap || null" in views_js
     assert "onCmap: (cmap) => save({ cmap })" in _js("scimapDataSpatial.js") and "scatter.cmap = kept.cmap" in _js(

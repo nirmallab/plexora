@@ -764,8 +764,8 @@ def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image", 
     what_cold = "low" if marker else "sparse"
     notes = [f"Hot: cells where it is {what_hot} among their neighbors; cold: where it is {what_cold} "
              f"(Getis-Ord, false discovery rate {alpha:g} within each {sample_word}{reach}).",
-             f"Hot and cold are relative to each {sample_word}, so tissue with no structure still gives some calls, "
-             "and neighboring cells share neighbors: the calls are not independent."]
+             f"Relative to each {sample_word}: tissue with no structure still gives some calls, and neighbors "
+             "share neighbors, so calls are not independent."]
     out_notes = [{"text": t, "kind": "caveat"} for t in notes]
     if not ranked or not any(v["hot"] or v["cold"] for _, v in ranked):
         what = "the marker" if marker else ("the cell type" if len(pooled) == 1 else f"{len(pooled)} cell types")
@@ -818,8 +818,8 @@ def gradients(records, reference, *, alpha=ALPHA, far="", left_out=(), min_cells
                 "names": [f for f, _ in ranked], "n_images": len(images), "left_out": list(left_out)}
     notes = [f"Spearman trend in each {sample_word} on its own, at a false discovery rate of {alpha:g} within "
              f"it{far}.",
-             f"A steady rise or fall only: a {feature_word} that peaks partway out scores near zero, so look at the "
-             "profile. Cells are not independent, so the p-values are small long before a trend is large."]
+             f"Steady rise or fall only: a {feature_word} that peaks partway out scores near zero (see the profile). "
+             "Cells are not independent, so p-values get small long before a trend is large."]
     gone = ""
     if left_out:
         why = f"no {ref} cells" + (f", or fewer than {int(min_cells):,} cells" if min_cells else "")

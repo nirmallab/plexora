@@ -48,6 +48,15 @@ def _need(feature):
         raise RunError("not_available", install.why_not(feature))
 
 
+def _given_name(path: Path) -> str:
+    """The name the person's file had (kept beside it), not the token it is stored under."""
+    meta = path.with_suffix(".meta.json")
+    try:
+        return json.loads(meta.read_text(encoding="utf-8")).get("name") or path.name
+    except (OSError, ValueError):
+        return path.name
+
+
 def _tool_of(path: Path):
     """`(tool, roi)`: which reader, and what to hand it. A Plexora export from
     another project names that project's image: the name is dropped, the
@@ -55,9 +64,10 @@ def _tool_of(path: Path):
     if _SUFFIXES.get(path.suffix.lower()) == "csv":
         return "omero", str(path)
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        # utf-8-sig: Windows tools start a file with a byte-order mark, which plain utf-8 refused.
+        document = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
-        raise RunError("invalid_input", f"{path.name} is not a GeoJSON file: {exc}") from exc
+        raise RunError("invalid_input", f"{_given_name(path)} is not a GeoJSON file: {exc}") from exc
     if isinstance(document, dict) and isinstance(document.get("plexora") or document.get("bridge"), dict):
         member = dict(document.get("plexora") or document.get("bridge"))
         member.pop("image_id", None)
@@ -84,7 +94,13 @@ def parse(notebook_id, filename, data: bytes) -> dict:
     path.write_bytes(data)
     (path.with_suffix(".meta.json")).write_text(json.dumps({"name": name, "file": path.name}), encoding="utf-8")
     document = store.load(notebook_id)
-    read = regions_of(document, token)
+    try:
+        read = regions_of(document, token)
+    except RunError:
+        # A file that cannot be read is not kept: it and its name file stayed behind on every failed drop.
+        path.unlink(missing_ok=True)
+        path.with_suffix(".meta.json").unlink(missing_ok=True)
+        raise
     from plexora.plugins.scimap.server import notebooks
 
     work = notebooks.work_of(document)
@@ -120,7 +136,7 @@ def regions_of(document, token) -> dict:
     try:
         read = rois.read(roi, tool=tool, vertexBudget=0)
     except (ValueError, TypeError) as exc:
-        raise RunError("invalid_input", f"{path.name}: {exc}") from exc
+        raise RunError("invalid_input", f"{_given_name(path)}: {exc}") from exc
     meta_path = path.with_suffix(".meta.json")
     name = json.loads(meta_path.read_text(encoding="utf-8")).get("name") if meta_path.exists() else path.name
     out = {"tool": tool, "name": name, "path": str(path), "roi": roi, "skipped": read["skipped"], "regions": [

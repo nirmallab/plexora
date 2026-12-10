@@ -163,8 +163,49 @@ class QcRegionOverlay {
     }
 
     drawDraft(context, zoom) {
-        const { points, color, scribble } = this.draft;
+        const { points, color, scribble, brush, lasso } = this.draft;
         context.save();
+        if (brush) {
+            // Magic select's paint brush: broad and soft, laid over the object
+            // (the ROI renderer's); red when it takes away.
+            context.beginPath();
+            context.moveTo(points[0][0], points[0][1]);
+            for (let i = 1; i < points.length; i++) context.lineTo(points[i][0], points[i][1]);
+            context.lineJoin = "round";
+            context.lineCap = "round";
+            context.globalAlpha = 0.45;
+            context.strokeStyle = brush === "remove" ? "#ef4444" : (color || "#fbbf24");
+            context.lineWidth = 26 / zoom;
+            context.stroke();
+            context.restore();
+            return;
+        }
+        if (lasso) {
+            // Magic select's lasso and polygon: white over dark, round the object.
+            context.beginPath();
+            context.moveTo(points[0][0], points[0][1]);
+            for (let i = 1; i < points.length; i++) context.lineTo(points[i][0], points[i][1]);
+            if (lasso === "closed") context.closePath();
+            context.lineJoin = "round";
+            context.setLineDash([6 / zoom, 4 / zoom]);
+            context.strokeStyle = "rgba(0, 0, 0, 0.6)";
+            context.lineWidth = 4 / zoom;
+            context.stroke();
+            context.strokeStyle = "#ffffff";
+            context.lineWidth = 2 / zoom;
+            context.stroke();
+            if (lasso === "open") {
+                context.setLineDash([]);
+                context.fillStyle = "#ffffff";
+                for (const [x, y] of points) {
+                    context.beginPath();
+                    context.arc(x, y, 3.5 / zoom, 0, Math.PI * 2);
+                    context.fill();
+                }
+            }
+            context.restore();
+            return;
+        }
         if (scribble) {
             // Magic select's scribble: solid, with a white edge so it reads on
             // any channel colour; red when it marks what to leave out.

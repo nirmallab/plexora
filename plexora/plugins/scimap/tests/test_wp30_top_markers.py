@@ -261,10 +261,10 @@ def test_interpretation_r5_17_the_download_has_the_pages_words(tmp_path):
     axis = next(a for a in fig.axes if "Share of bar" in a.get_ylabel())
     assert axis.get_ylabel() == "Share of bar (%)"
     assert axis.yaxis.get_major_formatter()(0.5, 0) == "50"
-    # A violin's group axis is named.
+    # A violin's group axis is named, in the page's words.
     fig, _ax = sm.pl.violin(str(path), keys=["CD3"], groupBy="kmeans", show=False, returnFig=True, verbose=False)
     assert figures.download_words(fig, {"fn": "violin", "kwargs": {"groupBy": "kmeans"}})
-    assert any(a.get_xlabel() == "kmeans" for a in fig.axes)
+    assert any(a.get_xlabel() == figures._column_words("kmeans") for a in fig.axes)
 
 
 # -- the gated dot plot (BIOLOGIST-R5-05, INTERPRETATION-03) and its table (BIOLOGIST-09) ------------------

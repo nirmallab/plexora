@@ -4,10 +4,11 @@
  * Both panels' magic tools are thin because everything they share is here,
  * so this is where a regression costs the most. What is pinned:
  *
- *   - `plan`, which decides what a click means (a new region, grow, carve,
- *     refine, or a refusal), for every kind it can answer -- a box or a
- *     scribble never growing the outline being made, and "in the selected
- *     region" meaning inside its outline, not its box;
+ *   - `plan`, which decides what a mark means from the mode (New, Add,
+ *     Remove; Shift swaps the last two) for every kind it can answer, and
+ *     when a click goes on with the session in hand;
+ *   - a lasso's or polygon's prompt (its box, the outline kept inside it)
+ *     and paint's (points along the stroke);
  *   - reading a scribble: a line is points along it, a loop round something
  *     its box (a C, a U, an out-and-back and a dab are not loops);
  *   - the prompt bookkeeping of `Session`, its `seed` included, and its
@@ -185,63 +186,59 @@ const ANSWER = {
 
 // -- plan -----------------------------------------------------------------------
 
-await check("plan answers new, grow, carve, refine, locked, needCategory and needSelection", () => {
+await check("plan: the mode says what a mark does -- new, add, remove, and the refusals", () => {
     const { Segment } = realm();
-    const session = { roiId: "r1", bbox: { x: 0, y: 0, width: 100, height: 100 } };
+    const session = { roiId: "r1", bbox: { x: 0, y: 0, width: 100, height: 100 }, op: "add" };
     const selected = { id: "s1", bbox: { x: 500, y: 500, width: 100, height: 100 }, locked: false };
-    const kinds = {
-        new: Segment.plan({ point: { x: 50, y: 50 } }),
-        needCategory: Segment.plan({ point: { x: 50, y: 50 }, canCreate: false }),
-        needSelection: Segment.plan({ point: { x: 50, y: 50 }, shift: true }),
-        grow: Segment.plan({ point: { x: 150, y: 50 }, session }),
-        carve: Segment.plan({ point: { x: 150, y: 50 }, session, shift: true }),
-        refine: Segment.plan({ point: { x: 550, y: 550 }, selected }),
-        locked: Segment.plan({ point: { x: 550, y: 550 },
-                               selected: { ...selected, locked: true } }),
-    };
-    for (const [kind, answer] of Object.entries(kinds)) assert.equal(answer.kind, kind, kind);
-    assert.equal(kinds.grow.roiId, "r1");
-    assert.equal(kinds.carve.roiId, "r1");
-    assert.equal(kinds.refine.roiId, "s1");
-    assert.equal(kinds.locked.roiId, "s1");
+    same(Segment.plan({ mode: "new" }), { kind: "new" });
+    same(Segment.plan({ mode: "new", canCreate: false }), { kind: "needCategory" });
+    // New stays new wherever the mark lands, next to the outline in hand or the selection.
+    same(Segment.plan({ mode: "new", session, selected }), { kind: "new" });
+    same(Segment.plan({ mode: "add" }), { kind: "needTarget", op: "add" });
+    same(Segment.plan({ mode: "remove" }), { kind: "needTarget", op: "remove" });
+    same(Segment.plan({ mode: "add", selected }), { kind: "add", roiId: "s1", more: false });
+    same(Segment.plan({ mode: "remove", selected }), { kind: "remove", roiId: "s1", more: false });
+    same(Segment.plan({ mode: "add", selected: { ...selected, locked: true } }), { kind: "locked", roiId: "s1" });
+    // No selection: the outline in hand is the target.
+    same(Segment.plan({ mode: "remove", session }), { kind: "remove", roiId: "r1", more: false });
 });
 
-await check("...a Shift-click inside the selection carves it; far from the session starts anew", () => {
+await check("plan: Shift swaps Add and Remove; the selection is the target before the outline in hand", () => {
     const { Segment } = realm();
-    const session = { roiId: "r1", bbox: { x: 0, y: 0, width: 100, height: 100 } };
+    const session = { roiId: "r1", bbox: { x: 0, y: 0, width: 100, height: 100 }, op: "add" };
     const selected = { id: "s1", bbox: { x: 500, y: 500, width: 100, height: 100 }, locked: false };
-    same(Segment.plan({ point: { x: 550, y: 550 }, selected, shift: true }),
-         { kind: "carve", roiId: "s1" });
-    assert.equal(Segment.plan({ point: { x: 900, y: 900 }, session }).kind, "new");
-    assert.equal(Segment.plan({ point: { x: 900, y: 900 }, session, shift: true }).kind,
-                 "needSelection");
+    assert.equal(Segment.plan({ mode: "add", shift: true, selected }).kind, "remove");
+    assert.equal(Segment.plan({ mode: "remove", shift: true, selected }).kind, "add");
+    assert.equal(Segment.plan({ mode: "new", shift: true }).kind, "new");
+    assert.equal(Segment.plan({ mode: "add", session, selected }).roiId, "s1");
 });
 
-await check("plan: a box or a scribble never grows the outline being made; Shift still carves it", () => {
+await check("plan: only a click goes on with the session in hand (same target, same mode)", () => {
     const { Segment } = realm();
-    const session = { roiId: "r1", bbox: { x: 0, y: 0, width: 100, height: 100 } };
-    const selected = { id: "s1", bbox: { x: 500, y: 500, width: 100, height: 100 }, locked: false };
-    assert.equal(Segment.plan({ point: { x: 150, y: 50 }, session }).kind, "grow");
-    assert.equal(Segment.plan({ point: { x: 150, y: 50 }, session, standalone: true }).kind, "new");
-    same(Segment.plan({ point: { x: 150, y: 50 }, session, shift: true, standalone: true }),
-         { kind: "carve", roiId: "r1" });
-    same(Segment.plan({ point: { x: 550, y: 550 }, session, selected, standalone: true }),
-         { kind: "refine", roiId: "s1" });
+    const session = { roiId: "r1", bbox: { x: 0, y: 0, width: 100, height: 100 }, op: "add" };
+    assert.equal(Segment.plan({ mode: "add", tool: "click", session }).more, true);
+    for (const tool of ["box", "lasso", "polygon", "paint"]) {
+        assert.equal(Segment.plan({ mode: "add", tool, session }).more, false, tool);
+    }
+    assert.equal(Segment.plan({ mode: "remove", tool: "click", session }).more, false);
+    assert.equal(Segment.plan({ mode: "add", tool: "click", session: { ...session, op: "new" } }).more, false);
 });
 
-await check("plan: 'in the selected region' is inside its outline when it comes with one", () => {
+await check("a lasso or polygon prompts with its box and keeps the outline inside it; paint is points", () => {
     const { Segment } = realm();
-    // An L: its box takes in the empty corner at (150, 50), its outline does not.
-    const ell = { type: "Polygon", coordinates: [[[0, 0], [100, 0], [100, 100], [200, 100],
-                                                  [200, 200], [0, 200], [0, 0]]] };
-    const selected = { id: "s1", bbox: { x: 0, y: 0, width: 200, height: 200 }, locked: false,
-                       geometry: ell };
-    assert.equal(Segment.plan({ point: { x: 150, y: 50 }, selected }).kind, "new");
-    assert.equal(Segment.plan({ point: { x: 50, y: 150 }, selected }).kind, "refine");
-    assert.equal(Segment.plan({ point: { x: 150, y: 50 }, selected, shift: true }).kind,
-                 "needSelection");
-    const boxOnly = { ...selected, geometry: undefined };
-    assert.equal(Segment.plan({ point: { x: 150, y: 50 }, selected: boxOnly }).kind, "refine");
+    const ring = [[10, 10], [110, 20], [100, 90], [20, 80]];
+    const prompt = Segment.ringPrompt(ring);
+    same(prompt.box, { x: 10, y: 10, width: 100, height: 80 });
+    assert.equal(prompt.clip.type, "Polygon");
+    same(prompt.clip.coordinates[0][0], prompt.clip.coordinates[0][4]);
+    assert.equal(Segment.ringPrompt([[0, 0], [10, 10]]), null);
+    const paint = Segment.paintPrompt([[0, 0], [100, 0]], { spacing: 25 });
+    assert.equal(paint.stroke.length, 5);
+    assert.equal(Segment.paintPrompt([]), null);
+});
+
+await check("'in the selected region' is inside its outline: holes out, every part of a MultiPolygon in", () => {
+    const { Segment } = realm();
     // A hole is outside; every part of a MultiPolygon is inside.
     const holed = { type: "Polygon", coordinates: [
         [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]],
@@ -466,6 +463,17 @@ await check("describeView turns a snapshot into the view and channels a request 
         await r.Segment.point({ datasource: "s1", snapshot: SNAPSHOT,
                                 points: [{ x: 1200, y: 1200, label: 1 }] });
         same(sent()[7].options, {});
+    });
+
+    await check("an Add or Remove sends the outline it changes (combine) and a lasso's shape (clip)", async () => {
+        const fence = { type: "Polygon", coordinates: [[[1000, 1000], [1400, 1000], [1400, 1400], [1000, 1000]]] };
+        await r.Segment.point({ datasource: "s1", snapshot: SNAPSHOT, base: outline,
+                                points: [{ x: 1200, y: 1200, label: 1 }] });
+        same(sent()[8].options.combine, { op: "union", geometry: outline });
+        await r.Segment.point({ datasource: "s1", snapshot: SNAPSHOT, base: outline, op: "remove", clip: fence,
+                                points: [{ x: 1200, y: 1200, label: 1 }] });
+        same(sent()[9].options.combine, { op: "difference", geometry: outline });
+        same(sent()[9].options.clip, fence);
     });
 }
 

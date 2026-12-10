@@ -299,3 +299,38 @@ def test_refining_from_a_region_sends_its_outline_as_the_mask(scene, monkeypatch
                           points=[{"x": cx, "y": cy, "label": 1}],
                           options={"mask_geometry": {"type": "Polygon", "coordinates": [ring]}})
     assert seen["mask_input"] is not None and (seen["mask_input"] > 0).any()
+
+
+# -- extending and cutting an outline (Add / Remove), and a lasso's fence ------------------------------------------
+
+def _square(x, y, size):
+    return {"type": "Polygon", "coordinates": [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]}
+
+
+def test_combine_adds_and_takes_away_whole_shapes_even_off_screen():
+    from shapely.geometry import shape
+
+    from plexora.vision import segment as seg
+
+    old = _square(0, 0, 100)          # the ROI, much of it off any crop
+    part = _square(90, 0, 50)         # what was marked beside it
+    grown = shape(seg.combine(part, {"op": "union", "geometry": old}))
+    assert abs(grown.area - (100 * 100 + 40 * 50)) < 1
+    cut = shape(seg.combine(_square(50, 0, 50), {"op": "difference", "geometry": old}))
+    assert abs(cut.area - (100 * 100 - 50 * 50)) < 1
+    with pytest.raises(seg.SegmentError):
+        seg.combine(_square(-10, -10, 200), {"op": "difference", "geometry": old})
+    with pytest.raises(seg.SegmentError):
+        seg.combine(part, {"op": "xor", "geometry": old})
+
+
+def test_clip_keeps_the_outline_inside_the_lasso_and_says_none_when_nothing_is():
+    from shapely.geometry import shape
+
+    from plexora.vision import segment as seg
+
+    found = _square(0, 0, 100)
+    kept = shape(seg.clip(found, _square(0, 0, 50)))
+    # Grown by 1% of the fence's size, so an edge the line ran along is not shaved.
+    assert 50 * 50 <= kept.area <= 50.5 * 50.5 + 1
+    assert seg.clip(found, _square(500, 500, 20)) is None

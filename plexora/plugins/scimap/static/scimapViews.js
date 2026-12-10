@@ -18,7 +18,7 @@ window.ScimapViews = (function () {
     const { h, icon, iconButton } = window.ScimapDom;
 
     // Views that need the row to themselves.
-    const WIDE = new Set(["heatmap", "dotplot", "embedding", "markers", "correlation", "ranked", "ranked_dots", "ranked_heat"]);
+    const WIDE = new Set(["heatmap", "dotplot", "embedding", "overlay", "markers", "correlation", "ranked", "ranked_dots", "ranked_heat"]);
 
     const steps = new Map(); // cellId -> {cell, run, ctx, catalogue, panels, hooks, grid}
     const drawn = new Map(); // view key -> Promise<entry>
@@ -32,7 +32,7 @@ window.ScimapViews = (function () {
     // Settings the page applies to a drawn plot itself (no redraw), so they
     // are not part of what was drawn. The colour map: the page's scatter
     // repaints itself; the download reads it from the view's settings.
-    const LOCAL = new Set(["points", "cmap"]);
+    const LOCAL = new Set(["points", "cmap", "mask", "show"]);
 
     function stable(opts) {
         const out = {};
@@ -236,6 +236,9 @@ window.ScimapViews = (function () {
             const reg = blocks.get(cellId + "/" + panelId);
             const div = key === "points" && reg && reg.host.querySelector(".sm-plotly");
             if (div) applyPoints(div, Number(opts.points) || 1);
+            // An Image overlay's mask or layers: a repaint of the map on the page, no new figure.
+            const embed = (key === "mask" || key === "show") && s.embeds && s.embeds[panelId];
+            if (embed && embed.setOverlayOpt) embed.setOverlayOpt(key, value === undefined ? null : value, true);
             notify();
             return;
         }
@@ -730,6 +733,13 @@ window.ScimapViews = (function () {
         // The colour map is the page's setting (LOCAL): a drawn spec kept from
         // before it changed must not put the old one back.
         const scatter = Object.assign({}, entry.scatter, { cmap: p.opts.cmap || null });
+        // An Image overlay's mask and layers are kept on the page (LOCAL): a spec drawn before they changed keeps
+        // the ones chosen since.
+        if (scatter.overlay) {
+            scatter.overlay = Object.assign({}, scatter.overlay);
+            if (p.opts.mask) scatter.overlay.mask = p.opts.mask;
+            if (p.opts.show) scatter.overlay.show = p.opts.show;
+        }
         const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
             notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter,
             // Which of the pair this is, a tag the eye finds first: Before grey, After tinted.
@@ -742,6 +752,7 @@ window.ScimapViews = (function () {
             onColor: (column) => { if (owns("color")) setOpt(s.cell.id, p.id, "color", column); },
             onPoints: (value) => { if (owns("points")) setOpt(s.cell.id, p.id, "points", value); },
             onCmap: (name) => setOpt(s.cell.id, p.id, "cmap", name),
+            onOverlay: (key, value) => setOpt(s.cell.id, p.id, key, value),
             onViewInTissue: () => s.ctx.viewInViewer && s.ctx.viewInViewer(s.cell.id, {}),
             onLabeled: () => s.ctx.refreshView && s.ctx.refreshView(),
             download: (anchor) => download(anchor, s, p),
@@ -1037,12 +1048,27 @@ window.ScimapViews = (function () {
     // `[header, rows]` from a drawn figure: a heatmap's matrix, bars' heights.
     function plotted(figure) {
         const data = (figure && figure.data) || [];
-        const heat = data.find((t) => t.type === "heatmap");
-        if (heat) {
-            const z = decode(heat.z);
-            const x = decode(heat.x);
-            const y = decode(heat.y);
-            return [[""].concat(x.map(String)), z.map((row, i) => [y[i]].concat(Array.from(row)))];
+        const heats = data.filter((t) => t.type === "heatmap" && t.z);
+        if (heats.length) {
+            // The values as plotted are not always the values: a log distance matrix holds log1p of each
+            // distance (its colour bar is ticked in distances), written back as distances here.
+            const values = (t) => decode(t.z).map((row) => Array.from(row).map((v) =>
+                v === null || !Number.isFinite(v) ? null : (t.meta && t.meta.smLog1p ? Math.expm1(v) : v)));
+            const said = (t) => { const title = (t.colorbar || {}).title; return String((title && title.text) || title || "value").replace(/<[^>]+>/g, ""); };
+            if (heats.length === 1) {
+                const t = heats[0];
+                const x = decode(t.x);
+                const y = decode(t.y);
+                return [[said(t)].concat(x.map(String)), values(t).map((row, i) => [y[i]].concat(row))];
+            }
+            // Small multiples (one per image): every panel, long form, not the first one alone.
+            const rows = [];
+            heats.forEach((t, k) => {
+                const x = decode(t.x);
+                const y = decode(t.y);
+                values(t).forEach((row, i) => row.forEach((v, j) => rows.push([t.name || "panel " + (k + 1), y[i], x[j], v])));
+            });
+            return [["panel", "row", "column", said(heats[0])], rows];
         }
         const bars = data.filter((t) => t.type === "bar");
         if (bars.length) {

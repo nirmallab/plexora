@@ -358,5 +358,5 @@ window.ScimapRegions = (function () {
         }
     }
 
-    return { form, summary, editButton, pendingBanner, menu, drawInViewer, afterViewer, keepSheet, forgetSheet, undoSave, reset };
+    return { form, summary, editButton, pendingBanner, menu, drawInViewer, afterViewer, keepSheet, forgetSheet, reopenSheet, undoSave, reset };
 })();
