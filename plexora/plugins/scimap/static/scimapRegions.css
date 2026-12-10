@@ -552,14 +552,18 @@
     transform: translate(-50%, -2px); transition: opacity 0.12s ease, transform 0.12s ease; white-space: nowrap; z-index: 20;
 }
 .sm-rg-drawslot .plx-draw-bar-name.is-shown { opacity: 1; transform: translate(-50%, 0); transition: none; }
-/* Magic select's modes (Add, Remove, Box, Scribble): a second row under the tools while the wand is in hand. */
-.sm-rg-drawslot { align-items: flex-start; }
-.sm-rg-drawslot .plx-draw-bar { flex-wrap: wrap; row-gap: 8px; }
-.sm-rg-drawslot .plx-draw-bar-drawer { display: none; }
-/* The drawer takes the second row and never widens the bar: a zero width with a 100% minimum adds nothing to the bar's intrinsic width. */
-.sm-rg-drawslot .plx-draw-bar.is-magic .plx-draw-bar-drawer { display: flex; flex: none; min-width: 100%; width: 0; }
-.sm-rg-drawslot .plx-draw-bar-drawer-inner { align-items: center; display: flex; gap: 8px; }
-.sm-rg-drawslot .plx-draw-bar-rule { display: none; }
+/* Magic select's modes (Add, Remove, Box, Scribble): the viewer's drawer (viewer.css), sliding open beside the wand
+   after a rule. When the side column has no room left, From selection goes to the next row; the bar never wraps. */
+.sm-rg-drawslot { flex-wrap: wrap; row-gap: 8px; }
+.sm-rg-drawslot .plx-draw-bar { align-items: center; }
+.sm-rg-drawslot .plx-draw-bar-drawer {
+    display: grid; grid-template-columns: 0fr; opacity: 0;
+    transition: grid-template-columns 0.22s var(--sm-ease, ease), opacity 0.14s var(--sm-ease, ease);
+}
+.sm-rg-drawslot .plx-draw-bar.is-magic .plx-draw-bar-drawer { grid-template-columns: 1fr; opacity: 1; }
+.sm-rg-drawslot .plx-draw-bar-drawer-inner { align-items: center; display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+.sm-rg-drawslot .plx-draw-bar-rule { align-self: center; background: var(--border-subtle); flex: 0 0 1px; height: 22px; margin: 0 4px 0 6px; }
+@media (prefers-reduced-motion: reduce) { .sm-rg-drawslot .plx-draw-bar-drawer { transition: none; } }
 .sm-rg-drawslot .plx-draw-bar-mode[aria-checked="true"] {
     background: var(--surface-1, #fff); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12), 0 0 0 1px var(--border-subtle);
     color: var(--accent-channel-strong, #0369a1);

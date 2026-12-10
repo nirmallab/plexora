@@ -2270,7 +2270,11 @@ window.ScimapRegionSheet = (function () {
             const shown = tissue.channels().filter((c) => c.visible !== false).map((c) => {
                 const out = { name: c.name };
                 if (c.color) out.color = c.color;
-                if (Number.isFinite(c.lo) && Number.isFinite(c.hi)) out.range = [c.lo, c.hi];
+                // The window the tiles are painted with: the person's, else the frame's starting one. The model sees the
+                // contrast the person sees, so a channel brightened on screen is brightened for it too.
+                const w = (f.windows || {})[c.name] || {};
+                const lo = Number.isFinite(c.lo) ? c.lo : w.lo, hi = Number.isFinite(c.hi) ? c.hi : w.hi;
+                if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) out.range = [lo, hi];
                 return out;
             });
             return { viewport: { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) }, channels: shown };
