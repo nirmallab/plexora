@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 51  # 51: a violin of several markers draws every marker, one row each (SCIMAP Pro's menu showed one); 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 52  # 52: every category labelled (up to 80), long labels cut, a cluster matrix names its rows only, a square heatmap's key above it; 51: a violin of several markers draws every marker, one row each (SCIMAP Pro's menu showed one); 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -1494,6 +1494,19 @@ def _column_words(text):
     return said[:1].upper() + said[1:]
 
 
+#: The most categories an axis labels one by one.
+TICKS_ALL = 80
+#: The longest plain tick label drawn whole.
+TICK_CHARS = 28
+
+
+def _short_tick(text):
+    text = str(text)
+    if "<" in text or len(text) <= TICK_CHARS:
+        return text
+    return text[:TICK_CHARS - 1].rstrip() + "…"
+
+
 def _axis(axis, categorical):
     axis = dict(axis or {})
     if categorical:
@@ -1502,6 +1515,15 @@ def _axis(axis, categorical):
         # only when they do not fit.
         if axis.get("tickangle") in (0, None):
             axis["tickangle"] = "auto"
+        # Every category labelled: plotly drops every other label of a short panel's rows ("0, 2, 4") unless
+        # the ticks are listed. Past TICKS_ALL the labels would only overprint, and plotly's thinning stays.
+        order = axis.get("categoryarray")
+        if axis.get("tickmode") != "array" and isinstance(order, (list, tuple)) and 0 < len(order) <= TICKS_ALL:
+            axis.update(tickmode="array", tickvals=list(order), ticktext=[str(v) for v in order])
+        # A long plain label is cut on the axis (the hover keeps it whole): with `automargin` one 60-character
+        # name took the plot's width.
+        if axis.get("tickmode") == "array" and axis.get("ticktext"):
+            axis["ticktext"] = [_short_tick(t) for t in axis["ticktext"]]
     given = axis.get("title")
     title = dict(given) if isinstance(given, dict) else ({"text": given} if given else {})
     if title.get("text"):
@@ -1612,7 +1634,10 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     # plot by scimapFigures.js: its steps travel as `states`; plotly's slider itself never shows.
     states = _states(layout.get("sliders"))
     layout.pop("sliders", None)
-    layout.pop("updatemenus", None)
+    if layout.pop("updatemenus", None):
+        # The menu's own caption ("<b>view</b>") goes with the menu: it stood alone over the plot's corner.
+        layout["annotations"] = [a for a in layout.get("annotations") or []
+                                 if not (str(a.get("text", "")).startswith("<b>") and float(a.get("y") or 0) > 1)]
     height = float(layout.pop("height", 420) or 420)
     top = float((layout.get("margin") or {}).get("t") or 0)
     # Tight margins: every axis sets `automargin`, and plotly pushes the
@@ -1668,6 +1693,10 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         given = legend["title"] if isinstance(legend["title"], dict) else {"text": legend["title"]}
         legend["title"] = {**given, "text": _column_words(given.get("text")),
                            "font": {"family": FONT, "size": 11, "color": MUTED}}
+    if "heatmap" in kinds and (layout.get("yaxis") or {}).get("scaleanchor") and float(legend.get("x") or 0) > 1:
+        # A square matrix's key ("not measured", "p >= 0.05") goes above it: placed out to the right, past the
+        # colour bar, its long words pushed the margin until the square drew a few pixels wide.
+        legend.update(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom")
     layout["legend"] = legend
     for note in layout.get("annotations") or []:
         if "scimap" in str(note.get("text", "")).lower():
@@ -2015,7 +2044,11 @@ def _named_ticks(data, layout, names):
             for v in _categories(trace.get(letter)):
                 if str(v) not in values:
                     values.append(str(v))
-        if not values or not all(v in names for v in values):
+        if not values or not all(_cluster_key(v, names) for v in values):
+            continue
+        if letter == "x" and _named_both(data, names):
+            # A matrix of clusters against clusters names its rows only: the same names down the columns,
+            # tilted, took the plot's width (Spatial distance's 15 x 15 drew as a stamp in a corner).
             continue
         axis = layout.setdefault(letter + "axis", {})
         if axis.get("tickmode") == "array" and axis.get("ticktext"):
@@ -2025,8 +2058,37 @@ def _named_ticks(data, layout, names):
             ticks = [str(v) for v in (axis.get("categoryarray") or natural(values))]
             text = list(ticks)
         axis.update(tickmode="array", tickvals=ticks,
-                    ticktext=[f"{t} <span style='color:{NAME_INK}'>({names[v]})</span>" if names.get(v) else t
-                              for v, t in zip(ticks, text)])
+                    ticktext=[_named_tick(v, t, names) for v, t in zip(ticks, text)])
+
+
+def _named_both(data, names) -> bool:
+    """Whether both axes of the drawing are clusters of the named column."""
+    def every(letter):
+        values = [str(v) for t in data if str(t.get(letter + "axis") or letter) == letter and _strings(t.get(letter))
+                  for v in _categories(t.get(letter))]
+        return bool(values) and all(_cluster_key(v, names) for v in values)
+    return every("x") and every("y")
+
+
+def _named_tick(value, text, names):
+    key = _cluster_key(value, names)
+    if not key or not names.get(key):
+        return text
+    if key != str(value):
+        # "0 (n=4,308)" -> "0 (Immune) n=4,308": the name beside the id, the count after it.
+        rest = str(text)[len(key):].strip().strip("()")
+        return f"{key} <span style='color:{NAME_INK}'>({names[key]}) {rest}</span>"
+    return f"{text} <span style='color:{NAME_INK}'>({names[key]})</span>"
+
+
+def _cluster_key(value, names):
+    """The cluster id a tick stands for: the value itself, or the id before " (n=..." (Cell-cell interaction's
+    rows, "0 (n=4,308)"). None when it is not a named cluster."""
+    value = str(value)
+    if value in names:
+        return value
+    head = value.split(" (n=", 1)[0]
+    return head if head != value and head in names else None
 
 
 def named_label(text, names):

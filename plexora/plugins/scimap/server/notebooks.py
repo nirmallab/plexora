@@ -1745,7 +1745,9 @@ def _apply(document, op):
             raise RunError("invalid_input", "Stop the step before deleting it.")
         # A summary step's stored label was the column it read: deleting it
         # outdates and drops nothing (ARCHITECTURE-R5-08).
-        label = lineage.label_of(cell.get("run"))
+        # The result on show, not a failed rerun's attempt: that attempt's label (its new settings) was never
+        # written, and readers of the shown column were left Done while it stayed in the file.
+        label = lineage.label_of(lineage.shown_run(cell) or cell.get("run"))
         index = next(i for i, c in enumerate(document["cells"]) if c["id"] == cell["id"])
         document["cells"] = [c for c in document["cells"] if c["id"] != cell["id"]]
         # C8: a deleted step is kept with the notebook, so its Undo lasts

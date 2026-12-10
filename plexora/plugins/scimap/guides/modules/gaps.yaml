@@ -15,4 +15,4 @@ steps:
     advance: manual
     docs:
       - {label: "Tutorial: pattern search, in regions of interest", url: "https://pro.scimap.xyz/tutorials/rois/"}
-      - {label: "Tutorial: neighbourhoods by count, LDA, NMF or expression", url: "https://pro.scimap.xyz/tutorials/neighbourhoods/"}
+      - {label: "Tutorial: neighborhoods by count, LDA, NMF or expression", url: "https://pro.scimap.xyz/tutorials/neighbourhoods/"}

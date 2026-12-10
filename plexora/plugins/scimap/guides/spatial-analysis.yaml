@@ -6,8 +6,8 @@ summary: >-
 version: 1
 applies: {mode: [imaging, st-cell, st-spot, st-bin]}
 docs:
-  - {label: "Tutorial: distances and neighbours between cell types", url: "https://pro.scimap.xyz/tutorials/spatial_relationships/"}
-  - {label: "Tutorial: recurring cellular neighbourhoods", url: "https://pro.scimap.xyz/tutorials/neighbourhoods/"}
+  - {label: "Tutorial: distances and neighbors between cell types", url: "https://pro.scimap.xyz/tutorials/spatial_relationships/"}
+  - {label: "Tutorial: recurring cellular neighborhoods", url: "https://pro.scimap.xyz/tutorials/neighbourhoods/"}
 stages:
   - {id: distance, title: How far apart the kinds are, module: distance}
   - {id: interaction, title: Who is next to whom, module: interaction}

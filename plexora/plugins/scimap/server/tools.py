@@ -2789,12 +2789,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         elif p.get("layer"):
             # A chosen matrix is embedded as it is: not X_pca, not a stored graph.
             kwargs.update(useRep=None, useGraph=False)
-        elif (_graph_neighbors(document) is None and not _rna(work)) or \
-                _graph_neighbors(document) not in (None, kwargs["nNeighbors"]):
-            # The stored graph has another neighbor count (or, on imaging,
-            # no step built one): UMAP builds its own under its own key instead
-            # of writing the graph Clustering reads (COMPUTATIONAL-R4-01).
-            kwargs["graphKey"] = f"connectivities_{label}"
+        else:
+            # Only a graph a PCA & neighbors step built on this data object counts, as for Clustering: a subset
+            # keeps its parent's graph cut to its cells (tl.subset keeps obsp), and reusing that laid the subset
+            # out on the parent's neighbors with every edge to a dropped cell gone.
+            built = _graph_neighbors(document, work)
+            subset = ((work or {}).get("data_id") or "main") != "main"
+            if (built is None and (subset or not _rna(work))) or built not in (None, kwargs["nNeighbors"]):
+                # The stored graph has another neighbor count (or no step built one here): UMAP builds its own
+                # under its own key instead of writing the graph Clustering reads (COMPUTATIONAL-R4-01).
+                kwargs["graphKey"] = f"connectivities_{label}"
     elif tool_id == "name_groups":
         names = {str(k): str(v).strip() for k, v in (p.get("names") or {}).items() if str(v).strip()}
         rename = {}
@@ -4324,10 +4328,18 @@ def _matrix_chip(kwargs, work) -> list:
     return [f"Matrix {layer}" + (", logged" if kwargs.get("log") else "")]
 
 
+def _run_unit(k, work) -> str:
+    """The unit a spatial run's distances are in: µm when the data's coordinates are, or when the run read the
+    per-image µm columns `pp.micronCoordinates` wrote (images of different pixel sizes); else px."""
+    from plexora.plugins.scimap.server import units
+
+    converted = str((k or {}).get("xCoordinate") or "") == units.X_UM
+    return "µm" if converted or (work or {}).get("coordinate_unit") == "um" else "px"
+
+
 def _radius_chip(k, work) -> str:
-    """A radius in the coordinates' own units, as the data records them."""
-    unit = "µm" if (work or {}).get("coordinate_unit") == "um" else "px"
-    return f"Radius {float(k.get('radius') or 0):g} {unit}"
+    """A radius in the unit the run measured in."""
+    return f"Radius {float(k.get('radius') or 0):g} {_run_unit(k, work)}"
 
 
 def _pseudobulk_chips(k) -> list:
@@ -4547,7 +4559,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
                            f"Every type of {k.get('feature')}"),
                 "Getis-Ord", _radius_chip(k, work), f"False discovery rate {float(k.get('alpha') or 0.05):g} per image"]
     elif tool_id == "gradients":
-        unit = "µm" if (work or {}).get("coordinate_unit") == "um" else "px"
+        unit = _run_unit(k, work)
         n = len(k.get("features") or ())
         out += [f"From {k.get('referenceValue')} of {k.get('reference')}", f"{n} marker{'' if n == 1 else 's'}",
                 f"{int(k.get('nBins') or 10)} bins"]

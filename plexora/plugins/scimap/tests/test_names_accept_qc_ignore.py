@@ -323,7 +323,7 @@ def test_check_quality_card_says_where_its_review_stands_and_opens_it():
     assert "Passed quality · 30,881 cells · 5 findings excluded, 4 kept" in got["applied"]["text"]
     assert got["applied"]["go"] == "Review again"
     assert "every finding kept, every cell stays" in got["kept"]["text"]
-    assert "ran again since the review" in got["stale"]["text"]
+    assert "Ran again: your decisions carry over" in got["stale"]["text"]
     cells = (STATIC / "scimapCells.js").read_text(encoding="utf-8")
     assert "function followups(" not in cells and "leaveOutWords" not in cells
 
