@@ -1,0 +1,65 @@
+---
+title: "Export and history"
+description: "Export a notebook as a Jupyter notebook, a Python script, a report or a Plexora notebook, download its plots, and go back to any earlier version of a step."
+aliases: ["export", "ipynb", "python script", "report", ".scimap", "history", "versions", "compare", "branch", "download plot", "reproducible"]
+---
+
+<ScimapBadge />
+
+A notebook keeps every run of every step as a version, and exports as code that repeats it outside Plexora: every setting and seed goes with it. Plots download as pictures drawn by SCIMAP Pro, or go straight to a figure.
+
+<Media src="/media/analysis/export.webp" alt="The Export dialog with the four formats: Jupyter notebook, Python script, Report and Plexora notebook" caption="Export: four formats, each with what it is for." />
+
+**Open it:** the notebook menu (the book icon by the title) has **Export…**. A step's version chip (**v1**, **v2**, …) opens its **History**.
+
+## How to use it
+
+<Steps>
+<Step>
+### Export the notebook
+
+Choose **Export…** and a format:
+
+- **Jupyter notebook** (`.ipynb`): rerun it in Jupyter with SCIMAP Pro.
+- **Python script** (`.py`): run it anywhere, a cluster included.
+- **Report** (`.html`): the plots' numbers, tables and settings, to read. Not a workflow.
+- **Plexora notebook** (`.scimap`): reopen it in Plexora, here or on another computer.
+
+The notebook and the script read the cell table from a data folder beside them. Images and masks, license keys, server addresses, passwords and paths on this computer are never included.
+</Step>
+<Step>
+### Choose what a .scimap holds
+
+A Plexora notebook asks **What to include**: **Workflow only** (steps and settings; whoever opens it needs the same data), **Workflow and results** (adds the result columns, so it contains per-cell labels) or **Workflow, results and cell data** (adds the working data, so it contains every cell's intensities and position). Open one with **Import a .scimap file…** in the notebook menu.
+</Step>
+<Step>
+### Download a plot
+
+The plot sidebar's **Export** section has **PNG**, **SVG** and **PDF**, each drawn by SCIMAP Pro, and **CSV** for the plotted numbers. **Copy the SCIMAP Pro call** copies the line that draws it, and **Figure Builder** sends the picture to a figure, where it appears in the figure's Assets.
+</Step>
+<Step>
+### Go back to an earlier version
+
+Each run of a step is a new version. In **History**, select a version to see its call, inputs and result, then **Make current** to put its result back; nothing is recomputed. Tick two versions to compare them. **Branch from here** puts that version's settings back in the step, to change and run as a new version; **Copy to a new step** puts them in a new step below.
+</Step>
+</Steps>
+
+<Media src="/media/analysis/history.webp" alt="The History of a Neighborhood detection step: two versions, and v2's call, inputs and result, with Branch from here and Copy to a new step" caption="Two versions of a neighbourhood step. Tick two to compare them." />
+
+## Tips
+
+- **Duplicate** in the notebook menu copies a notebook to try something without touching the original. **New notebook** starts another on the same data.
+- A deleted step can be brought back: press **Z**, choose **Undo** in the toast, or pick it under **Restore a deleted step** in the notebook menu. It comes back with its result.
+- **Save data** in the top bar saves the working data and any subsets among your files, with the notebook in any of the formats above.
+
+## What it saves
+
+Notebooks are kept in a `scimap_analysis` folder beside the data: each notebook in its own folder, with the result of each earlier version beside it. **Change results folder…** in the notebook menu moves them. The data the notebook works on is a working copy; your own tables are not changed.
+
+## Related
+
+<Cards>
+<Card title="Figure Builder" href="/docs/plugins/figure-builder" description="Lay out the plots you send from the notebook." />
+<Card title="Single-cell analysis" href="/docs/analysis" description="Steps, states and running." />
+<Card title="Python" href="/docs/python" description="Plexora from a script, beside the exported notebook." />
+</Cards>

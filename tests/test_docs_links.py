@@ -46,8 +46,10 @@ def _help_slugs():
 
 
 def test_every_plugin_help_slug_is_a_page():
-    """The five free tools link their help to the site; a paid tool's help has
-    no docs link, because the site documents the free app only."""
+    """The five free tools link their help to the site, and so may the
+    Single-cell analysis notebook, which is in the free app and runs on SCIMAP
+    Pro. A Plexora Pro tool's help has no docs link: the site documents what
+    the free app shows."""
     slugs = list(_help_slugs())
     assert {slug for _, slug in slugs} >= {
         "plugins/thresholding", "plugins/roi", "plugins/qc", "plugins/cell-explorer", "plugins/figure-builder",

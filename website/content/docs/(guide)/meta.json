@@ -9,6 +9,7 @@
     "features",
     "remote",
     "plugins",
+    "analysis",
     "notebook",
     "python",
     "help"

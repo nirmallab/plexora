@@ -1,0 +1,67 @@
+---
+title: "Guided analyses"
+description: "Work through an analysis one step at a time, or follow a guide that says why each step matters, how to set it and what to look for."
+aliases: ["guided analysis", "custom analysis", "guide", "beginner", "first analysis", "where to start", "suggested next"]
+---
+
+<ScimapBadge />
+
+A notebook can lead the way. **Guided analysis** opens one step at a time, in a sensible order, and says what each step does and why. A guide goes further: it follows one question across several steps, from the cell table to a finding, and says how to set each step and what to look for in its result.
+
+<Media src="/media/analysis/guided.webp" alt="A new notebook asking How would you like to work?, with the Guided analysis and Custom analysis cards" caption="A new notebook asks how you would like to work. You can switch later; nothing is lost." />
+
+**Open it:** a new notebook asks **How would you like to work?** Choose **Guided analysis**. The **Guide** button sits at the foot of the plot sidebar.
+
+## How to use it
+
+<Steps>
+<Step>
+### Choose Guided or Custom
+
+**Guided analysis** opens one step at a time, and you can skip a step you do not need. **Custom analysis** opens every tool from the start. **Prepare data** is the first step either way. **Switch to Custom analysis** in the guided list changes your mind later; your steps and results are kept.
+</Step>
+<Step>
+### Follow the steps
+
+Each step opens with **What it does**, **Why it matters** and **What to do**; press **Start this step**. The bar under it shows **Step N of M**, the next step, and **Skip step**. A step the data cannot support is marked **Not possible on this data**. To read the introduction again, choose **About this step** in the step menu.
+</Step>
+<Step>
+### Start a guide
+
+Press **Guide** at the foot of the plot sidebar. **Guides for this data** lists the guides that fit what you opened, with the one written for your kind of data marked **Suggested**. A guide in progress can be paused and resumed, restarted or ended.
+</Step>
+<Step>
+### Read what it found
+
+When the guided steps are done, **What this analysis found** gathers the results under **Computed**, **Could mean** and **Look next**, labelled as computed or as interpretation. From there, **Export report** writes the report and **Compare groups** starts the comparison. With fewer than three images it says that the results describe this tissue, and that comparing conditions needs at least three samples in each group.
+</Step>
+</Steps>
+
+## The guides
+
+Each guide is offered only for the data it fits:
+
+- **First analysis of an image**: from the cell table to cell types, what the tissue is made of, where the types sit and, with enough samples, how groups differ. For imaging data.
+- **Cell types, from gates or by clustering**: the two ways to decide what each cell is. For imaging data.
+- **Where the cells are**: how far apart the kinds of cell are, which are neighbours more or less than chance, and which mixtures recur. On spot or bin data it is **Where the spots are** or **Where the bins are**.
+- **Compare groups of samples**: whether the make-up of the tissue differs between conditions, with each sample counted once and at least three samples in every group. Needs at least two images.
+- **First analysis, single-cell spatial RNA**: from counts per cell to normalised values, named clusters, composition, where the types sit, and genes patterned in space.
+- **First analysis, spots or bins**: from counts per spot or bin to normalised values and clusters, which here are closer to tissue regions than to cell types.
+
+## Tips
+
+- In Custom analysis, an open finished step shows **Suggested next**, with the tools that usually follow it.
+- **Guide me through** in a step's menu explains that one tool, where a guide for it exists.
+- **Offer the guide in new notebooks** in the guide list turns the offer off or on.
+
+## What it saves
+
+The mode and the guide's progress are saved with the notebook, so a paused guide resumes where it stopped. Skipped steps stay in the guided list, marked **Skipped**.
+
+## Related
+
+<Cards>
+<Card title="Single-cell analysis" href="/docs/analysis" description="Opening the notebook, its steps and where it runs." />
+<Card title="Cell types" href="/docs/analysis/cell-types" description="The step most guides lead to first." />
+<Card title="Export and history" href="/docs/analysis/export" description="The report and the code behind a finished analysis." />
+</Cards>

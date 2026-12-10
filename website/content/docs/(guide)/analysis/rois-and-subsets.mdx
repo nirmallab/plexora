@@ -1,0 +1,59 @@
+---
+title: "ROIs and subsets"
+description: "Label every cell by the ROI it sits in, drawn over the cells, in the viewer or imported from QuPath or OMERO, and run later steps on a subset of the cells."
+aliases: ["roi", "regions", "subset", "filter cells", "passed quality", "qupath", "omero", "geojson", "lasso", "check quality"]
+---
+
+<ScimapBadge />
+
+ROIs label cells by where they are: a cell belongs to an ROI when its centre is inside it. Subsets choose which cells a step works on: a subset keeps the cells that meet its filter, on any column, a marker, a gate or a shape on the map. Neither deletes anything.
+
+<Media src="/media/analysis/rois.webp" alt="The ROIs sheet: ROIs listed by category on the left and drawn over the cells of one Orion CRC image" caption="ROIs drawn over the cells of one image, listed by category." />
+
+**Open it:** **ROIs** and **Subsets** are in the notebook’s top bar. ROIs label the prepared data, so run **Prepare data** first.
+
+## How to use it
+
+<Steps>
+<Step>
+### Draw or import ROIs
+
+In **ROIs**, draw with **Polygon** (**P**), **Freehand** (**F**), **Rectangle** (**R**) or **Magic select** (**E**), name the ROI and give it a category, then **Add ROI**. Magic select outlines what the image shows, so turn on **Image overlay** first. **Draw in image viewer** opens the viewer's own drawing tools instead. **Import** reads ROIs **From Plexora** or **From external tools**: QuPath and OMERO files (.geojson, .json, .csv or .tsv).
+</Step>
+<Step>
+### Label the cells
+
+Press **Review and use**, choose the column the ROIs are saved in and what happens **Where ROIs overlap** (**Both names**, **Smallest ROI** or **Category order**), then **Save and label cells**. The **ROIs** step labels every cell; cells in no ROI are **Outside**.
+</Step>
+<Step>
+### Make a subset
+
+In **Subsets**, **Add a subset** under **All cells** and add its conditions: **Cell type or cluster**, **ROI**, **Marker expression**, **Gate**, **Measurement**, **Sample or metadata** or **A shape on the tissue**. Combine them with **All of** or **Any of**. A subset of a subset keeps only cells of the one above it.
+</Step>
+<Step>
+### Run steps on it
+
+**Use for analysis** builds the subset and makes it the data new steps start on; the data picker in the top bar shows its name. To draw a shape, press **Draw a shape (L)** on the map and choose **New subset of …** or **Add to the filter of …**.
+</Step>
+</Steps>
+
+<Media src="/media/analysis/subsets.webp" alt="The Subsets sheet with a tree of subsets under All cells and one subset's conditions" caption="Subsets as a tree: each keeps cells of the one above it." />
+
+## Tips
+
+- These are the same ROIs as the [ROI](/docs/plugins/roi) tool's: one record per project. Edit one in either place and the other shows it. When ROIs change in the viewer, a finished **ROIs** step offers **Update now**.
+- **Lock** keeps an ROI from being reshaped, moved or deleted; a category's menu locks all of its ROIs at once.
+- **Check quality** flags cells that are likely artefacts. In its **QC review**, keep or exclude each finding, then **Apply**: it adds a subset named **Passed quality** that later steps read. The flags stay in the data.
+- A subset already used by steps asks before you change it, because those steps go **Out of date**.
+
+## What it saves
+
+ROIs are saved in the project, where the viewer shows them too. **Export as GeoJSON** writes them to a file. A subset is a definition until it is used; then it is built in the notebook's folder. **Save…** in its menu keeps it among your files, through the **Save data** dialog.
+
+## Related
+
+<Cards>
+<Card title="ROI" href="/docs/plugins/roi" description="The same ROIs, drawn and edited in the viewer." />
+<Card title="Quality Control" href="/docs/plugins/qc" description="Image QC whose calls Check quality reads." />
+<Card title="Results on the image" href="/docs/analysis/on-the-image" description="Image overlay, which magic select needs." />
+</Cards>

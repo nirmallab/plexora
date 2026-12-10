@@ -2,9 +2,15 @@
 
 The documentation site (https://plexoraapp.com/; the old addresses
 https://nirmallab.github.io/plexora/ and https://nirmallab.com/plexora/
-redirect there) is built from this repository. It covers
-the **free app only**: nothing about Pro, pricing, licences or trials, and no
-page for a paid feature. Like the app, it is dark only (no light theme, no
+redirect there) is built from this repository. It covers what the **free
+app** shows: nothing about Plexora Pro, pricing, licences or trials, and no page
+for a paid feature. One section is the exception that proves the rule:
+**Single-cell analysis** (`content/docs/(guide)/analysis/`). The notebook is
+in the free app, but each of its runs is a SCIMAP Pro call, a separate product
+with its own tiers. Its pages carry `<ScimapBadge />` (Runs on SCIMAP Pro,
+Desktop app), its index states once what SCIMAP Pro's Starter tier allows and
+links SCIMAP Pro's licensing page, and no page links a price or a trial
+(`tests/test_docs_analysis.py`). Like the app, it is dark only (no light theme, no
 switch). It has two tabs. **Docs** is the guide, written by
 hand, one short page per task. **Reference** is **generated from the code**.
 Knowing which is which is most of what you need.
@@ -266,6 +272,36 @@ node tools/docs/screenshots.mjs --base http://127.0.0.1:8791 \
   --out ../scimappro/website/notebooks/media
 ```
 
+The Single-cell analysis shots (`analysis/*`, `home/analysis`,
+`home/explore-analysis`) open notebooks that `tools/docs/analysis_setup.py`
+builds on the public Orion CRC bundle (`sm.io.fetchExampleData("orion-crc",
+what="all")`). They need two more things from the capture server:
+
+- **SCIMAP Pro 0.1.38 or later** importable, and a licence directory holding
+  only SCIMAP Pro's certificate, so plots carry no Starter watermark while
+  `/license/status` still says `free` for Plexora. The Starter limits are
+  stated in the text instead.
+- **`HOME` set to a scratch folder.** Plexora adds `~/Documents/Plexora/projects`
+  as a library root, so with your real `HOME` your own projects appear in the
+  shots. Keep the bundle under your real home folder (for example
+  `~/orion-crc`) so the notebook shows `results in ~/orion-crc/…`, not a
+  scratch path, and delete it afterwards.
+
+```bash
+export HOME=/tmp/plx-home PLEXORA_DATA_PATH=/tmp/plx-shots \
+  BIOCOGNIA_DIR=/tmp/plx-scimap BIOCOGNIA_OFFLINE=1 PLEXORA_TELEMETRY=off \
+  BIOCOGNIA_MARKER_GRAPH=/tmp/plx-graph PLEXORA_VOCABULARY_PATH=/tmp/plx-vocab
+plexora --data-dir /tmp/plx-shots --port 8791 --no-browser --no-token &
+python tools/docs/analysis_setup.py --bundle ~/orion-crc --base http://127.0.0.1:8791
+# prints {"dataset", "notebook", "builder", "fresh"}: pass them on
+PLEXORA_DOCS_NOTEBOOK=nb_… PLEXORA_DOCS_BUILDER=nb_… PLEXORA_DOCS_FRESH=nb_… \
+  node tools/docs/screenshots.mjs --base http://127.0.0.1:8791 --only analysis/notebook
+```
+
+"View in tissue" leaves the notebook for the viewer, so its shots click after
+the step's script returns and wait about 20 seconds. The Embedding window over
+the tissue is a separate browser window and is not captured.
+
 A shot marked `manual: true` (the notebook cell) is taken by hand at the same
 size. Only public data appears on the site.
 
@@ -295,11 +331,12 @@ demo video still answer.
 ```bash
 cd website
 npm ci
-npm run dev          # http://localhost:3000/plexora/
+npm run dev          # http://localhost:3000/
 ```
 
-`npm run build` writes the static site to `website/out/`. To preview it at its
-real sub-path, serve a directory containing `out/` renamed to `plexora/`.
+`npm run build` writes the static site to `website/out/`; serve that folder
+to preview the built site. `NEXT_PUBLIC_BASE_PATH=/plexora` builds it for a
+sub-path instead.
 
 ## Deploying
 

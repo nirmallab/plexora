@@ -1,0 +1,71 @@
+---
+title: "Single-cell analysis"
+description: "A notebook of analysis steps inside Plexora: quality control, cell types, neighbourhoods and group comparisons on your cell tables, run on SCIMAP Pro with nothing to code."
+aliases: ["analysis", "analyze", "notebook", "scimap", "scimap pro", "single-cell", "cell table", "starter"]
+---
+
+<ScimapBadge />
+
+Single-cell analysis is a notebook of steps inside Plexora. Each step is one analysis (quality control, clustering, cell types, neighbourhoods, a comparison between groups), set with a form and run on SCIMAP Pro. Its plots appear under it, and any result can be drawn on the cells over the image it came from. There is no code to write, and every step can be exported as code that repeats it.
+
+<Media src="/media/analysis/notebook.webp" alt="The Single-cell analysis notebook: the Analysis tools list on the left, a finished UMAP step coloured by cluster, and the plot sidebar with How to read this open on the right" caption="A notebook on twelve Orion CRC images: a finished UMAP step and its plot sidebar." />
+
+<Callout>This is the analysis notebook inside the app. To show Plexora's viewer inside Jupyter or VS Code, see [In Jupyter](/docs/notebook).</Callout>
+
+**Open it:** **Tools › Single-cell analysis**, or press **⌘⇧A** (Ctrl+Shift+A on Windows and Linux). Every saved notebook is listed under **Single-cell analysis** on the Samples page.
+
+## Where it runs
+
+Each run is a call to SCIMAP Pro, a separate product. The notebook works in the desktop app, which includes SCIMAP Pro, and in Plexora installed with pip once `pip install scimappro` has added it. It is not available on the website.
+
+Without a SCIMAP Pro license the notebook runs as **Starter**: up to 100,000 cells, one worker, and watermarked plots. Plexora finds a license already added to SCIMAP Pro on the same computer. What each SCIMAP Pro license allows is explained on [SCIMAP Pro's licensing page](https://pro.scimap.xyz/licensing).
+
+## How to use it
+
+<Steps>
+<Step>
+### Start a notebook
+
+From a project or a dataset already open, the notebook starts on its cells. Otherwise **Start a notebook** offers **New from a cell table** (CSV, TSV, Parquet, .h5ad or SpatialData (.zarr), or a folder of them) and **Open project**, **Open dataset** or **Create dataset**. A dataset notebook analyses all of its images together.
+</Step>
+<Step>
+### Choose how to work
+
+**Guided analysis** opens one step at a time, in a sensible order; **Custom analysis** opens every tool from the start. You can switch from guided to custom at any time and nothing is lost. See [Guided analyses](/docs/analysis/guided).
+</Step>
+<Step>
+### Prepare the data
+
+The first step is always **Prepare data**. It reads your tables into the working file SCIMAP Pro analyses, in four parts: **Data**, **Columns**, **Preprocess** and **Review**. DNA, autofluorescence and background channels are left out by default, and log1p is decided from the values. Your table file is not changed.
+</Step>
+<Step>
+### Add steps and run them
+
+Click a tool in **Analysis tools** to add it as a step. Set its form and press its run button (**Run clustering**, **Generate UMAP**, …). Any other parameter SCIMAP Pro takes goes in **Advanced**, one `name = value` per line. **Run all** runs every step in order. A running step shows a progress line and **Stop**, which stops after the current stage.
+</Step>
+<Step>
+### Read the result
+
+Select a plot to open the plot sidebar (**]**). **How to read this** says what the result shows and what it cannot show. The sidebar's foot has **Copy the SCIMAP Pro call**, downloads and **Figure Builder**.
+</Step>
+</Steps>
+
+## Tips
+
+- A step's state shows in its head: **Not run**, **Queued**, **Running**, **Done**, **Failed** or **Out of date**. When an earlier step is rerun, the steps that read it are marked **Out of date**. They are not rerun until you choose **Run again**.
+- Press **/** to search the tools, **⌘↵** (Ctrl+Enter) to run the focused step, **D D** to delete the selected step and **Z** to bring it back.
+- **View data** in the top bar opens the data the notebook works on, read-only: its cells, its columns and where they sit.
+
+## What it saves
+
+A notebook, its settings and every version of every step are kept in a `scimap_analysis` folder beside your data, so the analysis travels with it. **Change results folder…** in the notebook menu moves it. See [Export and history](/docs/analysis/export).
+
+## Related
+
+<Cards>
+<Card title="Guided analyses" href="/docs/analysis/guided" description="One question at a time, from the cell table to a finding." />
+<Card title="Cell types" href="/docs/analysis/cell-types" description="From your gates, from the knowledge base, or by clustering." />
+<Card title="Results on the image" href="/docs/analysis/on-the-image" description="Draw any result on the cells, over the image." />
+<Card title="ROIs and subsets" href="/docs/analysis/rois-and-subsets" description="Label cells by region, and analyse only some of them." />
+<Card title="Export and history" href="/docs/analysis/export" description="Jupyter, Python, a report, and every version of a step." />
+</Cards>
