@@ -166,10 +166,7 @@ window.ScimapRegionSheet = (function () {
         // The side column: the drawing tools on top (they stay while the list below repaints), then the list.
         const side = h("div.sm-rg-sidebody");
         const drawHost = h("span.sm-rg-drawhost");
-        const fromSel = h("button.sm-rg-drawextra", { type: "button", disabled: true,
-            "data-tooltip": "An ROI around the cells selected on another map (a lasso on the UMAP, a bar, a group)",
-            onclick: () => fromSelection() }, icon("lasso", "xs"), h("span", null, "From selection"), h("span.sm-rg-drawn"));
-        const drawSlot = h("div.sm-rg-drawslot", { role: "toolbar", "aria-label": "Draw ROIs" }, drawHost, fromSel);
+        const drawSlot = h("div.sm-rg-drawslot", { role: "toolbar", "aria-label": "Draw ROIs" }, drawHost);
         const sideCol = h("aside.sm-rg-side", { "aria-label": "ROIs" }, drawSlot, side);
         const glCanvas = h("canvas.sm-rg-gl", { "aria-hidden": "true" });
         const ink = h("canvas.sm-rg-ink", { "aria-hidden": "true" });
@@ -237,7 +234,6 @@ window.ScimapRegionSheet = (function () {
                 closeImage();
                 if (chanUi) chanUi.destroy();
                 if (drawBar) drawBar.destroy();
-                window.removeEventListener("plexora:cells-selected", paintFromSel);
                 if (S.gl) S.gl.destroy();
             },
         });
@@ -342,7 +338,6 @@ window.ScimapRegionSheet = (function () {
             identityLoad = data.info().then((info) => data.identity(info.stamp)).then((got) => {
                 identity = { projects: got.meta.projects, codes: got.arrays.codes, labels: got.arrays.labels };
                 recolor();
-                paintFromSel();
             }).catch(() => { identityLoad = null; });
         }
 
@@ -2142,7 +2137,6 @@ window.ScimapRegionSheet = (function () {
                 drawBar.show();
                 renderDrawBar();
             });
-            paintFromSel();
         }
         // The bar names its own buttons in Font Awesome (not on this page): the notebook's icons for them.
         const FA_ICONS = { "fas fa-circle-plus": "plusCircle", "fas fa-circle-minus": "minusCircle", "fas fa-expand": "fit",
@@ -2152,7 +2146,6 @@ window.ScimapRegionSheet = (function () {
             showMagicBar(S.tool === "magic");
             const magic = drawBar.buttons && drawBar.buttons.magic;
             if (magic) magic.dataset.tooltip = magicReady() ? "Magic select  E" : "Magic select: turn on Image overlay";
-            paintFromSel();
         }
 
         function startRedraw(r) {
@@ -2453,65 +2446,6 @@ window.ScimapRegionSheet = (function () {
             m.session.undo();
             if (!m.session.points.length && !m.session.box) { S.magic = null; paintInk(); paintStatus(); return; }
             segmentApi().then((Seg) => Seg && magicSend(Seg, m));
-        }
-
-        // -- an ROI round the cells selected on another map (PlexoraCellSelection: a lasso on the UMAP, a bar) -------
-        /** Rows of this image whose cell is in the selection, or null while that cannot be read yet. */
-        function selectedHere() {
-            const bus = window.PlexoraCellSelection;
-            const c = S.coords.get(S.image);
-            if (!bus || !c) return null;
-            const project = projectOf(S.image);
-            const ids = bus.get(project);
-            if (!ids || !ids.length) return [];
-            if (!identity) { loadIdentity(); return null; }
-            const code = identity.projects.indexOf(project);
-            if (code < 0 || identity.labels.length !== (c.xy.length >> 1)) return [];
-            const out = [];
-            for (let i = 0; i < identity.labels.length; i += 1) {
-                const label = identity.labels[i];
-                if (identity.codes[i] === code && label && c.xy[2 * i] === c.xy[2 * i] && bus.has(project, label)) out.push(i);
-            }
-            return out;
-        }
-        function paintFromSel() {
-            const found = selectedHere();
-            const count = found ? found.length : 0;
-            fromSel.disabled = count < 3;
-            fromSel.querySelector(".sm-rg-drawn").textContent = count ? n(count) : "";
-            fromSel.dataset.tooltip = count >= 3 ? "An ROI round the " + plural(count, "selected cell") + " of this image: the smallest convex outline holding them"
-                : "Select cells on another map (a lasso on the UMAP, a bar, a group) to make an ROI round them";
-        }
-        window.addEventListener("plexora:cells-selected", paintFromSel);
-        if (window.PlexoraCellSelection) window.PlexoraCellSelection.ready().then(() => paintFromSel());
-        function fromSelection() {
-            const found = selectedHere();
-            const xy = (S.coords.get(S.image) || {}).xy;
-            if (!found || found.length < 3 || !xy) { paintFromSel(); return; }
-            const ring = hull(found.map((i) => [xy[2 * i], xy[2 * i + 1]]));
-            if (ring.length < 3) { ws.toast("Those cells lie on a line: no outline holds them."); return; }
-            // Out a little from the middle, so the cells on the edge are inside (a cell on the line is not).
-            const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length, cy = ring.reduce((a, p) => a + p[1], 0) / ring.length;
-            const pad = gl.unitsPerPixel() * 3;
-            const out = ring.map(([x, y]) => { const d = Math.hypot(x - cx, y - cy) || 1; return [x + (x - cx) / d * pad, y + (y - cy) / d * pad]; });
-            out.push(out[0].slice());
-            settle({ type: "Polygon", coordinates: [out] });
-        }
-        /** The convex hull of points (monotone chain), counter-clockwise, not closed. */
-        function hull(points) {
-            const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-            if (p.length < 3) return p;
-            const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-            const lower = [], upper = [];
-            for (const q of p) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop(); lower.push(q); }
-            for (let i = p.length - 1; i >= 0; i -= 1) {
-                const q = p[i];
-                while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
-                upper.push(q);
-            }
-            upper.pop();
-            lower.pop();
-            return lower.concat(upper);
         }
 
         // -- export: every ROI in the list as GeoJSON, in the cells' coordinates ---------------------------------------
