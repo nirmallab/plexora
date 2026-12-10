@@ -384,7 +384,7 @@ def _unit(body, mode) -> dict | None:
     unit = (body or {}).get("unit") or {}
     w = _words(mode)
     if unit.get("hand") or ((body or {}).get("contract") or {}).get("drawn_by_hand"):
-        return _fact("These groups were drawn by hand on this data, so this describes them and tests nothing.",
+        return _fact("Groups drawn by hand: this describes them and tests nothing.",
                      tip=unit.get("text"))
     n = unit.get("n_images")
     if unit.get("describes") and n:

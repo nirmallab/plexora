@@ -1809,8 +1809,8 @@ window.ScimapCells = (function () {
                 });
             } });
             row.append(go, h("span.sm-stability-hint", null, cell.tool === "neighborhoods"
-                ? "Regroups the neighborhoods with other seeds and against shuffled neighbor mixes, on a sample. Nothing is written."
-                : "Reclusters with other seeds and against shuffled markers, on a sample. About a minute; nothing is written."));
+                ? "Regroups with other seeds and shuffled mixes, on a sample. Nothing is written."
+                : "Reclusters with other seeds and shuffled markers, on a sample. About a minute; nothing is written."));
         };
         ctx.stability(cell.id, false).then(show).catch(() => show(null));
         return row;

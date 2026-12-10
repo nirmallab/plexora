@@ -457,7 +457,7 @@
 }
 .sm-rg-topside { align-items: center; display: flex; gap: 8px 10px; min-width: 0; }
 .sm-rg-topside.is-end { justify-content: flex-end; }
-.sm-rg-toplabel { color: var(--text-muted); flex: none; font-size: 12.5px; white-space: nowrap; }
+.sm-rg-toplabel { color: var(--text-muted); flex: 0 1 auto; font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-rg-topslot { align-items: center; display: inline-flex; gap: 2px; min-width: 0; }
 .sm-rg-topslot:empty { display: none; }
 .sm-rg-topslot .sm-rg-pick.sm-pick { border-color: var(--sm-ui-edge); min-width: 120px; }

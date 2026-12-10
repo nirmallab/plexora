@@ -2281,7 +2281,7 @@
 .sm-emb-dock-row { align-items: center; display: flex; gap: 8px; min-width: 0; }
 .sm-emb-dock-row > .sm-emb-slider { flex: 1; }
 .sm-emb-dock-row[hidden] { display: none; }
-.sm-emb-dock-label { color: var(--e-ink-3); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.sm-emb-dock-label { color: var(--e-ink-3); font-size: 11.5px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-emb-dock .sm-emb-slider { min-width: 0; }
 
 /* A number's colour map (scimapColormaps.js): small gradient swatches, the chosen one ringed in ink. In the

@@ -119,7 +119,7 @@ window.ScimapWorkflow = (function () {
         closeIt = ws.dialog((close) => [
             h("div.sm-dialog-head.sm-mode-head-row", null, h("div", null,
                 h("h1", null, "How would you like to work?"),
-                h("p", null, "Choose how this notebook leads you. You can switch from guided to custom at any time; nothing is lost."))),
+                h("p", null, "Switch from guided to custom any time; nothing is lost."))),
             h("div.sm-dialog-body", null, h("div.sm-mode-cards", null,
                 card("guided", "compass", "Guided analysis", "Recommended for beginners",
                     "One step at a time, in a sensible order.",
@@ -354,8 +354,8 @@ window.ScimapWorkflow = (function () {
         if (!blocks.length) { go(); return; }
         ws.dialog((close) => [
             h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Skip “" + st.title + "”?"),
-                h("p", null, blocks.length === 1 ? "This step will not be available, because it needs what this one makes:"
-                    : "These steps will not be available, because they need what this one makes:")),
+                h("p", null, blocks.length === 1 ? "This step needs what this one makes, so it will be unavailable:"
+                    : "These steps need what this one makes, so they will be unavailable:")),
             iconButton("x", "Close", close)),
             h("div.sm-dialog-body", null, h("ul.sm-skip-list", null, blocks.map((b) =>
                 h("li", null, h("span.sm-skip-num", null, String(b.index)), h("span", null, b.title))))),
