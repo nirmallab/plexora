@@ -283,12 +283,10 @@ window.ScimapChannels = (function () {
                 });
                 contrastNode = h("div.channel-contrast");
                 listNode = h("div.sm-chan-list", { role: "listbox", "aria-label": "Channels" });
-                const close = h("button.sm-chan-btn", { type: "button", "aria-label": "Close the channels", "data-tip": "Close",
-                    onclick: (e) => { e.stopPropagation(); closePanel(); more.focus(); } }, icon("chevU", 15));
+                // Under the bar, which stays where it is: the arrow that opened the panel closes it, under the pointer.
                 panel = h("div.sm-chan-panel.sm-glass.is-active", { role: "dialog", "aria-label": "Channels" },
-                    h("div.sm-chan-top", null, h("span.sm-chan-title", null, "Channels"), close),
                     h("label.sm-chan-find", null, icon("search", 14), searchNode), contrastNode, listNode);
-                bar.hidden = true;
+                bar.classList.add("is-active");
                 root.append(panel);
                 document.addEventListener("pointerdown", outside, true);
                 // On the document: a click repaints the list, and the focus it had goes with the old row.
@@ -307,14 +305,14 @@ window.ScimapChannels = (function () {
             slider = null;
             if (panel) panel.remove();
             panel = listNode = searchNode = contrastNode = null;
-            bar.hidden = false;
+            bar.classList.remove("is-active");
             more.setAttribute("aria-expanded", "false");
             document.removeEventListener("pointerdown", outside, true);
             document.removeEventListener("keydown", onKey, true);
             paintBar();
         }
 
-        more.addEventListener("click", (e) => { e.stopPropagation(); openPanel(); });
+        more.addEventListener("click", (e) => { e.stopPropagation(); if (panel) closePanel(); else openPanel(); });
         // The map's own handlers stay off the bar and the panel: a press here is not a pan or a lasso, a key typed
         // in the search is not a map shortcut.
         ["pointerdown", "wheel", "dblclick", "keydown"].forEach((type) => root.addEventListener(type, (e) => e.stopPropagation()));

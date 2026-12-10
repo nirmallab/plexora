@@ -42,10 +42,14 @@ class PlexoraDrawBar {
      * @param {Function} options.onTool    (toolId) => void
      * @param {Function} [options.onCategory]  (anchor) => void: a category before the tools
      * @param {Function} [options.onClose]     () => void: × after them
+     * @param {Element|Function} [options.host] where the bar sits (or a function giving it): the image viewer's
+     *                                          canvas when not given. The SCIMAP notebook's ROI map passes its own.
+     * @param {Function} [options.glyph]       (icon) => Element: a button's icon, for a page without
+     *                                          FontAwesome; each tool's and mode's `icon` is passed to it
      */
     constructor({ id = "plx_draw_bar", buttonId = "plx_draw_tool", label = "Drawing tools",
                   tools = PlexoraDrawBar.TOOLS, onTool = null, onCategory = null,
-                  onClose = null } = {}) {
+                  onClose = null, host = null, glyph = null } = {}) {
         this.id = id;
         this.buttonId = buttonId;
         this.label = label;
@@ -53,6 +57,8 @@ class PlexoraDrawBar {
         this.onTool = onTool;
         this.onCategory = onCategory;
         this.onClose = onClose;
+        this.hostGiven = host;
+        this.glyph = glyph;
         this.root = null;
         this.buttons = {};       // tool id -> button
         this.modeButtons = {};   // magic select mode id -> button
@@ -94,17 +100,27 @@ class PlexoraDrawBar {
             || document.querySelector(".openseadragon-container")?.parentElement || null;
     }
 
-    /** No `title`: the name shows under the bar instead (`named`). */
-    static button(className, { icon, label }) {
+    /** No `title`: the name shows under the bar instead (`named`). `make`: the owner's icon maker, else a
+     *  FontAwesome class. */
+    static button(className, { icon, label }, make = null) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = className;
         button.setAttribute("aria-label", label);
-        const glyph = document.createElement("span");
-        glyph.className = icon;
+        let glyph = make ? make(icon) : null;
+        if (!glyph) {
+            glyph = document.createElement("span");
+            glyph.className = icon;
+        }
         glyph.setAttribute("aria-hidden", "true");
         button.appendChild(glyph);
         return button;
+    }
+
+    /** Where the bar sits: the owner's host, else the image viewer's canvas. */
+    hostElement() {
+        const given = typeof this.hostGiven === "function" ? this.hostGiven() : this.hostGiven;
+        return given || PlexoraDrawBar.host();
     }
 
     build() {
@@ -137,7 +153,7 @@ class PlexoraDrawBar {
         const tools = document.createElement("div");
         tools.className = "plx-draw-bar-group plx-draw-bar-tools";
         for (const tool of this.toolList) {
-            const button = PlexoraDrawBar.button("plx-draw-bar-button", tool);
+            const button = PlexoraDrawBar.button("plx-draw-bar-button", tool, this.glyph);
             button.id = `${this.buttonId}_${tool.id}`;
             button.dataset.tool = tool.id;
             button.setAttribute("aria-pressed", "false");
@@ -165,7 +181,7 @@ class PlexoraDrawBar {
         modes.setAttribute("role", "radiogroup");
         modes.setAttribute("aria-label", "How a click prompts magic select");
         for (const mode of PlexoraDrawBar.MODES) {
-            const button = PlexoraDrawBar.button("plx-draw-bar-button plx-draw-bar-mode", mode);
+            const button = PlexoraDrawBar.button("plx-draw-bar-button plx-draw-bar-mode", mode, this.glyph);
             button.dataset.mode = mode.id;
             button.setAttribute("role", "radio");
             button.setAttribute("aria-checked", "false");
@@ -181,7 +197,7 @@ class PlexoraDrawBar {
         if (this.onClose) {
             const close = PlexoraDrawBar.button("plx-draw-bar-button plx-draw-bar-close", {
                 icon: "fas fa-xmark", label: "Done",
-            });
+            }, this.glyph);
             close.addEventListener("click", () => this.onClose?.());
             this.named(close, "Done");
             root.appendChild(close);
@@ -214,7 +230,7 @@ class PlexoraDrawBar {
 
     /** Over the image. */
     show() {
-        const host = PlexoraDrawBar.host();
+        const host = this.hostElement();
         if (!host) return;
         if (!this.root) this.build();
         if (this.root.parentNode !== host) host.appendChild(this.root);

@@ -124,8 +124,14 @@ def test_label_tiles_are_the_exact_mask_and_are_served_past_full_resolution(prep
     rgba = np.asarray(Image.open(io.BytesIO(deep.data)).convert("RGBA"))
     assert rgba.shape[:2] == (512, 512)
     assert np.array_equal(rgba[::4, ::4, 0], info["labels"][:128, :128].astype(np.uint32) & 255)
-    # Too far out, cells are not legible: no labels are served there.
-    assert client.get(f"{API}/{nb}/tissue/labels/synth/{full - 3}/0_0.png").status_code != 200
+    # Zoomed out, the mask is served too (as the main viewer serves it, every level): each tile pixel the label of
+    # every 8th mask pixel, so Outlines and Filled draw the cells at any zoom.
+    far = client.get(f"{API}/{nb}/tissue/labels/synth/{full - 3}/0_0.png")
+    assert far.status_code == 200
+    rgba = np.asarray(Image.open(io.BytesIO(far.data)).convert("RGBA"))
+    h, w = info["labels"].shape
+    assert np.array_equal(rgba[:len(range(0, h, 8)), :len(range(0, w, 8)), 0],
+                          info["labels"][::8, ::8].astype(np.uint32) & 255)
 
 
 def test_nothing_here_loads_a_project_into_the_main_viewers_one_slot(prepared):

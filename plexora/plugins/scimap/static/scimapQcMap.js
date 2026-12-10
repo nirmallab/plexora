@@ -32,7 +32,6 @@ window.ScimapQcMap = (function () {
     const MAX_ZOOM = 400;
     // Cell outlines are drawn once a cell is big enough on screen to read them (the image layer's own threshold):
     // further out they are a mesh that hides the tissue.
-    const OUTLINE_MIN = () => (window.ScimapTissue ? window.ScimapTissue.MASK_MIN : 0.4);
     // The cells-only map's springs: OpenSeadragon's (1.2 s at stiffness 6.5) close the gap with a time constant of
     // about 0.18 s. A drag let go faster than FLICK_MIN (px/s) carries on for FLICK_S at the speed it had.
     const TAU = 0.16;
@@ -88,11 +87,10 @@ window.ScimapQcMap = (function () {
         const scaleText = h("span.sm-qv-scale-text");
         const scale = h("div.sm-qv-scale", { hidden: true, "aria-hidden": "true" }, scaleLine, scaleText);
         const zoomRead = h("span.sm-qv-zoom", { "aria-hidden": "true" });
-        const outlineHint = h("span.sm-qv-pill", { hidden: true }, "Zoom in to see the cell outlines");
         const loading = h("div.sm-qv-loading", { "aria-hidden": "true" });
         const note = h("div.sm-qv-note", { role: "status", "aria-live": "polite", hidden: true });
         const stage = h("div.sm-qv-stage", { tabindex: "0", "aria-label": (o.label || "Tissue map") + ". Arrow keys move, plus and minus zoom, 0 fits." },
-            osdHost, canvas, rings, loading, tools, note, h("div.sm-qv-hud", null, scale, h("span.sm-spacer"), outlineHint, zoomRead));
+            osdHost, canvas, rings, loading, tools, note, h("div.sm-qv-hud", null, scale, h("span.sm-spacer"), zoomRead));
 
         const toggles = h("div.sm-qv-toggles.sm-glass", { role: "group", "aria-label": "Layers" });
         // A press on the toggles is not a pan of the map under them.
@@ -228,14 +226,11 @@ window.ScimapQcMap = (function () {
 
         // -- the scale bar and the zoom ----------------------------------------------------------------------
         let osd = null;              // the image layer while one is shown (scimapTissue.js), else null
-        /** Screen pixels per image pixel at the current view. */
-        const pixelZoom = () => (pic && gl ? 1 / (gl.unitsPerPixel() * Math.abs(pic.frame.transform[0])) : 0);
         const showing = () => !!(pic && osd && layer.image && active().length);
         const outlinesWanted = () => !!(showing() && layer.outlines && pic.frame.mask);
         function drawScale() {
             if (!gl) return;
             zoomRead.textContent = (gl.view.zoom >= 10 ? Math.round(gl.view.zoom) : gl.view.zoom.toFixed(1)) + "×";
-            outlineHint.hidden = !(outlinesWanted() && pixelZoom() < OUTLINE_MIN());
             const um = pic && pic.frame.um_per_px;
             if (!um) { scale.hidden = true; return; }
             const perCss = gl.unitsPerPixel() * Math.abs(pic.frame.transform[0]) * um;   // microns per CSS pixel

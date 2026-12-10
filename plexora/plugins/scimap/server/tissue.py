@@ -431,8 +431,9 @@ def _mask(project):
 
 
 def label_tile(project, level, x, y) -> tuple[bytes, str]:
-    """The cell mask's labels under one tile, as RGBA PNG (each id's four little-endian bytes), served only where
-    cells are big enough on screen to draw: the finest two real levels and BEYOND levels past them."""
+    """The cell mask's labels under one tile, as RGBA PNG (each id's four little-endian bytes), at every level and
+    BEYOND levels past full resolution, as the main viewer serves its mask: a level the mask's pyramid lacks is
+    derived from the finest one below it (`label_overlay.label_region`)."""
     from plexora.server.utils import fast_png
     from plexora.server.utils.label_overlay import resize_labels_nearest
 
@@ -444,21 +445,21 @@ def label_tile(project, level, x, y) -> tuple[bytes, str]:
     record = _session().project(project)
     width, height = int(record.image.width), int(record.image.height)
     full = int(math.ceil(math.log2(max(width, height, 2))))
-    if level < full - 1:
-        raise RunError("invalid_input", "Cell outlines are drawn only once cells are legible.")
     where = _box(width, height, int(level), int(x), int(y), beyond=BEYOND)
     if where is None:
         raise RunError("invalid_input", "That tile is outside the image.")
     box, (ow, oh), _scale = where
     provider, lock = _mask(project)
-    lv = 0 if level >= full else 1
+    lv = max(0, full - int(level))
     div = 2 ** lv
     region = (int(math.floor(box[0] / div)), int(math.floor(box[1] / div)),
               int(math.ceil(box[2] / div)), int(math.ceil(box[3] / div)))
     with lock:
         try:
             labels = provider.read_region(lv, region)
-        except Exception:  # noqa: BLE001 - a mask with one level only
+        except Exception:  # noqa: BLE001 - a mask with one level only, read at full resolution only near it
+            if lv > 1:
+                raise
             region = (int(math.floor(box[0])), int(math.floor(box[1])), int(math.ceil(box[2])),
                       int(math.ceil(box[3])))
             labels = provider.read_region(0, region)

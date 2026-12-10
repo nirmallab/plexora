@@ -1242,7 +1242,8 @@ window.ScimapEmbed = (function () {
             if (t) {
                 const ov = this.overlaySpec();
                 const code = this.identity ? this.identity.projects.indexOf(t.frame.project) : -1;
-                hide = ov.show === "image" || (ov.mask !== "centroids" && t.frame.mask && code >= 0 && t.maskLegible());
+                // Outlines or Filled: the mask is each cell at every zoom, the dots never over it.
+                hide = ov.show === "image" || (ov.mask !== "centroids" && t.frame.mask && code >= 0);
             }
             const value = hide ? "hidden" : "";
             if (this.canvas.style.visibility !== value) this.canvas.style.visibility = value;
@@ -2022,7 +2023,7 @@ window.ScimapEmbed = (function () {
                 // polygon's clicks place its points and never come here.
                 const click = done.button === 0 && done.moved < 4;
                 if (click && (done.tool === "navigate" || done.tool === "lasso")) this.clickAt(done.start);
-                if (done.pan) { this.paintOverlay(); return; }
+                if (done.pan) { if (this.camera().release) this.camera().release(); this.paintOverlay(); return; }
                 if (done.tool === "brush" || done.tool === "eraser") {
                     const caught = this.gl.stroke(done.path, this.settings.brush);
                     // Read-only, a brush click that touches no cell clears, as a click does.
@@ -3447,6 +3448,20 @@ window.ScimapEmbed = (function () {
                 this.fullButton.dataset.tip = on ? "Exit fullscreen|Esc" : "Fullscreen|F";
                 this.fullButton.setAttribute("aria-label", on ? "Exit fullscreen" : "Fullscreen");
             }
+            // Escape leaves full screen wherever the focus is, and only that: a sheet under the map stays open.
+            if (on && !this.fullKey) {
+                this.fullKey = (e) => {
+                    if (e.key !== "Escape" || e.defaultPrevented || !this.isFull()) return;
+                    if (document.querySelector(".sm-ui-pop, .sm-dialog, .sm-menu, .color-swatch-popover.is-open")) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.toggleFull(false);
+                };
+                document.addEventListener("keydown", this.fullKey);
+            } else if (!on && this.fullKey) {
+                document.removeEventListener("keydown", this.fullKey);
+                this.fullKey = null;
+            }
             if (on) {
                 this.placeholder = h("div.sm-emb-placeholder", { style: { height: this.root.offsetHeight + "px" } });
                 this.root.before(this.placeholder);
@@ -3475,6 +3490,7 @@ window.ScimapEmbed = (function () {
             window.removeEventListener("plexora:cells-selection-mode", this.onMode);
             window.removeEventListener("plexora:cells-region", this.onRegion);
             window.removeEventListener("scimap:colors", this.onColors);
+            if (this.fullKey) { document.removeEventListener("keydown", this.fullKey); this.fullKey = null; }
             (this.legend.smPickers || []).forEach((p) => p.destroy && p.destroy());
             this.closePop();
             clearTimeout(this.inspect.timer);

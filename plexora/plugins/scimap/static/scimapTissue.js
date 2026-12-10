@@ -6,8 +6,9 @@
 // a contrast or an opacity is a repaint of the tiles on screen, never a request. The tiles' pixels are fetched and
 // decoded here (the main viewer's worker pool, tileDecode.js), so OpenSeadragon never decodes a WebP itself.
 //
-// The cell mask is one more tiled image, of labels (RGBA = uint32), served only where cells are big enough to read
-// and four levels past full resolution, so an outline stays one screen pixel wide however far one zooms. Its tiles
+// The cell mask is one more tiled image, of labels (RGBA = uint32), served at every level, as the main viewer
+// serves its mask, and four levels past full resolution, so an outline stays one screen pixel wide however far one
+// zooms. Its tiles
 // are painted here from a lookup table of each cell's colour (the map's own colours, by mask label), as outlines or
 // filled; a new colour, a hidden group or a selection is a new table and a repaint of the tiles on screen.
 //
@@ -21,6 +22,9 @@
 // ScimapTissue.create({ host, frame, tileUrl(level, x, y, channel), labelUrl(level, x, y), gl, onView, onMoving })
 //   -> { camera, follow, resize, setChannels([{name, color, lo, hi, visible}]), setImageOpacity(a),
 //        setMask({ mode, opacity, white }), setCells({ table | null }), view(), setView(v), close() }
+// ScimapTissue.cellsBar({ mode, opacity, onMode(mode), onOpacity(a) }) -> { node, opacityRow, set({ mode, mask }) }:
+// how a map that is not a ScimapEmbed (the Subsets and ROI maps) draws its cells over the image: the Embed's layer
+// bar (Dots, Outlines, Filled), and an Opacity row (the main viewer's slider) for the map's display card.
 // ScimapTissue.supported() -> whether the page has what the image layer needs (OpenSeadragon, WebGL2, the tile
 // pass); without it the map draws its cells alone.
 window.ScimapTissue = (function () {
@@ -31,7 +35,7 @@ window.ScimapTissue = (function () {
     const MAX_PIXEL_RATIO = 16;
     //: Levels of the mask past full resolution (server/tissue.py BEYOND).
     const BEYOND = 4;
-    //: The mask is drawn once cells are at least this many screen pixels per image pixel.
+    //: Screen pixels per image pixel from which a cell reads as a cell (the QC review's rings give way to it).
     const MASK_MIN = 0.4;
     const BLANK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
@@ -219,7 +223,8 @@ window.ScimapTissue = (function () {
                 if (!(c >>> 24)) continue;
                 const edge = (x > 0 && labels[p - 1] !== l) || (x < w - 1 && labels[p + 1] !== l)
                     || (y > 0 && labels[p - w] !== l) || (y < h - 1 && labels[p + w] !== l);
-                if (edge) px[p] = white ? WHITE : ((c & 0x00ffffff) | 0xff000000) >>> 0;
+                // The outline at the cell's own alpha: the map's Opacity, and a faded cell outside a selection.
+                if (edge) px[p] = white ? WHITE : ((c & 0x00ffffff) | ((c >>> 24) << 24)) >>> 0;
                 else if (filled) px[p] = ((c & 0x00ffffff) | (Math.round(((c >>> 24) / 255) * fill) << 24)) >>> 0;
             }
         }
@@ -239,7 +244,7 @@ window.ScimapTissue = (function () {
         const rgb = frame.kind === "brightfield";
         const stats = { tiles: 0, bytes: 0, ms: 0, failed: 0 };
         const items = new Map();          // key -> { item, source, record, pending }
-        const state = { channels: [], imageOpacity: 1, showImage: true, mask: { mode: "none", opacity: 0.45, white: false },
+        const state = { channels: [], imageOpacity: 1, showImage: true, mask: { mode: "none", opacity: 0.6, white: false },
                         lut: null, lutVersion: 0, moving: false, lastView: "" };
         let viewer = null;
         let frameItem = null;
@@ -263,8 +268,8 @@ window.ScimapTissue = (function () {
             maxZoomPixelRatio: MAX_PIXEL_RATIO,
             homeFillsViewer: false,
             preserveImageSizeOnResize: true,
-            animationTime: 0.9,
-            springStiffness: 7.5,
+            // OpenSeadragon's own springs (1.2 s at stiffness 6.5), as the main viewer has them: a drag and a
+            // wheel ease to where they aim, and a drag let go fast carries on (`camera.release`).
             gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: false, flickEnabled: false, scrollToZoom: false },
             gestureSettingsTouch: { flickEnabled: false },
             keyboardNavEnabled: false,
@@ -347,8 +352,7 @@ window.ScimapTissue = (function () {
         }
 
         function maskWanted() {
-            return Boolean(frame.mask && state.mask.mode !== "none" && (state.lut || state.mask.white)
-                && pixelZoom() >= MASK_MIN);
+            return Boolean(frame.mask && state.mask.mode !== "none" && (state.lut || state.mask.white));
         }
 
         function sync() {
@@ -371,7 +375,8 @@ window.ScimapTissue = (function () {
                     return;
                 }
                 if (k === "labels") {
-                    const src = source((level, x, y) => o.labelUrl(level, x, y), "labels", 1, BEYOND);
+                    // Every level, as the main viewer reads its mask: outlines and fills at any zoom.
+                    const src = source((level, x, y) => o.labelUrl(level, x, y), "labels", undefined, BEYOND);
                     addItem(k, src, { composite: "source-over" });
                 } else if (k === "ch:rgb") {
                     const src = source((level, x, y) => o.tileUrl(level, x, y, "rgb"), "rgb");
@@ -463,11 +468,33 @@ window.ScimapTissue = (function () {
 
         // -- the camera the map's own handlers call --------------------------------------------------------------
 
+        // A drag's last moves, for the flick when it is let go: OpenSeadragon's own (flickMinSpeed 120 px/s,
+        // flickMomentum 0.25 s), which its mouse navigation would do if the map did not handle the pointer.
+        const trail = [];
+        const FLICK_MIN = 120, FLICK_S = 0.25;
         const camera = {
             panBy(dx, dy) {
                 if (!viewer) return;
-                viewer.viewport.panBy(viewer.viewport.deltaPointsFromPixels(new OSD.Point(-dx, -dy)), true);
-                viewer.viewport.applyConstraints(true);
+                viewer.viewport.panBy(viewer.viewport.deltaPointsFromPixels(new OSD.Point(-dx, -dy)));
+                viewer.viewport.applyConstraints();
+                const now = performance.now();
+                trail.push([now, dx, dy]);
+                while (trail.length && now - trail[0][0] > 100) trail.shift();
+            },
+            /** The drag is over: a fast one glides on, as in the main viewer. */
+            release() {
+                if (!viewer || trail.length < 2) { trail.length = 0; return; }
+                const now = performance.now();
+                const recent = trail.filter((t) => now - t[0] <= 100);
+                trail.length = 0;
+                if (recent.length < 2) return;
+                const dt = Math.max(16, now - recent[0][0]) / 1000;
+                let sx = 0, sy = 0;
+                for (const [, dx, dy] of recent) { sx += dx; sy += dy; }
+                const vx = sx / dt, vy = sy / dt;
+                if (Math.hypot(vx, vy) < FLICK_MIN) return;
+                viewer.viewport.panBy(viewer.viewport.deltaPointsFromPixels(new OSD.Point(-vx * FLICK_S, -vy * FLICK_S)));
+                viewer.viewport.applyConstraints();
             },
             zoomAt(px, py, factor) {
                 if (!viewer) return;
@@ -589,5 +616,62 @@ window.ScimapTissue = (function () {
         return { table: null, map };
     }
 
-    return { create, supported, lookup, paintLabels, MASK_MIN };
+    /** The cells' look over an image, for a map that is not a ScimapEmbed: the Embed's layer bar (bottom centre,
+     *  glass), Dots / Outlines / Filled when the image has a mask; and an Opacity row on the main viewer's slider,
+     *  which the map puts in its display card (`.sm-emb-dock`), apart from the bar, as every map has it. */
+    function cellsBar(options) {
+        const o = options || {};
+        const state = { mode: o.mode || "outlines", opacity: o.opacity || 0.85, mask: false };
+        const make = (tag, cls, attrs) => {
+            const node = document.createElement(tag);
+            if (cls) node.className = cls;
+            Object.entries(attrs || {}).forEach(([k, v]) => node.setAttribute(k, v));
+            return node;
+        };
+        const node = make("div", "sm-emb-layers sm-glass sm-cells-bar", { role: "group", "aria-label": "Cells" });
+        const seg = make("div", "sm-emb-layer-seg", { role: "radiogroup", "aria-label": "Cells drawn as" });
+        const buttons = [["centroids", "Dots", "Each cell a dot"], ["outlines", "Outlines", "The segmentation mask's outlines"],
+                         ["filled", "Filled", "The segmentation mask, each cell filled in its colour"]].map(([v, label, tip]) => {
+            const b = make("button", "sm-emb-layer", { type: "button", role: "radio", "data-tip": tip });
+            b.textContent = label;
+            b.addEventListener("click", () => { state.mode = v; paint(); if (o.onMode) o.onMode(v); });
+            b.dataset.value = v;
+            seg.append(b);
+            return b;
+        });
+        const mount = make("div", "sm-emb-slider");
+        if (typeof window.PlexoraSlider === "function") {
+            new window.PlexoraSlider(mount, { min: 0.1, max: 1, step: 0.05, value: state.opacity, unit: "", label: "Opacity",
+                onInput: (v) => { state.opacity = Number(v); if (o.onOpacity) o.onOpacity(state.opacity); },
+                onChange: (v) => { state.opacity = Number(v); if (o.onOpacity) o.onOpacity(state.opacity); } });
+        } else {
+            const input = make("input", "sm-emb-input", { type: "range", min: "0.1", max: "1", step: "0.05", "aria-label": "Opacity" });
+            input.value = String(state.opacity);
+            input.addEventListener("input", () => { state.opacity = Number(input.value); if (o.onOpacity) o.onOpacity(state.opacity); });
+            mount.append(input);
+        }
+        const opacityRow = make("div", "sm-emb-dock-row");
+        opacityRow.append(mount);
+        node.append(seg);
+        // A press or a wheel on the bar is not a pan or a zoom of the map under it.
+        ["pointerdown", "wheel", "dblclick"].forEach((t) => node.addEventListener(t, (e) => e.stopPropagation()));
+        function paint() {
+            node.hidden = !state.mask;
+            buttons.forEach((b) => {
+                const on = b.dataset.value === state.mode;
+                b.classList.toggle("is-on", on);
+                b.setAttribute("aria-checked", String(on));
+            });
+        }
+        paint();
+        return {
+            node,
+            opacityRow,
+            get mode() { return state.mask ? state.mode : "centroids"; },
+            get opacity() { return state.opacity; },
+            set(next) { Object.assign(state, next || {}); paint(); },
+        };
+    }
+
+    return { create, supported, lookup, paintLabels, cellsBar, MASK_MIN };
 })();

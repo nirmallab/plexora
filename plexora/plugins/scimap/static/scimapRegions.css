@@ -246,9 +246,10 @@
 
 .sm-rg-map { background: var(--surface-0); min-height: 0; min-width: 0; overflow: hidden; position: relative; }
 .sm-rg-stage { inset: 0; outline: 0; position: absolute; }
-.sm-rg-stage[data-tool="lasso"], .sm-rg-stage[data-tool="polygon"] { cursor: crosshair; }
-.sm-rg-stage[data-tool="pan"], .sm-rg-stage[data-pan] { cursor: grab; }
-.sm-rg-stage:active[data-tool="pan"] { cursor: grabbing; }
+.sm-rg-stage[data-tool="freehand"], .sm-rg-stage[data-tool="polygon"], .sm-rg-stage[data-tool="rectangle"] { cursor: crosshair; }
+.sm-rg-stage[data-tool="select"], .sm-rg-stage[data-pan] { cursor: grab; }
+.sm-rg-stage:active[data-tool="select"] { cursor: grabbing; }
+.sm-rg-stage[data-tool="select"].is-corner { cursor: move; }
 .sm-rg-gl, .sm-rg-ink { height: 100%; inset: 0; position: absolute; width: 100%; }
 .sm-rg-ink { pointer-events: none; }
 .sm-rg-wait {
@@ -266,7 +267,6 @@
 .sm-rg-bar:empty { display: none; }
 .sm-rg-bar.is-left { left: 12px; max-width: calc(50% - 24px); }
 .sm-rg-bar.is-right { right: 12px; }
-.sm-rg-barrule { background: var(--border-subtle); height: 18px; margin: 0 3px; width: 1px; }
 .sm-rg-imgsw { align-items: center; display: flex; gap: 2px; min-width: 0; }
 .sm-rg-imgname {
     align-items: center; background: none; border: 0; border-radius: 7px; color: var(--sm-ink); cursor: pointer; display: inline-flex;
@@ -489,4 +489,79 @@
     background: var(--glass-frosted-bg);
     border-color: var(--glass-frosted-edge);
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+}
+
+
+/* -- the drawing tools: the main viewer's bar (core services/drawToolbar.js) on the ROI map -----------------------
+   viewer.css is not on the notebook page: its rules for the bar, carried over under the map's box (the QC panel's
+   category and Done are not used here). */
+.sm-rg-canvas .plx-draw-bar {
+    -webkit-backdrop-filter: blur(18px) saturate(170%) brightness(1.05);
+    backdrop-filter: blur(18px) saturate(170%) brightness(1.05);
+    align-items: center;
+    animation: plx-draw-bar-in 0.2s ease-out;
+    background: linear-gradient(180deg, rgba(34, 40, 52, 0.66), rgba(12, 16, 22, 0.62) 70%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.03),
+                0 10px 28px rgba(0, 0, 0, 0.36);
+    display: flex;
+    left: 50%;
+    padding: 4px;
+    position: absolute;
+    top: 12px;
+    transition: translate 0.2s ease;
+    translate: var(--plx-draw-bar-shift, -50%) 0;
+    width: max-content;
+    z-index: 7;
+}
+.sm-rg-canvas .plx-draw-bar[hidden] { display: none; }
+@keyframes plx-draw-bar-in {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: none; }
+}
+.sm-rg-canvas .plx-draw-bar-group {
+    background: rgba(0, 0, 0, 0.28); border-radius: 999px; display: flex; flex: 0 0 auto; gap: 2px; padding: 3px;
+}
+.sm-rg-canvas .plx-draw-bar-button {
+    align-items: center; background: transparent; border: 0; border-radius: 999px; color: rgba(255, 255, 255, 0.80);
+    cursor: pointer; display: inline-flex; flex: 0 0 auto; height: 34px; justify-content: center; padding: 0;
+    transition: background 0.12s ease, box-shadow 0.12s ease, color 0.12s ease, opacity 0.12s ease, transform 0.12s ease;
+    width: 34px;
+}
+.sm-rg-canvas .plx-draw-bar-button svg { height: 17px; width: 17px; }
+.sm-rg-canvas .plx-draw-bar-button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.10); color: #ffffff; }
+.sm-rg-canvas .plx-draw-bar-button:active:not(:disabled) { transform: scale(0.94); }
+.sm-rg-canvas .plx-draw-bar-button:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--accent-channel, #0284c7), 0 0 0 2px var(--accent-channel-soft, rgba(2, 132, 199, 0.3));
+    outline: none;
+}
+.sm-rg-canvas .plx-draw-bar-button.is-active,
+.sm-rg-canvas .plx-draw-bar-button[aria-checked="true"] {
+    background: color-mix(in srgb, var(--accent-channel, #0284c7) 30%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-channel, #0284c7) 65%, transparent);
+    color: #ffffff;
+}
+.sm-rg-canvas .plx-draw-bar-button:disabled { cursor: default; opacity: 0.35; }
+.sm-rg-canvas .plx-draw-bar-name {
+    background: rgba(12, 16, 22, 0.86); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32); color: #ffffff; font-size: 12px; font-weight: 500; left: 50%;
+    line-height: 16px; opacity: 0; padding: 3px 10px; pointer-events: none; position: absolute; top: calc(100% + 8px);
+    transform: translate(-50%, -2px); transition: opacity 0.12s ease, transform 0.12s ease; white-space: nowrap;
+}
+.sm-rg-canvas .plx-draw-bar-name.is-shown { opacity: 1; transform: translate(-50%, 0); transition: none; }
+/* Magic select's drawer: folded (it opens only where magic select is offered). */
+.sm-rg-canvas .plx-draw-bar-drawer { display: grid; grid-template-columns: 0fr; opacity: 0; }
+.sm-rg-canvas .plx-draw-bar-drawer-inner { display: flex; min-width: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+    .sm-rg-canvas .plx-draw-bar { animation: none; transition: none; }
+}
+
+/* Over the image the slider takes the glass's light ink (scimap.css sets the notebook's dark ink on the slider itself). */
+.sm-rg-canvas.has-image .sm-rg-dock .plx-slider {
+    --plx-slider-accent: rgba(255, 255, 255, 0.92);
+    --plx-slider-rail: rgba(255, 255, 255, 0.24);
+    --plx-slider-halo: rgba(255, 255, 255, 0.12);
+    --plx-slider-halo-active: rgba(255, 255, 255, 0.2);
+    --plx-slider-ring-gap: rgba(16, 20, 28, 0.9);
 }

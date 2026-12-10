@@ -2593,15 +2593,37 @@
     display: inline-flex;
 }
 
-/* The panel, in the bar's place: Channels, the search, a row per channel; the open row shows its contrast. */
+/* The panel, under the bar: the search, a row per channel; the open row shows its contrast. The bar's arrow
+   stays put and turns over, so the click that opened the panel closes it again. */
 .sm-chan-panel {
+    animation: sm-chan-open 0.16s ease-out;
     display: flex;
+    flex: 0 1 auto;
     flex-direction: column;
     gap: 8px;
     max-height: 100%;
     min-height: 0;
     padding: 8px;
+    transform-origin: top left;
     width: 272px;
+}
+
+@keyframes sm-chan-open {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+}
+
+.sm-chan-bar > .sm-chan-btn svg {
+    transition: transform 0.16s ease-out;
+}
+
+.sm-chan-bar > .sm-chan-btn[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-chan-panel { animation: none; }
+    .sm-chan-bar > .sm-chan-btn svg { transition: none; }
 }
 
 .sm-chan-panel > * {
@@ -2615,20 +2637,6 @@
 .sm-chan-bar[hidden] {
     display: none;
 }
-
-.sm-chan-top {
-    align-items: center;
-    display: flex;
-    gap: 8px;
-    padding: 2px 0 0 6px;
-}
-
-.sm-chan-title {
-    flex: 1;
-    font-size: 13.5px;
-    font-weight: 600;
-}
-
 
 .sm-chan-find {
     align-items: center;
@@ -3376,4 +3384,24 @@
     background: var(--glass-frosted-bg);
     border-color: var(--glass-frosted-edge);
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+}
+
+/* The cells bar of a map that is not an Embed (ScimapTissue.cellsBar: the Subsets and ROI maps): the layer bar's
+   look; its Opacity sits in the map's display card, as on every map. */
+.sm-cells-bar {
+    color: var(--glass-ink, #fff);
+    max-width: calc(100% - 16px);
+}
+
+.sm-cells-bar[hidden] {
+    display: none;
+}
+
+/* Over the image the slider takes the glass's light ink (scimap.css sets the notebook's dark ink on the slider itself). */
+.sm-emb.has-image .sm-emb-dock.sm-glass .plx-slider {
+    --plx-slider-accent: rgba(255, 255, 255, 0.92);
+    --plx-slider-rail: rgba(255, 255, 255, 0.24);
+    --plx-slider-halo: rgba(255, 255, 255, 0.12);
+    --plx-slider-halo-active: rgba(255, 255, 255, 0.2);
+    --plx-slider-ring-gap: rgba(16, 20, 28, 0.9);
 }

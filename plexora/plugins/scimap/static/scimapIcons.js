@@ -108,6 +108,10 @@ window.ScimapIcons = (function () {
         arrowL: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
         nucleus: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/>',
         fileTable: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h8M12 13v4"/>',
+        // The ROI map's drawing tools (the main viewer's draw bar: Select, Polygon, Rectangle; Freehand is `pen`).
+        hand: '<path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>',
+        polygon: '<path d="M12 3 21 9.5 17.5 20h-11L3 9.5z"/><circle cx="12" cy="3" r="1.3"/><circle cx="21" cy="9.5" r="1.3"/><circle cx="17.5" cy="20" r="1.3"/><circle cx="6.5" cy="20" r="1.3"/><circle cx="3" cy="9.5" r="1.3"/>',
+        square: '<rect x="4" y="4" width="16" height="16" rx="1.5"/>',
     };
 
     function svg(name, extra) {

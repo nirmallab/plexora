@@ -89,6 +89,19 @@ window.ScimapRegionSheet = (function () {
     function writePoint(v) {
         try { window.localStorage.setItem(POINT_KEY, String(v)); } catch (err) { /* this session only */ }
     }
+    // The cells' opacity, and how they are drawn over an image (dots, the mask's outlines or fills), kept as the
+    // point size is.
+    const LOOK_KEY = "plexora:scimap-regions:cells";
+    function readLook() {
+        try {
+            const v = JSON.parse(window.localStorage.getItem(LOOK_KEY) || "{}") || {};
+            return { opacity: v.opacity >= 0.1 && v.opacity <= 1 ? v.opacity : 1,
+                     mask: ["centroids", "outlines", "filled"].includes(v.mask) ? v.mask : "outlines" };
+        } catch (err) { return { opacity: 1, mask: "outlines" }; }
+    }
+    function writeLook(v) {
+        try { window.localStorage.setItem(LOOK_KEY, JSON.stringify(v)); } catch (err) { /* this session only */ }
+    }
 
     // A marker's colour map (scimapColormaps.js, shared with every scatter of the notebook), kept per person
     // as the point size is.
@@ -133,7 +146,7 @@ window.ScimapRegionSheet = (function () {
         if (!kept.has(nbId)) kept.set(nbId, blank());
         const W = kept.get(nbId);
         const S = { setup: null, image: null, view: "list", search: "", source: "all", focus: null, hover: null,
-            tool: o.mode === "draw" ? "lasso" : "pan", coords: new Map(), counts: new Map(), loaded: new Set(),
+            tool: o.mode === "draw" ? "freehand" : "select", coords: new Map(), counts: new Map(), loaded: new Set(),
             outlines: new Map(), drawing: null, redraw: null, seq: 0, saving: false, error: null,
             base: new Map(), info: null, colorBy: "", colorData: new Map(), colorSeq: 0, point: readPoint(), cmap: readCmap(),
             adding: new Set(), mode: readMode() };
@@ -174,10 +187,16 @@ window.ScimapRegionSheet = (function () {
         const zooms = h("div.sm-emb-zooms.sm-glass.sm-rg-zooms", null,
             zb("plus", "Zoom in", () => { if (gl) { const r = stage.getBoundingClientRect(); cam().zoomAt(r.width / 2, r.height / 2, 1.5); } }),
             zb("minus", "Zoom out", () => { if (gl) { const r = stage.getBoundingClientRect(); cam().zoomAt(r.width / 2, r.height / 2, 1 / 1.5); } }),
-            zb("fit", "Fit  F", () => gl && cam().fit(true)),
+            zb("fit", "Fit  0", () => gl && cam().fit(true)),
             zb("external", "Open in the image viewer, to draw there with its tools", () => shareToViewer()));
         ["pointerdown", "wheel", "dblclick"].forEach((t) => zooms.addEventListener(t, (e) => e.stopPropagation()));
-        const canvasBox = h("div.sm-rg-canvas", null, stage, zooms, barSize, status, mapWait);
+        // Dots, Outlines or Filled over an image with a mask: the layer bar every map has (ScimapTissue.cellsBar).
+        const look = readLook();
+        const cellsBar = window.ScimapTissue && window.ScimapTissue.cellsBar ? window.ScimapTissue.cellsBar({
+            mode: look.mask, opacity: look.opacity,
+            onMode: (v) => { look.mask = v; writeLook(look); recolor(); },
+        }) : null;
+        const canvasBox = h("div.sm-rg-canvas", null, stage, zooms, barSize, cellsBar ? cellsBar.node : null, status, mapWait);
         const map = h("main.sm-rg-map", null, topBar, h("div.sm-rg-mapbody", null, canvasBox, keyCol));
         // The map's size changes with the key column, not only with the window.
         const stageSize = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (gl) gl.redraw(); if (tissue) tissue.resize(); }) : null;
@@ -198,6 +217,7 @@ window.ScimapRegionSheet = (function () {
                 if (picker) picker.destroy();
                 closeImage();
                 if (chanUi) chanUi.destroy();
+                if (drawBar) drawBar.destroy();
                 if (S.gl) S.gl.destroy();
             },
         });
@@ -275,6 +295,7 @@ window.ScimapRegionSheet = (function () {
             tissue.setChannels(channels);
             const ui = channelControls();
             if (ui) ui.set(frame, channels);
+            recolor();
         }
 
         function closeImage() {
@@ -286,15 +307,47 @@ window.ScimapRegionSheet = (function () {
             canvasBox.classList.remove("has-image");
             if (chanUi) chanUi.hide();
             if (gl) { gl.setStyle({ floor: 0, fill: 0 }); gl.fit(false); }
+            recolor();
         }
         window.addEventListener("resize", onResize);
+
+        // -- the image's mask, coloured as the cells are ----------------------------------------------------------
+        let identity = null, identityLoad = null;
+        function loadIdentity() {
+            if (identity || identityLoad) return;
+            const data = new window.ScimapEmbed.Data(window.ScimapApi.url(""), nbId);
+            identityLoad = data.info().then((info) => data.identity(info.stamp)).then((got) => {
+                identity = { projects: got.meta.projects, codes: got.arrays.codes, labels: got.arrays.labels };
+                recolor();
+            }).catch(() => { identityLoad = null; });
+        }
+
+        /** Outlines or Filled: the mask in the cells' colours at every zoom, and no dot over it; Dots, or no mask,
+         *  the dots alone. */
+        function paintMaskCells(colors) {
+            const hasMask = Boolean(tissue && tissue.frame.mask);
+            if (cellsBar) cellsBar.set({ mask: hasMask });
+            const mode = cellsBar ? cellsBar.mode : "centroids";
+            let masked = false;
+            if (tissue && hasMask && mode !== "centroids") {
+                if (!identity) loadIdentity();
+                const code = identity ? identity.projects.indexOf(tissue.frame.project) : -1;
+                if (code >= 0 && identity.labels.length === (colors.length >> 2)) {
+                    tissue.setCells(window.ScimapTissue.lookup(identity, code, colors, null, null));
+                    tissue.setMask({ mode });
+                    masked = true;
+                }
+            }
+            if (tissue && !masked) tissue.setMask({ mode: "none" });
+            glCanvas.style.visibility = masked ? "hidden" : "";
+        }
 
         function close() { sheet.close(); }
 
         function go(mode) {
             if (mode === "import") { S.view = "import"; paintSide(); return; }
             if (mode === "plexora") { openPlexora(); return; }
-            if (mode === "draw") { S.view = "list"; setTool("lasso"); paintSide(); return; }
+            if (mode === "draw") { S.view = "list"; setTool("freehand"); paintSide(); return; }
             S.view = "list";
             paintSide();
         }
@@ -304,6 +357,8 @@ window.ScimapRegionSheet = (function () {
             if (S.drawing) { S.drawing = null; paintInk(); paintStatus(); return true; }
             if (document.querySelector(".sm-rg-namer")) { UI().close(); return true; }
             if (S.redraw) { S.redraw = null; paintStatus(); return true; }
+            // As in the viewer: a drawing first, then the picked ROI, then the sheet.
+            if (S.focus) { S.focus = null; recolor(); paintInk(); paintSide(); return true; }
             if (S.view !== "list") { back(); return true; }
             return false;
         }
@@ -663,7 +718,7 @@ window.ScimapRegionSheet = (function () {
                 h("span.sm-rg-empty-icon", null, icon("map")),
                 h("strong", null, "No ROIs yet"),
                 h("p", null, "Draw around cells on the map with the lasso or polygon, or import ROIs above."),
-                button("Start drawing", { class: "sm-btn-sm", kind: "primary", icon: "lasso", onclick: () => setTool("lasso") }));
+                button("Start drawing", { class: "sm-btn-sm", kind: "primary", icon: "lasso", onclick: () => setTool("freehand") }));
         }
 
         function imageIsOpen(image, first) {
@@ -1416,7 +1471,11 @@ window.ScimapRegionSheet = (function () {
                     if (m[i]) { colors[i * 4] = cr; colors[i * 4 + 1] = cg; colors[i * 4 + 2] = cb; colors[i * 4 + 3] = 235; }
                 }
             });
+            // The Opacity set in the display card, on the dots and the mask alike.
+            const k = look.opacity;
+            if (k < 1) for (let i = 3; i < colors.length; i += 4) colors[i] = Math.round(colors[i] * k);
             gl.setColors(colors);
+            paintMaskCells(colors);
             const focused = here.find((r) => r.key === S.focus);
             const flags = new Uint8Array(count);
             if (focused) {
@@ -1528,7 +1587,19 @@ window.ScimapRegionSheet = (function () {
                 // A marker's colour map under it, only while a marker colours the cells.
                 cmapStrip = CM().strip({ value: S.cmap, onChange: (name) => setCmap(name) });
                 cmapBlock = h("div.sm-rg-cmap", { hidden: true }, h("span.sm-rg-docktitle", null, "Color map"), cmapStrip.node);
-                barSize.append(h("span.sm-rg-docktitle", null, "Point size"), mount, cmapBlock);
+                // Opacity under Point size, as the other maps' display cards have it.
+                const fade = h("div.sm-rg-slider");
+                barSize.append(h("span.sm-rg-docktitle", null, "Point size"), mount, h("span.sm-rg-docktitle", null, "Opacity"), fade, cmapBlock);
+                const setLook = (v) => { look.opacity = Math.max(0.1, Math.min(1, v)); writeLook(look); recolor(); };
+                if (typeof window.PlexoraSlider === "function") {
+                    new window.PlexoraSlider(fade, { min: 0.1, max: 1, step: 0.05, value: look.opacity, decimals: 2, unit: "",
+                        ariaLabel: "Opacity", onInput: (v) => setLook(Number(v)), onChange: (v) => setLook(Number(v)) });
+                } else {
+                    const range = h("input.sm-rg-range", { type: "range", min: "0.1", max: "1", step: "0.05", value: String(look.opacity),
+                        "aria-label": "Opacity" });
+                    range.addEventListener("input", () => setLook(parseFloat(range.value)));
+                    fade.append(range);
+                }
                 if (typeof window.PlexoraSlider === "function") {
                     new window.PlexoraSlider(mount, { min: 0.3, max: 3, step: 0.1, value: S.point, decimals: 1, unit: "×",
                         ariaLabel: "Point size", onInput: (v) => setPoint(Number(v)), onChange: (v) => setPoint(Number(v)) });
@@ -1651,7 +1722,8 @@ window.ScimapRegionSheet = (function () {
             here.forEach((r) => {
                 const color = r.color || colorOf(r.category);
                 const strong = r.key === S.focus || r.key === S.hover;
-                trace(r.geometry);
+                const shape = S.editing && S.editing.key === r.key ? S.editing.geometry : r.geometry;
+                trace(shape);
                 g.setLineDash(r.used ? (r.kind === "stored" ? [] : [6, 4]) : [3, 4]);
                 if (r.used) {
                     g.globalAlpha = strong ? 0.16 : 0.07;
@@ -1664,8 +1736,24 @@ window.ScimapRegionSheet = (function () {
                 g.stroke();
                 g.globalAlpha = 1;
                 g.setLineDash([]);
-                if (strong || r.kind !== "stored") labelAt(g, r, color);
+                if (strong || r.kind !== "stored") labelAt(g, Object.assign({}, r, { geometry: shape }), color);
             });
+            // The picked ROI's corners, with Select: each one a handle, as the viewer draws them.
+            const editing = editable();
+            if (editing) {
+                const ring = (S.editing && S.editing.key === editing.key ? S.editing.geometry : editing.geometry).coordinates[0];
+                const color = editing.color || colorOf(editing.category);
+                ring.slice(0, -1).forEach(([x, y]) => {
+                    const [sx, sy] = gl.toScreen(x, y);
+                    g.beginPath();
+                    g.arc(sx, sy, 4.5, 0, Math.PI * 2);
+                    g.fillStyle = "#ffffff";
+                    g.strokeStyle = color;
+                    g.lineWidth = 1.6;
+                    g.fill();
+                    g.stroke();
+                });
+            }
             // A file being placed: its outlines, dashed, before they are added.
             if (S.view === "import") {
                 W.files.forEach((f) => {
@@ -1721,6 +1809,7 @@ window.ScimapRegionSheet = (function () {
                     const [px, py] = gl.toScreen(S.drawing.pointer[0], S.drawing.pointer[1]);
                     g.lineTo(px, py);
                 }
+                if (S.drawing.kind === "rect") g.closePath();
                 g.lineWidth = 2;
                 g.strokeStyle = "#1d2939";
                 g.setLineDash(S.drawing.kind === "polygon" ? [] : [5, 3]);
@@ -1779,12 +1868,8 @@ window.ScimapRegionSheet = (function () {
                     onChange: (v) => showImage(v) });
                 if (stepper) imageSlot.append(stepper);
             }
-            const tools = UI().segmented({ label: "Map tool", value: S.tool, className: "sm-rg-toolseg",
-                choices: [{ value: "pan", icon: "grip", tip: "Move and pick  V" }, { value: "lasso", icon: "lasso", tip: "Lasso: drag around cells  L" },
-                    { value: "polygon", icon: "pen", tip: "Polygon: click the corners, click the first to close  P" }],
-                onChange: (v) => setTool(v) });
-            toolSlot.append(tools.node,
-                h("span.sm-rg-barrule"),
+            paintDrawBar();
+            toolSlot.append(
                 h("button.sm-icon-btn", { type: "button", "aria-label": "Undo", "data-tooltip": W.undo.length ? "Undo " + W.undo[W.undo.length - 1].what + "  ⌘Z" : "Nothing to undo",
                     disabled: !W.undo.length || null, onclick: () => undoLast() }, icon("undo")),
                 h("button.sm-icon-btn", { type: "button", "aria-label": "Redo", "data-tooltip": "Redo  ⇧⌘Z", disabled: !W.redo.length || null,
@@ -1809,18 +1894,55 @@ window.ScimapRegionSheet = (function () {
         }
 
         function setTool(tool) {
-            S.tool = tool;
+            S.tool = TOOLS.some((t) => t.id === tool) ? tool : "select";
             S.drawing = null;
-            stage.dataset.tool = tool;
+            S.editing = null;
+            stage.dataset.tool = S.tool;
             paintBars();
             paintStatus();
             paintInk();
         }
 
+        // -- the drawing tools: the main viewer's own bar (core services/drawToolbar.js), on this map -----------------
+        // Select (a click picks an ROI, a drag on it moves it, a drag on a corner of the picked one moves that corner,
+        // a drag elsewhere pans), Polygon, Freehand and Rectangle, with the viewer's keys: V P F R.
+        const TOOLS = [
+            { id: "select", icon: "hand", label: "Select  V" },
+            { id: "polygon", icon: "polygon", label: "Polygon  P" },
+            { id: "freehand", icon: "pen", label: "Freehand  F" },
+            { id: "rectangle", icon: "square", label: "Rectangle  R" },
+        ];
+        let drawBar = null;
+        let drawBarLoad = null;
+        /** The viewer page loads the bar; the notebook page loads it the first time the ROIs sheet opens. */
+        function drawBarClass() {
+            if (window.PlexoraDrawBar) return Promise.resolve(window.PlexoraDrawBar);
+            if (!drawBarLoad) {
+                drawBarLoad = new Promise((resolve) => {
+                    const script = document.createElement("script");
+                    script.src = (window.PLEXORA_BASE_URL || "") + "/client/src/js/services/drawToolbar.js";
+                    script.onload = () => resolve(window.PlexoraDrawBar || null);
+                    script.onerror = () => resolve(null);
+                    document.head.append(script);
+                });
+            }
+            return drawBarLoad;
+        }
+        function paintDrawBar() {
+            if (drawBar) { drawBar.render(S.tool); return; }
+            drawBarClass().then((Bar) => {
+                if (!Bar || drawBar || !canvasBox.isConnected) return;
+                drawBar = new Bar({ id: "sm_rg_draw_bar", buttonId: "sm_rg_draw_tool", label: "Drawing tools", tools: TOOLS,
+                    host: canvasBox, glyph: (name) => icon(name, "sm"), onTool: (id) => setTool(id) });
+                drawBar.show();
+                drawBar.render(S.tool);
+            });
+        }
+
         function startRedraw(r) {
             S.redraw = r.key;
             if (r.image !== S.image) showImage(r.image);
-            setTool("lasso");
+            setTool("freehand");
         }
 
         function paintStatus() {
@@ -1829,10 +1951,13 @@ window.ScimapRegionSheet = (function () {
             if (S.redraw) {
                 const r = rows().find((x) => x.key === S.redraw);
                 text = [icon("lasso", "xs"), "Draw the new outline of ", h("strong", null, r ? label(r) : "the ROI"), h("span.sm-rg-key", null, "Esc cancels")];
-            } else if (S.tool === "lasso") {
-                text = [icon("lasso", "xs"), "Drag around the cells of an ROI", h("span.sm-rg-key", null, "Space pans")];
+            } else if (S.tool === "freehand") {
+                text = [icon("pen", "xs"), "Drag around the cells of an ROI", h("span.sm-rg-key", null, "Space pans")];
+            } else if (S.tool === "rectangle") {
+                text = [icon("square", "xs"), "Drag from one corner to the other", h("span.sm-rg-key", null, "Space pans")];
             } else if (S.tool === "polygon") {
-                text = [icon("pen", "xs"), S.drawing ? "Click the first corner to close" : "Click the corners of an ROI", h("span.sm-rg-key", null, "Esc cancels")];
+                text = [icon("polygon", "xs"), S.drawing ? "Click the first corner, or Enter, to close" : "Click the corners of an ROI",
+                    h("span.sm-rg-key", null, "Backspace undoes a corner")];
             } else {
                 const r = rows().find((x) => x.key === S.focus && x.image === S.image);
                 if (r) text = [h("span.sm-rg-swatch", { style: { background: r.color || colorOf(r.category) } }), h("strong", null, label(r)),
@@ -1854,12 +1979,48 @@ window.ScimapRegionSheet = (function () {
             cam().zoomAt(x, y, Math.exp(-e.deltaY * 0.0015));
         }, { passive: false });
 
+        /** The picked ROI when Select can reshape it: one outline of one ring (a polygon), drawn here or stored, not a
+         *  quality-control region and not a file still being placed. */
+        function editable() {
+            if (S.tool !== "select") return null;
+            const r = rows().find((x) => x.key === S.focus && x.image === S.image && x.used && x.geometry);
+            if (!r || r.qc || r.kind === "file") return null;
+            const g = r.geometry;
+            return g && g.type === "Polygon" && g.coordinates.length === 1 ? r : null;
+        }
+
+        /** The corner of the picked ROI within reach of the pointer (9 screen pixels, as the viewer grabs), or -1. */
+        function cornerAt(r, x, y) {
+            const ring = r.geometry.coordinates[0];
+            let best = -1, near = 9;
+            for (let i = 0; i < ring.length - 1; i += 1) {
+                const [sx, sy] = gl.toScreen(ring[i][0], ring[i][1]);
+                const d = Math.hypot(sx - x, sy - y);
+                if (d <= near) { near = d; best = i; }
+            }
+            return best;
+        }
+
+        /** The smallest ROI under the pointer: one drawn inside another stays pickable. */
+        function roiAt(at) {
+            const [dx, dy] = gl.toData(at[0], at[1]);
+            return rows().filter((r) => r.image === S.image && r.geometry && r.used)
+                .filter((r) => { const b = G().bounds(r.geometry); return b && dx >= b[0] && dx <= b[2] && dy >= b[1] && dy <= b[3]
+                    && G().inside(dx, dy, G().rings(r.geometry)); })
+                .sort((a, b) => G().area(a.geometry) - G().area(b.geometry))[0] || null;
+        }
+
+        function moved(geometry, dx, dy) {
+            return { type: "Polygon", coordinates: geometry.coordinates.map((ring) => ring.map(([x, y]) => [x + dx, y + dy])) };
+        }
+
         stage.addEventListener("pointerdown", (e) => {
-            if (!gl || !S.coords.has(S.image) || e.button !== 0) return;
+            if (!gl || !S.coords.has(S.image)) return;
+            if (e.button !== 0 && e.button !== 1) return;
             stage.focus({ preventScroll: true });
             const [x, y] = local(e);
-            const drawing = (S.tool === "lasso" || S.tool === "polygon") && !spaceHeld;
-            if (drawing && S.tool === "polygon") {
+            const pan = e.button === 1 || spaceHeld;
+            if (!pan && S.tool === "polygon") {
                 const p = gl.toData(x, y);
                 if (!S.drawing) S.drawing = { kind: "polygon", path: [p] };
                 else {
@@ -1872,21 +2033,68 @@ window.ScimapRegionSheet = (function () {
                 return;
             }
             stage.setPointerCapture(e.pointerId);
-            press = { x, y, moved: false, lasso: drawing && S.tool === "lasso" };
-            if (press.lasso) S.drawing = { kind: "lasso", path: [gl.toData(x, y)] };
+            press = { x, y, sx: x, sy: y, moved: false, kind: "pan" };
+            if (pan) return;
+            if (S.tool === "freehand") {
+                press.kind = "freehand";
+                S.drawing = { kind: "lasso", path: [gl.toData(x, y)] };
+            } else if (S.tool === "rectangle") {
+                press.kind = "rectangle";
+                const p = gl.toData(x, y);
+                S.drawing = { kind: "rect", start: p, path: [p, p, p, p] };
+            } else if (S.tool === "select") {
+                const r = editable();
+                const corner = r ? cornerAt(r, x, y) : -1;
+                if (r && corner >= 0) {
+                    press.kind = "corner";
+                    press.roi = r;
+                    press.corner = corner;
+                } else {
+                    const hit = roiAt([x, y]);
+                    const g = hit && hit.geometry;
+                    if (hit && !hit.qc && hit.kind !== "file" && g && g.type === "Polygon") {
+                        press.kind = "move";
+                        press.roi = hit;
+                        press.origin = gl.toData(x, y);
+                    }
+                }
+            }
         });
 
         stage.addEventListener("pointermove", (e) => {
             if (!gl) return;
             const [x, y] = local(e);
             if (S.drawing && S.drawing.kind === "polygon") { S.drawing.pointer = gl.toData(x, y); paintInk(); }
-            if (!press) return;
-            if (Math.hypot(x - press.x, y - press.y) > 3) press.moved = true;
-            if (press.lasso) {
+            if (!press) {
+                // The corners of the picked ROI take the pointer: the cursor says so.
+                const r = editable();
+                stage.classList.toggle("is-corner", Boolean(r && cornerAt(r, x, y) >= 0));
+                return;
+            }
+            if (Math.hypot(x - press.sx, y - press.sy) > 3) press.moved = true;
+            if (press.kind === "freehand") {
                 const last = S.drawing.path[S.drawing.path.length - 1];
                 const p = gl.toData(x, y);
                 const [lx, ly] = gl.toScreen(last[0], last[1]);
                 if (Math.hypot(lx - x, ly - y) >= 2) { S.drawing.path.push(p); paintInk(); }
+            } else if (press.kind === "rectangle") {
+                const [ax, ay] = S.drawing.start;
+                const [bx, by] = gl.toData(x, y);
+                S.drawing.path = [[ax, ay], [bx, ay], [bx, by], [ax, by]];
+                paintInk();
+            } else if (press.kind === "corner") {
+                if (!press.moved) return;
+                const ring = press.roi.geometry.coordinates[0].map((p) => p.slice());
+                const p = gl.toData(x, y);
+                ring[press.corner] = p;
+                if (press.corner === 0) ring[ring.length - 1] = p.slice();
+                S.editing = { key: press.roi.key, geometry: { type: "Polygon", coordinates: [ring] } };
+                paintInk();
+            } else if (press.kind === "move") {
+                if (!press.moved) return;
+                const [px, py] = gl.toData(x, y);
+                S.editing = { key: press.roi.key, geometry: moved(press.roi.geometry, px - press.origin[0], py - press.origin[1]) };
+                paintInk();
             } else {
                 cam().panBy(x - press.x, y - press.y);
                 press.x = x;
@@ -1898,36 +2106,71 @@ window.ScimapRegionSheet = (function () {
             if (!press) return;
             const was = press;
             press = null;
-            if (was.lasso) {
+            if (was.kind === "freehand") {
                 const path = S.drawing ? S.drawing.path.slice() : [];
                 S.drawing = null;
                 if (path.length >= 3 && was.moved) finish(path);
                 else paintInk();
                 return;
             }
-            if (!was.moved) pick(local(e));
+            if (was.kind === "rectangle") {
+                const path = S.drawing ? S.drawing.path.slice() : [];
+                S.drawing = null;
+                if (was.moved) finish(path);
+                else paintInk();
+                return;
+            }
+            if ((was.kind === "corner" || was.kind === "move") && was.moved && S.editing) {
+                const geometry = S.editing.geometry;
+                S.editing = null;
+                S.focus = was.roi.key;
+                reshape(was.roi, geometry);
+                return;
+            }
+            S.editing = null;
+            if (was.moved) { if (was.kind === "pan" && cam().release) cam().release(); paintInk(); }
+            else pick(local(e));
         });
 
         stage.addEventListener("dblclick", (e) => {
             if (S.drawing && S.drawing.kind === "polygon" && S.drawing.path.length >= 3) { e.preventDefault(); finish(S.drawing.path.slice()); }
         });
 
-        stage.addEventListener("keydown", (e) => {
-            const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
-            if (typing) return;
-            if (e.key === " ") { spaceHeld = true; stage.dataset.pan = "1"; e.preventDefault(); return; }
+        // The main viewer's keys (roiTools.js keyDown): V P F R for the tools, Enter closes a polygon, Backspace takes
+        // back its last corner, else Backspace or Delete deletes the picked ROI; 0 fits.
+        // On the whole sheet, as the viewer's keys work wherever the focus is on its page: never in a text field, a
+        // menu or the namer.
+        sheet.el.addEventListener("keydown", (e) => {
+            const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+            if (typing || e.defaultPrevented || document.querySelector(".sm-rg-namer, .sm-ui-pop, .sm-menu")) return;
+            // Space pans over the map; on a button of the list it is that button's own.
+            if (e.key === " ") { if (canvasBox.contains(e.target)) { spaceHeld = true; stage.dataset.pan = "1"; e.preventDefault(); } return; }
             if (e.metaKey || e.ctrlKey || e.altKey) return;
-            const key = e.key.toLowerCase();
-            if (key === "v") setTool("pan");
-            else if (key === "l") setTool("lasso");
-            else if (key === "p") setTool("polygon");
-            else if (key === "f" && gl) cam().fit(true);
-            else if ((e.key === "Delete" || e.key === "Backspace") && S.focus) {
+            const poly = S.drawing && S.drawing.kind === "polygon" ? S.drawing : null;
+            if (e.key === "Enter" && poly) {
+                e.preventDefault();
+                if (poly.path.length >= 3) finish(poly.path.slice());
+                return;
+            }
+            if (e.key === "Backspace" && poly) {
+                e.preventDefault();
+                poly.path.pop();
+                if (!poly.path.length) S.drawing = null;
+                paintInk();
+                paintStatus();
+                return;
+            }
+            if ((e.key === "Delete" || e.key === "Backspace") && S.focus) {
                 const r = rows().find((x) => x.key === S.focus);
                 if (r) { e.preventDefault(); remove(r); }
+                return;
             }
+            const key = e.key.toLowerCase();
+            const tool = { v: "select", p: "polygon", f: "freehand", r: "rectangle" }[key];
+            if (tool) { e.preventDefault(); setTool(tool); }
+            else if (key === "0" && gl) cam().fit(true);
         });
-        stage.addEventListener("keyup", (e) => { if (e.key === " ") { spaceHeld = false; delete stage.dataset.pan; } });
+        sheet.el.addEventListener("keyup", (e) => { if (e.key === " ") { spaceHeld = false; delete stage.dataset.pan; } });
 
         // Undo and redo anywhere on the sheet but in a text field.
         sheet.el.addEventListener("keydown", (e) => {
@@ -1939,12 +2182,7 @@ window.ScimapRegionSheet = (function () {
         });
 
         function pick(at) {
-            const [dx, dy] = gl.toData(at[0], at[1]);
-            const here = rows().filter((r) => r.image === S.image && r.geometry && r.used);
-            // The smallest region under the pointer: one drawn inside another stays pickable.
-            const hit = here.filter((r) => { const b = G().bounds(r.geometry); return b && dx >= b[0] && dx <= b[2] && dy >= b[1] && dy <= b[3]
-                && G().inside(dx, dy, G().rings(r.geometry)); })
-                .sort((a, b) => G().area(a.geometry) - G().area(b.geometry))[0];
+            const hit = roiAt(at);
             S.focus = hit ? hit.key : null;
             recolor();
             paintInk();
@@ -1964,7 +2202,7 @@ window.ScimapRegionSheet = (function () {
                 const r = rows().find((x) => x.key === S.redraw);
                 S.redraw = null;
                 if (r) reshape(r, geometry);
-                setTool("pan");
+                setTool("select");
                 return;
             }
             namer(geometry);
@@ -1988,6 +2226,7 @@ window.ScimapRegionSheet = (function () {
                 const chosen = name.value.trim();
                 UI().close();
                 addDraft(geometry, chosen, category);
+                stage.focus({ preventScroll: true });
             };
             catBtn.addEventListener("click", (e) => {
                 e.stopPropagation();

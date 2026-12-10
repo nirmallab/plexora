@@ -150,6 +150,10 @@ window.ScimapImageNav = (function () {
             if (e.key === "Enter" && rows.length) pick(rows[0].v);
         });
         list.addEventListener("scroll", paintRows, { passive: true });
+        // The rows drawn are the ones on screen when painted: a list that grows afterwards (its section opening,
+        // the column resized) draws again, or rows above an old scroll position are left blank.
+        const sized = typeof ResizeObserver === "function" ? new ResizeObserver(() => paintRows()) : null;
+        if (sized) sized.observe(list);
         list.addEventListener("keydown", (e) => {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); step(e.key === "ArrowDown" ? 1 : -1); }
         });
@@ -187,7 +191,7 @@ window.ScimapImageNav = (function () {
                 paintList(true);
             },
             step,
-            destroy() { root.remove(); chip.remove(); },
+            destroy() { if (sized) sized.disconnect(); root.remove(); chip.remove(); },
         };
     }
 
