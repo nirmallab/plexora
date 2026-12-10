@@ -98,8 +98,9 @@ window.ScimapRegionSheet = (function () {
         try {
             const v = JSON.parse(window.localStorage.getItem(LOOK_KEY) || "{}") || {};
             return { opacity: v.opacity >= 0.1 && v.opacity <= 1 ? v.opacity : 1,
-                     mask: ["centroids", "outlines", "filled"].includes(v.mask) ? v.mask : "outlines" };
-        } catch (err) { return { opacity: 1, mask: "outlines" }; }
+                     mask: ["centroids", "outlines", "filled"].includes(v.mask) ? v.mask : "outlines",
+                     show: ["image", "overlay"].includes(v.show) ? v.show : "both" };
+        } catch (err) { return { opacity: 1, mask: "outlines", show: "both" }; }
     }
     function writeLook(v) {
         try { window.localStorage.setItem(LOOK_KEY, JSON.stringify(v)); } catch (err) { /* this session only */ }
@@ -156,7 +157,7 @@ window.ScimapRegionSheet = (function () {
             base: new Map(), info: null, colorBy: "", colorData: new Map(), colorSeq: 0, point: readPoint(), cmap: readCmap(),
             adding: new Set(), mode: readMode(),
             // Hidden on this map only (the eye: a viewing aid, as in the viewer's panel; nothing saved).
-            hideRoi: new Set(), hideCat: new Set(), magic: null };
+            hideRoi: new Set(), hideCat: new Set(), magic: null, magicMode: "box" };
 
         // -- the frame: head, list, map ----------------------------------------------------------------------------
         const title = window.ScimapSheet.title(icon("map", "sm"), "ROIs", "");
@@ -204,11 +205,13 @@ window.ScimapRegionSheet = (function () {
             zb("fit", "Fit  0", () => gl && cam().fit(true)),
             zb("external", "Open in the image viewer, to draw there with its tools", () => shareToViewer()));
         ["pointerdown", "wheel", "dblclick"].forEach((t) => zooms.addEventListener(t, (e) => e.stopPropagation()));
-        // Dots, Outlines or Filled over an image with a mask: the layer bar every map has (ScimapTissue.cellsBar).
+        // Dots, Outlines or Filled over an image with a mask, then the Image and the Cells on or off: the layer bar
+        // every map has (ScimapTissue.cellsBar). The ROIs stay drawn whatever is off.
         const look = readLook();
         const cellsBar = window.ScimapTissue && window.ScimapTissue.cellsBar ? window.ScimapTissue.cellsBar({
-            mode: look.mask, opacity: look.opacity,
+            mode: look.mask, opacity: look.opacity, show: look.show, toggles: true,
             onMode: (v) => { look.mask = v; writeLook(look); recolor(); },
+            onShow: (v) => { look.show = v; writeLook(look); recolor(); },
         }) : null;
         // The picked ROI's name and cells, or the tool's hint, in one quiet line beside Dots / Outlines / Filled.
         const foot = h("div.sm-rg-mapfoot", null, cellsBar ? cellsBar.node : null, status);
@@ -347,8 +350,16 @@ window.ScimapRegionSheet = (function () {
          *  the dots alone. */
         function paintMaskCells(colors) {
             const hasMask = Boolean(tissue && tissue.frame.mask);
-            if (cellsBar) cellsBar.set({ mask: hasMask });
+            if (cellsBar) cellsBar.set({ mask: hasMask, image: Boolean(tissue) });
             const mode = cellsBar ? cellsBar.mode : "centroids";
+            const show = cellsBar ? cellsBar.show : "both";
+            if (tissue) tissue.setShowImage(show !== "overlay");
+            // The cells off: no dots and no mask over the image.
+            if (show === "image") {
+                if (tissue) tissue.setMask({ mode: "none" });
+                glCanvas.style.visibility = "hidden";
+                return;
+            }
             let masked = false;
             if (tissue && hasMask && mode !== "centroids") {
                 if (!identity) loadIdentity();
@@ -2085,6 +2096,8 @@ window.ScimapRegionSheet = (function () {
             S.tool = TOOLS.some((t) => t.id === tool) ? tool : "select";
             S.drawing = null;
             S.magic = null;
+            showMagicBar(S.tool === "magic");
+            if (S.tool === "magic") segmentApi();
             S.editing = null;
             stage.dataset.tool = S.tool;
             paintBars();
@@ -2125,14 +2138,18 @@ window.ScimapRegionSheet = (function () {
             drawBarClass().then((Bar) => {
                 if (!Bar || drawBar || !sideCol.isConnected) return;
                 drawBar = new Bar({ id: "sm_rg_draw_bar", buttonId: "sm_rg_draw_tool", label: "Drawing tools", tools: TOOLS,
-                    host: drawHost, glyph: (name) => icon(name, "sm"), onTool: (id) => setTool(id) });
+                    host: drawHost, glyph: (name) => icon(FA_ICONS[name] || name, "sm"), onTool: (id) => setTool(id) });
                 drawBar.show();
                 renderDrawBar();
             });
             paintFromSel();
         }
+        // The bar names its own buttons in Font Awesome (not on this page): the notebook's icons for them.
+        const FA_ICONS = { "fas fa-circle-plus": "plusCircle", "fas fa-circle-minus": "minusCircle", "fas fa-expand": "fit",
+            "fas fa-paintbrush": "brush", "fas fa-xmark": "x" };
         function renderDrawBar() {
             drawBar.render(S.tool, noMagic);
+            showMagicBar(S.tool === "magic");
             const magic = drawBar.buttons && drawBar.buttons.magic;
             if (magic) magic.dataset.tooltip = magicReady() ? "Magic select  E" : "Magic select: turn on Image overlay";
             paintFromSel();
@@ -2155,9 +2172,13 @@ window.ScimapRegionSheet = (function () {
             } else if (S.tool === "rectangle") {
                 text = [icon("square", "xs"), "Drag from one corner to the other", h("span.sm-rg-key", null, "Space pans")];
             } else if (S.tool === "magic") {
-                text = [icon("wand", "xs"), S.magicBusy ? "Outlining…" : S.magic && S.magic.geometry
-                    ? "Click to add · Shift-click to take away · Enter keeps it" : "Click an object, or drag a box round it",
-                h("span.sm-rg-key", null, S.magic ? "Esc drops it" : "Space pans")];
+                const hint = { add: "Click the object · Shift-click takes away · a drag pans",
+                    remove: "Click what to take away from the outline",
+                    box: "Drag a box round the object",
+                    scribble: "Draw over the object, or round it · Shift: over what to leave out" }[S.magicMode];
+                text = [icon("wand", "xs"), S.magicBusy ? "Outlining…" : hint,
+                    h("span.sm-rg-key", null, S.magic && S.magic.geometry && !S.magic.roiKey ? "Enter names it · Esc drops it"
+                        : S.magic ? "Esc drops it" : "Space pans")];
             } else if (S.tool === "polygon") {
                 text = [icon("polygon", "xs"), S.drawing ? "Click the first corner, or Enter, to close" : "Click the corners of an ROI",
                     h("span.sm-rg-key", null, "Backspace undoes a corner")];
@@ -2254,55 +2275,174 @@ window.ScimapRegionSheet = (function () {
             });
             return { viewport: { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) }, channels: shown };
         }
-        async function magicPrompt(at, opts) {
+        // Magic select's ways to point, as the viewer's (roiTools.js): Add and Remove take clicks (a drag pans), Box a
+        // drag, Scribble a line over the object or a loop round it. The drawer of modes opens beside the wand.
+        const MAGIC_MODES = ["add", "remove", "box", "scribble"];
+        let magicBar = null;
+        function setMagicMode(mode) {
+            if (!MAGIC_MODES.includes(mode)) return;
+            S.magicMode = mode;
+            if (magicBar) magicBar.setMode(mode);
+            stage.dataset.magic = mode;
+            paintStatus();
+        }
+        function showMagicBar(on) {
+            if (on && drawBar && !magicBar) {
+                magicBar = drawBar.magicBars().show({ owner: sheet, mode: S.magicMode, onMode: (m) => setMagicMode(m) });
+                stage.dataset.magic = S.magicMode;
+            } else if (!on && magicBar) {
+                magicBar.hide();
+                magicBar = null;
+                delete stage.dataset.magic;
+            }
+        }
+        /** `d` screen pixels, in image pixels. */
+        const imagePx = (d) => d / Math.max(1e-9, tissue ? tissue.pixelZoom() : 1);
+        const pxGeometry = (g) => (g.type === "Polygon"
+            ? { type: "Polygon", coordinates: g.coordinates.map((ring) => ring.map(([x, y]) => { const p = toPixel(x, y); return [p.x, p.y]; })) }
+            : { type: "MultiPolygon", coordinates: g.coordinates.map((poly) => poly.map((ring) => ring.map(([x, y]) => { const p = toPixel(x, y); return [p.x, p.y]; }))) });
+        const padded = (b, f) => { const pad = Math.max(b.width, b.height) * f;
+            return { x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad }; };
+        /** The same picture: the view moved less than 2% of its size. */
+        function sameShot(a, b) {
+            const va = a && a.viewport, vb = b && b.viewport;
+            if (!va || !vb) return false;
+            const tol = 0.02 * Math.max(va.width, va.height);
+            return Math.abs(va.x - vb.x) <= tol && Math.abs(va.y - vb.y) <= tol && Math.abs(va.width - vb.width) <= tol
+                && Math.abs(va.height - vb.height) <= tol && JSON.stringify(a.channels) === JSON.stringify(b.channels);
+        }
+        /** The picked ROI, as PlexoraSegment.plan wants it (image pixels), when magic select may refine it. */
+        function magicSelected() {
+            const r = rows().find((x) => x.key === S.focus && x.image === S.image && onMap(x) && x.geometry && !x.qc && x.kind !== "file");
+            if (!r) return null;
+            const g = pxGeometry(r.geometry);
+            const b = G().bounds(g);
+            if (!b) return null;
+            return { id: r.key, locked: isLocked(r), geometry: g, bbox: { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1] } };
+        }
+
+        /** A click (`point`), a box or a scribble (`stroke`), in image pixels: what it means (PlexoraSegment.plan --
+         *  a new outline, more of the one being made, less of it, or the picked ROI redrawn), then the outline. */
+        async function magicPrompt({ point = null, box = null, stroke = null, shift = false } = {}) {
             const Seg = await segmentApi();
             if (!Seg) { ws.toast("Magic select could not be loaded."); return; }
-            if (!magicReady() || S.tool !== "magic") return;
-            if (opts.box || !S.magic || S.magic.image !== S.image) {
-                S.magic = { session: new Seg.Session({ box: opts.box || null }), geometry: null, image: S.image };
+            if (!magicReady() || S.tool !== "magic" || S.magicBusy) return;
+            if (stroke && !stroke.length) return;
+            const prompts = stroke || (point ? [point] : []);
+            const where = prompts[0] || { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            const shot = magicSnapshot();
+            let m = S.magic && S.magic.image === S.image ? S.magic : null;
+            if (m && m.roiKey && !rows().some((r) => r.key === m.roiKey)) m = null;
+            // Panned or zoomed since: the model sees only the screen, so the outline so far is where it starts again.
+            if (m && !sameShot(m.shot, shot)) {
+                m.session = new Seg.Session({ roiId: m.session.roiId, bbox: m.session.bbox,
+                    box: m.session.bbox ? padded(m.session.bbox, 0.05) : null, seed: m.geometryPx || null });
+                m.shot = shot;
             }
-            if (!opts.box) {
-                const [dx, dy] = gl.toData(at[0], at[1]);
-                S.magic.session.add(toPixel(dx, dy), opts.remove ? 0 : 1);
+            const selected = magicSelected();
+            const plan = Seg.plan({ point: where, shift, selected,
+                session: m && m.geometryPx ? { roiId: m.session.roiId, bbox: m.session.bbox } : null,
+                canCreate: true, standalone: Boolean(box || stroke) });
+            const marks = { stroke: Boolean(stroke) };
+            switch (plan.kind) {
+                case "locked":
+                    ws.toast("That ROI is locked. Unlock it to reshape it.");
+                    return;
+                case "needSelection":
+                    ws.toast("Remove takes an area out of an outline: make one first, or pick an ROI and click inside it.");
+                    return;
+                case "new":
+                    m = { session: new Seg.Session({ roiId: "new", box }), image: S.image, shot, roiKey: null, geometry: null, geometryPx: null };
+                    m.session.addMany(prompts, 1, marks);
+                    break;
+                case "grow":
+                case "carve":
+                    if (!m || m.session.roiId !== plan.roiId) {
+                        // Carving a picked ROI not being made now: from its own outline, the click taken away.
+                        const target = selected && selected.id === plan.roiId ? selected : null;
+                        if (!target) return;
+                        m = { session: new Seg.Session({ roiId: target.id, bbox: target.bbox, box: padded(target.bbox, 0.05),
+                            seed: target.geometry }), image: S.image, shot, roiKey: target.id };
+                    }
+                    if (box) m.session.box = box;
+                    else m.session.addMany(prompts, plan.kind === "grow" ? 1 : 0, marks);
+                    break;
+                case "refine":
+                    // A click inside the picked ROI: its box and the click, so the model redraws it round what was clicked.
+                    m = { session: new Seg.Session({ roiId: selected.id, bbox: selected.bbox, box: box || padded(selected.bbox, 0.10) }),
+                        image: S.image, shot, roiKey: selected.id };
+                    m.session.addMany(prompts, 1, marks);
+                    break;
+                default:
+                    return;
             }
-            magicSend(Seg, S.magic);
+            if (S.magic && S.magic !== m) { m.name = S.magic.name; m.category = S.magic.category; }
+            S.magic = m;
+            magicSend(Seg, m);
         }
         async function magicSend(Seg, m) {
-            if (!m.session.points.length && !m.session.box) { S.magic = null; paintInk(); paintStatus(); return; }
             S.magicBusy = true;
+            if (magicBar) magicBar.setBusy(true);
             paintStatus();
             paintInk();
-            const answer = await Seg.point({ datasource: tissue.frame.project, points: m.session.points,
-                box: m.session.box || undefined, snapshot: magicSnapshot(), usePrevious: m.session.refining,
-                retry: () => { if (S.magic === m) magicSend(Seg, m); } });
-            S.magicBusy = false;
+            let answer = null;
+            try {
+                answer = await Seg.point({ datasource: tissue.frame.project, points: m.session.points,
+                    box: m.session.box || undefined, snapshot: m.shot, simplifyPx: imagePx(0.75),
+                    usePrevious: m.session.refining, maskGeometry: m.session.seed || undefined,
+                    retry: () => { if (S.magic === m && S.tool === "magic") magicSend(Seg, m); } });
+            } finally {
+                S.magicBusy = false;
+                if (magicBar) magicBar.setBusy(false);
+            }
             if (S.magic !== m) return;
-            if (!answer || !answer.ok) {
-                const kind = answer && answer.kind;
-                if (kind === "setup") ws.toast("Setting up magic select: your click runs when it is ready.");
-                else if (kind !== "busy") { ws.toast((answer && answer.message) || "Magic select failed."); m.session.undo(); }
+            const drop = () => {
+                m.session.undo();
+                if (!m.geometry && !m.roiKey && !m.session.points.length) S.magic = null;
                 paintStatus();
                 paintInk();
-                return;
+            };
+            if (!answer || answer.ok === false) {
+                if (answer && answer.kind === "setup") { paintStatus(); return; }   // the setup window says it
+                ws.toast(answer && answer.kind === "busy" ? "One moment: still outlining the last click."
+                    : (answer && answer.message) || "Magic select failed.");
+                return drop();
             }
-            if ((answer.flags || {}).empty || !answer.geometry) {
-                ws.toast("Nothing to outline there.");
-                m.session.undo();
+            const flags = answer.flags || {};
+            if (flags.too_large) { ws.toast("That covers most of the screen: zoom in for a tighter outline."); return drop(); }
+            if (!answer.geometry || flags.empty) { ws.toast("Nothing found there. Click nearer its middle, or drag a box round it."); return drop(); }
+            const geometry = tidyMagic(toData(answer.geometry));
+            m.session.absorb(answer);
+            m.geometryPx = answer.geometry;
+            if (m.roiKey) {
+                const r = rows().find((x) => x.key === m.roiKey);
+                if (!r) { S.magic = null; paintInk(); return; }
+                if (isLocked(r)) { ws.toast("That ROI is locked. Unlock it to reshape it."); return drop(); }
+                S.focus = r.key;
+                reshape(r, geometry);
             } else {
-                m.geometry = toData(answer.geometry);
-                m.session.absorb(answer);
+                m.geometry = geometry;
             }
+            // At this zoom the image is read in a window round the click, smaller than the screen: what runs to its
+            // edge is cut there.
+            if (flags.capped_view && flags.touches_edge) ws.toast("Zoom in for a tighter outline: at this zoom magic select sees only part of the screen.");
+            else if (flags.touches_edge) ws.toast("Part of it runs off the screen: zoom out and click again for all of it.");
             paintStatus();
             paintInk();
+            if (!m.roiKey) magicName(m);
         }
-        function magicKeep() {
-            const m = S.magic;
-            if (!m || !m.geometry) return;
-            S.magic = null;
-            paintInk();
-            settle(m.geometry);
+        /** One ring, tidied as a freehand line is (as few corners as a hand-drawn one); holes and parts kept. */
+        function tidyMagic(g) {
+            if (g.type !== "Polygon" || g.coordinates.length !== 1) return g;
+            return G().polygon(g.coordinates[0].slice(0, -1), gl.unitsPerPixel() * 0.75) || g;
         }
-        /** Take back the last click of the outline being made. */
+        /** The new outline's form (name, category, Add ROI), open beside it as every drawn shape's is; clicks on the
+         *  map go on refining it, and the form comes back with what was typed. */
+        function magicName(m) {
+            if (!m || !m.geometry || m.roiKey) return;
+            if (document.querySelector(".sm-rg-namer")) UI().close();
+            namer(m.geometry, { magic: m });
+        }
         function magicBack() {
             const m = S.magic;
             if (!m) return;
@@ -2414,10 +2554,20 @@ window.ScimapRegionSheet = (function () {
                 press.kind = "rectangle";
                 const p = gl.toData(x, y);
                 S.drawing = { kind: "rect", start: p, path: [p, p, p, p] };
-            } else if (S.tool === "magic") {
-                press.kind = "magic";
-                press.shift = e.shiftKey;
-                press.start = gl.toData(x, y);
+            } else if (S.tool === "magic" && magicReady()) {
+                // Box: a drag is the box. Scribble: a drag is a line (Shift: over what to leave out). Add and Remove:
+                // a click is a point and a drag pans, so moving round never needs a mode change.
+                if (S.magicMode === "box") {
+                    press.kind = "magicBox";
+                    press.start = gl.toData(x, y);
+                } else if (S.magicMode === "scribble") {
+                    press.kind = "magicStroke";
+                    press.shift = e.shiftKey;
+                    S.drawing = { kind: "lasso", path: [gl.toData(x, y)] };
+                } else {
+                    press.magicClick = true;
+                    press.shift = e.shiftKey || S.magicMode === "remove";
+                }
             } else if (S.tool === "select") {
                 const r = editable();
                 const corner = r ? cornerAt(r, x, y) : -1;
@@ -2453,7 +2603,11 @@ window.ScimapRegionSheet = (function () {
                 const p = gl.toData(x, y);
                 const [lx, ly] = gl.toScreen(last[0], last[1]);
                 if (Math.hypot(lx - x, ly - y) >= 2) { S.drawing.path.push(p); paintInk(); }
-            } else if (press.kind === "magic") {
+            } else if (press.kind === "magicStroke") {
+                const last = S.drawing.path[S.drawing.path.length - 1];
+                const [lx, ly] = gl.toScreen(last[0], last[1]);
+                if (Math.hypot(lx - x, ly - y) >= 2) { S.drawing.path.push(gl.toData(x, y)); paintInk(); }
+            } else if (press.kind === "magicBox") {
                 if (!press.moved) return;
                 const [ax, ay] = press.start;
                 const [bx, by] = gl.toData(x, y);
@@ -2495,15 +2649,27 @@ window.ScimapRegionSheet = (function () {
                 else paintInk();
                 return;
             }
-            if (was.kind === "magic") {
+            if (was.kind === "magicBox") {
                 S.drawing = null;
-                if (was.moved) {
-                    const [bx, by] = gl.toData(...local(e));
-                    const p = toPixel(was.start[0], was.start[1]), q = toPixel(bx, by);
-                    const box = { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), width: Math.abs(q.x - p.x), height: Math.abs(q.y - p.y) };
-                    if (box.width > 2 && box.height > 2) magicPrompt(null, { box });
-                    else paintInk();
-                } else magicPrompt(local(e), { remove: was.shift });
+                paintInk();
+                if (!was.moved) return;   // Box takes drags, not clicks
+                const [bx, by] = gl.toData(...local(e));
+                const p = toPixel(was.start[0], was.start[1]), q = toPixel(bx, by);
+                const box = { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), width: Math.abs(q.x - p.x), height: Math.abs(q.y - p.y) };
+                // A box too small to mean anything on screen is a wobbly click.
+                if (box.width >= imagePx(6) && box.height >= imagePx(6)) magicPrompt({ box });
+                return;
+            }
+            if (was.kind === "magicStroke") {
+                const path = S.drawing ? S.drawing.path.slice() : [];
+                S.drawing = null;
+                paintInk();
+                const Seg = window.PlexoraSegment;
+                if (!Seg || !path.length) return;
+                // A line over the object is points along it; a loop round it is its box (a tap: one point).
+                const prompt = Seg.strokePrompt(path.map(([dx, dy]) => { const q = toPixel(dx, dy); return [q.x, q.y]; }),
+                    { spacing: imagePx(24), minDepth: imagePx(8), remove: was.shift });
+                if (prompt) magicPrompt({ stroke: prompt.stroke || null, box: prompt.box || null, shift: was.shift });
                 return;
             }
             if (was.kind === "rectangle") {
@@ -2522,7 +2688,11 @@ window.ScimapRegionSheet = (function () {
             }
             S.editing = null;
             if (was.moved) { if (was.kind === "pan" && cam().release) cam().release(); paintInk(); }
-            else pick(local(e));
+            else if (was.magicClick) {
+                const [dx, dy] = gl.toData(...local(e));
+                const q = toPixel(dx, dy);
+                magicPrompt({ point: { x: q.x, y: q.y }, shift: was.shift });
+            } else pick(local(e));
         });
 
         stage.addEventListener("dblclick", (e) => {
@@ -2542,7 +2712,7 @@ window.ScimapRegionSheet = (function () {
             const poly = S.drawing && S.drawing.kind === "polygon" ? S.drawing : null;
             if (S.magic && (e.key === "Enter" || e.key === "Backspace")) {
                 e.preventDefault();
-                if (e.key === "Enter") magicKeep(); else magicBack();
+                if (e.key === "Enter") magicName(S.magic); else magicBack();
                 return;
             }
             if (e.key === "Enter" && poly) {
@@ -2612,23 +2782,29 @@ window.ScimapRegionSheet = (function () {
         }
 
         /** Name a closed shape: by the shape, on the map, with the count already there. */
-        function namer(geometry) {
+        function namer(geometry, opts) {
+            // Magic select's outline: what was typed is kept on it while clicks refine it, and Add takes its latest.
+            const m = (opts && opts.magic) || null;
             const xy = (S.coords.get(S.image) || {}).xy;
             const cells = xy ? G().countInside(xy, geometry) : null;
             const existing = rows().filter((r) => r.image === S.image).length;
-            let category = W.lastCategory || ((S.setup.categories || []).find((c) => !c.qc) || {}).label || "Region";
-            const name = h("input.sm-input", { type: "text", value: "", placeholder: "ROI " + (existing + 1),
+            let category = (m && m.category) || W.lastCategory || ((S.setup.categories || []).find((c) => !c.qc) || {}).label || "Region";
+            const name = h("input.sm-input", { type: "text", value: (m && m.name) || "", placeholder: "ROI " + (existing + 1),
                 spellcheck: "false", "aria-label": "ROI name" });
+            if (m) name.addEventListener("input", () => { m.name = name.value; });
             const catBtn = h("button.sm-rg-catbtn", { type: "button", "aria-haspopup": "dialog" });
             const paintCat = () => {
+                if (m) m.category = category;
                 catBtn.innerHTML = "";
                 catBtn.append(h("span.sm-rg-swatch", { style: { background: colorOf(category) } }), h("span", null, category), icon("chevD", "xs"));
             };
             paintCat();
             const add = () => {
                 const chosen = name.value.trim();
+                const shape = m ? m.geometry : geometry;
                 UI().close();
-                addDraft(geometry, chosen, category);
+                if (m) { S.magic = null; paintStatus(); }
+                addDraft(shape, chosen, category);
                 stage.focus({ preventScroll: true });
             };
             catBtn.addEventListener("click", (e) => {
@@ -2650,21 +2826,22 @@ window.ScimapRegionSheet = (function () {
             });
             name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
             const pop = h("div.sm-rg-namer", { role: "dialog", "aria-label": "Name the new ROI" },
-                h("div.sm-rg-namer-head", null, h("strong", null, "New ROI"),
+                h("div.sm-rg-namer-head", null, h("strong", null, m ? "New ROI · magic select" : "New ROI"),
                     h("span", null, cells === null ? "" : plural(cells, "cell") + " inside")),
+                m ? h("p.sm-rg-namer-note", null, "Click the map to add to the outline, Shift-click to take away.") : null,
                 h("label.sm-rg-field", null, h("span", null, "Name"), name),
                 h("div.sm-rg-field", null, h("span", null, "Category"), catBtn),
                 h("div.sm-rg-namer-actions", null,
-                    button("Discard", { class: "sm-btn-sm", onclick: () => { UI().close(); paintInk(); } }),
+                    button("Discard", { class: "sm-btn-sm", onclick: () => { UI().close(); if (m) { S.magic = null; paintStatus(); } paintInk(); } }),
                     button("Add ROI", { class: "sm-btn-sm", kind: "primary", icon: "plus", onclick: add })));
             // Anchored at the shape's right edge.
             const b = G().bounds(geometry);
             const [sx, sy] = gl.toScreen(b[2], (b[1] + b[3]) / 2);
             const anchor = h("span.sm-rg-anchor", { style: { left: Math.min(stage.clientWidth - 8, Math.max(8, sx)) + "px", top: Math.max(8, Math.min(stage.clientHeight - 8, sy)) + "px" } });
             stage.parentNode.append(anchor);
-            // The shape stays drawn while it is named.
-            S.pending = geometry;
-            UI().float(anchor, pop, { width: 260, onClose: () => { anchor.remove(); S.pending = null; paintInk(); } });
+            // The shape stays drawn while it is named (magic select's is drawn as its outline being made).
+            if (!m) S.pending = geometry;
+            UI().float(anchor, pop, { width: 260, onClose: () => { anchor.remove(); if (!m) S.pending = null; paintInk(); } });
             setTimeout(() => name.focus(), 0);
             paintInk();
         }

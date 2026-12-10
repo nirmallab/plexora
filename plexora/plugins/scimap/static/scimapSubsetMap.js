@@ -61,8 +61,9 @@ window.ScimapSubsetMap = (function () {
         // How the cells are drawn (Dots, Outlines, Filled over an image with a mask) and their opacity: the bar every
         // map has (ScimapTissue.cellsBar, the Embed's layer bar).
         const cellsBar = window.ScimapTissue && window.ScimapTissue.cellsBar ? window.ScimapTissue.cellsBar({
-            mode: place.cells, opacity: place.opacity,
+            mode: place.cells, opacity: place.opacity, show: place.show, toggles: true,
             onMode: (v) => { place.cells = v; remember(Object.assign({}, place, { image })); paintCells(); },
+            onShow: (v) => { place.show = v; remember(Object.assign({}, place, { image })); paintCells(); },
             onOpacity: (a) => { place.opacity = a; remember(Object.assign({}, place, { image })); paintCells(); },
         }) : null;
         // The display card, bottom right as on every map: the cells' opacity (glass over the image).
@@ -277,8 +278,16 @@ window.ScimapSubsetMap = (function () {
             gl.setColors(rgba);
             gl.setStyle({ sel: [ACCENT[0], ACCENT[1], ACCENT[2], a] });
             const hasMask = Boolean(tissue && tissue.frame.mask);
-            if (cellsBar) cellsBar.set({ mask: hasMask });
+            if (cellsBar) cellsBar.set({ mask: hasMask, image: Boolean(tissue) });
             const mode = cellsBar ? cellsBar.mode : "centroids";
+            const show = cellsBar ? cellsBar.show : "both";
+            if (tissue) tissue.setShowImage(show !== "overlay");
+            // The cells off: no dots and no mask over the image.
+            if (show === "image") {
+                if (tissue) tissue.setMask({ mode: "none" });
+                canvas.style.visibility = "hidden";
+                return;
+            }
             let masked = false;
             if (tissue && hasMask && mode !== "centroids") {
                 if (!identity) loadIdentity();

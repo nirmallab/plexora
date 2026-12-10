@@ -12446,3 +12446,15 @@ p.sm-ui-combo-note {
 /* Core's colour picker parks its popover on <body> (PopoverPortal) at z-index 500: on this page a picker opened in a
    sheet (ROIs, View data: z-index 1250) would open behind it. */
 body .color-swatch-popover { z-index: 1300; }
+
+/* Magic select's one-time setup window (core segmentService.js): viewer.css's rules, which this page does not load. */
+.plx-segment-setup { overflow-wrap: anywhere; width: min(380px, calc(100vw - 32px)); }
+.plx-segment-setup-head { align-items: center; display: flex; gap: 10px; }
+.plx-segment-setup-progress {
+    -webkit-appearance: none; appearance: none; background: var(--border-subtle); border: 0; border-radius: 3px; display: block;
+    height: 6px; margin: 14px 0 6px; overflow: hidden; width: 100%;
+}
+.plx-segment-setup-progress::-webkit-progress-bar { background: var(--border-subtle); border-radius: 3px; }
+.plx-segment-setup-progress::-webkit-progress-value { background: var(--accent-channel); border-radius: 3px; }
+.plx-segment-setup-progress::-moz-progress-bar { background: var(--accent-channel); border-radius: 3px; }
+.plx-segment-setup-meta { color: var(--text-muted); display: flex; font-size: 11px; font-variant-numeric: tabular-nums; justify-content: space-between; }

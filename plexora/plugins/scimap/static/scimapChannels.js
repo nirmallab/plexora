@@ -8,7 +8,8 @@
 // - The panel: a search, the shared contrast bar (`.channel-contrast`, over the list, as the viewer's), then one
 //   `.channel-slot` row per channel of the image, the shown ones first: the eye, the colour (ColorSwatchPicker, the
 //   viewer's picker), the marker and, on the row the contrast bar edits, the "Selected" pill.
-// - A click on a row selects it (a channel not shown is shown); the eye shows or hides. The contrast bar is the
+// - A click on a row selects it (a channel not shown is shown), a second click on the selected row hides it and a
+//   third shows it again (the viewer's rule); the eye shows or hides. The contrast bar is the
 //   viewer's slider: a log scale from 1, the two ends typed or dragged, each box as wide as its number, and a reset.
 //
 // A channel hidden and shown again keeps its colour and contrast. A colour or a window is a repaint of the tiles on
@@ -214,6 +215,8 @@ window.ScimapChannels = (function () {
                     role: "option", "aria-selected": String(isSel), tabindex: "0",
                     onclick: (e) => {
                         if (e.target.closest(".channel-slot-eye, .color-swatch-mount")) return;
+                        // A second click on the selected row turns it off, a third on again (the viewer's rule).
+                        if (isSel) { hide(name); selected = name; emit(false); paintPanel(); paintBar(); return; }
                         // A row selects its channel for the contrast bar; one not shown is shown.
                         if (!c) { show(name); emit(false); }
                         selected = name;

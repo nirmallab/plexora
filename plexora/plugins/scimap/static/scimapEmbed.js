@@ -1172,34 +1172,16 @@ window.ScimapEmbed = (function () {
         paintLayerBar() {
             if (!this.plot || this.glass) return;
             if (!this.tissue) { if (this.layerBar) this.layerBar.hidden = true; return; }
-            if (!this.layerBar) {
-                this.layerBar = h("div.sm-emb-layers.sm-glass", { role: "group", "aria-label": "Layers" });
-                ["pointerdown", "wheel", "dblclick"].forEach((t) => this.layerBar.addEventListener(t, (e) => e.stopPropagation()));
+            const ov = this.overlaySpec();
+            // The one layer bar of every map over an image (ScimapTissue.cellsBar).
+            if (!this.layerUi) {
+                this.layerUi = window.ScimapTissue.cellsBar({ mode: ov.mask, show: ov.show, toggles: true,
+                    onMode: (v) => this.setOverlayOpt("mask", v), onShow: (v) => this.setOverlayOpt("show", v) });
+                this.layerBar = this.layerUi.node;
                 this.plot.append(this.layerBar);
             }
-            const bar = this.layerBar;
-            bar.hidden = false;
-            bar.textContent = "";
-            const ov = this.overlaySpec();
-            const cells = ov.show !== "image", image = ov.show !== "overlay";
-            if (this.tissue.frame.mask) {
-                const seg = h("div.sm-emb-layer-seg", { role: "radiogroup", "aria-label": "Cells drawn as" });
-                [["centroids", "Dots"], ["outlines", "Outlines"], ["filled", "Filled"]].forEach(([v, label]) => {
-                    const on = ov.mask === v;
-                    seg.append(h("button.sm-emb-layer" + (on ? ".is-on" : ""), { type: "button", role: "radio",
-                        "aria-checked": String(on), disabled: cells ? null : true,
-                        "data-tip": v === "centroids" ? "Each cell a dot" : v === "outlines" ? "The segmentation mask's outlines"
-                            : "The segmentation mask, each cell filled in its colour",
-                        onclick: () => this.setOverlayOpt("mask", v) }, label));
-                });
-                bar.append(seg, h("span.sm-emb-layer-rule"));
-            }
-            const toggle = (label, on, swatch, next) => h("button.sm-emb-layer.is-toggle" + (on ? ".is-on" : ""), {
-                type: "button", "aria-pressed": String(on), onclick: () => this.setOverlayOpt("show", next) },
-            h("span.sm-emb-layer-sw.is-" + swatch, { "aria-hidden": "true" }), label);
-            // Never both off: turning one off while the other is off turns that one back on.
-            bar.append(toggle("Image", image, "image", image ? (cells ? "overlay" : "both") : "both"),
-                toggle("Cells", cells, "cells", cells ? (image ? "image" : "both") : "both"));
+            this.layerUi.set({ mask: Boolean(this.tissue.frame.mask), image: true, mode: ov.mask,
+                               show: ["image", "overlay"].includes(ov.show) ? ov.show : "both" });
             // The scale bar keeps clear of the bar: drawn again now that it is placed.
             this.paintOverlay();
         }

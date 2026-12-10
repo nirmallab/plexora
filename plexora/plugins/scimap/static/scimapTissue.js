@@ -616,19 +616,24 @@ window.ScimapTissue = (function () {
         return { table: null, map };
     }
 
-    /** The cells' look over an image, for a map that is not a ScimapEmbed: the Embed's layer bar (bottom centre,
-     *  glass), Dots / Outlines / Filled when the image has a mask; and an Opacity row on the main viewer's slider,
-     *  which the map puts in its display card (`.sm-emb-dock`), apart from the bar, as every map has it. */
+    /** The layer bar every map over an image has (the Embed's, the ROI and Subsets maps'; bottom centre, glass):
+     *  Dots / Outlines / Filled when the image has a mask, then the Image and the Cells, each on or off
+     *  (`toggles`); and an Opacity row on the main viewer's slider, which the map puts in its display card
+     *  (`.sm-emb-dock`), apart from the bar. */
     function cellsBar(options) {
         const o = options || {};
-        const state = { mode: o.mode || "outlines", opacity: o.opacity || 0.85, mask: false };
+        // `mask`: the image has a segmentation mask (Dots / Outlines / Filled are offered); `image`: an image is
+        // shown under the cells (the Image and Cells toggles are offered, when `toggles`). `show`: "both", "image"
+        // (the cells off) or "overlay" (the image off), the words of every map's overlay settings.
+        const state = { mode: o.mode || "outlines", opacity: o.opacity || 0.85, mask: false, image: false,
+                        show: ["image", "overlay"].includes(o.show) ? o.show : "both" };
         const make = (tag, cls, attrs) => {
             const node = document.createElement(tag);
             if (cls) node.className = cls;
             Object.entries(attrs || {}).forEach(([k, v]) => node.setAttribute(k, v));
             return node;
         };
-        const node = make("div", "sm-emb-layers sm-glass sm-cells-bar", { role: "group", "aria-label": "Cells" });
+        const node = make("div", "sm-emb-layers sm-glass sm-cells-bar", { role: "group", "aria-label": "Layers" });
         const seg = make("div", "sm-emb-layer-seg", { role: "radiogroup", "aria-label": "Cells drawn as" });
         const buttons = [["centroids", "Dots", "Each cell a dot"], ["outlines", "Outlines", "The segmentation mask's outlines"],
                          ["filled", "Filled", "The segmentation mask, each cell filled in its colour"]].map(([v, label, tip]) => {
@@ -638,6 +643,25 @@ window.ScimapTissue = (function () {
             b.dataset.value = v;
             seg.append(b);
             return b;
+        });
+        const rule = make("span", "sm-emb-layer-rule");
+        // The image and the cells, each on or off; never both off: turning one off while the other is off turns
+        // that one back on.
+        const toggle = (label, swatch) => {
+            const b = make("button", "sm-emb-layer is-toggle", { type: "button" });
+            const sw = make("span", "sm-emb-layer-sw is-" + swatch, { "aria-hidden": "true" });
+            b.append(sw, document.createTextNode(label));
+            return b;
+        };
+        const imageBtn = toggle("Image", "image"), cellsBtn = toggle("Cells", "cells");
+        const setShow = (v) => { state.show = v; paint(); if (o.onShow) o.onShow(v); };
+        imageBtn.addEventListener("click", () => {
+            const image = state.show !== "overlay", cells = state.show !== "image";
+            setShow(image ? (cells ? "overlay" : "both") : "both");
+        });
+        cellsBtn.addEventListener("click", () => {
+            const image = state.show !== "overlay", cells = state.show !== "image";
+            setShow(cells ? (image ? "image" : "both") : "both");
         });
         const mount = make("div", "sm-emb-slider");
         if (typeof window.PlexoraSlider === "function") {
@@ -652,15 +676,26 @@ window.ScimapTissue = (function () {
         }
         const opacityRow = make("div", "sm-emb-dock-row");
         opacityRow.append(mount);
-        node.append(seg);
+        node.append(seg, rule);
+        if (o.toggles) node.append(imageBtn, cellsBtn);
         // A press or a wheel on the bar is not a pan or a zoom of the map under it.
         ["pointerdown", "wheel", "dblclick"].forEach((t) => node.addEventListener(t, (e) => e.stopPropagation()));
         function paint() {
-            node.hidden = !state.mask;
+            const toggles = Boolean(o.toggles && state.image);
+            node.hidden = !state.mask && !toggles;
+            seg.hidden = !state.mask;
+            rule.hidden = !(state.mask && toggles);
+            imageBtn.hidden = cellsBtn.hidden = !toggles;
+            const cells = state.show !== "image", image = state.show !== "overlay";
             buttons.forEach((b) => {
                 const on = b.dataset.value === state.mode;
                 b.classList.toggle("is-on", on);
                 b.setAttribute("aria-checked", String(on));
+                b.disabled = !cells;
+            });
+            [[imageBtn, image], [cellsBtn, cells]].forEach(([b, on]) => {
+                b.classList.toggle("is-on", on);
+                b.setAttribute("aria-pressed", String(on));
             });
         }
         paint();
@@ -669,6 +704,8 @@ window.ScimapTissue = (function () {
             opacityRow,
             get mode() { return state.mask ? state.mode : "centroids"; },
             get opacity() { return state.opacity; },
+            /** "both", "image" or "overlay"; "both" while no image is shown. */
+            get show() { return state.image ? state.show : "both"; },
             set(next) { Object.assign(state, next || {}); paint(); },
         };
     }

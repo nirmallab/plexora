@@ -44,6 +44,10 @@ window.ScimapIcons = (function () {
         x: '<path d="M6 6l12 12M18 6 6 18"/>',
         eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
         eyeOff: '<path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.4M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>',
+        // Magic select's modes (the draw bar's Add, Remove, Scribble).
+        plusCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+        minusCircle: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+        brush: '<path d="M9.1 14.9 19 5a2.1 2.1 0 0 1 3 3l-9.9 9.9"/><path d="M7 14c-2 0-3.5 1.5-3.5 3.5 0 1.2-.5 2-1.5 2.5 1 .7 2.3 1 3.5 1C8 21 10 19 10 17a3 3 0 0 0-3-3z"/>',
         lasso: '<path d="M7 18c-2.5-1-4-3-4-5.5C3 8 7 5 12 5s9 3 9 7.5S17 20 12 20c-1.2 0-2.3-.2-3.3-.5"/><circle cx="7" cy="19" r="1.6"/>',
         tv: '<rect x="2.5" y="7" width="19" height="13" rx="2"/><path d="m8 3 4 4 4-4"/><path d="M6 20.5h12" opacity="0"/>',
         external: '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
