@@ -202,3 +202,11 @@ def test_a_column_of_many_groups_is_a_grouping_and_a_cell_id_is_not():
     ids = pd.Series([f"c{i}" for i in range(50_000)]).value_counts()
     assert not working._grouping(ids)
     assert working._grouping(pd.Series(["a", "b"]).value_counts())
+
+
+def test_a_display_list_keeps_thousands_of_hidden_markers():
+    from plexora.plugins.scimap.server import views
+
+    key = "markers"
+    many = [f"m{i}" for i in range(6000)]
+    assert len(views.clean_opts({key: many})[key]) == 6000
