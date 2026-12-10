@@ -6,9 +6,9 @@ symbol: "plexora.register_anndata_datasource"
 signature: "register_anndata_datasource(name, image, features=None, adata=None, segmentation=None, coordinate_source=None, obsm_key=None, x=None, y=None, feature_source='X', layer=None, feature_obs_columns=None, obs_id_field=None, celltype_column=None, subset_by=None, subset_value=None, apply_log_transform=False, channel_names=None, copy=False, data_dir=None, table=None, segmentation_async=False, segmentation_mode=None, image_type=None, pyramidize=None)"
 aliases: ["anndata", "h5ad", "scanpy"]
 source:
-  end: 1745
+  end: 1768
   path: "plexora/datasource.py"
-  start: 1462
+  start: 1479
 ---
 
 {/* GENERATED from plexora.datasource.register_anndata_datasource. Edit the docstring or tools/docs/manifest.yaml, then run: python tools/docs/sync_docs.py generate */}
@@ -216,7 +216,9 @@ order, when not given.
 Copy `image`, `segmentation` and `features`
 into the project's own folder instead of reading them where
 they are. Ignored for a live `adata`, which is always written
-into the project's folder. Defaults to False.
+into the project's folder -- only its `subset_by` image's rows
+when one is named, so a cohort registered image by image is not
+written once per image. Defaults to False.
 
 </Param>
 
