@@ -18,7 +18,7 @@ window.ScimapViews = (function () {
     const { h, icon, iconButton } = window.ScimapDom;
 
     // Views that need the row to themselves.
-    const WIDE = new Set(["heatmap", "dotplot", "embedding", "markers", "correlation", "ranked", "ranked_dots", "ranked_heat"]);
+    const WIDE = new Set(["heatmap", "dotplot", "embedding", "overlay", "markers", "correlation", "ranked", "ranked_dots", "ranked_heat"]);
 
     const steps = new Map(); // cellId -> {cell, run, ctx, catalogue, panels, hooks, grid}
     const drawn = new Map(); // view key -> Promise<entry>

@@ -403,9 +403,9 @@ def _fit_to(plane, ow, oh, rgb=False):
     if rgb:
         return np.asarray(Image.fromarray(np.ascontiguousarray(plane[..., :3]).astype(np.uint8)).resize(
             (ow, oh), Image.BILINEAR))
-    if plane.dtype == np.uint16:
-        return np.asarray(Image.fromarray(plane, mode="I;16").resize((ow, oh), Image.BILINEAR))
-    return np.asarray(Image.fromarray(plane.astype(np.float32), mode="F").resize((ow, oh), Image.BILINEAR))
+    # Float32 for every dtype: Pillow infers its mode from the array ("F"); a mode named for 16 bits is refused
+    # by newer Pillow for some arrays (a big-endian or strided read). The encoder quantises after.
+    return np.asarray(Image.fromarray(np.ascontiguousarray(plane, dtype=np.float32)).resize((ow, oh), Image.BILINEAR))
 
 
 def _mask(project):

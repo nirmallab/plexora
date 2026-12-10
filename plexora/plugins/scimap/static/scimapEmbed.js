@@ -1466,6 +1466,8 @@ window.ScimapEmbed = (function () {
                 this.gl.setFlags(this.flags(), this.count1() > 0);
                 this.plot.setAttribute("aria-label", this.plotLabel());
                 this.loadOutlines();
+                // The images' list marks the image now shown (painted above with the one before).
+                this.paintImageField();
             }
             // A new colour or layer in the spec is taken; the colour is read
             // again only if it is not what is drawn already (a colour picked on

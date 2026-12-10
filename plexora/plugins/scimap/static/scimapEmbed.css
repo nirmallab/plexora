@@ -1001,6 +1001,7 @@
 }
 
 .sm-emb-stage {
+    container-type: inline-size;
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -2736,8 +2737,10 @@
     width: 16px;
 }
 
+/* A channel not shown has no colour yet: a hollow swatch, not the colour it would get. */
 .sm-chan-panel .channel-slot.is-disabled .channel-color-swatch {
-    opacity: 0.35;
+    background: transparent !important;
+    box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28);
 }
 
 .sm-chan-panel .channel-slot-top > .color-swatch-mount {
@@ -3299,3 +3302,25 @@
     border-radius: 50%;
 }
 
+
+/* A narrow map (two views side by side): the column goes under the plot, the plot keeps the whole width. */
+@container (max-width: 600px) {
+    .sm-emb-row:has(> .sm-side) {
+        flex-direction: column;
+    }
+
+    /* Its own height, not a share of the row's (the row has none of its own now). */
+    .sm-emb-row:has(> .sm-side) > .sm-emb-plot {
+        flex: none;
+    }
+
+    .sm-emb-row > .sm-side {
+        /* Its open section takes what the folded ones leave: a height to share. */
+        height: 260px;
+        width: auto !important;
+    }
+
+    .sm-emb-row > .sm-side .sm-side-grip {
+        display: none;
+    }
+}

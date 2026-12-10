@@ -287,3 +287,17 @@ def test_every_family_with_cells_in_place_has_an_overlay_and_each_reads_its_own_
     overlay = next(v for v in views.CATALOGUE["interaction"] if v.id == "overlay")
     spec = views.spec("interaction", overlay, c, {"from": ["T"], "to": ["B"], "edges": True})
     assert spec["scatter"]["overlay"]["edges"] == {"column": "phenotype", "a": "T", "b": "B", "radius": 30.0}
+
+
+def test_a_16_bit_plane_is_rescaled_whatever_its_byte_order_or_layout():
+    """Orion's 16-bit reads reached the tile resize big-endian or strided, and Pillow refused the mode named for
+    them ("Invalid mode for data type"): every tile of the image failed. The resize takes any dtype now."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import tissue
+
+    base = (np.arange(64 * 48, dtype=np.uint16).reshape(64, 48) * 7)
+    for plane in (base, base.astype(">u2"), base[:, ::2], np.asfortranarray(base)):
+        out = tissue._fit_to(plane, 40, 30)  # noqa: SLF001
+        assert out.shape == (30, 40)
+        assert np.isfinite(out).all() and out.max() > 0
