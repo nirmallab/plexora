@@ -110,7 +110,7 @@ def _setup(monkeypatch, work, stored, layer=None, log=None):
     monkeypatch.setattr(notebooks, "_embedding_work", lambda nb: (DOCUMENT, {"path": "unused.h5ad", **work}))
     monkeypatch.setattr(notebooks, "_reading", lambda path: contextlib.nullcontext())
     monkeypatch.setattr(gatestep, "_viewer_state", lambda project: {"status": {}, "revision": "r1"})
-    monkeypatch.setattr(gatestep, "_copy", lambda path: None)
+    monkeypatch.setattr(gatestep, "_copy", lambda path, *a: None)
     monkeypatch.setattr(gatestep, "pairs", lambda document, markers: {})
     monkeypatch.setattr(gatestep, "_stored", lambda adata, images, at, lg, col: stored(at, lg))
     return gatestep.setup("nb", layer=layer, log=log)

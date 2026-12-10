@@ -28,7 +28,7 @@ def _setup(monkeypatch, document):
     monkeypatch.setattr(notebooks, "_reading", lambda path: contextlib.nullcontext())
     monkeypatch.setattr(gatestep, "_images", lambda d, w: [{"name": "imgA", "project": "imgA"}])
     monkeypatch.setattr(gatestep, "_viewer_state", lambda project: {"status": {}, "revision": "r1"})
-    monkeypatch.setattr(gatestep, "_copy", lambda path: None)
+    monkeypatch.setattr(gatestep, "_copy", lambda path, *a: None)
     monkeypatch.setattr(gatestep, "_stored", lambda *a: ({}, ""))
     return gatestep.setup("nb")
 

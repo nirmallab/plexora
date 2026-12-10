@@ -26,19 +26,67 @@ _COPY: dict = {}
 _COPY_LOCK = threading.Lock()
 
 
-def _copy(path):
-    """The working file loaded in memory; reused while the file is unchanged."""
+def _copy(path, layer=None, image_column="imageid"):
+    """The working file in memory, trimmed to what the step reads: the image
+    column, var, uns, and the matrices `layer` needs (`layer` itself, and raw,
+    which SCIMAP Pro compares it with to convert gates). Reused while the file
+    and the matrices asked for are unchanged; obsm, obsp and other layers stay
+    on disk."""
     from plexora.plugins.scimap.server.adapter import scimappro
 
-    key = (str(path), os.stat(path).st_mtime_ns)
+    layer = "X" if layer in (None, "", "X") else str(layer)
+    key = (str(path), os.stat(path).st_mtime_ns, layer, str(image_column))
     with _COPY_LOCK:
         if _COPY.get("key") == key:
             return _COPY["adata"]
-        sm = scimappro()
-        adata = sm.io.init(str(path), streamData=False, verbose=False)
-        _COPY.clear()
+        _COPY.clear()          # free the last copy before the next is read
+        adata = _slim(path, layer, image_column)
+        if adata is None:      # a file the trimmed read cannot take: SCIMAP Pro's own load
+            adata = scimappro().io.init(str(path), streamData=False, verbose=False)
         _COPY.update(key=key, adata=adata)
         return adata
+
+
+def _slim(path, layer, image_column):
+    """An AnnData of `path` holding only what gating `layer` reads, or None when
+    the file is not an `.h5ad` laid out the usual way (raw as `.raw`, say)."""
+    import anndata as ad
+    import h5py
+    import pandas as pd
+    import scipy.sparse as sp
+    from anndata.io import read_elem
+
+    if not str(path).endswith(".h5ad"):
+        return None
+    try:
+        with h5py.File(path, "r") as f:
+            stored = set(f["layers"].keys()) if "layers" in f else set()
+            if "raw" not in stored and "raw" in f:
+                return None    # raw as `.raw`, with genes of its own
+            wanted = {name for name in (layer, "raw") if name != "X" and name in stored}
+            if layer != "X" and layer not in wanted:
+                return None
+            group = f["obs"]
+            index = read_elem(group[group.attrs["_index"]])
+            columns = {image_column: read_elem(group[image_column])} if image_column in group else {}
+            obs = pd.DataFrame(columns, index=pd.Index(index).astype(str))
+            var = read_elem(f["var"])
+            uns = read_elem(f["uns"]) if "uns" in f else {}
+            layers = {name: read_elem(f["layers"][name]) for name in sorted(wanted)}
+            X = read_elem(f["X"]) if layer == "X" and "X" in f else None
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    if X is None:
+        # The step never reads X here: an empty matrix of its shape costs nothing.
+        X = sp.csr_matrix((obs.shape[0], var.shape[0]), dtype="float32")
+    adata = ad.AnnData(X=X, obs=obs, var=var, uns=uns, layers=layers)
+    try:  # so SCIMAP Pro's viewer sync finds the file the viewer was given
+        from scimappro._output import rememberPath
+
+        rememberPath(adata, path)
+    except ImportError:
+        return None
+    return adata
 
 
 def scale_label(layer, log) -> str:
@@ -252,11 +300,10 @@ def setup(notebook_id, layer=None, log=None) -> dict:
         for marker, value in state["status"].items():
             status[marker] = value
 
-    with notebooks._reading(work["path"]):
-        adata = _copy(work["path"])
-
     def read(at_layer, at_log):
         ok, because = _savable(work, at_layer)
+        with notebooks._reading(work["path"]):
+            adata = _copy(work["path"], at_layer, image_column)
         # SCIMAP Pro's sync reads the working file again: under its lock (WP18 lock audit). The GMM lock
         # is never held while the file's is taken, so the order cannot deadlock.
         with notebooks._reading(work["path"]), _GMM_LOCK:  # the same copy tl.gmmGate works on
@@ -342,7 +389,7 @@ def gmm(notebook_id, markers, layer=None, log=None) -> dict:
     image_column = work.get("image_column") or "imageid"
     images = [i["name"] for i in _images(document, work)]
     with notebooks._reading(work["path"]):
-        adata = _copy(work["path"])
+        adata = _copy(work["path"], layer, image_column)
     out = {}
     with _GMM_LOCK:
         sm.tl.gmmGate(adata, markers=wanted, layer=None if layer in (None, "", "X") else layer, log=log,
