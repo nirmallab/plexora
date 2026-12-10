@@ -266,13 +266,22 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     distance = _add(client, nb, "distance", {"source": "kmeans_k4"})
     _run(client, nb, distance)
     dist = _result(client, nb, distance)
-    matrix = dist["matrices"]["tonsil"]
-    assert len(matrix) == 4 and all(v is None or v >= 0 for row in matrix for v in row)
+    # The page gets no per-image grids; they come as CSV from the server.
+    assert "matrices" not in dist and dist["grids_csv"]
+    got = client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{distance}/grids.csv")
+    assert got.status_code == 200 and "spatial_distance.csv" in got.headers["Content-Disposition"]
+    lines = got.data.decode("utf-8-sig").splitlines()
+    assert lines[0].startswith("image,from,to,distance_px") and len(lines) == 1 + 16
+    assert all(v == "" or float(v) >= 0 for v in (line.split(",")[3] for line in lines[1:]))
 
     interaction = _add(client, nb, "interaction", {"source": "kmeans_k4", "permutations": 20})
     _run(client, nb, interaction)
     inter = _result(client, nb, interaction)
     assert "permutations" in inter["null_model"]
+    got = client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{interaction}/grids.csv")
+    assert got.data.decode("utf-8-sig").splitlines()[0] == ("image,cell,neighbor,log_ratio,observed,expected,"
+                                                            "score,p_adjusted")
+    assert client.get(f"/plugins/scimap/api/notebooks/{nb}/cells/{composition}/grids.csv").status_code == 400
 
     hoods = _add(client, nb, "neighborhoods", {"source": "kmeans_k4", "n": 3})
     view, _ = _run(client, nb, hoods)

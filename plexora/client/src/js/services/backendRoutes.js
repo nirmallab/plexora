@@ -555,6 +555,7 @@
   {"class": "python", "endpoint": "scimap.cell_review_view", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/cells\\/([^/]+)\\/review\\/view$"},
   {"class": "python", "endpoint": "video_studio.finish_export", "methods": ["POST"], "pattern": "^\\/plugins\\/video_studio\\/api\\/videos\\/([^/]+)\\/exports\\/([^/]+)\\/finish$"},
   {"class": "python", "endpoint": "video_studio.push_frames", "methods": ["POST"], "pattern": "^\\/plugins\\/video_studio\\/api\\/videos\\/([^/]+)\\/exports\\/([^/]+)\\/frames$"},
+  {"class": "python", "endpoint": "scimap.cell_grids_csv", "methods": ["GET"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/cells\\/([^/]+)\\/grids\\.csv$"},
   {"class": "python", "endpoint": "scimap.cell_stability", "methods": ["GET", "POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/cells\\/([^/]+)\\/stability$"},
   {"class": "python", "endpoint": "figure_builder.get_preview", "methods": ["GET"], "pattern": "^\\/plugins\\/figure_builder\\/api\\/figures\\/([^/]+)\\/previews\\/([^/]+)$"},
   {"class": "python", "endpoint": "figure_builder.put_preview", "methods": ["POST"], "pattern": "^\\/plugins\\/figure_builder\\/api\\/figures\\/([^/]+)\\/previews\\/([^/]+)$"},

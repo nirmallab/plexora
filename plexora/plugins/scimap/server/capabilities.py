@@ -435,9 +435,11 @@ def notebook_specs():
 
 
 def _brief(body):
-    """A summary small enough for a model: no per-cell arrays."""
+    """A summary small enough for a model: no per-cell arrays, no per-image grids."""
+    from plexora.plugins.scimap.server import results
+
     drop = {"x", "y", "codes", "values"}
-    return {k: v for k, v in (body or {}).items() if k not in drop}
+    return {k: v for k, v in (results.for_page(body) or {}).items() if k not in drop}
 
 
 def capabilities():

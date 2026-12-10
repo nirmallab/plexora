@@ -3055,3 +3055,71 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         contract.setdefault("n", body["unit"]["n"])
         contract["unit_text"] = body["unit"]["text"]
     return clean(body)
+
+
+# -- the per-image grids, kept on the server ---------------------------------------
+#
+# An interaction or distance result holds a grid per image (five for an
+# interaction): at a thousand images and thirty kinds, tens of megabytes the
+# page never draws. The page gets the result without them; its CSV comes from
+# here, and the reading lines and exports read them on the server.
+
+#: Tools whose result carries per-image `matrices`.
+GRID_TOOLS = ("interaction", "distance")
+
+
+def for_page(body) -> dict:
+    """The result as the page gets it: without the per-image grids, with
+    `grids_csv` saying the server has them."""
+    if not isinstance(body, dict) or "matrices" not in body:
+        return body
+    out = {k: v for k, v in body.items() if k != "matrices"}
+    out["grids_csv"] = bool(body.get("matrices"))
+    return out
+
+
+def _csv_cell(v) -> str:
+    if v is None or (isinstance(v, float) and v != v):
+        return ""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return repr(float(v)) if isinstance(v, float) else str(v)
+    s = str(v)
+    # A text cell starting = + - @ is a formula to a spreadsheet (as the page's own CSV).
+    if s[:1] in ("=", "+", "-", "@", "\t", "\r") and not re.match(r"-?\d", s):
+        s = "'" + s
+    return '"' + s.replace('"', '""') + '"' if any(c in s for c in '",\n\r') else s
+
+
+def grids_csv(tool, body) -> tuple[str, str]:
+    """`(file name, CSV text)`: every image's grid, one row per image and pair."""
+    cats = [str(c) for c in body.get("categories") or []]
+    mats = body.get("matrices") or {}
+    images = [str(i) for i in body.get("images") or mats]
+    rows = []
+    if tool == "distance":
+        scale = body.get("unit_scale")
+        head = ["image", "from", "to", "distance_px"] + (["distance_um"] if scale else [])
+        for img in images:
+            grid = mats.get(img) or []
+            for i, a in enumerate(cats):
+                for j, b in enumerate(cats):
+                    v = grid[i][j] if i < len(grid) and j < len(grid[i]) else None
+                    rows.append([img, a, b, v] + ([None if v is None else float(v) * float(scale)] if scale else []))
+        name = "spatial_distance.csv"
+    else:
+        keys = ("log_ratio", "observed", "expected", "score", "p")
+        head = ["image", "cell", "neighbor", "log_ratio", "observed", "expected", "score", "p_adjusted"]
+        for img in images:
+            grids = mats.get(img) or {}
+
+            def at(key, i, j):
+                g = grids.get(key) or []
+                return g[i][j] if i < len(g) and j < len(g[i]) else None
+
+            for i, a in enumerate(cats):
+                for j, b in enumerate(cats):
+                    rows.append([img, a, b] + [at(k, i, j) for k in keys])
+        name = "interaction.csv"
+    lines = [",".join(_csv_cell(h) for h in head)] + [",".join(_csv_cell(v) for v in r) for r in rows]
+    # The byte-order mark: Excel otherwise reads µm and other non-ASCII names as Latin-1.
+    return name, "﻿" + "\r\n".join(lines)

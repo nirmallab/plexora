@@ -155,6 +155,8 @@ window.ScimapApi = (function () {
         run: (id, cid, body) => request("POST", cell(id, cid) + "/run", body || {}),
         cancel: (id, cid) => request("POST", cell(id, cid) + "/cancel", {}),
         result: (id, cid, refresh) => request("GET", cell(id, cid) + "/result" + (refresh ? "?refresh=1" : "")),
+        // An interaction or distance step's per-image grids, as a CSV download (server: routes.cell_grids_csv).
+        gridsCsvUrl: (id, cid) => url(cell(id, cid) + "/grids.csv"),
         colors: (id, cid, column) => request("GET", cell(id, cid) + "/colors?column=" + encodeURIComponent(column)),
         setColor: (id, column, category, color) => request("POST", nb(id) + "/colors", { column, category, color }),
         stability: (id, cid, compute) => request(compute ? "POST" : "GET", cell(id, cid) + "/stability", compute ? {} : undefined),

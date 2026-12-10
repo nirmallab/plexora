@@ -298,8 +298,25 @@ def cancel_cell(notebook_id, cell_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/result", methods=["GET"])
 @_guarded
 def cell_result(notebook_id, cell_id):
-    return _ok(result=notebooks.summary(notebook_id, cell_id,
-                                        refresh=request.args.get("refresh") == "1"))
+    from plexora.plugins.scimap.server import results
+
+    return _ok(result=results.for_page(notebooks.summary(notebook_id, cell_id,
+                                                         refresh=request.args.get("refresh") == "1")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/grids.csv", methods=["GET"])
+@_guarded
+def cell_grids_csv(notebook_id, cell_id):
+    """An interaction or distance step's per-image grids, as CSV (the page never holds them)."""
+    from plexora.plugins.scimap.server import results, store
+    from plexora.plugins.scimap.server.notebooks import RunError
+
+    cell = notebooks._find(store.load(notebook_id), cell_id) or {}
+    if cell.get("tool") not in results.GRID_TOOLS:
+        raise RunError("invalid_input", "Only interaction and distance steps have per-image grids.")
+    name, text = results.grids_csv(cell["tool"], notebooks.summary(notebook_id, cell_id))
+    return Response(text.encode("utf-8"), mimetype="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": _attachment(name)})
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/stability", methods=["GET", "POST"])

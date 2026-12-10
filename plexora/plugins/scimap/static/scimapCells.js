@@ -2266,15 +2266,9 @@ window.ScimapCells = (function () {
             const rows = body.split ? (body.rows || []) : body.images;
             local.csv = () => P().csv("composition.csv", [body.split || "image"].concat(body.categories),
                 rows.map((row, i) => [row].concat(body.pcts[i])));
-        } else if (cell.tool === "distance" && body.matrices) {
-            local.csv = () => P().csv("spatial_distance.csv", ["image", "from", "to", "distance"],
-                body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) => [img, a, b, body.matrices[img][i][j]]))));
-        } else if (cell.tool === "interaction" && body.matrices) {
-            const at = (img, key, i, j) => ((body.matrices[img][key] || [])[i] || [])[j] ?? null;
-            local.csv = () => P().csv("interaction.csv", ["image", "cell", "neighbor", "log_ratio", "observed", "expected", "score", "p_adjusted"],
-                body.images.flatMap((img) => body.categories.flatMap((a, i) => body.categories.map((b, j) =>
-                    [img, a, b, at(img, "log_ratio", i, j), at(img, "observed", i, j), at(img, "expected", i, j),
-                     at(img, "score", i, j), at(img, "p", i, j)]))));
+        } else if ((cell.tool === "distance" || cell.tool === "interaction") && body.grids_csv) {
+            // Every image's grid: the server has them, the page does not (a thousand images is megabytes).
+            local.csv = () => { window.location.href = window.ScimapApi.gridsCsvUrl(ctx.nb.id, cell.id); };
         } else if (body.composition && body.groups) {
             local.csv = () => P().csv("neighborhoods.csv", ["neighborhood"].concat(body.composition.kinds),
                 body.groups.map((g, i) => [g.id].concat(body.composition.fractions[i])));
