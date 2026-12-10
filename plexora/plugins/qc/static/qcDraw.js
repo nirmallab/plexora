@@ -380,13 +380,12 @@ window.QcFreehand = QcFreehand;
  * Magic select in the QC panel (key E, or the wand on the drawing bar): click
  * an artifact and its outline appears as a QC region in the category in hand.
  * Its options open out of the wand on the bar (core's services/drawToolbar.js,
- * through `bars`) and switch what a click does -- Add (include; a
- * drag pans), Remove (take away; Shift-click in Add too), Box (drag round a
- * large or textured object) and Scribble (a line drawn over the object, sent
- * as points along it, or a loop round it, sent as its box; Shift for a line
- * over what to leave out). Clicks build up the outline being made; a box or a
- * scribble outlines a whole object by itself, so each starts its own. Begun
- * inside the selected QC region, any of them redraws that region instead.
+ * through `bars`): the mode -- New region, Add to the selected (or last
+ * made) region, Remove from it; Shift swaps Add and Remove -- and the tool:
+ * Click, Box (drag round it), Lasso (draw round it), Polygon (click corners
+ * round it; double-click or Enter closes it) and Paint (a broad brush over
+ * it). Add and Remove outline what is marked by itself and the server merges
+ * it into the region's outline (PlexoraSegment.plan).
  * The ROI tool's magic select, at QC's size: the
  * same planner and prompt bookkeeping (services/segmentService.js), QC's own
  * routes to store the result (`/regions/draw` with a geometry, and
@@ -408,15 +407,18 @@ class QcMagic {
         this.spaceHeld = false;
         this.color = "#fbbf24";
         this.session = null;     // {session: PlexoraSegment.Session, snapshot}
-        //: How a click prompts: the bar's Add / Remove / Box / Scribble.
-        this.mode = "box";
+        //: What a mark does (New, Add, Remove) and how it is made (Click,
+        //: Box, Lasso, Polygon, Paint): the bar's two groups.
+        this.mode = "new";
+        this.tool = "box";
         //: Where the options are shown (PlexoraDrawBar.magicBars), set by the
         //: controller; `bar` is this tool's handle on them while it is on.
         this.bars = null;
         this.bar = null;
         this.dragOrigin = null;
         this.box = null;
-        this.stroke = null;      // a scribble being drawn: {points, remove}
+        this.stroke = null;      // a lasso or paint stroke being drawn: {points, kind, shift}
+        this.corners = [];       // a polygon being drawn
         // Callbacks (the controller's).
         this.selected = () => null;       // {id, bbox: {x,y,width,height}, locked} | null
         this.canCreate = () => false;
@@ -443,14 +445,18 @@ class QcMagic {
             on("canvas-drag", (e) => this.dragging(e));
             on("canvas-drag-end", (e) => this.dragEnd(e));
             on("canvas-click", (e) => this.click(e));
-            on("canvas-double-click", (e) => { if (this.live()) e.preventDefaultAction = true; });
+            on("canvas-double-click", (e) => {
+                if (!this.live()) return;
+                e.preventDefaultAction = true;
+                if (this.tool === "polygon" && this.corners.length) this.finishPolygon();
+            });
             document.addEventListener("keydown", this._onKeyDown);
             document.addEventListener("keyup", this._onKeyUp);
             window.addEventListener("blur", this._onBlur);
         }
         const already = this.active;
         this.active = true;
-        if (!already) this.mode = "box";   // the ROI tool's default too
+        if (!already) { this.mode = "new"; this.tool = "box"; }   // the ROI tool's defaults too
         this.showBar();
         // Arming it starts the one-time setup when the model is not there yet.
         window.PlexoraSegment?.ensureReady();
@@ -460,6 +466,7 @@ class QcMagic {
     }
 
     stop() {
+        this.corners = [];
         this.endSession();
         this.cancelBox();
         this.bar?.hide();
@@ -475,20 +482,41 @@ class QcMagic {
         this.onModeChange?.();
     }
 
-    /** Add / Remove / Box / Scribble, opened out of the wand on the bar. */
+    /** The modes and tools, opened out of the wand on the bar. */
     showBar() {
         if (!this.bars) return;
         this.bar = this.bars.show({
-            owner: this, mode: this.mode,
+            owner: this, mode: this.mode, tool: this.tool,
             onMode: (mode) => this.setMode(mode),
+            onTool: (tool) => this.setTool(tool),
         });
+        this.showTarget();
+    }
+
+    /** The name in "Add to <region>": the selected one, else the one in hand. */
+    showTarget() {
+        const selected = this.selected();
+        const name = selected ? (selected.name || "this region")
+            : this.session?.session.roiId ? "this region" : null;
+        this.bar?.setTarget?.(name);
     }
 
     /** A mode change keeps the outline being made. */
     setMode(mode) {
-        if (!["add", "remove", "box", "scribble"].includes(mode)) return;
+        if (!["new", "add", "remove"].includes(mode)) return;
         this.mode = mode;
         this.bar?.setMode(mode);
+        this.showTarget();
+        this.applyCursor();
+    }
+
+    /** A tool change ends a polygon half drawn. */
+    setTool(tool) {
+        if (!["click", "box", "lasso", "polygon", "paint"].includes(tool)) return;
+        if (tool !== "polygon") this.corners = [];
+        this.cancelBox();
+        this.tool = tool;
+        this.bar?.setTool(tool);
         this.applyCursor();
     }
 
@@ -508,16 +536,16 @@ class QcMagic {
         if (!this.live() || this.spaceHeld) return;
         this.box = null;
         this.stroke = null;
-        // Box and Scribble take drags; in Add and Remove a drag pans the image.
-        if (this.mode !== "box" && this.mode !== "scribble") {
+        // Box, Lasso and Paint take drags; with Click and Polygon a drag pans.
+        if (!["box", "lasso", "paint"].includes(this.tool)) {
             this.dragOrigin = null;
             return;
         }
         const point = this.pen.toImage(event.position);
         this.dragOrigin = point ? this.pen.clamp(point) : null;
-        if (this.dragOrigin && this.mode === "scribble") {
-            this.stroke = { points: [this.dragOrigin],
-                            remove: Boolean(event.originalEvent?.shiftKey) };
+        this.dragShift = Boolean(event.originalEvent?.shiftKey);
+        if (this.dragOrigin && this.tool !== "box") {
+            this.stroke = { points: [this.dragOrigin], kind: this.tool, shift: this.dragShift };
         }
     }
 
@@ -528,8 +556,9 @@ class QcMagic {
         if (!point) return;
         if (this.stroke) {
             this.stroke.points.push(this.pen.clamp(point));
-            this.overlay.draft = { points: this.stroke.points, color: this.color,
-                                   scribble: this.stroke.remove ? "remove" : "add" };
+            this.overlay.draft = this.stroke.kind === "paint"
+                ? { points: this.stroke.points, color: this.color, brush: this.removing(this.stroke.shift) ? "remove" : "add" }
+                : { points: this.stroke.points, color: this.color, lasso: "closed" };
             this.overlay.schedule();
             return;
         }
@@ -548,12 +577,12 @@ class QcMagic {
         this.dragOrigin = null;
         this.cancelBox();
         if (stroke) {
-            // A line over the object is points along it; a loop round it is its box.
-            const prompt = window.PlexoraSegment?.strokePrompt?.(stroke.points, {
-                spacing: QcMagic.STROKE_SPACING * this.pen.imagePerScreen(),
-                minDepth: QcMagic.LOOP_DEPTH * this.pen.imagePerScreen(),
-                remove: stroke.remove });
-            if (prompt) this.prompt({ ...prompt, shift: stroke.remove });
+            // Paint: points along the stroke. Lasso: its box, the outline kept inside it.
+            const segment = window.PlexoraSegment;
+            const prompt = stroke.kind === "paint"
+                ? segment?.paintPrompt?.(stroke.points, { spacing: QcMagic.STROKE_SPACING * this.pen.imagePerScreen() })
+                : segment?.ringPrompt?.(stroke.points);
+            if (prompt) this.prompt({ ...prompt, shift: stroke.shift });
             return;
         }
         if (!corners) return;
@@ -564,7 +593,7 @@ class QcMagic {
                       height: Math.max(...ys) - Math.min(...ys) };
         const least = 6 * this.pen.imagePerScreen();
         if (box.width < least || box.height < least) return;
-        this.prompt({ box });
+        this.prompt({ box, shift: this.dragShift });
     }
 
     click(event) {
@@ -572,11 +601,34 @@ class QcMagic {
         event.preventDefaultAction = true;
         if (event.quick === false) return;   // the end of a drag: a box, or a pan
         this.dragOrigin = null;
-        if (this.mode === "box") return;
         const point = this.pen.toImage(event.position);
         if (!point) return;
-        this.prompt({ point: { x: point[0], y: point[1] },
-                      shift: this.mode === "remove" || Boolean(event.originalEvent?.shiftKey) });
+        const shift = Boolean(event.originalEvent?.shiftKey);
+        if (this.tool === "polygon") {
+            // A corner; a double-click or Enter closes it.
+            this.corners.push(this.pen.clamp(point));
+            this.overlay.draft = { points: this.corners, color: this.color, lasso: "open" };
+            this.overlay.schedule();
+            return;
+        }
+        // Box and Lasso take drags; a tap with the brush is one point.
+        if (this.tool !== "click" && this.tool !== "paint") return;
+        this.prompt({ point: { x: point[0], y: point[1] }, shift });
+    }
+
+    /** Whether a mark made now takes away: Remove, or Add with Shift held. */
+    removing(shift = false) {
+        return this.mode === "remove" ? !shift : (this.mode === "add" && shift);
+    }
+
+    /** The polygon closed: its box, the outline kept inside it. */
+    finishPolygon(shift = false) {
+        const ring = this.corners.slice();
+        this.corners = [];
+        this.cancelBox();
+        const prompt = window.PlexoraSegment?.ringPrompt?.(ring);
+        if (!prompt) return this.onMessage?.("A polygon needs three corners round the object");
+        this.prompt({ ...prompt, shift });
     }
 
     cancelBox() {
@@ -603,61 +655,56 @@ class QcMagic {
                  height: bbox.height + 2 * pad };
     }
 
-    prompt({ point = null, box = null, stroke = null, shift = false } = {}) {
+    prompt({ point = null, box = null, stroke = null, clip = null, shift = false } = {}) {
         const segment = window.PlexoraSegment;
         if (!segment || this.busy) return;
-        // A scribble is decided by where it starts (inside the selected region
-        // it reshapes it, elsewhere it is a new one, never more of the last);
-        // its points go in as one step, undone together.
         if (stroke && !stroke.length) return;
         const prompts = stroke || (point ? [point] : []);
-        const where = prompts[0] || { x: box.x + box.width / 2, y: box.y + box.height / 2 };
         const snapshot = window.PlexoraViewSnapshot?.capture({ sample: this.ctx.datasource });
+        // Panned or zoomed since: the clicks so far are done with (the model
+        // sees only the screen); their region stays the target.
         if (this.session && this.session.snapshot && snapshot
                 && !window.PlexoraViewSnapshot.sameView(this.session.snapshot, snapshot)) {
-            this.session = null;
+            this.session = { ...this.session, session: new segment.Session({
+                roiId: this.session.session.roiId, bbox: this.session.session.bbox }), snapshot: null };
         }
         const selected = this.selected();
+        const held = this.session?.session;
         const plan = segment.plan({
-            point: where, shift, selected,
-            session: this.session ? { roiId: this.session.session.roiId,
-                                      bbox: this.session.session.bbox } : null,
+            mode: this.mode, tool: this.tool, shift, selected,
+            session: held && held.roiId ? { roiId: held.roiId, bbox: held.bbox, op: held.op } : null,
             canCreate: this.canCreate(),
-            standalone: Boolean(box || stroke),
         });
         const marks = { stroke: Boolean(stroke) };
         switch (plan.kind) {
             case "locked":
-                return this.onMessage?.("That region is locked. Unlock it in the ROI panel to reshape it.");
+                return this.onMessage?.("That region is locked. Unlock it in the ROI panel to change it.");
             case "needCategory":
                 return this.onMessage?.("Pick what you are marking first (the + above).");
-            case "needSelection":
-                return this.onMessage?.("Remove takes an area out of an outline: make one first, "
-                    + "or select a region and click inside it");
+            case "needTarget":
+                return this.onMessage?.("Select a region to " + (plan.op === "remove" ? "remove from" : "add to")
+                    + ", or make one with New");
             case "new":
-                this.session = { session: new segment.Session({ box }), snapshot };
+                this.session = { session: new segment.Session({ box, clip }), snapshot };
                 this.session.session.addMany(prompts, 1, marks);
                 break;
-            case "grow":
-            case "carve":
-                if (!this.session || this.session.session.roiId !== plan.roiId) {
-                    if (!selected || selected.id !== plan.roiId) return;
-                    this.session = { session: new segment.Session({
-                        roiId: selected.id, bbox: selected.bbox,
-                        box: QcMagic.padded(selected.bbox, 0.05),
-                        seed: selected.geometry || null }), snapshot };
+            case "add":
+            case "remove": {
+                if (plan.more && this.session?.snapshot) {
+                    this.session.session.addMany(prompts, 1, marks);
+                    break;
                 }
-                if (box) this.session.session.box = box;
-                else this.session.session.addMany(prompts, plan.kind === "grow" ? 1 : 0, marks);
-                break;
-            case "refine":
-                // No seed from a loose outline here (it is drawn back as
-                // itself); Remove keeps one, to take away from what is there.
-                this.session = { session: new segment.Session({
-                    roiId: selected.id, bbox: selected.bbox,
-                    box: box || QcMagic.padded(selected.bbox, 0.10) }), snapshot };
+                // What is marked is outlined by itself; the server merges it
+                // into the region's whole outline.
+                const mine = this.session && this.session.session.roiId === plan.roiId ? this.session : null;
+                const base = selected && selected.id === plan.roiId ? selected.geometry : mine?.geometry;
+                const bbox = selected && selected.id === plan.roiId ? selected.bbox : mine?.session.bbox;
+                if (!base || !bbox) return;
+                this.session = { session: new segment.Session({ roiId: plan.roiId, bbox, box, clip, base,
+                                                                op: plan.kind }), snapshot, geometry: base };
                 this.session.session.addMany(prompts, 1, marks);
                 break;
+            }
             default:
                 return;
         }
@@ -678,7 +725,16 @@ class QcMagic {
      *  starts a new outline. `exists(roiId)` says what is still there. */
     forgetGone(exists) {
         const id = this.session?.session.roiId;
-        if (id && !exists(id)) this.endSession();
+        if (id && !exists(id)) {
+            this.endSession();
+            // Add and Remove with nothing left to change: back to New, so the
+            // next mark still makes a region.
+            if (this.mode !== "new" && !this.selected()) {
+                this.mode = "new";
+                this.bar?.setMode("new");
+            }
+        }
+        this.showTarget();
     }
 
     setBusy(busy) {
@@ -700,6 +756,7 @@ class QcMagic {
                 simplifyPx: QcFreehand.SIMPLIFY_PX * this.pen.imagePerScreen() / 2,
                 usePrevious: session.refining,
                 maskGeometry: session.seed,
+                base: session.base, op: session.op, clip: session.clip,
                 retry: () => {
                     if (this.session !== current || !this.active) return false;
                     const now = window.PlexoraViewSnapshot?.capture({ sample: this.ctx.datasource });
@@ -742,8 +799,13 @@ class QcMagic {
         }
         if (this.session !== current) return;
         if (!roiId) return drop();
+        const made = !session.roiId;
         session.roiId = roiId;
+        // A new region drawn: the next mark adds to it (the mode strip says so).
+        if (made) this.setMode("add");
         session.absorb(result);
+        current.geometry = result.geometry;
+        this.showTarget();
         if (flags.touches_edge) {
             this.onMessage?.("Part of it runs off the screen -- zoom out and click again for all of it");
         }
@@ -772,7 +834,16 @@ class QcMagic {
             }
         } else if (event.key === "Escape") {
             event.preventDefault();
+            if (this.corners.length) { this.corners = []; this.cancelBox(); return; }
             if (!this.endSession()) this.onEscape?.();
+        } else if (event.key === "Enter" && this.tool === "polygon" && this.corners.length) {
+            event.preventDefault();
+            this.finishPolygon(event.shiftKey);
+        } else if (event.key === "Backspace" && this.tool === "polygon" && this.corners.length) {
+            event.preventDefault();
+            this.corners.pop();
+            this.overlay.draft = this.corners.length ? { points: this.corners, color: this.color, lasso: "open" } : null;
+            this.overlay.schedule();
         }
     }
 

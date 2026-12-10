@@ -15,9 +15,10 @@
  * the same), Box (a drag boxes the object) or Scribble (a drag is a line over
  * the object, sent as points along it, or a loop round it, sent as its box;
  * Shift for a line over what to leave out). Clicks build up the outline being
- * made; a box or a scribble outlines a whole object by itself, so each starts
- * its own. Begun inside the selected region, any of them redraws that region
- * instead. Taken
+ * made. A box or a scribble by it, or a click, box or scribble on or by the
+ * selected region, extends that outline: what it marks is outlined by itself
+ * and added (`plan` "extend"). A plain click inside the selected region
+ * redraws it round the click. Away from both, each starts a new one. Taken
  * letters, for anyone adding a shortcut: V P F R E here, plus core's and
  * other tools' (viewerControls.js lists them).
  *
@@ -40,8 +41,9 @@
  *   drag on a shape       moves it.
  *   drag on a handle      moves that vertex.
  *   drag with a draw tool draws.
- *   drag with magic select  boxes the thing to outline (Box) or scribbles
- *                         over it (Scribble); pans in Add and Remove.
+ *   drag with magic select  boxes the thing to outline (Box), draws round
+ *                         it (Lasso) or paints over it (Paint); pans with
+ *                         Click and Polygon.
  *
  * Suppression is per event (`event.preventDefaultAction = true`) rather than
  * `viewer.setMouseNavEnabled(false)`, because the decision is per gesture: the
@@ -84,11 +86,13 @@ class RoiInteraction {
         this.magic = null;
         this.magicBusy = false;
         this.previousTool = null;
-        //: How a click prompts while magic select is on -- the drawing bar's
-        //: Add / Remove / Box / Scribble (services/drawToolbar.js). Box
-        //: first: a drag around the object says "all of this, and nothing
-        //: past here" where one click often finds only its nearest part.
-        this.magicMode = "box";
+        //: Magic select's mode -- what a mark does: New ROI, Add to the
+        //: selected ROI, Remove from it -- and tool -- how it is made: Click,
+        //: Box, Lasso, Polygon, Paint (services/drawToolbar.js). Box first: a
+        //: drag around the object says "all of this, and nothing past here"
+        //: where one click often finds only its nearest part.
+        this.magicMode = "new";
+        this.magicTool = "box";
         this.magicBar = null;
         //: Where magic select's options are shown: the panel's tools bar
         //: (PlexoraDrawBar.magicBars), set by the controller.
@@ -189,6 +193,8 @@ class RoiInteraction {
         this._unsubscribeStore = this.store.onChange?.(() => {
             this.revalidateHover();
             this.magicLost();
+            this.magicNoTarget();
+            this.showMagicTarget();
         });
 
         document.addEventListener("keydown", this._onKeyDown);
@@ -378,13 +384,12 @@ class RoiInteraction {
         this.showPanHint();
         this.store.changed();
         if (tool === "magic") {
-            this.magicMode = "box";
             this.showMagicBar();
             // Arming it is what starts the one-time setup when the model is
             // not there yet: the download runs while the user finds the
             // artifact, not after their first click.
             window.PlexoraSegment?.ensureReady();
-            // Refining a selected region needs no category; only a new one does.
+            // Adding to or taking from a selected region needs no category; only a new one does.
             if (!this.store.activeCategory && !this.store.selected) this.needCategory();
             return;
         }
@@ -458,14 +463,16 @@ class RoiInteraction {
         }
 
         if (this.tool === "magic") {
-            // Box mode: a drag boxes the object. Scribble: a drag is a line
-            // over it (Shift: over what to leave out). Add and Remove: a drag
-            // pans, so navigating never needs a mode change; a click is a point.
+            // Box: a drag boxes the object. Lasso: a drag round it. Paint: a
+            // drag over it. Click and Polygon: a drag pans, so navigating
+            // never needs a tool change; a click is a point or a corner.
+            const shift = Boolean(event.originalEvent?.shiftKey);
+            const tool = this.magicTool;
+            if (tool === "polygon") return;   // its corners are clicks; the draft stays
             this.state = "drawing.magic";
-            if (this.magicMode === "box") this.drag = { origin: this.clamp(point), magic: true };
-            else if (this.magicMode === "scribble") {
-                this.drag = { stroke: true, remove: Boolean(event.originalEvent?.shiftKey) };
-            } else this.drag = null;
+            if (tool === "box") this.drag = { origin: this.clamp(point), magic: true, shift };
+            else if (tool === "lasso" || tool === "paint") this.drag = { stroke: tool, shift };
+            else this.drag = null;
             this.draftPoints = this.drag?.stroke ? [this.clamp(point)] : [];
             return;
         }
@@ -586,9 +593,11 @@ class RoiInteraction {
             }
             case "drawing.magic": {
                 event.preventDefaultAction = true;
+                if (!this.drag) return;   // Click and Polygon: the drag pans
                 if (this.drag.stroke) {
                     this.draftPoints.push(this.clamp(point));
-                    this.showDraft(this.drag.remove ? "scribble-remove" : "scribble");
+                    this.showDraft(this.drag.stroke === "paint" ? (this.magicRemoving(this.drag.shift)
+                        ? "paint-remove" : "paint") : "lasso");
                     return;
                 }
                 const [x0, y0] = this.drag.origin;
@@ -654,6 +663,8 @@ class RoiInteraction {
                 return;
             }
             case "drawing.magic": {
+                // A drag with Polygon pans between corners: the corners stay.
+                if (!this.drag && this.magicTool === "polygon") return;
                 const points = this.draftPoints.slice();
                 const gesture = this.drag;
                 this.drag = null;
@@ -661,17 +672,16 @@ class RoiInteraction {
                 this.hideDraft();
                 if (gesture && gesture.stroke) {
                     event.preventDefaultAction = true;
-                    // A line over the object is points along it, spaced by
-                    // what reads as distinct on screen (a short dab is one
-                    // point, a long line a handful); a loop round it is its box.
-                    const prompt = window.PlexoraSegment?.strokePrompt?.(points, {
-                        spacing: this.imageDistance(RoiInteraction.STROKE_SPACING),
-                        minDepth: this.imageDistance(RoiInteraction.LOOP_DEPTH),
-                        remove: gesture.remove });
-                    if (prompt) this.magicPrompt({ ...prompt, shift: gesture.remove });
+                    const segment = window.PlexoraSegment;
+                    // Paint: points along the stroke, spaced by what reads as
+                    // distinct on screen. Lasso: its box, the outline kept inside it.
+                    const prompt = gesture.stroke === "paint"
+                        ? segment?.paintPrompt?.(points, { spacing: this.imageDistance(RoiInteraction.STROKE_SPACING) })
+                        : segment?.ringPrompt?.(points);
+                    if (prompt) this.magicPrompt({ ...prompt, shift: gesture.shift });
                     return;
                 }
-                // Add and Remove: the drag was a pan -- leave its momentum alone.
+                // Click and Polygon: the drag was a pan -- leave its momentum alone.
                 if (points.length !== 4) return;
                 event.preventDefaultAction = true;
                 const xs = points.map((p) => p[0]);
@@ -682,7 +692,7 @@ class RoiInteraction {
                 // A box too small to mean anything on screen is a wobbly click.
                 const least = this.imageDistance(6);
                 if (box.width < least || box.height < least) return;
-                this.magicPrompt({ box });
+                this.magicPrompt({ box, shift: Boolean(gesture?.shift) });
                 return;
             }
             default:
@@ -700,11 +710,17 @@ class RoiInteraction {
             // A release that ended a drag is the box (or a pan), already done.
             if (event.quick === false) return;
             this.drag = null;
-            if (this.magicMode === "box") return;   // Box takes drags, not clicks
-            // Remove, or Shift held in Add or Scribble: the click takes away.
-            // (A tap with the brush is a one-point scribble.)
-            const remove = this.magicMode === "remove" || Boolean(event.originalEvent?.shiftKey);
-            this.magicPrompt({ point: { x: point[0], y: point[1] }, shift: remove });
+            const shift = Boolean(event.originalEvent?.shiftKey);
+            if (this.magicTool === "polygon") {
+                // A corner; a double-click or Enter closes it.
+                this.state = "drawing.magic";
+                this.draftPoints.push(this.clamp(point));
+                this.showDraft("lasso-open");
+                return;
+            }
+            // Box and Lasso take drags; a tap with the brush is one point.
+            if (this.magicTool !== "click" && this.magicTool !== "paint") return;
+            this.magicPrompt({ point: { x: point[0], y: point[1] }, shift });
             return;
         }
 
@@ -732,9 +748,11 @@ class RoiInteraction {
     }
 
     doubleClick(event) {
-        // Two quick clicks with magic select are two points, not a zoom.
+        // Two quick clicks with magic select are two points (or, with
+        // Polygon, the end of it), not a zoom.
         if (this.tool === "magic") {
             event.preventDefaultAction = true;
+            if (this.magicTool === "polygon" && this.draftPoints.length) this.finishMagicPolygon();
             return;
         }
         if (this.tool === "polygon" && this.draftPoints.length) {
@@ -1030,6 +1048,16 @@ class RoiInteraction {
         return had;
     }
 
+    /** Magic select's polygon, closed: its box, the outline kept inside it. */
+    finishMagicPolygon(shift = false) {
+        const ring = RoiGeometry.dedupe(this.draftPoints.slice(), this.imageDistance(2));
+        this.draftPoints = [];
+        this.hideDraft();
+        const prompt = window.PlexoraSegment?.ringPrompt?.(ring);
+        if (!prompt) return this.notify("A polygon needs three corners round the object.");
+        this.magicPrompt({ ...prompt, shift });
+    }
+
     finishPolygon() {
         const points = this.draftPoints.slice();
         this.draftPoints = [];
@@ -1291,24 +1319,25 @@ class RoiInteraction {
                  height: bbox.height + 2 * pad };
     }
 
+    /** Whether a mark made now takes away: Remove, or Add with Shift held. */
+    magicRemoving(shift = false) {
+        return this.magicMode === "remove" ? !shift : (this.magicMode === "add" && shift);
+    }
+
     /**
-     * A click (`point`), a box or a scribble (`stroke`) with magic select:
-     * decide what it means, add it to the outline being made, and ask for
-     * the outline.
+     * A mark with magic select -- a click (`point`), a box, a lasso or
+     * polygon (`box` + `clip`) or a paint stroke (`stroke`): the mode says
+     * what it does (`PlexoraSegment.plan`), then the outline is asked for.
      */
-    magicPrompt({ point = null, box = null, stroke = null, shift = false } = {}) {
+    magicPrompt({ point = null, box = null, stroke = null, clip = null, shift = false } = {}) {
         const segment = window.PlexoraSegment;
         if (!segment || this.magicBusy) return;
-        // A scribble is decided by where it starts: begun inside the selected
-        // region it reshapes that region, begun elsewhere it is a new one --
-        // never more of the last, however near (`standalone`).
         if (stroke && !stroke.length) return;
         const prompts = stroke || (point ? [point] : []);
-        const where = prompts[0] || { x: box.x + box.width / 2, y: box.y + box.height / 2 };
         const snapshot = window.PlexoraViewSnapshot?.capture({ sample: this.ctx.datasource });
-        // A session started in another view (panned or zoomed since) carries
-        // on as a refine of the same region: its old points may be off screen
-        // now, and the model only sees what is on screen.
+        // A session started in another view (panned or zoomed since) is done
+        // with: its points may be off screen now, and the model only sees
+        // what is on screen. Its region stays the target.
         if (this.magic && this.magic.snapshot && snapshot
                 && !window.PlexoraViewSnapshot.sameView(this.magic.snapshot, snapshot)) {
             this.magic = null;
@@ -1316,52 +1345,40 @@ class RoiInteraction {
         if (this.magic && this.magic.session.roiId && !this.store.feature(this.magic.session.roiId)) {
             this.magic = null;
         }
-        const selected = this.magicSelected();
+        const held = this.magic?.session;
         const plan = segment.plan({
-            point: where, shift, selected,
-            session: this.magic ? { roiId: this.magic.session.roiId, bbox: this.magic.session.bbox }
-                : null,
+            mode: this.magicMode, tool: this.magicTool, shift, selected: this.magicSelected(),
+            session: held && held.roiId ? { roiId: held.roiId, bbox: held.bbox, op: held.op } : null,
             canCreate: this.canDraw,
-            standalone: Boolean(box || stroke),
         });
         const marks = { stroke: Boolean(stroke) };
         switch (plan.kind) {
             case "locked":
-                return this.notify("That ROI is locked. Unlock it to reshape it.");
+                return this.notify("That ROI is locked. Unlock it to change it.");
             case "needCategory":
                 return this.needCategory();
-            case "needSelection":
-                return this.notify("Remove takes an area out of an outline: make one first, "
-                    + "or select a region and click inside it.");
+            case "needTarget":
+                return this.notify("Select an ROI to " + (plan.op === "remove" ? "remove from" : "add to")
+                    + ", or make one with New ROI.");
             case "new":
-                this.magic = { session: new segment.Session({ box }), snapshot };
+                this.magic = { session: new segment.Session({ box, clip }), snapshot };
                 this.magic.session.addMany(prompts, 1, marks);
                 break;
-            case "grow":
-            case "carve": {
-                if (!this.magic || this.magic.session.roiId !== plan.roiId) {
-                    // Carving a region that is not being made right now: start
-                    // from its own outline (its box) and take the click away.
-                    const target = selected && selected.id === plan.roiId ? selected : null;
-                    if (!target) return;
-                    this.magic = { session: new segment.Session({
-                        roiId: target.id, bbox: target.bbox,
-                        box: RoiInteraction.padded(target.bbox, 0.05),
-                        seed: this.store.feature(target.id)?.geometry || null }), snapshot };
+            case "add":
+            case "remove": {
+                if (plan.more) {
+                    this.magic.session.addMany(prompts, 1, marks);
+                    break;
                 }
-                if (box) this.magic.session.box = box;
-                else this.magic.session.addMany(prompts, plan.kind === "grow" ? 1 : 0, marks);
-                break;
-            }
-            case "refine": {
-                // A click inside a selected region: its box plus the click, so
-                // the model redraws that region around what was clicked. No
-                // seed from its outline here: a loose outline given as the
-                // starting mask is drawn back as itself (measured); Remove,
-                // which keeps the rest of the outline, is where a seed helps.
+                // What is marked is outlined by itself; the server adds it to
+                // (or takes it out of) the region's whole outline, off screen too.
+                const feature = this.store.feature(plan.roiId);
+                const bounds = feature && RoiGeometry.bounds(feature.geometry);
+                if (!bounds) return;
                 this.magic = { session: new segment.Session({
-                    roiId: selected.id, bbox: selected.bbox,
-                    box: box || RoiInteraction.padded(selected.bbox, 0.10) }), snapshot };
+                    roiId: feature.id, box, clip, base: feature.geometry, op: plan.kind,
+                    bbox: { x: bounds.minX, y: bounds.minY, width: bounds.maxX - bounds.minX,
+                            height: bounds.maxY - bounds.minY } }), snapshot };
                 this.magic.session.addMany(prompts, 1, marks);
                 break;
             }
@@ -1370,6 +1387,14 @@ class RoiInteraction {
         }
         this.showPrompts(prompts.length > 0);
         this.runMagic(this.magic);
+    }
+
+    /** The name in "Add to <ROI>": the selected region, else the one in hand. */
+    showMagicTarget() {
+        if (!this.magicBar) return;
+        const id = this.store.selected?.id || this.magic?.session.roiId || null;
+        const feature = id ? this.store.feature(id) : null;
+        this.magicBar.setTarget?.(feature ? (feature.name || "this ROI") : null);
     }
 
     /** The outline's dots; `pending` while the latest prompt is on its way. */
@@ -1387,6 +1412,13 @@ class RoiInteraction {
         if (id && !this.store.feature(id)) this.endMagic();
     }
 
+    /** Add and Remove with nothing to change (the ROI they named deleted,
+     *  the selection cleared): back to New, so the next mark still makes one. */
+    magicNoTarget() {
+        if (this.tool !== "magic" || this.magicMode === "new") return;
+        if (!this.store.selected && !this.magic?.session.roiId) this.setMagicMode("new");
+    }
+
     setMagicBusy(busy) {
         this.magicBusy = busy;
         this.applyCursor();
@@ -1394,16 +1426,18 @@ class RoiInteraction {
         this.onBusy?.(busy);
     }
 
-    /** Magic select's options: Add / Remove / Box / Scribble, opened out of
+    /** Magic select's options: the tools (Click, Box, Lasso, Polygon, Paint) opened out of
      *  the tools bar beside the wand (`magicBars`). */
     showMagicBar() {
         const bars = this.magicBars;
         if (!bars || !this.armed) return;
         this.magicBar = bars.show({
-            owner: this, mode: this.magicMode,
+            owner: this, mode: this.magicMode, tool: this.magicTool,
             onMode: (mode) => this.setMagicMode(mode),
+            onTool: (tool) => this.setMagicTool(tool),
             onClose: () => this.setTool(this.previousTool),
         });
+        this.showMagicTarget();
     }
 
     // -- shapes through the planes of a z-stack ---------------------------
@@ -1436,12 +1470,24 @@ class RoiInteraction {
         this.magicBar = null;
     }
 
-    /** A mode change keeps the outline being made, for the next click (or
-     *  Shift-scribble) to go on refining. */
+    /** A mode change (New, Add, Remove) keeps the outline being made: Add
+     *  and Remove change it. */
     setMagicMode(mode) {
-        if (!["add", "remove", "box", "scribble"].includes(mode)) return;
+        if (!["new", "add", "remove"].includes(mode)) return;
         this.magicMode = mode;
         this.magicBar?.setMode(mode);
+        this.applyCursor();
+    }
+
+    /** A tool change ends a polygon half drawn; the outline in hand stays. */
+    setMagicTool(tool) {
+        if (!["click", "box", "lasso", "polygon", "paint"].includes(tool)) return;
+        if (this.magicTool === "polygon" && tool !== "polygon" && this.draftPoints.length) {
+            this.draftPoints = [];
+            this.hideDraft();
+        }
+        this.magicTool = tool;
+        this.magicBar?.setTool(tool);
         this.applyCursor();
     }
 
@@ -1457,6 +1503,7 @@ class RoiInteraction {
                 simplifyPx: this.imageDistance(RoiInteraction.SIMPLIFY_EPSILON / 2),
                 usePrevious: session.refining,
                 maskGeometry: session.seed,
+                base: session.base, op: session.op, clip: session.clip,
                 // Remembered while the model sets itself up the first time:
                 // replayed when it is ready, if this is still the outline in
                 // hand and the view has not moved.
@@ -1510,12 +1557,15 @@ class RoiInteraction {
                 return drop();
             }
             this.commitGeometry(feature, feature.geometry, geometry,
-                                { label: "Refine ROI (magic select)", method: "sam" });
+                                { label: session.op === "remove" ? "Remove from ROI (magic select)"
+                                    : "Add to ROI (magic select)", method: "sam" });
             this.store.select(feature.id);
         } else {
             const made = this.commitNew(geometry, { label: "Magic select", method: "sam" });
             if (!made) return drop();
             session.roiId = made.id;
+            // A new ROI drawn: the next mark adds to it (the mode strip says so).
+            this.setMagicMode("add");
         }
         session.absorb(result);
         if (flags.touches_edge) {
@@ -1630,6 +1680,9 @@ class RoiInteraction {
                 if (this.tool === "polygon" && this.draftPoints.length) {
                     event.preventDefault();
                     this.finishPolygon();
+                } else if (this.tool === "magic" && this.magicTool === "polygon" && this.draftPoints.length) {
+                    event.preventDefault();
+                    this.finishMagicPolygon(event.shiftKey);
                 }
                 return;
             case "Backspace":
@@ -1637,6 +1690,12 @@ class RoiInteraction {
                     event.preventDefault();
                     this.draftPoints.pop();
                     this.showDraft("polygon");
+                    return;
+                }
+                if (this.tool === "magic" && this.magicTool === "polygon" && this.draftPoints.length) {
+                    event.preventDefault();
+                    this.draftPoints.pop();
+                    if (this.draftPoints.length) this.showDraft("lasso-open"); else this.hideDraft();
                     return;
                 }
                 event.preventDefault();

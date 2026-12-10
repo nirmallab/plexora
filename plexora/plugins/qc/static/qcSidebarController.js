@@ -794,6 +794,7 @@ class QcSidebarController {
         if (!region || !region.bbox || !this.regionVisible(region)) return null;
         const [x0, y0, x1, y1] = region.bbox;
         return { id: region.roi_id, locked: Boolean(region.locked), geometry: region.geometry,
+                 name: region.name || region.label || null,
                  bbox: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } };
     }
 
@@ -1542,6 +1543,7 @@ class QcSidebarController {
      *  person cannot check the call. */
     focusRegion(region) {
         this.selectedRegion = region.roi_id;
+        this.magic?.showTarget?.();
         this.show("g:regions", `c:${QcSidebarController.groupOf(region)}`, `r:${region.roi_id}`);
         this.ensureDrawn();
         // A region that remembers the whole view it was drawn under gets that
@@ -2491,14 +2493,14 @@ if (window.Plexora) {
                 + "a bar on the image has the ways to draw it -- Pan, Polygon, Freehand, "
                 + "Rectangle and magic select. Click the category on the bar to change "
                 + "it; × when you are done.",
-                "Magic select (the wand, or E): click an artifact and its outline "
-                + "becomes a region. Its options open beside the wand: Add (click to "
-                + "include), Remove (click to take away), Box (drag round a large "
-                + "object) and Scribble (draw a line over a long or patchy one, or a "
-                + "loop round it; Shift-drag over what to leave out). Clicks build up "
-                + "one outline; each box or scribble starts its own. Esc finishes it, "
-                + "and the wand again puts it away. It sets itself up the first time "
-                + "you use it (a short one-time download).",
+                "Magic select (the wand, or E): mark an artifact and its outline "
+                + "becomes a region. Under the bar, choose what a mark does: New region, "
+                + "Add to the selected one or Remove from it (Shift swaps Add and Remove). "
+                + "Beside the wand, choose how to mark: Click it, Box (drag round it), "
+                + "Lasso (draw round it), Polygon (click corners round it, double-click "
+                + "to close) or Paint (brush over it). Esc finishes, and the wand again "
+                + "puts it away. It sets itself up the first time you use it (a short "
+                + "one-time download).",
                 "Click a category's or a reason's dot to change its colour.",
                 "A filled dot excludes; a ring only flags. The eyes hide what is drawn, "
                 + "never what is counted.",

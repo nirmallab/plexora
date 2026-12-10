@@ -403,6 +403,11 @@ def segment(session, project, *, view, points, channels=None, box=None, token=No
         image_border=border)
     timing["polygon_ms"] = round((time.perf_counter() - t) * 1000, 1)
     flags["capped_view"] = entry.capped
+    if geometry is not None and options.get("clip"):
+        geometry = clip(geometry, options["clip"])
+        flags["empty"] = flags.get("empty", False) or geometry is None
+    if geometry is not None and options.get("combine"):
+        geometry = combine(geometry, options["combine"])
 
     # The prompts that made this mask -- the box too, or every box-only
     # prompt would share one key (the hash of nothing) and a retry naming an
@@ -460,6 +465,53 @@ def segment(session, project, *, view, points, channels=None, box=None, token=No
                      for c in entry.channels],
         "device": dict(getattr(sam.session(), "device", {}) or {}),
     }
+
+
+def clip(geometry, ring) -> dict | None:
+    """The outline kept inside a lasso or polygon drawn round the object
+    (`ring`, a GeoJSON Polygon in full-resolution pixels), grown by 1% of
+    its size so an edge the line ran along is not shaved. None when nothing
+    of the outline is inside it."""
+    from shapely.geometry import shape as shapely_shape
+
+    from plexora.server.utils import mask_polygon
+
+    try:
+        fence = shapely_shape(ring).buffer(0)
+    except Exception:  # noqa: BLE001 -- anything unreadable is the caller's mistake
+        raise SegmentError("invalid_input", "clip is not a polygon") from None
+    x0, y0, x1, y1 = fence.bounds
+    fence = fence.buffer(0.01 * max(x1 - x0, y1 - y0, 1.0))
+    kept = mask_polygon.polygonal(shapely_shape(geometry).buffer(0).intersection(fence))
+    if kept is None or kept.is_empty:
+        return None
+    return mask_polygon.to_geojson(kept, simplify_px=0)
+
+
+def combine(geometry, spec) -> dict:
+    """The outline just found merged into an existing one: `spec` is
+    `{"op": "union" | "difference", "geometry": GeoJSON}` in full-resolution
+    pixels. How an outline is extended: what was clicked, boxed or painted
+    near it is outlined by itself, then added (the model, given the old
+    outline as its starting mask, only draws that outline back). The old
+    outline may run off the screen; the merge is of shapes, not of the crop,
+    so nothing of it is lost."""
+    from shapely.geometry import shape as shapely_shape
+
+    from plexora.server.utils import mask_polygon
+
+    if not isinstance(spec, dict) or spec.get("op") not in ("union", "difference"):
+        raise SegmentError("invalid_input", "combine needs op 'union' or 'difference' and a geometry")
+    try:
+        base = shapely_shape(spec.get("geometry")).buffer(0)
+    except Exception:  # noqa: BLE001 -- anything unreadable is the caller's mistake
+        raise SegmentError("invalid_input", "combine's geometry is not a polygon") from None
+    drawn = shapely_shape(geometry).buffer(0)
+    merged = base.union(drawn) if spec["op"] == "union" else base.difference(drawn)
+    merged = mask_polygon.polygonal(merged)
+    if merged is None or merged.is_empty:
+        raise SegmentError("invalid_input", "taking that away leaves nothing of the outline")
+    return mask_polygon.to_geojson(merged, simplify_px=0)
 
 
 def mask_prompt(entry: _Entry, geometry) -> np.ndarray | None:

@@ -9,17 +9,27 @@
  *   - a tool button reporting its tool, the tool in hand lit, and the ones
  *     that cannot be picked disabled -- but never the one in hand, or the wand
  *     could not be clicked to fold its options away;
- *   - the wand opening magic select's options out of the bar, and a second
- *     click folding them back, to whatever was in hand before (nothing, on a
- *     fresh panel); folded away, they are inert, out of the tab order;
- *   - a mode on the bar becoming magic select's mode, and busy on the wand;
+ *   - the wand opening magic select's TOOLS (how a mark is made: Click, Box,
+ *     Lasso, Polygon, Paint -- one radiogroup, nothing else) out of the bar
+ *     beside it, in the ROI tool's Box, and a second click folding them
+ *     back, to whatever was in hand before (nothing, on a fresh panel);
+ *     folded away, they are inert, out of the tab order;
+ *   - a tool on the bar becoming magic select's tool;
+ *   - the MODES (what a mark does) as a separate strip of words -- "New ROI",
+ *     "Add to <ROI>", "Remove from <ROI>" -- under the bar (or in the owner's
+ *     `modeHost`), shown only while the drawer is open; with no target, Add
+ *     and Remove named for no ROI, aria-disabled and deaf to clicks; a mode
+ *     clicked becoming magic select's mode;
+ *   - a magicBars() handle speaking only for its owner; busy on the wand;
+ *   - each button's name under the bar, never a system tooltip;
  *   - options opened before the bar is on screen (a panel shown again with
- *     magic select in hand) out from the first frame.
+ *     magic select in hand) out from the first frame;
+ *   - the QC owner's category before the tools and × after the drawer.
  *
- * A DOM no wider than what roiToolbar.js touches; layout is not measured here
+ * A DOM no wider than what drawToolbar.js touches; layout is not measured here
  * (every rect is empty, so `anchor` stands down) -- that is the browser's.
  *
- * Run directly: `node tests/js/roi_toolbar_probe.mjs`
+ * Run directly: `node tests/js/draw_toolbar_probe.mjs`
  * Prints `ok  <check>` per check held; exit 1 if any did not.
  */
 
@@ -238,19 +248,133 @@ check("the wand opens magic select's options out of the bar, in Box", () => {
     assert.equal(toolbar.drawer.inert, false);
     assert.equal(toolbar.drawer.getAttribute("aria-hidden"), "false");
     assert.equal(button(toolbar, "magic").getAttribute("aria-expanded"), "true");
-    assert.equal(toolbar.modeButtons.box.getAttribute("aria-checked"), "true");
+    assert.equal(toolbar.magicToolButtons.box.getAttribute("aria-checked"), "true");
+    assert.equal(toolbar.modeButtons.new.getAttribute("aria-checked"), "true");
     assert.equal(tools.magicBar.isShown(), true);
     toolbar.hide();
 });
 
-check("a mode on the bar is magic select's mode", () => {
+check("beside the wand are only the tools: how a mark is made", () => {
+    const { toolbar } = panel();
+    toolbar.show();
+    const group = toolbar.drawerInner.find((n) => n.getAttribute("role") === "radiogroup");
+    assert.equal(group.getAttribute("aria-label"), "How a mark is made");
+    const ids = group.children.map((b) => b.dataset.magicTool);
+    assert.deepEqual(ids, ["click", "box", "lasso", "polygon", "paint"]);
+    assert.ok(group.children.every((b) => b.classList.contains("plx-draw-bar-mode")
+        && b.getAttribute("role") === "radio"));
+    assert.equal(toolbar.drawer.find((n) => n.classList.contains("plx-magic-mode")), null,
+                 "no mode in the drawer");
+    toolbar.hide();
+});
+
+check("a tool on the bar is magic select's tool", () => {
     const { tools, toolbar } = panel();
     toolbar.show();
     button(toolbar, "magic").click();
+    toolbar.magicToolButtons.lasso.click();
+    assert.equal(tools.magicTool, "lasso");
+    assert.equal(toolbar.magicToolButtons.lasso.getAttribute("aria-checked"), "true");
+    assert.equal(toolbar.magicToolButtons.box.getAttribute("aria-checked"), "false");
+    assert.equal(toolbar.root.dataset.magicTool, "lasso");
+    toolbar.hide();
+});
+
+check("the modes are a strip of words under the bar, shown while the drawer is open", () => {
+    const { toolbar } = panel();
+    toolbar.show();
+    const strip = toolbar.modeStrip;
+    assert.equal(strip.parentNode, toolbar.root);
+    assert.equal(strip.getAttribute("role"), "radiogroup");
+    assert.equal(strip.hidden, true, "folded: no strip");
+    assert.equal(toolbar.root.classList.contains("has-mode-strip"), false);
+    button(toolbar, "magic").click();
+    assert.equal(strip.hidden, false);
+    assert.equal(strip.classList.contains("is-under-bar"), true);
+    assert.equal(toolbar.root.classList.contains("has-mode-strip"), true);
+    assert.deepEqual(strip.children.map((b) => b.dataset.mode), ["new", "add", "remove"]);
+    for (const id of ["new", "add", "remove"]) {
+        assert.equal(toolbar.modeButtons[id].classList.contains("plx-magic-mode"), true);
+        assert.equal(toolbar.modeButtons[id].classList.contains(`is-${id}`), true);
+    }
+    button(toolbar, "magic").click();
+    assert.equal(strip.hidden, true);
+    assert.equal(toolbar.root.classList.contains("has-mode-strip"), false);
+    toolbar.hide();
+});
+
+const words = (toolbar) => Object.fromEntries(Object.entries(toolbar.modeText)
+    .map(([id, text]) => [id, text.textContent]));
+
+check("with nothing to change, Add and Remove wait: named for no ROI, and not clickable", () => {
+    const { tools, toolbar } = panel();
+    toolbar.show();
+    button(toolbar, "magic").click();
+    assert.deepEqual(words(toolbar), { new: "New ROI", add: "Add to ROI", remove: "Remove from ROI" });
+    assert.equal(toolbar.modeButtons.new.getAttribute("aria-disabled"), "false");
+    assert.equal(toolbar.modeButtons.add.getAttribute("aria-disabled"), "true");
+    assert.equal(toolbar.modeButtons.remove.getAttribute("aria-disabled"), "true");
+    toolbar.modeButtons.add.click();
+    assert.equal(tools.magicMode, "new");
+    toolbar.hide();
+});
+
+check("a mode on the strip is magic select's mode, each naming the ROI it changes", () => {
+    const { tools, toolbar } = panel();
+    toolbar.show();
+    button(toolbar, "magic").click();
+    tools.magicBar.setTarget("Vessel");
+    assert.deepEqual(words(toolbar), { new: "New ROI", add: "Add to Vessel",
+                                       remove: "Remove from Vessel" });
+    assert.equal(toolbar.modeButtons.add.getAttribute("aria-disabled"), "false");
     toolbar.modeButtons.add.click();
     assert.equal(tools.magicMode, "add");
     assert.equal(toolbar.modeButtons.add.getAttribute("aria-checked"), "true");
-    assert.equal(toolbar.modeButtons.box.getAttribute("aria-checked"), "false");
+    assert.equal(toolbar.modeButtons.new.getAttribute("aria-checked"), "false");
+    assert.equal(toolbar.root.dataset.mode, "add");
+    toolbar.modeButtons.remove.click();
+    assert.equal(tools.magicMode, "remove");
+    tools.magicBar.setTarget("A very long region name indeed, too long");
+    assert.equal(words(toolbar).add, "Add to A very long region name\u2026");
+    toolbar.hide();
+});
+
+check("an owner's modeHost holds the strip instead of the bar", () => {
+    const { toolbar } = panel();
+    const host = new FakeElement("div");
+    toolbar.show();
+    const handle = toolbar.magicBars().show({ owner: "notebook", modeHost: host });
+    assert.equal(toolbar.modeStrip.parentNode, host);
+    assert.equal(toolbar.modeStrip.classList.contains("is-under-bar"), false);
+    assert.equal(toolbar.root.classList.contains("has-mode-strip"), false);
+    assert.equal(toolbar.modeStrip.hidden, false);
+    assert.equal(toolbar.mode, "new");
+    assert.equal(toolbar.magicTool, "click", "the bar's own default tool");
+    handle.hide();
+    assert.equal(toolbar.modeStrip.hidden, true);
+    toolbar.hide();
+});
+
+check("a handle speaks only for its owner", () => {
+    const { toolbar } = panel();
+    toolbar.show();
+    const bars = toolbar.magicBars();
+    const first = bars.show({ owner: "a" });
+    const second = bars.show({ owner: "b", mode: "add", tool: "paint" });
+    assert.equal(first.isShown(), false);
+    assert.equal(second.isShown(), true);
+    first.setMode("remove");
+    first.setTool("box");
+    first.setTarget("Nope");
+    first.hide();
+    assert.equal(toolbar.mode, "add");
+    assert.equal(toolbar.magicTool, "paint");
+    assert.equal(toolbar.target, null);
+    assert.equal(toolbar.open, true);
+    second.setTarget("Vessel");
+    assert.equal(toolbar.target, "Vessel");
+    second.hide();
+    assert.equal(toolbar.open, false);
     toolbar.hide();
 });
 
@@ -319,12 +443,12 @@ check("a button's name shows under the bar while the pointer is on it, with no s
     assert.equal(toolbar.name.classList.contains("is-shown"), true);
     fire(button(toolbar, "polygon"), "pointerleave");
     assert.equal(toolbar.name.classList.contains("is-shown"), false);
-    fire(toolbar.modeButtons.scribble, "focus");
-    assert.equal(toolbar.name.textContent, "Scribble");
+    fire(toolbar.magicToolButtons.paint, "focus");
+    assert.equal(toolbar.name.textContent, "Paint over it");
     assert.equal(toolbar.name.classList.contains("is-shown"), true);
     toolbar.hide();
     assert.equal(toolbar.name.classList.contains("is-shown"), false);
-    for (const each of [...Object.values(toolbar.buttons), ...Object.values(toolbar.modeButtons)]) {
+    for (const each of [...Object.values(toolbar.buttons), ...Object.values(toolbar.magicToolButtons)]) {
         assert.equal(each.title, "", each.getAttribute("aria-label"));
     }
 });
@@ -361,7 +485,8 @@ check("an owner with a category gets it before the tools, named and coloured, an
     const kids = toolbar.root.children;
     assert.equal(kids[0], toolbar.category);
     assert.equal(kids[1], toolbar.tools);
-    assert.equal(kids.at(-2).classList.contains("plx-draw-bar-close"), true);
+    const close = kids.findIndex((n) => n.classList.contains("plx-draw-bar-close"));
+    assert.equal(close, kids.indexOf(toolbar.drawer) + 1, "× straight after the tools' drawer");
     assert.equal(toolbar.categoryWords.textContent, "Tissue fold");
     assert.equal(toolbar.category.style["--plx-draw-bar-color"], "#f97316");
     assert.deepEqual(Object.keys(toolbar.buttons), ["pan", "polygon", "freehand", "rectangle", "magic"]);
@@ -378,7 +503,7 @@ check("the category asks its owner, × closes, and a tool is picked", () => {
     assert.deepEqual(asked, [toolbar.category]);
     toolbar.buttons.rectangle.click();
     assert.deepEqual(picked, ["rectangle"]);
-    toolbar.root.children.at(-2).click();
+    toolbar.root.find((n) => n.classList.contains("plx-draw-bar-close")).click();
     assert.equal(closed(), 1);
     toolbar.hide();
 });

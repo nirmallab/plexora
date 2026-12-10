@@ -15,11 +15,25 @@
  *     reopening the last category in magic mode;
  *   - QcMagic arming the one-time setup, outlining through the controller's
  *     commit, and yielding while the ROI tool is on screen;
- *   - QcMagic's floating bar and modes: in Add a drag pans, only Box draws
- *     a box, Remove carves; carving the selected region starts from its
- *     outline (`maskGeometry`), a plain refine click carries none; a second
- *     scribble beside the first is a new region, a loop round something is
- *     sent as its box, and an outline whose region is gone ends with it.
+ *   - QcMagic's two choices on the bar: the MODE (New, Add, Remove; Shift
+ *     swaps Add and Remove) and the TOOL (Click, Box, Lasso, Polygon, Paint),
+ *     New and Box on start, kept when started again; the bar told the mode,
+ *     tool, target ("Add to <region>") and busy;
+ *   - what a mark does is the mode's, never where it lands: New is a new
+ *     region (inside the selected one too) and, once it lands, the mode turns
+ *     to Add; Add and Remove outline the mark by itself and send the target's
+ *     outline (the selected region's, else the last one committed in hand)
+ *     as `base` with `op` -- no `maskGeometry` seed; further Add clicks go on
+ *     with the same part, a pan or any other mark starts afresh;
+ *   - a mark with nowhere to go (no category, no target, a locked target)
+ *     costing no request and saying why;
+ *   - the tools: Click (a drag pans), Box (a drag is a box, a click
+ *     nothing), Lasso (drawn closed, sent as its box and clip), Polygon
+ *     (clicks are corners drawn open, a drag pans and keeps them,
+ *     double-click or Enter closes, Backspace takes one back, two are not
+ *     enough), Paint (a broad brush, red when it takes away, points along it;
+ *     a tap is one point);
+ *   - an outline whose region is gone ending with it.
  *
  * The real QcTree, QcFreehand, QcMagic and QcSidebarController (prototypes,
  * no constructor: it builds the whole panel) in a vm with a hand-built
@@ -462,15 +476,17 @@ await check("renderDrawbar shows the bar with the tool in hand lit while a categ
 
 // -- storing an outline ------------------------------------------------------------
 
-await check("magicSelected hands the planner the selected region's box and outline", () => {
+await check("magicSelected hands the planner the selected region's box, outline and name", () => {
     const c = controller();
     const geometry = { type: "Polygon", coordinates: [[[10, 20], [110, 20], [110, 70], [10, 20]]] };
     c.regionData = { regions: [{ roi_id: "qcroi_1", category: "blur_focus",
                                  bbox: [10, 20, 110, 70], locked: true, geometry }] };
     assert.equal(c.magicSelected(), null);
     c.selectedRegion = "qcroi_1";
-    same(c.magicSelected(), { id: "qcroi_1", locked: true, geometry,
+    same(c.magicSelected(), { id: "qcroi_1", locked: true, geometry, name: null,
                               bbox: { x: 10, y: 20, width: 100, height: 50 } });
+    c.regionData.regions[0].name = "Fold 2";
+    assert.equal(c.magicSelected().name, "Fold 2", "named on the bar's Add to / Remove from");
     c.hidden.add("c:blur_focus");
     assert.equal(c.magicSelected(), null);
 });
@@ -509,8 +525,10 @@ const bar = {
     current: null,
     show(options) {
         bar.current = options;
-        bar.log.push(["show", options.mode]);
+        bar.log.push(["show", options.mode, options.tool]);
         return { setMode: (m) => bar.log.push(["mode", m]),
+                 setTool: (t) => bar.log.push(["tool", t]),
+                 setTarget: (name) => bar.log.push(["target", name]),
                  setBusy: (b) => bar.log.push(["busy", b]),
                  hide: () => { bar.log.push(["hide"]); bar.current = null; },
                  isShown: () => bar.current === options };
@@ -519,7 +537,8 @@ const bar = {
 };
 
 function magicHarness(answer) {
-    const viewer = { handlers: [], addHandler(name) { this.handlers.push(name); },
+    const viewer = { handlers: [], fns: {},
+                     addHandler(name, fn) { this.handlers.push(name); this.fns[name] = fn; },
                      removeHandler() {}, canvas: { style: {} },
                      world: { getItemAt: () => ({ source: { getImagePixel: (_, p) => [p.x, p.y] } }) },
                      viewport: { getZoom: () => 1 } };
@@ -542,16 +561,28 @@ function magicHarness(answer) {
     return { magic, segment, commits, said, overlay, viewer };
 }
 
+let squares = 0;
+/** A square round the last point (or the box's middle), a little larger each time. */
 const square = (request) => {
     const b = request.box;
     const p = request.points.at(-1) || { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-    return { ok: true, geometry: { type: "Polygon", coordinates: [[[p.x - 20, p.y - 20],
-        [p.x + 20, p.y - 20], [p.x + 20, p.y + 20], [p.x - 20, p.y + 20], [p.x - 20, p.y - 20]]] },
-             bbox: { x: p.x - 20, y: p.y - 20, width: 40, height: 40 }, flags: {} };
+    const h = 20 + (squares++ % 5);
+    return { ok: true, geometry: { type: "Polygon", coordinates: [[[p.x - h, p.y - h],
+        [p.x + h, p.y - h], [p.x + h, p.y + h], [p.x - h, p.y + h], [p.x - h, p.y - h]]] },
+             bbox: { x: p.x - h, y: p.y - h, width: 2 * h, height: 2 * h }, flags: {} };
 };
 const qcClick = (x, y, shift = false) => ({ position: { x, y }, quick: true,
                                             preventDefaultAction: false,
                                             originalEvent: { shiftKey: shift } });
+const qcKey = (k, extra = {}) => ({ key: k, preventDefault() {}, ctrlKey: false, metaKey: false,
+                                    altKey: false, shiftKey: false, ...extra });
+
+/** Started, in `mode`, with the Click tool. */
+function clicking(magic, mode = "new") {
+    magic.start();
+    magic.setTool("click");
+    magic.setMode(mode);
+}
 
 await check("QcMagic: arming starts the setup and takes clicks from the viewer", () => {
     const { magic, segment, viewer } = magicHarness(square);
@@ -565,33 +596,91 @@ await check("QcMagic: arming starts the setup and takes clicks from the viewer",
     }
 });
 
-await check("QcMagic: a click commits a new outline, the next one near it grows the same region", async () => {
-    const { magic, segment, commits, overlay } = magicHarness(square);
+await check("QcMagic: a click in New commits a new outline, and the mode turns to Add", async () => {
+    const { magic, segment, commits } = magicHarness(square);
     try {
-        magic.start();
-        magic.setMode("add");   // Box is the default; this check clicks
+        clicking(magic, "new");
         const event = qcClick(500, 500);
         magic.click(event);
         assert.equal(event.preventDefaultAction, true);
         await settled();
+        assert.equal(segment.calls.length, 1);
+        assert.equal(segment.calls[0].base ?? null, null);
         assert.equal(commits.length, 1);
         assert.equal(commits[0].roiId, null);
-        magic.click(qcClick(520, 500));
-        await settled();
-        assert.equal(segment.calls.length, 2);
-        assert.equal(commits[1].roiId, "qcroi_new");
-        same(overlay.prompts.map((p) => p.label), [1, 1]);
+        assert.equal(magic.mode, "add");
+        same(bar.log.filter(([kind]) => kind === "mode").at(-1), ["mode", "add"]);
+        same(bar.log.filter(([kind]) => kind === "target").at(-1), ["target", "this region"]);
     } finally {
         window.PlexoraSegment = RealSegment;
     }
 });
 
-await check("QcMagic: with no category it says what to pick, and asks nothing", async () => {
+await check("QcMagic: Add then outlines each mark by itself and merges it into the region in hand", async () => {
+    const { magic, segment, commits, overlay } = magicHarness(square);
+    try {
+        clicking(magic, "new");
+        magic.click(qcClick(500, 500));
+        await settled();
+        const first = commits[0].geometry;
+        magic.click(qcClick(530, 500));
+        await settled();
+        assert.equal(segment.calls.length, 2);
+        same(segment.calls[1].points, [{ x: 530, y: 500, label: 1 }]);
+        same(segment.calls[1].base, first);
+        assert.equal(segment.calls[1].op, "add");
+        assert.equal(segment.calls[1].maskGeometry ?? null, null);
+        assert.equal(commits[1].roiId, "qcroi_new");
+        assert.equal(magic.mode, "add", "it stays Add");
+        // A further click goes on with the same part, on the same base.
+        magic.click(qcClick(560, 500));
+        await settled();
+        same(segment.calls[2].points.map((p) => p.label), [1, 1]);
+        same(segment.calls[2].base, first);
+        assert.equal(segment.calls[2].usePrevious, true);
+        assert.equal(commits[2].roiId, "qcroi_new");
+        same(overlay.prompts.map((p) => p.label), [1, 1]);
+        // Shift takes away: a new part, from the outline as it is now.
+        magic.click(qcClick(510, 510, true));
+        await settled();
+        same(segment.calls[3].points, [{ x: 510, y: 510, label: 1 }]);
+        same(segment.calls[3].base, commits[2].geometry);
+        assert.equal(segment.calls[3].op, "remove");
+        assert.equal(commits[3].roiId, "qcroi_new");
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: panned since, the next Add starts afresh on the last outline committed", async () => {
+    const { magic, segment, commits } = magicHarness(square);
+    let x = 0;
+    window.PlexoraViewSnapshot = { ...RealSnapshot,
+        capture: () => ({ sample: "s1", viewport: { x, y: 0, width: 100, height: 100 }, channels: [] }),
+        sameView: (a, b) => a.viewport.x === b.viewport.x };
+    try {
+        clicking(magic, "new");
+        magic.click(qcClick(500, 500));
+        await settled();
+        magic.click(qcClick(530, 500));
+        await settled();
+        x = 50;
+        magic.click(qcClick(560, 500));
+        await settled();
+        same(segment.calls[2].points, [{ x: 560, y: 500, label: 1 }]);
+        same(segment.calls[2].base, commits[1].geometry);
+        assert.equal(commits[2].roiId, "qcroi_new");
+    } finally {
+        window.PlexoraViewSnapshot = RealSnapshot;
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: with no category, New says what to pick, and asks nothing", async () => {
     const { magic, segment, said } = magicHarness(square);
     try {
         magic.canCreate = () => false;
-        magic.start();
-        magic.setMode("add");   // Box is the default; this check clicks
+        clicking(magic, "new");
         magic.click(qcClick(500, 500));
         await settled();
         assert.equal(segment.calls.length, 0);
@@ -601,12 +690,47 @@ await check("QcMagic: with no category it says what to pick, and asks nothing", 
     }
 });
 
+await check("QcMagic: Add or Remove with nothing to change says to select a region, and asks nothing", async () => {
+    const { magic, segment, said } = magicHarness(square);
+    try {
+        clicking(magic, "add");
+        magic.click(qcClick(500, 500));
+        magic.setMode("remove");
+        magic.click(qcClick(500, 500));
+        await settled();
+        assert.equal(segment.calls.length, 0);
+        same(said, ["Select a region to add to, or make one with New",
+                    "Select a region to remove from, or make one with New"]);
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+const SELECTED_OUTLINE = { type: "Polygon", coordinates: [[[400, 400], [600, 400], [600, 600],
+                                                          [400, 600], [400, 400]]] };
+const selectedRegion = () => ({ id: "qcroi_1", locked: false, geometry: SELECTED_OUTLINE,
+                                bbox: { x: 400, y: 400, width: 200, height: 200 } });
+const at = (x, y) => ({ position: { x, y }, preventDefaultAction: false });
+
+await check("QcMagic: Add to a locked selected region says it is locked, and asks nothing", async () => {
+    const { magic, segment, said } = magicHarness(square);
+    try {
+        magic.selected = () => ({ ...selectedRegion(), locked: true });
+        clicking(magic, "add");
+        magic.click(qcClick(500, 500));
+        await settled();
+        assert.equal(segment.calls.length, 0);
+        assert.ok(said.some((m) => m.startsWith("That region is locked")), JSON.stringify(said));
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
 await check("QcMagic: it yields while the ROI tool is on screen", async () => {
     const { magic, segment } = magicHarness(square);
     window.PlexoraToolLoader = { isToolVisible: (name) => name === "roi" };
     try {
-        magic.start();
-        magic.setMode("add");   // Box is the default; this check clicks
+        clicking(magic, "new");
         const event = qcClick(500, 500);
         magic.click(event);
         await settled();
@@ -618,23 +742,21 @@ await check("QcMagic: it yields while the ROI tool is on screen", async () => {
     }
 });
 
-const SELECTED_OUTLINE = { type: "Polygon", coordinates: [[[400, 400], [600, 400], [600, 600],
-                                                          [400, 600], [400, 400]]] };
-const selectedRegion = () => ({ id: "qcroi_1", locked: false, geometry: SELECTED_OUTLINE,
-                                bbox: { x: 400, y: 400, width: 200, height: 200 } });
-const at = (x, y) => ({ position: { x, y }, preventDefaultAction: false });
-
-await check("QcMagic: the bar shows in Box on start and goes on stop", () => {
+await check("QcMagic: the bar shows in New with Box on start and goes on stop", () => {
     const { magic } = magicHarness(square);
     try {
-        magic.mode = "scribble";
+        magic.mode = "remove";
+        magic.tool = "paint";
         magic.start();
-        assert.equal(magic.mode, "box");
-        same(bar.log[0], ["show", "box"]);
+        assert.equal(magic.mode, "new");
+        assert.equal(magic.tool, "box");
+        same(bar.log[0], ["show", "new", "box"]);
         assert.equal(bar.current.owner, magic);
         bar.current.onMode("remove");
+        bar.current.onTool("lasso");
         magic.start();
         assert.equal(magic.mode, "remove", "starting again keeps the mode in hand");
+        assert.equal(magic.tool, "lasso", "...and the tool");
         magic.stop();
         assert.equal(bar.current, null);
         assert.equal(magic.active, false);
@@ -643,11 +765,49 @@ await check("QcMagic: the bar shows in Box on start and goes on stop", () => {
     }
 });
 
-await check("QcMagic: in Add a drag pans -- no box, the viewer keeps the drag", async () => {
-    const { magic, segment, overlay } = magicHarness(square);
+await check("QcMagic: the bar's modes and tools are its own; anything else is refused", () => {
+    const { magic } = magicHarness(square);
     try {
         magic.start();
-        magic.setMode("add");
+        for (const tool of ["click", "box", "lasso", "polygon", "paint"]) {
+            bar.current.onTool(tool);
+            assert.equal(magic.tool, tool);
+            same(bar.log.at(-1), ["tool", tool]);
+        }
+        bar.current.onTool("scribble");
+        assert.equal(magic.tool, "paint");
+        for (const mode of ["add", "remove", "new"]) {
+            bar.current.onMode(mode);
+            assert.equal(magic.mode, mode);
+        }
+        bar.current.onMode("box");
+        assert.equal(magic.mode, "new");
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: the bar names the region Add and Remove change", () => {
+    const { magic } = magicHarness(square);
+    try {
+        const targets = () => bar.log.filter(([kind]) => kind === "target").map(([, name]) => name);
+        magic.start();
+        same(targets(), [null]);
+        magic.selected = () => ({ ...selectedRegion(), name: "Fold 2" });
+        magic.showTarget();
+        assert.equal(targets().at(-1), "Fold 2");
+        magic.selected = selectedRegion;
+        magic.showTarget();
+        assert.equal(targets().at(-1), "this region");
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: with Click a drag pans -- no box, the viewer keeps the drag", async () => {
+    const { magic, segment, overlay } = magicHarness(square);
+    try {
+        clicking(magic, "new");
         magic.press(at(300, 300));
         assert.equal(magic.dragOrigin, null);
         const drag = at(400, 400);
@@ -668,7 +828,7 @@ await check("QcMagic: in Box a drag draws a box and prompts with it; a click doe
     const { magic, segment, commits } = magicHarness(square);
     try {
         magic.start();
-        magic.setMode("box");
+        assert.equal(magic.tool, "box");
         magic.click(qcClick(500, 500));
         await settled();
         assert.equal(segment.calls.length, 0);
@@ -680,74 +840,14 @@ await check("QcMagic: in Box a drag draws a box and prompts with it; a click doe
         await settled();
         assert.equal(segment.calls.length, 1);
         same(segment.calls[0].box, { x: 300, y: 300, width: 100, height: 80 });
+        same(segment.calls[0].points, []);
         assert.equal(commits.length, 1);
     } finally {
         window.PlexoraSegment = RealSegment;
     }
 });
 
-await check("QcMagic: in Scribble a drag is a line, sent as points along it, drawn as it goes", async () => {
-    const { magic, segment, commits, overlay } = magicHarness(square);
-    try {
-        magic.start();
-        magic.setMode("scribble");
-        magic.press({ ...at(300, 500), originalEvent: { shiftKey: false } });
-        const drag = at(400, 500);
-        magic.dragging(drag);
-        assert.equal(drag.preventDefaultAction, true);
-        assert.equal(overlay.draft.scribble, "add");
-        for (let x = 410; x <= 650; x += 10) magic.dragging(at(x, 500));
-        magic.dragEnd(at(650, 500));
-        assert.equal(overlay.draft, null);
-        await settled();
-        assert.equal(segment.calls.length, 1);
-        const points = segment.calls[0].points;
-        assert.equal(points.length, 8);
-        assert.ok(points.every((p) => p.label === 1), JSON.stringify(points));
-        assert.equal(commits.length, 1);
-        magic.click(qcClick(700, 700));   // a tap with the brush: one more point
-        await settled();
-        assert.equal(segment.calls.length, 2);
-    } finally {
-        window.PlexoraSegment = RealSegment;
-    }
-});
-
-await check("QcMagic: Remove inside the selected region carves it, seeded with its outline", async () => {
-    const { magic, segment, commits } = magicHarness(square);
-    try {
-        magic.selected = selectedRegion;
-        magic.start();
-        magic.setMode("remove");
-        magic.click(qcClick(500, 500));
-        await settled();
-        assert.equal(segment.calls.length, 1);
-        same(segment.calls[0].points, [{ x: 500, y: 500, label: 0 }]);
-        same(segment.calls[0].maskGeometry, SELECTED_OUTLINE);
-        assert.equal(commits[0].roiId, "qcroi_1");
-    } finally {
-        window.PlexoraSegment = RealSegment;
-    }
-});
-
-await check("QcMagic: a plain click inside it refines it, with no seed", async () => {
-    const { magic, segment, commits } = magicHarness(square);
-    try {
-        magic.selected = selectedRegion;
-        magic.start();
-        magic.setMode("add");   // Box is the default; this check clicks
-        magic.click(qcClick(500, 500));
-        await settled();
-        same(segment.calls[0].points, [{ x: 500, y: 500, label: 1 }]);
-        assert.equal(segment.calls[0].maskGeometry ?? null, null);
-        assert.ok(segment.calls[0].box);
-        assert.equal(commits[0].roiId, "qcroi_1");
-    } finally {
-        window.PlexoraSegment = RealSegment;
-    }
-});
-
-/** A drag through `points` ([x, y] pairs) with the brush. */
+/** A drag through `points` ([x, y] pairs). */
 function brush(magic, points, shift = false) {
     magic.press({ ...at(...points[0]), originalEvent: { shiftKey: shift } });
     for (const p of points.slice(1)) magic.dragging(at(...p));
@@ -758,54 +858,270 @@ const across = (from, to, y = 500) => {
     for (let x = from; x <= to; x += 10) out.push([x, y]);
     return out;
 };
+const ringRound = (cx, cy, r) => {
+    const ring = [];
+    for (let i = 0; i <= 72; i++) {
+        const a = (i / 72) * 2 * Math.PI;
+        ring.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+    }
+    return ring;
+};
 
-await check("QcMagic: a second scribble beside the first is a new region; the first's dots go when it lands", async () => {
+await check("QcMagic: in Paint a drag is a broad brush, sent as points along it; a tap is one point", async () => {
     const { magic, segment, commits, overlay } = magicHarness(square);
     try {
         magic.start();
-        magic.setMode("scribble");
-        brush(magic, across(300, 400));
-        assert.ok(overlay.prompts && overlay.prompts.length > 1, "shown while on the way");
+        magic.setTool("paint");
+        magic.press({ ...at(300, 500), originalEvent: { shiftKey: false } });
+        const drag = at(400, 500);
+        magic.dragging(drag);
+        assert.equal(drag.preventDefaultAction, true);
+        assert.equal(overlay.draft.brush, "add");
+        for (let x = 410; x <= 650; x += 10) magic.dragging(at(x, 500));
+        magic.dragEnd(at(650, 500));
+        assert.equal(overlay.draft, null);
         await settled();
-        assert.equal(overlay.prompts, null, "gone once it lands");
-        brush(magic, across(430, 530));
+        assert.equal(segment.calls.length, 1);
+        const points = segment.calls[0].points;
+        assert.equal(points.length, 8);
+        assert.ok(points.every((p) => p.label === 1), JSON.stringify(points));
+        assert.equal(segment.calls[0].box ?? null, null);
+        assert.equal(commits.length, 1);
+        magic.click(qcClick(700, 700));   // a tap with the brush: one point
         await settled();
         assert.equal(segment.calls.length, 2);
-        assert.ok(segment.calls[1].points.every((p) => p.x >= 430),
-                  JSON.stringify(segment.calls[1].points));
-        same(commits.map((c) => c.roiId), [null, null]);
+        same(segment.calls[1].points, [{ x: 700, y: 700, label: 1 }]);
     } finally {
         window.PlexoraSegment = RealSegment;
     }
 });
 
-await check("QcMagic: a loop drawn round something sends its box", async () => {
-    const { magic, segment, commits } = magicHarness(square);
+await check("QcMagic: a brush that takes away is drawn red: Remove, or Shift in Add", () => {
+    const { magic, overlay } = magicHarness(square);
+    try {
+        magic.selected = selectedRegion;
+        magic.start();
+        magic.setTool("paint");
+        magic.setMode("remove");
+        magic.press({ ...at(300, 500), originalEvent: { shiftKey: false } });
+        magic.dragging(at(320, 500));
+        assert.equal(overlay.draft.brush, "remove");
+        magic.cancelBox();
+        magic.setMode("add");
+        magic.press({ ...at(300, 500), originalEvent: { shiftKey: true } });
+        magic.dragging(at(320, 500));
+        assert.equal(overlay.draft.brush, "remove");
+        magic.cancelBox();
+        magic.press({ ...at(300, 500), originalEvent: { shiftKey: false } });
+        magic.dragging(at(320, 500));
+        assert.equal(overlay.draft.brush, "add");
+        magic.cancelBox();
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: in Lasso a drag round something is drawn closed and sent as its box, kept inside it", async () => {
+    const { magic, segment, commits, overlay } = magicHarness(square);
     try {
         magic.start();
-        magic.setMode("scribble");
-        const ring = [];
-        for (let i = 0; i <= 72; i++) {
-            const a = (i / 72) * 2 * Math.PI;
-            ring.push([600 + 60 * Math.cos(a), 600 + 60 * Math.sin(a)]);
-        }
-        brush(magic, ring);
+        magic.setTool("lasso");
+        magic.click(qcClick(500, 500));
+        await settled();
+        assert.equal(segment.calls.length, 0, "a click in Lasso does nothing");
+        const ring = ringRound(600, 600, 60);
+        magic.press({ ...at(...ring[0]), originalEvent: { shiftKey: false } });
+        magic.dragging(at(...ring[1]));
+        assert.equal(overlay.draft.lasso, "closed");
+        for (const p of ring.slice(2)) magic.dragging(at(...p));
+        magic.dragEnd(at(...ring.at(-1)));
+        assert.equal(overlay.draft, null);
         await settled();
         assert.equal(segment.calls.length, 1);
         same(segment.calls[0].points, []);
         same(Object.fromEntries(Object.entries(segment.calls[0].box)
             .map(([k, v]) => [k, Math.round(v)])), { x: 540, y: 540, width: 120, height: 120 });
+        assert.equal(segment.calls[0].clip.type, "Polygon");
+        const closed = segment.calls[0].clip.coordinates[0];
+        same(closed[0], closed.at(-1));
         assert.equal(commits.length, 1);
     } finally {
         window.PlexoraSegment = RealSegment;
     }
 });
 
-await check("QcMagic: an outline whose region is gone ends with it, dots and all", async () => {
-    const { magic, segment, overlay } = magicHarness(square);
+await check("QcMagic: in Polygon clicks are corners, a drag pans and keeps them, a double-click closes it", async () => {
+    const { magic, segment, commits, overlay, viewer } = magicHarness(square);
     try {
         magic.start();
-        magic.setMode("add");
+        magic.setTool("polygon");
+        magic.click(qcClick(300, 300));
+        magic.click(qcClick(400, 300));
+        same(magic.corners, [[300, 300], [400, 300]]);
+        assert.equal(overlay.draft.lasso, "open");
+        magic.press(at(500, 500));
+        const drag = at(520, 520);
+        magic.dragging(drag);
+        assert.equal(drag.preventDefaultAction, false);
+        magic.dragEnd(at(520, 520));
+        same(magic.corners, [[300, 300], [400, 300]]);
+        magic.click(qcClick(400, 380));
+        magic.click(qcClick(300, 380));
+        assert.equal(segment.calls.length, 0, "corners ask nothing");
+        const dbl = { position: { x: 300, y: 380 }, preventDefaultAction: false };
+        viewer.fns["canvas-double-click"](dbl);
+        assert.equal(dbl.preventDefaultAction, true);
+        same(magic.corners, []);
+        assert.equal(overlay.draft, null);
+        await settled();
+        assert.equal(segment.calls.length, 1);
+        same(segment.calls[0].box, { x: 300, y: 300, width: 100, height: 80 });
+        same(segment.calls[0].clip, { type: "Polygon", coordinates: [[[300, 300], [400, 300],
+            [400, 380], [300, 380], [300, 300]]] });
+        assert.equal(commits.length, 1);
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: Backspace takes a corner back, Enter closes, two corners are not enough", async () => {
+    const { magic, segment, said } = magicHarness(square);
+    try {
+        magic.start();
+        magic.setTool("polygon");
+        magic.click(qcClick(300, 300));
+        magic.click(qcClick(400, 300));
+        magic.click(qcClick(900, 900));
+        magic.keyDown(qcKey("Backspace"));
+        same(magic.corners, [[300, 300], [400, 300]]);
+        magic.keyDown(qcKey("Enter"));
+        await settled();
+        assert.equal(segment.calls.length, 0);
+        assert.ok(said.some((m) => m.startsWith("A polygon needs three corners")), JSON.stringify(said));
+        magic.click(qcClick(300, 300));
+        magic.click(qcClick(400, 300));
+        magic.click(qcClick(350, 380));
+        magic.keyDown(qcKey("Enter"));
+        await settled();
+        assert.equal(segment.calls.length, 1);
+        same(segment.calls[0].box, { x: 300, y: 300, width: 100, height: 80 });
+        // A tool change drops a polygon half drawn.
+        magic.click(qcClick(300, 300));
+        magic.setTool("box");
+        same(magic.corners, []);
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: Remove takes what is marked out of the selected region, with no seed", async () => {
+    const { magic, segment, commits } = magicHarness(square);
+    try {
+        magic.selected = selectedRegion;
+        clicking(magic, "remove");
+        magic.click(qcClick(500, 500));
+        await settled();
+        assert.equal(segment.calls.length, 1);
+        same(segment.calls[0].points, [{ x: 500, y: 500, label: 1 }]);
+        same(segment.calls[0].base, SELECTED_OUTLINE);
+        assert.equal(segment.calls[0].op, "remove");
+        assert.equal(segment.calls[0].maskGeometry ?? null, null);
+        assert.equal(commits[0].roiId, "qcroi_1");
+        assert.equal(magic.mode, "remove", "the mode stays: no new region was made");
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: ...and so does a Shift-click in Add", async () => {
+    const { magic, segment, commits } = magicHarness(square);
+    try {
+        magic.selected = selectedRegion;
+        clicking(magic, "add");
+        magic.click(qcClick(500, 500, true));
+        await settled();
+        same(segment.calls[0].base, SELECTED_OUTLINE);
+        assert.equal(segment.calls[0].op, "remove");
+        assert.equal(commits[0].roiId, "qcroi_1");
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: Add merges a mark away from the selected region into it, with no seed", async () => {
+    const { magic, segment, commits } = magicHarness(square);
+    try {
+        magic.selected = selectedRegion;
+        clicking(magic, "add");
+        magic.click(qcClick(700, 700));
+        await settled();
+        same(segment.calls[0].points, [{ x: 700, y: 700, label: 1 }]);
+        same(segment.calls[0].base, SELECTED_OUTLINE);
+        assert.equal(segment.calls[0].op, "add");
+        assert.equal(segment.calls[0].maskGeometry ?? null, null);
+        assert.equal(commits[0].roiId, "qcroi_1");
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: New inside the selected region is a new region, not a redraw of it", async () => {
+    const { magic, segment, commits } = magicHarness(square);
+    try {
+        magic.selected = selectedRegion;
+        clicking(magic, "new");
+        magic.click(qcClick(500, 500));
+        await settled();
+        assert.equal(segment.calls[0].base ?? null, null);
+        assert.equal(commits[0].roiId, null);
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: a second paint stroke beside the first adds to it; the first's dots go when it lands", async () => {
+    const { magic, segment, commits, overlay } = magicHarness(square);
+    try {
+        magic.start();
+        magic.setTool("paint");
+        brush(magic, across(300, 400));
+        assert.ok(overlay.prompts && overlay.prompts.length > 1, "shown while on the way");
+        await settled();
+        assert.equal(overlay.prompts, null, "gone once it lands");
+        assert.equal(magic.mode, "add");
+        brush(magic, across(430, 530));
+        await settled();
+        assert.equal(segment.calls.length, 2);
+        assert.ok(segment.calls[1].points.every((p) => p.x >= 430),
+                  JSON.stringify(segment.calls[1].points));
+        same(segment.calls[1].base, commits[0].geometry);
+        assert.equal(segment.calls[1].op, "add");
+        same(commits.map((c) => c.roiId), [null, "qcroi_new"]);
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: with New picked again, a second box is a second region", async () => {
+    const { magic, segment, commits } = magicHarness(square);
+    try {
+        magic.start();
+        brush(magic, [[300, 300], [400, 380]]);
+        await settled();
+        magic.setMode("new");
+        brush(magic, [[380, 300], [460, 380]]);
+        await settled();
+        assert.equal(segment.calls.length, 2);
+        same(commits.map((c) => c.roiId), [null, null]);
+    } finally {
+        window.PlexoraSegment = RealSegment;
+    }
+});
+
+await check("QcMagic: an outline whose region is gone ends with it, dots and all", async () => {
+    const { magic, segment, said, overlay } = magicHarness(square);
+    try {
+        clicking(magic, "new");
         magic.click(qcClick(500, 500));
         await settled();
         magic.forgetGone(() => true);
@@ -813,9 +1129,12 @@ await check("QcMagic: an outline whose region is gone ends with it, dots and all
         magic.forgetGone((id) => id !== "qcroi_new");
         assert.equal(magic.session, null);
         assert.equal(overlay.prompts, null);
+        // Nothing left to add to: back to New, so the next click still makes a region.
+        assert.equal(magic.mode, "new");
         magic.click(qcClick(510, 500));
         await settled();
         same(segment.calls[1].points, [{ x: 510, y: 500, label: 1 }]);
+        assert.equal(segment.calls[1].base ?? null, null);
     } finally {
         window.PlexoraSegment = RealSegment;
     }

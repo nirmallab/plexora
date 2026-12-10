@@ -117,6 +117,8 @@ window.ScimapIcons = (function () {
         hand: '<path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>',
         polygon: '<path d="M12 3 21 9.5 17.5 20h-11L3 9.5z"/><circle cx="12" cy="3" r="1.3"/><circle cx="21" cy="9.5" r="1.3"/><circle cx="17.5" cy="20" r="1.3"/><circle cx="6.5" cy="20" r="1.3"/><circle cx="3" cy="9.5" r="1.3"/>',
         square: '<rect x="4" y="4" width="16" height="16" rx="1.5"/>',
+        squarePlus: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.5v7M8.5 12h7"/>',
+        pointer: '<path d="M6 3.5 18.5 12l-5.6 1.3 3.2 6.2-2.3 1.2-3.2-6.2L6.5 18z"/>',
     };
 
     function svg(name, extra) {

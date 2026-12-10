@@ -18,14 +18,14 @@
  *   view -- grow, carve, refine -- sends the token AND the view and channels
  *   the first click used, so the server answers with one cheap decoder call.
  *
- *   **Deciding what a click means** (`plan`): a new region, growing or
- *   carving the one being made, refining a selected region, or a refusal (a
- *   locked region, no category to put it in). Clicks build up one outline;
- *   a box or a scribble outlines a whole object by itself, so each starts
- *   its own.
+ *   **Deciding what a mark means** (`plan`): the mode says it -- New, Add
+ *   (what is marked is outlined by itself and added to the selected
+ *   region, or the one in hand: `Session.base`) or Remove (taken out of
+ *   it) -- whatever the tool: Click, Box, Lasso, Polygon or Paint.
  *
- *   **Reading a scribble** (`strokePrompt`): a line drawn over the object
- *   is points along it; a loop drawn round it is the loop's box.
+ *   **Reading a mark**: a paint stroke over the object is points along it
+ *   (`paintPrompt`); a lasso or polygon round it is its box, the outline
+ *   kept inside it (`ringPrompt`).
  *
  * `?segment=stub` in the page URL answers every request with a 24-sided
  * polygon after 300 ms and never downloads anything -- for working on the UI,
@@ -374,7 +374,7 @@
      * "busy", "unavailable" or "error" (with `message`).
      */
     async function point({ datasource, points, box, snapshot, simplifyPx, usePrevious,
-                           maskGeometry, retry } = {}) {
+                           maskGeometry, base, op = "add", clip, retry } = {}) {
         const prompts = (points || []).map((p) => ({ x: Number(p.x), y: Number(p.y),
                                                      label: p.label ? 1 : 0 }));
         if (stubbed()) return stubAnswer(prompts, box || null);
@@ -404,6 +404,10 @@
             // Refining an existing region: its outline is where the model starts.
             options.mask_geometry = maskGeometry;
         }
+        // Extending a region: what was marked is outlined by itself and the
+        // server adds it to the region's outline (all of it, on screen or not).
+        if (clip) options.clip = clip;
+        if (base) options.combine = { op: op === "remove" ? "difference" : "union", geometry: base };
         const answer = await request("POST", "segment/v1/segment", {
             datasource, view, channels, points: prompts, box: box || undefined, token,
             options, image_view: imageView || undefined,
@@ -473,35 +477,40 @@
         return hit === null ? inside(grow(selected.bbox, 0.02), p) : hit;
     }
 
+    /** Magic select's modes -- what a mark does -- and tools -- how it is
+     *  made. Any tool works in any mode. */
+    const MODES = ["new", "add", "remove"];
+    const TOOLS = ["click", "box", "lasso", "polygon", "paint"];
+
     /**
-     * What a click at `point` (image pixels) means.
-     *   session  -- the outline being made right now ({roiId, bbox}), or null
+     * What a mark means. The mode says it, never where the mark lands:
+     *   mode     -- "new": a new region. "add": what is marked is outlined by
+     *               itself and added to the target's outline. "remove": it is
+     *               outlined and taken out of it.
+     *   tool     -- "click" marks build on one another (each Add click grows
+     *               the same added part); a box, lasso, polygon or paint
+     *               stroke is a whole object by itself
+     *   shift    -- Shift held: Add and Remove swap for this mark
      *   selected -- the selected region ({id, bbox, locked, geometry?}), or null
-     *   shift    -- Shift held: carve (exclude) instead of grow
+     *   session  -- the outline in hand ({roiId, bbox, op, locked?}), or null
      *   canCreate -- a category exists to put a new region in
-     *   standalone -- the prompt outlines a whole object by itself (a box, a
-     *                scribble): it never grows the outline being made, because
-     *                one drawn next to it is the next object, not more of the
-     *                last. Begun inside the selected region it still redraws
-     *                that one, and with Shift it still carves.
-     * Returns {kind: "new" | "grow" | "carve" | "refine" | "locked" |
-     * "needCategory" | "needSelection", roiId?}.
+     * The target of Add and Remove is the selected region, else the outline
+     * in hand. Returns {kind: "new" | "add" | "remove" | "locked" |
+     * "needCategory" | "needTarget", roiId?, more?}; `more`: a click that goes
+     * on with the session in hand (same target, same mode) rather than
+     * starting another, whose `base` is the target's outline now.
      */
-    function plan({ point: p, shift = false, selected = null, session = null,
-                    canCreate = true, standalone = false } = {}) {
-        if (session && session.roiId && (shift || !standalone)) {
-            const near = inside(grow(session.bbox, NEAR), p);
-            if (shift) return near ? { kind: "carve", roiId: session.roiId }
-                : { kind: "needSelection" };
-            if (near) return { kind: "grow", roiId: session.roiId };
-        }
-        if (selected && selected.id && inSelected(selected, p)) {
-            if (selected.locked) return { kind: "locked", roiId: selected.id };
-            return { kind: shift ? "carve" : "refine", roiId: selected.id };
-        }
-        if (shift) return { kind: "needSelection" };
-        if (!canCreate) return { kind: "needCategory" };
-        return { kind: "new" };
+    function plan({ mode = "new", tool = "click", shift = false, selected = null, session = null,
+                    canCreate = true } = {}) {
+        let op = MODES.includes(mode) ? mode : "new";
+        if (shift && op !== "new") op = op === "add" ? "remove" : "add";
+        if (op === "new") return canCreate ? { kind: "new" } : { kind: "needCategory" };
+        const target = selected && selected.id ? selected
+            : session && session.roiId ? { id: session.roiId, locked: session.locked } : null;
+        if (!target) return { kind: "needTarget", op };
+        if (target.locked) return { kind: "locked", roiId: target.id };
+        const more = tool === "click" && Boolean(session && session.roiId === target.id && session.op === op);
+        return { kind: op, roiId: target.id, more };
     }
 
     /** The server takes at most this many points per request. */
@@ -669,14 +678,42 @@
         return points.length ? { stroke: points } : null;
     }
 
+    /**
+     * A lasso or a polygon drawn round the object (image-pixel [x, y] pairs):
+     * its box prompts the model, and the outline is kept inside what was
+     * drawn (`clip`, a GeoJSON Polygon, grown by a hair so an edge the line
+     * ran along is not shaved). Null for fewer than three corners.
+     */
+    function ringPrompt(ring) {
+        const line = cleanLine(ring);
+        if (line.length < 3) return null;
+        const box = lineBox(line);
+        if (!(box.width > 0) || !(box.height > 0)) return null;
+        const closed = line.concat([line[0]]).map(([x, y]) => [x, y]);
+        return { box, clip: { type: "Polygon", coordinates: [closed] } };
+    }
+
+    /** A paint stroke over the object: points spread along it. */
+    function paintPrompt(stroke, { spacing = 1 } = {}) {
+        const points = strokePoints(stroke, { spacing });
+        return points.length ? { stroke: points } : null;
+    }
+
     /** The prompts of one outline being made (points and an optional box). */
     class Session {
-        constructor({ roiId = null, bbox = null, box = null, seed = null } = {}) {
+        constructor({ roiId = null, bbox = null, box = null, seed = null, base = null, op = "new",
+                      clip = null } = {}) {
             this.roiId = roiId;
             this.bbox = bbox;
             this.box = box;
             //: The existing region's outline this session refines, if any.
             this.seed = seed;
+            //: The outline this session adds to or takes from (`op` "add" or
+            //: "remove"): its prompts outline the part, and the server merges.
+            this.base = base;
+            this.op = op;
+            //: A lasso's or polygon's shape: the outline is kept inside it.
+            this.clip = clip;
             this.points = [];
             //: How many points each prompt added, so an undo takes back a
             //: whole scribble, not its last point.
@@ -734,7 +771,8 @@
     }
 
     const api = { KEY, status, ensureReady, install, point, describeView, plan, Session,
-                  strokePoints, strokeLoop, strokePrompt, contains, MAX_POINTS, forget,
+                  strokePoints, strokeLoop, strokePrompt, ringPrompt, paintPrompt, MODES, TOOLS,
+                  contains, MAX_POINTS, forget,
                   stubbed };
     global.PlexoraSegment = api;
     if (typeof globalThis !== "undefined" && globalThis !== global) {
