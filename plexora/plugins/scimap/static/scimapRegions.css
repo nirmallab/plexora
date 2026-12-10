@@ -108,7 +108,7 @@
 .sm-rg-cathead.is-off .sm-rg-catname, .sm-rg-cathead.is-off .sm-rg-count { color: var(--text-muted); }
 .sm-rg-cathead.is-off .sm-rg-swatch { opacity: 0.35; }
 /* Counts line up with the rows' (their ⋯ is 26px and a gap). */
-.sm-rg-cathead .sm-rg-count { margin-right: 32px; }
+.sm-rg-cathead:not(.has-acts) .sm-rg-count { margin-right: 32px; }
 .sm-rg-list.is-pane .sm-rg-cathead .sm-rg-count { margin-right: 0; }
 .sm-rg-row.is-child { min-height: 34px; padding-left: 30px; }
 /* Several images: image > category > ROI, each a step further in. */
@@ -129,8 +129,23 @@
 }
 .sm-rg-tag.is-new { background: var(--sm-ok-fill); color: var(--sm-ok-ink); }
 .sm-rg-tag.is-file { background: var(--sm-tint); color: var(--accent-channel-strong); }
-.sm-rg-more { height: 26px; opacity: 0; width: 26px; }
-.sm-rg-row:hover .sm-rg-more, .sm-rg-row.is-on .sm-rg-more, .sm-rg-more:focus-visible, .sm-rg-more.is-open { opacity: 1; }
+/* Row actions (⋯, delete, the eye) on every row, always, as the viewer's ROI panel has them: quiet until the row is
+   hovered. */
+.sm-rg-act { color: var(--text-muted); flex: none; height: 24px; opacity: 0.7; width: 24px; }
+.sm-rg-row:hover .sm-rg-act, .sm-rg-cathead:hover .sm-rg-act, .sm-rg-group:hover .sm-rg-act, .sm-rg-row.is-on .sm-rg-act,
+.sm-rg-act:focus-visible, .sm-rg-act.is-open { opacity: 1; }
+.sm-rg-act.is-trash:hover:not(:disabled) { background: var(--sm-fail-fill, rgba(220, 38, 38, 0.1)); color: var(--sm-fail-ink, #b91c1c); }
+.sm-rg-act:disabled { cursor: default; opacity: 0.3; }
+.sm-rg-act.is-eye.is-hidden { color: var(--sm-disabled-ink); }
+.sm-rg-row.is-hidden .sm-rg-name, .sm-rg-row.is-hidden .sm-rg-count { color: var(--text-muted); }
+.sm-rg-row.is-hidden .sm-rg-swatch { opacity: 0.35; }
+.sm-rg-lock { color: var(--text-muted); display: inline-flex; flex: none; }
+.sm-rg-lock.is-inherited { opacity: 0.5; }
+.sm-rg-group .sm-rg-act { margin-right: 28px; }
+.sm-rg-swatchpick { display: inline-flex; flex: none; }
+.sm-rg-swatchpick .channel-color-swatch { border: 0; border-radius: 3px; height: 10px; width: 10px; box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.12); }
+.sm-rg-swatchpick .channel-color-swatch:hover,
+.sm-rg-swatchpick .channel-color-swatch[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--surface-1, #fff), 0 0 0 3px var(--text-muted); transform: none; }
 .sm-rg-rename {
     border: 1px solid var(--sm-primary); border-radius: 6px; box-shadow: var(--sm-focus-ring); color: var(--sm-ink); font: inherit;
     font-size: 13px; font-weight: 600; height: 26px; min-width: 0; padding: 0 6px; width: 100%;
@@ -316,12 +331,19 @@
 .sm-rg-legname { color: var(--sm-ink); flex: 1; font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-rg-legn { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 
-.sm-rg-status {
-    align-items: center; background: rgba(255, 255, 255, 0.94); border: 1px solid var(--border-subtle); border-radius: 999px;
-    bottom: 58px; box-shadow: var(--sm-float); color: var(--text-secondary); display: flex; font-size: 12px; gap: 6px; left: 50%;
-    max-width: calc(100% - 32px); padding: 5px 12px; pointer-events: none; position: absolute; transform: translateX(-50%); white-space: nowrap;
-    z-index: 3;
+.sm-rg-mapfoot {
+    align-items: center; bottom: 10px; display: flex; gap: 10px; left: 50%; max-width: calc(100% - 140px); pointer-events: none;
+    position: absolute; transform: translateX(-50%); z-index: 3;
 }
+.sm-rg-mapfoot > * { pointer-events: auto; }
+.sm-rg-mapfoot .sm-cells-bar { bottom: auto; left: auto; position: static; transform: none; }
+.sm-rg-status {
+    align-items: center; background: rgba(255, 255, 255, 0.7); border-radius: 999px; color: var(--text-secondary); display: flex;
+    font-size: 11.5px; gap: 6px; min-width: 0; overflow: hidden; padding: 4px 10px; pointer-events: none; white-space: nowrap;
+}
+.sm-rg-canvas.has-image .sm-rg-status { background: rgba(16, 20, 28, 0.42); color: rgba(255, 255, 255, 0.8); }
+.sm-rg-canvas.has-image .sm-rg-status strong { color: #ffffff; }
+.sm-rg-canvas.has-image .sm-rg-key { border-left-color: rgba(255, 255, 255, 0.2); color: rgba(255, 255, 255, 0.6); }
 .sm-rg-status[hidden] { display: none; }
 .sm-rg-status strong { color: var(--sm-ink); }
 .sm-rg-key { border-left: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 11px; margin-left: 4px; padding-left: 8px; }
@@ -492,70 +514,53 @@
 }
 
 
-/* -- the drawing tools: the main viewer's bar (core services/drawToolbar.js) on the ROI map -----------------------
-   viewer.css is not on the notebook page: its rules for the bar, carried over under the map's box (the QC panel's
-   category and Done are not used here). */
-.sm-rg-canvas .plx-draw-bar {
-    -webkit-backdrop-filter: blur(18px) saturate(170%) brightness(1.05);
-    backdrop-filter: blur(18px) saturate(170%) brightness(1.05);
-    align-items: center;
-    animation: plx-draw-bar-in 0.2s ease-out;
-    background: linear-gradient(180deg, rgba(34, 40, 52, 0.66), rgba(12, 16, 22, 0.62) 70%);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 999px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.03),
-                0 10px 28px rgba(0, 0, 0, 0.36);
-    display: flex;
-    left: 50%;
-    padding: 4px;
-    position: absolute;
-    top: 12px;
-    transition: translate 0.2s ease;
-    translate: var(--plx-draw-bar-shift, -50%) 0;
-    width: max-content;
-    z-index: 7;
+/* -- the drawing tools: the main viewer's bar (core services/drawToolbar.js), at the top of the side column --------
+   viewer.css is not on the notebook page: the bar's rules are carried over, in the side column's light skin, as a
+   segmented row (the QC panel's category and Done are not used here). */
+.sm-rg-side .sm-rg-sidebody { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.sm-rg-drawslot {
+    align-items: center; border-bottom: 1px solid var(--border-subtle); display: flex; flex: none; gap: 10px;
+    padding: 12px 16px 12px;
 }
-.sm-rg-canvas .plx-draw-bar[hidden] { display: none; }
-@keyframes plx-draw-bar-in {
-    from { opacity: 0; transform: translateY(-6px); }
-    to { opacity: 1; transform: none; }
+.sm-rg-drawslot[hidden] { display: none; }
+.sm-rg-drawhost { display: inline-flex; flex: none; }
+.sm-rg-drawslot .plx-draw-bar { display: flex; position: relative; }
+.sm-rg-drawslot .plx-draw-bar[hidden] { display: none; }
+.sm-rg-drawslot .plx-draw-bar-group {
+    background: var(--surface-2, #f1f3f6); border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border-subtle);
+    display: flex; flex: 0 0 auto; gap: 1px; padding: 2px;
 }
-.sm-rg-canvas .plx-draw-bar-group {
-    background: rgba(0, 0, 0, 0.28); border-radius: 999px; display: flex; flex: 0 0 auto; gap: 2px; padding: 3px;
+.sm-rg-drawslot .plx-draw-bar-button {
+    align-items: center; background: transparent; border: 0; border-radius: 999px; color: var(--text-secondary);
+    cursor: pointer; display: inline-flex; flex: 0 0 auto; height: 30px; justify-content: center; padding: 0;
+    position: relative; transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease; width: 32px;
 }
-.sm-rg-canvas .plx-draw-bar-button {
-    align-items: center; background: transparent; border: 0; border-radius: 999px; color: rgba(255, 255, 255, 0.80);
-    cursor: pointer; display: inline-flex; flex: 0 0 auto; height: 34px; justify-content: center; padding: 0;
-    transition: background 0.12s ease, box-shadow 0.12s ease, color 0.12s ease, opacity 0.12s ease, transform 0.12s ease;
-    width: 34px;
+.sm-rg-drawslot .plx-draw-bar-button:hover:not(:disabled) { background: var(--sm-hover); color: var(--sm-ink); }
+.sm-rg-drawslot .plx-draw-bar-button:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-rg-drawslot .plx-draw-bar-button.is-active,
+.sm-rg-drawslot .plx-draw-bar-button[aria-checked="true"] {
+    background: var(--surface-1, #fff); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12), 0 0 0 1px var(--border-subtle);
+    color: var(--accent-channel-strong, #0369a1);
 }
-.sm-rg-canvas .plx-draw-bar-button svg { height: 17px; width: 17px; }
-.sm-rg-canvas .plx-draw-bar-button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.10); color: #ffffff; }
-.sm-rg-canvas .plx-draw-bar-button:active:not(:disabled) { transform: scale(0.94); }
-.sm-rg-canvas .plx-draw-bar-button:focus-visible {
-    box-shadow: inset 0 0 0 1px var(--accent-channel, #0284c7), 0 0 0 2px var(--accent-channel-soft, rgba(2, 132, 199, 0.3));
-    outline: none;
+.sm-rg-drawslot .plx-draw-bar-button:disabled { cursor: default; opacity: 0.35; }
+/* The bar's own name label, under the button (the notebook's tooltip look). */
+.sm-rg-drawslot .plx-draw-bar-name {
+    background: rgba(17, 24, 39, 0.92); border-radius: 6px; color: #ffffff; font-size: 11.5px; font-weight: 500; left: 50%;
+    line-height: 16px; opacity: 0; padding: 3px 8px; pointer-events: none; position: absolute; top: calc(100% + 6px);
+    transform: translate(-50%, -2px); transition: opacity 0.12s ease, transform 0.12s ease; white-space: nowrap; z-index: 20;
 }
-.sm-rg-canvas .plx-draw-bar-button.is-active,
-.sm-rg-canvas .plx-draw-bar-button[aria-checked="true"] {
-    background: color-mix(in srgb, var(--accent-channel, #0284c7) 30%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-channel, #0284c7) 65%, transparent);
-    color: #ffffff;
+.sm-rg-drawslot .plx-draw-bar-name.is-shown { opacity: 1; transform: translate(-50%, 0); transition: none; }
+/* Magic select's drawer of modes: folded (a click and a box are all this map offers). */
+.sm-rg-drawslot .plx-draw-bar-drawer { display: none; }
+.sm-rg-drawextra {
+    align-items: center; background: transparent; border: 1px solid var(--border-subtle); border-radius: 999px;
+    color: var(--text-secondary); cursor: pointer; display: inline-flex; flex: none; font: inherit; font-size: 12px; font-weight: 550;
+    gap: 6px; height: 30px; margin-left: auto; padding: 0 10px; transition: background-color var(--sm-fast) var(--sm-ease);
 }
-.sm-rg-canvas .plx-draw-bar-button:disabled { cursor: default; opacity: 0.35; }
-.sm-rg-canvas .plx-draw-bar-name {
-    background: rgba(12, 16, 22, 0.86); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px;
-    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32); color: #ffffff; font-size: 12px; font-weight: 500; left: 50%;
-    line-height: 16px; opacity: 0; padding: 3px 10px; pointer-events: none; position: absolute; top: calc(100% + 8px);
-    transform: translate(-50%, -2px); transition: opacity 0.12s ease, transform 0.12s ease; white-space: nowrap;
-}
-.sm-rg-canvas .plx-draw-bar-name.is-shown { opacity: 1; transform: translate(-50%, 0); transition: none; }
-/* Magic select's drawer: folded (it opens only where magic select is offered). */
-.sm-rg-canvas .plx-draw-bar-drawer { display: grid; grid-template-columns: 0fr; opacity: 0; }
-.sm-rg-canvas .plx-draw-bar-drawer-inner { display: flex; min-width: 0; overflow: hidden; }
-@media (prefers-reduced-motion: reduce) {
-    .sm-rg-canvas .plx-draw-bar { animation: none; transition: none; }
-}
+.sm-rg-drawextra:hover:not(:disabled) { background: var(--sm-hover); color: var(--sm-ink); }
+.sm-rg-drawextra:disabled { cursor: default; opacity: 0.5; }
+.sm-rg-drawn { color: var(--accent-channel-strong); font-variant-numeric: tabular-nums; }
+.sm-rg-drawn:empty { display: none; }
 
 /* Over the image the slider takes the glass's light ink (scimap.css sets the notebook's dark ink on the slider itself). */
 .sm-rg-canvas.has-image .sm-rg-dock .plx-slider {

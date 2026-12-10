@@ -12442,3 +12442,7 @@ p.sm-ui-combo-note {
 .sm-mk-tip[hidden] { display: none; }
 .sm-mk-tip-head { font-weight: 600; margin-bottom: 2px; }
 .sm-mk-tip-row { color: #526075; }
+
+/* Core's colour picker parks its popover on <body> (PopoverPortal) at z-index 500: on this page a picker opened in a
+   sheet (ROIs, View data: z-index 1250) would open behind it. */
+body .color-swatch-popover { z-index: 1300; }

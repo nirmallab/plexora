@@ -219,6 +219,7 @@ def inventory(project):
             "color": category.get("color"),
             "qc": str(category["id"]).startswith("qc_"),
             "count": counts.get(category["id"], 0),
+            **({"locked": True} if category.get("locked") else {}),
         } for category in state["categories"]],
         "features": [{
             "id": feature["id"],
@@ -231,6 +232,7 @@ def inventory(project):
             **({"planes": list(schema.extent_planes(feature["extent"]))}
                if feature.get("extent") and schema.extent_planes(feature["extent"]) else {}),
             **({"solid": True} if feature.get("solid") else {}),
+            **({"locked": True} if feature.get("locked") else {}),
         } for feature in features],
     }
 
@@ -461,14 +463,17 @@ def _thinned(geometry, budget):
             "coordinates": [[ring(r) for r in polygon] for polygon in geometry["coordinates"]]}
 
 
-def save_regions(project, *, create=(), change=(), delete=(), base_revision=None):
+def save_regions(project, *, create=(), change=(), delete=(), categories=(), base_revision=None):
     """The analysis notebook's one write to a project's regions: new regions,
     changes and deletions together, as one revision (one undo in the panel).
 
-    `create`: [{category (a label), name, geometry, method, origin, color?}];
-    `change`: [{id, name?, category?, geometry?}]; `delete`: [ids]. Locked
+    `create`: [{category (a label), name, geometry, method, origin, color?,
+    locked?}]; `change`: [{id, name?, category?, geometry?, locked?}];
+    `delete`: [ids]; `categories`: [{label, color?, locked?}], existing
+    categories by label (a label the project lacks is skipped). Locked
     regions cannot be reshaped or deleted (the panel's rule): they are
-    refused, never skipped in silence.
+    refused, never skipped in silence. A lock set in the same write comes
+    after the region's other edits; one lifted comes before them.
 
     Returns {before, after, created: [ids], changed: [ids], deleted: [ids],
     undo: ops}. `undo` reverses the write (`ROIRepository.apply(after, undo)`):
@@ -480,6 +485,31 @@ def save_regions(project, *, create=(), change=(), delete=(), base_revision=None
     base = state["revision"] if base_revision is None else base_revision
     features = {feature["id"]: feature for feature in _features(state)}
     ops, undo, created, changed = [], [], [], []
+    # Categories by label: unlocks (and colours) before the regions' edits, locks after them.
+    after_ops, after_undo = [], []
+    folded = {c["label"].casefold(): c for c in state["categories"]}
+    for item in categories or ():
+        category = folded.get(schema.clean_text(item.get("label")).casefold())
+        if category is None:
+            continue
+        changes, back = {}, {}
+        if item.get("color"):
+            changes["color"] = schema.color(item["color"])
+            back["color"] = category.get("color") or schema.DEFAULT_COLOR
+        if "locked" in item and bool(item["locked"]) != bool(category.get("locked")):
+            changes["locked"] = bool(item["locked"])
+            back["locked"] = bool(category.get("locked"))
+        if not changes:
+            continue
+        op = {"op": "category.update", "id": category["id"], "changes": changes}
+        reverse = {"op": "category.update", "id": category["id"], "changes": back}
+        if changes.get("locked"):
+            after_ops.append(op)
+            after_undo.append(reverse)
+        else:
+            ops.append(op)
+            undo.append(reverse)
+    lock_new = []
     for item in create or ():
         category_id, category_ops = _resolve_category(state, item.get("category") or "Region",
                                                       item.get("color"))
@@ -492,6 +522,9 @@ def save_regions(project, *, create=(), change=(), delete=(), base_revision=None
                    "geometry": geometry_rules.validate_geometry(item.get("geometry"))}
         if item.get("method"):
             feature["flags"] = schema.normalize_flags({"method": item["method"]})
+        if item.get("locked"):
+            # Locked by its own step after it is made, so the undo unlocks it before deleting it.
+            lock_new.append(feature["id"])
         origin = schema.normalize_origin(item.get("origin"))
         if origin:
             feature["origin"] = origin
@@ -499,6 +532,9 @@ def save_regions(project, *, create=(), change=(), delete=(), base_revision=None
     if created:
         ops.append({"op": "roi.bulk_create", "features": created})
         undo.append({"op": "roi.bulk_delete", "ids": [f["id"] for f in created]})
+        for roi_id in lock_new:
+            ops.append({"op": "roi.update_properties", "id": roi_id, "changes": {"locked": True}})
+            undo.append({"op": "roi.update_properties", "id": roi_id, "changes": {"locked": False}})
     for item in change or ():
         feature = features.get(item.get("id"))
         if feature is None:
@@ -514,19 +550,27 @@ def save_regions(project, *, create=(), change=(), delete=(), base_revision=None
                 state["categories"].append(category_ops[0]["category"])
             changes["category_id"] = category_id
             back["category_id"] = feature["category_id"]
-        if changes:
-            ops.append({"op": "roi.update_properties", "id": feature["id"], "changes": changes})
-            undo.append({"op": "roi.update_properties", "id": feature["id"], "changes": back})
-        if item.get("geometry"):
-            ops.append({"op": "roi.update_geometry", "id": feature["id"],
-                        "geometry": geometry_rules.validate_geometry(item["geometry"])})
-            undo.append({"op": "roi.update_geometry", "id": feature["id"], "geometry": feature["geometry"]})
+        if "locked" in item and bool(item["locked"]) != bool(feature.get("locked")):
+            changes["locked"] = bool(item["locked"])
+            back["locked"] = bool(feature.get("locked"))
+        props = [({"op": "roi.update_properties", "id": feature["id"], "changes": changes},
+                  {"op": "roi.update_properties", "id": feature["id"], "changes": back})] if changes else []
+        shape = [({"op": "roi.update_geometry", "id": feature["id"],
+                   "geometry": geometry_rules.validate_geometry(item["geometry"])},
+                  {"op": "roi.update_geometry", "id": feature["id"], "geometry": feature["geometry"]})
+                 ] if item.get("geometry") else []
+        # Locked here: reshaped first. Unlocked here: unlocked first.
+        for op, reverse in (shape + props if changes.get("locked") else props + shape):
+            ops.append(op)
+            undo.append(reverse)
         if changes or item.get("geometry"):
             changed.append(feature["id"])
     deleted = [roi_id for roi_id in dict.fromkeys(delete or ()) if roi_id in features]
     if deleted:
         ops.append({"op": "roi.bulk_delete", "ids": deleted})
         undo.append({"op": "roi.bulk_create", "features": [features[i] for i in deleted]})
+    ops.extend(after_ops)
+    undo.extend(after_undo)
     if not ops:
         return {"before": base, "after": base, "created": [], "changed": [], "deleted": [], "undo": []}
     after = repo.apply(base, ops)
