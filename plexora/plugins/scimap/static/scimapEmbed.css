@@ -3348,3 +3348,32 @@
     flex: none;
     width: 228px;
 }
+
+/* Over an image the display dock is glass, like every control on it (owner, 2026-12-09): the shared states and
+   core's slider in light ink. Over the cells alone it keeps the light map's own card. */
+.sm-emb.has-image .sm-emb-dock.sm-glass {
+    --text-primary: rgba(255, 255, 255, 0.94);
+    --text-secondary: rgba(255, 255, 255, 0.74);
+    --text-muted: rgba(255, 255, 255, 0.56);
+    --border-strong: rgba(255, 255, 255, 0.26);
+    --border-subtle: rgba(255, 255, 255, 0.14);
+    --surface-2: rgba(255, 255, 255, 0.08);
+    --e-ink: rgba(255, 255, 255, 0.94);
+    --e-ink-2: rgba(255, 255, 255, 0.74);
+    --e-ink-3: rgba(255, 255, 255, 0.56);
+    --plx-slider-rail: rgba(255, 255, 255, 0.24);
+    background: var(--glass-idle-bg);
+    border: 1px solid var(--glass-idle-edge);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.sm-emb.has-image .sm-emb-dock.sm-glass:hover,
+.sm-emb.has-image .sm-emb-dock.sm-glass:focus-within {
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+    background: var(--glass-frosted-bg);
+    border-color: var(--glass-frosted-edge);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+}

@@ -813,7 +813,7 @@ window.ScimapEmbed = (function () {
                 z("minus", "Zoom out|−", () => this.gl && this.camera().zoomBy(1 / 1.5)),
                 z("fit", "Fit|0|or double-click", () => this.gl && this.camera().fit(true)),
                 this.sizeButton);
-            this.dock = !docked ? null : h("div.sm-emb-dock", { role: "group", "aria-label": "Display" },
+            this.dock = !docked ? null : h("div.sm-emb-dock.sm-glass", { role: "group", "aria-label": "Display" },
                 this.sliderRow("Point size", 0.3, 3, 0.1, this.pointScale(), "×", (v) => this.setPointScale(v)),
                 this.sliderRow("Opacity", 0.1, 1, 0.05, this.opacity(), "", (v) => this.setOpacity(v)),
                 this.cmapRow = this.cmapControl("dock"),
