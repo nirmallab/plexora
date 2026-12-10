@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12, <3.15"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -395,20 +395,20 @@ wheels = [
 
 [[package]]
 name = "biocognia"
-version = "0.1.4"
+version = "0.1.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
     { name = "platformdirs" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/71/a5/960a21d713ec5f106b989ba175c214585818d20ece68c64577bf83b0c55e/biocognia-0.1.4.tar.gz", hash = "sha256:8e0c5a936af03edfd5725c052fbdea7b50e947d31abfad6e6f6c4ce0fd5b1194", size = 65802, upload-time = "2026-12-07T19:24:57.954Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/25/bc/bbba89e7b408f4434ba53cce713fc3163b4953541328cd7ff8efc32e3fe4/biocognia-0.1.5.tar.gz", hash = "sha256:ece3dd9d45d51d27d0172edd8b832fa3d4e3ea9b02d1f02a3b478df8d5a4f3a7", size = 67039, upload-time = "2026-12-08T21:01:04.006Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/21/60/e8bfd7901d2ece6797b87e1b0c09b1bbcb04adfe39d25a90391961c3554b/biocognia-0.1.4-py3-none-any.whl", hash = "sha256:a93e1d39f3f0ec8bf27f7209ecc0e31ec05ce902306ebffbfc2d06d01cb3b8d7", size = 62416, upload-time = "2026-12-07T19:24:56.379Z" },
+    { url = "https://files.pythonhosted.org/packages/89/c0/b7a80cdefbe6e0bfc0fcf799d097fdf0f36ad061e1faa7af05b9eb432020/biocognia-0.1.5-py3-none-any.whl", hash = "sha256:0ddb4fec70321239f43aaaabb13454cc5e4612a93dc09d0ce2ce10accea11f72", size = 63005, upload-time = "2026-12-08T21:01:02.9Z" },
 ]
 
 [[package]]
 name = "biocognia-intelligence"
-version = "0.3.6"
+version = "0.3.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "biocognia" },
@@ -417,23 +417,23 @@ dependencies = [
     { name = "spatialagents" },
     { name = "spatialbridge", extra = ["mcp"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1d/0a/ca047fd83ed50bd566cb0a36a8adf740b739d6138355d8c03a67c242441e/biocognia_intelligence-0.3.6.tar.gz", hash = "sha256:d479ce775fd066c61eeb6ff63de18688e4e0f1c95c07afc8a0057474c150de96", size = 375671, upload-time = "2026-12-07T19:25:44.444Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2c/5f/eb93559ef45aa1602966b4a79230a63102cf6d344a6383f0174e6d936caf/biocognia_intelligence-0.3.7.tar.gz", hash = "sha256:b733572958a5d8a701667855942426b8b266228b5bba46f371d778a865fcecac", size = 378193, upload-time = "2026-12-08T04:13:04.119Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e4/c2/9a51e15b235e122d3a95ebd91e0b23923705a5d7101cd64abc7958794424/biocognia_intelligence-0.3.6-py3-none-any.whl", hash = "sha256:200da41d66a67b1ad1afb390ea387066c2d314b3bc4ff3fb4ea389a07087ffee", size = 95648, upload-time = "2026-12-07T19:25:43.341Z" },
+    { url = "https://files.pythonhosted.org/packages/89/7d/1f726e5c13d8cd0006dc1b2eb79a450a53e50a5765e097b15104f1e38c85/biocognia_intelligence-0.3.7-py3-none-any.whl", hash = "sha256:1af9145122e928bac92c1b79d44a2475a4b0db1eabf4b820d6f5e8bd9450c132", size = 95649, upload-time = "2026-12-08T04:13:02.864Z" },
 ]
 
 [[package]]
 name = "biocognia-markers"
-version = "0.2.7"
+version = "0.2.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "platformdirs" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/09/ee/5be26f1cc766f745161e1e7cdbedcc91c31c489c646c6cb6878c55c8cde5/biocognia_markers-0.2.7.tar.gz", hash = "sha256:a68082fba2063c5a053f2aed62bfbfeaf44c9405fe05e45232ca0fb4c2072af7", size = 2659273, upload-time = "2026-12-07T19:25:01.511Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/89/57d507d9ca2b698a97fab373bc6e72f6279717ea3aedcb97becf9b440d01/biocognia_markers-0.2.8.tar.gz", hash = "sha256:77b4743b6ec2d649b33601d38495fe4dd5d7b92aa1bce5f688ba05c405f16194", size = 2659277, upload-time = "2026-12-10T18:25:34.493Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/99/a1/2c18b55e2f328a93cb6279e2eac84f1b9a8c8101f471a5a9f419af4a5c32/biocognia_markers-0.2.7-py3-none-any.whl", hash = "sha256:635cd606a6762b0d6e24fb659826631b14f3d7f928ef6ea39f4de8cef7312417", size = 1451110, upload-time = "2026-12-07T19:24:59.468Z" },
+    { url = "https://files.pythonhosted.org/packages/75/a9/b0883e33f961b998ca3681f6f5e2e648c222accf3ba216f58de96a6fd328/biocognia_markers-0.2.8-py3-none-any.whl", hash = "sha256:d8d736b4f5a210b79845f3f819420615a6645c1df4485d3ce5b238084952ee3d", size = 1451132, upload-time = "2026-12-10T18:25:32.385Z" },
 ]
 
 [[package]]
@@ -1529,8 +1529,8 @@ name = "httpcore2"
 version = "2.13.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11" },
-    { name = "truststore" },
+    { name = "h11", marker = "sys_platform != 'emscripten'" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/cb/f3/1db7aa2bc2524062192bb0e0323969492d1883152a232fe36eea65f4e35c/httpcore2-2.13.1.tar.gz", hash = "sha256:e0aa977abe17e69a3b820a24542a6fa88702676d83880b8d194dcd18408e5103", size = 68071, upload-time = "2026-09-23T07:47:22.372Z" }
 wheels = [
@@ -3208,7 +3208,7 @@ name = "pexpect"
 version = "4.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ptyprocess" },
+    { name = "ptyprocess", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce1f4d06852fc19a2f11d180f23dc32d9588bee2f149d/pexpect-4.9.0.tar.gz", hash = "sha256:ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f", size = 166450, upload-time = "2023-11-25T09:07:26.339Z" }
 wheels = [
@@ -3294,7 +3294,7 @@ wheels = [
 
 [[package]]
 name = "plexora"
-version = "0.0.63"
+version = "0.0.64"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -3388,9 +3388,9 @@ requires-dist = [
     { name = "adlfs", marker = "extra == 'remote'", specifier = ">=2024.12" },
     { name = "aiohttp", specifier = ">=3.14.4" },
     { name = "anndata", specifier = ">=0.10" },
-    { name = "biocognia", specifier = ">=0.1.4,<0.2" },
-    { name = "biocognia-intelligence", specifier = ">=0.3.6,<0.4" },
-    { name = "biocognia-markers", specifier = ">=0.2.7,<0.3" },
+    { name = "biocognia", specifier = ">=0.1.5,<0.2" },
+    { name = "biocognia-intelligence", specifier = ">=0.3.7,<0.4" },
+    { name = "biocognia-markers", specifier = ">=0.2.8,<0.3" },
     { name = "czifile", specifier = ">=2026.11.8" },
     { name = "flask", specifier = ">=3.1" },
     { name = "fsspec", specifier = ">=2024.12" },
@@ -3438,9 +3438,9 @@ requires-dist = [
     { name = "scikit-learn", specifier = ">=1.9" },
     { name = "scipy" },
     { name = "shapely", specifier = ">=2.1.2" },
-    { name = "spatialagents", specifier = ">=0.2.7,<0.3" },
-    { name = "spatialbridge", specifier = ">=0.2.4,<0.3" },
-    { name = "spatialbridge", extras = ["mcp"], marker = "extra == 'bridge'", specifier = ">=0.2.4,<0.3" },
+    { name = "spatialagents", specifier = ">=0.2.8,<0.3" },
+    { name = "spatialbridge", specifier = ">=0.2.5,<0.3" },
+    { name = "spatialbridge", extras = ["mcp"], marker = "extra == 'bridge'", specifier = ">=0.2.5,<0.3" },
     { name = "spatialdata", specifier = ">=0.8.0" },
     { name = "threadpoolctl", specifier = ">=3.6.0" },
     { name = "tifffile", specifier = ">=2026.10.15" },
@@ -4646,7 +4646,7 @@ wheels = [
 
 [[package]]
 name = "scimappro"
-version = "0.1.36"
+version = "0.1.37"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anndata" },
@@ -4681,18 +4681,18 @@ dependencies = [
     { name = "zarr" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/95/a1/901953cfa0c06cdf24a5273cd8a0525abd1b29df16f944a2d109c23dbc8c/scimappro-0.1.36-cp312-cp312-macosx_12_0_arm64.whl", hash = "sha256:c624fdd44566d433d9d949846ea7242438316cf245acda317f542afb9ac484bd", size = 28957498, upload-time = "2026-12-07T23:40:37.524Z" },
-    { url = "https://files.pythonhosted.org/packages/69/4f/7870c09c95b20b5e551dced63fe2121fad2b821cbd587b3fbfff323362a4/scimappro-0.1.36-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:9f870f0dc8d727944f435cd1efc4f21bf127fd9433f1e7de6180344e26a914eb", size = 32703306, upload-time = "2026-12-07T23:40:46.796Z" },
-    { url = "https://files.pythonhosted.org/packages/83/ae/6a1a49f3db11277c9918d41b3adc42afdc60ce762ad598a25962eb3e06da/scimappro-0.1.36-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b5661db33d6342561696f5d9e626173da5248f25134852ae4338188ecec92a92", size = 35743189, upload-time = "2026-12-07T23:40:56.481Z" },
-    { url = "https://files.pythonhosted.org/packages/2a/c9/d62a684c034aba8304bd56d32a1b0391ae89a5b256ed0989870b68283aa4/scimappro-0.1.36-cp312-cp312-win_amd64.whl", hash = "sha256:18e86930af6cc4bc67d1d7f682a61b65a5acd92c89922f3c57e1143fc75de6b8", size = 24557315, upload-time = "2026-12-07T23:41:03.573Z" },
-    { url = "https://files.pythonhosted.org/packages/2e/cb/43cbc41734542abdd305f0c06028860f57edd9ca00263319345b7fb9fe89/scimappro-0.1.36-cp313-cp313-macosx_12_0_arm64.whl", hash = "sha256:baa594ed40d9eacba4800fef7624d002c9c32779b24c86917296eecbc4f56723", size = 28785043, upload-time = "2026-12-07T23:41:11.797Z" },
-    { url = "https://files.pythonhosted.org/packages/b2/4a/79b85ebb45334ba3ad56137f231bafbe8415350975735e4ea28a3344d2cf/scimappro-0.1.36-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:e1e32f9b4079ece04c93ca74c0968506257982fd9a468825693cb69dab97b3cc", size = 35698465, upload-time = "2026-12-07T23:41:21.206Z" },
-    { url = "https://files.pythonhosted.org/packages/79/26/9993c4524ededaabcae6fcb464abf4675a37bd29ceb096e688e2f4b72862/scimappro-0.1.36-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:655a3d1aea71ade758a201c2010b18dc3013c017f7fad2c35fb8c7ffb8e46467", size = 35542272, upload-time = "2026-12-07T23:41:30.545Z" },
-    { url = "https://files.pythonhosted.org/packages/e8/1e/bedb369b52d57bd662f5db887e5f0e945e65e0b5fa0e5af683b316bf30b5/scimappro-0.1.36-cp313-cp313-win_amd64.whl", hash = "sha256:bfc7e482c3b1d4121c01012e6705c154de0aa75b01efbcc7425153626ae0a7c6", size = 24449415, upload-time = "2026-12-07T23:41:37.659Z" },
-    { url = "https://files.pythonhosted.org/packages/a2/95/64b41c28c5c8086c8a690b3063242f838de16f70a69eaa53744a770df874/scimappro-0.1.36-cp314-cp314-macosx_12_0_arm64.whl", hash = "sha256:b9b76720bafff0f95173f448c12ad43ae32c4e679d9ea9eb6f9d77cd03d8ed56", size = 29083730, upload-time = "2026-12-07T23:41:45.5Z" },
-    { url = "https://files.pythonhosted.org/packages/5b/77/24d9690968e7ef2cf98f300368c6c2e2f716c5a16816deee25b0858d38a4/scimappro-0.1.36-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:cfd041e6f166d6300d9b272d0fdc3b1595953518203dfac3975242d19f1540fb", size = 35332034, upload-time = "2026-12-07T23:41:55.186Z" },
-    { url = "https://files.pythonhosted.org/packages/83/a4/2b269476e87e7e4cece0bd370726e1ed70d4b6b0043b239f3797ed07c8f7/scimappro-0.1.36-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:70129bd3262b6a22fd578baaeb52f1181a2957cb600000fec4cbaed441520811", size = 35685623, upload-time = "2026-12-07T23:42:04.403Z" },
-    { url = "https://files.pythonhosted.org/packages/33/3f/e5f619b5041ae3beeffca46597458ec3d2270f309d723387d449edb75a7a/scimappro-0.1.36-cp314-cp314-win_amd64.whl", hash = "sha256:866dbd5e8a078e07680eddaf91a51f20c768cf5257d363aabe8238137d851814", size = 24899113, upload-time = "2026-12-07T23:42:11.6Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/7a/6bceaea632026bd7d5aac69bb06cc6e5aba5b81ea2e7f2f741d3b61d0005/scimappro-0.1.37-cp312-cp312-macosx_12_0_arm64.whl", hash = "sha256:8c14128b55a8f2e7182854d076dcf9d7b6a5907ff1ecc954f06e6fd93aeb21c2", size = 29059296, upload-time = "2026-12-08T04:07:59.278Z" },
+    { url = "https://files.pythonhosted.org/packages/88/3d/b8f69b33b49406adfc2b75e8e41c997977d6c6c179c61b9a143fae258e2a/scimappro-0.1.37-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b3deffb0d2fe029bf210c760ffa61a86307458065592b00b4430b219e53c6ace", size = 35860750, upload-time = "2026-12-08T04:08:09.393Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/9a/1767e68b5f561907f3d0a6351deccfe05793be3ca19372b26dae09933003/scimappro-0.1.37-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7514cd69fbc12d8ebcc79ed4d5db419d422b748db19369357b0f1a2e92b99511", size = 38943219, upload-time = "2026-12-08T04:08:20.927Z" },
+    { url = "https://files.pythonhosted.org/packages/8a/2e/b5d5625aadcb5c97ae103e22df7704c9c980eb1578836d2f1995c78e77f5/scimappro-0.1.37-cp312-cp312-win_amd64.whl", hash = "sha256:7aba7a1c6b1efe48f58c1c33d09dc50e1015991da48c3d6baf90cdcda25bb97c", size = 24632040, upload-time = "2026-12-08T04:08:28.405Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/4c/702f89b931c84e47ea1a8a616c865f905d6fdba66d1f8b9f3d9e3f7e00c7/scimappro-0.1.37-cp313-cp313-macosx_12_0_arm64.whl", hash = "sha256:4e067303ebe3f485145eddac731090730f2aaf43a2c273c140b20aa64711f9c3", size = 28886123, upload-time = "2026-12-08T04:08:37.539Z" },
+    { url = "https://files.pythonhosted.org/packages/99/12/b4c7a33a8ddc6ec05263592395a315c591357362ed8f911c10aa2db51e0c/scimappro-0.1.37-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:745235e19ee357300acef2c524d771829d6feeee82a890aa3097d15743fb4766", size = 35802693, upload-time = "2026-12-08T04:08:47.548Z" },
+    { url = "https://files.pythonhosted.org/packages/73/22/1e74d6e503142dbdc884d3e9a84221b5a7d96fa5f68e7ca2cc7eeb4a4e9f/scimappro-0.1.37-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:508956698dac602733d34172bc8b93b7ec0a023432cad9974ee2dd3c3703e8f7", size = 38885479, upload-time = "2026-12-08T04:08:58.323Z" },
+    { url = "https://files.pythonhosted.org/packages/34/8e/2817a1ffefb1e71d74ed32df4436f8d33d37395964aab0880ec297cea59d/scimappro-0.1.37-cp313-cp313-win_amd64.whl", hash = "sha256:c60ac7cb9d4d5dcc05e4f6e04707df1ee0c8404151370c483dea7a56e27b46e0", size = 24523933, upload-time = "2026-12-08T04:09:05.69Z" },
+    { url = "https://files.pythonhosted.org/packages/25/09/7252851a07e1b3b2529ecb5423bef1827027020f96e2621d2d5348afc802/scimappro-0.1.37-cp314-cp314-macosx_12_0_arm64.whl", hash = "sha256:6482e295b2836692d5f5e525abb4487d039e629fbf84d9af9163f50403ab3f25", size = 29188038, upload-time = "2026-12-08T04:09:14.227Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/99/58be86b61369f1676f9c080817ac78319b2d9ba5a84607a1d382388040b2/scimappro-0.1.37-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:fd8695590bbc887a84e3fdc98b94843c0ed748d87b2a98939d96255457236e35", size = 35434844, upload-time = "2026-12-08T04:09:24.112Z" },
+    { url = "https://files.pythonhosted.org/packages/3e/f1/20b08f5af24ad7f4db5161cd746b28069401de0f84649e4425675a8044f2/scimappro-0.1.37-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4a9975a62d2a05f9332b5df229c53ff3f1ffca4e4901271c802fc919531a9183", size = 38472091, upload-time = "2026-12-08T04:09:34.779Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/da/8669effd9dabdd30e017719a45951dafda654d78d2c4d5b64d69b8f0d9f9/scimappro-0.1.37-cp314-cp314-win_amd64.whl", hash = "sha256:70b1f6705f697e39514d7082edc4b569b054c3f6b2a19afe6aaff1321d604feb", size = 24975540, upload-time = "2026-12-08T04:09:42.512Z" },
 ]
 
 [package.optional-dependencies]
@@ -4769,8 +4769,8 @@ resolution-markers = [
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "session-info2" },
-    { name = "typing-extensions" },
+    { name = "session-info2", marker = "python_full_version < '3.13'" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/73/91/c48708330643569fd14c73c66707a5eae39634fb8f34874bbedcaa3fa996/scverse_misc-0.1.3.tar.gz", hash = "sha256:843f29b40e4bbeab85849dcaa3ce0be1e64dc9de285eb7afff9c249f4c2bc76a", size = 45860, upload-time = "2026-07-18T10:04:16.493Z" }
 wheels = [
@@ -4779,14 +4779,14 @@ wheels = [
 
 [package.optional-dependencies]
 datasets = [
-    { name = "anndata" },
-    { name = "pooch" },
-    { name = "pyyaml" },
-    { name = "tqdm" },
+    { name = "anndata", marker = "python_full_version < '3.13'" },
+    { name = "pooch", marker = "python_full_version < '3.13'" },
+    { name = "pyyaml", marker = "python_full_version < '3.13'" },
+    { name = "tqdm", marker = "python_full_version < '3.13'" },
 ]
 settings = [
-    { name = "pydantic-settings" },
-    { name = "python-dotenv" },
+    { name = "pydantic-settings", marker = "python_full_version < '3.13'" },
+    { name = "python-dotenv", marker = "python_full_version < '3.13'" },
 ]
 
 [[package]]
@@ -4802,7 +4802,7 @@ resolution-markers = [
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "session-info2" },
+    { name = "session-info2", marker = "python_full_version >= '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/7b/5b/522896aa8635512213b77d3d0282aa3db8cced82e5fa855eb815e39b0062/scverse_misc-0.1.9.tar.gz", hash = "sha256:ee4432204ac8995ac6ce2dcf091f5a21eb5fb344a40abbb354c7407e7e8c0d1b", size = 61039, upload-time = "2026-11-20T15:02:18.157Z" }
 wheels = [
@@ -4811,14 +4811,14 @@ wheels = [
 
 [package.optional-dependencies]
 datasets = [
-    { name = "anndata" },
-    { name = "pooch" },
-    { name = "pyyaml" },
-    { name = "tqdm" },
+    { name = "anndata", marker = "python_full_version >= '3.13'" },
+    { name = "pooch", marker = "python_full_version >= '3.13'" },
+    { name = "pyyaml", marker = "python_full_version >= '3.13'" },
+    { name = "tqdm", marker = "python_full_version >= '3.13'" },
 ]
 settings = [
-    { name = "pydantic-settings" },
-    { name = "python-dotenv" },
+    { name = "pydantic-settings", marker = "python_full_version >= '3.13'" },
+    { name = "python-dotenv", marker = "python_full_version >= '3.13'" },
 ]
 
 [[package]]
@@ -4947,30 +4947,30 @@ wheels = [
 
 [[package]]
 name = "spatialagents"
-version = "0.2.7"
+version = "0.2.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "biocognia" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f9/47/71fa6ec7a63e268c26c6b9fa7303da9c361b91e2e7b02e288857108e98f4/spatialagents-0.2.7.tar.gz", hash = "sha256:c60cb9dbf8cc9c416cdb98e47614ebf94871b0ea6935679f564fa6aa71b0e4f4", size = 1765929, upload-time = "2026-12-07T19:25:07.4Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d0/10/3d87d6617617437c3569912f9724f988d02222ff2cdd4d57be66a3382ce3/spatialagents-0.2.8.tar.gz", hash = "sha256:15d3e24ef64017ae5437972436cde44ee424fd96860eac1a17b054ce36838806", size = 1766032, upload-time = "2026-12-10T18:25:37.875Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/22/a6/a7c8159fb3d3f8046715a11d8f3542a947ff1537339fef12e62ceb4815d0/spatialagents-0.2.7-py3-none-any.whl", hash = "sha256:5303c6ef48d8fc49aaa5c529e5464fcceca3f02b18fbe183a5666d82db9ed7f2", size = 866380, upload-time = "2026-12-07T19:25:05.531Z" },
+    { url = "https://files.pythonhosted.org/packages/99/a3/b7f76c56d7ed469afd8c7efcc898490b1b617d27804f5896bf9b1e96a362/spatialagents-0.2.8-py3-none-any.whl", hash = "sha256:21d510aa6bcef9cd6ad9af0304e0eb3d396f53fb3df44b5478d0603048832eb6", size = 866383, upload-time = "2026-12-10T18:25:36.083Z" },
 ]
 
 [[package]]
 name = "spatialbridge"
-version = "0.2.4"
+version = "0.2.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anndata" },
     { name = "platformdirs" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/06/ad/f4b479a2667fbb7b000e84ad06898d96bf404efa20e54d7e1bfebb832371/spatialbridge-0.2.4.tar.gz", hash = "sha256:a38abc657dbf570a857ff145ab69b466189d9c0fdae8988137b904d800451f3b", size = 180905, upload-time = "2026-12-07T19:25:04.228Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/48/32/db51d558e51869e6b7ee09234dd08a2431370922ff7a91871a26519f94a2/spatialbridge-0.2.5.tar.gz", hash = "sha256:007b4121efbc360acae52ae56923d133b7cba9695384d547a9b3ed07d47c0fc8", size = 181889, upload-time = "2026-12-10T18:25:30.886Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/df/22/67ba171a9aca3a37f0c3746901e57f065b62dea2c8a2f76e4f1d3df7ac04/spatialbridge-0.2.4-py3-none-any.whl", hash = "sha256:a02218ea459bef86ef3e6cb85b9b7d8a03de18a97d3b6972e46990fd659ee2f6", size = 81985, upload-time = "2026-12-07T19:25:03.14Z" },
+    { url = "https://files.pythonhosted.org/packages/91/a7/75cd2055d1ed9f110133baad52fcbf1f745e4123904baa5d381acaa2e92c/spatialbridge-0.2.5-py3-none-any.whl", hash = "sha256:c4277a78225ba251d41834ab68a21f61e8cf30ea0e5bcc2b54b60e5ac9eb684f", size = 82638, upload-time = "2026-12-10T18:25:29.93Z" },
 ]
 
 [package.optional-dependencies]
@@ -5281,8 +5281,8 @@ name = "uvicorn"
 version = "0.54.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "click" },
-    { name = "h11" },
+    { name = "click", marker = "sys_platform != 'emscripten'" },
+    { name = "h11", marker = "sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/da/34/30e9280707135d2cfc589dfff3cb796bd07a3aeb1a3e415ba09dd89d7bb4/uvicorn-0.54.0.tar.gz", hash = "sha256:a2e33cbfaa0306f8e6b0c13e0cb89d7d7a2da3e62b90c66e18c33d9807b28620", size = 112283, upload-time = "2026-09-25T06:52:37.601Z" }
 wheels = [
