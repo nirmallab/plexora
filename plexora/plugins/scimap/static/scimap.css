@@ -7065,7 +7065,14 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-body.is-setup { justify-content: center; }
 .sm-body.is-arriving .sm-main,
 .sm-body.is-arriving .sm-sidebar { opacity: 0; }
-.sm-body .sm-main, .sm-body .sm-sidebar { transition: opacity 180ms var(--sm-ease); }
+.sm-body .sm-main { transition: opacity 180ms var(--sm-ease); }
+/* The column's width eases open and shut; its contents keep their own width while it does (clipped, then faded in),
+   so the tool names never wrap and re-flow frame by frame. */
+.sm-body .sm-sidebar { overflow: hidden; transition: opacity 180ms var(--sm-ease), width 180ms var(--sm-ease); }
+.sm-sidebar.is-toggling:not(.is-collapsed) > * { flex-shrink: 0; min-width: 295px; }
+.sm-sidebar.is-toggling:not(.is-collapsed) > .sm-tools, .sm-sidebar.is-toggling:not(.is-collapsed) > .sm-wf-list { flex-shrink: 1; }
+.sm-sidebar.is-toggling > * { animation: sm-side-in 200ms var(--sm-ease) both; }
+@keyframes sm-side-in { from { opacity: 0; } to { opacity: 1; } }
 
 .sm-setup {
     --su-shade: rgba(43, 50, 75, 0.07);
@@ -7782,6 +7789,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     .sm-setup-step, .sm-setup-steps::after, .sm-setup-dot, .sm-setup-drop, .sm-setup-drop-icon, .sm-kit-check,
     .sm-kit-select, .sm-kit-select-chev, .sm-kit-fold-chev, .sm-cb-item, .sm-cb-pane, .sm-cb-field, .sm-setup-chip,
     .sm-body .sm-main, .sm-body .sm-sidebar { transition: none; }
+    .sm-sidebar.is-toggling > * { animation: none; }
     .sm-cb-item.is-landed, .sm-setup-prow { animation: none; }
     .sm-spin { animation-duration: 2s; }
 }

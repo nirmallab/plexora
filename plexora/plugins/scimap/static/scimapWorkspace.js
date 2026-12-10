@@ -1190,8 +1190,9 @@ window.ScimapWorkspace = (function () {
             this.collapsed = !this.collapsed;
             store(SIDEBAR_KEY, this.collapsed ? "collapsed" : "open");
             this.paintSidebar();
-            // The rail animates its width; reflow when it has settled.
-            setTimeout(() => this.reflow(), 220);
+            // The rail animates its width (its contents fade in, only now: not on every repaint); reflow when settled.
+            this.sidebar.classList.add("is-toggling");
+            setTimeout(() => { this.sidebar.classList.remove("is-toggling"); this.reflow(); }, 220);
         }
 
         // A tool picked on the page. `opts.stage` false (an error's own fix)

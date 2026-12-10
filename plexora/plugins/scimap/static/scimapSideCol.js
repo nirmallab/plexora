@@ -51,9 +51,9 @@ window.ScimapSideCol = (function () {
         const kept = prefs.get();
         const state = { open: kept.open !== undefined ? kept.open : (o.open || null),
                         width: Math.max(MIN_W, Math.min(MAX_W, kept.width || 220)) };
-        const id = "sm-side-" + (made += 1);
+        const id = "sm-scol-" + (made += 1);
         const sections = new Map();
-        const grip = h("div.sm-side-grip", { role: "separator", "aria-orientation": "vertical", "aria-label": "Resize the column" });
+        const grip = h("div.sm-scol-grip", { role: "separator", "aria-orientation": "vertical", "aria-label": "Resize the column" });
         const root = h("aside.sm-side", { "aria-label": "Legend and images" }, grip);
         root.style.width = state.width + "px";
 
@@ -97,18 +97,18 @@ window.ScimapSideCol = (function () {
         }
 
         (o.sections || []).forEach((spec) => {
-            const title = h("span.sm-side-title", null, spec.title || "");
-            const count = h("span.sm-side-count");
-            const actions = h("span.sm-side-actions");
-            const chevron = h("span.sm-side-chev");
+            const title = h("span.sm-scol-title", null, spec.title || "");
+            const count = h("span.sm-scol-count");
+            const actions = h("span.sm-scol-actions");
+            const chevron = h("span.sm-scol-chev");
             chevron.innerHTML = CHEVRON;
-            const inner = h("div.sm-side-inner", { id: id + "-" + spec.id }, spec.body || null);
-            const head = h("button.sm-side-head", { type: "button", "aria-controls": id + "-" + spec.id, "aria-expanded": "false",
+            const inner = h("div.sm-scol-inner", { id: id + "-" + spec.id }, spec.body || null);
+            const head = h("button.sm-scol-head", { type: "button", "aria-controls": id + "-" + spec.id, "aria-expanded": "false",
                 // A click does not leave the header focused (some browsers ring a clicked button); the keyboard still does.
                 onmousedown: (e) => e.preventDefault(),
                 onclick: () => moveTo(state.open === spec.id ? null : spec.id) }, chevron, title, count);
-            const node = h("section.sm-side-sec", { "data-id": spec.id },
-                h("div.sm-side-bar", null, head, actions), h("div.sm-side-body", null, inner));
+            const node = h("section.sm-scol-sec", { "data-id": spec.id },
+                h("div.sm-scol-bar", null, head, actions), h("div.sm-scol-body", null, inner));
             node.addEventListener("transitionend", (e) => { if (e.target === node) node.style.transition = ""; });
             root.append(node);
             sections.set(spec.id, { id: spec.id, node, head, title, count, actions, inner });
