@@ -427,3 +427,26 @@ def test_a_xenium_project_is_read_from_its_run(root, scimap, monkeypatch):
     adata, cell, call = working._read_project(FakeSm(), {**found, "project": "xen"})
     assert call["function"] == "io.readXenium" and cell == "cell_index"
     assert list(adata.obs["cell_index"]) == [2, 1, 3]  # Plexora's ids, matched by Xenium's
+
+
+def test_a_table_with_no_image_column_asks_for_one_image_and_saving_it_satisfies_gating(root, scimap):
+    """A table with no image-ID column: Prepare reads it as one image, but the viewer's gating refused every
+    write until the project said so (owner 2026-12-10, "the viewer refused it"). Columns now suggests the
+    answer; saving it satisfies gating, and does not put Prepare out of date (it reads the table the same)."""
+    from plexora.plugins.gating import PLUGIN
+    from plexora.server.models.project import Project
+
+    data, notebooks = scimap
+    made = data.create_table_project(str(_write(root / "in" / "one.csv")))
+    doc = notebooks.create("project", made["name"])
+    edits = {"roles": {"cell_id": "CellID", "x": "X_centroid", "y": "Y_centroid"},
+             "markers": MARKERS[1:], "metadata": ["CellID", "X_centroid", "Y_centroid", "Area", "DNA1"],
+             "single_image": False}
+    row = data.edit_project(doc["id"], made["name"], edits)["rows"][0]
+    assert "image_id" in row["suggested"]
+    assert [m.key for m in PLUGIN.requires.missing_from(Project.load(made["name"]))] == ["role:image_id"]
+    before = data._answers(made["name"])
+    row = data.edit_project(doc["id"], made["name"], {**edits, "single_image": True})["rows"][0]
+    assert "image_id" not in row["suggested"] and row["single_image"] is True
+    assert PLUGIN.requires.missing_from(Project.load(made["name"])) == []
+    assert data._answers(made["name"]) == before

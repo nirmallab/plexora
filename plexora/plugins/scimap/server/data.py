@@ -138,6 +138,11 @@ def _row(name) -> dict:
                  if roles.get(r) and f"role:{r}" not in confirmed]
     if info["type"] in ctx.TABULAR and "markers" not in confirmed:
         suggested.append("markers")
+    # No image-ID column and no "One image" answer: Prepare reads the table as one image, but the viewer's
+    # gating refuses a project that never said so (gating's `image_id` requirement). Checking the columns
+    # records the answer.
+    if info["type"] in ctx.TABULAR and not roles.get("image_id") and not info.get("single_image"):
+        suggested.append("image_id")
     return {"project": name, "has_table": True, "ok": not missing and info["supported"],
             "type": info["type"], "kind": {"csv": "CSV", "parquet": "Parquet", "anndata": "AnnData", "xenium": "Xenium run",
                                            "spatialdata": "SpatialData"}.get(info["type"], info["type"]),
@@ -370,8 +375,10 @@ def _answers(name):
     except Exception:  # noqa: BLE001 -- unreadable: treated as changed
         return None
     roles = {k: v for k, v in (info.get("roles") or {}).items() if v}
+    # `single_image` is left out: with no image-ID column Prepare reads the table as one image either way
+    # (working.py), so recording "One image" changes nothing it made.
     return {"columns": (roles, list(info.get("markers") or ()), list(info.get("metadata_columns") or ()),
-                        bool(info.get("single_image")), info.get("src"), info.get("table")),
+                        info.get("src"), info.get("table")),
             "pixel": info.get("pixel_size_effective")}
 
 

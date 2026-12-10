@@ -284,7 +284,8 @@ window.ScimapSetup = (function () {
             const saved = this.state.drafts[group.key];
             if (saved) return saved;
             return { markers: (first.marker_names || []).slice(), metadata: (first.metadata || []).slice(),
-                roles: Object.assign({}, first.roles || {}), single_image: Boolean(first.single_image),
+                // No image-ID column is "One image", as the board shows it: saving records that answer.
+                roles: Object.assign({}, first.roles || {}), single_image: Boolean(first.single_image) || !(first.roles || {}).image_id,
                 pixel_size: first.pixel_size, table_src: null, dirty: false,
                 missing: first.missing || [] };
         }

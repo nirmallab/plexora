@@ -134,6 +134,8 @@ _PLAIN = (
     ("not a number", "the converted gate is not a number"),
     ("is not a marker of the viewer", "the viewer's image has no such marker"),
     ("already has a gate", "the viewer already has a gate"),
+    # gating's requirements (agent/registry.py); in practice the image answer, as Prepare asks the rest
+    ("is missing what gating", "the table isn't marked as one image (Prepare data, Columns: Image ID, One image)"),
 )
 _BY_STATUS = {
     "not convertible": "these values don't convert to the viewer's",

@@ -551,7 +551,8 @@ window.ScimapColumns = (function () {
                 markers: state.markers.slice(),
                 metadata: state.metadata.slice(),
                 roles,
-                single_image: state.single && !roles.image_id,
+                // The board shows "One image" whenever no column is the image ID: that is the answer saved.
+                single_image: !roles.image_id,
                 missing: ROLES.filter((r) => r.required && !roles[r.key]).map((r) => r.key),
             };
         }

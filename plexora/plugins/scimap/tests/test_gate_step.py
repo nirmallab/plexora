@@ -304,3 +304,9 @@ def test_log_scaled_layers_are_named():
     assert gatestep.logged({"x_logged": True}, "X") and not gatestep.logged({"x_logged": False}, "X")
     assert gatestep.logged({}, "log") and gatestep.logged({}, "logcounts")
     assert not gatestep.logged({}, "raw") and not gatestep.logged({}, "norm")
+
+
+def test_a_project_never_marked_one_image_says_where_to_answer():
+    said = gatestep.plain_reason({"status": "refused",
+                                  "reason": "'LSP1 5' is missing what gating.get_all needs"})
+    assert said == "the table isn't marked as one image (Prepare data, Columns: Image ID, One image)"
