@@ -2009,15 +2009,20 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines"}
 
 
+#: The most items a stored display list keeps (hidden markers, groups shown).
+LIST_MAX = 20_000
+
+
 def clean_opts(opts) -> dict:
     """Only known keys, only plain values, nothing large: these are display
-    settings, stored with the notebook."""
+    settings, stored with the notebook. A list keeps up to LIST_MAX items: a
+    panel of thousands of markers can hide most of them."""
     out = {}
     for key, value in (opts or {}).items():
         if key not in _KEYS:
             continue
         if isinstance(value, list):
-            value = [str(v)[:200] for v in value[:500]]
+            value = [str(v)[:200] for v in value[:LIST_MAX]]
         elif isinstance(value, bool):
             pass
         elif isinstance(value, (int, float)):
