@@ -499,6 +499,23 @@
 .sm-qr-open-list li { margin: 3px 0; }
 .sm-qr-steps { color: var(--text-primary); font-size: 13px; line-height: 1.6; margin: 0; padding-left: 20px; }
 .sm-qr-apply-row { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+/* Apply, first on the Summary: the step the review is for. */
+.sm-qr-sec.sm-qr-applycard {
+    --ac-edge: var(--sm-ink); --ac-ink: var(--sm-ink);
+    background: var(--surface-1); border: 1.5px solid var(--ac-edge); border-radius: 12px; box-shadow: 0 4px 16px rgba(15, 23, 42, .08);
+    margin: 4px 0 16px; padding: 18px 20px;
+}
+.sm-qr-applycard[data-state="blocked"] { --ac-edge: #e9c46a; --ac-ink: #8a5a00; background: #fffaf0; }
+.sm-qr-applycard[data-state="done"] { --ac-edge: var(--qr-keep); --ac-ink: var(--qr-keep); }
+.sm-qr-applycard-main { align-items: center; display: flex; flex-wrap: wrap; gap: 14px 24px; justify-content: space-between; }
+.sm-qr-applycard-text { display: flex; flex: 1 1 320px; flex-direction: column; gap: 4px; min-width: 0; }
+.sm-qr-applycard-kicker { color: var(--ac-ink); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.sm-qr-applycard-head { color: var(--sm-ink); font-size: 20px; font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.3; }
+.sm-qr-applycard-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; }
+.sm-btn.sm-qr-apply.is-big { border-radius: 10px; font-size: 16px; font-weight: 700; gap: 8px; height: 48px; min-width: 200px; padding: 0 24px; }
+.sm-btn.sm-qr-apply-sug { height: 48px; padding: 0 18px; }
+.sm-qr-applycard-steps { border-top: 1px solid var(--border-subtle); color: var(--text-secondary); display: block; font-size: 13px; line-height: 1.6; margin: 14px 0 0; padding: 12px 0 0 20px; }
+.sm-btn.sm-qr-foot-apply { font-weight: 650; height: 34px; padding: 0 14px; }
 .sm-qr-apply { min-width: 120px; }
 
 /* -- the step's card in the notebook ------------------------------------------------------------------ */

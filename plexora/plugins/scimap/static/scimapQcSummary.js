@@ -155,13 +155,12 @@ window.ScimapQcSummary = (function () {
             // Not reviewed
             const open = left.length ? h("section.sm-qr-sec.sm-qr-open", null,
                 h("h3.sm-qr-sec-title", null, plural(left.length, "finding") + " not reviewed"),
-                h("p.sm-qr-note", null, "Apply needs a decision on each: open them, or use the suggestions."),
+                h("p.sm-qr-note", null, "Apply needs a decision on each: open them, or use the suggestions at the top."),
                 h("ul.sm-qr-open-list", null, left.map((id) => {
                     const f = api.finding(id);
                     return h("li", null, h("button.sm-qr-link", { type: "button", onclick: () => api.go(id) }, f.title),
                         h("span.sm-muted", null, " · suggested: " + suggestWord(f, ledger).toLowerCase()));
-                })),
-                button("Use the suggestion for the " + left.length + " not reviewed", { class: "sm-btn-sm", icon: "wand", onclick: () => api.useSuggestions() })) : null;
+                }))) : null;
 
             // Decisions
             const rows = list.map((f) => {
@@ -279,21 +278,33 @@ window.ScimapQcSummary = (function () {
             steps.push("Deletes nothing: the flags stay in the data, and you can review again.");
             const applied = S.data.applied;
             const drift = applied && !applied.stale && JSON.stringify(applied.decisions || {}) !== JSON.stringify(S.decisions);
-            const applyBtn = button(left.length ? "Apply (" + left.length + " not reviewed)" : "Apply", { kind: "primary", icon: "check",
-                class: "sm-qr-apply", disabled: left.length > 0, onclick: async (e) => {
+            // Apply: the step the whole review is for, first on the Summary, large, saying what it keeps.
+            const done = !!applied && !applied.stale && !drift;
+            const state = left.length ? "blocked" : done ? "done" : "ready";
+            const applyBtn = button(done ? "Apply again" : "Apply decisions", { kind: "primary", icon: "check",
+                class: "sm-qr-apply is-big", disabled: left.length > 0, onclick: async (e) => {
                     const b = e.currentTarget;
                     b.disabled = true;
                     const ok = await api.apply();
                     if (!ok && b.isConnected) b.disabled = false;
                 } });
-            const doing = h("section.sm-qr-sec.sm-qr-doing", null, h("h3.sm-qr-sec-title", null, "What Apply does"),
-                applied ? h("p.sm-qr-note", null, applied.stale ? "Applied to an earlier run of Check quality; applying again uses this run."
-                    : drift ? "Applied before; your changes since then are not applied yet." : "These decisions are applied.") : null,
-                h("ol.sm-qr-steps", null, steps.map((t) => h("li", null, t))),
-                h("div.sm-qr-apply-row", null, applyBtn,
-                    left.length ? h("span.sm-muted", null, "Decide each finding, or use the suggestions above.") : null));
+            const useAll = left.length ? button("Use the suggestions for the " + left.length + " not reviewed", { class: "sm-qr-apply-sug", icon: "wand",
+                onclick: () => api.useSuggestions() }) : null;
+            const changes = imp.excluded || imp.markers.dropped.length;
+            const headline = changes
+                ? "Keep " + n(imp.kept) + " of " + n(imp.n) + " cells (" + api.share(imp.kept, imp.n) + ")"
+                    + (imp.markers.dropped.length ? " and " + imp.markers.kept + " of " + imp.markers.of + " markers" : "")
+                : "Keep every cell";
+            const kicker = left.length ? "Not ready to apply"
+                : done ? "Applied" : applied ? (applied.stale ? "Applied to an earlier run" : "Changed since it was applied") : "Ready to apply";
+            const doing = h("section.sm-qr-sec.sm-qr-applycard", { "data-state": state, "aria-label": "Apply" },
+                h("div.sm-qr-applycard-main", null,
+                    h("div.sm-qr-applycard-text", null, h("span.sm-qr-applycard-kicker", null, kicker), h("strong.sm-qr-applycard-head", null,
+                        left.length ? plural(left.length, "finding") + " still to decide: open them below, or use the suggestions" : headline)),
+                    h("div.sm-qr-applycard-actions", null, useAll, applyBtn)),
+                h("ol.sm-qr-applycard-steps", { "aria-label": "What Apply does" }, steps.map((t) => h("li", null, t))));
 
-            return [head, tiles, open, decisions, overlap, effects, doing].filter(Boolean);
+            return [head, doing, tiles, open, decisions, overlap, effects].filter(Boolean);
         });
     }
 

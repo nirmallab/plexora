@@ -455,8 +455,9 @@ window.ScimapQc = (function () {
             if (left) bits.push(left + " not reviewed (kept until decided)");
             const bar = h("span.sm-qr-foot-bar", { "aria-hidden": "true" },
                 h("span", { style: { width: Math.min(100, 100 * imp.excluded / Math.max(1, imp.n)).toFixed(2) + "%" } }));
+            // Apply is where the review ends: from every page, one clear way there.
             const action = S.route === SUMMARY ? null
-                : button("Summary", { class: "sm-btn-sm", icon: "chevR", onclick: () => go(SUMMARY) });
+                : button("Review and apply", { kind: "primary", class: "sm-qr-foot-apply", icon: "chevR", onclick: () => go(SUMMARY) });
             foot.append(...[h("div.sm-qr-foot-said", null, ...parts, bits.length ? h("span.sm-qr-foot-bits", null, " · " + bits.join(" · ")) : null),
                 bar, h("span.sm-spacer"), action].filter(Boolean));
         }
