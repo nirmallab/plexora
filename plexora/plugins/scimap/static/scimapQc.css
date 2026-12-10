@@ -185,66 +185,35 @@
     align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; min-height: 48px;
     padding: 10px 10px 0 10px; position: relative;
 }
-.sm-qv-chans { align-items: center; display: flex; flex: 1 1 0; flex-wrap: wrap; gap: 6px; min-width: 220px; }
 .sm-qv-label { color: var(--text-muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; margin-right: 2px; text-transform: uppercase; }
-.sm-qv-none { color: var(--text-muted); font-size: 12px; }
-.sm-qv-chip {
-    align-items: center; background: var(--surface-1, #f7f8fa); border: 1px solid var(--border-subtle); border-radius: 999px; color: var(--sm-ink);
-    display: inline-flex; font-size: 12px; gap: 6px; height: 28px; max-width: 170px; padding: 0 2px 0 9px;
-    transition: opacity 120ms var(--qr-ease);
+/* The layers: glass toggles at the bottom centre of the stage, over the image (the channels are top left). */
+.sm-qv-stage {
+    --glass-idle-bg: rgba(16, 20, 28, 0.28); --glass-idle-edge: rgba(255, 255, 255, 0.12);
+    --glass-frosted-bg: rgba(18, 22, 30, 0.78); --glass-frosted-edge: rgba(255, 255, 255, 0.18);
+    --glass-moving-bg: rgba(18, 22, 30, 0.92); --glass-ink: rgba(255, 255, 255, 0.94);
 }
-.sm-qv-chip.is-dim { opacity: .5; }
-.sm-qv-chip-dot { background: var(--c); border-radius: 50%; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 25%, transparent); flex: none; height: 9px; width: 9px; }
-.sm-qv-chip-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sm-qv-chip-x {
-    align-items: center; background: none; border: 0; border-radius: 50%; color: var(--text-muted); cursor: pointer; display: inline-flex; flex: none;
-    height: 22px; justify-content: center; padding: 0; transition: background 120ms var(--qr-ease), color 120ms var(--qr-ease); width: 22px;
+.sm-qv-toggles {
+    align-items: center; bottom: 12px; display: flex; gap: 2px; left: 50%; padding: 3px; position: absolute;
+    transform: translateX(-50%); z-index: 5;
 }
-.sm-qv-chip-x:hover { background: var(--sm-hover); color: var(--sm-ink); }
-.sm-qv-add {
-    align-items: center; background: none; border: 1px dashed var(--sm-field-edge); border-radius: 999px; color: var(--text-secondary); cursor: pointer;
-    display: inline-flex; font: inherit; font-size: 12px; font-weight: 500; gap: 4px; height: 28px; padding: 0 11px 0 8px;
-    transition: background 120ms var(--qr-ease), border-color 120ms var(--qr-ease), color 120ms var(--qr-ease);
-}
-.sm-qv-add:hover:not(:disabled) { background: var(--sm-hover); border-color: var(--text-muted); color: var(--sm-ink); }
-.sm-qv-add:disabled { cursor: default; opacity: .45; }
-.sm-qv-toggles { align-items: center; display: flex; flex-wrap: wrap; gap: 4px; }
 .sm-qv-toggle {
-    align-items: center; background: var(--surface-0); border: 1px solid var(--sm-field-edge); border-radius: 999px; color: var(--text-muted);
-    cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; font-weight: 500; gap: 7px; height: 28px; padding: 0 12px 0 9px;
-    transition: background 120ms var(--qr-ease), border-color 120ms var(--qr-ease), color 120ms var(--qr-ease);
+    align-items: center; background: none; border: 0; border-radius: 7px; color: inherit;
+    cursor: pointer; display: inline-flex; font: inherit; font-size: 12.5px; font-weight: 500; gap: 8px; height: 30px; padding: 0 11px 0 9px;
+    transition: background 120ms var(--qr-ease), opacity 120ms var(--qr-ease); white-space: nowrap;
 }
-.sm-qv-toggle:hover:not(:disabled) { border-color: var(--text-muted); color: var(--sm-ink); }
-/* On: filled in the page's ink, so on and off are told apart at a glance and not by a shade. */
-.sm-qv-toggle[aria-pressed="true"] { background: var(--sm-ink); border-color: var(--sm-ink); color: #fff; }
-.sm-qv-toggle[aria-pressed="true"]:hover:not(:disabled) { background: #2c3a4f; border-color: #2c3a4f; color: #fff; }
-.sm-qv-toggle[aria-pressed="false"] > span:last-child { text-decoration: line-through; text-decoration-color: rgba(100, 112, 130, .55); }
-.sm-qv-toggle:disabled { cursor: default; opacity: .4; }
-.sm-qv-toggle:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-qv-toggle:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
+.sm-qv-toggle[aria-pressed="false"] { opacity: .62; }
+.sm-qv-toggle[aria-pressed="false"] > span:last-child { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, .5); }
+.sm-qv-toggle:disabled { cursor: default; opacity: .35; }
+.sm-qv-toggle:focus-visible { box-shadow: 0 0 0 2px rgba(120, 160, 255, .9); outline: none; }
 .sm-qv-swatch { border-radius: 50%; display: inline-block; flex: none; height: 10px; width: 10px; }
 .sm-qv-toggle[aria-pressed="true"] .sm-qv-swatch { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .85); }
-.sm-qv-toggle[aria-pressed="false"] .sm-qv-swatch { background: none !important; border: 1.5px solid var(--qv-sw, var(--text-muted)); }
+.sm-qv-toggle[aria-pressed="false"] .sm-qv-swatch { background: none !important; border: 1.5px solid var(--qv-sw, rgba(255, 255, 255, .6)); }
 .sm-qv-swatch.is-flag { --qv-sw: var(--qr-flag); background: var(--qr-flag); }
 .sm-qv-swatch.is-rest { --qv-sw: var(--qr-dim); background: var(--qr-dim); }
-.sm-qv-swatch.is-outline { --qv-sw: var(--text-muted); background: none; border: 1.5px solid currentColor; border-radius: 3px; }
+.sm-qv-swatch.is-outline { --qv-sw: rgba(255, 255, 255, .8); background: none; border: 1.5px solid currentColor; border-radius: 3px; }
 .sm-qv-swatch.is-image { --qv-sw: #3d7bff; background: linear-gradient(135deg, #3d7bff, #ffd23f); border-radius: 3px; }
 
-.sm-qv-pop {
-    background: var(--surface-0); border: 1px solid var(--border-subtle); border-radius: 12px;
-    box-shadow: 0 12px 32px rgba(15, 23, 42, .16), 0 2px 6px rgba(15, 23, 42, .08); display: flex; flex-direction: column; padding: 8px;
-    position: absolute; top: calc(100% - 4px); width: 280px; z-index: 30;
-}
-.sm-qv-pop-search.sm-search { height: 32px; margin: 0 0 6px; }
-.sm-qv-pop-search input { font: inherit; font-size: 13px; min-width: 0; }
-.sm-qv-pop-list { display: flex; flex-direction: column; gap: 1px; max-height: 260px; overflow: auto; }
-.sm-qv-pop-item {
-    align-items: center; background: none; border: 0; border-radius: 6px; color: var(--sm-ink); cursor: pointer; display: flex; font: inherit;
-    font-size: 13px; gap: 8px; justify-content: space-between; min-height: 30px; padding: 0 10px; text-align: left;
-}
-.sm-qv-pop-item:hover, .sm-qv-pop-item:focus-visible { background: var(--sm-hover); outline: none; }
-.sm-qv-pop-tag { color: var(--text-muted); font-size: 11px; }
-.sm-qv-pop-empty { color: var(--text-muted); font-size: 12px; margin: 6px 10px; }
-.sm-qv-pop-foot { border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 11px; margin: 6px 0 0; padding: 6px 4px 0; }
 
 .sm-qv-stage {
     background: #0b0e14; border-radius: 8px; cursor: grab; height: var(--qr-map-h); margin: 10px 10px 0; outline: none; overflow: hidden;
@@ -259,15 +228,12 @@
 .sm-qv-osd .openseadragon-container { background: transparent !important; }
 .sm-qv-osd :focus, .sm-qv-osd :focus-visible { outline: none; }
 .sm-qv-tools { display: flex; flex-direction: column; gap: 8px; position: absolute; right: 12px; top: 12px; }
-.sm-qv-tool-group {
-    backdrop-filter: blur(8px); background: rgba(22, 27, 36, .82); border: 1px solid rgba(255, 255, 255, .1); border-radius: 10px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, .35); display: flex; flex-direction: column; overflow: hidden;
-}
+/* Glass (.sm-glass, scimapEmbed.css): nearly clear over the tissue until the pointer or the keyboard is on it. */
+.sm-qv-tool-group { display: flex; flex-direction: column; overflow: hidden; }
 .sm-qv-btn {
-    align-items: center; background: none; border: 0; color: #e7ebf2; cursor: pointer; display: inline-flex; height: 34px; justify-content: center;
+    align-items: center; background: none; border: 0; color: inherit; cursor: pointer; display: inline-flex; height: 34px; justify-content: center;
     transition: background 120ms var(--qr-ease); width: 34px;
 }
-.sm-qv-btn + .sm-qv-btn { border-top: 1px solid rgba(255, 255, 255, .08); }
 .sm-qv-btn:hover { background: rgba(255, 255, 255, .12); }
 .sm-qv-btn:focus-visible { background: rgba(255, 255, 255, .16); outline: none; }
 .sm-qv-hud {

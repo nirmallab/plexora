@@ -5,8 +5,11 @@
 // number beside each name. It folds to a chip ("‹ name 3/12 ›") and its width is dragged and kept per notebook.
 // Only the rows on screen are built, so a study of a thousand images scrolls as one of ten.
 //
-// ScimapImageNav.create({ notebookId, onPick(value), display(value) })
-//   -> { root, set({ images, current, metric: {value: number}, metricLabel }), destroy() }
+// `bare: true`: only the search, the order and the list, for a section of the column beside a map
+// (scimapSideCol.js), which is then its head, its fold and its width; `onCount(text)` says how many are listed.
+//
+// ScimapImageNav.create({ notebookId, onPick(value), display(value), bare, onCount(text) })
+//   -> { root, set({ images, current, metric: {value: number}, metricLabel }), step(d), destroy() }
 window.ScimapImageNav = (function () {
     "use strict";
 
@@ -64,7 +67,8 @@ window.ScimapImageNav = (function () {
         const chip = h("div.sm-nav-chip.sm-glass", { hidden: true }, prev, chipName, next);
         const panel = h("div.sm-nav-panel", null,
             h("div.sm-nav-head", null, h("strong", null, "Images"), count, fold), search, sorts, list, grip);
-        const root = h("div.sm-nav", { role: "navigation", "aria-label": "Images" }, panel);
+        const root = o.bare ? h("div.sm-nav-bare", { role: "navigation", "aria-label": "Images" }, search, sorts, list)
+            : h("div.sm-nav", { role: "navigation", "aria-label": "Images" }, panel);
 
         function order() {
             const q = state.query.trim().toLowerCase();
@@ -104,6 +108,7 @@ window.ScimapImageNav = (function () {
         function paintList(scrollToCurrent) {
             rows = order();
             count.textContent = state.query ? rows.length + " of " + state.images.length : String(state.images.length);
+            if (o.onCount) o.onCount(count.textContent);
             if (scrollToCurrent) {
                 const k = rows.findIndex((r) => String(r.v) === String(state.current));
                 const height = list.clientHeight || 400;
@@ -117,6 +122,7 @@ window.ScimapImageNav = (function () {
         }
 
         function paintFold() {
+            if (o.bare) return;
             panel.hidden = state.folded;
             chip.hidden = !state.folded;
             root.classList.toggle("is-folded", state.folded);
@@ -180,6 +186,7 @@ window.ScimapImageNav = (function () {
                 paintSorts();
                 paintList(true);
             },
+            step,
             destroy() { root.remove(); chip.remove(); },
         };
     }

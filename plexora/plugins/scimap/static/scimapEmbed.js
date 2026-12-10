@@ -664,7 +664,7 @@ window.ScimapEmbed = (function () {
             this.buildRail();
             this.buildZoom();
             // "Select cells" (D5): one button over the plot opens the tools.
-            this.selectButton = this.glass ? null : h("button.sm-emb-select", { type: "button", "aria-expanded": "false",
+            this.selectButton = this.glass ? null : h("button.sm-emb-select.sm-glass", { type: "button", "aria-expanded": "false",
                 "data-tip": "Lasso, polygon, brush; add, take away, undo", onclick: () => this.setSelecting(!this.selecting) },
             icon("lasso", 13), h("span", null, "Select cells"));
             // The image under the cells (scimapTissue.js), never in the floating window: that one sits over the
@@ -727,14 +727,18 @@ window.ScimapEmbed = (function () {
                     : h("div.sm-emb-bar", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
                         this.imageField, this.keyField, this.roiButton, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer,
                         this.panelToggle, this.o.download ? this.downloadButton : null, this.fullButton);
-                // The legend floats on the plot as glass (owner, 2026-12-09): the plot takes the whole width, the
-                // legend folds to its title, and is nearly clear until the pointer is on it. Its extras (a
-                // distance map's Linear / Log) go in the bar.
-                this.legendCol = null;
-                this.legend.classList.add("sm-glass", "is-floating");
-                this.plot.append(this.legend);
+                // Beside the plot, never on it (owner, 2026-12-09): the legend and, for many images, the images,
+                // as sections that fold (scimapSideCol.js). Inside the plot are only the image's channels and the
+                // view's own controls. The legend's extras (a distance map's Linear / Log) go under it.
+                this.side = window.ScimapSideCol ? window.ScimapSideCol.create({ key: this.o.notebookId, open: "legend",
+                    sections: [{ id: "images", title: "Images" }, { id: "legend", title: "Legend", body: this.legend }],
+                    onResize: () => this.resize() }) : null;
+                this.legendSec = this.side ? this.side.section("legend") : null;
+                this.imagesSec = this.side ? this.side.section("images") : null;
+                if (this.imagesSec) this.imagesSec.setHidden(true);
+                this.legendCol = this.legendSec ? this.legendSec.body : h("div.sm-emb-legcol", null, this.legend);
                 this.body = h("div.sm-emb-body" + (this.panelOpen ? "" : ".is-closed"), null,
-                    h("div.sm-emb-stage", null, h("div.sm-emb-row", null, this.plot)),
+                    h("div.sm-emb-stage", null, h("div.sm-emb-row", null, this.plot, this.side ? this.side.root : this.legendCol)),
                     this.external || !this.panel ? null : h("div.sm-emb-panel-wrap", null, this.panel));
                 append(this.root, this.bar, this.body, this.toast, this.tipNode);
                 this.paintPanelToggle();
@@ -742,6 +746,7 @@ window.ScimapEmbed = (function () {
             this.paintMode();
             this.paintTools();
             this.paintSelecting();
+            this.paintSelectButton();
             this.wirePlot();
             this.wireKeys();
             this.wireTips();
@@ -754,7 +759,7 @@ window.ScimapEmbed = (function () {
 
         buildRail() {
             this.toolButtons = {};
-            this.rail = h("div.sm-emb-rail", { role: "toolbar", "aria-label": "Selection tools", "aria-orientation": "vertical" });
+            this.rail = h("div.sm-emb-rail.sm-glass.is-active", { role: "toolbar", "aria-label": "Selection tools", "aria-orientation": "vertical" });
             TOOLS.forEach(([id, name, key, how]) => {
                 const b = h("button.sm-emb-tool.is-pick", { type: "button", "aria-label": name + " (" + key + ")",
                     "data-tip": name + "|" + key + "|" + how, "aria-pressed": "false",
@@ -786,7 +791,7 @@ window.ScimapEmbed = (function () {
             // (owner 2026-12-04, as the ROI sheet's). A step's map and the glass window fold them behind one button.
             const docked = Boolean(this.o.dock) && !this.glass;
             this.sizeButton = docked ? null : z("dots", "Point size", (e) => this.showSize(e.currentTarget));
-            this.zoom = h("div.sm-emb-zooms", null,
+            this.zoom = h("div.sm-emb-zooms.sm-glass", null,
                 z("plus", "Zoom in|+", () => this.gl && this.camera().zoomBy(1.5)),
                 z("minus", "Zoom out|−", () => this.gl && this.camera().zoomBy(1 / 1.5)),
                 z("fit", "Fit|0|or double-click", () => this.gl && this.camera().fit(true)),
@@ -931,6 +936,15 @@ window.ScimapEmbed = (function () {
             this.paintOverlay();
         }
 
+        /** "Select cells" only where a selection is of use: not over an Image overlay, which shows a result on
+         *  the image (owner, 2026-12-09). */
+        paintSelectButton() {
+            if (!this.selectButton) return;
+            const off = Boolean(this.scatter && this.scatter.overlay);
+            this.selectButton.hidden = off;
+            if (off && this.selecting) this.setSelecting(false);
+        }
+
         paintSelecting() {
             if (!this.selectButton) return;
             this.rail.hidden = !this.selecting;
@@ -1004,7 +1018,7 @@ window.ScimapEmbed = (function () {
             this.imageState.channels = this.imageChannels(frame);
             this.tissue.setChannels(this.imageState.channels);
             this.channelControls().set(frame, this.imageState.channels);
-            this.paintImageNav();
+            this.paintLayerBar();
             this.paintCellsOnImage();
             this.loadLinks();
             if (parked) requestAnimationFrame(() => this.tissue && this.tissue.setView(parked));
@@ -1020,7 +1034,7 @@ window.ScimapEmbed = (function () {
             this.root.classList.remove("has-image", "is-moving");
             this.links = null;
             if (this.chanUi) this.chanUi.hide();
-            if (this.nav) { this.nav.root.hidden = true; this.nav.chip.hidden = true; this.paintImageField(); }
+            if (this.layerBar) this.layerBar.hidden = true;
             if (this.canvas) this.canvas.style.visibility = "";
             if (this.gl) { this.gl.fit(false); }
         }
@@ -1047,32 +1061,31 @@ window.ScimapEmbed = (function () {
             return new Promise((resolve) => out.toBlob((blob) => resolve(blob), "image/png"));
         }
 
-        /** The images of a multi-image dataset beside an Image overlay (scimapImageNav.js): it changes the one image
-         *  every map shows, in place of the bar's picker. The number beside each is its cells. */
-        async paintImageNav() {
+        /** The images of a multi-image dataset, a section of the column beside a tissue map (scimapImageNav.js):
+         *  it changes the one image every map shows, in place of the bar's picker. The number beside each is its
+         *  cells. */
+        async paintImageNav(images) {
             const info = this.state.info;
-            const images = info && info.positions ? info.positions.images || [] : [];
             const pick = window.ScimapImagePick;
-            if (!this.tissue || images.length < 2 || !window.ScimapImageNav || !pick || !this.plot.parentNode) return;
+            const many = images.length > 1;
+            this.imagesSec.setHidden(!many);
+            if (!many) return;
             if (!this.nav) {
-                this.nav = window.ScimapImageNav.create({ notebookId: this.o.notebookId,
-                    display: (v) => pick.display(v), onPick: (v) => pick.set(v) });
-                this.plot.parentNode.insertBefore(this.nav.root, this.plot);
-                this.plot.append(this.nav.chip);
+                this.nav = window.ScimapImageNav.create({ notebookId: this.o.notebookId, bare: true,
+                    display: (v) => pick.display(v), onPick: (v) => pick.set(v), onCount: (t) => this.imagesSec.setCount(t) });
+                this.imagesSec.body.append(this.nav.root);
             }
-            this.nav.root.hidden = false;
-            if (this.imageField) this.imageField.hidden = true;
             this.nav.set({ images, current: this.state.image, metric: this.navMetric || null, metricLabel: "Cells" });
-            const column = info.image_column;
+            const column = info && info.image_column;
             if (!column || this.navCounts === info.stamp) return;
+            this.navCounts = info.stamp;
             try {
                 const got = await this.data.color(column, info.stamp);
                 const metric = {};
                 (got.meta.categories || []).forEach((v, k) => { metric[v] = (got.meta.counts || [])[k] || 0; });
-                this.navCounts = info.stamp;
                 this.navMetric = metric;
-                if (this.nav && this.tissue) this.nav.set({ images, current: this.state.image, metric, metricLabel: "Cells" });
-            } catch (err) { /* the list works without its numbers */ }
+                if (this.nav) this.nav.set({ images, current: this.state.image, metric, metricLabel: "Cells" });
+            } catch (err) { this.navCounts = null; /* the list works without its numbers */ }
         }
 
         /** The image's channel cluster (scimapChannels.js), made once, top right of the plot. */
@@ -1091,9 +1104,57 @@ window.ScimapEmbed = (function () {
 
         /** The view's Image overlay descriptor (views.overlay_spec), with its defaults. */
         overlaySpec() {
-            const ov = (this.scatter && this.scatter.overlay) || {};
+            const ov = Object.assign({}, (this.scatter && this.scatter.overlay) || {}, this.overlayLocal || {});
             return { mask: ov.mask || "outlines", show: ov.show || "both", links: ov.links || null,
                      edges: ov.edges || null, range: ov.range || null };
+        }
+
+        /** How the cells show over the image, set on the viewer (the bottom bar) or in the sidebar: `mask`
+         *  (centroids, outlines, filled) or `show` (both, image, overlay). A repaint on the page; the caller keeps
+         *  it as the view's (onOverlay). */
+        setOverlayOpt(key, value, quiet) {
+            if (key !== "mask" && key !== "show") return;
+            this.overlayLocal = Object.assign({}, this.overlayLocal || {}, { [key]: value });
+            this.paintCellsOnImage();
+            this.paintLayerBar();
+            if (!quiet && this.o.onOverlay) this.o.onOverlay(key, value);
+        }
+
+        /** Bottom centre of the plot, glass: the cells as dots, outlines or fills (when the image has a mask),
+         *  then the image and the cells, each on or off. */
+        paintLayerBar() {
+            if (!this.plot || this.glass) return;
+            if (!this.tissue) { if (this.layerBar) this.layerBar.hidden = true; return; }
+            if (!this.layerBar) {
+                this.layerBar = h("div.sm-emb-layers.sm-glass", { role: "group", "aria-label": "Layers" });
+                ["pointerdown", "wheel", "dblclick"].forEach((t) => this.layerBar.addEventListener(t, (e) => e.stopPropagation()));
+                this.plot.append(this.layerBar);
+            }
+            const bar = this.layerBar;
+            bar.hidden = false;
+            bar.textContent = "";
+            const ov = this.overlaySpec();
+            const cells = ov.show !== "image", image = ov.show !== "overlay";
+            if (this.tissue.frame.mask) {
+                const seg = h("div.sm-emb-layer-seg", { role: "radiogroup", "aria-label": "Cells drawn as" });
+                [["centroids", "Dots"], ["outlines", "Outlines"], ["filled", "Filled"]].forEach(([v, label]) => {
+                    const on = ov.mask === v;
+                    seg.append(h("button.sm-emb-layer" + (on ? ".is-on" : ""), { type: "button", role: "radio",
+                        "aria-checked": String(on), disabled: cells ? null : true,
+                        "data-tip": v === "centroids" ? "Each cell a dot" : v === "outlines" ? "The segmentation mask's outlines"
+                            : "The segmentation mask, each cell filled in its colour",
+                        onclick: () => this.setOverlayOpt("mask", v) }, label));
+                });
+                bar.append(h("span.sm-emb-layer-label", null, "Mask"), seg, h("span.sm-emb-layer-rule"));
+            }
+            const toggle = (label, on, swatch, next) => h("button.sm-emb-layer.is-toggle" + (on ? ".is-on" : ""), {
+                type: "button", "aria-pressed": String(on), onclick: () => this.setOverlayOpt("show", next) },
+            h("span.sm-emb-layer-sw.is-" + swatch, { "aria-hidden": "true" }), label);
+            // Never both off: turning one off while the other is off turns that one back on.
+            bar.append(toggle("Image", image, "image", image ? (cells ? "overlay" : "both") : "both"),
+                toggle("Cells", cells, "cells", cells ? (image ? "image" : "both") : "both"));
+            // The scale bar keeps clear of the bar: drawn again now that it is placed.
+            this.paintOverlay();
         }
 
         imageCellsSoon() {
@@ -1383,6 +1444,8 @@ window.ScimapEmbed = (function () {
             if (!spec) return;
             const before = this.scatter || {};
             this.scatter = spec;
+            this.overlayLocal = null;
+            this.paintSelectButton();
             this.paintImageField();
             if (this.state.loading || !this.gl) {
                 Object.assign(this.state, { key: spec.key, column: spec.color || this.state.column,
@@ -1495,6 +1558,12 @@ window.ScimapEmbed = (function () {
             const info = this.state.info;
             const images = this.isSpatial() && info && info.positions ? info.positions.images || [] : [];
             const pick = window.ScimapImagePick;
+            if (this.imagesSec && window.ScimapImageNav && pick) {
+                // The images are a section of the column beside the map.
+                this.imageField.hidden = true;
+                this.paintImageNav(images);
+                return;
+            }
             const node = images.length > 1 && pick ? pick.control({ choices: images }) : null;
             if (node) this.imageField.append(node);
             this.imageField.hidden = !node;
@@ -2145,14 +2214,21 @@ window.ScimapEmbed = (function () {
                 const px = bar / scale;
                 if (px > 8 && isFinite(px)) {
                     // Bottom right: the selection pill holds the bottom left; beside the display dock when it is there.
-                    const x1 = w - 16 - (this.dock && this.dock.offsetWidth ? this.dock.offsetWidth + 12 : 0);
-                    const y0 = hgt - 14;
+                    // Over an image, bottom left: the layers hold the bottom centre and there is no selection.
+                    const left = Boolean(this.tissue);
+                    const x1 = left ? 16 + px : w - 16 - (this.dock && this.dock.offsetWidth ? this.dock.offsetWidth + 12 : 0);
+                    // Above the layers when the plot is too narrow for both on one line.
+                    const layers = this.layerBar && !this.layerBar.hidden ? this.layerBar : null;
+                    // The bar is centred by a transform, which offsetLeft leaves out: where it is on screen.
+                    const at = layers ? layers.getBoundingClientRect().left - this.plot.getBoundingClientRect().left : Infinity;
+                    const meets = left && layers && x1 + 56 > at;
+                    const y0 = hgt - 14 - (meets ? layers.offsetHeight + 10 : 0);
                     g.fillStyle = dark ? "rgba(255,255,255,0.9)" : "#2b324b";
                     g.fillRect(x1 - px, y0 - 3, px, 3);
                     g.fillStyle = inkText;
                     g.textBaseline = "bottom";
-                    g.textAlign = "right";
-                    g.fillText(fmtLength(bar) + " " + (per ? "µm" : meta.unit || "px"), x1, y0 - 6);
+                    g.textAlign = left ? "left" : "right";
+                    g.fillText(fmtLength(bar) + " " + (per ? "µm" : meta.unit || "px"), left ? x1 - px : x1, y0 - 6);
                     g.textAlign = "left";
                 }
             }
@@ -2228,9 +2304,16 @@ window.ScimapEmbed = (function () {
             const legend = this.legend;
             legend.textContent = "";
             legend.hidden = !meta;
-            if (this.legendCol) this.legendCol.hidden = !meta;
+            if (this.legendSec) this.legendSec.setHidden(!meta);
+            else if (this.legendCol) this.legendCol.hidden = !meta;
             if (!meta) return;
-            const collapsed = this.settings.legend === false;
+            // In the column the section folds the legend; elsewhere (the glass window) its own title does.
+            const collapsed = !this.legendSec && this.settings.legend === false;
+            if (this.legendSec) {
+                this.legendSec.setTitle(meta.column);
+                this.legendSec.setCount(meta.kind === "category" ? meta.categories.length + (meta.missing ? 1 : 0) : "");
+                this.legendSec.setActions([]);
+            }
             legend.classList.toggle("is-collapsed", collapsed);
             legend.classList.toggle("is-scale", meta.kind !== "category");
             const n = this.gl ? this.gl.n : 0;
@@ -2268,6 +2351,13 @@ window.ScimapEmbed = (function () {
                 onAll: (codes) => this.setHidden(codes),
                 onColor: colors ? (code, hex) => colors.save(meta.column, meta.categories[code], hex, this.root) : null,
             });
+            if (this.legendSec) {
+                // The section's header is the legend's title; its hide-or-show-all eye goes beside it.
+                const head = legend.querySelector(".sm-emb-legend-head");
+                const all = head && head.querySelector(".sm-emb-legend-all");
+                this.legendSec.setActions(all ? [all] : []);
+                if (head) head.remove();
+            }
         }
 
         /** `{column, category, color}`: a group's new colour, on the map at once; the legend's own picker

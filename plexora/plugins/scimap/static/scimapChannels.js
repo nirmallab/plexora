@@ -1,19 +1,36 @@
-// SCIMAP notebook: the image's channels, as a small floating cluster on the map (scimapEmbed.js, scimapTissue.js).
+// SCIMAP notebook: the image's channels, inside the viewer, top left (scimapEmbed.js, scimapQcMap.js, scimapTissue.js).
 //
-// One chip per channel shown (its colour and name; at most MAX_CHIPS, the rest folded into "+n"), and "+" for the
-// searchable list of every channel the image has. A chip opens its own card: colour, the contrast window over the
-// channel's range (the server's tile range, `frame.windows`), shown or hidden, take away. A colour or a window is
-// a repaint of the tiles on screen (scimapTissue.js), so the window follows the handles as they move.
+// Built as the main viewer's channel list is (client/src/js/views/viewerSidebar.js), its markup and class names
+// reused, so the two read and work the same:
 //
-// The cluster is glass (`.sm-glass`): nearly clear over the tissue until the pointer or the keyboard is on it.
+// - Closed, a glass bar: a chip per channel shown (its colour and name, × to hide it; past MAX_CHIPS the rest fold
+//   into "+n") and "⌄". Open, the panel takes the bar's place.
+// - The panel: a search, the shared contrast bar (`.channel-contrast`, over the list, as the viewer's), then one
+//   `.channel-slot` row per channel of the image, the shown ones first: the eye, the colour (ColorSwatchPicker, the
+//   viewer's picker), the marker and, on the row the contrast bar edits, the "Selected" pill.
+// - A click on a row selects it (a channel not shown is shown); the eye shows or hides. The contrast bar is the
+//   viewer's slider: a log scale from 1, the two ends typed or dragged, each box as wide as its number, and a reset.
 //
-// ScimapChannels.create({ onChange(list) }) -> { root, set(frame, list), hide(), destroy() }
+// A channel hidden and shown again keeps its colour and contrast. A colour or a window is a repaint of the tiles on
+// screen (scimapTissue.js), so the image follows the handles as they move.
+//
+// ScimapChannels.create({ onChange(list) }) -> { root, set(frame, list), hide(), destroy(), list }
 // `list`: [{ name, color, lo, hi, visible }] (lo/hi null: the channel's own window).
 window.ScimapChannels = (function () {
     "use strict";
 
-    const MAX_CHIPS = 6;
+    const MAX_CHIPS = 4;
     const COLORS = ["#3d7bff", "#22e07a", "#ff4d4d", "#ffd23d", "#e64dff", "#2de2e6", "#ff9b3d", "#ffffff"];
+    const SVG = {
+        x: '<path d="M6 6l12 12M18 6 6 18"/>',
+        chevD: '<path d="m6 9 6 6 6-6"/>',
+        chevU: '<path d="m6 15 6-6 6 6"/>',
+        search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+        eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+        eyeOff: '<path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.5-.5 4.9-1.3"/>',
+        // The viewer's "Clear: the full range" (an eraser).
+        clear: '<path d="m16 3 5 5-10 10H6l-3-3Z"/><path d="M11 18h10"/><path d="m9 10 5 5"/>',
+    };
 
     function h(tag, attrs, ...children) {
         const [name, ...classes] = tag.split(".");
@@ -24,35 +41,46 @@ window.ScimapChannels = (function () {
             if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
             else if (k === "style" && typeof v === "object") Object.assign(node.style, v);
             else if (k === "hidden") node.hidden = Boolean(v);
+            else if (k === "value") node.value = String(v);
             else node.setAttribute(k, v === true ? "" : String(v));
         });
         children.flat().forEach((c) => { if (c !== null && c !== undefined && c !== false) node.append(c); });
         return node;
     }
 
-    function fmt(v) {
-        const a = Math.abs(v);
-        if (a >= 1000) return Math.round(v).toLocaleString("en-US");
-        if (a >= 10) return v.toFixed(0);
-        if (a >= 1) return v.toFixed(1);
-        return v.toPrecision(2);
+    function icon(name, size, extra) {
+        const s = size || 14;
+        const span = document.createElement("span");
+        span.className = "sm-chan-icon" + (extra ? " " + extra : "");
+        span.setAttribute("aria-hidden", "true");
+        span.innerHTML = '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+            + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + SVG[name] + "</svg>";
+        return span;
     }
+
+    // A class of a classic script: a global name, never a property of `window`.
+    const Swatch = () => (typeof ColorSwatchPicker === "function" ? ColorSwatchPicker : window.ColorSwatchPicker);  // eslint-disable-line no-undef
 
     function create(options) {
         const o = options || {};
         let frame = null;
         let list = [];
-        let open = null;          // the name whose card is open
-        let card = null;
+        const kept = new Map();   // a channel hidden: its colour and contrast, for when it is shown again
+        let selected = null;      // the shown channel the contrast bar edits
+        let panel = null;
+        let listNode = null;
+        let searchNode = null;
+        let contrastNode = null;
+        let pickers = [];
         let slider = null;
-        let swatch = null;
         let frameReq = 0;
+        let query = "";
 
         const chips = h("div.sm-chan-chips");
-        const add = h("button.sm-chan-add", { type: "button", "aria-label": "Add or take away channels",
-                                              "data-tip": "Channels" }, "+");
-        const root = h("div.sm-chan.sm-glass", { role: "group", "aria-label": "Image channels", hidden: true },
-                       chips, add);
+        const more = h("button.sm-chan-btn", { type: "button", "aria-label": "Channels", "aria-expanded": "false",
+                                                "data-tip": "Channels, colours and contrast" }, icon("chevD", 15));
+        const bar = h("div.sm-chan-bar.sm-glass", null, chips, h("span.sm-chan-rule"), more);
+        const root = h("div.sm-chan", { role: "group", "aria-label": "Image channels", hidden: true }, bar);
 
         function emit(live) {
             if (live) {
@@ -68,120 +96,231 @@ window.ScimapChannels = (function () {
             return w || { qmin: 0, qmax: 1, lo: 0, hi: 1 };
         }
 
-        function paint() {
-            chips.textContent = "";
-            const shown = list.slice(0, MAX_CHIPS);
-            shown.forEach((c) => {
-                const chip = h("button.sm-chan-chip" + (c.visible === false ? ".is-off" : "") + (open === c.name ? ".is-open" : ""),
-                    { type: "button", "aria-expanded": String(open === c.name), "data-tip": c.name,
-                      onclick: (e) => { e.stopPropagation(); toggleCard(c.name); } },
-                    h("span.sm-chan-dot", { style: { background: c.color } }), h("span.sm-chan-name", null, c.name));
-                chips.append(chip);
-            });
-            if (list.length > MAX_CHIPS) {
-                chips.append(h("button.sm-chan-chip.is-more", { type: "button", onclick: (e) => pickChannels(e.currentTarget),
-                                                                "data-tip": list.slice(MAX_CHIPS).map((c) => c.name).join(", ") },
-                               "+" + (list.length - MAX_CHIPS)));
-            }
-            root.classList.toggle("is-active", Boolean(open));
+        function nextColor() {
+            const used = new Set(list.map((c) => c.color));
+            return COLORS.find((x) => !used.has(x)) || COLORS[list.length % COLORS.length];
         }
 
-        function closeCard() {
-            if (swatch && swatch.destroy) swatch.destroy();
+        function show(name) {
+            if (list.some((c) => c.name === name)) return;
+            const was = kept.get(name);
+            list = list.concat([Object.assign({ name, color: nextColor(), lo: null, hi: null }, was || {}, { visible: true })]);
+        }
+
+        function hide(name) {
+            const c = list.find((x) => x.name === name);
+            if (c) kept.set(name, { color: c.color, lo: c.lo, hi: c.hi });
+            list = list.filter((x) => x.name !== name);
+        }
+
+        /** The selected channel, else the first shown: what the contrast bar edits. */
+        function current() {
+            return list.find((c) => c.name === selected) || list[0] || null;
+        }
+
+        // -- closed: the bar -------------------------------------------------------------------------------------
+
+        function paintBar() {
+            chips.textContent = "";
+            list.slice(0, MAX_CHIPS).forEach((c) => {
+                chips.append(h("span.sm-chan-chip", null,
+                    h("button.sm-chan-chipname", { type: "button", "data-tip": c.name + ": colour and contrast",
+                        onclick: (e) => { e.stopPropagation(); openPanel(c.name); } },
+                    h("span.sm-chan-dot", { style: { background: c.color } }), h("span.sm-chan-name", null, c.name)),
+                    h("button.sm-chan-x", { type: "button", "aria-label": "Hide " + c.name, "data-tip": "Hide",
+                        onclick: (e) => { e.stopPropagation(); hide(c.name); emit(false); paintBar(); } }, icon("x", 12))));
+            });
+            if (list.length > MAX_CHIPS) {
+                chips.append(h("button.sm-chan-more", { type: "button", onclick: (e) => { e.stopPropagation(); openPanel(); },
+                                                        "data-tip": list.slice(MAX_CHIPS).map((c) => c.name).join(", ") },
+                               "+" + (list.length - MAX_CHIPS)));
+            }
+            if (!list.length) chips.append(h("button.sm-chan-empty", { type: "button", onclick: (e) => { e.stopPropagation(); openPanel(null, true); } },
+                                             "Show a channel"));
+        }
+
+        // -- open: the contrast bar over the list, a row per channel ---------------------------------------------
+
+        /** The viewer's contrast bar: the selected channel's window, typed or dragged, and Clear. */
+        function paintContrast() {
+            if (!contrastNode) return;
             if (slider && slider.destroy) slider.destroy();
-            swatch = null;
             slider = null;
-            if (card) card.remove();
-            card = null;
-            open = null;
-            document.removeEventListener("pointerdown", outside, true);
-            paint();
+            contrastNode.textContent = "";
+            const c = current();
+            contrastNode.classList.toggle("is-empty", !c);
+            const range = h("div.slider-auto-row.channel-contrast-range");
+            const clear = h("button.channel-contrast-icon.channel-contrast-clear", { type: "button", title: "Clear: the full range",
+                "aria-label": "Clear: the full range", disabled: c ? null : true,
+                onclick: () => { if (!c) return; c.lo = null; c.hi = null; emit(false); paintContrast(); } }, icon("clear", 13));
+            contrastNode.append(h("div.sm-chan-contrast-line", null, range, clear));
+            if (!c || !window.PlexoraSlider) return;
+            const w = windowOf(c.name);
+            // The viewer's bounds (contrastBounds): a log scale needs a floor of 1.
+            const min = Math.max(w.qmin, 1), max = Math.max(w.qmax, 2, min + 1);
+            const lo = c.lo === null || c.lo === undefined ? w.lo : c.lo;
+            const hi = c.hi === null || c.hi === undefined ? w.hi : c.hi;
+            slider = new window.PlexoraSlider(null, {
+                mode: "range", scale: "log", min, max, step: 1,
+                low: Math.max(lo, min), high: Math.max(hi, min),
+                decimals: 0, integer: true, format: (value) => String(Math.round(value)),
+                ariaLabels: [c.name + ": contrast window minimum", c.name + ": contrast window maximum"],
+                // Each box as wide as its number, so the track takes the rest of the bar (the viewer's).
+                fitFields: { low: 4, high: 5 },
+                // A repaint of the tiles on screen, no request: the image follows the handles.
+                onInput: ([a, b]) => { c.lo = a; c.hi = b; emit(true); },
+                onChange: ([a, b]) => { c.lo = a; c.hi = b; emit(false); },
+            });
+            // The handles and the window between them in the channel's own colour.
+            slider.el.style.setProperty("--plx-slider-accent", c.color);
+            range.append(slider.el);
+        }
+
+        function dropPickers() {
+            pickers.forEach((p) => p.destroy && p.destroy());
+            pickers = [];
+        }
+
+        function paintList() {
+            if (!listNode) return;
+            dropPickers();
+            listNode.textContent = "";
+            const q = query.trim().toLowerCase();
+            const shown = new Map(list.map((c) => [c.name, c]));
+            const names = (frame && frame.channels) || [];
+            const active = current();
+            // The shown channels first, in the order they were shown; then the rest, in the image's order.
+            const ordered = list.map((c) => c.name).filter((n) => names.includes(n)).concat(names.filter((n) => !shown.has(n)));
+            const hits = ordered.filter((n) => !q || n.toLowerCase().includes(q));
+            hits.forEach((name) => {
+                const c = shown.get(name);
+                const isSel = Boolean(c) && active === c;
+                const row = h("div.channel-slot" + (c ? "" : ".is-disabled") + (isSel ? ".is-selected" : ""), {
+                    role: "option", "aria-selected": String(isSel), tabindex: "0",
+                    onclick: (e) => {
+                        if (e.target.closest(".channel-slot-eye, .color-swatch-mount")) return;
+                        // A row selects its channel for the contrast bar; one not shown is shown.
+                        if (!c) { show(name); emit(false); }
+                        selected = name;
+                        paintPanel();
+                    },
+                    onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } },
+                });
+                row.style.setProperty("--slot-color", c ? c.color : "transparent");
+                const eye = h("button.channel-slot-eye", { type: "button", "aria-pressed": String(Boolean(c)),
+                    "aria-label": (c ? "Hide " : "Show ") + name, title: c ? "Hide" : "Show",
+                    onclick: () => {
+                        if (c) hide(name); else { show(name); selected = name; }
+                        emit(false);
+                        paintPanel();
+                    } }, icon("eye", 13, "channel-eye-on"), icon("eyeOff", 13, "channel-eye-off"));
+                const colour = h("div");
+                const S = Swatch();
+                if (S) {
+                    const picker = new S(colour, { value: c ? c.color : COLORS[0], onChange: (hex) => {
+                        // A colour picked for a channel not shown shows it, in that colour.
+                        if (!c) { show(name); list[list.length - 1].color = hex; selected = name; emit(false); paintPanel(); return; }
+                        c.color = hex;
+                        emit(false);
+                        if (active === c) paintContrast();
+                    } });
+                    pickers.push(picker);
+                }
+                row.append(h("div.channel-slot-top", null, eye, colour, h("span.channel-slot-name", { title: name }, name),
+                    h("div.channel-slot-actions", null, h("span.channel-slot-badge", null, "Selected"))));
+                listNode.append(row);
+            });
+            if (!hits.length) listNode.append(h("div.sm-chan-none", null, "No channel matches"));
+        }
+
+        function paintPanel() {
+            paintContrast();
+            paintList();
         }
 
         function outside(e) {
-            if (card && !card.contains(e.target) && !root.contains(e.target)
-                && !(e.target.closest && e.target.closest(".color-swatch-popover"))) closeCard();
+            if (!panel || root.contains(e.target)) return;
+            if (e.target.closest && e.target.closest(".color-swatch-popover")) return;
+            closePanel();
         }
 
-        function toggleCard(name) {
-            if (open === name) { closeCard(); return; }
-            closeCard();
-            const c = list.find((x) => x.name === name);
-            if (!c) return;
-            open = name;
-            const w = windowOf(name);
-            const lo = c.lo === null || c.lo === undefined ? w.lo : c.lo;
-            const hi = c.hi === null || c.hi === undefined ? w.hi : c.hi;
-            const readout = h("span.sm-chan-readout", null, fmt(lo) + " – " + fmt(hi));
-            const mount = h("span.sm-chan-swatch");
-            const eye = h("button.sm-chan-ib", { type: "button", "aria-pressed": String(c.visible !== false),
-                "data-tip": c.visible === false ? "Show" : "Hide",
-                onclick: () => { c.visible = c.visible === false; emit(false); closeCard(); toggleCard(name); } },
-            c.visible === false ? "Show" : "Hide");
-            const drop = h("button.sm-chan-ib", { type: "button", "data-tip": "Take this channel away",
-                onclick: () => { list = list.filter((x) => x.name !== name); closeCard(); emit(false); } }, "Remove");
-            const reset = h("button.sm-chan-link", { type: "button",
-                onclick: () => { c.lo = null; c.hi = null; emit(false); closeCard(); toggleCard(name); } }, "Reset");
-            const track = h("div.sm-chan-range");
-            card = h("div.sm-chan-card.sm-glass.is-active", { role: "dialog", "aria-label": name },
-                h("div.sm-chan-head", null, mount, h("strong", null, name), eye, drop),
-                h("div.sm-chan-row", null, h("span.sm-chan-label", null, "Contrast"), readout, reset),
-                track);
-            ["pointerdown", "wheel", "dblclick"].forEach((type) => card.addEventListener(type, (e) => e.stopPropagation()));
-            root.after(card);
-            // A class of a classic script: a global name, never a property of `window`.
-            const Swatch = typeof ColorSwatchPicker === "function" ? ColorSwatchPicker : window.ColorSwatchPicker;  // eslint-disable-line no-undef
-            if (Swatch) {
-                swatch = new Swatch(mount, { value: c.color, title: name + " color",
-                    onChange: (hex) => { c.color = hex; emit(false); paint(); } });
-            }
-            const span = Math.max(1e-9, w.qmax - w.qmin);
-            if (window.PlexoraSlider) {
-                slider = new window.PlexoraSlider(null, {
-                    mode: "range", min: w.qmin, max: w.qmax, step: span / 400, low: lo, high: hi, minGap: span / 400,
-                    fields: false, ariaLabels: ["Darkest shown", "Brightest shown"],
-                    // A repaint of the tiles on screen, no request: the image follows the handles.
-                    onInput: ([a, b]) => { c.lo = a; c.hi = b; readout.textContent = fmt(a) + " – " + fmt(b); emit(true); },
-                    onChange: ([a, b]) => { c.lo = a; c.hi = b; emit(false); },
+        function onKey(e) {
+            if (e.key !== "Escape" || !panel) return;
+            if (document.querySelector(".color-swatch-popover:not([hidden])")) return;
+            e.stopPropagation();
+            closePanel();
+            more.focus();
+        }
+
+        function openPanel(name, focusSearch) {
+            if (name) selected = name;
+            if (!panel) {
+                searchNode = h("input.sm-chan-search", { type: "search", placeholder: "Search markers…", "aria-label": "Search markers",
+                    spellcheck: "false", autocomplete: "off", value: query });
+                searchNode.addEventListener("input", () => { query = searchNode.value; paintList(); });
+                searchNode.addEventListener("keydown", (e) => {
+                    if (e.key !== "Enter") return;
+                    const q = query.trim().toLowerCase();
+                    const first = ((frame && frame.channels) || []).find((n) => n.toLowerCase().includes(q));
+                    if (first) { show(first); selected = first; emit(false); paintPanel(); }
                 });
-                track.append(slider.el);
+                contrastNode = h("div.channel-contrast");
+                listNode = h("div.sm-chan-list", { role: "listbox", "aria-label": "Channels" });
+                const close = h("button.sm-chan-btn", { type: "button", "aria-label": "Close the channels", "data-tip": "Close",
+                    onclick: (e) => { e.stopPropagation(); closePanel(); more.focus(); } }, icon("chevU", 15));
+                panel = h("div.sm-chan-panel.sm-glass.is-active", { role: "dialog", "aria-label": "Channels" },
+                    h("div.sm-chan-top", null, h("span.sm-chan-title", null, "Channels"), close),
+                    h("label.sm-chan-find", null, icon("search", 14), searchNode), contrastNode, listNode);
+                bar.hidden = true;
+                root.append(panel);
+                document.addEventListener("pointerdown", outside, true);
+                // On the document: a click repaints the list, and the focus it had goes with the old row.
+                document.addEventListener("keydown", onKey, true);
             }
-            document.addEventListener("pointerdown", outside, true);
-            paint();
+            paintPanel();
+            more.setAttribute("aria-expanded", "true");
+            const row = listNode.querySelector(".is-selected");
+            if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+            if (focusSearch) searchNode.focus();
         }
 
-        function pickChannels(anchor) {
-            const U = window.ScimapUi;
-            if (!U || !frame) return;
-            U.pickList(anchor, {
-                title: "Channels", noun: "channels", multiple: true, allowEmpty: true, search: true,
-                items: frame.channels || [], value: list.map((c) => c.name),
-                onChange: (values) => {
-                    const keep = new Map(list.map((c) => [c.name, c]));
-                    const used = new Set(list.map((c) => c.color));
-                    list = (values || []).map((name) => keep.get(name) || {
-                        name, color: COLORS.find((x) => !used.has(x) && used.add(x)) || COLORS[0],
-                        lo: null, hi: null, visible: true });
-                    closeCard();
-                    emit(false);
-                },
-            });
+        function closePanel() {
+            dropPickers();
+            if (slider && slider.destroy) slider.destroy();
+            slider = null;
+            if (panel) panel.remove();
+            panel = listNode = searchNode = contrastNode = null;
+            bar.hidden = false;
+            more.setAttribute("aria-expanded", "false");
+            document.removeEventListener("pointerdown", outside, true);
+            document.removeEventListener("keydown", onKey, true);
+            paintBar();
         }
-        add.addEventListener("click", (e) => { e.stopPropagation(); pickChannels(e.currentTarget); });
-        // The map's own handlers stay off the cluster: a press here is not a pan or a lasso.
-        ["pointerdown", "wheel", "dblclick"].forEach((type) => root.addEventListener(type, (e) => e.stopPropagation()));
+
+        more.addEventListener("click", (e) => { e.stopPropagation(); openPanel(); });
+        // The map's own handlers stay off the bar and the panel: a press here is not a pan or a lasso, a key typed
+        // in the search is not a map shortcut.
+        ["pointerdown", "wheel", "dblclick", "keydown"].forEach((type) => root.addEventListener(type, (e) => e.stopPropagation()));
 
         return {
             root,
             set(f, channels) {
+                const switched = f !== frame;
                 frame = f;
-                list = (channels || []).map((c) => ({ ...c }));
+                // A channel kept but not drawn (an earlier page's `visible: false`) is a hidden one here.
+                list = [];
+                (channels || []).forEach((c) => {
+                    if (c.visible === false) kept.set(c.name, { color: c.color, lo: c.lo, hi: c.hi });
+                    else list.push({ ...c, visible: true });
+                });
                 root.hidden = !frame || frame.kind === "brightfield";
-                if (open && !list.some((c) => c.name === open)) closeCard();
-                paint();
+                // An open panel stays as the person has it (their own change is what came back), unless the image
+                // under it changed.
+                if (!panel) paintBar();
+                else if (switched) paintPanel();
             },
-            hide() { closeCard(); root.hidden = true; },
-            destroy() { closeCard(); cancelAnimationFrame(frameReq); root.remove(); },
+            hide() { closePanel(); root.hidden = true; },
+            destroy() { closePanel(); cancelAnimationFrame(frameReq); root.remove(); },
             get list() { return list.map((c) => ({ ...c })); },
         };
     }

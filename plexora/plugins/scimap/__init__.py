@@ -85,6 +85,7 @@ PLUGIN = Plugin(
         "scimapTissue.js",
         "scimapChannels.js",
         "scimapImageNav.js",
+        "scimapSideCol.js",
         "scimapEmbed.js",
         "scimapUi.js",
         # A spatial step's "Set pixel size", set in place.

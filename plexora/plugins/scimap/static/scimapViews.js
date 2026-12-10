@@ -32,7 +32,7 @@ window.ScimapViews = (function () {
     // Settings the page applies to a drawn plot itself (no redraw), so they
     // are not part of what was drawn. The colour map: the page's scatter
     // repaints itself; the download reads it from the view's settings.
-    const LOCAL = new Set(["points", "cmap"]);
+    const LOCAL = new Set(["points", "cmap", "mask", "show"]);
 
     function stable(opts) {
         const out = {};
@@ -236,6 +236,9 @@ window.ScimapViews = (function () {
             const reg = blocks.get(cellId + "/" + panelId);
             const div = key === "points" && reg && reg.host.querySelector(".sm-plotly");
             if (div) applyPoints(div, Number(opts.points) || 1);
+            // An Image overlay's mask or layers: a repaint of the map on the page, no new figure.
+            const embed = (key === "mask" || key === "show") && s.embeds && s.embeds[panelId];
+            if (embed && embed.setOverlayOpt) embed.setOverlayOpt(key, value === undefined ? null : value, true);
             notify();
             return;
         }
@@ -730,6 +733,13 @@ window.ScimapViews = (function () {
         // The colour map is the page's setting (LOCAL): a drawn spec kept from
         // before it changed must not put the old one back.
         const scatter = Object.assign({}, entry.scatter, { cmap: p.opts.cmap || null });
+        // An Image overlay's mask and layers are kept on the page (LOCAL): a spec drawn before they changed keeps
+        // the ones chosen since.
+        if (scatter.overlay) {
+            scatter.overlay = Object.assign({}, scatter.overlay);
+            if (p.opts.mask) scatter.overlay.mask = p.opts.mask;
+            if (p.opts.show) scatter.overlay.show = p.opts.show;
+        }
         const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
             notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter,
             // Which of the pair this is, a tag the eye finds first: Before grey, After tinted.
@@ -742,6 +752,7 @@ window.ScimapViews = (function () {
             onColor: (column) => { if (owns("color")) setOpt(s.cell.id, p.id, "color", column); },
             onPoints: (value) => { if (owns("points")) setOpt(s.cell.id, p.id, "points", value); },
             onCmap: (name) => setOpt(s.cell.id, p.id, "cmap", name),
+            onOverlay: (key, value) => setOpt(s.cell.id, p.id, key, value),
             onViewInTissue: () => s.ctx.viewInViewer && s.ctx.viewInViewer(s.cell.id, {}),
             onLabeled: () => s.ctx.refreshView && s.ctx.refreshView(),
             download: (anchor) => download(anchor, s, p),

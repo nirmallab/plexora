@@ -13,9 +13,10 @@
 //
 // With no image, the cells are drawn alone and the map moves itself, with the same springs.
 //
-// Above the stage, a bar: the channels drawn, each a chip with its colour and a remove button, "+ Channel" with a
-// search over the image's channels, and the layers as toggles whose swatches are the map's legend. Below: the
-// caller's caption and how to move.
+// Inside the stage, top left, the image's channels (scimapChannels.js, as every map with an image has them): a chip
+// per channel drawn, the Channels panel with a search, a check per channel and the selected marker's contrast.
+// Bottom centre, the layers as glass toggles whose swatches are the map's legend. Above the stage, the caller's
+// lead (the image's name, previous / next); below, the caller's caption and how to move.
 //
 // ScimapQcMap.create({ label, onOpen, prefs: {get, set}, caption }) ->
 //   ({ lead }: a node at the start of the bar, the caller's: the image's name and the previous / next buttons.)
@@ -78,11 +79,11 @@ window.ScimapQcMap = (function () {
         const tool = (glyph, tip, fn) => h("button.sm-qv-btn", { type: "button", "aria-label": tip, "data-tooltip": tip, "data-tooltip-pos": "left",
             onclick: (e) => { e.stopPropagation(); fn(); } }, icon(glyph, "sm"));
         const tools = h("div.sm-qv-tools", null,
-            h("div.sm-qv-tool-group", null,
+            h("div.sm-qv-tool-group.sm-glass", null,
                 tool("plus", "Zoom in (+)", () => zoomStep(1.6)),
                 tool("minus", "Zoom out (−)", () => zoomStep(1 / 1.6)),
                 tool("fit", "Fit the image (0)", () => fitView(true))),
-            o.onOpen ? h("div.sm-qv-tool-group", null, tool("external", "View in tissue", () => o.onOpen())) : null);
+            o.onOpen ? h("div.sm-qv-tool-group.sm-glass", null, tool("external", "View in tissue", () => o.onOpen())) : null);
         const scaleLine = h("span.sm-qv-scale-line");
         const scaleText = h("span.sm-qv-scale-text");
         const scale = h("div.sm-qv-scale", { hidden: true, "aria-hidden": "true" }, scaleLine, scaleText);
@@ -93,10 +94,23 @@ window.ScimapQcMap = (function () {
         const stage = h("div.sm-qv-stage", { tabindex: "0", "aria-label": (o.label || "Tissue map") + ". Arrow keys move, plus and minus zoom, 0 fits." },
             osdHost, canvas, rings, loading, tools, note, h("div.sm-qv-hud", null, scale, h("span.sm-spacer"), outlineHint, zoomRead));
 
+        const toggles = h("div.sm-qv-toggles.sm-glass", { role: "group", "aria-label": "Layers" });
+        // A press on the toggles is not a pan of the map under them.
+        ["pointerdown", "wheel", "dblclick"].forEach((type) => toggles.addEventListener(type, (e) => e.stopPropagation()));
+        stage.append(toggles);
+        const chanUi = window.ScimapChannels ? window.ScimapChannels.create({
+            onChange: (list) => {
+                layer.channels = list.map((c) => ({ name: c.name, color: c.color, lo: c.lo, hi: c.hi, visible: c.visible }));
+                prefs.set("layer:channels", layer.channels);
+                if (list.length && !layer.image) { layer.image = true; prefs.set("layer:image", true); }
+                syncLayers();
+                paintToggles();
+            },
+        }) : null;
+        if (chanUi) stage.append(chanUi.root);
+
         // -- the bar and the foot ----------------------------------------------------------------------------
-        const chans = h("div.sm-qv-chans", { role: "group", "aria-label": "Channels" });
-        const toggles = h("div.sm-qv-toggles", { role: "group", "aria-label": "Layers" });
-        const bar = h("div.sm-qv-bar", null, o.lead ? h("div.sm-qv-lead", null, o.lead) : null, chans, toggles);
+        const bar = h("div.sm-qv-bar", { hidden: !o.lead }, o.lead ? h("div.sm-qv-lead", null, o.lead) : null);
         const hint = h("span.sm-qv-hint", null, "Scroll to zoom · drag to move · double-click to fit");
         const foot = h("div.sm-qv-foot", null, o.caption || null, h("span.sm-spacer"), hint);
         const node = h("div.sm-qv", null, bar, stage, foot);
@@ -129,75 +143,6 @@ window.ScimapQcMap = (function () {
             }
             return layer.channels.filter((c) => names.includes(c.name));
         }
-        function setChannels(list) {
-            layer.channels = list.map((c) => ({ name: c.name, color: c.color }));
-            prefs.set("layer:channels", layer.channels);
-            paintBar();
-            syncLayers();
-        }
-        function addChannel(name) {
-            const now = active();
-            if (now.some((c) => c.name === name) || now.length >= palette().length) return;
-            const used = new Set(now.map((c) => c.color));
-            const color = palette().find((c) => !used.has(c)) || palette()[now.length % palette().length];
-            if (!layer.image) { layer.image = true; prefs.set("layer:image", true); }
-            setChannels(now.concat([{ name, color }]));
-        }
-        function removeChannel(name) { setChannels(active().filter((c) => c.name !== name)); }
-
-        let pop = null;
-        function closePop(refocus) {
-            if (!pop) return;
-            pop.node.remove();
-            document.removeEventListener("pointerdown", pop.outside, true);
-            const back = pop.button;
-            pop = null;
-            if (refocus && back && back.isConnected) back.focus();
-        }
-        function openPop(button) {
-            if (pop) { closePop(false); return; }
-            const taken = new Set(active().map((c) => c.name));
-            const all = (pic.frame.channels || []).filter((c) => !taken.has(c));
-            const input = h("input", { type: "search", placeholder: "Find a channel", "aria-label": "Find a channel", autocomplete: "off", spellcheck: "false" });
-            const list = h("div.sm-qv-pop-list", { role: "listbox", "aria-label": "Channels to add" });
-            const paint = () => {
-                const q = input.value.trim().toLowerCase();
-                const mine = all.filter((c) => !q || c.toLowerCase().includes(q));
-                list.textContent = "";
-                if (!mine.length) { list.append(h("p.sm-qv-pop-empty", null, all.length ? "No channel matches." : "Every channel is shown.")); return; }
-                mine.forEach((c) => {
-                    const item = h("button.sm-qv-pop-item", { type: "button", role: "option", onclick: () => { closePop(true); addChannel(c); } },
-                        h("span", null, c), c === pic.frame.nuclear ? h("span.sm-qv-pop-tag", null, "nuclear") : null);
-                    item.qrCancel = () => { closePop(true); return true; };
-                    list.append(item);
-                });
-            };
-            input.qrCancel = () => { closePop(true); return true; };
-            input.addEventListener("input", paint);
-            input.addEventListener("keydown", (e) => {
-                if (e.key === "Enter") { const first = list.querySelector(".sm-qv-pop-item"); if (first) { e.preventDefault(); first.click(); } }
-                if (e.key === "ArrowDown") { const first = list.querySelector(".sm-qv-pop-item"); if (first) { e.preventDefault(); first.focus(); } }
-            });
-            list.addEventListener("keydown", (e) => {
-                const items = Array.from(list.querySelectorAll(".sm-qv-pop-item"));
-                const k = items.indexOf(document.activeElement);
-                if (e.key === "ArrowDown" && k >= 0) { e.preventDefault(); (items[k + 1] || items[k]).focus(); }
-                if (e.key === "ArrowUp" && k >= 0) { e.preventDefault(); (k === 0 ? input : items[k - 1]).focus(); }
-            });
-            const left = palette().length - taken.size;
-            const box = h("div.sm-qv-pop", { role: "dialog", "aria-label": "Add a channel" },
-                h("div.sm-search.sm-qv-pop-search", null, icon("search"), input), list,
-                h("p.sm-qv-pop-foot", null, left > 0 ? "Up to " + left + " more, each in its own colour." : "Six channels at most: remove one first."));
-            const outside = (e) => { if (!box.contains(e.target) && e.target !== button && !button.contains(e.target)) closePop(false); };
-            document.addEventListener("pointerdown", outside, true);
-            pop = { node: box, outside, button };
-            bar.append(box);
-            const b = button.getBoundingClientRect(), host = bar.getBoundingClientRect();
-            box.style.left = Math.max(0, Math.min(b.left - host.left, host.width - 280)) + "px";
-            paint();
-            input.focus();
-        }
-
         // -- the bar: channels and layers --------------------------------------------------------------------
         const othersOn = () => (layer.others === null ? !showing() : layer.others);
         function toggle(key, text, on, swatch, disabled, tip) {
@@ -211,32 +156,20 @@ window.ScimapQcMap = (function () {
                 },
             }, h("span.sm-qv-swatch.is-" + swatch, { "aria-hidden": "true" }), h("span", null, text));
         }
+        /** The channels inside the stage, then the layer toggles. */
         function paintBar() {
-            closePop(false);
-            chans.textContent = "";
+            if (chanUi) {
+                if (pic && osd) chanUi.set(pic.frame, active());
+                else chanUi.hide();
+            }
+            paintToggles();
+        }
+        function paintToggles() {
             toggles.textContent = "";
             if (pic) {
                 const list = active();
-                const dim = !layer.image;
-                list.forEach((c) => {
-                    const chip = h("span.sm-qv-chip" + (dim ? ".is-dim" : ""), null,
-                        h("span.sm-qv-chip-dot", { "aria-hidden": "true" }),
-                        h("span.sm-qv-chip-name", { title: c.name }, c.name),
-                        h("button.sm-qv-chip-x", { type: "button", "aria-label": "Remove " + c.name, title: "Remove " + c.name,
-                            onclick: () => removeChannel(c.name) }, icon("x", "xs")));
-                    chip.style.setProperty("--c", c.color);
-                    chans.append(chip);
-                });
-                if (!list.length) chans.append(h("span.sm-qv-none", null, "No channel shown"));
-                const full = list.length >= palette().length;
-                const add = h("button.sm-qv-add", { type: "button", "aria-haspopup": "dialog", disabled: full ? true : null,
-                    title: full ? "Six channels at most" : null }, icon("plus", "xs"), h("span", null, "Channel"));
-                add.addEventListener("click", () => openPop(add));
-                chans.append(add);
                 toggles.append(toggle("image", "Image", layer.image, "image", !list.length, !list.length ? "Add a channel to show the image" : null));
                 if (pic.frame.mask) toggles.append(toggle("outlines", "Outlines", layer.outlines, "outline", !layer.image || !list.length));
-            } else {
-                chans.append(h("span.sm-qv-none", null, "Cells only"));
             }
             toggles.append(toggle("flagged", "Flagged", layer.flagged, "flag"), toggle("others", "Other cells", othersOn(), "rest"));
         }
@@ -318,7 +251,8 @@ window.ScimapQcMap = (function () {
         /** The layers the view wants now: the channels while the image shows, the outlines once legible. */
         function syncLayers() {
             if (!tissue) return;
-            tissue.setChannels(showing() ? active().map((c) => ({ name: c.name, color: c.color, visible: true })) : []);
+            tissue.setChannels(showing() ? active().map((c) => ({ name: c.name, color: c.color, lo: c.lo ?? null, hi: c.hi ?? null,
+                                                                  visible: c.visible !== false })) : []);
             tissue.setMask({ mode: outlinesWanted() ? "outlines" : "none", white: true });
             drawScale();
         }
@@ -469,7 +403,6 @@ window.ScimapQcMap = (function () {
             canvas.addEventListener("pointercancel", end);
             canvas.addEventListener("dblclick", () => fitView(true));
         }
-        stage.addEventListener("pointerdown", () => closePop(false), true);
         stage.addEventListener("keydown", (e) => {
             if (e.target.closest && e.target.closest(".sm-qv-tools")) return;
             const by = 80;
@@ -520,7 +453,7 @@ window.ScimapQcMap = (function () {
             fit() { fitView(false); },
             destroy() {
                 cancelAnimationFrame(raf);
-                closePop(false);
+                if (chanUi) chanUi.destroy();
                 closeImage();
                 if (watch) watch.disconnect();
                 if (gl) gl.destroy();

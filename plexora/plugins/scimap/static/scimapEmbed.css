@@ -2420,138 +2420,422 @@
     }
 }
 
-/* -- the image's channels (scimapChannels.js) ---------------------------- */
+/* -- the image's channels (scimapChannels.js): a bar top left, the panel under it -- */
 
 .sm-chan {
-    align-items: center;
     display: flex;
-    gap: 4px;
-    max-width: calc(100% - 120px);
-    padding: 4px;
+    flex-direction: column;
+    gap: 6px;
+    left: 8px;
+    max-width: calc(100% - 72px);
     position: absolute;
-    /* Left of the zoom buttons, which hold the top right corner. */
-    right: 52px;
     top: 8px;
     z-index: 6;
 }
 
-.sm-chan-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    justify-content: flex-end;
+.sm-chan[hidden] {
+    display: none;
 }
 
-.sm-chan-chip,
-.sm-chan-add {
+.sm-chan-bar {
+    align-items: center;
+    align-self: flex-start;
+    display: flex;
+    gap: 2px;
+    max-width: 100%;
+    min-height: 36px;
+    padding: 3px 4px;
+}
+
+.sm-chan-chips {
+    align-items: center;
+    display: flex;
+    gap: 2px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.sm-chan-chip {
+    align-items: center;
+    border-radius: 7px;
+    display: inline-flex;
+    flex: none;
+    max-width: 150px;
+}
+
+.sm-chan-chip.is-open,
+.sm-chan-chip:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.sm-chan-chipname,
+.sm-chan-x,
+.sm-chan-btn,
+.sm-chan-more,
+.sm-chan-empty {
     align-items: center;
     background: transparent;
-    border: 1px solid transparent;
-    border-radius: 7px;
+    border: 0;
+    border-radius: 6px;
     color: inherit;
     cursor: pointer;
     display: inline-flex;
-    font: 500 11.5px/1 inherit;
-    gap: 6px;
+    font: inherit;
+    justify-content: center;
+}
+
+.sm-chan-chipname {
+    font-size: 13px;
+    font-weight: 500;
+    gap: 7px;
+    min-width: 0;
+    padding: 5px 4px 5px 8px;
+}
+
+.sm-chan-x {
     height: 24px;
-    padding: 0 8px;
+    opacity: 0.7;
+    width: 22px;
 }
 
-.sm-chan-chip:hover,
-.sm-chan-chip.is-open,
-.sm-chan-add:hover {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.16);
+.sm-chan-x:hover {
+    opacity: 1;
 }
 
-.sm-chan-chip:focus-visible,
-.sm-chan-add:focus-visible {
-    outline: 2px solid #7aa7ff;
+.sm-chan-btn {
+    height: 28px;
+    width: 28px;
+}
+
+.sm-chan-btn:hover,
+.sm-chan-more:hover,
+.sm-chan-empty:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.sm-chan-chipname:focus-visible,
+.sm-chan-x:focus-visible,
+.sm-chan-btn:focus-visible,
+.sm-chan-more:focus-visible,
+.sm-chan-empty:focus-visible {
+    outline: 2px solid rgba(120, 160, 255, 0.9);
     outline-offset: 1px;
 }
 
+.sm-chan-more {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    padding: 5px 7px;
+}
+
+.sm-chan-rule {
+    align-self: stretch;
+    background: currentColor;
+    flex: none;
+    margin: 6px 4px;
+    opacity: 0.25;
+    width: 1px;
+}
+
+.sm-chan-empty {
+    font-size: 13px;
+    padding: 0 6px 0 8px;
+}
+
 .sm-chan-chip.is-off .sm-chan-name {
-    opacity: 0.45;
+    opacity: 0.5;
     text-decoration: line-through;
 }
 
 .sm-chan-dot {
     border-radius: 50%;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
-    height: 9px;
-    width: 9px;
+    flex: none;
+    height: 10px;
+    width: 10px;
+}
+
+.sm-chan-dot.is-hollow {
+    box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35);
 }
 
 .sm-chan-name {
-    max-width: 96px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.sm-chan-add {
-    font-size: 15px;
-    padding: 0 7px;
+.sm-chan-icon {
+    display: inline-flex;
 }
 
-.sm-chan-card {
-    display: grid;
+/* The panel, in the bar's place: Channels, the search, a row per channel; the open row shows its contrast. */
+.sm-chan-panel {
+    display: flex;
+    flex-direction: column;
     gap: 8px;
-    padding: 10px 12px;
-    position: absolute;
-    right: 52px;
-    top: 48px;
-    width: 250px;
-    z-index: 7;
+    max-height: 100%;
+    min-height: 0;
+    padding: 8px;
+    width: 272px;
 }
 
-.sm-chan-head,
-.sm-chan-row {
+.sm-chan-panel > * {
+    opacity: 1;
+}
+
+.sm-chan {
+    max-height: calc(100% - 16px);
+}
+
+.sm-chan-bar[hidden] {
+    display: none;
+}
+
+.sm-chan-top {
     align-items: center;
     display: flex;
     gap: 8px;
+    padding: 2px 0 0 6px;
 }
 
-.sm-chan-head strong {
+.sm-chan-title {
     flex: 1;
-    font: 600 12.5px/1.2 inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+}
+
+
+.sm-chan-find {
+    align-items: center;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    display: flex;
+    flex: none;
+    gap: 7px;
+    padding: 0 9px;
+}
+
+.sm-chan-find:focus-within {
+    border-color: rgba(140, 170, 255, 0.7);
+}
+
+.sm-chan-find .sm-chan-icon {
+    opacity: 0.6;
+}
+
+.sm-chan-search {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    flex: 1;
+    font: inherit;
+    font-size: 13px;
+    min-width: 0;
+    outline: none;
+    padding: 7px 0;
+}
+
+.sm-chan-search::placeholder {
+    color: currentColor;
+    opacity: 0.5;
+}
+
+.sm-chan-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 300px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.sm-chan-none {
+    font-size: 12px;
+    opacity: 0.6;
+    padding: 6px 10px;
+}
+
+/* The rows and the contrast bar: the main viewer's (client/src/css/viewer.css, .channel-slot and
+   .channel-contrast), whose sheet this page does not load; the same values, kept to the panel. */
+.sm-chan-panel .channel-slot {
+    background: rgba(8, 21, 30, 0.76);
+    border: 1px solid rgba(56, 189, 248, 0.18);
+    border-radius: var(--radius-control);
+    cursor: pointer;
+    flex: none;
+    padding: 2px 4px 2px 6px;
+    position: relative;
+    transition: border-color var(--duration-fast) var(--ease-standard),
+                background var(--duration-fast) var(--ease-standard);
+}
+
+.sm-chan-panel .channel-slot:hover {
+    border-color: rgba(56, 189, 248, 0.3);
+}
+
+.sm-chan-panel .channel-slot:focus-visible {
+    outline: 2px solid var(--accent-channel);
+    outline-offset: 1px;
+}
+
+.sm-chan-panel .channel-slot-top {
+    align-items: center;
+    display: grid;
+    gap: 4px;
+    grid-template-columns: 22px 18px minmax(0, 1fr) auto;
+    min-height: 24px;
+    min-width: 0;
+}
+
+.sm-chan-panel .channel-slot-eye,
+.sm-chan-panel .channel-contrast-icon {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 11px;
+    height: 22px;
+    justify-content: center;
+    padding: 0;
+    width: 22px;
+}
+
+.sm-chan-panel .channel-slot-eye:hover,
+.sm-chan-panel .channel-contrast-icon:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+}
+
+.sm-chan-panel .channel-contrast-icon:disabled {
+    cursor: default;
+    opacity: 0.4;
+}
+
+.sm-chan-panel .channel-slot .channel-eye-off,
+.sm-chan-panel .channel-slot.is-disabled .channel-eye-on {
+    display: none;
+}
+
+.sm-chan-panel .channel-slot.is-disabled .channel-eye-off {
+    display: inline-flex;
+}
+
+.sm-chan-panel .channel-slot.is-disabled .channel-slot-eye,
+.sm-chan-panel .channel-slot.is-disabled .channel-slot-name {
+    color: var(--text-muted);
+}
+
+.sm-chan-panel .channel-slot .channel-color-swatch {
+    border-radius: 4px;
+    height: 16px;
+    width: 16px;
+}
+
+.sm-chan-panel .channel-slot.is-disabled .channel-color-swatch {
+    opacity: 0.35;
+}
+
+.sm-chan-panel .channel-slot-top > .color-swatch-mount {
+    display: flex;
+}
+
+/* The marker's name: the viewer draws its search field here, as wide as the name. */
+.sm-chan-panel .channel-slot-name {
+    font-size: 13px;
+    min-width: 0;
     overflow: hidden;
+    padding: 0 4px;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.sm-chan-label {
+.sm-chan-panel .channel-slot-actions {
+    align-items: center;
+    display: inline-flex;
+    gap: 2px;
+}
+
+.sm-chan-panel .channel-slot-badge {
+    background: rgba(56, 189, 248, 0.16);
+    border-radius: 999px;
+    color: #7dd3fc;
+    display: none;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 16px;
+    padding: 0 7px;
+}
+
+.sm-chan-panel .channel-slot.is-selected .channel-slot-badge {
+    display: inline-block;
+    margin-right: 4px;
+}
+
+.sm-chan-panel .channel-contrast {
+    background: rgba(56, 189, 248, 0.06);
+    border: 1px solid rgba(56, 189, 248, 0.18);
+    border-radius: 7px;
+    flex: none;
+    padding: 2px 4px;
+}
+
+.sm-chan-contrast-line {
+    align-items: center;
+    display: flex;
+    gap: 2px;
+}
+
+.sm-chan-panel .channel-contrast-range {
     flex: 1;
-    font-size: 11px;
-    opacity: 0.72;
+    min-width: 0;
 }
 
-.sm-chan-readout {
-    font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+.sm-chan-panel .channel-contrast-range .plx-slider.is-range .plx-number-group:first-child .plx-number {
+    padding-left: 4px;
+    text-align: left;
 }
 
-.sm-chan-ib,
-.sm-chan-link {
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 6px;
-    color: inherit;
-    cursor: pointer;
-    font: 500 11px/1 inherit;
-    padding: 4px 7px;
+.sm-chan-panel .channel-contrast-range .plx-slider.is-range .plx-number-group:last-child .plx-number {
+    --plx-number-pad: 10px;
+    padding-right: 6px;
+    text-align: right;
 }
 
-.sm-chan-link {
-    background: none;
-    border-color: transparent;
-    text-decoration: underline;
+.sm-chan-panel .channel-contrast-range .plx-number {
+    text-overflow: ellipsis;
+    transition: width 140ms ease;
 }
 
-.sm-chan-range {
-    padding: 2px 2px 4px;
+@media (prefers-reduced-motion: reduce) {
+    .sm-chan-panel .channel-contrast-range .plx-number {
+        transition: none;
+    }
 }
 
-/* -- the legend, floating (light theme; the glass window's floats already) -- */
+.sm-chan-panel .channel-contrast.is-empty .channel-contrast-range {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+/* Over a map of cells alone the glass is light: the panel's own lines turn dark. */
+.sm-emb.is-light:not(.has-image) .sm-chan-find {
+    background: rgba(43, 50, 75, 0.06);
+}
+
+/* With an image the selection tools sit under the channel bar. */
+.sm-emb.has-image .sm-emb-select {
+    top: 52px;
+}
+
+.sm-emb.has-image .sm-emb-select ~ .sm-emb-rail {
+    top: 86px;
+}
 
 /* Light glass over a map of cells alone; the dark glass above over an image. */
 .sm-emb.is-light:not(.has-image) {
@@ -2561,41 +2845,6 @@
     --glass-frosted-edge: rgba(43, 50, 75, 0.16);
     --glass-moving-bg: rgba(255, 255, 255, 0.96);
     --glass-ink: #2b324b;
-}
-
-/* Over an image the legend's own inks turn light. */
-.sm-emb.has-image .sm-emb-legend.sm-glass,
-.sm-emb.has-image .sm-chan-card {
-    --e-ink: rgba(255, 255, 255, 0.94);
-    --e-ink-2: rgba(255, 255, 255, 0.8);
-    --e-ink-3: rgba(255, 255, 255, 0.62);
-    --e-face-2: rgba(255, 255, 255, 0.1);
-    --e-edge: rgba(255, 255, 255, 0.16);
-}
-
-/* Top right, left of the zoom buttons; under the channels when an image is shown. */
-.sm-emb-legend.is-floating {
-    bottom: auto;
-    box-shadow: none;
-    max-height: calc(100% - 24px);
-    right: 52px;
-    top: 8px;
-    z-index: 5;
-}
-
-.sm-emb.has-image .sm-emb-legend.is-floating {
-    max-height: calc(100% - 64px);
-    top: 48px;
-}
-
-.sm-emb-legend.is-floating:hover,
-.sm-emb-legend.is-floating:focus-within {
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
-}
-
-.sm-emb-legend.is-floating.is-collapsed {
-    border-radius: 999px;
-    padding: 2px 6px;
 }
 
 /* A legend's search, past LEGEND_SEARCH groups. */
@@ -2609,62 +2858,215 @@
     padding: 4px 7px;
 }
 
-/* -- the images beside an Image overlay (scimapImageNav.js) --------------- */
 
-.sm-nav {
+/* -- the column beside a map (scimapSideCol.js): the legend and the images, as sections that fold ----------- */
+/* Folded sections stay on top, one header each; the open one sits under them and takes the rest of the column. */
+
+.sm-side {
+    align-self: stretch;
     display: flex;
     flex: none;
-    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
     position: relative;
 }
 
-.sm-nav[hidden],
-.sm-nav.is-folded {
+.sm-side[hidden],
+.sm-side-sec[hidden] {
     display: none;
 }
 
-.sm-nav-panel {
-    border: 1px solid var(--e-edge);
-    border-radius: 10px;
+.sm-side-sec {
+    border-bottom: 1px solid var(--e-edge);
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.sm-side-sec.is-open {
+    border-bottom: 0;
+    flex: 1 1 0;
+}
+
+.sm-side-bar {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 2px;
+}
+
+.sm-side-head {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    color: var(--e-ink);
+    cursor: pointer;
+    display: flex;
+    flex: 1;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    gap: 7px;
+    min-width: 0;
+    padding: 7px 6px;
+    text-align: left;
+}
+
+.sm-side-head:hover {
+    background: var(--e-face-2, rgba(0, 0, 0, 0.04));
+}
+
+.sm-side-head:focus-visible {
+    outline: 2px solid var(--e-acc-soft, rgba(80, 110, 255, 0.5));
+    outline-offset: -2px;
+}
+
+.sm-side-chev {
+    color: var(--e-ink-3);
+    display: inline-flex;
+    flex: none;
+    transition: transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.sm-side-sec.is-open .sm-side-chev {
+    transform: rotate(90deg);
+}
+
+.sm-side-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-side-count {
+    color: var(--e-ink-3);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+    margin-left: auto;
+}
+
+.sm-side-actions {
+    display: inline-flex;
+    flex: none;
+}
+
+.sm-side-actions:empty {
+    display: none;
+}
+
+/* The body opens from nothing to the rest of the column: its one grid row goes from 0fr to 1fr. */
+.sm-side-body {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-rows: 0fr;
+    min-height: 0;
+    opacity: 0;
+    transition: grid-template-rows 240ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity 180ms ease;
+}
+
+.sm-side-sec.is-open .sm-side-body {
+    grid-template-rows: 1fr;
+    opacity: 1;
+}
+
+.sm-side-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0 2px 4px;
+}
+
+.sm-side-grip {
+    bottom: 0;
+    cursor: col-resize;
+    left: -7px;
+    position: absolute;
+    top: 0;
+    width: 8px;
+    z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-side-body,
+    .sm-side-chev {
+        transition: none;
+    }
+}
+
+/* The legend inside its section: no box of its own, its list scrolls. */
+.sm-side .sm-emb-legend {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    max-height: none;
+    max-width: none;
+    min-height: 0;
+    min-width: 0;
+    padding: 0;
+    position: static;
+}
+
+.sm-side .sm-emb-legend[hidden] {
+    display: none;
+}
+
+.sm-side .sm-emb-legend-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.sm-side .sm-emb-legend.is-scale {
+    align-items: center;
+    display: grid;
+    flex: none;
+    gap: 6px;
+    grid-template-columns: auto 1fr auto;
+}
+
+.sm-side .sm-emb-legend.is-scale .sm-emb-scale-name {
+    grid-column: 1 / -1;
+    max-width: 100%;
+}
+
+.sm-side .sm-emb-legend.is-scale .sm-emb-ramp {
+    flex: none;
+    min-width: 40px;
+}
+
+.sm-side .sm-emb-legend-all {
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--e-ink-2);
+    cursor: pointer;
+    display: inline-flex;
+    padding: 5px;
+}
+
+.sm-side .sm-emb-legend-all:hover {
+    background: var(--e-face-2, rgba(0, 0, 0, 0.04));
+}
+
+/* The images (scimapImageNav.js, bare: its section is its head). */
+.sm-nav-bare {
     display: flex;
     flex: 1;
     flex-direction: column;
     gap: 6px;
-    min-width: 0;
-    padding: 8px 6px 6px;
-}
-
-.sm-nav-head {
-    align-items: center;
-    color: var(--e-ink);
-    display: flex;
-    font-size: 12px;
-    gap: 6px;
-    padding: 0 4px;
-}
-
-.sm-nav-count {
-    color: var(--e-ink-3);
-    flex: 1;
-    font-variant-numeric: tabular-nums;
-}
-
-.sm-nav-fold,
-.sm-nav-step,
-.sm-nav-chipname {
-    background: none;
-    border: 0;
-    border-radius: 6px;
-    color: inherit;
-    cursor: pointer;
-    font: inherit;
-    padding: 2px 6px;
-}
-
-.sm-nav-fold:hover,
-.sm-nav-step:hover,
-.sm-nav-chipname:hover {
-    background: var(--e-face-2);
+    min-height: 0;
 }
 
 .sm-nav-search {
@@ -2762,33 +3164,138 @@
     font-variant-numeric: tabular-nums;
 }
 
-.sm-nav-grip {
-    bottom: 0;
-    cursor: col-resize;
-    position: absolute;
-    right: -5px;
-    top: 0;
-    width: 8px;
+
+/* -- every tool inside the viewer is glass: nearly clear until the pointer or the keyboard is on it --------- */
+
+.sm-emb-zooms.sm-glass {
+    gap: 0;
+    padding: 2px;
+    z-index: 4;
 }
 
-/* Folded: a chip on the plot, top centre. */
-.sm-nav-chip {
+.sm-emb-zooms.sm-glass .sm-emb-zoom,
+.sm-emb-select.sm-glass,
+.sm-emb-rail.sm-glass .sm-emb-tool {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+}
+
+.sm-emb-zooms.sm-glass .sm-emb-zoom {
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    color: inherit;
+    height: 30px;
+    width: 30px;
+}
+
+.sm-emb-zooms.sm-glass .sm-emb-zoom:hover,
+.sm-emb-rail.sm-glass .sm-emb-tool:hover:not(.is-on) {
+    background: rgba(127, 127, 127, 0.18);
+}
+
+.sm-emb-select.sm-glass {
+    color: var(--glass-ink);
+}
+
+.sm-emb-select.sm-glass.is-on {
+    background: var(--glass-frosted-bg);
+}
+
+.sm-emb-rail.sm-glass {
+    color: var(--glass-ink);
+}
+
+/* The layers, bottom centre: the mask as dots, outlines or fills; the image and the cells on or off. */
+.sm-emb-layers {
     align-items: center;
+    bottom: 10px;
     display: flex;
-    font-size: 12px;
+    font-size: 12.5px;
     gap: 2px;
     left: 50%;
-    padding: 2px;
+    padding: 3px;
     position: absolute;
-    top: 8px;
     transform: translateX(-50%);
-    z-index: 6;
+    white-space: nowrap;
+    z-index: 4;
 }
 
-.sm-nav-chip[hidden] {
+.sm-emb-layers[hidden] {
     display: none;
 }
 
-.sm-emb-row:has(> .sm-nav:not([hidden]):not(.is-folded)) {
-    gap: 10px;
+.sm-emb-layer-label {
+    font-size: 11.5px;
+    opacity: 0.7;
+    padding: 0 4px 0 8px;
 }
+
+.sm-emb-layer-seg {
+    display: inline-flex;
+    gap: 1px;
+}
+
+.sm-emb-layer {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    gap: 7px;
+    height: 28px;
+    padding: 0 10px;
+}
+
+.sm-emb-layer:hover:not(:disabled) {
+    background: rgba(127, 127, 127, 0.18);
+}
+
+.sm-emb-layer.is-on:not(.is-toggle) {
+    background: rgba(127, 127, 127, 0.28);
+    font-weight: 600;
+}
+
+.sm-emb-layer.is-toggle:not(.is-on) {
+    opacity: 0.6;
+    text-decoration: line-through;
+}
+
+.sm-emb-layer:disabled {
+    cursor: default;
+    opacity: 0.4;
+}
+
+.sm-emb-layer:focus-visible {
+    outline: 2px solid rgba(120, 160, 255, 0.9);
+    outline-offset: -2px;
+}
+
+.sm-emb-layer-rule {
+    align-self: stretch;
+    background: currentColor;
+    margin: 6px 4px;
+    opacity: 0.25;
+    width: 1px;
+}
+
+.sm-emb-layer-sw {
+    border-radius: 3px;
+    display: inline-block;
+    height: 10px;
+    width: 10px;
+}
+
+.sm-emb-layer-sw.is-image {
+    background: linear-gradient(135deg, #3d7bff, #ffd23f);
+}
+
+.sm-emb-layer-sw.is-cells {
+    background: #e85d3f;
+    border-radius: 50%;
+}
+
