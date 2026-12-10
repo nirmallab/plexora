@@ -292,9 +292,9 @@ def read_as(names) -> list:
     return [f"{k} as {v}" for k, v in (names.read if names is not None else {}).items()]
 
 
-def gate_problems(rows, states, work, missing) -> list:
+def gate_problems(rows, states, work, missing, gmm=False) -> list:
     """`{row, severity: "warning", message}` for each row naming a marker with no gate (BEGINNER-R5-04):
-    `missing` is `gates.missing`'s `[(marker, image)]`."""
+    `missing` is `gates.missing`'s `[(marker, image)]`. `gmm`: the person chose GMM gates for them."""
     gone = {}
     for marker, image in missing or ():
         gone.setdefault(marker, []).append(image)
@@ -310,7 +310,7 @@ def gate_problems(rows, states, work, missing) -> list:
                         "message": f"{r['name']}: no gate yet for {', '.join(lacking)}"
                                    + (f" in {', '.join(where[:3])}" + (" and more" if len(where) > 3 else "")
                                       if where and where != [None] else "")
-                                   + ". Set it in Gating."})
+                                   + (": GMM fits one." if gmm else ". Set it in Gating, or use GMM gates.")})
     return out
 
 
@@ -554,7 +554,8 @@ def check(work, p, missing=None) -> dict:
         return {"ok": False, "problems": problems, "mode": None, "types": [], "read_as": read_as(names)}
     if not rows:
         return {"ok": False, "problems": [], "mode": None, "types": [], "read_as": read_as(names)}
-    gated = gate_problems(rows, states, work, missing(used(rows, states, work.get("markers") or (), names))) \
+    gated = gate_problems(rows, states, work, missing(used(rows, states, work.get("markers") or (), names)),
+                          gmm=p.get("ungated") == "gmm") \
         if missing is not None else []
     out = _sm().hl.markerGraph.checkWorkflow(tree(rows, states, kb=p.get("kb") is not False),
                                              list(work.get("markers") or []), tissue=context_of(p), modality="protein")

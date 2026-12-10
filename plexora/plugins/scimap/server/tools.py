@@ -2830,13 +2830,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             used = sorted({m for r in rules for m in r["pos"] + r["neg"]})
         source_of = _gates.sources(document, work)
         missing = _gates.missing(source_of, used)
-        if missing:
+        # A rule's marker with no gate is refused unless the person chose GMM gates for them (the builder's
+        # Use GMM gates, `ungated: "gmm"`, on either route; owner 2026-12-10).
+        if missing and p.get("ungated") != "gmm":
             marker, image = missing[0]
             more = f" (and {len(missing) - 1} more)" if len(missing) > 1 else ""
-            raise ValueError(f"{marker} has no gate in {image}{more}. Set it in Gating, or take it out of the rules.")
-        # pp.rescale gates every marker left ungated by GMM. A rule's marker is refused above; the Automatic route
-        # names none, and reads every marker a cell type of the knowledge base reads -- so those are asked about
-        # (the builder: Set gates, or Use GMM gates, `ungated: "gmm"`), and the run keeps which gates were fitted.
+            raise ValueError(f"{marker} has no gate in {image}{more}. Set it in Gating, use GMM gates, "
+                             "or take it out of the rules.")
+        # pp.rescale gates every marker left ungated by GMM. The Automatic route names no marker, and reads
+        # every marker a cell type of the knowledge base reads -- so those are asked about (the builder: Set
+        # gates, or Use GMM gates), and the run keeps which gates were fitted.
         auto_route = strict and phenostep.auto(p)
         reads = phenostep.auto_reads(work, p) if auto_route else used
         gmm_gates = _gates.fitted(source_of, list(work.get("markers") or []), reads)
@@ -4467,7 +4470,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]
         fit = eff.get("gmm_gates") or {}
         if fit.get("read"):
-            # Gates pp.rescale fitted by GMM for markers the calls read (the Automatic route, Use GMM gates).
+            # Gates pp.rescale fitted by GMM for markers the calls or rules read (Use GMM gates, on either route).
             out.append("GMM gates: " + marker_list(sorted(fit["read"]), 3))
         if fit.get("unread"):
             n = len(fit["unread"])

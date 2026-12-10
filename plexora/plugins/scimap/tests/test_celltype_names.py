@@ -175,7 +175,7 @@ def test_qa_r5_02_check_says_what_it_read_and_beginner_r5_04_warns_on_a_rule_wit
     assert seen == [["CD20", "CD45"]]
     assert out["read_as"] == ["cd45 as CD45"]
     assert {"row": 1, "severity": "warning",
-            "message": "B: no gate yet for CD20 in tonsil_LSP1. Set it in Gating."} in out["problems"]
+            "message": "B: no gate yet for CD20 in tonsil_LSP1. Set it in Gating, or use GMM gates."} in out["problems"]
     assert not any(p["row"] == 0 and p["severity"] == "warning" for p in out["problems"])
 
 

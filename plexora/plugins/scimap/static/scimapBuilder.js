@@ -383,10 +383,22 @@ function ungated(rule) {
   if (!GATED || !rule) return [];
   return [...new Set(lex(rule).filter((t) => t.k === "m" && t.r && t.r.ok && !GATED.has(t.r.channel)).map((t) => t.r.channel))];
 }
+/* every marker the custom rules and states name with no gate: Run fits them by GMM once the person chooses it
+   (S.ungated "gmm", the Automatic route's choice too; server: tools.py), else refuses them */
+function customUngated() {
+  const out = new Set();
+  walk(S.model.types, (n) => ungated(n.rule).forEach((m) => out.add(m)));
+  S.model.states.forEach((st) => ungated(st.rule).forEach((m) => out.add(m)));
+  return [...out].sort();
+}
+function noGate(g) {
+  return S.ungated === "gmm" ? { lvl: "warn", m: `No gate for ${g.join(", ")}: GMM fits one` }
+    : { lvl: "bad", m: `No gate yet for ${g.join(", ")}. Set it in Gating, or use GMM gates` };
+}
 function problemsOf(n, p) {
   const out = [];
   if (n.rule) checkRule(n.rule).probs.forEach((m) => out.push({ lvl: "bad", m }));
-  if (n.rule) { const g = ungated(n.rule); if (g.length) out.push({ lvl: "bad", m: `No gate yet for ${g.join(", ")}. Set it in Gating` }); }
+  if (n.rule) { const g = ungated(n.rule); if (g.length) out.push(noGate(g)); }
   // SCIMAP Pro's own check of the whole workflow (checkWorkflow), where the builder found nothing wrong itself
   const said = CUR && CUR.check && CUR.check[n.uid];
   if (said && !out.some((x) => x.lvl === "bad")) said.forEach((x) => out.push(x));
@@ -402,7 +414,7 @@ function problemsOf(n, p) {
 }
 function allProblems() {
   const out = []; walk(S.model.types, (n, p) => problemsOf(n, p).forEach((x) => out.push({ ...x, uid: n.uid, name: n.name })));
-  S.model.states.forEach((st, si) => { const g = ungated(st.rule); if (g.length) out.push({ lvl: "bad", m: `No gate yet for ${g.join(", ")}. Set it in Gating`, uid: null, si, name: st.name }); });
+  S.model.states.forEach((st, si) => { const g = ungated(st.rule); if (g.length) out.push({ ...noGate(g), uid: null, si, name: st.name }); });
   return out;
 }
 
@@ -515,11 +527,16 @@ function renderStep() {
     bind("callT", () => { S.callOpen = !S.callOpen; renderStep(); });
   } else if (S.route === "custom") {
     // the user's own tree, drawn like the Automatic graph: a click on a cell type opens the sheet on it, out of that node
+    const open = customUngated();
     b.innerHTML = strip() + `<div class="sg-wrap editable" id="ctb-sg"></div>
+      ${ungatedNote(open)}
       <div class="row-actions"><button class="btn" id="ctb-rBack">Automatic instead</button><span class="sp"></span><button class="btn" id="ctb-rEdit">Edit</button></div>`;
     mountGraph($$("sg"), S.model.types, null, (n, el) => { use(L); openBuilder(null, el, n && n.uid); });
     bind("rBack", () => { S.route = null; save(); renderStep(); });
     bind("rEdit", (e) => openBuilder(null, e.currentTarget));
+    bind("ugSet", () => checkGate(open[0]));
+    bind("ugGmm", () => { S.ungated = "gmm"; save(); renderStep(); });
+    bind("ugUndo", () => { S.ungated = null; save(); renderStep(); });
   }
   bind("pT", (e) => { const a = e.currentTarget; togglePop(a, () => ctxPop(a, "tissue")); });
   bind("pD", (e) => { const a = e.currentTarget; togglePop(a, () => ctxPop(a, "disease")); });
@@ -746,13 +763,21 @@ function advSave(text, m, store = true) {
 }
 function runSummary(anchor) {
   const probs = allProblems(); const bad = probs.filter((p) => p.lvl === "bad");
+  const open = customUngated();
   const nNotes = probs.length - bad.length;
   openPop(anchor, `<div class="runp">
     <div class="runh"><b>${count(S.model.types)} cell types</b>${bad.length ? `<span class="rn bad">${bad.length} to fix</span>` : ""}${nNotes ? `<span class="rn">${nNotes} note${nNotes > 1 ? "s" : ""}</span>` : ""}</div>
     ${probs.length ? `<div class="runl">${probs.slice(0, 5).map((p) => `<div class="${p.lvl}"><i></i><b>${esc(p.name)}</b><span>${esc(p.m)}</span></div>`).join("")}</div>` : ""}
+    ${ungatedNote(open)}
     <div class="call">${esc(callText())}</div>
     <div class="row-actions"><span class="sp"></span><button class="btn primary" id="ctb-goRun"${bad.length ? " disabled" : ""}>Run</button></div></div>`, (d) => {
     d.querySelector("#ctb-goRun").onclick = () => { closePop(); runStep(); };
+    const on = (id, fn) => { const el = d.querySelector("#ctb-" + id); if (el) el.onclick = fn; };
+    // Use GMM gates / Set gates instead: the popover is drawn again with the choice (the tree's marks follow)
+    const redo = (v) => { S.ungated = v; save(); refresh(); closePop(); runSummary(anchor); };
+    on("ugGmm", () => redo("gmm"));
+    on("ugUndo", () => redo(null));
+    on("ugSet", () => { closePop(); checkGate(open[0]); });
   });
 }
 
@@ -1390,7 +1415,7 @@ function ungatedReads() {
 function ungatedNote(open) {
   if (!open.length) return "";
   const n = open.length, names = open.slice(0, 5).map(esc).join(", ") + (n > 5 ? ` and ${n - 5} more` : "");
-  const some = open.filter((ch) => GATES[ch].gated.length);
+  const some = open.filter((ch) => GATES[ch] && GATES[ch].gated.length);
   const where = some.length ? ` <span class="ug-some">${some.length === n ? "Gated in some images only." : `${some.length} gated in some images only.`}</span>` : "";
   if (S.ungated === "gmm") {
     return `<div class="ctb-ungated ok"><p><b>GMM gates</b> for ${names}. The result names them.</p>

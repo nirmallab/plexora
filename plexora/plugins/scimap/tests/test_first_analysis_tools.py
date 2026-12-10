@@ -238,3 +238,20 @@ def test_compare_needs_three_samples_in_each_group(monkeypatch):
     assert "3 samples" in why and "x 2" in why and "y 1" in why
     table["rows"].update({k: {"condition": v} for k, v in [("d", "x"), ("e", "y"), ("f", "y")]})
     assert tools.too_few_samples({"context": {}}, ["condition"]) == ""
+
+
+def test_rules_use_gmm_gates_when_chosen(monkeypatch):
+    """Custom rules naming a marker with no gate: refused, unless the person chose Use GMM gates, as on the
+    Automatic route (owner 2026-12-10); the run then keeps which gates GMM fitted for the rules."""
+    from plexora.plugins.scimap.server import install
+
+    monkeypatch.setattr(install, "supports", lambda feature: True)
+    monkeypatch.setattr(gates, "_rows_of", lambda project: ([{"channel": "CD3"}], True, "r"))
+    doc = {"context": {"projects": ["a", "b"]}, "cells": []}
+    work = {**WORK, "images": ["a", "b"]}
+    p = {"rules": [{"name": "T", "pos": ["CD3"]}, {"name": "CD8 T", "parent": "T", "pos": ["CD8"]}]}
+    with pytest.raises(ValueError, match="CD8 has no gate in a .* use GMM gates"):
+        tools.effective("celltypes", p, work, doc, "c1")
+    eff = tools.effective("celltypes", {**p, "ungated": "gmm"}, work, doc, "c1")
+    assert eff["gmm_gates"]["read"] == {"CD8": ["a", "b"]}
+    assert "GMM gates: CD8" in tools.chips("celltypes", eff, work)
