@@ -21,7 +21,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 50  # 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 51  # 51: a violin of several markers draws every marker, one row each (SCIMAP Pro's menu showed one); 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -1173,7 +1173,8 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
     spec = prepare(spec, source)
     # Sized from what it shows (A9b, OWNER-01): its item count, its point size.
     where = source if isinstance(source, (str, Path)) else None
-    spec = {**spec, "kwargs": {**spec["kwargs"], **export_layout(spec, work, opts, path=where)}}
+    spec = {**spec, "kwargs": {**spec["kwargs"], **export_layout(spec, work, opts, path=where)},
+            "x_logged": bool((work or {}).get("x_logged"))}
     with tempfile.TemporaryDirectory(prefix="scimap-fig-") as folder:
         made = _call(spec, source, outputDir=folder, fileName=f"{stem}.{fmt}", dpi=300, returnFig=True)
         files = sorted(Path(folder).rglob(f"*.{fmt}"))
@@ -1298,6 +1299,8 @@ def download_words(figure, spec) -> bool:
                     size = labels[0].get_fontsize() if labels else 9
                     more = max(0, grown) * size * 0.55 / 72
                     figure.set_size_inches((w + more, hgt) if which == "y" else (w, hgt + more), forward=False)
+                    if which == "x":
+                        _fit_ticks(figure, axis, ticks, text)
                     changed = True
             legend = axis.get_legend()
             for t in legend.get_texts() if legend is not None else ():
@@ -1345,10 +1348,22 @@ def download_words(figure, spec) -> bool:
                         PercentFormatter(xmax=1.0, decimals=0, symbol=""))
                     relabel(axis, which, {label}, label + " (%)")
     elif fn == "violin":
-        group = (spec.get("kwargs") or {}).get("groupBy")
-        for axis in axes:
-            if axis.get_ylabel() in ("value", "log1p value") and group and not axis.get_xlabel():
-                axis.set_xlabel(str(group))
+        # The page's words: the values read (log1p when the layer holds them, as the page says), the group column
+        # in words under the bottom panel only, the panels one above another as on the page.
+        kw = spec.get("kwargs") or {}
+        group = kw.get("groupBy")
+        logged = bool(kw.get("log")) or kw.get("layer") in ("log", LOG_LAYER) or \
+            (kw.get("layer") in (None, "X") and bool(spec.get("x_logged")))
+        unit = "log1p value" if logged else "value"
+        drawn = [a for a in axes if a.get_ylabel() in ("value", "log1p value")]
+        bottom = max(drawn, key=lambda a: -a.get_position().y0) if drawn else None
+        for axis in drawn:
+            if axis.get_ylabel() != unit:
+                axis.set_ylabel(unit)
+                changed = True
+            said = str(_column_words(str(group))) if group and axis is bottom else ""
+            if axis.get_xlabel() != said:
+                axis.set_xlabel(said)
                 changed = True
     return changed
 
@@ -1397,6 +1412,16 @@ def export_layout(spec, work, opts=None, path=None) -> dict:
             out["pitch"] = round(pitch, 4)
         if kw.get("maxDotSize") is None:
             out["maxDotSize"] = round(max(1.0, (0.8 * pitch * 72.0) ** 2) * points * points, 3)
+    elif fn == "violin" and len(kw.get("keys") or []) > 1 and kw.get("ncols") is None and kw.get("figsize") is None:
+        # One marker above another, as the page draws them: a grid left an empty slot and halved the group axis.
+        from plexora.plugins.scimap.server import install
+
+        if install.has_param("pl.violin", "ncols"):
+            out["ncols"] = 1
+            # As wide as the groups need (the page's own proportions), a short panel per marker.
+            groups = len(kw.get("customColors") or {}) or 8
+            out["figsize"] = (round(min(9.0, max(5.0, 0.4 * groups + 1.4)), 2),
+                              round(2.3 * len(kw["keys"]) + 1.0, 2))
     elif fn in views.SCATTER_FNS:
         if fn == "spatialScatterPlot":
             out["maxPoints"] = None  # every cell, as the page draws them
@@ -1415,6 +1440,22 @@ def export_layout(spec, work, opts=None, path=None) -> dict:
                 base = min(4.0, max(0.5, (0.4 * figsize[0] * figsize[1] / max(1, n)) ** 0.5 * 72.0)) ** 2
             out["s"] = round(base * points * points, 4)
     return out
+
+
+def _fit_ticks(figure, axis, ticks, text) -> None:
+    """Category ticks made longer (a cluster's suggested name beside its id) turned as SCIMAP Pro turns them: its own
+    rule (`categoricalAxis`: upright, 45 or 90 degrees, by the room each label has), never left to overlap."""
+    try:
+        from scimappro.pl._layout import categoricalAxis
+    except Exception:  # noqa: BLE001 -- an older SCIMAP Pro: the labels as set
+        return
+    inches = axis.get_position().width * figure.get_size_inches()[0]
+    size = (axis.get_xticklabels() or [None])[0]
+    try:
+        categoricalAxis(axis, text, "x", inches=inches, positions=list(ticks), verbose=False,
+                        **({"fontPt": size.get_fontsize()} if size is not None else {}))
+    except Exception:  # noqa: BLE001 -- the labels as set
+        return
 
 
 def _map_figsize(work, image=None):
@@ -1689,6 +1730,8 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
                 layout[name].update({"showgrid": False, "zeroline": False})
     if not multiples:
         _natural_axes(data, layout, spec)
+    if spec.get("fn") == "violin":
+        _violin_rows(data, layout, spec)
     if spec.get("fn") == "heatmap":
         _heatmap_words(data, layout, spec)
     if spec.get("fn") == "dotplot":
@@ -2056,6 +2099,45 @@ def _small_multiples(data, layout, spec):
     layout["showlegend"] = False
     layout["margin"] = {**(layout.get("margin") or {}), "t": 22}
     layout["height"] = int(min(2400, height))
+
+
+def _violin_rows(data, layout, spec) -> None:
+    """A violin of several markers: SCIMAP Pro draws one marker at a time behind its own menu, which the
+    page drops, so only the first marker ever showed under a title naming three. Every marker is drawn,
+    one row each, on the same group axis and one legend (a legend click hides a group in every row)."""
+    keys = [str(k) for k in ((spec.get("kwargs") or {}).get("keys") or [])]
+    spread = [t for t in data if t.get("type") in ("violin", "box")]
+    if len(keys) < 2 or not spread or len(spread) % len(keys):
+        return
+    per = len(spread) // len(keys)
+    given = ((layout.get("yaxis") or {}).get("title") or {})
+    given = given.get("text") if isinstance(given, dict) else given
+    unit = str(given or "").split(" \u00b7 ", 1)[-1] or "value"
+    base_x, base_y = dict(layout.get("xaxis") or {}), dict(layout.get("yaxis") or {})
+    n = len(keys)
+    row_px = 220
+    height = n * row_px + 40
+    gap = 36.0 / height
+    tall = (1 - gap * (n - 1)) / n
+    for i, key in enumerate(keys):
+        suffix = "" if i == 0 else str(i + 1)
+        y1 = 1 - i * (tall + gap)
+        for trace in spread[i * per:(i + 1) * per]:
+            trace.update(xaxis="x" + suffix, yaxis="y" + suffix, visible=True, showlegend=i == 0)
+        x = {**base_x, "anchor": "y" + suffix, "domain": [0.0, 1.0]}
+        if i:
+            x["matches"] = "x"
+        if i < n - 1:
+            x["showticklabels"] = False
+            x.pop("title", None)
+        layout["xaxis" + suffix] = x
+        title = {**(base_y.get("title") if isinstance(base_y.get("title"), dict) else {}),
+                 "text": f"{key} \u00b7 {unit}"}
+        layout["yaxis" + suffix] = {**base_y, "anchor": "x" + suffix, "domain": [max(0.0, y1 - tall), y1],
+                                    "title": title}
+    layout["height"] = int(min(2400, height))
+    meta = layout.get("meta") if isinstance(layout.get("meta"), dict) else {}
+    layout["meta"] = {**meta, "smFixedHeight": True}
 
 
 #: The dot plot's size key: a trace of its own, on axes of its own beside the grid.
