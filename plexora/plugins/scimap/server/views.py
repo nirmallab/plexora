@@ -1925,7 +1925,17 @@ def offered(tool_id, c: Ctx | None = None) -> list[View]:
     views = list(CATALOGUE.get(FAMILY.get(tool_id), ()))
     if c is not None:
         views = [v for v in views if v.when is None or v.when(c)]
+        if any(v.id == "overlay" for v in views):
+            # One map of the tissue: where an image is linked the Image overlay is the Tissue map (its Image
+            # toggle off draws the cells alone), so the two are never offered side by side (owner, 2026-12-09).
+            views = [v for v in views if v.id != "tissue"]
     return views
+
+
+def _in_place(view_id, ids) -> str:
+    """The view a step shows for `view_id` among the ids it offers: a Tissue map is shown as the Image overlay
+    where an image is linked."""
+    return "overlay" if view_id == "tissue" and "tissue" not in ids and "overlay" in ids else view_id
 
 
 #: Views retired, and the view a notebook that saved one opens instead. "More or less only" showed the
@@ -1935,7 +1945,9 @@ RETIRED = {("interaction", "binary"): "matrix"}
 
 def find(tool_id, view_id, c: Ctx | None = None) -> View | None:
     view_id = RETIRED.get((tool_id, view_id), view_id)
-    return next((v for v in offered(tool_id, c) if v.id == view_id), None)
+    offer = offered(tool_id, c)
+    view_id = _in_place(view_id, {v.id for v in offer})
+    return next((v for v in offer if v.id == view_id), None)
 
 
 #: A family's default on a one-image notebook, where its usual default has an image axis of one (PR-5).
@@ -1965,7 +1977,8 @@ def primary(tool_id, c: Ctx | None = None) -> View | None:
         wanted = ("grouped",) + tuple(wanted)
     if c is not None and not c.many:
         wanted = ONE_IMAGE.get(FAMILY.get(tool_id), ()) + tuple(wanted)
-    return next((v for name in wanted for v in offer if v.id == name), offer[0] if offer else None)
+    ids = {v.id for v in offer}
+    return next((v for name in wanted for v in offer if v.id == _in_place(name, ids)), offer[0] if offer else None)
 
 
 def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
@@ -2037,7 +2050,14 @@ def panels_of(cell, c: Ctx | None = None) -> list[dict]:
     """The panels a step shows: its kept ones, else the tool's defaults."""
     kept = clean_panels(cell.get("tool"), cell.get("views"))
     ids = {v.id for v in offered(cell.get("tool"), c)}
-    kept = [p for p in kept if p["view"] in ids]
+    seen, shown = set(), []
+    for p in kept:
+        view = _in_place(p["view"], ids)
+        if view in ids and not (view == "overlay" and view in seen):
+            # A Tissue map kept beside an Image overlay is the same map once the overlay takes its place.
+            seen.add(view)
+            shown.append(p if view == p["view"] else {**p, "view": view})
+    kept = shown
     if FAMILY.get(cell.get("tool")) == "batch" and [p["view"] for p in kept] == ["table", "after"]:
         # The former default, kept only because a setting was chosen on it (a Color by): the step's panels as
         # they open now, After keeping its settings and Before taking the same coloring.
@@ -2182,7 +2202,8 @@ def catalogue(tool_id, c: Ctx) -> dict:
             "controls": names, "quick": list(v.quick), "defaults": given,
             "axes": {axis: {"role": role, **roles.get(role, {})} for axis, role in v.axes.items()},
             # Only actions that land on a view this step offers (PR-4: a drill entry always draws).
-            "actions": [dict(a) for a in v.actions if a.get("view") in offered_ids | {None}],
+            "actions": [dict(a, view=_in_place(a["view"], offered_ids)) if a.get("view") else dict(a)
+                        for a in v.actions if _in_place(a.get("view"), offered_ids) in offered_ids | {None}],
         })
     return {"views": views, "controls": {k: every[k] for k in sorted(used) if k in every},
             "sections": list(SECTIONS), "max_panels": MAX_PANELS,

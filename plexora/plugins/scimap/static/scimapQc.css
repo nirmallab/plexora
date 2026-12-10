@@ -188,7 +188,7 @@
 .sm-qv-label { color: var(--text-muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; margin-right: 2px; text-transform: uppercase; }
 /* The layers: glass toggles at the bottom centre of the stage, over the image (the channels are top left). */
 .sm-qv-stage {
-    --glass-idle-bg: rgba(16, 20, 28, 0.28); --glass-idle-edge: rgba(255, 255, 255, 0.12);
+    --glass-idle-bg: rgba(16, 20, 28, 0.58); --glass-idle-edge: rgba(255, 255, 255, 0.16);
     --glass-frosted-bg: rgba(18, 22, 30, 0.78); --glass-frosted-edge: rgba(255, 255, 255, 0.18);
     --glass-moving-bg: rgba(18, 22, 30, 0.92); --glass-ink: rgba(255, 255, 255, 0.94);
 }

@@ -104,6 +104,8 @@ window.ScimapSideCol = (function () {
             chevron.innerHTML = CHEVRON;
             const inner = h("div.sm-side-inner", { id: id + "-" + spec.id }, spec.body || null);
             const head = h("button.sm-side-head", { type: "button", "aria-controls": id + "-" + spec.id, "aria-expanded": "false",
+                // A click does not leave the header focused (some browsers ring a clicked button); the keyboard still does.
+                onmousedown: (e) => e.preventDefault(),
                 onclick: () => moveTo(state.open === spec.id ? null : spec.id) }, chevron, title, count);
             const node = h("section.sm-side-sec", { "data-id": spec.id },
                 h("div.sm-side-bar", null, head, actions), h("div.sm-side-body", null, inner));

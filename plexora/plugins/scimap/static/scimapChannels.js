@@ -72,6 +72,7 @@ window.ScimapChannels = (function () {
         let searchNode = null;
         let contrastNode = null;
         let pickers = [];
+        let chipPickers = [];
         let slider = null;
         let frameReq = 0;
         let query = "";
@@ -121,12 +122,26 @@ window.ScimapChannels = (function () {
         // -- closed: the bar -------------------------------------------------------------------------------------
 
         function paintBar() {
+            chipPickers.forEach((p) => p.destroy && p.destroy());
+            chipPickers = [];
             chips.textContent = "";
+            const S = Swatch();
             list.slice(0, MAX_CHIPS).forEach((c) => {
-                chips.append(h("span.sm-chan-chip", null,
-                    h("button.sm-chan-chipname", { type: "button", "data-tip": c.name + ": colour and contrast",
+                // The chip's dot is the channel's colour picker (the main viewer's ColorSwatchPicker, as in the panel).
+                const dot = h("span.sm-chan-chipcolor", { "data-tip": c.name + ": colour" });
+                if (S) {
+                    chipPickers.push(new S(dot, { value: c.color, onChange: (hex) => {
+                        c.color = hex;
+                        emit(false);
+                        if (panel) paintPanel();
+                    } }));
+                } else {
+                    dot.append(h("span.sm-chan-dot", { style: { background: c.color } }));
+                }
+                chips.append(h("span.sm-chan-chip", null, dot,
+                    h("button.sm-chan-chipname", { type: "button", "data-tip": c.name + ": contrast and channels",
                         onclick: (e) => { e.stopPropagation(); openPanel(c.name); } },
-                    h("span.sm-chan-dot", { style: { background: c.color } }), h("span.sm-chan-name", null, c.name)),
+                    h("span.sm-chan-name", null, c.name)),
                     h("button.sm-chan-x", { type: "button", "aria-label": "Hide " + c.name, "data-tip": "Hide",
                         onclick: (e) => { e.stopPropagation(); hide(c.name); emit(false); paintBar(); } }, icon("x", 12))));
             });
@@ -221,7 +236,9 @@ window.ScimapChannels = (function () {
                         // A colour picked for a channel not shown shows it, in that colour.
                         if (!c) { show(name); list[list.length - 1].color = hex; selected = name; emit(false); paintPanel(); return; }
                         c.color = hex;
+                        row.style.setProperty("--slot-color", hex);
                         emit(false);
+                        paintBar();
                         if (active === c) paintContrast();
                     } });
                     pickers.push(picker);
@@ -320,7 +337,12 @@ window.ScimapChannels = (function () {
                 else if (switched) paintPanel();
             },
             hide() { closePanel(); root.hidden = true; },
-            destroy() { closePanel(); cancelAnimationFrame(frameReq); root.remove(); },
+            destroy() {
+                closePanel();
+                chipPickers.forEach((p) => p.destroy && p.destroy());
+                cancelAnimationFrame(frameReq);
+                root.remove();
+            },
             get list() { return list.map((c) => ({ ...c })); },
         };
     }

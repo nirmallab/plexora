@@ -1152,7 +1152,7 @@ window.ScimapEmbed = (function () {
                             : "The segmentation mask, each cell filled in its colour",
                         onclick: () => this.setOverlayOpt("mask", v) }, label));
                 });
-                bar.append(h("span.sm-emb-layer-label", null, "Mask"), seg, h("span.sm-emb-layer-rule"));
+                bar.append(seg, h("span.sm-emb-layer-rule"));
             }
             const toggle = (label, on, swatch, next) => h("button.sm-emb-layer.is-toggle" + (on ? ".is-on" : ""), {
                 type: "button", "aria-pressed": String(on), onclick: () => this.setOverlayOpt("show", next) },
