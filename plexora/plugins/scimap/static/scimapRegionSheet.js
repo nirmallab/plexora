@@ -2177,7 +2177,7 @@ window.ScimapRegionSheet = (function () {
         // The bar names its own buttons in Font Awesome (not on this page): the notebook's icons for them.
         const FA_ICONS = { "fas fa-circle-plus": "plusCircle", "fas fa-circle-minus": "minusCircle", "fas fa-expand": "fit",
             "fas fa-paintbrush": "brush", "fas fa-xmark": "x", "far fa-square-plus": "squarePlus", "fas fa-arrow-pointer": "pointer",
-            "fas fa-draw-polygon": "lasso", "fas fa-vector-square": "polygon" };
+            "fas fa-draw-polygon": "lasso", "fas fa-bezier-curve": "polygon" };
         function renderDrawBar() {
             drawBar.render(S.tool, noMagic);
             showMagicBar(S.tool === "magic");

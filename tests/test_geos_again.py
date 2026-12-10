@@ -30,6 +30,19 @@ def _refusing(monkeypatch, times=1):
         return real(geometry, tolerance, preserve_topology=preserve_topology, **kwargs)
 
     monkeypatch.setattr(shapely, "simplify", simplify)
+    # The geometry's own method too: from shapely 2.2 it calls shapely.lib directly, not shapely.simplify.
+    from shapely.geometry.base import BaseGeometry
+
+    real_method = BaseGeometry.simplify
+
+    def method(self, tolerance, preserve_topology=True):
+        if preserve_topology and calls["refused"] < times:
+            calls["refused"] += 1
+            raise shapely.errors.GEOSException(
+                "IllegalArgumentException: CGAlgorithmsDD::orientationIndex encountered NaN/Inf numbers")
+        return real_method(self, tolerance, preserve_topology=preserve_topology)
+
+    monkeypatch.setattr(BaseGeometry, "simplify", method)
     return calls
 
 

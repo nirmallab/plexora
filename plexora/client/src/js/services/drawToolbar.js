@@ -105,7 +105,7 @@ class PlexoraDrawBar {
             { id: "click", icon: "fas fa-arrow-pointer", label: "Click" },
             { id: "box", icon: "fas fa-expand", label: "Box" },
             { id: "lasso", icon: "fas fa-draw-polygon", label: "Lasso round it" },
-            { id: "polygon", icon: "fas fa-vector-square", label: "Polygon round it" },
+            { id: "polygon", icon: "fas fa-bezier-curve", label: "Polygon round it" },
             { id: "paint", icon: "fas fa-paintbrush", label: "Paint over it" },
         ];
     }
