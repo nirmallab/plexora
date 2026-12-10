@@ -2526,7 +2526,10 @@ window.ScimapRegionSheet = (function () {
         // -- export: every ROI in the list as GeoJSON, in the cells' coordinates ---------------------------------------
         function exportGeojson() {
             const features = rows().filter((r) => r.geometry).map((r) => ({ type: "Feature", geometry: r.geometry,
+                // `classification` and `objectType` as QuPath writes them: the import reads a file without a
+                // Plexora member as QuPath's, and took every ROI back with no category.
                 properties: { name: label(r), category: r.category, color: tint(r), image: r.image,
+                    objectType: "annotation", classification: r.category ? { name: r.category } : undefined,
                     cells: r.cells === undefined ? null : r.cells, locked: isLocked(r), used: Boolean(r.used),
                     state: r.kind === "draft" ? "new" : r.kind === "file" ? "not imported yet" : r.edited ? "edited" : "saved" } }));
             if (!features.length) { ws.toast("No outlines to export yet."); return; }

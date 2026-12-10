@@ -90,3 +90,84 @@ def test_interaction_rows_with_counts_take_the_name_beside_the_id():
     figures._named_ticks(data, layout, names)
     row = layout["yaxis"]["ticktext"][0]
     assert row.startswith("0 ") and "(Immune)" in row and "n=4,308" in row
+
+
+def test_run_all_reaches_every_step_downstream_of_an_outdated_one(monkeypatch):
+    """Clustering outdated; Name groups reads it and Find markers reads Name groups, both still Done. Run all
+    queued Clustering only, and each level below needed a Run all of its own."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    def done(run_id, label, inputs):
+        return {"status": "done", "run_id": run_id, "version": 1, "finished_at": 1.0,
+                "effective": {"label": label, "inputs": inputs}}
+
+    cells = [{"id": "c_a", "tool": "cluster", "params": {}, "job_id": None,
+              "run": done("r_a", "groups", {}), "stale": {"reason": "The ROIs changed."}},
+             {"id": "c_b", "tool": "name_groups", "params": {}, "job_id": None, "stale": None,
+              "run": done("r_b", "named", {"source": "groups"})},
+             {"id": "c_c", "tool": "markers", "params": {}, "job_id": None, "stale": None,
+              "run": done("r_c", "markers_named", {"source": "named"})}]
+    made = store.create({"title": "Run all downstream", "cells": cells, "context": {}})
+    submitted = []
+    monkeypatch.setattr(notebooks, "run_cell", lambda nb, cell_id, **_k: submitted.append(cell_id) or {"job_id": "j"})
+    notebooks.run_all(made["id"])
+    assert submitted == ["c_a", "c_b", "c_c"]
+
+
+# -- uploads and downloads -------------------------------------------------------------------------------------
+
+
+def test_a_sample_sheet_reads_a_byte_order_mark_one_column_and_latin1_and_refuses_duplicates():
+    import pytest
+
+    from plexora.plugins.scimap.server import samples
+
+    assert samples.from_file("a.csv", "﻿imageid,cond\nA,x\n".encode())["rows"] == {"A": {"cond": "x"}}
+    assert samples.from_file("a.csv", b"imageid\nA\nB\n")["rows"] == {"A": {}, "B": {}}
+    assert samples.from_file("a.tsv", "imageid\tsize\nA\t5 µm\n".encode("latin-1"))["rows"]["A"]["size"] == "5 µm"
+    with pytest.raises(ValueError, match="more than one row"):
+        samples.from_file("a.csv", b"imageid,c\nA,1\nA,2\n")
+
+
+def test_a_download_name_in_any_script_or_with_a_quote_keeps_the_header_valid():
+    from plexora.plugins.scimap.server.routes import _attachment
+
+    header = _attachment('Klüster "A"_heat.pdf')
+    header.encode("latin-1")  # a header must be Latin-1
+    assert 'filename="' in header and "filename*=UTF-8''" in header and '"A"' not in header
+
+
+def test_a_scimap_file_whose_member_unpacks_too_large_is_refused_before_it_is_read(monkeypatch):
+    import io
+    import zipfile
+
+    import pytest
+
+    from plexora.plugins.scimap.server import export
+    from plexora.plugins.scimap.server.errors import RunError
+
+    monkeypatch.setattr(export, "_IMPORT_MAX_BYTES", 1000)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json", "{}")
+        zf.writestr("notebook.json", " " * 5000)
+    with pytest.raises(RunError, match="too large"):
+        export.import_native(buffer.getvalue())
+
+
+def test_a_region_file_with_a_byte_order_mark_reads_and_errors_name_the_persons_file(tmp_path):
+    import json
+
+    import pytest
+
+    from plexora.plugins.scimap.server import regionfiles
+    from plexora.plugins.scimap.server.errors import RunError
+
+    good = tmp_path / "0123456789ab.geojson"
+    good.write_bytes("﻿".encode() + json.dumps({"type": "FeatureCollection", "features": []}).encode())
+    assert regionfiles._tool_of(good)[0] == "qupath"
+    bad = tmp_path / "ba9876543210.geojson"
+    bad.write_text("not json", encoding="utf-8")
+    bad.with_suffix(".meta.json").write_text(json.dumps({"name": "my rois.geojson"}), encoding="utf-8")
+    with pytest.raises(RunError, match="my rois.geojson"):
+        regionfiles._tool_of(bad)

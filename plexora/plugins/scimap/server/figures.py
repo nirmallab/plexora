@@ -1183,8 +1183,46 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
         figure = made[0] if isinstance(made, tuple) else None
         if figure is not None and download_words(figure, spec):
             # The page's words on the download (INTERPRETATION-R5-17), written again over SCIMAP Pro's file.
-            figure.savefig(files[0], dpi=300, bbox_inches="tight")
+            _rewrite(figure, files[0])
         return files[0].read_bytes(), files[0].name
+
+
+def _rewrite(figure, path) -> None:
+    """Write a figure again after the page's words went on it, through SCIMAP Pro's own export: fitted to its
+    designed size (the longer words checked for clipping), saved at that box. A raw `bbox_inches="tight"`
+    re-measured each file, so panels of one series came out at different widths. A SCIMAP Pro without the
+    export pass falls back to the tight box."""
+    try:
+        from scimappro.pl._export import exportFigure
+        from scimappro.pl._layout import fitFigure
+    except ImportError:
+        figure.savefig(path, dpi=300, bbox_inches="tight")
+        return
+    try:
+        cleared = fitFigure(figure)
+    except Exception:  # noqa: BLE001 -- a fit that cannot run leaves the tight box to clear the words
+        cleared = False
+    exportFigure(figure, path, dpi=300, tightFallback=not cleared and _overflows(figure))
+
+
+def _overflows(figure) -> bool:
+    """Whether any text or axis reaches past the figure's edge (the case the fixed box would clip)."""
+    try:
+        renderer = figure.canvas.get_renderer()
+        box = figure.bbox
+        for artist in figure.get_children():
+            extent = artist.get_window_extent(renderer) if hasattr(artist, "get_window_extent") else None
+            if extent is not None and extent.width > 0 and (
+                    extent.x0 < box.x0 - 1 or extent.y0 < box.y0 - 1 or extent.x1 > box.x1 + 1 or extent.y1 > box.y1 + 1):
+                return True
+        for ax in figure.axes:
+            extent = ax.get_tightbbox(renderer)
+            if extent is not None and (extent.x0 < box.x0 - 1 or extent.y0 < box.y0 - 1
+                                       or extent.x1 > box.x1 + 1 or extent.y1 > box.y1 + 1):
+                return True
+    except Exception:  # noqa: BLE001 -- unmeasurable: keep the safe box
+        return True
+    return False
 
 
 def _log_axis(ax, which) -> None:
@@ -1840,6 +1878,8 @@ def _log_distance_bar(data) -> None:
         ticks = log_ticks(np.expm1(lo), np.expm1(hi))
         bar = trace.setdefault("colorbar", {})
         bar.update(tickmode="array", tickvals=[float(np.log1p(t)) for t in ticks], ticktext=[tick_text(t) for t in ticks])
+        # The page's CSV of this matrix writes distances, not their log1p (scimapViews.plotted reads this).
+        trace["meta"] = {**(trace.get("meta") if isinstance(trace.get("meta"), dict) else {}), "smLog1p": True}
         title = bar.get("title")
         text = title.get("text") if isinstance(title, dict) else title
         if isinstance(text, str) and text.startswith("log "):

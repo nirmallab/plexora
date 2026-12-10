@@ -28,11 +28,15 @@ window.ScimapPlots = (function () {
 
     function csv(name, header, rows) {
         const esc = (v) => {
-            const s = v === null || v === undefined ? "" : String(v);
-            return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+            let s = v === null || v === undefined ? "" : String(v);
+            // A text cell starting = + - @ is a formula to a spreadsheet: a category named "=HYPERLINK(...)"
+            // ran. Numbers (a negative log ratio) are left as numbers.
+            if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s) && !/^-?\d/.test(s)) s = "'" + s;
+            return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
         };
-        const text = [header.map(esc).join(",")].concat(rows.map((r) => r.map(esc).join(","))).join("\n");
-        download(name, new Blob([text], { type: "text/csv" }));
+        const text = [header.map(esc).join(",")].concat(rows.map((r) => r.map(esc).join(","))).join("\r\n");
+        // The byte-order mark: Excel otherwise reads µm and other non-ASCII names as Latin-1.
+        download(name, new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" }));
     }
 
     return { setPalette, color, csv, download };

@@ -2754,10 +2754,21 @@ def run_all(notebook_id, unverified=False) -> list:
         return refused
     queued = []
     path = (document.get("working") or {}).get("path") or ""
+    # The steps that read a step queued here go out of date only once it finishes, so a Run all stopped one
+    # level down and needed a click per level. Everything downstream of a queued step comes along; a step
+    # whose inputs turn out unchanged reuses its result (same call, same read stamps).
+    due = {c["id"] for c in document["cells"]
+           if _cell_view(c, document, {}, {})["state"] in ("idle", "failed", "outdated", "cancelled")} | again
+    reach = lineage.dependents(document)
+    downstream = set()
+    for cell_id in due:
+        downstream |= set((reach.get(cell_id) or {}).get("direct") or ()) | set((reach.get(cell_id) or {}).get("later") or ())
     with sharing.chain(path, notebook_id, document.get("title") or "another notebook") as jobs:
         for cell in document["cells"]:
             shown = _cell_view(cell, document, {}, {})
             state = shown["state"]
+            if cell["id"] in downstream and cell["id"] not in due and cell["tool"] != "prepare":
+                state = "outdated"
             if (shown.get("derived") or {}).get("switch") and not lineage.stale(cell) and cell["id"] not in again:
                 # The step it reads now writes another column (a rerun with other settings): it keeps
                 # reading the old one until the person keeps it or switches. Running it again changes nothing.

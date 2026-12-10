@@ -79,15 +79,45 @@ def from_file(name, payload: bytes) -> dict:
     import pandas as pd
 
     if str(name).lower().endswith((".xlsx", ".xls")):
-        frame = pd.read_excel(io.BytesIO(payload), dtype=str)
+        try:
+            frame = pd.read_excel(io.BytesIO(payload), dtype=str)
+        except ImportError as exc:
+            raise ValueError("an .xls sheet needs Excel's newer format; save it as .xlsx or .csv") from exc
     else:
-        frame = pd.read_csv(io.BytesIO(payload), dtype=str, sep=None, engine="python")
+        frame = _read_text_table(pd, io, payload)
     frame = frame.fillna("")
+    if frame.empty or not len(frame.columns):
+        raise ValueError("it has no rows")
     key = next((c for c in frame.columns if str(c).strip().lower() == KEY), frame.columns[0])
     columns = [str(c) for c in frame.columns if c != key]
+    keys = [str(v).strip() for v in frame[key]]
+    twice = sorted({k for k in keys if k and keys.count(k) > 1})
+    if twice:
+        # The last row of an image used to win silently.
+        raise ValueError(f"{', '.join(twice[:5])}{' and more' if len(twice) > 5 else ''} "
+                         f"{'appears' if len(twice) == 1 else 'appear'} on more than one row; keep one row per image")
     rows = {str(r[key]).strip(): {c: str(r[c]).strip() for c in columns}
             for _, r in frame.iterrows() if str(r[key]).strip()}
     return _clean({"columns": columns, "rows": rows})
+
+
+def _read_text_table(pd, io, payload):
+    """A CSV or tab-separated sheet: UTF-8 (a byte-order mark allowed), else Latin-1 (µ from older Excel);
+    the separator sniffed, a sheet of one column read as it is."""
+    for encoding in ("utf-8-sig", "latin-1"):
+        try:
+            text = payload.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    import csv
+
+    try:
+        # Only real separators: an open sniff split a one-column sheet on a letter of its header.
+        sep = csv.Sniffer().sniff(text[:65536], delimiters=",;\t|").delimiter
+    except csv.Error:
+        sep = ","
+    return pd.read_csv(io.StringIO(text), dtype=str, sep=sep)
 
 
 def matched(table, images) -> dict:

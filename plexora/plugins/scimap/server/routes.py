@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 
 from flask import Blueprint, Response, jsonify, redirect, render_template, request
 
@@ -832,6 +833,15 @@ def cell_draw(notebook_id, cell_id):
                                          compute=bool(body.get("compute"))))
 
 
+def _attachment(name) -> str:
+    """A download's Content-Disposition: an ASCII name every browser reads, and the real one (a label in
+    another script, or with a quote) as RFC 5987's filename*. A raw quote or non-Latin-1 name broke the header."""
+    from urllib.parse import quote
+
+    plain = re.sub(r'[^A-Za-z0-9._ -]+', "_", str(name)).strip() or "download"
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(str(name), safe='')}"
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/figures/<name>.<fmt>", methods=["GET"])
 @_guarded
 def cell_figure_file(notebook_id, cell_id, name, fmt):
@@ -847,8 +857,7 @@ def cell_figure_file(notebook_id, cell_id, name, fmt):
     data, filename = notebooks.figure_file(notebook_id, cell_id, name, fmt, view=view,
                                            opts=opts if isinstance(opts, dict) else {})
     return Response(data, mimetype=figures.FORMATS[fmt],
-                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
-                             "Cache-Control": "no-store"})
+                    headers={"Content-Disposition": _attachment(filename), "Cache-Control": "no-store"})
 
 
 @scimap_bp.route("/vendor/plotly.min.js", methods=["GET"])
@@ -1435,8 +1444,11 @@ def export_notebook(notebook_id):
     fmt = request.args.get("format", "ipynb")
     include = request.args.get("include", "workflow")
     name, mimetype, payload = export.build(notebook_id, fmt, include)
-    return Response(payload, mimetype=mimetype,
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    if not isinstance(payload, (bytes, str)):
+        from flask import send_file
+
+        return send_file(payload, mimetype=mimetype, as_attachment=True, download_name=name)
+    return Response(payload, mimetype=mimetype, headers={"Content-Disposition": _attachment(name)})
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/export/estimate", methods=["GET"])
@@ -1455,7 +1467,7 @@ def import_notebook():
     upload = request.files.get("file")
     if upload is None:
         raise RunError("invalid_input", "Choose a .scimap file.")
-    made = export.import_native(upload.read(), kind=request.form.get("kind"),
+    made = export.import_native(upload.stream, kind=request.form.get("kind"),
                                 ref=request.form.get("ref"))
     return _ok(notebook_id=made["id"])
 

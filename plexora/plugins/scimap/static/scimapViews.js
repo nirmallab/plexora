@@ -1048,12 +1048,27 @@ window.ScimapViews = (function () {
     // `[header, rows]` from a drawn figure: a heatmap's matrix, bars' heights.
     function plotted(figure) {
         const data = (figure && figure.data) || [];
-        const heat = data.find((t) => t.type === "heatmap");
-        if (heat) {
-            const z = decode(heat.z);
-            const x = decode(heat.x);
-            const y = decode(heat.y);
-            return [[""].concat(x.map(String)), z.map((row, i) => [y[i]].concat(Array.from(row)))];
+        const heats = data.filter((t) => t.type === "heatmap" && t.z);
+        if (heats.length) {
+            // The values as plotted are not always the values: a log distance matrix holds log1p of each
+            // distance (its colour bar is ticked in distances), written back as distances here.
+            const values = (t) => decode(t.z).map((row) => Array.from(row).map((v) =>
+                v === null || !Number.isFinite(v) ? null : (t.meta && t.meta.smLog1p ? Math.expm1(v) : v)));
+            const said = (t) => { const title = (t.colorbar || {}).title; return String((title && title.text) || title || "value").replace(/<[^>]+>/g, ""); };
+            if (heats.length === 1) {
+                const t = heats[0];
+                const x = decode(t.x);
+                const y = decode(t.y);
+                return [[said(t)].concat(x.map(String)), values(t).map((row, i) => [y[i]].concat(row))];
+            }
+            // Small multiples (one per image): every panel, long form, not the first one alone.
+            const rows = [];
+            heats.forEach((t, k) => {
+                const x = decode(t.x);
+                const y = decode(t.y);
+                values(t).forEach((row, i) => row.forEach((v, j) => rows.push([t.name || "panel " + (k + 1), y[i], x[j], v])));
+            });
+            return [["panel", "row", "column", said(heats[0])], rows];
         }
         const bars = data.filter((t) => t.type === "bar");
         if (bars.length) {
