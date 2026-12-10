@@ -94,10 +94,6 @@
     display: none !important;
 }
 
-.sm-boot {
-    flex: 1;
-}
-
 .sm-mono {
     font-family: var(--sm-mono);
     font-size: 11px;
@@ -329,8 +325,7 @@ body:has(> .sm-workspace) :focus-visible {
 
 /* -- fields ---------------------------------------------------------------- */
 
-.sm-input,
-.sm-select {
+.sm-input {
     background: var(--surface-1);
     border: 1px solid var(--sm-field-edge);
     border-radius: var(--radius-md, 8px);
@@ -341,13 +336,11 @@ body:has(> .sm-workspace) :focus-visible {
     transition: border-color var(--sm-fast) var(--sm-ease), box-shadow var(--sm-fast) var(--sm-ease);
 }
 
-.sm-input:hover:not(:disabled),
-.sm-select:hover:not(:disabled) {
+.sm-input:hover:not(:disabled) {
     border-color: var(--border-strong);
 }
 
-.sm-input:focus,
-.sm-select:focus {
+.sm-input:focus {
     border-color: var(--sm-focus-edge);
     box-shadow: var(--sm-focus-ring);
     outline: none;
@@ -365,20 +358,6 @@ body:has(> .sm-workspace) :focus-visible {
 .sm-input.is-number {
     font-variant-numeric: tabular-nums;
     text-align: right;
-}
-
-.sm-select {
-    appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='%23526075' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-    background-position: right 8px center;
-    background-repeat: no-repeat;
-    cursor: pointer;
-    padding-right: 28px;
-}
-
-.sm-select.is-mono {
-    font-family: var(--sm-mono);
-    font-size: 12px;
 }
 
 .sm-seg {
@@ -572,10 +551,6 @@ input[type="checkbox"].sm-check {
 }
 
 .sm-kind {
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 600;
-    padding: 1px 7px;
     white-space: nowrap;
 }
 
@@ -819,7 +794,6 @@ input[type="checkbox"].sm-check {
     height: 14px;
     width: 14px;
 }
-
 
 /* C2: the tools this data is not for, folded at the foot. */
 .sm-tools-fold {
@@ -1115,25 +1089,6 @@ input[type="checkbox"].sm-check {
     margin: 0;
 }
 
-.sm-keys {
-    color: var(--text-secondary);
-    display: flex;
-    font-size: 11px;
-    gap: 12px;
-}
-
-.sm-kbd {
-    background: #f7f8fa;
-    box-shadow: none;
-    color: var(--text-secondary);
-    border: 1px solid var(--sm-field-edge);
-    border-bottom-width: 2px;
-    border-radius: 4px;
-    font-family: var(--sm-mono);
-    font-size: 10px;
-    padding: 0 4px;
-}
-
 /* the collapsed rail */
 .sm-sidebar.is-collapsed {
     align-items: center;
@@ -1249,28 +1204,6 @@ input[type="checkbox"].sm-check {
 .sm-title-actions {
     display: flex;
     gap: 6px;
-}
-
-.sm-note {
-    align-items: flex-start;
-    background: var(--sm-tint);
-    border: 1px solid #cfe5f4;
-    border-radius: var(--radius-md, 8px);
-    color: var(--sm-ink);
-    display: flex;
-    font-size: 13px;
-    gap: 10px;
-    line-height: 19px;
-    padding: 10px 12px;
-}
-
-.sm-note .sm-ic {
-    color: var(--accent-channel-strong);
-    margin-top: 2px;
-}
-
-.sm-note p {
-    margin: 0;
 }
 
 .sm-after {
@@ -1481,23 +1414,6 @@ input[type="checkbox"].sm-check {
     padding: 0 16px 0 44px;
 }
 
-.sm-chips {
-    align-items: center;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 12px 16px 0 44px;
-}
-
-.sm-chip {
-    background: var(--surface-0);
-    border-radius: var(--radius-sm, 6px);
-    color: var(--text-primary);
-    font-size: 12px;
-    padding: 3px 8px;
-    white-space: nowrap;
-}
-
 .sm-headline {
     display: flex;
     flex-direction: column;
@@ -1612,7 +1528,6 @@ input[type="checkbox"].sm-check {
 
 /* configure form: one 28px line per setting, label, control and a one-line help beside it (owner, 2026-12-06) */
 .sm-form {
-    align-items: center;
     column-gap: 16px;
     display: grid;
     grid-template-columns: 128px minmax(0, 1fr);
@@ -1910,39 +1825,6 @@ input[type="checkbox"].sm-check {
     border-top-color: #ffffff;
 }
 
-.sm-roles {
-    display: grid;
-    gap: 4px 16px;
-    grid-template-columns: repeat(2, minmax(0, 220px));
-}
-
-.sm-role {
-    align-items: center;
-    display: flex;
-    font-size: 12px;
-    gap: 8px;
-}
-
-.sm-role span:first-child {
-    color: var(--text-muted);
-    width: 72px;
-}
-
-.sm-marker-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 6px;
-}
-
-.sm-marker {
-    background: var(--surface-0);
-    border-radius: 4px;
-    color: var(--text-primary);
-    font-size: 11px;
-    padding: 1px 6px;
-}
-
 .sm-path-field {
     align-items: center;
     background: var(--surface-1);
@@ -2143,13 +2025,6 @@ input[type="checkbox"].sm-check {
     transition: opacity var(--duration-base, 180ms) var(--sm-ease);
 }
 
-.sm-grid-2 {
-    display: grid;
-    gap: 28px;
-    grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
-    padding: 14px 16px 4px 44px;
-}
-
 .sm-stack {
     display: flex;
     flex-direction: column;
@@ -2162,14 +2037,6 @@ input[type="checkbox"].sm-check {
     display: flex;
     gap: 12px;
     justify-content: space-between;
-}
-
-.sm-sizes-row {
-    align-items: center;
-    display: grid;
-    gap: 8px;
-    grid-template-columns: var(--sm-id-w, 52px) minmax(0, 1fr) 64px 44px;
-    height: 20px;
 }
 
 .sm-swatch-id {
@@ -2194,246 +2061,6 @@ input[type="checkbox"].sm-check {
 .sm-swatch.is-round {
     border-radius: 50%;
     height: 10px;
-    width: 10px;
-}
-
-.sm-track {
-    background: var(--surface-2);
-    border-radius: 4px;
-    height: 8px;
-    overflow: hidden;
-}
-
-.sm-track > span {
-    border-radius: 4px;
-    display: block;
-    height: 8px;
-}
-
-.sm-num {
-    color: var(--text-primary);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-}
-
-.sm-num.is-muted {
-    color: var(--text-muted);
-}
-
-.sm-heat {
-    display: grid;
-    gap: 2px;
-}
-
-.sm-heat > span:first-child {
-    color: var(--text-muted);
-    font-size: 11px;
-    overflow: visible;
-    white-space: nowrap;
-}
-
-.sm-heat-col {
-    color: var(--text-secondary);
-    font-size: 11px;
-    overflow: hidden;
-    padding-bottom: 2px;
-    text-align: center;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sm-heat-row {
-    color: var(--text-primary);
-    font-family: var(--sm-mono);
-    font-size: 11px;
-    line-height: 18px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sm-heat-cell {
-    border-radius: 3px;
-    height: 18px;
-}
-
-.sm-heat-cell.is-empty {
-    align-items: center;
-    background: var(--surface-0);
-    color: var(--text-muted);
-    display: flex;
-    font-size: 11px;
-    justify-content: center;
-}
-
-.sm-heat-cell.is-text {
-    align-items: center;
-    display: flex;
-    font-size: 10px;
-    font-variant-numeric: tabular-nums;
-    justify-content: center;
-}
-
-.sm-heat.is-tall .sm-heat-cell,
-.sm-heat.is-tall .sm-heat-row {
-    height: 26px;
-    line-height: 26px;
-}
-
-.sm-sig {
-    background: #1d2939;
-    border-radius: 50%;
-    height: 4px;
-    width: 4px;
-}
-
-.sm-legend {
-    align-items: center;
-    color: var(--text-muted);
-    display: flex;
-    font-size: 11px;
-    gap: 8px;
-    padding-top: 6px;
-}
-
-.sm-legend-ramp {
-    border-radius: 4px;
-    height: 8px;
-    width: 160px;
-}
-
-.sm-sample-chip {
-    background: var(--surface-0);
-    border-radius: var(--radius-sm, 6px);
-    color: var(--text-secondary);
-    font-size: 12px;
-    padding: 3px 8px;
-}
-
-.sm-scatter-wrap {
-    display: grid;
-    gap: 20px;
-    grid-template-columns: minmax(0, 1fr) 176px;
-    padding: 12px 16px 0 44px;
-}
-
-.sm-scatter {
-    background: #fcfcfd;
-    border: 1px solid var(--sm-rule);
-    border-radius: var(--radius-md, 8px);
-    cursor: crosshair;
-    height: 360px;
-    overflow: hidden;
-    position: relative;
-}
-
-.sm-scatter canvas,
-.sm-scatter svg {
-    left: 0;
-    position: absolute;
-    top: 0;
-}
-
-.sm-axis-note {
-    color: var(--text-muted);
-    font-size: 11px;
-    pointer-events: none;
-    position: absolute;
-}
-
-.sm-legend-list {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    max-height: 360px;
-    overflow: auto;
-}
-
-.sm-legend-item {
-    align-items: center;
-    background: transparent;
-    border: 0;
-    border-radius: var(--radius-sm, 6px);
-    color: var(--text-primary);
-    cursor: pointer;
-    display: flex;
-    flex: none;
-    font-size: 12px;
-    gap: 8px;
-    height: 24px;
-    padding: 0 6px;
-    text-align: left;
-    transition: background-color var(--sm-fast) var(--sm-ease), opacity var(--sm-fast) var(--sm-ease);
-}
-
-.sm-legend-item:hover {
-    background: var(--sm-hover);
-}
-
-.sm-legend-item.is-hidden {
-    opacity: 0.4;
-}
-
-.sm-legend-item .sm-legend-id {
-    flex: 1;
-    font-family: var(--sm-mono);
-    font-size: 11px;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sm-hover-card {
-    background: var(--surface-1);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md, 8px);
-    box-shadow: var(--sm-pop);
-    color: var(--sm-ink);
-    font-size: 12px;
-    padding: 6px 8px;
-    pointer-events: none;
-    position: absolute;
-    white-space: nowrap;
-    z-index: 2;
-}
-
-.sm-selection {
-    align-items: center;
-    animation: sm-pop-in var(--sm-fast) var(--sm-ease);
-    background: #f2f8fd;
-    border: 1px solid #cfe5f4;
-    border-radius: var(--radius-md, 8px);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin: 12px 16px 0 44px;
-    padding: 10px 12px;
-}
-
-.sm-selection > .sm-ic {
-    color: var(--accent-channel-strong);
-}
-
-.sm-selection-text {
-    color: var(--sm-ink);
-    flex: 1;
-    font-size: 13px;
-    min-width: 240px;
-}
-
-.sm-selection-text strong {
-    font-weight: 600;
-}
-
-.sm-selection-text span {
-    color: var(--text-secondary);
-}
-
-.sm-colorbar {
-    border-radius: 4px;
-    height: 120px;
     width: 10px;
 }
 
@@ -2490,65 +2117,6 @@ input[type="checkbox"].sm-check {
 
 .sm-table td.is-muted {
     color: var(--text-secondary);
-}
-
-.sm-bars {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.sm-bar-row {
-    align-items: center;
-    display: grid;
-    gap: 10px;
-    grid-template-columns: 140px minmax(0, 1fr) 96px;
-}
-
-.sm-bar-row .sm-num {
-    white-space: nowrap;
-}
-
-.sm-bar-label {
-    color: var(--text-primary);
-    font-size: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sm-stacked {
-    border-radius: 4px;
-    display: flex;
-    height: 16px;
-    overflow: hidden;
-}
-
-.sm-stacked > span {
-    height: 100%;
-}
-
-.sm-key {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    padding-top: 4px;
-}
-
-.sm-key-item {
-    align-items: center;
-    color: var(--text-primary);
-    display: flex;
-    font-size: 11px;
-    gap: 6px;
-}
-
-.sm-image-pick {
-    align-items: center;
-    color: var(--text-secondary);
-    display: flex;
-    font-size: 12px;
-    gap: 8px;
 }
 
 /* -- menus, popovers and dialogs -------------------------------------------- */
@@ -2641,40 +2209,6 @@ input[type="checkbox"].sm-check {
     padding: 10px;
     position: fixed;
     z-index: 1350;
-}
-
-.sm-checklist {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    max-height: 280px;
-    min-width: 240px;
-    overflow: auto;
-}
-
-.sm-checklist label {
-    align-items: center;
-    border-radius: var(--radius-sm, 6px);
-    cursor: pointer;
-    display: flex;
-    font-size: 12px;
-    gap: 8px;
-    min-height: 26px;
-    padding: 0 6px;
-}
-
-.sm-checklist label:hover {
-    background: var(--sm-hover);
-}
-
-.sm-pop-actions {
-    align-items: center;
-    border-top: 1px solid var(--sm-rule);
-    display: flex;
-    gap: 6px;
-    justify-content: flex-end;
-    margin-top: 8px;
-    padding-top: 8px;
 }
 
 @keyframes sm-pop-in {
@@ -2905,24 +2439,6 @@ input[type="checkbox"].sm-check {
     line-height: 17px;
 }
 
-.sm-dependents {
-    background: #f7f8fa;
-    border: 1px solid var(--sm-rule);
-    border-radius: var(--radius-md, 8px);
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 10px 12px;
-}
-
-.sm-dependents span {
-    align-items: center;
-    color: var(--sm-ink);
-    display: flex;
-    font-size: 13px;
-    gap: 8px;
-}
-
 .sm-code-box {
     background: var(--surface-0);
     border: 1px solid var(--border-subtle);
@@ -3113,11 +2629,6 @@ input[type="checkbox"].sm-check {
         padding: 20px var(--sm-main-pad-x) 48px;
     }
 
-    .sm-grid-2,
-    .sm-scatter-wrap {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
     .sm-suggest {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -3175,44 +2686,6 @@ input[type="checkbox"].sm-check {
     grid-column: 1 / -1;
 }
 
-.sm-figure-head {
-    align-items: center;
-    border-bottom: 1px solid var(--sm-rule);
-    display: flex;
-    gap: 8px;
-    min-height: 40px;
-    padding: 6px 8px 6px 12px;
-}
-
-.sm-figure-title {
-    color: var(--sm-ink);
-    flex: none;
-    font-size: 12px;
-    font-weight: 600;
-}
-
-.sm-figure-note {
-    color: var(--text-muted);
-    font-size: 11px;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sm-figure-control {
-    align-items: center;
-    color: var(--text-muted);
-    display: flex;
-    flex: none;
-    font-size: 11px;
-    gap: 6px;
-}
-
-.sm-figure-control .sm-select {
-    min-width: 150px;
-}
-
 .sm-figure-plot {
     min-width: 0;
     padding: 4px 4px 0;
@@ -3243,10 +2716,6 @@ input[type="checkbox"].sm-check {
 /* The step keyboard commands act on (D D, Z): a quiet edge, not a frame. */
 .sm-cell.is-selected {
     box-shadow: inset 3px 0 0 var(--sm-primary), 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-
-.sm-trash:hover:not(:disabled) {
-    color: var(--accent-danger);
 }
 
 .sm-toast-action {
@@ -3315,7 +2784,6 @@ input[type="checkbox"].sm-check {
 .sm-addp-item.is-off .sm-addp-name { color: inherit; }
 .sm-addp-empty { padding: 8px; font-size: 12px; color: var(--text-muted, #6b7689); }
 .sm-addp-foot { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 8px; }
-
 
 /* Sample metadata sheet */
 .sm-meta { border: 1px solid var(--border-subtle, #e4e7ee); border-radius: 8px; overflow: hidden; max-width: 760px; }
@@ -3554,108 +3022,6 @@ input[type="checkbox"].sm-check {
     display: none;
 }
 
-.sm-vseg {
-    align-items: center;
-    background: var(--surface-2);
-    border: 1px solid var(--border-subtle);
-    border-radius: 9px;
-    display: inline-flex;
-    flex: none;
-    gap: 2px;
-    padding: 2px;
-}
-
-.sm-vseg button {
-    align-items: center;
-    background: transparent;
-    border: 0;
-    border-radius: 7px;
-    color: var(--text-secondary);
-    cursor: pointer;
-    display: inline-flex;
-    font-size: 12.5px;
-    gap: 5px;
-    height: 24px;
-    padding: 0 9px;
-    transition: background-color var(--sm-fast) var(--sm-ease), color var(--sm-fast) var(--sm-ease);
-    white-space: nowrap;
-}
-
-.sm-vseg button:hover:not([aria-checked="true"]) {
-    color: var(--sm-ink);
-}
-
-.sm-vseg button[aria-checked="true"] {
-    background: var(--surface-1);
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
-    color: var(--sm-ink);
-    font-weight: 600;
-}
-
-.sm-vseg button:focus-visible {
-    box-shadow: var(--sm-focus-ring);
-    outline: none;
-}
-
-.sm-vseg .sm-ic {
-    height: 13px;
-    width: 13px;
-}
-
-.sm-vseg-more {
-    color: var(--text-secondary);
-}
-
-/* Two plots side by side: the switch keeps its icons, the chosen view its name. */
-@container (max-width: 640px) {
-    .sm-view-bar .sm-vseg button:not([aria-checked="true"]):not(.sm-vseg-more) .sm-vseg-name {
-        display: none;
-    }
-
-    .sm-view-bar .sm-vseg .sm-vtag {
-        display: none;
-    }
-}
-
-.sm-vq {
-    align-items: center;
-    background: var(--surface-1);
-    border: 1px solid var(--sm-field-edge);
-    border-radius: 7px;
-    color: var(--sm-ink);
-    cursor: pointer;
-    display: inline-flex;
-    flex: none;
-    font-size: 12.5px;
-    gap: 6px;
-    height: 26px;
-    max-width: 240px;
-    padding: 0 8px;
-}
-
-.sm-vq small {
-    color: var(--text-muted);
-    font-size: 12px;
-}
-
-.sm-vq b {
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sm-vq .sm-ic {
-    color: var(--text-muted);
-    height: 11px;
-    width: 11px;
-}
-
-.sm-vq:hover,
-.sm-vq.is-open {
-    border-color: var(--border-strong);
-}
-
 .sm-vfocus {
     align-items: center;
     background: var(--sm-tint-solid);
@@ -3753,30 +3119,6 @@ input[type="checkbox"].sm-check {
     white-space: nowrap;
 }
 
-.sm-vtag {
-    border-radius: 5px;
-    display: inline-block;
-    flex: none;
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 17px;
-    padding: 0 6px;
-}
-
-.sm-vtag.is-image {
-    background: #f3f0fa;
-    color: #5b3fa0;
-}
-
-.sm-vtag.is-compute {
-    background: var(--sm-warn-fill);
-    color: var(--sm-warn-ink);
-}
-
-.sm-view .sm-figure-plot {
-    padding: 0 8px 8px;
-}
-
 .sm-figure-wait {
     color: var(--text-muted);
     font-size: 12px;
@@ -3859,30 +3201,6 @@ input[type="checkbox"].sm-check {
     font-size: 12px;
 }
 
-.sm-view-add {
-    align-items: center;
-    background: transparent;
-    border: 1px dashed var(--border-strong);
-    border-radius: 10px;
-    color: var(--text-muted);
-    cursor: pointer;
-    display: flex;
-    flex: none;
-    justify-content: center;
-    transition: background-color var(--sm-fast) var(--sm-ease), color var(--sm-fast) var(--sm-ease);
-    width: 34px;
-}
-
-.sm-view-add:hover {
-    background: var(--sm-hover);
-    color: var(--sm-ink);
-}
-
-.sm-view-add .sm-ic {
-    height: 15px;
-    width: 15px;
-}
-
 .sm-drill-anchor {
     height: 1px;
     pointer-events: none;
@@ -3903,81 +3221,6 @@ input[type="checkbox"].sm-check {
     position: fixed;
     width: 264px;
     z-index: 1350;
-}
-
-.sm-vpick-head {
-    align-items: baseline;
-    display: flex;
-    justify-content: space-between;
-    padding: 2px 6px 4px;
-}
-
-.sm-vpick-head strong {
-    color: var(--sm-ink);
-    font-size: 13px;
-}
-
-.sm-vpick-count {
-    color: var(--text-muted);
-    font-size: 12px;
-}
-
-.sm-vpick-search {
-    height: 28px;
-    margin: 0 0 2px;
-    width: 100%;
-}
-
-.sm-vpick-list {
-    display: flex;
-    flex-direction: column;
-    max-height: 280px;
-    overflow: auto;
-}
-
-.sm-vpick-row {
-    align-items: center;
-    border-radius: 6px;
-    cursor: pointer;
-    display: flex;
-    font-size: 13px;
-    gap: 8px;
-    min-height: 28px;
-    padding: 0 6px;
-}
-
-.sm-vpick-row:hover {
-    background: var(--sm-hover);
-}
-
-.sm-vpick-row.is-all {
-    border-bottom: 1px solid var(--sm-rule);
-    border-radius: 6px 6px 0 0;
-    color: var(--text-secondary);
-}
-
-.sm-vpick-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sm-vpick-only {
-    background: transparent;
-    border: 0;
-    border-radius: 5px;
-    color: var(--accent-channel-strong);
-    cursor: pointer;
-    font-size: 11.5px;
-    padding: 2px 6px;
-    visibility: hidden;
-}
-
-.sm-vpick-row:hover .sm-vpick-only,
-.sm-vpick-only:focus-visible {
-    visibility: visible;
 }
 
 /* Fullscreen: the plot over the page, still inside the workspace's tokens. */
@@ -4176,14 +3419,6 @@ input[type="checkbox"].sm-check {
     flex: none;
     gap: 6px;
     margin-left: auto;
-}
-
-.sm-keys {
-    flex-wrap: wrap;
-}
-
-.sm-keys > span {
-    white-space: nowrap;
 }
 
 /* -- the plot sidebar and its shared controls (scimapUi.js) -------------------
@@ -5401,38 +4636,6 @@ input[type="checkbox"].sm-check {
     white-space: nowrap;
 }
 
-/* -- the empty sidebar -- */
-
-.sm-insp-empty {
-    align-items: center;
-    color: var(--text-muted);
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 10px;
-    justify-content: center;
-    padding: 24px;
-    text-align: center;
-}
-
-.sm-insp-empty-mark {
-    align-items: center;
-    background: var(--sm-ui-fill);
-    border-radius: 12px;
-    color: var(--text-secondary);
-    display: inline-flex;
-    height: 40px;
-    justify-content: center;
-    width: 40px;
-}
-
-.sm-insp-empty strong {
-    color: var(--text-secondary);
-    font-size: 13px;
-    font-weight: 600;
-}
-
-
 /* -- the popover and the list picker -- */
 
 .sm-ui-pop {
@@ -6588,12 +5791,6 @@ input[type="checkbox"].sm-check {
     padding: 10px 16px 14px;
 }
 
-.sm-annot-rule {
-    background: var(--sm-ui-edge);
-    height: 20px;
-    width: 1px;
-}
-
 .sm-annot-note {
     align-items: center;
     color: var(--text-muted);
@@ -7568,11 +6765,6 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-cb-pane-head { align-items: center; border-bottom: 1px solid var(--sm-rule); display: flex; gap: 9px; height: 46px; padding: 0 12px; }
 .sm-cb-pane-title { color: var(--sm-ink); font-size: 13.5px; font-weight: 650; }
 .sm-cb-picked { align-items: center; color: var(--sm-ink); display: inline-flex; font-size: 12px; font-weight: 600; gap: 4px; white-space: nowrap; }
-.sm-cb-picked-x {
-    align-items: center; background: none; border: 0; border-radius: 4px; color: var(--text-muted); cursor: pointer;
-    display: inline-flex; height: 20px; justify-content: center; padding: 0; width: 20px;
-}
-.sm-cb-picked-x:hover { background: var(--sm-hover); color: var(--sm-ink); }
 .sm-cb-pane-search { border-bottom: 1px solid var(--sm-rule); padding: 8px; }
 .sm-cb-pane-search .sm-kit-input { border-color: transparent; background: var(--surface-0); height: 32px; }
 .sm-cb-pane-search .sm-kit-input:focus-within { background: var(--surface-1); border-color: var(--sm-primary); }
@@ -7703,26 +6895,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-setup-map-v.is-missing { color: var(--sm-warn-ink); font-weight: 600; }
 .sm-setup-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .sm-setup-tag { align-items: center; background: var(--surface-2); border-radius: 6px; display: inline-flex; font-size: 12px; font-weight: 500; height: 24px; padding: 0 9px; }
-
-.sm-setup-status { border: 1px solid var(--border-subtle); border-radius: var(--su-radius); padding: 16px 18px; }
-.sm-setup-status.is-ok { background: var(--surface-1); box-shadow: var(--su-card-shadow); }
-.sm-setup-status.is-warn { background: var(--sm-warn-fill); border-color: var(--sm-warn-edge); }
-.sm-setup-status-head { align-items: center; display: flex; gap: 12px; }
-.sm-setup-status-head > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.sm-setup-status-head strong { color: var(--sm-ink); font-size: 14px; font-weight: 650; }
-.sm-setup-status-head span:not(.sm-setup-status-icon) { color: var(--text-secondary); font-size: 12.5px; }
-.sm-setup-status-icon {
-    align-items: center; border-radius: 50%; display: inline-flex; flex: none; height: 34px; justify-content: center; width: 34px;
-}
-.sm-setup-status.is-ok .sm-setup-status-icon { background: var(--sm-ok-fill); color: var(--sm-ok-dot); }
-.sm-setup-status.is-warn .sm-setup-status-icon { background: var(--surface-1); color: var(--sm-warn-dot); }
-.sm-setup-issues { display: flex; flex-direction: column; list-style: none; margin: 12px 0 0; padding: 0; }
-.sm-setup-issues li {
-    align-items: flex-start; border-top: 1px solid var(--sm-warn-edge); color: var(--sm-warn-ink); display: flex;
-    font-size: 12.5px; gap: 10px; justify-content: space-between; line-height: 18px; padding: 8px 0;
-}
-.sm-setup-issues li:last-child { padding-bottom: 0; }
-.sm-setup-issues .sm-btn-link { flex: none; }
 .sm-setup-out { align-items: flex-start; display: flex; gap: 12px; margin-bottom: 14px; min-width: 0; }
 .sm-setup-out-icon {
     align-items: center; background: var(--surface-2); border-radius: 9px; color: var(--sm-icon-ink); display: inline-flex;
@@ -8070,72 +7242,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     padding: 10px 4px 2px;
 }
 
-/* -- Regions from the viewer, Subset, data chip, Save data ------------------ */
-
-.sm-regions,
-.sm-subset {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 4px 16px 16px;
-}
-
-.sm-regions .sm-form-label,
-.sm-subset .sm-form-label {
-    margin-top: 6px;
-}
-
-.sm-form-hint {
-    color: var(--text-secondary);
-    font-size: 12px;
-    font-weight: 400;
-}
-
-.sm-form-actions {
-    align-items: center;
-    display: flex;
-    gap: 8px;
-    margin-top: 8px;
-}
-
-.sm-region-list,
-.sm-region-images {
-    border: 1px solid var(--sm-rule);
-    border-radius: 6px;
-    display: flex;
-    flex-direction: column;
-}
-
-.sm-region-row,
-.sm-region-image {
-    align-items: center;
-    border-top: 1px solid var(--sm-rule);
-    display: flex;
-    gap: 10px;
-    min-height: 32px;
-    padding: 4px 10px;
-}
-
-.sm-region-row:first-child,
-.sm-region-image:first-child {
-    border-top: 0;
-}
-
-.sm-region-row {
-    cursor: pointer;
-}
-
-.sm-region-row:hover {
-    background: var(--sm-hover);
-}
-
-.sm-region-swatch {
-    border-radius: 50%;
-    flex: none;
-    height: 10px;
-    width: 10px;
-}
-
 .sm-region-name {
     color: var(--text-primary);
     font-weight: 500;
@@ -8145,30 +7251,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     white-space: nowrap;
 }
 
-.sm-region-meta {
-    color: var(--text-secondary);
-    font-size: 12px;
-    margin-left: auto;
-    white-space: nowrap;
-}
-
-.sm-region-image.is-warn {
-    background: var(--sm-warn-fill);
-}
-
-.sm-region-warn {
-    align-items: center;
-    color: var(--sm-warn-ink);
-    display: inline-flex;
-    font-size: 12px;
-    gap: 4px;
-    max-width: 50%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sm-regions .sm-banner,
 .sm-cell .sm-regions-pending {
     border: 1px solid var(--sm-warn-edge);
     border-radius: 8px;
@@ -8180,83 +7262,10 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     margin: 8px 16px 0;
 }
 
-.sm-regions .sm-banner.is-quiet {
-    background: var(--surface-1, var(--surface-0));
-    border-color: var(--sm-rule);
-    color: var(--text-secondary);
-}
-
-.sm-regions .sm-banner.is-quiet .sm-ic {
-    color: var(--sm-icon-ink);
-}
-
-.sm-subset-rows {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.sm-subset-row {
-    align-items: center;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.sm-subset-and {
-    color: var(--text-secondary);
-    font-size: 12px;
-    width: 44px;
-}
-
-.sm-subset-row .sm-select {
-    max-width: 220px;
-}
-
-.sm-subset-range {
-    align-items: center;
-    display: inline-flex;
-    gap: 6px;
-}
-
-.sm-subset-num {
-    width: 96px;
-}
-
-.sm-subset-name {
-    align-items: center;
-    display: flex;
-    gap: 12px;
-}
-
-.sm-subset-name .sm-input {
-    max-width: 260px;
-}
-
-.sm-subset-count {
-    color: var(--text-secondary);
-    font-variant-numeric: tabular-nums;
-}
-
-.sm-subset-count.is-empty {
-    color: var(--sm-fail-ink);
-}
-
-.sm-subset-done {
-    padding: 8px 16px 16px;
-}
-
 /* D: a result's notes (clusters that follow images) and the stability check. */
 .sm-headline p.sm-result-note {
     color: var(--text-muted);
     font-size: 12px;
-}
-/* WP30: a result's offer (leave a feature out and cluster again): the button, then what it does. */
-.sm-headline p.sm-result-offer {
-    align-items: center;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
 }
 /* WP30: fewer than three markers set a group apart ("only 2"). */
 .sm-annot-few {
@@ -8548,55 +7557,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     color: var(--sm-warn-ink);
     margin: 0;
 }
-.sm-followup-reasons {
-    align-items: center;
-    display: flex;
-    flex-basis: 100%;
-    flex-wrap: wrap;
-    font-size: 12px;
-    gap: 6px 12px;
-    padding-left: 26px;
-}
-.sm-followup-reasons:empty {
-    display: none;
-}
-.sm-followup-label {
-    color: var(--text-muted);
-}
-.sm-followup-reason {
-    align-items: center;
-    cursor: pointer;
-    display: inline-flex;
-    gap: 4px;
-}
-.sm-followup-reason input[type="checkbox"] {
-    accent-color: var(--sm-ink);
-    margin: 0;
-}
-.sm-followup-n {
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
-}
-.sm-followup-type {
-    color: var(--sm-warn-ink);
-    flex-basis: 100%;
-}
-/* BIOLOGIST-R5-04: a reason that starts unticked says its cells stay. */
-.sm-followup-reason.is-kept > span:first-of-type {
-    color: var(--text-muted);
-}
-.sm-followup-kept {
-    color: var(--text-muted);
-    font-style: italic;
-}
-/* "Flagged by cell type": one bar per type, under the reasons. */
-.sm-followup-types {
-    flex-basis: 100%;
-    padding-left: 26px;
-}
-.sm-followup-types[hidden] {
-    display: none;
-}
 /* UX-R5-04: the leave-out, once applied, with the data the next steps use. */
 .sm-data-chip.is-static {
     cursor: default;
@@ -8850,11 +7810,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     text-overflow: ellipsis;
 }
 
-.sm-head-data {
-    color: var(--sm-ink);
-    font-weight: 600;
-}
-
 /* The bar's menus open in ink, not the accent. */
 .sm-header.is-tracks .sm-chip-btn.is-open,
 .sm-header.is-tracks .sm-icon-btn.is-box.is-on {
@@ -8958,10 +7913,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     width: 1px;
 }
 
-.sm-nb-chip .sm-chip-name {
-    max-width: 200px;
-}
-
 /* Narrower windows keep the tools' icons; the names stay in the tooltips. */
 @media (max-width: 1380px) {
     .sm-head-tools .sm-tbtn:not(.is-data) .sm-tbtn-label {
@@ -8970,10 +7921,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 
     .sm-head-tools .sm-tbtn:not(.is-data) {
         padding: 0 8px;
-    }
-
-    .sm-nb-chip .sm-chip-name {
-        max-width: 140px;
     }
 }
 
@@ -9135,11 +8082,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     gap: 10px;
     margin: 0 12px 8px 12px;
     padding: 9px 12px;
-}
-
-.sm-wf-progress .sm-ui-ring {
-    height: 18px;
-    width: 18px;
 }
 
 .sm-wf-progress strong {
@@ -9432,56 +8374,6 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 
 .sm-wf-fold-body[hidden] {
     display: none;
-}
-
-/* -- a guided step's footer ------------------------------------------------ */
-
-/* The step, what follows and Skip are the step's own footer now (scimapCells.js `stepBar`); this class is the
-   Next block's, outside a finished step. */
-
-.sm-wf-next {
-    align-items: center;
-    background: var(--surface-1);
-    border: 1px solid var(--sm-ui-edge);
-    border-radius: var(--radius-sm, 6px);
-    color: var(--sm-ink);
-    cursor: pointer;
-    display: inline-flex;
-    font-size: 12px;
-    font-weight: 500;
-    gap: 6px;
-    height: 28px;
-    max-width: 100%;
-    min-width: 0;
-    padding: 0 10px;
-    transition: background-color var(--sm-fast) var(--sm-ease), border-color var(--sm-fast) var(--sm-ease);
-    white-space: nowrap;
-}
-
-.sm-wf-next > span:not(.sm-ic) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.sm-wf-next-label {
-    color: var(--text-muted);
-    flex: none;
-    font-weight: 400;
-}
-
-.sm-wf-next:hover:not(:disabled) {
-    background: var(--sm-ui-fill);
-    border-color: var(--sm-ui-edge-strong);
-}
-
-.sm-wf-next:disabled {
-    cursor: default;
-    opacity: 0.6;
-}
-
-.sm-wf-next:focus-visible {
-    box-shadow: var(--sm-ui-ring);
-    outline: none;
 }
 
 /* -- a step's intro, the branch choice, the skip ------------------------------ */
@@ -10410,15 +9302,13 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-sub-num { align-items: center; color: var(--text-muted); display: inline-flex; font-size: 12px; gap: 6px; }
 .sm-sub-num .sm-kit-input { height: 32px; width: 104px; }
 .sm-sub-cond-line.is-range { flex-wrap: nowrap; }
-.sm-sub-to { color: var(--text-muted); font-size: 12px; }
 .sm-sub-addrow { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; }
 .sm-sub-addrow .sm-btn { gap: 5px; }
 .sm-sub-and-note { color: var(--text-muted); font-size: 12px; }
 .sm-sub-name { align-items: center; display: flex; gap: 12px; margin-top: 4px; }
 .sm-sub-label { color: var(--text-secondary); flex: none; font-size: 12.5px; font-weight: 600; width: 40px; }
 .sm-sub-name .sm-kit-input { flex: 1; height: 34px; max-width: 340px; }
-.sm-sub-later, .sm-sub-keep { align-items: flex-start; color: var(--text-secondary); display: flex; font-size: 12.5px; gap: 7px; line-height: 18px; margin: 0; }
-.sm-sub-later .sm-ic { color: var(--text-muted); flex: none; margin-top: 3px; }
+.sm-sub-keep { align-items: flex-start;display: flex;gap: 7px; line-height: 18px; margin: 0; }
 .sm-sub-keep { color: var(--text-muted); font-size: 12px; }
 
 .sm-sub-right { min-width: 0; position: sticky; top: 8px; }
@@ -10858,7 +9748,6 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     font-size: 12px;
     gap: 8px;
     line-height: 18px;
-    margin: 0 0 12px;
     min-height: 34px;
     padding: 3px 4px 3px 10px;
 }
@@ -11484,7 +10373,6 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     font-weight: 600;
     gap: 7px;
 }
-
 
 /* Under 1180 px: the reading help folds open under the step's line (PR-7). */
 .sm-read-inline {

@@ -100,7 +100,6 @@
 
 .sm-qr-sec { border-top: 1px solid var(--border-subtle); margin-top: 22px; padding-top: 18px; }
 .sm-qr-sec-title { color: var(--sm-ink); font-size: 13px; font-weight: 650; margin: 0 0 12px; }
-.sm-qr-sub { color: var(--text-muted); font-size: 12px; margin: 0 0 8px; }
 .sm-qr-note { color: var(--text-muted); font-size: 12px; line-height: 1.5; margin: 8px 0 0; max-width: 720px; }
 .sm-qr-empty { color: var(--text-muted); font-size: 13px; margin: 8px 0; }
 .sm-qr-warn { align-items: flex-start; color: var(--sm-warn-ink); display: flex; font-size: 12px; gap: 6px; margin: 10px 0 0; }
@@ -185,7 +184,6 @@
     align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; min-height: 48px;
     padding: 10px 10px 0 10px; position: relative;
 }
-.sm-qv-label { color: var(--text-muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; margin-right: 2px; text-transform: uppercase; }
 /* The layers: glass toggles at the bottom centre of the stage, over the image (the channels are top left). */
 .sm-qv-stage {
     --glass-idle-bg: rgba(16, 20, 28, 0.58); --glass-idle-edge: rgba(255, 255, 255, 0.16);
@@ -214,7 +212,6 @@
 .sm-qv-swatch.is-outline { --qv-sw: rgba(255, 255, 255, .8); background: none; border: 1.5px solid currentColor; border-radius: 3px; }
 .sm-qv-swatch.is-image { --qv-sw: #3d7bff; background: linear-gradient(135deg, #3d7bff, #ffd23f); border-radius: 3px; }
 
-
 .sm-qv-stage {
     background: #0b0e14; border-radius: 8px; cursor: grab; height: var(--qr-map-h); margin: 10px 10px 0; outline: none; overflow: hidden;
     position: relative; touch-action: none;
@@ -242,11 +239,6 @@
 .sm-qv-scale { align-items: flex-start; color: #e7ebf2; display: flex; flex-direction: column; font-size: 11px; gap: 3px; text-shadow: 0 1px 2px rgba(0, 0, 0, .9); }
 .sm-qv-scale[hidden] { display: none; }
 .sm-qv-scale-line { border: 2px solid #e7ebf2; border-top: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, .6); display: block; height: 6px; }
-.sm-qv-pill {
-    background: rgba(22, 27, 36, .82); border: 1px solid rgba(255, 255, 255, .1); border-radius: 6px; color: #cbd3df; font-size: 11px;
-    margin-right: 6px; padding: 2px 8px;
-}
-.sm-qv-pill[hidden] { display: none; }
 .sm-qr-nowrap { white-space: nowrap; }
 .sm-qv-zoom {
     background: rgba(22, 27, 36, .82); border: 1px solid rgba(255, 255, 255, .1); border-radius: 6px; color: #cbd3df; font-size: 11px;
@@ -308,11 +300,10 @@
 .sm-qr-bar.is-keep > span { background: var(--qr-keep); }
 .sm-qr-bar.is-multi > span { background: var(--qr-flag-ink); }
 .sm-qr-image-n { color: var(--text-muted); font-variant-numeric: tabular-nums; font-weight: 400; white-space: nowrap; }
-.sm-qr-filter, .sm-qr-select {
+.sm-qr-select {
     background: var(--surface-0); border: 1px solid var(--sm-field-edge); border-radius: 6px; color: var(--text-primary); font: inherit;
     font-size: 12px; height: 32px; padding: 0 8px;
 }
-.sm-qr-filter { flex: 1; min-width: 0; }
 .sm-qr-select { margin-bottom: 8px; }
 .sm-qr-select:focus { border-color: var(--sm-focus-edge); box-shadow: var(--sm-focus-ring); outline: none; }
 .sm-qr-group-head {
@@ -411,7 +402,7 @@
 /* Under the chart, a moved cut-off splits the bar in half: what it would do on the left, the two choices as
    large buttons on the right. */
 .sm-qr-move-bar.is-moved {
-    align-items: center; display: grid; gap: 6px 24px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 14px 14px 14px 18px;
+    align-items: center; display: grid; gap: 6px 24px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 .sm-qr-move-bar.is-moved .sm-qr-move-said { align-self: end; font-size: 14px; grid-column: 1; grid-row: 1; }
 .sm-qr-move-bar.is-moved .sm-qr-move-note { align-self: start; grid-column: 1; grid-row: 2; }
@@ -548,7 +539,6 @@
 .sm-qr-status.is-none { background: var(--surface-2); color: var(--text-muted); }
 .sm-qr-hist-rug { fill: var(--qr-flag); }
 .sm-qr-orow.is-none .sm-qr-ocell.is-name strong, .sm-qr-orow.is-none .sm-qr-ocell.is-n { color: var(--text-muted); font-weight: 500; }
-
 
 /* -- a cut-off that moves (the distribution's handle and the bar under it) ------------------------------- */
 .sm-qr-hist.is-movable:focus { outline: none; }

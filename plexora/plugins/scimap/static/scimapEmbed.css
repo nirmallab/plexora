@@ -1967,8 +1967,6 @@
     border-radius: 6px;
     cursor: pointer;
     display: flex;
-    gap: 8px;
-    min-height: 28px;
     padding: 0 8px;
 }
 
@@ -2897,7 +2895,6 @@
     padding: 4px 7px;
 }
 
-
 /* -- the column beside a map (scimapSideCol.js): the legend and the images, as sections that fold ----------- */
 /* Folded sections stay on top, one header each; the open one sits under them and takes the rest of the column. */
 
@@ -3203,7 +3200,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-
 /* -- every tool inside the viewer is glass: nearly clear until the pointer or the keyboard is on it --------- */
 
 .sm-emb-zooms.sm-glass {
@@ -3331,7 +3327,6 @@
     background: #e85d3f;
     border-radius: 50%;
 }
-
 
 /* A narrow map (two views side by side): the column goes under the plot, the plot keeps the whole width. */
 @container (max-width: 600px) {

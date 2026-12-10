@@ -172,7 +172,6 @@
   max-width: calc(100% - 32px); background: var(--card); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--float); padding: 8px 12px; font-size: 12px; color: var(--ink); z-index: 2; cursor: default; animation: ctb-riseIn var(--t-base) var(--ease-out); }
 .sm-ctb .sg-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .sm-ctb .sg-e { position: absolute; left: 0; top: 0; overflow: visible; }
-.sm-ctb .sg-e path { fill: none; stroke: #c6cdd8; stroke-width: 1.25; }
 .sm-ctb .node.sg { width: 164px; height: 44px; padding: 5px 9px; transition: border-color var(--t-fast), box-shadow var(--t-base), opacity var(--t-base); }
 .sm-ctb .sg-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ink); min-height: 22px; animation: ctb-fadeIn var(--t-base) var(--ease-out); }
 .sm-ctb .sg-detail:empty { display: none; }

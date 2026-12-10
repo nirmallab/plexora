@@ -205,7 +205,7 @@ def test_no_blue_rings_on_the_notebook_page():
         return text[start:text.index("}", start)]
 
     for selector in (".sm-view.is-picked", ".sm-cell.is-configure", ".sm-cell.is-flash", ".sm-menu-item.is-current",
-                     '.sm-format[aria-checked="true"]', ".sm-input:focus,\n.sm-select:focus", ".sm-search:focus-within",
+                     '.sm-format[aria-checked="true"]', ".sm-input:focus", ".sm-search:focus-within",
                      ".sm-chip-btn.is-open"):
         body = rule(css, selector)
         assert "accent-channel" not in body and "2, 132, 199" not in body, selector
