@@ -68,6 +68,7 @@ window.ScimapDataSpatial = (function () {
                 points: kept.points || 1 };
             if (kept.opacity) scatter.opacity = kept.opacity;
             if (kept.cmap) scatter.cmap = kept.cmap;
+            if (kept.mode === "overlay") scatter.overlay = {};
             embed = window.ScimapEmbed.create({
                 notebookId: shared.nbId, dataId: shared.dataId, theme: "light",
                 readOnly: true, outlines: true, inspect: true, dock: true, scatter,
@@ -75,6 +76,8 @@ window.ScimapDataSpatial = (function () {
                 onPoints: (points) => save({ points }),
                 onOpacity: (opacity) => save({ opacity }),
                 onCmap: (cmap) => save({ cmap }),
+                imageToggle: true,
+                onImageMode: (mode) => save({ mode }),
                 onSelection: (sel) => {
                     if (!sel || !sel.changed) return;
                     shared.setSelection(sel.count ? { rows: sel.rows, count: sel.count } : null);

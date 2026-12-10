@@ -721,6 +721,17 @@ window.ScimapEmbed = (function () {
                     onclick: () => this.o.onOpenInViewer(this.handoff()) }, icon("image", 14), "View in tissue") : null;
                 this.downloadButton = this.iconButton("download", "Download the figure", (e) => this.o.download && this.o.download(e.currentTarget), ".is-box");
                 this.keyField = h("span.sm-emb-keyfield", { hidden: true }, this.keySelect);
+                // A map that may show its image (`imageToggle`: View data's Spatial): the cells alone or over the
+                // image, one choice (ScimapUi.segmented, as the notebook's other two-way choices).
+                this.imageMode = this.o.imageToggle && window.ScimapUi && window.ScimapUi.segmented
+                    ? window.ScimapUi.segmented({ className: "sm-emb-imagemode", label: "Tissue map or image overlay",
+                        value: this.scatter && this.scatter.overlay ? "overlay" : "map",
+                        choices: [{ value: "map", label: "Tissue map" }, { value: "overlay", label: "Image overlay" }],
+                        onChange: (v) => {
+                            this.setScatter(Object.assign({}, this.scatter, { overlay: v === "overlay" ? {} : null }));
+                            if (this.o.onImageMode) this.o.onImageMode(v);
+                        } })
+                    : null;
                 // The image a tissue map shows, picked on the plot (one image for every map).
                 this.imageField = h("span.sm-emb-imagefield", { hidden: true });
                 // Beside the notebook's plot sidebar (external), how the
@@ -731,7 +742,7 @@ window.ScimapEmbed = (function () {
                     ? h("div.sm-emb-bar.is-lean", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
                         this.imageField, this.keyField, this.roiButton, help, h("span.sm-emb-spacer"), openViewer, this.fullButton)
                     : h("div.sm-emb-bar", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
-                        this.imageField, this.keyField, this.roiButton, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer,
+                        this.imageField, this.imageMode ? this.imageMode.node : null, this.keyField, this.roiButton, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer,
                         this.panelToggle, this.o.download ? this.downloadButton : null, this.fullButton);
                 // Beside the plot, never on it (owner, 2026-12-09): the legend and, for many images, the images,
                 // as sections that fold (scimapSideCol.js). Inside the plot are only the image's channels and the
