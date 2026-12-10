@@ -3380,6 +3380,7 @@ input[type="checkbox"].sm-check {
 /* Fifty images and more: as many columns as fit, the list scrolling under its fixed head. A row shows its share;
    its count and full name are in its tooltip. */
 .sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legend:not(.is-scale) .sm-emb-legend-list {
+    align-content: start;
     column-gap: 12px;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

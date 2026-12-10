@@ -8,7 +8,8 @@
 // zooming change two uniforms and redraw; nothing is re-uploaded.
 //
 // Two passes, so selected cells are never buried under the rest: everything
-// unselected first, then the selected (and the region's) on top.
+// unselected first, then the selected (and the region's) on top. Within a pass
+// the points go in a fixed shuffled order, so no group is drawn over the others.
 //
 // The look of a selection is the caller's (`setStyle`): the notebook's light
 // page paints the selected cells in its primary colour over faded others; the
@@ -76,6 +77,19 @@ void main() {
   outColor = vec4(v_color.rgb, v_color.a * edge);
 }`;
 
+    /** 0..n-1 shuffled (Fisher-Yates, a fixed seed): the same picture on every draw and every reload. */
+    function drawOrder(n) {
+        const order = new Uint32Array(n);
+        for (let i = 0; i < n; i += 1) order[i] = i;
+        let seed = 0x9e3779b9;
+        for (let i = n - 1; i > 0; i -= 1) {
+            seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+            const j = (seed >>> 0) % (i + 1);
+            const t = order[i]; order[i] = order[j]; order[j] = t;
+        }
+        return order;
+    }
+
     function compile(gl, type, source) {
         const shader = gl.createShader(type);
         gl.shaderSource(shader, source);
@@ -106,7 +120,7 @@ void main() {
             ["u_center", "u_scale", "u_size", "u_pass", "u_hasSel", "u_sel", "u_gold", "u_rest", "u_selOwn"]
                 .forEach((n) => { this.loc[n] = gl.getUniformLocation(program, n); });
             this.vao = gl.createVertexArray();
-            this.buffers = { pos: gl.createBuffer(), color: gl.createBuffer(), flag: gl.createBuffer() };
+            this.buffers = { pos: gl.createBuffer(), color: gl.createBuffer(), flag: gl.createBuffer(), order: gl.createBuffer() };
             this.n = 0;
             this.xy = null;
             this.extent = [0, 1, 0, 1];
@@ -143,6 +157,11 @@ void main() {
             gl.bufferData(gl.ARRAY_BUFFER, this.flags, gl.DYNAMIC_DRAW);
             gl.enableVertexAttribArray(this.loc.a_flag);
             gl.vertexAttribPointer(this.loc.a_flag, 1, gl.UNSIGNED_BYTE, false, 0, 0);
+            // The order the points are drawn in: shuffled, the same every time. Cells come sorted (by image, by
+            // cluster), and drawn as they come the last group covers the others, so a plot of how well images mix
+            // shows only the last image on top.
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.order);
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, drawOrder(this.n), gl.STATIC_DRAW);
             gl.bindVertexArray(null);
             this.fit();
         }
@@ -316,7 +335,7 @@ void main() {
             gl.bindVertexArray(this.vao);
             for (const pass of [0, 1]) {
                 gl.uniform1i(this.loc.u_pass, pass);
-                gl.drawArrays(gl.POINTS, 0, this.n);
+                gl.drawElements(gl.POINTS, this.n, gl.UNSIGNED_INT, 0);
             }
             gl.bindVertexArray(null);
             if (this.onView) this.onView();
