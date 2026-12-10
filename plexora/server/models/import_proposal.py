@@ -1697,6 +1697,15 @@ def _detect_directory(path, answers, declared=None):
             layers, nested_questions, bundle, nested_warnings = \
                 _detect_directory(nested, answers, declared)
             return layers + panels, nested_questions, bundle, nested_warnings
+        if not found and not declared:
+            # Nothing at the top and folders below it -- `Sample01/ ...` or
+            # `registration/ + segmentation/ + quantification/`: a cohort, as
+            # the home page reads it and as a bucket's folder already says.
+            folders = _subfolders(path)
+            if folders:
+                return [], [], None, [FolderOfSamples(
+                    f"{path.name} holds {folders} folder{'s' if folders != 1 else ''} "
+                    "and no image of its own. Make a dataset of them with New Dataset.")]
         return panels, [], None, []
     masks, mask_questions = _masks_below(path, found, answers)
     found.extend(masks)
@@ -1704,6 +1713,15 @@ def _detect_directory(path, answers, declared=None):
     if declared:
         warnings = _a_folder_is_not_one_file(path, found, warnings)
     return found, questions, None, warnings
+
+
+def _subfolders(path) -> int:
+    """How many folders `path` holds, not counting hidden ones."""
+    try:
+        return sum(1 for child in path.iterdir()
+                   if child.is_dir() and not child.name.startswith("."))
+    except OSError:
+        return 0
 
 
 def _masks_below(root, found, answers):

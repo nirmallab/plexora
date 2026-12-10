@@ -133,7 +133,8 @@ def _open_group(path: str, writable: bool = False):
         with _open_group_at(source_writes.current(path), False) as group:
             yield group
         return
-    with source_writes.writable(path) as target, _open_group_at(target, True) as group:
+    with source_writes.locked(path), source_writes.writable(path) as target, \
+            _open_group_at(target, True) as group:
         yield group
 
 

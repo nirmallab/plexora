@@ -59,7 +59,9 @@ and, when Segmentation QC has a result (either block may be written alone):
                                      size three only for a result with shapes)
         uns["plexora_seg_qc"]        version, fingerprint, the thresholds, the
                                      summary (its own key, so writing one block
-                                     never rewrites the other's)
+                                     never rewrites the other's), the latest
+                                     write's; `images` (JSON) holds each image's
+                                     own, so images sharing a file keep theirs
 
 The status and the five booleans are at the thresholds the write was given
 (the panel's sliders), else the run's own flag and `OUTLIER_Z`; the scores are
@@ -318,11 +320,18 @@ def apply(dataset, payload, *, replace=False):
     seg = None
     if payload.get("seg"):
         seg = (_seg_aligned(dataset, decode(payload["seg"]["frame"])), payload["seg"]["uns"])
-    if is_flat_table(kind):
-        return _write_flat(dataset, kind, qc, seg, replace)
-    if kind in ("anndata", "spatialdata"):
+    from plexora.plugins.roi.server import adapters
+    from plexora.server.utils import source_writes
+
+    if kind not in ("anndata", "spatialdata") and not is_flat_table(kind):
+        raise LookupError("this project has no cell-level file to write into")
+    # obs (and obsm, uns) is read in one open and written back in another:
+    # held as one against every other project writing into the same file
+    # (source_writes.locked), or the later save drops the earlier one's columns.
+    with source_writes.locked(adapters._table_path(dataset)):
+        if is_flat_table(kind):
+            return _write_flat(dataset, kind, qc, seg, replace)
         return _write_anndata(dataset, payload, qc, seg, replace)
-    raise LookupError("this project has no cell-level file to write into")
 
 
 def write(ds, *, replace=False, what="both", thresholds=None):
@@ -593,6 +602,36 @@ def _uns_merged(existing, body):
     return {**body, "results": json.dumps(theirs, default=str)}
 
 
+#: The fields of a Segmentation QC body that are one image's, kept per image
+#: under `images` (`_seg_uns_merged`).
+SEG_IMAGE_FIELDS = ("fingerprint", "dna_channel", "created_at", "thresholds", "summary")
+
+
+def _seg_uns_merged(existing, body, image):
+    """The Segmentation QC body for `image`, beside every other image's.
+
+    One cohort file holds several images' cells, and each image's project
+    writes its own Segmentation QC. The body was written whole, so the last
+    image to save replaced every other image's summary and thresholds. Now
+    `images` (a JSON string, as `results` is in `uns["plexora_qc"]`) maps each
+    image id to its own fields, and the top-level fields stay the latest
+    write's, so a reader of the single-image form reads what it always did.
+    A project that reads the whole file (no image) writes the body as it is.
+    """
+    if not image:
+        return body
+    theirs = {}
+    if existing and str(existing.get("version")) == str(body.get("version")):
+        try:
+            theirs = json.loads(existing.get("images") or "{}")
+        except (TypeError, ValueError):
+            theirs = {}
+        if not isinstance(theirs, dict):
+            theirs = {}
+    theirs[image] = {field: body.get(field) for field in SEG_IMAGE_FIELDS}
+    return {**body, "image": image, "images": json.dumps(theirs, default=str)}
+
+
 def _write_anndata(dataset, payload, qc, seg, replace):
     try:
         from anndata.io import read_elem, write_elem
@@ -695,7 +734,8 @@ def _write_anndata(dataset, payload, qc, seg, replace):
         if seg is not None:
             if SEG_UNS_KEY in handle["uns"]:
                 del handle["uns"][SEG_UNS_KEY]
-            write_elem(handle["uns"], SEG_UNS_KEY, seg[1])
+            write_elem(handle["uns"], SEG_UNS_KEY,
+                       _seg_uns_merged(uns_now.get(SEG_UNS_KEY), seg[1], image))
     out = {"path": str(path), "columns": obs_written, "n_cells": n, "backup": backup,
            "source_kind": dataset.source_kind, "table": getattr(source, "table", None),
            "segmentation_qc": seg is not None, "image_id": image}

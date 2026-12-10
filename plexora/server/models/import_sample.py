@@ -51,6 +51,23 @@ class ImportError_(Exception):
     """An import that cannot proceed, with something worth showing the user."""
 
 
+class FolderOfSamples(ImportError_):
+    """What was picked is a folder of samples: a dataset to build, not one
+    sample to import. `path` is the folder, for the caller to hand on
+    (`plexora.create_dataset_from_directory`, the viewer's New Dataset)."""
+
+    def __init__(self, message, path):
+        super().__init__(message)
+        self.path = path
+
+
+def _raise_if_cohort(proposal):
+    """`FolderOfSamples` when the one thing picked is a folder of samples."""
+    cohort = next((entry for entry in proposal.unrecognised if entry.get("dataset")), None)
+    if cohort is not None:
+        raise FolderOfSamples(cohort["reason"], cohort["path"])
+
+
 class NameTaken(ImportError_):
     """The name is already registered and the caller did not ask to replace it."""
 
@@ -947,6 +964,7 @@ def import_sample(paths, *, answers=None, name=None, dataset=None, node=None,
                 or import_proposal.inspect_paths(paths, node=node, answers=answers))
     if not proposal.samples:
         reasons = [entry["reason"] for entry in proposal.unrecognised]
+        _raise_if_cohort(proposal)
         raise ImportError_(
             reasons[0] if reasons else "Nothing Plexora can read here.")
     sample = proposal.samples[min(index, len(proposal.samples) - 1)]
@@ -1098,6 +1116,7 @@ def add_layers(project_name, paths, *, answers=None, node=None, token=None):
         paths, node=node, answers=answers, sample=project_name)
     if not proposal.samples:
         reasons = [entry["reason"] for entry in proposal.unrecognised]
+        _raise_if_cohort(proposal)
         raise ImportError_(
             reasons[0] if reasons else "Nothing Plexora can read here.")
     sample = proposal.samples[0]

@@ -200,6 +200,40 @@ def writable(path, *, copy: bool = True):
         _send({source})
 
 
+def _lock_file(source: str) -> Path:
+    """Where the lock on `source` lives: under the data root, never beside the
+    source, whose folder may be read-only (a mount, a picked file)."""
+    from plexora import paths
+
+    folder = paths.data_root() / ".locks"
+    folder.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha1(source.encode("utf-8")).hexdigest()[:20]
+    return folder / f"source-{digest}.lock"
+
+
+def locked(path):
+    """The lock every writer into a source file holds across its whole
+    read-change-write.
+
+    Several projects can read one file -- a cohort's `.h5ad`, each project its
+    own rows (`subset_by`) -- and each project's own locks are keyed by its
+    name, so two of them saving at once took two different locks. A writer
+    that read `obs`, then reopened the file to write `obs` back, lost the
+    other's columns without a word. This lock is keyed by the FILE (its real
+    path), so every project, every process and every plugin that writes into
+    it takes the same one. Re-entrant: a writer that calls another writer
+    inside its hold does not block itself.
+    """
+    from plexora._process_lock import lock_for
+
+    try:
+        source = os.path.realpath(os.fspath(path))
+    except (TypeError, ValueError):
+        source = _key(path)
+    source = _key(source)
+    return lock_for(("source-write", source), lambda: _lock_file(source))
+
+
 @contextlib.contextmanager
 def batch():
     """Writes made inside go to the page once, when it ends: a request, or a
