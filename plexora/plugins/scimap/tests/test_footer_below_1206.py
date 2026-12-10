@@ -205,17 +205,19 @@ def test_subset_conditions_footer_keeps_make_the_subset_and_its_rules():
 def test_gate_saves_from_its_footer():
     gate = _js("scimapGate.js")
     acts = gate[gate.index("function saveActs(view)"):gate.index("function iconAct(")]
-    # Save gate is the step's run (data-run), saving the marker in view, as Save did; Save all quiet beside it.
-    assert 'C.runButton("Save gate", () => saveGates(view, [g.p.marker]), { icon: "save" })' in acts
-    assert 'button("Save all", { kind: "quiet", class: "sm-gate-saveall"' in acts and "onclick: () => saveGates(view, null)" in acts
-    assert "bar: C.stepBar(cell, ctx, { quiet: [saveAll], primary: saveBtn })" in acts
+    # Done is the step's run (data-run), applying every changed gate; a moved gate is auto-saved, said by a tag
+    # beside undo / redo, so there is no Save gate or Save all (owner, 2026-12-10).
+    assert 'C.runButton("Done", () => saveGates(view, null), { icon: "check" })' in acts
+    assert "Save all" not in acts and '"Save gate"' not in acts
+    assert 'h("span", null, "Auto-saved")' in acts
+    assert "bar: C.stepBar(cell, ctx, { primary: saveBtn })" in acts
     # Undo, redo and reset stay on the row of gates; the footer is the gate view's last part.
     paint = gate[gate.index("function paint(view)"):gate.index("async function loadData(view)")]
     assert 'h("div.sm-gate-under", null, view.refs.strip, acts.edit)' in paint
     assert paint.index("node.append(view.refs.foot)") < paint.index("node.append(acts.bar)")
     guide = _js("scimapGuide.js")
-    assert '"gate.save": (t, s) => s && (byText(s, ".sm-gate .sm-stepbar button", [/^Save gate$/' in guide
-    assert "**Save gate**" in (STATIC.parent / "guides" / "modules" / "gate.yaml").read_text(encoding="utf-8")
+    assert '"gate.save": (t, s) => s && (byText(s, ".sm-gate .sm-stepbar button", [/^Done$/' in guide
+    assert "**Done**" in (STATIC.parent / "guides" / "modules" / "gate.yaml").read_text(encoding="utf-8")
 
 
 def test_a_primary_that_opens_something_never_says_starting():

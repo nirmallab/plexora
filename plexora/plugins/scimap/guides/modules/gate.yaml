@@ -86,13 +86,13 @@ steps:
         sits at a different level in each.
     advance: manual
   - id: save
-    title: Save the gate
+    title: Apply the gates
     target: {anchor: gate.save}
     text:
       how: >-
-        Press **Save gate** for this {feature}, or **Save all** for every unsaved change. A gate that is
-        not saved is not used anywhere else.
-      done: Gates are saved. Cell types from gates reads them.
+        Every gate you move is auto-saved here. Press **Done** to apply the changed gates; a gate not
+        applied yet is not used anywhere else.
+      done: Gates are applied. Cell types from gates reads them.
     complete: {when: {gates: {min: 1}}, on: click}
     advance: auto
   - id: viewer

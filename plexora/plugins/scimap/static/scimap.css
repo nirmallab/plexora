@@ -6007,7 +6007,6 @@ input[type="checkbox"].sm-check {
 .sm-gate .sm-ui-switch:disabled { cursor: default; opacity: 0.45; }
 .sm-gate-acts { align-items: center; display: inline-flex; gap: 2px; }
 .sm-gate .sm-btn.sm-gate-quiet { background: transparent; border-color: transparent; color: var(--text-secondary); }
-.sm-gate .sm-btn.sm-gate-saveall[hidden] { display: none; }
 .sm-gate .sm-btn.sm-gate-quiet:hover:not(:disabled) { background: var(--sm-hover); }
 .sm-gate .sm-gate-ib:disabled { opacity: 0.4; }
 .sm-gate-warn {
@@ -6149,6 +6148,12 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 }
 .sm-gate-strip { align-items: center; display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 8px 10px; min-width: 0; }
 .sm-gate-save { align-items: center; display: inline-flex; flex: none; gap: 6px; margin-left: auto; }
+/* A moved gate is kept at once: said beside undo / redo, so no one looks for a Save. */
+.sm-gate-auto {
+    align-items: center; background: rgba(47, 138, 91, .12); border-radius: 999px; color: #2f8a5b; display: inline-flex;
+    font-size: 12px; font-weight: 500; gap: 5px; height: 24px; padding: 0 10px; white-space: nowrap;
+}
+.sm-gate-auto[hidden] { display: none; }
 .sm-gate-chip {
     align-items: center; border: 1px solid var(--sm-ui-edge); border-radius: 9px; display: inline-flex; font-size: 13px;
     gap: 7px; height: 34px; padding: 0 4px 0 10px;

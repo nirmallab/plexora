@@ -704,8 +704,8 @@ window.ScimapGate = (function () {
         return h("div.sm-gate-bar", null, parts);
     }
 
-    /** `edit`: undo, redo and reset, on the row of gates under the plots. `bar`: the step's footer (`stepBar`),
-     *  Save all quiet and the primary, Save gate, which saves the marker in view. */
+    /** `edit`: undo, redo, reset and the Auto-saved tag, on the row of gates under the plots. `bar`: the step's
+     *  footer (`stepBar`), its primary Done, which applies every changed gate. */
     function saveActs(view) {
         const { g, cell, ctx } = view;
         const C = window.ScimapCells;
@@ -718,19 +718,20 @@ window.ScimapGate = (function () {
                 g.p.drafts = {};
                 commit(view);
             } });
-        // Save writes the gate being worked on; Save all, every unsaved one.
-        const saveAll = button("Save all", { kind: "quiet", class: "sm-gate-saveall",
-            onclick: () => saveGates(view, null) });
-        const saveBtn = C.runButton("Save gate", () => saveGates(view, [g.p.marker]), { icon: "save" });
+        // A moved gate is kept with the step at once (the drafts): the tag says so, and Done applies every changed
+        // gate to the viewer and the steps after this one. No Save to look for (owner, 2026-12-10).
+        const auto = h("span.sm-gate-auto", { hidden: true,
+            "data-tooltip": "Your gate moves are kept as you make them. Done applies them to the viewer and the next steps." },
+        icon("check", "xs"), h("span", null, "Auto-saved"));
+        const saveBtn = C.runButton("Done", () => saveGates(view, null), { icon: "check" });
         view.refs.undo = undo;
         view.refs.redo = redo;
         view.refs.reset = reset;
         view.refs.save = saveBtn;
-        view.refs.saveAll = saveAll;
+        view.refs.auto = auto;
         saveBtn.disabled = true;      // until update() has counted the drafts
-        saveAll.hidden = true;
-        return { edit: h("div.sm-gate-save", null, h("span.sm-gate-acts", null, undo, redo, reset)),
-            bar: C.stepBar(cell, ctx, { quiet: [saveAll], primary: saveBtn }) };
+        return { edit: h("div.sm-gate-save", null, h("span.sm-gate-acts", null, undo, redo, reset), auto),
+            bar: C.stepBar(cell, ctx, { primary: saveBtn }) };
     }
 
     function iconAct(name, label, onclick) {
@@ -785,7 +786,7 @@ window.ScimapGate = (function () {
             g.setupKey = null;
             load(view).catch((err) => failed(view, err));
         };
-        if (draftCount(g)) confirmPop(view, anchor, "Unsaved gates are on " + g.p.layer + ". Switching drops them.", "Drop and switch", go);
+        if (draftCount(g)) confirmPop(view, anchor, "Gates not applied yet are on " + g.p.layer + ". Switching drops them.", "Drop and switch", go);
         else go();
     }
 
@@ -824,7 +825,7 @@ window.ScimapGate = (function () {
             load(view).catch((err) => failed(view, err));
         };
         if (draftCount(g)) {
-            confirmPop(view, anchor, "Unsaved gates are on " + g.p.layer + ". Switching drops them.", "Drop and switch", go);
+            confirmPop(view, anchor, "Gates not applied yet are on " + g.p.layer + ". Switching drops them.", "Drop and switch", go);
         } else {
             go();
         }
@@ -870,7 +871,7 @@ window.ScimapGate = (function () {
         return g.p.autoGmm && view && proposal(view, m) ? "p" : "";
     }
 
-    const STATE_WORDS = { d: "changed, not saved", v: "changed in the viewer", g: "gated",
+    const STATE_WORDS = { d: "changed, not applied yet", v: "changed in the viewer", g: "gated",
         p: "not gated; a GMM gate is proposed", "": "not gated" };
 
     function markerTitle(g, m, st) {
@@ -1406,7 +1407,7 @@ window.ScimapGate = (function () {
         ref.valX = mk("sm-gate-val.is-x");
         ref.valY = mk("sm-gate-val.is-y");
         ref.boxes = mk("sm-gate-boxes");
-        const gmmPill = (axis) => h("button.sm-gate-gmm-pill", { type: "button", "data-tooltip": "Use this gate (unsaved until you save)",
+        const gmmPill = (axis) => h("button.sm-gate-gmm-pill", { type: "button", "data-tooltip": "Use this gate (applied with Done)",
             onclick: () => acceptGmm(view, axis) }, icon("wand", "xs"), h("span"), icon("check", "xs"));
         ref.gmmX = h("div.sm-gate-gmm.is-v", null, gmmPill("x"));
         ref.gmmY = h("div.sm-gate-gmm.is-h", null, gmmPill("y"));
@@ -1599,7 +1600,7 @@ window.ScimapGate = (function () {
     function gmmLabel(line, p) {
         line.querySelector("span:not(.sm-ic)").textContent = "GMM " + fmt(p.value);
         line.querySelector(".sm-gate-gmm-pill").setAttribute("data-tooltip",
-            (p.varies ? "Median of " + p.n + " images. " : "") + "Use this gate (unsaved until you save)");
+            (p.varies ? "Median of " + p.n + " images. " : "") + "Use this gate (applied with Done)");
     }
 
     function acceptGmm(view, axis) {
@@ -1799,14 +1800,11 @@ window.ScimapGate = (function () {
         if (view.refs.save) {
             const changed = changedMarkers(g);
             const k = changed.length;
-            const mine = changed.includes(g.p.marker);
-            view.refs.save.disabled = !mine || !g.setup.savable;
-            view.refs.save.setAttribute("data-tooltip", !g.setup.savable ? "Explore only: these values can't be saved"
-                : mine ? "Save the " + g.p.marker + " gate" : g.p.marker + " is not changed");
-            const others = k > (mine ? 1 : 0);
-            view.refs.saveAll.hidden = !others;
-            view.refs.saveAll.querySelector("span").textContent = "Save all " + k;
-            view.refs.saveAll.disabled = !g.setup.savable;
+            view.refs.save.disabled = !k || !g.setup.savable;
+            view.refs.save.setAttribute("data-tooltip", !g.setup.savable ? "Explore only: these values can't be applied"
+                : k ? "Apply the " + (k === 1 ? changed[0] + " gate" : k + " changed gates") + " to the viewer and the next steps"
+                    : "Every gate is applied");
+            view.refs.auto.hidden = !k;
             view.refs.undo.disabled = !g.undo.length;
             view.refs.redo.disabled = !g.redo.length;
             view.refs.reset.disabled = !k;
@@ -1954,10 +1952,10 @@ window.ScimapGate = (function () {
             return;
         }
         toggleTip(view, anchor, (close) => h("div.sm-gate-pop", { role: "dialog", "aria-label": "Unsaved gate" },
-            h("p", null, "Your " + g.p.marker + " gate is not saved; the viewer shows the saved one."),
+            h("p", null, "Your " + g.p.marker + " gate is not applied yet; the viewer shows the applied one."),
             h("div.sm-gate-pop-acts", null,
-                button("View saved", { onclick: () => { close(); openViewer(view); } }),
-                button("Save and view", { kind: "primary", onclick: () => {
+                button("View applied", { onclick: () => { close(); openViewer(view); } }),
+                button("Apply and view", { kind: "primary", onclick: () => {
                     close();
                     g.viewAfter = true;
                     if (!saveGates(view, [g.p.marker])) g.viewAfter = false;
@@ -2051,7 +2049,7 @@ window.ScimapGate = (function () {
         const g = state(cell, ctx);
         const k = changedMarkers(g).length;
         const saved = cell.run && cell.run.status === "done";
-        const text = k ? k + " not saved" : saved ? "Saved" : "Nothing moved yet";
+        const text = k ? k + " not applied yet" : saved ? "Applied" : "Nothing moved yet";
         const kind = k ? "outdated" : saved ? "done" : "idle";
         return h("span.sm-state.sm-state-" + kind + (k || saved ? "" : ".is-plain"), { "data-gate-pill": cell.id },
             k || saved ? h("span.sm-dot") : null, text);
