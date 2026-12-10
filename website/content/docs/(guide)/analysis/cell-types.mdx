@@ -1,0 +1,64 @@
+---
+title: "Cell types"
+description: "Name every cell from your gates and a tree of marker rules, let the knowledge base call the types your panel can show, or cluster the cells and name the clusters."
+aliases: ["phenotyping", "cell types from gates", "knowledge base", "clustering", "leiden", "find markers", "name groups", "label cells", "cell type tree"]
+---
+
+<ScimapBadge />
+
+There are two ways to decide what each cell is. **Cell types from gates** names cells from the gates you set on each marker, with a tree of rules such as *CD3e+ is a T cell, and a T cell that is CD8a+ is a CD8 T cell*. **Clustering** groups cells by their expression first, and you name the groups afterwards. Both write a new column; neither changes the cells' measurements.
+
+<Media src="/media/analysis/builder.webp" alt="A Cell types from gates step set to Custom: tissue and disease, Match markers with 16 of 16 matched, and the cell types for the Orion CRC panel as a tree under All cells" caption="Custom cell types for the Orion CRC panel, as a tree. Edit opens the whole tree." />
+
+**Open it:** in **Analysis tools › Phenotyping**, click **Cell types from gates**. The step's card holds the cell types; **Edit** opens the whole tree on a sheet over the notebook.
+
+## How to use it
+
+<Steps>
+<Step>
+### Match the markers
+
+**Match markers** pairs each channel of your panel with a marker the knowledge base knows. Check the rows still to check, mark a channel **Not a marker** where it is not one, and press **Use these matches**.
+</Step>
+<Step>
+### Choose how
+
+**Automatic** calls the cell types the knowledge base says this panel can call, for the **Tissue** and **Disease** you set. **Custom** is your own tree: start from the knowledge base's graph for this panel with **Customize this graph**, or from nothing with **Start empty**. **Customize** turns an Automatic result into a Custom tree you can edit.
+</Step>
+<Step>
+### Build the tree
+
+Click a cell type to edit it. In the composer, type a name and its markers (`CD4 T cell: CD4+, CD8a-`), then **Add subtype** or **Add sibling**. **Tree** and **Outline** are two views of the same types. The side panel has three tabs: **Markers** lists every marker with the types that read it, **Text** is the whole tree as text to copy, and **Library** keeps trees you saved for reuse.
+</Step>
+<Step>
+### Check the gates, then run
+
+A marker the tree reads needs a gate. The **Markers** tab warns **no gate**, and its **Set gate** button opens [Thresholding](/docs/plugins/thresholding) in the viewer on that marker. In Automatic, **Use GMM gates** lets SCIMAP Pro fit the missing ones instead. Press **Run phenotyping**: the result is a column named `celltypes`.
+</Step>
+</Steps>
+
+## By clustering
+
+1. Add **Clustering** and press **Run clustering**. Cells are grouped by their marker expression.
+2. Add **Find markers** to see the markers that set each cluster apart. Read it before naming.
+3. Add **Name groups** and give each cluster a name; the same name on several clusters joins them. **Save names** writes a new column.
+
+The guide **Cell types, from gates or by clustering** walks through both routes on your data.
+
+## Tips
+
+- Paste an indented list into the composer to add a whole branch at once. **Tab** takes the first suggestion.
+- **Settings** in the sheet's top bar sets how cautious the calls are (**Careful**, **Balanced**, **Exploratory**) and the labels used for cells no rule fits (**Unknown**, **Conflict**).
+- To name a few cells by hand, draw round them on a UMAP and choose **Label these cells…**. The label goes into a column of your choosing (`cell_label` by default).
+
+## What it saves
+
+The tree is saved with the step and with each of its versions. The sheet's download menu also saves it as **Workflow text** (.txt), **Tree** (.json) or a **Picture of the graph** (.png); **Upload a workflow** reads a .txt or .json back.
+
+## Related
+
+<Cards>
+<Card title="Thresholding" href="/docs/plugins/thresholding" description="Set the gates cell types are named from." />
+<Card title="Results on the image" href="/docs/analysis/on-the-image" description="See where each cell type sits in the tissue." />
+<Card title="Guided analyses" href="/docs/analysis/guided" description="Cell types, from gates or by clustering, step by step." />
+</Cards>

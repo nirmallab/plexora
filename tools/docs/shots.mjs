@@ -228,6 +228,46 @@ const EXPLORER_OPEN = { eval: `(() => {
 /** Close any toast a first visit raises. */
 const DISMISS = { eval: "document.querySelectorAll('.plx-toast-dismiss').forEach((b) => b.click())" };
 
+
+/** Single-cell analysis: the notebook tools/docs/analysis_setup.py made
+ * ({notebook}, and {fresh} for the one nobody has opened yet). */
+const NOTEBOOK = "/plugins/scimap/notebook/{notebook}";
+const NB_READY = { waitFor: "document.querySelectorAll('.sm-cell .sm-view[data-panel]').length >= 5", limit: 90000 };
+/** Helpers on the page: a step by its tool name, a view of it picked, a control by its text. */
+const NB_KIT = { eval: `(() => {
+    window.__sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    window.__cell = (name) => [...document.querySelectorAll(".sm-cell")]
+        .find((e) => e.querySelector("h2, h3, .sm-cell-name")?.textContent.trim() === name);
+    window.__text = (text, root = document) => [...root.querySelectorAll("button, [role=button], [role=menuitem], [role=tab], summary, a")]
+        .find((e) => e.offsetParent && e.textContent.trim().replace(/\\s+/g, " ").startsWith(text));
+    window.__pick = async (name, panel) => {
+        const cell = __cell(name);
+        cell.scrollIntoView({ block: "start" });
+        const view = cell.querySelector(panel ? ".sm-view[data-panel='" + panel + "']" : ".sm-view[data-panel]");
+        const r = view.getBoundingClientRect();
+        view.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: r.x + 40, clientY: r.y + 40 }));
+        view.click();
+        await __sleep(1200);
+    };
+    window.__colorBy = async (column) => {
+        const side = document.querySelector("[aria-label='Plot settings']");
+        const button = [...side.querySelectorAll("button")].find((b) => /leiden|celltypes|neighborhoods/.test(b.textContent));
+        if (!button || button.textContent.includes(column)) return;
+        button.click();
+        await __sleep(600);
+        [...document.querySelectorAll("[role=option]")].find((o) => o.textContent.trim().startsWith(column))?.click();
+        await __sleep(2000);
+    };
+})()` };
+/** A sheet left open by an earlier shot is closed first. */
+const NB = [NB_READY, NB_KIT, ...QUIET, { key: "Escape" }, { wait: 400 }];
+/** No focus ring or tooltip left on the last control clicked. */
+const NB_REST = [{ eval: "document.activeElement?.blur()" }, { move: [1100, 20] }, { wait: 600 }];
+/** The UMAP step, coloured by cell type, with How to read this open. */
+const NB_UMAP = [...NB,
+    { eval: "(async () => { await __pick('UMAP'); await __colorBy('celltypes'); __text('How to read this', document.querySelector(\"[aria-label='Plot settings']\"))?.click(); await __sleep(1500); })()" },
+];
+
 export const SHOTS = [
     // -- getting started -------------------------------------------------------------
     { name: "getting-started/home-page", url: "/" },
@@ -496,5 +536,35 @@ export const SHOTS = [
     { name: "getting-started/windows-setup-location", manual: true },
     { name: "getting-started/windows-setup-installing", manual: true },
     { name: "getting-started/windows-setup-finish", manual: true },
-    { name: "home/explore-python", url: "/open_project", steps: [...QUIET] },
+    { name: "home/explore-python", url: "/open_project", steps: [...QUIET] },    // Single-cell analysis, on Orion CRC (tools/docs/analysis_setup.py).
+    { name: "analysis/notebook", url: NOTEBOOK, steps: NB_UMAP, after: 1500, limit: 8000 },
+    { name: "home/analysis", url: NOTEBOOK, steps: NB_UMAP, after: 1500, limit: 8000 },
+    {
+        name: "analysis/image-overlay", url: NOTEBOOK, after: 2500, limit: 8000,
+        steps: [...NB, { eval: "(async () => { await __pick('UMAP'); __text('Image overlay')?.click(); await __sleep(5000); })()" }, ...NB_REST],
+    },
+    // "View in tissue" leaves the page for the viewer, so the click waits for the eval to return.
+    {
+        name: "analysis/view-in-tissue", url: NOTEBOOK, after: 2500, limit: 8000,
+        steps: [...NB, { eval: "(async () => { await __pick('UMAP'); const b = __text('View in tissue'); setTimeout(() => b?.click(), 300); })()" }, { wait: 22000 }, ...NB_REST],
+    },
+    {
+        name: "home/explore-analysis", url: NOTEBOOK, after: 2500, limit: 8000,
+        steps: [...NB, { eval: "(async () => { await __pick('UMAP'); const b = __text('View in tissue'); setTimeout(() => b?.click(), 300); })()" }, { wait: 22000 }, ...NB_REST],
+    },
+    {
+        name: "analysis/builder", url: "/plugins/scimap/notebook/{builder}?open=celltypes", after: 2000, limit: 8000,
+        steps: [{ waitFor: "document.querySelector('#ctb-chCust')", limit: 90000 }, ...QUIET, { click: "#ctb-chCust" }, { wait: 5000 }, { key: "Escape" }, ...NB_REST],
+    },
+    { name: "analysis/rois", url: NOTEBOOK, after: 2500, limit: 8000, steps: [...NB, { eval: "__text('ROIs')?.click()" }, { wait: 5000 }, ...NB_REST] },
+    { name: "analysis/subsets", url: NOTEBOOK, after: 2500, limit: 8000, steps: [...NB, { eval: "__text('Subsets')?.click()" }, { wait: 4000 }, ...NB_REST] },
+    {
+        name: "analysis/export", url: NOTEBOOK, after: 1500, limit: 8000,
+        steps: [...NB, { click: "[aria-label^='Notebook:']" }, { wait: 800 }, { eval: "__text('Export…')?.click()" }, { wait: 2000 }, ...NB_REST],
+    },
+    {
+        name: "analysis/history", url: NOTEBOOK, after: 1500, limit: 8000,
+        steps: [...NB, { eval: "(async () => { const c = __cell('Neighborhood detection'); c.scrollIntoView({ block: 'start' }); await __sleep(1500); [...c.querySelectorAll('button')].find((b) => /^v\\d/.test(b.textContent.trim()))?.click(); await __sleep(2500); })()" }, ...NB_REST],
+    },
+    { name: "analysis/guided", url: "/plugins/scimap/notebook/{fresh}", steps: [...QUIET], after: 2500, limit: 8000 },
 ];

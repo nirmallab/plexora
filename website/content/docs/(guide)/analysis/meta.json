@@ -1,0 +1,12 @@
+{
+  "title": "Single-cell analysis",
+  "icon": "ChartScatter",
+  "defaultOpen": false,
+  "pages": [
+    "guided",
+    "cell-types",
+    "on-the-image",
+    "rois-and-subsets",
+    "export"
+  ]
+}

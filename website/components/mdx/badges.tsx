@@ -18,3 +18,14 @@ export function PluginBadge({ name }: { name: string }) {
 export function InternalBadge() {
   return <span className="px-chip">internal</span>;
 }
+
+/** Marks a page of the Single-cell analysis section: the notebook runs on
+ *  SCIMAP Pro, a separate product, and only in the desktop app. */
+export function ScimapBadge() {
+  return (
+    <span className="not-prose inline-flex flex-wrap gap-2">
+      <span className="px-chip px-chip-primary">Runs on SCIMAP Pro</span>
+      <span className="px-chip">Desktop app</span>
+    </span>
+  );
+}

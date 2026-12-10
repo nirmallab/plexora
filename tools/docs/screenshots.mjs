@@ -235,13 +235,26 @@ export class Page {
     }
 }
 
-/** `{data}` in a step's strings is the folder of public demo files. */
+/** Placeholders in a shot's url and steps, each from an environment variable:
+ * `{data}` the folder of public demo files, `{notebook}` the id of the
+ * Single-cell analysis notebook tools/docs/analysis_setup.py made, `{fresh}`
+ * the one it made and never opened. */
+const PLACEHOLDERS = {
+    "{data}": ["PLEXORA_DOCS_DATA", "the folder of demo files this shot picks"],
+    "{notebook}": ["PLEXORA_DOCS_NOTEBOOK", "the notebook id tools/docs/analysis_setup.py printed"],
+    "{builder}": ["PLEXORA_DOCS_BUILDER", "the Cell types notebook's id tools/docs/analysis_setup.py printed"],
+    "{fresh}": ["PLEXORA_DOCS_FRESH", "the unopened notebook's id tools/docs/analysis_setup.py printed"],
+};
+
 function withData(step) {
-    const text = JSON.stringify(step);
-    if (!text.includes("{data}")) return step;
-    const data = process.env.PLEXORA_DOCS_DATA;
-    if (!data) throw new Error("set PLEXORA_DOCS_DATA to the folder of demo files this shot picks");
-    return JSON.parse(text.replaceAll("{data}", data.replace(/[\\"]/g, "\\$&")));
+    let text = JSON.stringify(step);
+    for (const [mark, [name, what]] of Object.entries(PLACEHOLDERS)) {
+        if (!text.includes(mark)) continue;
+        const value = process.env[name];
+        if (!value) throw new Error(`set ${name} to ${what}`);
+        text = text.replaceAll(mark, value.replace(/[\\"]/g, "\\$&"));
+    }
+    return JSON.parse(text);
 }
 
 async function runStep(page, base, shot, raw) {
@@ -271,7 +284,7 @@ async function runStep(page, base, shot, raw) {
 }
 
 export async function run(page, base, shot) {
-    await page.goto(`${base}${shot.url}`);
+    await page.goto(`${base}${withData(shot.url)}`);
     await page.settle(900, shot.limit);
     for (const step of shot.steps || []) await runStep(page, base, shot, step);
     await page.settle(shot.quiet ?? 1200, shot.limit);

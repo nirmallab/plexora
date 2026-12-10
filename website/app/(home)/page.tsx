@@ -7,14 +7,18 @@ import {
   Cpu,
   FolderOpen,
   HardDrive,
+  FileCode2,
   FileLock2,
+  Images,
   Layers3,
+  ListChecks,
   Monitor,
   NotebookPen,
   Server,
   Terminal,
   UserRoundX,
   WifiOff,
+  Workflow,
 } from 'lucide-react';
 import { PlexoraMark } from '@/components/brand';
 import { CopyCommand } from '@/components/copy-command';
@@ -46,6 +50,30 @@ const principles = [
   { icon: UserRoundX, title: 'No account', body: 'Open, analyse and export without signing in.' },
   { icon: WifiOff, title: 'Works offline', body: 'Runs with no network connection, air-gapped machines included.' },
   { icon: FileLock2, title: 'Originals untouched', body: 'Your source files change only when you ask.' },
+];
+
+/** The Single-cell analysis section's highlights. Every UI word is the app's own. */
+const analysis = [
+  {
+    icon: ListChecks,
+    title: 'Steps, not code',
+    body: 'Pick a tool, fill in its form, run. A guided analysis takes you from the cell table to a finding, one step at a time.',
+  },
+  {
+    icon: Images,
+    title: 'Results on the image',
+    body: 'A step’s result colours the cells over the image it came from. A lasso on the UMAP selects the same cells on the tissue.',
+  },
+  {
+    icon: Workflow,
+    title: 'Cell types from gates',
+    body: 'Name cell types from your gates as a tree of marker rules, or let the knowledge base call them for your panel.',
+  },
+  {
+    icon: FileCode2,
+    title: 'Reruns without Plexora',
+    body: 'Export a Jupyter notebook or a Python script that repeats the same SCIMAP Pro calls, every setting and seed included.',
+  },
 ];
 
 const routes = [
@@ -93,7 +121,13 @@ const explore = [
     image: '/media/home/explore-plugins.webp',
   },
   {
-    title: 'Notebook',
+    title: 'Single-cell analysis',
+    body: 'Quality control, cell types, neighbourhoods and group comparisons as a notebook of steps, with nothing to code.',
+    href: '/docs/analysis',
+    image: '/media/home/explore-analysis.webp',
+  },
+  {
+    title: 'In Jupyter',
     body: 'Show the objects already in your kernel, refresh them after an edit, keep working in Python.',
     href: '/docs/notebook',
     image: '/media/home/explore-notebook.webp',
@@ -103,6 +137,12 @@ const explore = [
     body: 'Create projects, import samples and build datasets from a script or a pipeline.',
     href: '/docs/python',
     image: '/media/home/explore-python.webp',
+  },
+  {
+    title: 'Remote servers',
+    body: 'Open images on a workstation, a cluster or the cloud from your own computer, over SSH.',
+    href: '/docs/remote/add-a-server',
+    image: '/media/remote/presets.webp',
   },
 ];
 
@@ -333,6 +373,61 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* Single-cell analysis */}
+      <section className="px-section">
+        <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 md:px-6 lg:grid-cols-[0.9fr_1.1fr]">
+          <div className="min-w-0">
+            <Reveal className="flex flex-wrap items-center gap-2">
+              <Eyebrow>Single-cell analysis</Eyebrow>
+              <span className="px-chip px-chip-primary mb-[0.9rem]">Runs on SCIMAP Pro</span>
+              <span className="px-chip mb-[0.9rem]">Desktop app</span>
+            </Reveal>
+            <Reveal as="h2" delay={60} className="px-section-title">
+              Analyse the cells.
+              <br />
+              See the answer on the tissue.
+            </Reveal>
+            <Reveal as="p" delay={120} className="px-section-lead">
+              A notebook of analysis steps, each one a form: quality control, cell types, neighbourhoods and comparisons
+              between groups of samples, run on SCIMAP Pro with nothing to code. Every result can be drawn on the cells,
+              over the image it came from.
+            </Reveal>
+            <Reveal delay={180} className="mt-6">
+              <Link href="/docs/analysis" className="px-link">
+                How single-cell analysis works <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+            </Reveal>
+          </div>
+          <Reveal delay={120} className="min-w-0">
+            <AppWindow title="Single-cell analysis — Plexora">
+              <img
+                src={asset('/media/home/analysis.webp')}
+                alt="Plexora's Single-cell analysis notebook: a column of steps, a finished step's plot, and the plot's sidebar"
+                width={2000}
+                height={1250}
+                loading="lazy"
+                decoding="async"
+              />
+            </AppWindow>
+          </Reveal>
+        </div>
+        <div className="mx-auto mt-12 max-w-6xl px-4 md:px-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {analysis.map((a, i) => (
+              <Reveal key={a.title} delay={i * 80}>
+                <div className="px-card flex h-full flex-col gap-3 p-5">
+                  <span className="px-icon-tile">
+                    <a.icon className="size-5" aria-hidden="true" />
+                  </span>
+                  <h3 className="font-semibold">{a.title}</h3>
+                  <p className="text-sm text-fd-muted-foreground">{a.body}</p>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* Explore */}
       <section className="px-section">
         <div className="mx-auto max-w-6xl px-4 md:px-6">
@@ -351,9 +446,9 @@ export default function HomePage() {
               </Link>
             </Reveal>
           </div>
-          <div className="mt-10 grid gap-5 md:grid-cols-2">
+          <div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {explore.map((tile, i) => (
-              <Reveal key={tile.href} delay={(i % 2) * 90}>
+              <Reveal key={tile.href} delay={(i % 3) * 90}>
                 <ExploreTile {...tile} />
               </Reveal>
             ))}

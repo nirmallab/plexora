@@ -1,0 +1,58 @@
+---
+title: "Results on the image"
+description: "Draw any step's result on the cells over the image it came from, open it in the image viewer, and select cells on a UMAP to see them on the tissue."
+aliases: ["image overlay", "tissue map", "view in tissue", "umap", "embedding", "lasso", "spatial plot", "color by"]
+---
+
+<ScimapBadge />
+
+A result is easier to trust when you can see it on the tissue. Every spatial plot in the notebook can be drawn over the image itself, **View in tissue** carries a step's result into the image viewer, and a lasso on a UMAP shows the same cells on the image.
+
+<Media src="/media/analysis/image-overlay.webp" alt="A UMAP step drawn as an Image overlay: cells outlined in their cell type's colour over the Hoechst channel of one Orion CRC image, with Dots, Outlines and Filled below" caption="Cell types outlined over the Hoechst channel of one Orion CRC image." />
+
+**Open it:** a step whose plots include **Tissue map** shows **Image overlay** instead wherever its cells have an image. **View in tissue** is the main button of a finished step, and the screen icon in its head.
+
+## How to use it
+
+<Steps>
+<Step>
+### Draw the result over the image
+
+Select a spatial plot and open the plot sidebar (**]**). **Color by** chooses the column or marker that colours the cells, **Cells as** draws them as **Dots**, **Outlines** or **Filled**, and **Show** chooses **Both**, **Image** or **Cells**. The image picker, **Previous image** and **Next image** set the image every tissue plot shows.
+</Step>
+<Step>
+### Set the channels
+
+The channel button (**Channels, colours and contrast**) lists the image's markers. Search them, turn each on with its own colour, and set its contrast as you would in the viewer.
+</Step>
+<Step>
+### Open it in the image viewer
+
+**View in tissue** opens the image viewer with the step's result on the cells, coloured as in the notebook, on every image of a dataset. A card at the foot names the result; **Back to analysis** returns to the notebook, and **×** stops showing it. On a map, the zoom bar's **Open in the image viewer** button carries the colours, the groups shown and the view box as they are.
+</Step>
+<Step>
+### Select cells on the UMAP
+
+On a UMAP step, **View in tissue** opens the embedding in a window over the tissue. Use **Lasso**, **Polygon** or **Brush** to select cells, and **Highlight**, **Dim others** or **Only** to choose how the image shows them. A pill reports how many are selected and how many are on this image; **Next image →** moves on to the next image.
+</Step>
+</Steps>
+
+<Media src="/media/analysis/view-in-tissue.webp" alt="The main viewer after View in tissue: the cells of one Orion CRC image in Cell Explorer, and a card at the foot naming the step with a Back to analysis button" caption="After View in tissue: the step's result in the viewer, and the card that leads back." />
+
+## Tips
+
+- **Cell Explorer**'s **Embedding** button opens the same window from the viewer.
+- A selection can be kept: **Save as a selection…** names it, and **Label these cells…** writes a label into a column.
+- Keys **1** to **4** switch the selected plot's views.
+
+## What it saves
+
+The overlay's settings are saved with the view and come back with the notebook. **View in tissue** leaves the cells' data in the project as it was: the colours stay on the image until you stop showing them. A plot's **Image PNG** download saves the overlay as drawn.
+
+## Related
+
+<Cards>
+<Card title="Cell Explorer" href="/docs/plugins/cell-explorer" description="Colour cells by any column in the viewer." />
+<Card title="Cell types" href="/docs/analysis/cell-types" description="The result most often drawn on the tissue." />
+<Card title="ROIs and subsets" href="/docs/analysis/rois-and-subsets" description="Turn a shape on the tissue into a subset." />
+</Cards>

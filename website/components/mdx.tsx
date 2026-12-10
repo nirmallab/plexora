@@ -5,7 +5,7 @@ import { File, Files, Folder } from 'fumadocs-ui/components/files';
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 import type { MDXComponents } from 'mdx/types';
 import { Compare, Member, Param, ParamTable, Raise, Raises, Returns } from './mdx/api';
-import { Badge, InternalBadge, ModalityBadge, PluginBadge } from './mdx/badges';
+import { Badge, InternalBadge, ModalityBadge, PluginBadge, ScimapBadge } from './mdx/badges';
 import { Downloads } from './mdx/downloads';
 import { InstallerDownload } from './mdx/installer-download';
 import { Media } from './mdx/media';
@@ -36,6 +36,7 @@ export function getMDXComponents(components?: MDXComponents) {
     InternalBadge,
     ModalityBadge,
     PluginBadge,
+    ScimapBadge,
     Media,
     Downloads,
     InstallerDownload,
