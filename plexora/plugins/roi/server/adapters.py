@@ -126,7 +126,7 @@ def save_to_anndata(dataset, state, plugin_version, key=None, replace=False):
 
     key = schema.element_name(key, DEFAULT_UNS_KEY)
     document = _snapshot(state, dataset.name, plugin_version)
-    payload = json.dumps(document, separators=(",", ":"))
+    column, image = _image_of(dataset)
 
     try:
         from anndata.io import read_elem, write_elem  # anndata >= 0.10, public API
@@ -147,19 +147,98 @@ def save_to_anndata(dataset, state, plugin_version, key=None, replace=False):
                     f"adata.uns[{UNS_GROUP!r}] already exists and is not a mapping, "
                     "so these annotations have nowhere to go without overwriting it"
                 )
+        if image is None:
             if key in existing and not replace:
                 raise KeyExists(sorted(existing), _suggest(key, existing))
+            written = document
+        else:
+            # One image of a shared file: its entry in the document, beside the
+            # other images' (`_by_image`).
+            if key in existing and not replace and image in _images_in(existing[key]):
+                raise KeyExists(sorted(existing), _suggest(key, existing))
+            written = _by_image(existing.get(key), document, column, image)
+        if UNS_GROUP in uns:
             del uns[UNS_GROUP]
-
-        existing[key] = payload
+        existing[key] = json.dumps(written, separators=(",", ":"))
         write_elem(uns, UNS_GROUP, existing)
 
+    mine = written["images"].get(image if image is not None else schema.DEFAULT_IMAGE, {})
     return {
         "path": source.path,
         "name": key,
         "key": f"uns/{UNS_GROUP}/{key}",
-        "n_rois": len(document["images"].get(schema.DEFAULT_IMAGE, {}).get("features", [])),
+        "image": image,
+        "n_rois": len(mine.get("features", [])),
         "n_categories": len(document["categories"]),
+    }
+
+
+def _image_of(dataset):
+    """`(column, value)` naming the one image this project reads of a file
+    that holds several, or `(None, None)` for a project that reads it whole.
+
+    The registration subset first (`subset_by`, how a project was narrowed to
+    one image at import), then the image-id column the user gave later --
+    the same two filters `_project_rows` applies to the cells.
+    """
+    from plexora.plugins.roi.server import mapping
+
+    source = dataset.table.source
+    subset = dict((source.subset if source else None) or {})
+    if subset.get("column") and subset.get("value") is not None:
+        return str(subset["column"]), str(subset["value"])
+    image_column = dataset.schema.image_id if dataset.schema else None
+    image_id = mapping.current_image_id(dataset)
+    if image_column and image_id is not None:
+        return str(image_column), str(image_id)
+    return None, None
+
+
+def _images_in(payload):
+    """The image ids a stored per-image document holds; none for a document
+    of the whole file, or one that does not parse."""
+    try:
+        stored = json.loads(payload)
+    except (TypeError, ValueError):
+        return set()
+    if not isinstance(stored, dict) or not stored.get("image_column"):
+        return set()
+    return set((stored.get("images") or {}))
+
+
+def _by_image(payload, document, column, image):
+    """The document for one image of a shared file, merged into what is
+    stored under the same name.
+
+    Several projects read one cohort `.h5ad`, each its own image's rows, and
+    each saves its regions under the same name (`rois` unless told otherwise).
+    Written whole, the second save replaced the first image's regions. So the
+    stored document is keyed by image: `images[<image id>]` is that image's
+    regions, `image_column` says which obs column the ids are values of, and a
+    save replaces its own image's entry and keeps every other. Categories are
+    the union, this project's winning where an id is in both.
+    """
+    try:
+        stored = json.loads(payload) if payload is not None else None
+    except (TypeError, ValueError):
+        stored = None
+    if not isinstance(stored, dict) or stored.get("image_column") != column:
+        # Nothing yet, or a whole-file document being replaced (the caller
+        # asked): this image starts the per-image document.
+        stored = {"images": {}, "categories": []}
+    regions = document["images"].get(schema.DEFAULT_IMAGE)
+    if regions is None and document["images"]:
+        regions = next(iter(document["images"].values()))
+    images = dict(stored.get("images") or {})
+    images[image] = regions or {}
+    categories = {c.get("id"): c for c in stored.get("categories") or [] if isinstance(c, dict)}
+    categories.update({c.get("id"): c for c in document["categories"] if isinstance(c, dict)})
+    return {
+        **document,
+        "image_column": column,
+        "categories": list(categories.values()),
+        "images": images,
+        "datasources": {**(stored.get("datasources") or {}), image: document["datasource"]},
     }
 
 
@@ -191,7 +270,15 @@ def existing_anndata_keys(dataset):
             stored = read_elem(uns[UNS_GROUP])
     except Exception:  # pragma: no cover - unreadable file; the panel still works
         return []
-    return sorted(stored) if isinstance(stored, dict) else []
+    if not isinstance(stored, dict):
+        return []
+    _column, image = _image_of(dataset)
+    if image is None:
+        return sorted(stored)
+    # One image of a shared file: a name only the other images have used is
+    # free for this one (`_by_image` keeps theirs beside it).
+    return sorted(key for key, payload in stored.items()
+                  if not _images_in(payload) or image in _images_in(payload))
 
 
 def _snapshot(state, datasource, plugin_version):
@@ -427,14 +514,21 @@ def write_cell_columns(dataset, labels, names, prefix=None, replace=False):
     """
     from plexora.server.models.adapters import is_flat_table
 
+    from plexora.server.utils import source_writes
+
     category_column, name_column = cell_column_names(prefix)
     kind = dataset.source_kind
+    # The read of obs and its write back are two opens: held as one, so a
+    # second project saving into the same file cannot slip in between and
+    # lose the columns this one writes (source_writes.locked).
     if is_flat_table(kind):
-        return _write_flat_columns(dataset, kind, labels, names,
-                                   category_column, name_column, replace)
+        with source_writes.locked(_table_path(dataset)):
+            return _write_flat_columns(dataset, kind, labels, names,
+                                       category_column, name_column, replace)
     if kind in ("anndata", "spatialdata"):
-        return _write_obs_columns(dataset, labels, names, category_column,
-                                  name_column, replace)
+        with source_writes.locked(_table_path(dataset)):
+            return _write_obs_columns(dataset, labels, names, category_column,
+                                      name_column, replace)
     raise ValueError("this project has no cell-level data to annotate")
 
 
@@ -786,7 +880,8 @@ def _open_group(path: str, writable: bool = False):
         with _open_group_at(source_writes.current(path), False) as group:
             yield group
         return
-    with source_writes.writable(path) as target, _open_group_at(target, True) as group:
+    with source_writes.locked(path), source_writes.writable(path) as target, \
+            _open_group_at(target, True) as group:
         yield group
 
 

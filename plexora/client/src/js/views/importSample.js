@@ -2582,11 +2582,6 @@ window.PlexoraImportSample = (function () {
         return state.picked[row.pick] ?? null;
     }
 
-    /** A web address other than a files-only server's: a bucket, a web host. */
-    function isWebFolder(path) {
-        return /^[a-z][a-z0-9+.-]*:\/\//i.test(path) && !/^sftp:/i.test(path);
-    }
-
     /**
      * A folder of samples (`unrecognised[].dataset`) is New Dataset's, not
      * this dialog's: it scans the folder and shows every sample ticked, and
@@ -2606,16 +2601,16 @@ window.PlexoraImportSample = (function () {
     }
 
     /**
-     * When the one thing picked is a bucket's folder of samples, go straight
-     * to New Dataset with it, the way the home page does: a person who pasted
-     * `s3://lin-2023-orion-crc/data` asked for its samples. True when it went.
+     * When the one thing picked is a folder of samples -- on this computer or
+     * in a bucket -- go straight to New Dataset with it, the way the home page
+     * does: a person who picked `cohort/` or pasted `s3://lin-2023-orion-crc/data`
+     * asked for its samples. True when it went.
      */
     function handOverCohort(proposal, sent) {
         if (scoped() || !window.PlexoraDatasetBuilder) return false;
         const picks = sent.filter((path) => String(path || "").trim());
         const [only] = proposal.unrecognised || [];
-        if (picks.length !== 1 || (proposal.samples || []).length || !only?.dataset
-            || !isWebFolder(only.path)) return false;
+        if (picks.length !== 1 || (proposal.samples || []).length || !only?.dataset) return false;
         openCohort(only.path);
         return true;
     }

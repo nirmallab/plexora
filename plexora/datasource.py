@@ -1459,6 +1459,23 @@ def flat_table_spec(src, schema, *, x=None, y=None, id_column=None,
     )
 
 
+def _rows_for(adata, subset_by, subset_value):
+    """`adata`, or only the rows of one image when `subset_by` names one.
+
+    Refused, rather than written empty, when the value matches no row: a
+    project whose file holds no cells is a typo nobody would see until the
+    viewer showed an image with nothing on it.
+    """
+    if not subset_by or subset_value is None:
+        return adata
+    if subset_by not in adata.obs.columns:
+        raise ValueError(f"`subset_by` names {subset_by!r}, which is not a column of adata.obs")
+    keep = (adata.obs[subset_by].astype(str) == str(subset_value)).to_numpy()
+    if not keep.any():
+        raise ValueError(f"no row of adata.obs has {subset_by} == {subset_value!r}")
+    return adata[keep].copy()
+
+
 def register_anndata_datasource(
     name,
     image,
@@ -1561,7 +1578,9 @@ def register_anndata_datasource(
         copy (bool, optional): Copy `image`, `segmentation` and `features`
             into the project's own folder instead of reading them where
             they are. Ignored for a live `adata`, which is always written
-            into the project's folder. Defaults to False.
+            into the project's folder -- only its `subset_by` image's rows
+            when one is named, so a cohort registered image by image is not
+            written once per image. Defaults to False.
         data_dir (str | Path, optional): The data root to register the
             project under. By default the project is registered where new
             projects go (on your own computer, Documents/Plexora/projects,
@@ -1643,7 +1662,11 @@ def register_anndata_datasource(
 
     if adata is not None:
         features_path = dataset_dir / f"{name}.h5ad"
-        adata.write_h5ad(features_path)
+        # One AnnData over a cohort, registered once per image with
+        # `subset_by`: each project's folder gets its own image's rows, not the
+        # whole object again -- ten images were ten full copies. The subset is
+        # kept, so the project still knows which image it is.
+        _rows_for(adata, subset_by, subset_value).write_h5ad(features_path)
     else:
         features_path = _copy_if_requested(features, dataset_dir, copy)
 

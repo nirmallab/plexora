@@ -388,3 +388,70 @@ def test_a_csv_gets_the_same_two_columns(tmp_path, monkeypatch):
     assert written["rois_name"].to_list() == ["Tumor 1", "Tumor 1", "", ""]
     # The original columns survive, in their original order.
     assert written.columns[:4] == ["CellID", "X", "Y", "marker_0"]
+
+
+# -- one ROI document, several images -------------------------------------------
+
+def test_each_image_of_a_shared_file_keeps_its_own_regions(tmp_path, monkeypatch, two_images):
+    """Two projects read one .h5ad, image A and image B, and both save their
+    regions under the default name. The second save used to replace the
+    first image's regions; now the document holds both, by image."""
+    import json
+
+    first = register(tmp_path, monkeypatch, src=two_images,
+                     **spec(subset={"column": "imageid", "value": "A"}))
+    saved = adapters.save_to_anndata(first, annotations(), "test")
+    assert saved["image"] == "A" and saved["n_rois"] == 1
+
+    second = register(tmp_path, monkeypatch, src=two_images,
+                      **spec(subset={"column": "imageid", "value": "B"}))
+    # Not taken for B: only A has used the name.
+    assert adapters.existing_anndata_keys(second) == []
+    adapters.save_to_anndata(second, annotations(), "test")
+
+    document = json.loads(ad.read_h5ad(two_images).uns["plexora"]["rois"])
+    assert document["image_column"] == "imageid"
+    assert sorted(document["images"]) == ["A", "B"]
+    assert [f["name"] for f in document["images"]["A"]["features"]] == ["Tumor 1"]
+    assert document["datasources"] == {"A": "proj", "B": "proj"}
+    assert adapters.existing_anndata_keys(second) == ["rois"]
+
+
+def test_saving_one_image_again_still_takes_saying_so(tmp_path, monkeypatch, two_images):
+    dataset = register(tmp_path, monkeypatch, src=two_images,
+                       **spec(subset={"column": "imageid", "value": "A"}))
+    adapters.save_to_anndata(dataset, annotations(), "test")
+    with pytest.raises(adapters.KeyExists):
+        adapters.save_to_anndata(dataset, annotations(), "test")
+    adapters.save_to_anndata(dataset, annotations(), "test", replace=True)
+
+
+def test_a_whole_file_project_keeps_the_single_document(tmp_path, monkeypatch, one_image):
+    import json
+
+    dataset = register(tmp_path, monkeypatch, src=one_image,
+                       **spec(single_image=True,
+                              roles=ColumnRoles(cell_id="cellid", x="X", y="Y")))
+    adapters.save_to_anndata(dataset, annotations(), "test")
+    document = json.loads(ad.read_h5ad(one_image).uns["plexora"]["rois"])
+    assert "image_column" not in document
+    assert list(document["images"]) == [schema.DEFAULT_IMAGE]
+
+
+def test_the_cell_column_write_holds_the_file_lock(tmp_path, monkeypatch, two_images):
+    """obs is read in one open and written in another: the lock on the FILE
+    is held across both, so a second project on it cannot slip in between."""
+    from plexora.server.utils import source_writes
+
+    dataset = register(tmp_path, monkeypatch, src=two_images,
+                       **spec(subset={"column": "imageid", "value": "A"}))
+    held = []
+    real = adapters._write_obs_columns
+
+    def spy(*args, **kwargs):
+        held.append(source_writes.locked(two_images)._depth)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(adapters, "_write_obs_columns", spy)
+    mapped(dataset, annotations())
+    assert held == [1]

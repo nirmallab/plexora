@@ -739,9 +739,16 @@ def import_sample(*paths, name=None, dataset=None, answers=None, node=None,
     # that rather than assuming it.
     from plexora.server.models import import_sample as importer
 
-    result = importer.import_sample(
-        [str(p) for p in paths], answers=answers, name=name, dataset=dataset,
-        node=node, replace=replace)
+    try:
+        result = importer.import_sample(
+            [str(p) for p in paths], answers=answers, name=name, dataset=dataset,
+            node=node, replace=replace)
+    except importer.FolderOfSamples as exc:
+        # The viewer opens New Dataset here; a script is told its call.
+        raise importer.FolderOfSamples(
+            f"{exc.path} is a folder of samples, not one sample. Make a dataset "
+            f"of them with plexora.create_dataset_from_directory(name, {str(exc.path)!r}), "
+            "or plexora.plan_dataset to see what it would make first.", exc.path) from None
     if wait:
         _wait_for_layers(result["name"])
     return result["name"]
