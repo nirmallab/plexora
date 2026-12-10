@@ -3480,5 +3480,6 @@ window.ScimapEmbed = (function () {
         }
     }
 
-    return { Embed, Data, mount, forget, create: (options) => new Embed(options), unpack, bitmaskBase64, fillLegend };
+    return { Embed, Data, mount, forget, create: (options) => new Embed(options), unpack, bitmaskBase64, fillLegend,
+             IMAGE_DOTS: { floor: IMAGE_DOT_FLOOR, fill: IMAGE_DOT_FILL } };
 })();

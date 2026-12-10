@@ -77,6 +77,15 @@ window.ScimapRegionSheet = (function () {
     function readPoint() {
         try { const v = parseFloat(window.localStorage.getItem(POINT_KEY)); return v >= 0.3 && v <= 3 ? v : 1; } catch (err) { return 1; }
     }
+    // Tissue map or Image overlay, kept per person as the point size is.
+    const MODE_KEY = "plexora:scimap-regions:mode";
+    function readMode() {
+        try { return window.localStorage.getItem(MODE_KEY) === "overlay" ? "overlay" : "map"; } catch (err) { return "map"; }
+    }
+    function writeMode(v) {
+        try { window.localStorage.setItem(MODE_KEY, v); } catch (err) { /* private mode: this session only */ }
+    }
+
     function writePoint(v) {
         try { window.localStorage.setItem(POINT_KEY, String(v)); } catch (err) { /* this session only */ }
     }
@@ -127,7 +136,7 @@ window.ScimapRegionSheet = (function () {
             tool: o.mode === "draw" ? "lasso" : "pan", coords: new Map(), counts: new Map(), loaded: new Set(),
             outlines: new Map(), drawing: null, redraw: null, seq: 0, saving: false, error: null,
             base: new Map(), info: null, colorBy: "", colorData: new Map(), colorSeq: 0, point: readPoint(), cmap: readCmap(),
-            adding: new Set() };
+            adding: new Set(), mode: readMode() };
 
         // -- the frame: head, list, map ----------------------------------------------------------------------------
         const title = window.ScimapSheet.title(icon("map", "sm"), "ROIs", "");
@@ -136,16 +145,23 @@ window.ScimapRegionSheet = (function () {
         const side = h("aside.sm-rg-side", { "aria-label": "ROIs" });
         const glCanvas = h("canvas.sm-rg-gl", { "aria-hidden": "true" });
         const ink = h("canvas.sm-rg-ink", { "aria-hidden": "true" });
+        // The image under the cells (scimapTissue.js) while the map is an Image overlay: OpenSeadragon draws it,
+        // the cells and the ROIs follow its camera, and every pointer stays the sheet's own.
+        const osdHost = h("div.sm-rg-osd", { "aria-hidden": "true" });
         const stage = h("div.sm-rg-stage", { tabindex: "0", "aria-label": "Tissue map: the cells of the image and the ROIs over them" },
-            glCanvas, ink);
+            osdHost, glCanvas, ink);
         // Laid out as View data's Spatial tab is (owner, 2026-12-05): a bar above the map -- Color by, the
         // image, then the drawing tools -- the colour key in a column beside it, the point size at the
         // bottom right of the map.
         const colorSlot = h("span.sm-rg-topslot");
         const imageSlot = h("span.sm-rg-topslot");
         const toolSlot = h("span.sm-rg-topslot.is-tools");
+        // Tissue map or Image overlay: the one choice View data's Spatial tab offers, in the same place.
+        const modeSeg = UI().segmented({ className: "sm-emb-imagemode", label: "Tissue map or image overlay", value: S.mode,
+            choices: [{ value: "map", label: "Tissue map" }, { value: "overlay", label: "Image overlay" }],
+            onChange: (v) => { S.mode = v; writeMode(v); syncImage(); } });
         const topBar = h("div.sm-rg-top", { role: "toolbar", "aria-label": "Tissue map" },
-            h("span.sm-rg-toplabel", null, "Color by"), colorSlot, imageSlot, h("span.sm-spacer"), toolSlot);
+            h("span.sm-rg-toplabel", null, "Color by"), colorSlot, imageSlot, modeSeg.node, h("span.sm-spacer"), toolSlot);
         const keyNode = h("div.sm-emb-legend", { hidden: true });
         const keyCol = h("div.sm-emb.is-light.sm-rg-keycol", { hidden: true }, h("div.sm-emb-legcol", null, keyNode));
         const barSize = h("div.sm-rg-dock.is-right");
@@ -154,7 +170,7 @@ window.ScimapRegionSheet = (function () {
         const canvasBox = h("div.sm-rg-canvas", null, stage, barSize, status, mapWait);
         const map = h("main.sm-rg-map", null, topBar, h("div.sm-rg-mapbody", null, canvasBox, keyCol));
         // The map's size changes with the key column, not only with the window.
-        const stageSize = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (gl) gl.redraw(); }) : null;
+        const stageSize = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (gl) gl.redraw(); if (tissue) tissue.resize(); }) : null;
         if (stageSize) stageSize.observe(stage);
         const sheet = window.ScimapSheet.open(ws, {
             label: "ROIs", cls: "sm-rg", origin: o.origin, instant: Boolean(o.instant),
@@ -170,6 +186,8 @@ window.ScimapRegionSheet = (function () {
                 window.removeEventListener("resize", onResize);
                 if (stageSize) stageSize.disconnect();
                 if (picker) picker.destroy();
+                closeImage();
+                if (chanUi) chanUi.destroy();
                 if (S.gl) S.gl.destroy();
             },
         });
@@ -197,7 +215,68 @@ window.ScimapRegionSheet = (function () {
         } catch (err) {
             mapWait.textContent = err.message;
         }
-        const onResize = () => { if (gl) { gl.redraw(); } };
+        const onResize = () => { if (gl) { gl.redraw(); } if (tissue) tissue.resize(); };
+
+        // -- the image under the cells ----------------------------------------------------------------------------
+        let tissue = null;
+        let tissueImage = null;
+        let imageSeq = 0;
+        let chanUi = null;
+        let channels = null;    // the channels shown, kept across images by name
+        /** Where the pointer's pans and zooms go: the image's camera while it is shown, else the cells'. */
+        const cam = () => (tissue ? tissue.camera : gl);
+
+        function channelControls() {
+            if (!chanUi && window.ScimapChannels) {
+                chanUi = window.ScimapChannels.create({ onChange: (list) => { channels = list; if (tissue) tissue.setChannels(list); } });
+                canvasBox.append(chanUi.root);
+            }
+            return chanUi;
+        }
+
+        /** Open, switch or close the image to match the choice and the image on the map. */
+        async function syncImage() {
+            const seq = ++imageSeq;
+            const want = S.mode === "overlay" && gl && S.image && S.coords.has(S.image)
+                && window.ScimapTissue && window.ScimapTissue.supported();
+            if (!want) { closeImage(); return; }
+            if (tissue && tissueImage === S.image) { tissue.follow(); return; }
+            let frame = null;
+            try { frame = (await window.ScimapApi.tissueFrame(nbId, S.image)).frame; } catch (err) { frame = { none: true, link: err.message }; }
+            if (seq !== imageSeq || !gl) return;
+            closeImage();
+            if (!frame || frame.none) { ws.toast(frame && frame.link ? frame.link : "No image is linked to these cells."); return; }
+            tissue = window.ScimapTissue.create({
+                host: osdHost, frame, gl: () => gl,
+                tileUrl: (level, x, y, channel) => window.ScimapApi.tissueTileUrl(nbId, frame, level, x, y, channel),
+                labelUrl: (level, x, y) => window.ScimapApi.tissueLabelUrl(nbId, frame, level, x, y),
+                onMoving: (on) => stage.classList.toggle("is-moving", on),
+                onView: () => paintInk(),
+            });
+            tissueImage = S.image;
+            stage.classList.add("has-image");
+            canvasBox.classList.add("has-image");
+            const dots = (window.ScimapEmbed && window.ScimapEmbed.IMAGE_DOTS) || { floor: 5, fill: 0.7 };
+            gl.setStyle({ floor: dots.floor, fill: dots.fill });
+            const have = new Set(frame.channels || []);
+            const kept = (channels || []).filter((c) => have.has(c.name));
+            const first = frame.nuclear || (frame.channels || [])[0];
+            channels = kept.length ? kept : (first ? [{ name: first, visible: true, color: "#3d7bff" }] : []);
+            tissue.setChannels(channels);
+            const ui = channelControls();
+            if (ui) ui.set(frame, channels);
+        }
+
+        function closeImage() {
+            if (!tissue) return;
+            tissue.close();
+            tissue = null;
+            tissueImage = null;
+            stage.classList.remove("has-image", "is-moving");
+            canvasBox.classList.remove("has-image");
+            if (chanUi) chanUi.hide();
+            if (gl) { gl.setStyle({ floor: 0, fill: 0 }); gl.fit(false); }
+        }
         window.addEventListener("resize", onResize);
 
         function close() { sheet.close(); }
@@ -969,7 +1048,7 @@ window.ScimapRegionSheet = (function () {
             const shapes = f.regions.filter((r) => f.ticked.has(r.id)).map((r) => G().transform(r.outline, f.preview.matrix));
             if (!shapes.length) return;
             // Placed off the cells (a wrong scale): stay on the cells; the warning says why nothing lands.
-            if ((f.preview.off || []).length) { if (gl) gl.fit(true); return; }
+            if ((f.preview.off || []).length) { if (gl) cam().fit(true); return; }
             const boxes = shapes.map((g) => G().bounds(g)).filter(Boolean);
             const box = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
                 Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
@@ -1267,6 +1346,7 @@ window.ScimapRegionSheet = (function () {
                 const c = S.coords.get(image);
                 gl.setPoints(c.xy, c.extent, c.yDown);
                 mapWait.hidden = true;
+                syncImage();
                 recolor();
                 await loadOutlines(image, mine);
             } catch (err) {
@@ -1524,6 +1604,13 @@ window.ScimapRegionSheet = (function () {
             const b = G().bounds(geometry);
             if (!b || !gl) return;
             const w = glCanvas.clientWidth || 1, hh = glCanvas.clientHeight || 1;
+            if (tissue) {
+                // Screen pixels per image pixel that fit the ROI in 55% of the map.
+                const [ax, , ay] = tissue.frame.transform;
+                const per = Math.min(w * 0.55 / Math.max(1e-9, (b[2] - b[0]) * Math.abs(ax)), hh * 0.55 / Math.max(1e-9, (b[3] - b[1]) * Math.abs(ay)));
+                tissue.camera.focusData((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.min(16, per));
+                return;
+            }
             const span = gl.unitsPerPixel() * gl.view.zoom;
             const need = Math.max((b[2] - b[0]) / (w * 0.55), (b[3] - b[1]) / (hh * 0.55), span / 400);
             gl.animateTo({ cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, zoom: Math.min(60, Math.max(0.5, span / need)) }, 260);
@@ -1694,7 +1781,7 @@ window.ScimapRegionSheet = (function () {
                     onclick: () => redoLast() }, icon("redo")),
                 h("span.sm-rg-barrule"),
                 h("button.sm-icon-btn", { type: "button", "aria-label": "Fit the image", "data-tooltip": "Fit  F",
-                    onclick: () => gl && gl.fit(true) }, icon("full")),
+                    onclick: () => gl && cam().fit(true) }, icon("full")),
                 h("span.sm-rg-barrule"),
                 // The other way to draw: on the image itself, with the viewer's tools. Unsaved work here is kept.
                 h("button.sm-rg-barbtn", { type: "button", "data-tooltip": "Draw on " + (S.image || "the image") + " in the image viewer",
@@ -1745,7 +1832,7 @@ window.ScimapRegionSheet = (function () {
             if (!gl) return;
             e.preventDefault();
             const [x, y] = local(e);
-            gl.zoomAt(x, y, Math.exp(-e.deltaY * 0.0015));
+            cam().zoomAt(x, y, Math.exp(-e.deltaY * 0.0015));
         }, { passive: false });
 
         stage.addEventListener("pointerdown", (e) => {
@@ -1782,7 +1869,7 @@ window.ScimapRegionSheet = (function () {
                 const [lx, ly] = gl.toScreen(last[0], last[1]);
                 if (Math.hypot(lx - x, ly - y) >= 2) { S.drawing.path.push(p); paintInk(); }
             } else {
-                gl.panBy(x - press.x, y - press.y);
+                cam().panBy(x - press.x, y - press.y);
                 press.x = x;
                 press.y = y;
             }
@@ -1815,7 +1902,7 @@ window.ScimapRegionSheet = (function () {
             if (key === "v") setTool("pan");
             else if (key === "l") setTool("lasso");
             else if (key === "p") setTool("polygon");
-            else if (key === "f" && gl) gl.fit(true);
+            else if (key === "f" && gl) cam().fit(true);
             else if ((e.key === "Delete" || e.key === "Backspace") && S.focus) {
                 const r = rows().find((x) => x.key === S.focus);
                 if (r) { e.preventDefault(); remove(r); }

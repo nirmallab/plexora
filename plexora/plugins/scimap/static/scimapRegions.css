@@ -451,3 +451,42 @@
 .sm-rg-cmap { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 2px; }
 .sm-rg-cmap[hidden] { display: none; }
 .sm-rg-cmap .sm-cmap-opt { max-width: none; }
+
+/* -- the image under the ROIs (Image overlay) ------------------------------------------------------------------ */
+/* The glass the map's controls use (scimapEmbed.css), on this sheet's map: the channel bar and its panel. */
+.sm-rg-canvas {
+    --glass-idle-bg: rgba(16, 20, 28, 0.58);
+    --glass-idle-edge: rgba(255, 255, 255, 0.16);
+    --glass-frosted-bg: rgba(18, 22, 30, 0.78);
+    --glass-frosted-edge: rgba(255, 255, 255, 0.18);
+    --glass-moving-bg: rgba(18, 22, 30, 0.92);
+    --glass-ink: rgba(255, 255, 255, 0.94);
+}
+.sm-rg-osd { inset: 0; pointer-events: none; position: absolute; }
+.sm-rg-osd .openseadragon-canvas { background: transparent !important; outline: none; }
+.sm-rg-stage.has-image { background: #000; }
+.sm-rg-canvas.is-moving .sm-glass { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.sm-rg-top .sm-emb-imagemode { flex: none; width: 228px; }
+/* Over the image the map's display card is glass, as on every map (scimapEmbed.css .sm-emb-dock.sm-glass). */
+.sm-rg-canvas.has-image .sm-rg-dock {
+    --text-primary: rgba(255, 255, 255, 0.94);
+    --text-secondary: rgba(255, 255, 255, 0.74);
+    --text-muted: rgba(255, 255, 255, 0.56);
+    --border-strong: rgba(255, 255, 255, 0.26);
+    --border-subtle: rgba(255, 255, 255, 0.14);
+    --surface-2: rgba(255, 255, 255, 0.08);
+    --plx-slider-rail: rgba(255, 255, 255, 0.24);
+    background: var(--glass-idle-bg);
+    border-color: var(--glass-idle-edge);
+    box-shadow: none;
+    color: var(--glass-ink);
+    transition: background-color 160ms ease, border-color 160ms ease;
+}
+.sm-rg-canvas.has-image .sm-rg-dock:hover,
+.sm-rg-canvas.has-image .sm-rg-dock:focus-within {
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+    background: var(--glass-frosted-bg);
+    border-color: var(--glass-frosted-edge);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+}
