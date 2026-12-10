@@ -1586,6 +1586,10 @@ def _loaded_datasource():
         return ""
 
 
+#: What `?open=` may ask a notebook page to open on arrival.
+_OPENINGS = ("celltypes",)
+
+
 @scimap_bp.route("/notebook", methods=["GET"])
 def notebook_page():
     """Open the right notebook for what was asked: `?notebook=`, a context
@@ -1595,9 +1599,11 @@ def notebook_page():
     if _on_the_website():
         return render_template("scimap/workspace.html",
                                data=_page_data(notebook_id="", handoff=_website_notice()))
+    # `?open=celltypes` (SCIMAP Pro's viewImage(tool="celltypes")) goes with every redirect below.
+    opening = f"?open={request.args['open']}" if request.args.get("open") in _OPENINGS else ""
     wanted = request.args.get("notebook")
     if wanted and store.exists(wanted):
-        return redirect(f"{PLUGIN.url_prefix}/notebook/{wanted}")
+        return redirect(f"{PLUGIN.url_prefix}/notebook/{wanted}{opening}")
     kind, ref = None, None
     if request.args.get("dataset"):
         kind, ref = "dataset", request.args["dataset"]
@@ -1611,9 +1617,9 @@ def notebook_page():
         try:
             existing = notebooks.for_context(kind, ref)
             if existing and request.args.get("new") != "1":
-                return redirect(f"{PLUGIN.url_prefix}/notebook/{existing[0]['id']}")
+                return redirect(f"{PLUGIN.url_prefix}/notebook/{existing[0]['id']}{opening}")
             document = notebooks.create(kind, ref, data="ask")
-            return redirect(f"{PLUGIN.url_prefix}/notebook/{document['id']}")
+            return redirect(f"{PLUGIN.url_prefix}/notebook/{document['id']}{opening}")
         except ContextError:
             pass
     return render_template("scimap/workspace.html", data=_page_data(notebook_id=""))
@@ -1636,10 +1642,17 @@ def notebook_by_id(notebook_id):
                                data=_page_data(notebook_id="", handoff=_website_notice()))
     if not store.exists(notebook_id):
         return redirect(f"{PLUGIN.url_prefix}/notebook")
+    opening = {}
+    if request.args.get("open") == "celltypes":
+        # Straight into the Cell Type Builder: the step it lives in, made ready here, and the page
+        # opens the builder on it once its data is in (scimapBuilder.js, `open`).
+        cell_id = notebooks.open_celltypes(notebook_id)
+        if cell_id:
+            opening = {"tool": "celltypes", "cell": cell_id}
     runner.warm()
     # The page's first view reads the working file: start reading it now, while the page loads.
     notebooks.warm_open(notebook_id)
-    return render_template("scimap/workspace.html", data=_page_data(notebook_id=notebook_id))
+    return render_template("scimap/workspace.html", data=_page_data(notebook_id=notebook_id, opening=opening))
 
 
 # -- Cell types with strict rules: helpers the rule table calls (each only SCIMAP Pro) ---------------------------

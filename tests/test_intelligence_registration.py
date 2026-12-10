@@ -325,7 +325,8 @@ def test_an_image_the_app_hands_over_becomes_a_project_over_the_bridge(tmp_path)
 #: gating_session_start: 11_700 since `stain_check` (QC's stain check as evidence,
 #: 2026-11-23), the smallest that option can be described in.
 SCHEMA_CEILINGS = {"gating_session_start": 11_700, "render_region": 8_000,
-                   "qc_session_start": 6_500, "ai_run_session": 2_100}
+                   # ai_run_session 2_100 -> 2_250 for `dataset` (dataset-wide gating, 2026-12-08)
+                   "qc_session_start": 6_500, "ai_run_session": 2_250}
 ALL_SCHEMAS_CEILING = 72_000
 
 

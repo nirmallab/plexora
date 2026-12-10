@@ -239,6 +239,12 @@ def import_geojson():
     errors, warnings = geojson.validate_document(document, image_size=(width, height))
     if errors:
         return jsonify(success=False, error="; ".join(errors)), 400
+    image_id = _image_id_or_none(body.get('datasource'))
+    document, skipped, images = geojson.for_image(document, image_id)
+    if skipped and not document.get("features"):
+        return jsonify(success=False, error=(
+            f"none of this file's regions are on image {image_id}: it holds regions "
+            f"of {', '.join(images)}")), 400
     if warnings.get("dimension_mismatch") and not body.get("accept_dimension_mismatch"):
         return jsonify(success=False, warning="dimension_mismatch",
                        **warnings["dimension_mismatch"])
@@ -256,7 +262,8 @@ def import_geojson():
         return jsonify(success=False, error=str(exc)), 400
 
     _broadcast(body.get('datasource'), revision)
-    return jsonify(success=True, revision=revision, operation=operation, **report)
+    return jsonify(success=True, revision=revision, operation=operation,
+                   skipped_other_images=skipped, **report)
 
 
 # -- native export adapters ---------------------------------------------

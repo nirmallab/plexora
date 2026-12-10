@@ -447,3 +447,42 @@ def test_the_free_name_is_free_for_both_of_its_columns(client):
 def test_an_unknown_datasource_is_a_bad_request(client):
     response = client.post("/plugins/roi/api/map_to_cells", json={"datasource": "nope"})
     assert response.status_code == 400
+
+
+def _cohort_document():
+    """Two slides' regions in one file, as a cohort's region file holds them."""
+    def feature(image, name):
+        return {"type": "Feature", "geometry": QUADRANT,
+                "properties": {"name": name, "category": "Tumor", "image_id": image}}
+    return {"type": "FeatureCollection",
+            "plexora": {"schema_version": 1,
+                        "coordinate_space": {"type": "image_pixels", "origin": "top-left"}},
+            "features": [feature("C04", "bed C04"), feature("C06", "bed C06"),
+                         feature("C06", "margin C06")]}
+
+
+def test_a_cohort_file_imports_only_this_image_s_regions(client, monkeypatch):
+    from plexora.plugins.roi.server import routes
+
+    monkeypatch.setattr(routes, "_image_id_or_none", lambda datasource: "C04")
+    payload = post(client, "import", base_revision=0, document=_cohort_document()).get_json()
+    assert payload["success"] is True
+    assert payload["imported"] == 1
+    assert payload["skipped_other_images"] == 2
+    state = client.get("/plugins/roi/api/state?datasource=proj").get_json()
+    assert [f["name"] for f in state["features"]] == ["bed C04"]
+
+
+def test_a_file_with_no_region_on_this_image_is_refused(client, monkeypatch):
+    from plexora.plugins.roi.server import routes
+
+    monkeypatch.setattr(routes, "_image_id_or_none", lambda datasource: "C99")
+    response = post(client, "import", base_revision=0, document=_cohort_document())
+    assert response.status_code == 400
+    assert "C04, C06" in response.get_json()["error"]
+
+
+def test_a_project_with_no_image_id_takes_the_whole_file(client):
+    payload = post(client, "import", base_revision=0, document=_cohort_document()).get_json()
+    assert payload["imported"] == 3
+    assert payload["skipped_other_images"] == 0

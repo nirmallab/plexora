@@ -6,7 +6,7 @@ summary: >-
 version: 1
 applies: {mode: [st-spot, st-bin]}
 docs:
-  - {label: "SCIMAP tutorials", url: "https://scimap.xyz/tutorials/md/spatial_biology_scimap/"}
+  - {label: "SCIMAP Pro reference, by data type", url: "https://pro.scimap.xyz/api/"}
 stages:
   - {id: welcome, title: How this guide works, module: welcome, optional: true}
   - {id: prepare, title: Prepare the data, module: prepare}

@@ -1970,11 +1970,24 @@ function step(cell, ctx, values) {
       }
       renderStep();
       if (BL && BL !== L) use(BL);
+      openOnArrival(L);
     });
   }
   use(L); renderStep();
   if (BL && BL !== L) use(BL);   // the open builder keeps its own step
   return L.body;
+}
+
+/** `?open=celltypes`: the page was asked for the builder on this step. Opened once, as the step's own
+ *  buttons open it: on the tree already written (Custom), else on the knowledge base's with the choice
+ *  of starting from it or empty. */
+function openOnArrival(L) {
+  const want = window.ScimapOpening;
+  if (!want || want.tool !== "celltypes" || want.cell !== L.cell.id || want.done || !L.data) return;
+  want.done = true;
+  use(L);
+  if (S.route === "custom") openBuilder(null, null);
+  else { S.choose = true; openBuilder(fromKB(KB_TREE), null); }
 }
 
 /** Open the builder on a step from outside its body (the step's menu): no origin, so the sheet rises. */
