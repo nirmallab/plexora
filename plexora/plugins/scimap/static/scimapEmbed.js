@@ -187,6 +187,12 @@ window.ScimapEmbed = (function () {
 
     //: Past this many groups a legend has a search.
     const LEGEND_SEARCH = 12;
+    /** The least a cell's dot is over an image, in CSS pixels (times the Point size control): zoomed out to a
+     *  whole tissue a cell is under a pixel, and a dot that small reads as nothing over bright stain. */
+    const IMAGE_DOT_FLOOR = 5;
+    /** Over an image a dot is at least this share of the mean spacing between cells on screen, so it keeps
+     *  about the size of the cell under it as one zooms in (up to the 18 px every dot stops at). */
+    const IMAGE_DOT_FILL = 0.7;
 
     //: The picker's one-click colours: SCIMAP Pro's Okabe-Ito, then a grey (palette.py).
     const PICK_PRESETS = [
@@ -1014,6 +1020,7 @@ window.ScimapEmbed = (function () {
                 onView: () => this.placeDots(),
             });
             this.tissueImage = image;
+            this.gl.setStyle({ floor: IMAGE_DOT_FLOOR, fill: IMAGE_DOT_FILL });
             this.root.classList.add("has-image");
             this.imageState.channels = this.imageChannels(frame);
             this.tissue.setChannels(this.imageState.channels);
@@ -1036,7 +1043,7 @@ window.ScimapEmbed = (function () {
             if (this.chanUi) this.chanUi.hide();
             if (this.layerBar) this.layerBar.hidden = true;
             if (this.canvas) this.canvas.style.visibility = "";
-            if (this.gl) { this.gl.fit(false); }
+            if (this.gl) { this.gl.setStyle({ floor: 0, fill: 0 }); this.gl.fit(false); }
         }
 
         /** The map as drawn now, image included, as a PNG: composed from its canvases (the image's tiles, the
