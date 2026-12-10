@@ -12190,13 +12190,18 @@ p.sm-name-line { margin: 0 0 6px; }
 .sm-names-table { max-width: 680px; }
 .sm-names-table .sm-stack-head { align-items: center; display: flex; gap: 10px; }
 .sm-names-table td { font-size: 12.5px; padding-bottom: 5px; padding-top: 5px; }
-/* Over six clusters: two tables side by side across the step's width, one under the other below 880 px. */
+/* Over six clusters: two tables side by side when the card is 872 px or wider, else one table (scimapCells.namesTable). */
 .sm-names-table.is-split { max-width: none; }
-.sm-names-cols { align-items: start; column-gap: 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.sm-names-table { container-type: inline-size; }
+.sm-names-cols { align-items: start; column-gap: 32px; display: none; grid-template-columns: 1fr 1fr; }
+@container (min-width: 872px) {
+  .sm-names-table.is-split .sm-names-cols { display: grid; }
+  .sm-names-table.is-split .sm-names-one { display: none; }
+}
 .sm-names-table td.is-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
 /* Two tables side by side stay inside the card: a column never grows past its share, and a long suggestion
    ("Mixed: B cell + Smooth muscle cell") wraps rather than pushing Cells and Images out of it. */
-.sm-names-cols > .sm-table { min-width: 0; width: 100%; }
+.sm-names-cols > .sm-table, .sm-names-one > .sm-table { min-width: 0; width: 100%; }
 .sm-names-table td .is-cell { white-space: normal; }
 .sm-names-more { align-self: flex-start; background: none; border: 0; color: var(--sm-run-ink); cursor: pointer; font: inherit; font-size: 12px; padding: 2px 0; }
 .sm-names-more:hover { text-decoration: underline; }

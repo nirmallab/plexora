@@ -1115,7 +1115,7 @@ window.ScimapCells = (function () {
     function scopeSwitch(cell, ctx, note) {
         if (!note.data_id && note.review && window.ScimapQc) {
             // No reviewed subset yet: the QC review decides what leaves, and Apply switches this step to it.
-            return button("Review the flagged cells", { class: "sm-btn-sm", icon: "shield", onclick: (e) =>
+            return button("Review flagged cells", { class: "sm-btn-sm", icon: "shield", onclick: (e) =>
                 window.ScimapQc.open(ctx.ws, note.review, { origin: e.currentTarget, switch: [cell.id] }) });
         }
         return button("Use " + (note.name || "the filtered data"), { class: "sm-btn-sm", onclick: async () => {
@@ -1914,13 +1914,14 @@ window.ScimapCells = (function () {
                     "data-tooltip": "Present (at least " + Math.round((niches.presence || 0.01) * 100) + "% of the " + unit + "'s cells) in "
                         + r.present + " of " + r.n_images + " " + unit + "s; at least " + niches.min_cells + " of its cells in " + r.counted + "." },
                     r.present + " of " + r.n_images),
-                h("td" + (st ? "" : ".is-muted"), st ? { "data-tooltip": st[1] } : null, st ? st[0] : (niches.ran ? "–" : "Not checked")),
+                // Before Check stability runs the column says nothing ("Not checked" on every row): it is left out.
+                niches.ran ? h("td" + (st ? "" : ".is-muted"), st ? { "data-tooltip": st[1] } : null, st ? st[0] : "–") : null,
                 h("td", null, verdict));
         });
         const table = h("table.sm-table.sm-niche-table", null,
             h("thead", null, h("tr", null, h("th", null, "Neighborhood"), h("th", null, "Suggested name"), h("th.is-num", null, "Cells"),
                 h("th", { "data-tooltip": "The cell types that set it apart: each one's share in the neighborhood over its share of the " + unit + ", and in how many " + unit + "s it is higher." }, "Defined by"),
-                h("th.is-num", null, "In " + unit + "s"), h("th", null, "Stable"), h("th", null, ""))),
+                h("th.is-num", null, "In " + unit + "s"), niches.ran ? h("th", null, "Stable") : null, h("th", null, ""))),
             h("tbody", null, rows));
         const actions = [];
         if (niches.name_offer) {
@@ -2046,9 +2047,12 @@ window.ScimapCells = (function () {
         const more = all.length > CAP ? h("button.sm-link.sm-names-more", { type: "button",
             onclick: () => { local.namesAll = !local.namesAll; ctx.rerender(cell.id); } },
         local.namesAll ? "Show fewer" : "Show all " + all.length) : null;
+        // Split in two only where both halves fit side by side (a container query on the card, the CSS): stacked,
+        // the halves repeated the header over columns that no longer lined up. Narrow, it is one table.
         return h("div.sm-stack.sm-names-table" + (parts.length > 1 ? ".is-split" : ""), null,
             h("div.sm-stack-head", null, h("span.sm-section-label", null, "Suggested names"), N.inferred()),
-            h("div.sm-names-cols", null, parts.map(table)), more);
+            parts.length > 1 ? h("div.sm-names-cols", null, parts.map(table)) : null,
+            h("div.sm-names-one", null, table(shown)), more);
     }
 
     /** Name groups: each new label, the groups it was named from and its cells, as the Suggested names table --
