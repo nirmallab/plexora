@@ -684,6 +684,23 @@ window.ScimapGate = (function () {
         } });
         parts.push(h("label.sm-gate-log", { "data-tooltip": "Propose a gate by GMM for every marker without one, ahead of you" },
             gmmToggle.node, h("span", null, "GMM")));
+        // Every image's curve on the distribution in one switch; off goes back to the images picked before.
+        if (all.length > 1) {
+            const everyOn = chosen.length === all.length;
+            const allToggle = UI().toggle({ label: "All images", on: everyOn, onChange: (on) => {
+                if (on) {
+                    g.prevImages = chosen.slice();
+                    g.p.images = all.map((i) => i.name);
+                } else {
+                    const before = (g.prevImages || []).filter((name) => all.some((i) => i.name === name));
+                    g.p.images = before.length && before.length < all.length ? before : all.slice(0, 1).map((i) => i.name);
+                }
+                save(g, cell, ctx, ["images"]);
+                paint(view);
+            } });
+            parts.push(h("label.sm-gate-log", { "data-tooltip": "Overlay every image's distribution, one curve each" },
+                allToggle.node, h("span", null, "All images")));
+        }
         return h("div.sm-gate-bar", null, parts);
     }
 
