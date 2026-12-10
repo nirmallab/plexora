@@ -2006,7 +2006,9 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "significant", "pval", "heat", "cmap", "compare", "basis", "sample", "target_cells",
          "display", "floor", "sort", "values", "density",
          # An Image overlay's (`_overlay`).
-         "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines"}
+         "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines",
+         # The groups a legend click hid on the page: a download leaves them out (figures.hide_groups).
+         "hidden"}
 
 
 #: The most items a stored display list keeps (hidden markers, groups shown).

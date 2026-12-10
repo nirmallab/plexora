@@ -974,7 +974,21 @@ window.ScimapViews = (function () {
     function entryFor(s, p) {
         const view = viewOf(s, p.view);
         // The image the page shows, so the download draws the same one (A9b).
-        return { name: p.id, view: p.view, opts: drawOpts(s, p), title: view.name };
+        const opts = drawOpts(s, p);
+        const hidden = hiddenGroups(s.cell.id, p.id);
+        return { name: p.id, view: p.view, opts: hidden.length ? Object.assign({}, opts, { hidden }) : opts,
+            title: view.name };
+    }
+
+    // The groups hidden on the plot (a legend click): their traces' names, so the download leaves them out too.
+    function hiddenGroups(cellId, panelId) {
+        const reg = blocks.get(cellId + "/" + panelId);
+        const div = reg && reg.block.querySelector(".sm-plotly");
+        const names = new Set();
+        ((div && div.data) || []).forEach((t) => {
+            if ((t.visible === "legendonly" || t.visible === false) && t.name != null && t.name !== "") names.add(String(t.name));
+        });
+        return Array.from(names);
     }
 
     function download(anchor, s, p) {
@@ -1191,6 +1205,6 @@ window.ScimapViews = (function () {
     return {
         grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, show, setOpt, reset, add, remove,
         select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker,
-        selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, focus,
+        selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, focus, entryFor,
     };
 })();

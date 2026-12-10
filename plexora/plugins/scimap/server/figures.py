@@ -173,7 +173,6 @@ def top_markers(spec, data) -> list:
     each feature once. The page and the download pick the same list."""
     import os
 
-    from plexora.plugins.scimap.server.adapter import scimappro
 
     r = spec.get("resolved") or {}
     top = r.get("top") or {}
@@ -584,14 +583,62 @@ def profile_entry(spec, data, c, eff) -> dict:
                     "# SCIMAP Pro's binned profile, drawn as lines (no pl function draws it)"}
 
 
-def profile_export(spec, data, c, work, fmt) -> bytes:
-    """The profile as a file: the same lines as the page, through matplotlib."""
+def profile_export(spec, data, c, work, fmt, hidden=()) -> bytes:
+    """The profile as a file: the same lines as the page (less the images a
+    legend click hid), through matplotlib, in SCIMAP Pro's theme -- its fonts,
+    its palette for the images, its legend outside the axes, its sizing and
+    its export at the designed size."""
+    feature, lines = _profile_lines(spec, data)
+    every = [str(line["image"]) for line in lines]   # colours over every image: a hidden one moves none
+    gone = {str(v) for v in hidden or ()}
+    lines = [line for line in lines if str(line["image"]) not in gone] or lines
+    xtitle, ytitle = _profile_axes(c, feature)
+    try:
+        from scimappro.pl._export import exportFigure
+        from scimappro.pl._layout import figureSize, legendHandles, legendPlan, panelGrid, placeLegend
+        from scimappro.pl._theme import categoryColors, style
+    except ImportError:  # an older SCIMAP Pro: matplotlib's own look
+        return _profile_plain(spec, lines, xtitle, ytitle, fmt)
+    import tempfile
+
+    import pandas as pd
+
+    names = [str(line["image"]) for line in lines]
+    with style():
+        legend = len(lines) > 1
+        ncol, reserved, _ = legendPlan(names, "distribution", title="Image") if legend else (1, 0.0, None)
+        layout = figureSize("distribution", 1, legendWidth=reserved, verbose=False)
+        fig, grid = panelGrid(1, 1, layout.figsize)
+        ax = grid[0][0]
+        colors = ({str(k): v for k, v in categoryColors(pd.Series(every, dtype="category")).items()}
+                  if legend else {})
+        for line, name in zip(lines, names):
+            ys = [float("nan") if v is None else v for v in line["y"]]
+            ax.plot(line["x"], ys, marker="o", markersize=3, linewidth=1.2, label=name,
+                    color=colors.get(name) if legend else None)
+        ax.set_xlabel(xtitle)
+        ax.set_ylabel(ytitle)
+        if spec["kwargs"].get("log"):
+            _log_axis(ax, "x")
+        if spec.get("title"):
+            ax.set_title(str(spec["title"]), loc="left")
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        if legend:
+            handles, labels = legendHandles({n: colors[n] for n in names}, "line")
+            placeLegend(ax, handles, labels, title="Image", where="right", ncol=ncol)
+        with tempfile.TemporaryDirectory(prefix="scimap-fig-") as folder:
+            path = f"{folder}/profile.{fmt}"
+            exportFigure(fig, path, dpi=300)
+            with open(path, "rb") as handle:
+                return handle.read()
+
+
+def _profile_plain(spec, lines, xtitle, ytitle, fmt) -> bytes:
     import io
 
     from matplotlib.figure import Figure
 
-    feature, lines = _profile_lines(spec, data)
-    xtitle, ytitle = _profile_axes(c, feature)
     fig = Figure(figsize=(5.0, 3.6))
     ax = fig.subplots()
     for line in lines:
@@ -606,7 +653,8 @@ def profile_export(spec, data, c, work, fmt) -> bytes:
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     if len(lines) > 1:
-        ax.legend(frameon=False, fontsize=8, title="Image", title_fontsize=8)
+        ax.legend(frameon=False, fontsize=8, title="Image", title_fontsize=8, loc="center left",
+                  bbox_to_anchor=(1.02, 0.5))
     out = io.BytesIO()
     fig.savefig(out, format=fmt, dpi=300, bbox_inches="tight")
     return out.getvalue()
@@ -1168,7 +1216,7 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
     stem = f"{eff.get('label') or tool_id}_{spec['name']}"
     source = data if data is not None else path
     if spec.get("kind") == "lines":
-        return profile_export(spec, source, c, work, fmt), f"{stem}.{fmt}"
+        return profile_export(spec, source, c, work, fmt, (opts or {}).get("hidden")), f"{stem}.{fmt}"
     # The same view spec as the page: the same features, in the same order (A8).
     spec = prepare(spec, source)
     # Sized from what it shows (A9b, OWNER-01): its item count, its point size.
@@ -1181,10 +1229,68 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
         if not files:
             raise RuntimeError("SCIMAP Pro wrote no figure.")
         figure = made[0] if isinstance(made, tuple) else None
-        if figure is not None and download_words(figure, spec):
-            # The page's words on the download (INTERPRETATION-R5-17), written again over SCIMAP Pro's file.
+        hidden = [str(v) for v in (opts or {}).get("hidden") or []]
+        changed = bool(hidden) and figure is not None and hide_groups(figure, hidden)
+        if figure is not None and (download_words(figure, spec) or changed):
+            # The page's words on the download (INTERPRETATION-R5-17), and the groups hidden there left out,
+            # written again over SCIMAP Pro's file.
             _rewrite(figure, files[0])
         return files[0].read_bytes(), files[0].name
+
+
+def hide_groups(figure, hidden) -> bool:
+    """Leave out of a matplotlib figure the groups hidden on the page: their
+    points, bars and lines, and their legend entries. The rest is drawn as it
+    was (a stacked share keeps its height: as on the page, a hidden group is
+    not drawn, not taken out of the totals). Returns whether anything changed."""
+    wanted = {str(v) for v in hidden}
+    changed = False
+
+    def off(artist):
+        nonlocal changed
+        if artist.get_visible():
+            artist.set_visible(False)
+            changed = True
+
+    for ax in figure.axes:
+        for artist in list(ax.collections) + list(ax.lines):
+            if str(artist.get_label()) in wanted:
+                off(artist)
+        for container in ax.containers:
+            if str(container.get_label()) in wanted:
+                for artist in container:
+                    off(artist)
+    legends = [(ax, ax.get_legend()) for ax in figure.axes] + [(figure, leg) for leg in list(figure.legends)]
+    for owner, leg in legends:
+        if leg is None:
+            continue
+        texts = [t.get_text() for t in leg.get_texts()]
+        if not any(t in wanted for t in texts):
+            continue
+        keep = [(h, t) for h, t in zip(leg.legend_handles, texts) if t not in wanted]
+        title = leg.get_title().get_text()
+        size = leg.get_texts()[0].get_fontsize() if leg.get_texts() else None
+        # The anchor in the owner's own coordinates: in pixels it would stay behind when the export refits the
+        # figure, and the legend would land off the page.
+        frame = owner.transAxes if owner is not figure else figure.transFigure
+        box = leg.get_bbox_to_anchor().transformed(frame.inverted())
+        made = dict(loc=leg._loc, bbox_to_anchor=(box.x0, box.y0, box.width, box.height),  # noqa: SLF001
+                    bbox_transform=frame, ncols=leg._ncols, frameon=leg.get_frame_on(),  # noqa: SLF001
+                    title=title or None, fontsize=size,
+                    title_fontsize=leg.get_title().get_fontsize() if title else None,
+                    handlelength=leg.handlelength, handletextpad=leg.handletextpad,
+                    labelspacing=leg.labelspacing, borderaxespad=leg.borderaxespad,
+                    columnspacing=leg.columnspacing, borderpad=leg.borderpad)
+        if owner is figure:
+            leg.remove()
+            if keep:
+                figure.legend([h for h, _ in keep], [t for _, t in keep], **made)
+        else:
+            leg.remove()
+            if keep:
+                owner.legend([h for h, _ in keep], [t for _, t in keep], **made)
+        changed = True
+    return changed
 
 
 def _rewrite(figure, path) -> None:
@@ -1428,6 +1534,28 @@ def _layout_module():
         return None
 
 
+def _violin_groups(kw, path) -> int:
+    """How many groups a violin draws: the group column's values in the images it shows, read from the
+    file (one obs column). Without the file, the colours the call carries, else 8."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import results
+
+    group = kw.get("groupBy")
+    if not group:
+        return 1
+    try:
+        values = results.obs_column(path, group)
+        images = kw.get("subset")
+        if images:
+            shown = results.obs_column(path, kw.get("imageId") or "imageid").astype(str)
+            values = values[np.isin(shown, [str(i) for i in images])]
+        kept = [v for v in values if v is not None and v == v and str(v) not in ("", "nan")]
+        return max(1, len(set(map(str, kept))))
+    except Exception:  # noqa: BLE001 -- a size only
+        return len(kw.get("customColors") or {}) or 8
+
+
 def export_layout(spec, work, opts=None, path=None) -> dict:
     """The size arguments a download passes, from what the page shows: a dot
     plot's pitch from its item count and its dot size from the page's point
@@ -1457,7 +1585,7 @@ def export_layout(spec, work, opts=None, path=None) -> dict:
         if install.has_param("pl.violin", "ncols"):
             out["ncols"] = 1
             # As wide as the groups need (the page's own proportions), a short panel per marker.
-            groups = len(kw.get("customColors") or {}) or 8
+            groups = _violin_groups(kw, path or work.get("path"))
             out["figsize"] = (round(min(9.0, max(5.0, 0.4 * groups + 1.4)), 2),
                               round(2.3 * len(kw["keys"]) + 1.0, 2))
     elif fn in views.SCATTER_FNS:

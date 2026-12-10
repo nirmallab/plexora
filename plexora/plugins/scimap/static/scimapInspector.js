@@ -615,6 +615,8 @@ window.ScimapInspector = (function () {
             const cell = s.cell;
             const entry = () => {
                 const now = V().current() || cur;
+                // The page's own download entry: the shown image, and the groups a legend click hid.
+                if (V().entryFor) return V().entryFor(now.s, now.p);
                 return { name: now.p.id, view: now.p.view, opts: now.p.opts, title: now.view.name };
             };
             const formats = view.kind === "table" || view.kind === "rows" ? [] : ["png", "svg", "pdf"];
