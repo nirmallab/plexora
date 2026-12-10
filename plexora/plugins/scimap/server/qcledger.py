@@ -219,8 +219,9 @@ def _cycle_suggestion(found, cycles, images, markers):
             finding["suggest"] = "keep"
             finding["suggest_why"] = (
                 f"SCIMAP Pro's cut (the last cycle where every image keeps {share}% of its nuclei) is cycle {through} "
-                f"here, which keeps {kept} of {len(markers)} markers: the loss is too broad for one cut. Compare the "
-                "options, or keep these cells and read late-cycle markers with care.")
+                f"here, which keeps {kept} of {len(markers)} markers: the loss is too broad for one cut. Compare "
+                "removing the lost cells with removing the images that lost the most, or keep these cells and read "
+                "late-cycle markers with care.")
             return
     if notes:
         finding["suggest_why"] = finding["suggest_why"] + " " + " ".join(notes)

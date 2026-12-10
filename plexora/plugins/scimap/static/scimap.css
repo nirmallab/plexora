@@ -7389,24 +7389,16 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 }
 /* Lost across cycles: the cycle kept through (scimapCells.cyclePanel, drawn on the QC review's cycles finding). */
 .sm-cycles {
+    --sm-cycles-lost: #e9b45a;
     display: flex;
     flex-direction: column;
     gap: 8px;
     max-width: 100%;
 }
-.sm-cycles-options {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-.sm-cycles-option.is-active {
-    background: var(--surface-3);
-    color: var(--text-primary);
-    font-weight: 600;
-}
 .sm-cycles-pick {
     align-items: center;
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
 }
 .sm-cycles-pick-label {
@@ -7469,34 +7461,17 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     stroke-linejoin: round;
     stroke-width: 1.5;
 }
-.sm-cycles-dot {
-    cursor: pointer;
-    fill: var(--text-secondary);
-    fill-opacity: 0.7;
-}
 .sm-cycles-line.is-low {
     opacity: 1;
     stroke: var(--sm-warn-dot);
-}
-.sm-cycles-dot.is-low {
-    fill: var(--sm-warn-dot);
-    fill-opacity: 1;
 }
 .sm-cycles-line.is-out {
     opacity: 0.35;
     stroke-dasharray: 2 3;
 }
-.sm-cycles-dot.is-out {
-    fill: none;
-    stroke: var(--text-muted);
-}
 .sm-cycles-line.is-hover {
     opacity: 1;
     stroke-width: 3;
-}
-.sm-cycles-dot.is-hover {
-    stroke: var(--sm-ink);
-    stroke-width: 1.5;
 }
 .sm-cycles-hit {
     cursor: pointer;
@@ -7555,6 +7530,236 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 }
 .sm-cycles-warn {
     color: var(--sm-warn-ink);
+    margin: 0;
+}
+.sm-cycles-axis.is-line {
+    fill: var(--sm-warn-ink);
+}
+/* The cycle kept through, up to 4 cycles: one button each. */
+.sm-cycles-seg {
+    background: var(--surface-2);
+    border-radius: 8px;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+}
+.sm-cycles-seg-btn {
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    min-height: 32px;
+    padding: 0 12px;
+}
+.sm-cycles-seg-btn:hover {
+    color: var(--text-primary);
+}
+.sm-cycles-seg-btn.is-on {
+    background: var(--surface-1);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+    color: var(--text-primary);
+    font-weight: 600;
+}
+.sm-cycles-seg-btn.is-failed {
+    color: var(--sm-warn-ink);
+}
+.sm-cycles-seg-btn:focus-visible {
+    box-shadow: var(--sm-focus-ring);
+    outline: none;
+}
+/* Each image at the cycle kept through: a bar each up to 12 images, a ranked column each past that. */
+.sm-cycles-images {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+}
+.sm-cycles-images-head {
+    align-items: baseline;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    justify-content: space-between;
+}
+.sm-cycles-images-head strong {
+    color: var(--text-primary);
+    font-size: 13px;
+}
+.sm-cycles-images-head span {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+.sm-cycles-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.sm-cycles-row {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    cursor: pointer;
+    display: grid;
+    font: inherit;
+    gap: 12px;
+    grid-template-columns: minmax(80px, 160px) minmax(0, 1fr) 190px;
+    padding: 4px 6px;
+    text-align: left;
+}
+.sm-cycles-row:hover,
+.sm-cycles-row.is-hover {
+    background: var(--surface-2);
+}
+.sm-cycles-row:focus-visible {
+    box-shadow: var(--sm-focus-ring);
+    outline: none;
+}
+.sm-cycles-row-name {
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sm-cycles-row.is-out .sm-cycles-row-name {
+    color: var(--text-muted);
+}
+.sm-cycles-bar {
+    background: var(--sm-cycles-lost);
+    border-radius: 3px;
+    display: block;
+    height: 14px;
+    position: relative;
+}
+.sm-cycles-row.is-out .sm-cycles-bar {
+    background: var(--surface-1);
+    border: 1px dashed var(--text-muted);
+}
+.sm-cycles-bar-kept {
+    background: var(--sm-ink);
+    border-radius: 3px 0 0 3px;
+    bottom: 0;
+    display: block;
+    left: 0;
+    position: absolute;
+    top: 0;
+}
+.sm-cycles-bar-line {
+    border-left: 1.5px dashed var(--sm-warn-ink);
+    bottom: -3px;
+    display: block;
+    position: absolute;
+    top: -3px;
+}
+.sm-cycles-row-note {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.sm-cycles-row.is-low .sm-cycles-row-note,
+.sm-cycles-row.is-out .sm-cycles-row-note {
+    color: var(--sm-warn-ink);
+}
+.sm-cycles-rank {
+    display: block;
+    height: auto;
+    width: 100%;
+}
+.sm-cycles-col {
+    cursor: pointer;
+}
+.sm-cycles-col-lost {
+    fill: var(--sm-cycles-lost);
+}
+.sm-cycles-col-kept {
+    fill: var(--sm-ink);
+}
+.sm-cycles-col-out {
+    fill: var(--surface-1);
+    stroke: var(--text-muted);
+    stroke-dasharray: 2 2;
+}
+.sm-cycles-col.is-hover .sm-cycles-col-kept,
+.sm-cycles-col:hover .sm-cycles-col-kept {
+    opacity: 0.7;
+}
+.sm-cycles-legend {
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 6px 16px;
+}
+.sm-cycles-key {
+    align-items: center;
+    display: inline-flex;
+    gap: 6px;
+}
+.sm-cycles-swatch {
+    border-radius: 2px;
+    display: inline-block;
+    height: 10px;
+    width: 14px;
+}
+.sm-cycles-swatch.is-kept { background: var(--sm-ink); }
+.sm-cycles-swatch.is-lost { background: var(--sm-cycles-lost); }
+.sm-cycles-swatch.is-out { background: var(--surface-1); border: 1px dashed var(--text-muted); }
+.sm-cycles-swatch.is-line { border-radius: 0; border-top: 1.5px dashed var(--sm-warn-ink); height: 0; }
+/* Sample groups under the ranked columns (Tol muted). */
+.sm-cycles .is-g0 { background: #332288; fill: #332288; }
+.sm-cycles .is-g1 { background: #88ccee; fill: #88ccee; }
+.sm-cycles .is-g2 { background: #44aa99; fill: #44aa99; }
+.sm-cycles .is-g3 { background: #999933; fill: #999933; }
+.sm-cycles .is-g4 { background: #cc6677; fill: #cc6677; }
+.sm-cycles .is-g5 { background: #aa4499; fill: #aa4499; }
+.sm-cycles-groups {
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+    padding-top: 10px;
+}
+.sm-cycles-groups > strong {
+    color: var(--text-primary);
+    font-size: 13px;
+}
+.sm-cycles-groups-table {
+    border-collapse: collapse;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    width: 100%;
+}
+.sm-cycles-groups-table th,
+.sm-cycles-groups-table td {
+    padding: 5px 8px 5px 0;
+    text-align: left;
+}
+.sm-cycles-groups-table thead th {
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+}
+.sm-cycles-groups-table tbody th {
+    color: var(--text-primary);
+    font-weight: 500;
+}
+.sm-cycles-groups-table td.is-uneven {
+    color: var(--sm-warn-ink);
+    font-weight: 600;
+}
+.sm-cycles-groups-said {
+    color: var(--text-secondary);
+    font-size: 12px;
     margin: 0;
 }
 /* UX-R5-04: the leave-out, once applied, with the data the next steps use. */

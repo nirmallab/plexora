@@ -135,6 +135,7 @@
 .sm-qr-hist-fig { margin: 0; }
 .sm-qr-hist, .sm-qr-strip { display: block; height: auto; width: 100%; }
 .sm-qr-sheet .sm-cycles-plot { max-width: none; }
+.sm-qr-sheet .sm-cycles { --sm-cycles-lost: var(--qr-flag); }
 .sm-qr-hist-pass { fill: var(--qr-pass); }
 .sm-qr-hist-flag { fill: var(--qr-flag); }
 .sm-qr-hist-zone { fill: var(--qr-flag-soft); }
@@ -359,6 +360,24 @@
 .sm-qr-choice.is-exclude.is-on { background: var(--qr-flag); border-color: var(--qr-flag); color: #fff; }
 .sm-qr-choice.is-keep.is-on { background: var(--qr-keep); border-color: var(--qr-keep); color: #fff; }
 .sm-qr-choice:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+/* Lost across cycles: two ways to remove, each a card under the question; Keep every cycle stays beside it. */
+.sm-qr-cyc-options { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-top: 14px; }
+.sm-qr-cyc-opt {
+    align-items: flex-start; background: var(--surface-1); border: 1.5px solid var(--border-strong); border-radius: 10px; color: var(--text-primary);
+    cursor: pointer; display: flex; flex-direction: column; font: inherit; gap: 4px; padding: 12px 14px; text-align: left;
+    transition: border-color 120ms var(--qr-ease), box-shadow 120ms var(--qr-ease);
+}
+.sm-qr-cyc-opt:hover:not(:disabled) { box-shadow: 0 2px 6px rgba(15, 23, 42, .10); }
+.sm-qr-cyc-opt.is-on { border-color: var(--qr-flag); box-shadow: 0 0 0 1px var(--qr-flag); }
+.sm-qr-cyc-opt:disabled { cursor: default; opacity: .55; }
+.sm-qr-cyc-opt:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-qr-cyc-opt-title { align-items: center; color: var(--qr-flag-ink); display: inline-flex; font-size: 14px; font-weight: 650; gap: 6px; }
+.sm-qr-cyc-opt-counts { color: var(--text-primary); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sm-qr-cyc-opt-said { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.sm-qr-cyc-cols { align-items: flex-end; display: flex; gap: 2px; height: 32px; margin-top: 6px; width: 100%; }
+.sm-qr-cyc-col { background: var(--qr-flag); border-radius: 1px; flex: 1 1 0; height: 100%; max-width: 14px; min-width: 1px; position: relative; }
+.sm-qr-cyc-col.is-out { background: transparent; border: 1px dashed var(--qr-dim); }
+.sm-qr-cyc-col-kept { background: var(--sm-ink); bottom: 0; left: 0; position: absolute; right: 0; }
 .sm-qr-suggest { align-items: flex-start; color: var(--text-secondary); display: flex; font-size: 13px; gap: 8px; line-height: 1.5; margin: 0; }
 .sm-qr-suggest strong { color: var(--sm-ink); }
 .sm-qr-suggest svg, .sm-qr-impact svg, .sm-qr-other svg { flex: none; margin-top: 3px; }
