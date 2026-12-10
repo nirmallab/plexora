@@ -848,7 +848,7 @@ functions:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,
       io.readVisium, io.stackObs, io.toSpatialData, io.toZarr, io.repackH5ad, io.checkIntegrity, io.describeColumns,
       io.exportCells, io.exportObs, io.exportResults]
-    viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.viewImage]
+    viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.toPlexora, hl.viewImage]
     the tutorials' example data, which a notebook in Plexora does not need: [io.fetchExampleData]
     plots of analyses the notebook does not offer: [pl.cohortDesign, pl.featureAssociation,
       pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]

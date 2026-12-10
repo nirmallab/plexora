@@ -76,8 +76,7 @@ TEXT = {
     "cluster": {"summary": "Groups {units} by their {feature} expression.",
                 "fields": {"markers": {"label": "{Features}"}}},
     "umap": {"summary": "A two-dimensional map of the {units} by expression."},
-    "markers": {"summary": "The {features} that set each cluster apart from the rest: what to read before "
-                           "naming it.",
+    "markers": {"summary": "The {features} that set each cluster apart. Read before naming.",
                 "fields": {"method": {"help": "Which statistic ranks the {features}. Cells are the unit, so it "
                                               "describes the groups and tests nothing."}}},
     "composition": {"name": "{Unit} composition", "summary": "How many {units} of each kind, per {sample}, ROI or "
@@ -92,25 +91,22 @@ TEXT = {
                     "fields": {"source": {"label": "{Unit} labels"}}},
     "neighborhoods": {"summary": "Finds recurring mixtures of {unit} kinds around each {unit}.",
                       "fields": {"source": {"label": "{Unit} labels"}}},
-    "compare": {"summary": "Tests whether a share, a {feature}, a measure or a spatial result differs between "
-                           "groups of samples, counting each sample once.",
+    "compare": {"summary": "Tests a share, {feature}, measure or spatial result between sample groups, "
+                           "counting each sample once.",
                 "fields": {"markers": {"label": "{Features}", "help": "Leave empty to compare every {feature}."}}},
-    "regions": {"summary": "Labels each {unit} with the ROI it is in. Draw ROIs in the viewer or on the tissue "
-                           "map, or bring them in from Plexora or external tools. Follows the viewer: an ROI drawn, "
-                           "reshaped or deleted there updates the labels."},
-    "subset": {"summary": "Keeps the {units} that meet your conditions, as data of its own for the steps that "
-                          "follow. Nothing is deleted."},
+    "regions": {"summary": "Labels each {unit} with its ROI. Draw ROIs here or in the viewer, or import "
+                           "them; kept in sync."},
+    "subset": {"summary": "Keeps the matching {units} as data for later steps. Nothing is deleted."},
     "region_enrichment": {"summary": "Which {identity}s are over- or under-represented in each ROI, "
                                      "{sample} by {sample}.",
                           "fields": {"source": {"label": "{Unit} labels"}}},
-    "quality": {"summary": "Flags {units} that image QC left out, {units} alone or in pile-ups, {units} of "
-                           "odd size or with a faint nuclear stain, and on cyclic imaging {units} whose nucleus is "
-                           "gone by a later cycle. Nothing is deleted.",
+    "quality": {"summary": "Flags {units} image QC left out, isolated or crowded {units}, odd sizes, faint "
+                           "nuclei, and nuclei lost in later cycles. Nothing is deleted.",
                 "fields": {"radius": {"help": "How far around each {unit} its neighbors are counted."},
                            "strict": {"help": "How far from its {sample}'s usual crowding, size and stain a "
                                               "{unit} must be to be flagged."},
-                           "image_qc": {"help": "Flag the {units} the viewer's image QC excluded (artifacts, blur, "
-                                                "lost tissue). {Sample}s with no QC are skipped."},
+                           "image_qc": {"help": "Flag the {units} image QC excluded (artifacts, blur, lost tissue). "
+                                                "{Sample}s with no QC are skipped."},
                            "cells": {"help": "Flag {units} far from their {sample}'s usual size and nuclear stain "
                                              "(on spatial RNA, transcripts and control share). Also flags "
                                              "{sample}s whose {units} differ as a whole."},
@@ -127,8 +123,8 @@ TEXT = {
     "aggregates": {"summary": "Patches where one {identity} fills most of each {unit}'s neighborhood, such as "
                               "tumor nests or lymphoid aggregates. Writes a column to group by; no test.",
                    "fields": {"source": {"label": "{Unit} labels"}}},
-    "hotspots": {"summary": "Where a {identity} or a {feature} is locally concentrated, or sparse, with a p-value "
-                            "per {unit} (Getis-Ord), each {unit} against the rest of its own {sample}.",
+    "hotspots": {"summary": "Where a {identity} or {feature} is concentrated or sparse, a p-value per {unit} "
+                            "(Getis-Ord, per {sample}).",
                  "fields": {"source": {"label": "{Unit} labels"}, "marker": {"label": "{Feature}"}}},
     "gradients": {"summary": "How each {feature} changes with distance from a structure, such as an ROI or a "
                              "{identity}, each {sample} on its own.",
@@ -136,16 +132,14 @@ TEXT = {
                                          "help": "The {features} scored for a rise or fall with distance. Leave "
                                                  "empty for every {feature}."},
                              "labels": {"label": "{Identity}s",
-                                        "help": "For the By cell type view: how far each {identity} sits from the "
-                                                "structure. Trends are scored for {features} only."}}},
+                                        "help": "By cell type view only: each {identity}'s distance from the "
+                                                "structure. Only {features} get a trend score."}}},
     "boundary": {"summary": "The {units} on the interface between two regions, and what each interface is made "
                             "of, each {sample} on its own. No test.",
                  "fields": {"labels": {"label": "{Unit} labels"}}},
-    "mixed_model": {"summary": "Whether a share or a spatial result differs between groups when several {sample}s "
-                               "come from each patient: every {sample} kept, each patient its own baseline, counting "
-                               "each patient once."},
-    "fold_change": {"summary": "How much more of each {identity} a sample, or a group of samples, has than a "
-                               "reference, as a ratio of shares. No test.",
+    "mixed_model": {"summary": "Group differences with several {sample}s per patient, counting each patient "
+                               "once."},
+    "fold_change": {"summary": "Each {identity}'s share against a reference, as a ratio. No test.",
                     "fields": {"source": {"label": "{Unit} labels"}}},
     "svg": {"name": "Spatially variable {features}",
             "summary": "Ranks the {features} whose expression is patterned in the tissue, each {sample} on its own.",
