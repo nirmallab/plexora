@@ -747,6 +747,16 @@ window.ScimapWorkspace = (function () {
                 this.subsetsRestored = true;
                 setTimeout(() => { if (!this.destroyed) window.ScimapSubsetSheet.restore(this); }, 300);
             }
+            // So was the ROIs sheet (scimapRegions.js): at once, not after the server's answer (afterViewer then finds it open).
+            if (!this.regionsRestored && window.ScimapRegions && !this.setupOpen && (this.view.working || {}).exists) {
+                this.regionsRestored = true;
+                setTimeout(() => { if (!this.destroyed) window.ScimapRegions.reopenSheet(this); }, 300);
+            }
+            // So was View data (scimapData.js), on its data and tab.
+            if (!this.dataViewRestored && window.ScimapData && window.ScimapData.restore && !this.setupOpen) {
+                this.dataViewRestored = true;
+                setTimeout(() => { if (!this.destroyed) window.ScimapData.restore(this); }, 300);
+            }
             // So was the QC review (scimapQc.js).
             if (!this.qcRestored && window.ScimapQc && !this.setupOpen) {
                 this.qcRestored = true;

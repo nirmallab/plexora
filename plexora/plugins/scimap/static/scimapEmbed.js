@@ -195,12 +195,13 @@ window.ScimapEmbed = (function () {
      *  about the size of the cell under it as one zooms in (up to the 18 px every dot stops at). */
     const IMAGE_DOT_FILL = 0.7;
 
-    //: The picker's one-click colours: SCIMAP Pro's Okabe-Ito, then a grey (palette.py).
+    //: The picker's one-click colours: SCIMAP Pro's Okabe-Ito, then a grey (palette.py), then black and white.
     const PICK_PRESETS = [
         { label: "Blue", hex: "#0072b2" }, { label: "Orange", hex: "#c68800" }, { label: "Green", hex: "#009e73" },
         { label: "Pink", hex: "#cc79a7" }, { label: "Sky blue", hex: "#4a9ccb" }, { label: "Vermilion", hex: "#d55e00" },
         { label: "Olive", hex: "#9f9728" }, { label: "Grey", hex: "#606060" }, { label: "Red", hex: "#d62728" },
-        { label: "Purple", hex: "#aa40fc" }, { label: "Brown", hex: "#8c564b" }, { label: "Black", hex: "#222222" },
+        { label: "Purple", hex: "#aa40fc" }, { label: "Brown", hex: "#8c564b" }, { label: "Black", hex: "#000000" },
+        { label: "White", hex: "#ffffff" },
     ];
 
     /** A legend swatch that opens core's colour picker (ColorSwatchPicker, as everywhere in Plexora). */

@@ -466,7 +466,9 @@
 .sm-rg-canvas { flex: 1; min-height: 0; min-width: 0; position: relative; }
 .sm-rg-keycol { flex: none; max-width: 250px; min-width: 184px; overflow: auto; padding: 12px 12px 12px 0; width: 24%; }
 .sm-rg-keycol[hidden] { display: none; }
-.sm-rg-keycol .sm-emb-legcol { max-width: none; min-width: 0; width: 100%; }
+/* The key fills its column, named groups or not (the Embed's own column takes a share of its plot instead). */
+.sm-rg-keycol .sm-emb-legcol,
+.sm-rg-keycol .sm-emb-legcol:has(.sm-emb-legend.has-names) { max-width: none; min-width: 0; width: 100%; }
 @media (max-width: 900px) {
     .sm-rg-keycol { display: none; }
     .sm-rg-top .sm-rg-barbtn span { display: none; }

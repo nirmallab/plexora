@@ -87,6 +87,17 @@ window.ScimapRegionSheet = (function () {
     function writeMode(v) {
         try { window.localStorage.setItem(MODE_KEY, v); } catch (err) { /* private mode: this session only */ }
     }
+    // What the map is coloured by, per notebook: a reload or a reopened sheet colours it the same way again.
+    const COLOR_KEY = "plexora:scimap-regions:color:";
+    function readColor(nbId) {
+        try { return window.localStorage.getItem(COLOR_KEY + nbId) || ""; } catch (err) { return ""; }
+    }
+    function writeColor(nbId, column) {
+        try {
+            if (column) window.localStorage.setItem(COLOR_KEY + nbId, column);
+            else window.localStorage.removeItem(COLOR_KEY + nbId);
+        } catch (err) { /* this session only */ }
+    }
 
     function writePoint(v) {
         try { window.localStorage.setItem(POINT_KEY, String(v)); } catch (err) { /* this session only */ }
@@ -441,7 +452,10 @@ window.ScimapRegionSheet = (function () {
                 const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/embedding");
                 S.info = answer.embedding;
             } catch (err) { S.info = null; }
-            if (current === api) paintDock();
+            if (current !== api) return;
+            const kept = readColor(nbId);
+            if (kept && !S.colorBy && S.info) setColorBy(kept, { quiet: true });
+            else paintDock();
         }
 
         /** Every other image's counts, one at a time behind the first, so no row waits for its image to be opened. */
@@ -1698,8 +1712,10 @@ window.ScimapRegionSheet = (function () {
             recolor();
         }
 
-        async function setColorBy(column) {
+        async function setColorBy(column, opts) {
             S.colorBy = column || "";
+            const quiet = Boolean(opts && opts.quiet);
+            if (!quiet) writeColor(nbId, S.colorBy);
             const mine = ++S.colorSeq;
             if (S.colorBy && !S.colorData.has(S.colorBy)) {
                 paintDock(true);
@@ -1709,7 +1725,9 @@ window.ScimapRegionSheet = (function () {
                     if (S.colorData.size > 6) S.colorData.delete(S.colorData.keys().next().value);
                 } catch (err) {
                     if (mine !== S.colorSeq) return;
-                    ws.toast(err.message);
+                    // A kept column the data no longer has: the map is coloured by its ROIs, and the choice is forgotten.
+                    if (quiet) writeColor(nbId, "");
+                    else ws.toast(err.message);
                     S.colorBy = "";
                 }
             }

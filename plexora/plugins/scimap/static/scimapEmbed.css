@@ -2379,9 +2379,13 @@
     --glass-ink: rgba(255, 255, 255, 0.94);
 }
 
+/* A shadow under the text only over the image, where it has to read on bright stain; the light cards have none. */
+.has-image .sm-glass {
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
 .sm-glass {
     background: var(--glass-idle-bg);
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
     border: 1px solid var(--glass-idle-edge);
     border-radius: 10px;
     color: var(--glass-ink);
