@@ -189,6 +189,8 @@ window.ScimapApi = (function () {
         drawView: (id, cid, view, opts, compute) => request("POST", cell(id, cid) + "/draw", { view, opts: opts || {}, compute: Boolean(compute) }),
         lasso: (id, cid, polygon, color) => request("POST", cell(id, cid) + "/lasso", { polygon, color }),
         show: (id, cid, body) => request("POST", cell(id, cid) + "/view", body || {}),
+        /** A map that is no step's (View data, ROIs, Subsets) in the image viewer. */
+        showMap: (id, body) => request("POST", nb(id) + "/view", body || {}),
         column: (id, name, cell) => request("GET", nb(id) + "/column?name=" + encodeURIComponent(name)
             + (cell ? "&cell=" + encodeURIComponent(cell) : "")),
         estimate: (id) => request("GET", nb(id) + "/export/estimate"),

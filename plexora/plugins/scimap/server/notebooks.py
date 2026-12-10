@@ -4613,23 +4613,34 @@ def lasso(notebook_id, cell_id, polygon, color=None) -> dict:
 
 
 def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project=None, cells=None,
-                   image=None) -> dict:
+                   image=None, column=None, data_id=None) -> dict:
     """Record what to colour, and where to open the viewer. `cells`: a bitmask
     over the working file's rows the page chose (Gate cells' quadrant), kept
     as the step's selection first. `image`: the image value the page is
-    showing; the viewer opens that image's project."""
+    showing; the viewer opens that image's project. `column`: the category
+    column a map is coloured by now (its Color by), in place of the step's own;
+    with no `cell_id` (a map that is no step's: View data, ROIs, Subsets) the
+    viewer is opened on the notebook's data `data_id` with it."""
     from plexora.plugins.scimap.server import images as _images
 
     document = store.load(notebook_id)
-    cell = _find(document, cell_id)
-    run = _shown_run(cell)
-    work = work_for(document, cell_id)
+    cell = _find(document, cell_id) if cell_id else None
+    run = _shown_run(cell) if cell else None
+    work = work_for(document, cell_id) if cell_id else work_of(document, data_id or MAIN)
     if not work.get("exists"):
         raise RunError("invalid_input", "Prepare the data first.")
-    tool_id = cell["tool"]
+    if column is not None:
+        known = {c.get("name") for c in work.get("columns") or [] if isinstance(c, dict)}
+        if str(column) not in known:
+            raise RunError("invalid_input", f"There is no column {column!r} in these cells.")
+        column = str(column)
+    chosen_column = column
+    tool_id = cell["tool"] if cell else None
     effective = (run or {}).get("effective") or {}
     column = None
-    if tool_id in tools.LABEL_TOOLS:
+    if tool_id is None:
+        pass
+    elif tool_id in tools.LABEL_TOOLS:
         column = effective.get("label")
     elif tool_id in ("composition", "expression", "distance", "interaction", "markers", "compare", "association",
                      "survival", "mixed_model", "fold_change"):
@@ -4660,17 +4671,21 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         column = _umap_color(cell, document, work)
     elif tool_id == "quality":
         column = effective.get("label")
-    if run is None and tool_id not in ("prepare", "gate"):
+    if chosen_column is not None:
+        column = chosen_column
+    if cell is not None and run is None and tool_id not in ("prepare", "gate"):
         raise RunError("invalid_input", "Run this step first.")
+    # A map that is no step's keeps its selection under its own name.
+    sel_key = cell_id or "map"
     if cells is not None:
         import numpy as np
 
         from plexora.plugins.scimap.server import embedding
 
         chosen = embedding.rows_from_bitmask(cells, int(work.get("n_cells") or 0))
-        np.save(store.notebook_dir(notebook_id) / f"selection_{cell_id}.npy", np.flatnonzero(chosen))
+        np.save(store.notebook_dir(notebook_id) / f"selection_{sel_key}.npy", np.flatnonzero(chosen))
         with _reading(work["path"]):
-            overlay.save_selection(store.notebook_dir(notebook_id) / f"selection_{cell_id}.npz", work["path"],
+            overlay.save_selection(store.notebook_dir(notebook_id) / f"selection_{sel_key}.npz", work["path"],
                                    work.get("image_column") or "imageid", work.get("cell_column"),
                                    np.flatnonzero(chosen))
         selection = True
@@ -4684,15 +4699,16 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
               "images_by_project": shown_by_project,
               "cell_column": work.get("cell_column"), "projects": projects,
               "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
-              "title": f"{tools.TOOLS[tool_id]['name']}" + (f" v{run['version']}" if (run or {}).get("version")
-                                                             else "") + (f" ({column})" if column else ""),
+              "title": (f"{tools.TOOLS[tool_id]['name']}" + (f" v{run['version']}" if (run or {}).get("version")
+                                                              else "") + (f" ({column})" if column else ""))
+              if tool_id else (column or "Selected cells"),
               "column": column, "focus": [str(f) for f in focus] if focus else None, "kind": "labels",
               # Keyed to the file it was made on and the step's version
               # (ARCHITECTURE-14): a record on another file is dropped.
-              "data_id": data_id_of(document, cell), "version": (run or {}).get("version"),
+              "data_id": data_id_of(document, cell) if cell else (data_id or MAIN), "version": (run or {}).get("version"),
               "workspace": _file_workspace(work["path"]), "colors": _column_colors(work, column)}
     if selection:
-        path = store.notebook_dir(notebook_id) / f"selection_{cell_id}.npy"
+        path = store.notebook_dir(notebook_id) / f"selection_{sel_key}.npy"
         if not path.is_file():
             raise RunError("invalid_input", "Draw a selection first.")
         ids = path.with_suffix(".npz")

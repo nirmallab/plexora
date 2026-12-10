@@ -91,8 +91,9 @@ window.ScimapEmbed = (function () {
         // View in tissue's mark, the notebook's own (scimapIcons.js `image`).
         image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
         download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
-        full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-        unfull: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+        // Fullscreen as arrows out (in to leave it): the corners are Fit's, and the two sit in one group.
+        full: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
+        unfull: '<path d="M20 4l-6 6M14 4v6h6M4 20l6-6M10 20v-6H4"/>',
         x: '<path d="M6 6l12 12M18 6 6 18"/>',
         chevD: '<path d="m6 9 6 6 6-6"/>',
         chevR: '<path d="m9 6 6 6-6 6"/>',
@@ -550,6 +551,29 @@ window.ScimapEmbed = (function () {
         return { image: canvas, x0, y0, bin, nx, ny };
     }
 
+    /** What the image viewer is to show, as a map shows it: `view` (the box on screen in image pixels), `channels`
+     *  [{name, color, window}] and `cells` (none | centroids | outlines | filled). The Embed, the ROIs and the Subsets
+     *  map share it. */
+    function viewNoteOf(gl, canvas, frame, channels, cells) {
+        const note = {};
+        if (frame && !frame.none && frame.transform && gl && gl.n) {
+            const [ax, bx, ay, by] = frame.transform;
+            const w = canvas.clientWidth || 1, hh = canvas.clientHeight || 1;
+            const [x0, y0] = gl.toData(0, 0);
+            const [x1, y1] = gl.toData(w, hh);
+            const X = [ax * x0 + bx, ax * x1 + bx], Y = [ay * y0 + by, ay * y1 + by];
+            if (X.concat(Y).every(Number.isFinite)) {
+                note.view = { x: Math.min(X[0], X[1]), y: Math.min(Y[0], Y[1]), width: Math.abs(X[1] - X[0]), height: Math.abs(Y[1] - Y[0]) };
+            }
+        }
+        if (channels) {
+            note.channels = channels.filter((c) => c.visible !== false).map((c) => Object.assign({ name: c.name, color: c.color },
+                c.lo !== null && c.lo !== undefined && c.hi !== null && c.hi !== undefined ? { window: [c.lo, c.hi] } : {}));
+        }
+        if (cells) note.cells = cells;
+        return note;
+    }
+
     function bitmaskBase64(rows) {
         const bytes = new Uint8Array((rows.length + 7) >> 3);
         for (let i = 0; i < rows.length; i += 1) if (rows[i]) bytes[i >> 3] |= 1 << (i & 7);
@@ -711,7 +735,6 @@ window.ScimapEmbed = (function () {
                 this.panel = this.readOnly ? null : h("aside.sm-emb-panel", { "aria-label": "Annotate" });
                 this.panelToggle = this.readOnly ? null : this.iconButton("tag", this.external ? "Annotate, in the sidebar (A)" : "Annotate panel (A)",
                     () => (this.external ? this.o.onAnnotate() : this.togglePanel()), ".is-box");
-                this.fullButton = this.iconButton("full", "Fullscreen (F)", () => this.toggleFull(), ".is-box");
                 const help = this.iconButton("help", "How to select", (e) => this.showHelp(e.currentTarget));
                 // Read-only, onOpenInViewer opens one cell from the hover card
                 // instead (openCell), so the bar does not offer the window.
@@ -740,10 +763,10 @@ window.ScimapEmbed = (function () {
                 // selected, and the column is the first thing a UMAP is read by.
                 this.bar = this.external
                     ? h("div.sm-emb-bar.is-lean", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
-                        this.imageField, this.keyField, this.roiButton, help, h("span.sm-emb-spacer"), openViewer, this.fullButton)
+                        this.imageField, this.keyField, this.roiButton, help, h("span.sm-emb-spacer"), openViewer)
                     : h("div.sm-emb-bar", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
                         this.imageField, this.imageMode ? this.imageMode.node : null, this.keyField, this.roiButton, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer,
-                        this.panelToggle, this.o.download ? this.downloadButton : null, this.fullButton);
+                        this.panelToggle, this.o.download ? this.downloadButton : null);
                 // Beside the plot, never on it (owner, 2026-12-09): the legend and, for many images, the images,
                 // as sections that fold (scimapSideCol.js). Inside the plot are only the image's channels and the
                 // view's own controls. The legend's extras (a distance map's Linear / Log) go under it.
@@ -808,11 +831,17 @@ window.ScimapEmbed = (function () {
             // (owner 2026-12-04, as the ROI sheet's). A step's map and the glass window fold them behind one button.
             const docked = Boolean(this.o.dock) && !this.glass;
             this.sizeButton = docked ? null : z("dots", "Point size", (e) => this.showSize(e.currentTarget));
+            // With the view's own buttons, on the map (owner, 2026-12-09): the map in the image viewer as it is here
+            // (its colours, the groups shown, the cells chosen, where it looks, the image's channels and cells), and
+            // full screen. No share from the window that already floats over the viewer.
+            this.shareButton = this.glass ? null : z("external", "Open in the image viewer|as shown here", () => this.shareToViewer());
+            if (this.shareButton) this.shareButton.hidden = this.state.key !== "spatial";
+            this.fullButton = z("full", "Fullscreen|F", () => this.toggleFull());
             this.zoom = h("div.sm-emb-zooms.sm-glass", null,
                 z("plus", "Zoom in|+", () => this.gl && this.camera().zoomBy(1.5)),
                 z("minus", "Zoom out|−", () => this.gl && this.camera().zoomBy(1 / 1.5)),
                 z("fit", "Fit|0|or double-click", () => this.gl && this.camera().fit(true)),
-                this.sizeButton);
+                this.sizeButton, this.shareButton, this.fullButton);
             this.dock = !docked ? null : h("div.sm-emb-dock.sm-glass", { role: "group", "aria-label": "Display" },
                 this.sliderRow("Point size", 0.3, 3, 0.1, this.pointScale(), "×", (v) => this.setPointScale(v)),
                 this.sliderRow("Opacity", 0.1, 1, 0.05, this.opacity(), "", (v) => this.setOpacity(v)),
@@ -1573,6 +1602,7 @@ window.ScimapEmbed = (function () {
         /** The image picker on the plot (scimapImagePick.js): one image for
          *  every tissue map of the notebook. Hidden with one image. */
         paintImageField() {
+            if (this.shareButton) this.shareButton.hidden = !this.isSpatial();
             if (!this.imageField) return;
             this.imageField.textContent = "";
             const info = this.state.info;
@@ -3094,6 +3124,36 @@ window.ScimapEmbed = (function () {
             return { notebook_id: this.o.notebookId, cell: this.o.cell || null, key: this.state.key, color: this.state.column };
         }
 
+        /** This map in the image viewer (scimapWorkspace.openMapInViewer): what to colour by (a category column,
+         *  the groups shown, the cells chosen) and, kept for the viewer page, where it looks and the image's look. */
+        async shareToViewer() {
+            const ws = window.__scimap;
+            if (!ws || !ws.openMapInViewer) return;
+            const meta = this.colorMeta;
+            const body = {};
+            if (this.state.image) body.image = this.state.image;
+            if (this.o.dataId) body.data_id = this.o.dataId;
+            if (meta && meta.kind === "category" && this.state.column) {
+                body.column = this.state.column;
+                const hidden = this.hiddenSet();
+                if (hidden.size) body.focus = meta.categories.filter((_, i) => !hidden.has(i)).map(String);
+            }
+            if (this.rows && this.count1() > 0) { body.cells = bitmaskBase64(this.rows); body.selection = true; }
+            ws.openMapInViewer(this.o.cell || null, body, await this.viewNote());
+        }
+
+        /** Where the map looks, in the image's pixels, and the image's channels and cells as shown. */
+        async viewNote() {
+            const gl = this.gl;
+            if (!gl || !gl.n || !this.canvas) return {};
+            let frame = this.tissue ? this.tissue.frame : null;
+            if (!frame) {
+                try { frame = await this.data.frame(this.state.image || "", this.state.info && this.state.info.stamp); } catch (err) { frame = null; }
+            }
+            return viewNoteOf(gl, this.canvas, frame, this.tissue ? this.imageState.channels : null,
+                this.tissue ? (this.overlaySpec().show === "image" ? "none" : this.overlaySpec().mask) : null);
+        }
+
         repaintAnnotate() {
             if (!this.glass) this.paintPanel();
             else if (this.popView === "label" && this.pop) this.paintAnnotate(this.pop.body, true);
@@ -3383,9 +3443,9 @@ window.ScimapEmbed = (function () {
             this.root.classList.toggle("is-full", on);
             if (this.fullButton) {
                 this.fullButton.textContent = "";
-                this.fullButton.append(icon(on ? "unfull" : "full"));
-                this.fullButton.dataset.tip = on ? "Exit fullscreen (Esc)" : "Fullscreen (F)";
-                this.fullButton.setAttribute("aria-label", this.fullButton.dataset.tip);
+                this.fullButton.append(icon(on ? "unfull" : "full", 14));
+                this.fullButton.dataset.tip = on ? "Exit fullscreen|Esc" : "Fullscreen|F";
+                this.fullButton.setAttribute("aria-label", on ? "Exit fullscreen" : "Fullscreen");
             }
             if (on) {
                 this.placeholder = h("div.sm-emb-placeholder", { style: { height: this.root.offsetHeight + "px" } });
@@ -3481,5 +3541,5 @@ window.ScimapEmbed = (function () {
     }
 
     return { Embed, Data, mount, forget, create: (options) => new Embed(options), unpack, bitmaskBase64, fillLegend,
-             IMAGE_DOTS: { floor: IMAGE_DOT_FLOOR, fill: IMAGE_DOT_FILL } };
+             IMAGE_DOTS: { floor: IMAGE_DOT_FLOOR, fill: IMAGE_DOT_FILL }, viewNoteOf };
 })();

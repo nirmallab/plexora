@@ -1384,7 +1384,37 @@ def cell_view(notebook_id, cell_id):
     shown = notebooks.show_in_viewer(notebook_id, cell_id, focus=body.get("focus"),
                                      selection=bool(body.get("selection")),
                                      project=body.get("project"), cells=cells,
-                                     image=body.get("image"))
+                                     image=body.get("image"), column=body.get("column"))
+    return _ok(**shown)
+
+
+def _cells_of(body):
+    """The page's bitmask of chosen rows, base64, as `cell_view` reads it."""
+    if not body.get("cells"):
+        return None
+    import base64
+    import binascii
+
+    try:
+        cells = base64.b64decode(str(body["cells"]), validate=True)
+    except (binascii.Error, ValueError):
+        raise RunError("invalid_input", "The selection could not be read.")
+    if len(cells) > 64 * 1024 * 1024:
+        raise RunError("invalid_input", "The selection is too large.")
+    return cells
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/view", methods=["POST"])
+@_guarded
+def notebook_view(notebook_id):
+    """A map that is no step's (View data, ROIs, Subsets) in the image viewer: its colour column, the groups shown
+    and the cells chosen, on the image it shows."""
+    body = _body()
+    cells = _cells_of(body)
+    shown = notebooks.show_in_viewer(notebook_id, None, focus=body.get("focus"),
+                                     selection=bool(body.get("selection")) or cells is not None,
+                                     project=body.get("project"), cells=cells, image=body.get("image"),
+                                     column=body.get("column"), data_id=body.get("data_id"))
     return _ok(**shown)
 
 

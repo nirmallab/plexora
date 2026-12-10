@@ -48,6 +48,9 @@ window.ScimapSubsetMap = (function () {
             modeSeg.node, imageBtn, h("span.sb-grow"),
             lassoBtn,
             h("button.sb-map-btn", { type: "button", "aria-label": "Fit", "data-tooltip": "Fit (F)", onclick: () => gl && cam().fit(true) }, icon("fit", "xs")),
+            // The share every map has: this map in the image viewer, the subset as the cells chosen.
+            h("button.sb-map-btn", { type: "button", "aria-label": "Open in the image viewer", "data-tooltip": "Open in the image viewer, as shown here",
+                onclick: () => share() }, icon("external", "xs")),
             h("button.sb-map-btn", { type: "button", "aria-label": "Larger", "data-tooltip": "Over the tree",
                 onclick: () => { place.wide = !place.wide; layout(true); } }, icon("expand", "xs")),
             h("button.sb-map-btn", { type: "button", "aria-label": "Fold", "data-tooltip": "Fold", onclick: () => fold(true) }, icon("minus", "xs")));
@@ -206,6 +209,25 @@ window.ScimapSubsetMap = (function () {
                 body.append(chanUi.root);
             }
             if (chanUi) chanUi.set(frame, channels);
+        }
+
+        async function share() {
+            const ws = window.__scimap;
+            if (!ws || !ws.openMapInViewer || !gl) return;
+            const body = {};
+            if (image) body.image = image;
+            if (mask && total) {
+                let text = "";
+                for (let i = 0; i < mask.length; i += 0x8000) text += String.fromCharCode.apply(null, mask.subarray(i, i + 0x8000));
+                body.cells = btoa(text);
+                body.selection = true;
+            }
+            let frame = tissue ? tissue.frame : null;
+            if (!frame) {
+                try { frame = (await window.ScimapApi.tissueFrame(o.notebookId, image || "")).frame; } catch (err) { frame = null; }
+            }
+            const note = window.ScimapEmbed.viewNoteOf(gl, canvas, frame, tissue ? channels : null, null);
+            ws.openMapInViewer(null, body, note);
         }
 
         function closeImage() {

@@ -230,15 +230,16 @@ def test_a_linked_step_offers_its_image_overlay_and_its_spec_says_how_to_draw_it
     cluster, label = _clustered(client, nb)
     figures = _ok(client.get(f"{API}/{nb}/cells/{cluster}/figures"))["figures"]
     offered = [v["id"] for v in figures["catalogue"]["views"]]
-    assert offered.index("overlay") == offered.index("tissue") + 1, "beside the tissue map it is made from"
+    # One map of the tissue (owner, 2026-12-09): where an image is linked the overlay is the Tissue map.
+    assert "overlay" in offered and "tissue" not in offered
     drawn = _ok(client.post(f"{API}/{nb}/cells/{cluster}/draw",
                             json={"view": "overlay", "opts": {"mask": "filled", "show": "image", "junk": 1}}))["figure"]
     scatter = drawn["scatter"]
     assert scatter["color"] == label and scatter["image"] == work["images"][0]
     assert scatter["overlay"]["mask"] == "filled" and scatter["overlay"]["show"] == "image"
-    # The plain tissue map asks for no image: it reads no tile.
-    plain = _ok(client.post(f"{API}/{nb}/cells/{cluster}/draw", json={"view": "tissue", "opts": {}}))["figure"]
-    assert "overlay" not in plain["scatter"]
+    # A Tissue map kept from before opens as the overlay: the same map, its Image toggle off draws the cells alone.
+    kept = _ok(client.post(f"{API}/{nb}/cells/{cluster}/draw", json={"view": "tissue", "opts": {}}))["figure"]
+    assert kept["view"] == "overlay" and "overlay" in kept["scatter"]
     assert views.clean_opts({"mask": "outlines", "show": "both", "links": True, "nope": 1}) == {
         "mask": "outlines", "show": "both", "links": True}
 

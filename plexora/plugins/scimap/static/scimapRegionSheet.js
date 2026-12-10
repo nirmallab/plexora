@@ -167,7 +167,17 @@ window.ScimapRegionSheet = (function () {
         const barSize = h("div.sm-rg-dock.is-right");
         const status = h("div.sm-rg-status", { role: "status" });
         const mapWait = h("div.sm-rg-wait", null, h("span.sm-spin"), "Reading the cells…");
-        const canvasBox = h("div.sm-rg-canvas", null, stage, barSize, status, mapWait);
+        // The view's own buttons on the map, as on every map (scimapEmbed.js buildZoom): zoom, fit, and the share --
+        // this map in the image viewer, to draw there with its tools (unsaved work here is kept).
+        const zb = (name, label, fn) => h("button.sm-emb-zoom", { type: "button", "aria-label": label.split("  ")[0], "data-tooltip": label,
+            onclick: fn }, icon(name, "sm"));
+        const zooms = h("div.sm-emb-zooms.sm-glass.sm-rg-zooms", null,
+            zb("plus", "Zoom in", () => { if (gl) { const r = stage.getBoundingClientRect(); cam().zoomAt(r.width / 2, r.height / 2, 1.5); } }),
+            zb("minus", "Zoom out", () => { if (gl) { const r = stage.getBoundingClientRect(); cam().zoomAt(r.width / 2, r.height / 2, 1 / 1.5); } }),
+            zb("fit", "Fit  F", () => gl && cam().fit(true)),
+            zb("external", "Open in the image viewer, to draw there with its tools", () => shareToViewer()));
+        ["pointerdown", "wheel", "dblclick"].forEach((t) => zooms.addEventListener(t, (e) => e.stopPropagation()));
+        const canvasBox = h("div.sm-rg-canvas", null, stage, zooms, barSize, status, mapWait);
         const map = h("main.sm-rg-map", null, topBar, h("div.sm-rg-mapbody", null, canvasBox, keyCol));
         // The map's size changes with the key column, not only with the window.
         const stageSize = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (gl) gl.redraw(); if (tissue) tissue.resize(); }) : null;
@@ -1779,14 +1789,23 @@ window.ScimapRegionSheet = (function () {
                     disabled: !W.undo.length || null, onclick: () => undoLast() }, icon("undo")),
                 h("button.sm-icon-btn", { type: "button", "aria-label": "Redo", "data-tooltip": "Redo  ⇧⌘Z", disabled: !W.redo.length || null,
                     onclick: () => redoLast() }, icon("redo")),
-                h("span.sm-rg-barrule"),
-                h("button.sm-icon-btn", { type: "button", "aria-label": "Fit the image", "data-tooltip": "Fit  F",
-                    onclick: () => gl && cam().fit(true) }, icon("full")),
-                h("span.sm-rg-barrule"),
-                // The other way to draw: on the image itself, with the viewer's tools. Unsaved work here is kept.
-                h("button.sm-rg-barbtn", { type: "button", "data-tooltip": "Draw on " + (S.image || "the image") + " in the image viewer",
-                    onclick: () => window.ScimapRegions.drawInViewer(ws, null, S.image) },
-                icon("external", "xs"), h("span", null, "Draw in image viewer")));
+            );
+        }
+
+        /** The other way to draw, on the image in the viewer: it opens where this map looks, with the image's
+         *  channels as shown here (the share every map has; scimapViewerReturn.js applies the note once). */
+        async function shareToViewer() {
+            let frame = tissue ? tissue.frame : null;
+            if (!frame && S.image) {
+                try { frame = (await window.ScimapApi.tissueFrame(nbId, S.image)).frame; } catch (err) { frame = null; }
+            }
+            const note = window.ScimapEmbed && window.ScimapEmbed.viewNoteOf
+                ? window.ScimapEmbed.viewNoteOf(gl, glCanvas, frame, tissue ? channels : null, null) : {};
+            try {
+                window.sessionStorage.setItem("plexora:scimap-handoff",
+                    JSON.stringify(Object.assign({ project: projectOf(S.image), t: Date.now() }, note)));
+            } catch (err) { /* the viewer opens where it was */ }
+            window.ScimapRegions.drawInViewer(ws, null, S.image);
         }
 
         function setTool(tool) {

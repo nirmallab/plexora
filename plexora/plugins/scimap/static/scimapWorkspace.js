@@ -2452,6 +2452,29 @@ window.ScimapWorkspace = (function () {
             }
         }
 
+        /** A map in the image viewer as it is shown (the share button of every tissue map): the server records
+         *  what to colour (the step's map, else the notebook's), and `note` -- where the map looks, the image's
+         *  channels and cells -- waits for the viewer page (scimapViewerReturn.js applies it once). */
+        async openMapInViewer(cellId, body, note) {
+            await this.flush();
+            try {
+                const answer = cellId ? await API.show(this.notebookId, cellId, body || {})
+                    : await API.showMap(this.notebookId, body || {});
+                if ((this.view.images_missing || []).includes(answer.project) && window.ScimapWorkflow) {
+                    window.ScimapWorkflow.linkImage(this, answer.project);
+                    return;
+                }
+                try {
+                    window.sessionStorage.setItem("plexora:scimap-handoff",
+                        JSON.stringify(Object.assign({ project: answer.project, t: Date.now() }, note || {})));
+                } catch (err) { /* private mode: the viewer opens where it was */ }
+                this.leaveReturn();
+                this.go(this.viewerHref(answer.project, answer.annotation ? "tool=cell_explorer" : ""));
+            } catch (err) {
+                this.refusal(err);
+            }
+        }
+
         // The same embedding in a window over the tissue: the viewer script
         // (scimapEmbedWindow.js) reads this note and opens it there.
         openEmbedding(cellId, handoff) {
