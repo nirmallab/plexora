@@ -1113,6 +1113,23 @@ def _describe_backed(path, stamp, image_column) -> dict:
     return info
 
 
+#: A text column with up to this many values is always a grouping.
+GROUPS_ALWAYS = 200
+#: The most values a grouping may have: past GROUPS_ALWAYS only when each value averages GROUP_MIN_CELLS cells.
+GROUPS_MAX = 5000
+GROUP_MIN_CELLS = 20
+
+
+def _grouping(counts) -> bool:
+    """Whether a text column groups cells (a category) or names them (an id). A fixed 200 hid a 300-cluster
+    result, and the image column of a 1,000-image cohort, from every picker; a cell id column (one cell per
+    value) stays an id."""
+    n = len(counts)
+    if n <= GROUPS_ALWAYS:
+        return True
+    return n <= GROUPS_MAX and int(counts.sum()) >= GROUP_MIN_CELLS * n
+
+
 def _obs_facts(obs, uns_get, image_column) -> dict:
     """`{columns, images, image_counts}` of `describe`, from obs; `uns_get(key)` reads one uns value (a
     column's stored colours) or None."""
@@ -1128,7 +1145,7 @@ def _obs_facts(obs, uns_get, image_column) -> dict:
             # Missing values are not a group: a label column leaves the
             # cells nobody labelled empty, and "nan" is not a label.
             counts = _text_counts(series, dropna=True)
-            if len(counts) <= 200:
+            if _grouping(counts):
                 stored = uns_get(f"{name}_colors")
                 columns.append({"name": str(name), "kind": "category", "n": int(len(counts)),
                                 "categories": [str(c) for c in _natural(counts.index)],

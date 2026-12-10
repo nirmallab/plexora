@@ -526,12 +526,26 @@ def _layer_node(f, layer):
     return f["layers"][layer], f["var"]
 
 
+_var_names_cache = {}
+
+
 def _var_index(var, name):
+    """A gene's position in a layer's own var index, the index read once per file and version."""
     from anndata.io import read_elem
 
     index_key = var.attrs.get("_index", "_index")
-    names = [str(v) for v in read_elem(var[index_key])]
-    return names.index(str(name))
+    import os
+
+    key = (var.file.filename, var.name, index_key, os.path.getmtime(var.file.filename))
+    positions = _var_names_cache.get(key)
+    if positions is None:
+        positions = {str(v): i for i, v in enumerate(read_elem(var[index_key]))}
+        if len(_var_names_cache) > 8:
+            _var_names_cache.clear()
+        _var_names_cache[key] = positions
+    if str(name) not in positions:
+        raise ValueError(f"{name} is not in this layer")
+    return positions[str(name)]
 
 
 def _marker(path, j, layer=None) -> np.ndarray:
@@ -552,10 +566,49 @@ def _marker(path, j, layer=None) -> np.ndarray:
             for start in range(0, n, step):
                 out[start:start + step] = X[start:start + step, j]
             return out
+        found = _sparse_column(X, j)
+        if found is not None:
+            return found
         matrix = read_elem(X)
         column = matrix[:, j]
         column = column.toarray() if sp.issparse(column) else np.asarray(column)
         return np.asarray(column, dtype=np.float32).reshape(-1)
+
+
+#: Stored entries a CSR column read takes per block (data and indices, about 100 MB at float32/int32).
+SPARSE_BLOCK = 12_000_000
+
+
+def _sparse_column(group, j):
+    """Column `j` of an AnnData sparse group read from its arrays, never the whole matrix (a 1M-cell, 5,000-gene
+    file was read whole per marker). CSC: the column's own slice. CSR: the entries in blocks, those of column
+    `j` kept and placed on their rows. None when the group is not one of these."""
+    import h5py
+
+    if not isinstance(group, h5py.Group) or not {"data", "indices", "indptr"} <= set(group.keys()):
+        return None
+    kind = str(group.attrs.get("encoding-type", ""))
+    shape = tuple(int(v) for v in group.attrs.get("shape", ()))
+    if len(shape) != 2:
+        return None
+    n_rows = shape[0]
+    out = np.zeros(n_rows, dtype=np.float32)
+    indptr = group["indptr"][...]
+    if kind == "csc_matrix":
+        lo, hi = int(indptr[j]), int(indptr[j + 1])
+        out[group["indices"][lo:hi]] = group["data"][lo:hi]
+        return out
+    if kind != "csr_matrix":
+        return None
+    nnz = int(indptr[-1])
+    for start in range(0, nnz, SPARSE_BLOCK):
+        stop = min(nnz, start + SPARSE_BLOCK)
+        hit = np.flatnonzero(group["indices"][start:stop] == j)
+        if not hit.size:
+            continue
+        rows = np.searchsorted(indptr, start + hit, side="right") - 1
+        out[rows] = group["data"][start:stop][hit]
+    return out
 
 
 # -- labels ---------------------------------------------------------------

@@ -324,11 +324,10 @@ window.ScimapSubsetMap = (function () {
         }
 
         function pickImage(anchor) {
-            const node = h("div.sb-menu", { role: "menu" }, ...images.map((name) => h("button.sb-menu-item" + (name === image ? ".is-current" : ""),
-                { type: "button", role: "menuitemradio", "aria-checked": name === image ? "true" : "false",
-                    onclick: () => { window.ScimapUi.close(); setImage(name); } },
-                icon(name === image ? "check" : "image", "xs"), h("span", null, name))));
-            window.ScimapUi.float(anchor, node, { width: 240 });
+            // The shared pick list (search from two images on, capped rows): a menu of buttons ran a screen tall
+            // with a thousand images and no way to find one.
+            window.ScimapUi.pickList(anchor, { title: "Image", noun: "images", items: images, value: image,
+                onChange: (name) => { if (name !== image) setImage(name); } });
         }
 
         function setImage(name) {

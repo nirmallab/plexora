@@ -40,7 +40,7 @@ def _old_describe(path, image_column="imageid") -> dict:
                     pd.api.types.is_bool_dtype(series):
                 cats = series.dropna().astype(str)
                 counts = cats.value_counts()
-                if len(counts) <= 200:
+                if working._grouping(counts):  # the rule describe follows (a column of many groups, 2026-12-09)
                     stored = backed.uns.get(f"{name}_colors") if f"{name}_colors" in backed.uns else None
                     columns.append({"name": str(name), "kind": "category", "n": int(len(counts)),
                                     "categories": [str(c) for c in working._natural(counts.index)],

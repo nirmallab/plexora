@@ -301,21 +301,23 @@ window.ScimapColumns = (function () {
             if (where.startsWith("role:")) {
                 assign(where.slice(5), names[0]);
             } else {
-                names.forEach((column) => {
+                // One pass over each list for the whole move, not two per column: moving 5,000 columns took
+                // 50 million comparisons.
+                const moving = new Set(names);
+                if (where === "markers") {
                     // A column leaving Metadata clears the role it filled.
-                    if (where === "markers") {
-                        ROLES.forEach((r) => {
-                            if (state.roles[r.key] === column) {
-                                state.roles[r.key] = null;
-                                suggested.delete(r.key);
-                                if (r.key === "image_id") state.single = true;
-                            }
-                        });
-                    }
-                    state.markers = state.markers.filter((c) => c !== column);
-                    state.metadata = state.metadata.filter((c) => c !== column);
-                    (where === "markers" ? state.markers : state.metadata).push(column);
-                });
+                    ROLES.forEach((r) => {
+                        if (moving.has(state.roles[r.key])) {
+                            state.roles[r.key] = null;
+                            suggested.delete(r.key);
+                            if (r.key === "image_id") state.single = true;
+                        }
+                    });
+                }
+                state.markers = state.markers.filter((c) => !moving.has(c));
+                state.metadata = state.metadata.filter((c) => !moving.has(c));
+                const into = where === "markers" ? state.markers : state.metadata;
+                moving.forEach((column) => into.push(column));
                 state.markers.sort(byOrder);
                 state.metadata.sort(byOrder);
                 suggested.delete("markers");

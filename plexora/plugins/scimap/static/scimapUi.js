@@ -170,6 +170,9 @@ window.ScimapUi = (function () {
      *   allowEmpty  multi: an empty value means none (not every one), and
      *             choosing none is applied
      */
+    /** The most rows a pick list draws at once (as scimapPicker's LIMIT); a search narrows the rest. */
+    const PICK_LIMIT = 300;
+
     function pickList(anchor, options) {
         const o = Object.assign({ title: "", noun: "values", multiple: false }, options || {});
         const items = (o.items || []).map((it) => (it && typeof it === "object" && "value" in it ? it
@@ -256,7 +259,11 @@ window.ScimapUi = (function () {
         function paint() {
             wipe.hidden = !query;
             list.textContent = "";
-            rows = visible().map((it, i) => {
+            // The matches once per paint, and at most PICK_LIMIT rows drawn: 5,000 markers drew 25,000 nodes per
+            // keystroke. Select all / Clear results still act on every match (visible()).
+            const matches = visible();
+            const shown = matches.length > PICK_LIMIT ? matches.slice(0, PICK_LIMIT) : matches;
+            rows = shown.map((it, i) => {
                 const row = h("div.sm-ui-opt", { role: "option", title: String(it.label) }, mark(), marked(String(it.label), query),
                     multiple && all.length > 2 ? h("button.sm-ui-only", { type: "button", tabindex: "-1",
                         "data-tooltip": "Only this one", onclick: (e) => { e.stopPropagation(); only(it.value); } }, "Only") : null);
@@ -267,7 +274,6 @@ window.ScimapUi = (function () {
             });
             // Items that carry a `group` are shown under its heading (the Gate step's "Usually separate
             // from CD3"); a search lists the matches without headings.
-            const shown = visible();
             const grouped = !query && tab === "all" && shown.some((it) => it.group);
             if (rows.length && grouped) {
                 let last = null;
@@ -279,6 +285,10 @@ window.ScimapUi = (function () {
                 });
             } else if (rows.length) list.append(...rows);
             else list.append(h("div.sm-ui-pop-empty", null, tab === "selected" && !query ? "Nothing selected" : "No " + o.noun + " match"));
+            if (matches.length > shown.length) {
+                list.append(h("div.sm-ui-pop-empty", { role: "presentation" },
+                    "First " + shown.length + " of " + matches.length.toLocaleString() + " · type to narrow"));
+            }
             if (active >= rows.length) active = rows.length - 1;
             if (!multiple && active < 0) active = Math.max(0, rows.findIndex((r) => r._value === o.value));
             highlight(active, false);
@@ -450,7 +460,13 @@ window.ScimapUi = (function () {
             else if (e.key === "Home" && !fromInput) { e.preventDefault(); highlight(0, true); }
             else if (e.key === "End" && !fromInput) { e.preventDefault(); highlight(rows.length - 1, true); }
         }
-        input.addEventListener("input", () => { query = input.value.trim().toLowerCase(); active = 0; paint(); });
+        // A long list repaints once typing pauses, not on every key.
+        let typing = null;
+        input.addEventListener("input", () => {
+            clearTimeout(typing);
+            const go = () => { query = input.value.trim().toLowerCase(); active = 0; paint(); };
+            if (items.length > 2000) typing = setTimeout(go, 90); else go();
+        });
         input.addEventListener("keydown", (e) => key(e, true));
         list.addEventListener("keydown", (e) => key(e, false));
 

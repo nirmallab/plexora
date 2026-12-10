@@ -171,3 +171,34 @@ def test_a_region_file_with_a_byte_order_mark_reads_and_errors_name_the_persons_
     bad.with_suffix(".meta.json").write_text(json.dumps({"name": "my rois.geojson"}), encoding="utf-8")
     with pytest.raises(RunError, match="my rois.geojson"):
         regionfiles._tool_of(bad)
+
+
+# -- scale -----------------------------------------------------------------------------------------------------
+
+
+def test_one_marker_of_a_sparse_matrix_is_read_without_the_whole_matrix(tmp_path, monkeypatch):
+    import anndata as ad
+    import numpy as np
+    import scipy.sparse as sp
+
+    from plexora.plugins.scimap.server import embedding
+
+    monkeypatch.setattr(embedding, "SPARSE_BLOCK", 500)  # several blocks
+    for fmt in ("csr", "csc"):
+        matrix = sp.random(3000, 120, density=0.05, format=fmt, random_state=2, dtype=np.float32)
+        path = tmp_path / f"{fmt}.h5ad"
+        ad.AnnData(matrix).write_h5ad(path)
+        for j in (0, 61, 119):
+            assert np.allclose(embedding._marker(path, j), matrix[:, j].toarray().ravel()), (fmt, j)
+
+
+def test_a_column_of_many_groups_is_a_grouping_and_a_cell_id_is_not():
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import working
+
+    images = pd.Series([f"img{i % 1200}" for i in range(1200 * 30)]).value_counts()
+    assert working._grouping(images)  # 1,200 images of 30 cells each
+    ids = pd.Series([f"c{i}" for i in range(50_000)]).value_counts()
+    assert not working._grouping(ids)
+    assert working._grouping(pd.Series(["a", "b"]).value_counts())

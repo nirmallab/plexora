@@ -141,8 +141,9 @@ window.ScimapEmbed = (function () {
         // The legend's own names (the server's, for the data object it draws), else the page's lookup on the main data.
         const N = window.ScimapUi && window.ScimapUi.names;
         const own = Boolean(N && Array.isArray(meta.names) && meta.names.some(Boolean));
+        const index = own ? new Map(meta.categories.map((c, i) => [c, i])) : null;
         const nameOf = own ? (cat) => {
-            const i = meta.categories.indexOf(cat);
+            const i = index.has(cat) ? index.get(cat) : -1;
             const named = i >= 0 ? meta.names[i] : null;
             if (!named) return null;
             // The page's record (its candidates for the hover) only when it says the same name.
@@ -206,9 +207,21 @@ window.ScimapEmbed = (function () {
 
     /** A legend swatch that opens core's colour picker (ColorSwatchPicker, as everywhere in Plexora). */
     function swatchPicker(legend, color, name, onChange) {
-        const mount = h("span.sm-emb-swatch-pick");
-        legend.smPickers.push(new ColorSwatchPicker(mount, { value: color, presets: PICK_PRESETS,
-            title: "Colour for " + name, onChange }));
+        // The picker is made on the first click, not with the row: each one parks a popover on <body> and listens
+        // on document, and a legend of 200 groups made and destroyed 200 of them on every selection change.
+        const mount = h("span.sm-emb-swatch-pick.color-swatch-mount");
+        const title = "Colour for " + name;
+        const stand = h("button.channel-color-swatch", { type: "button", title, "aria-label": title,
+            "aria-haspopup": "true", "aria-expanded": "false", style: { "--swatch-color": color } });
+        stand.style.setProperty("--swatch-color", color);
+        stand.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const now = stand.style.getPropertyValue("--swatch-color") || color;
+            const picker = new ColorSwatchPicker(mount, { value: now, presets: PICK_PRESETS, title, onChange });
+            legend.smPickers.push(picker);
+            picker.open();
+        }, { once: true });
+        mount.append(stand);
         return mount;
     }
 
@@ -2405,6 +2418,9 @@ window.ScimapEmbed = (function () {
             this.paintColors();
             const swatch = this.legend.querySelector('.sm-emb-legend-row[data-code="' + code + '"] .sm-emb-swatch');
             if (swatch) swatch.style.background = detail.color;
+            // A row whose picker was never opened shows its stand-in swatch.
+            const stand = this.legend.querySelector('.sm-emb-legend-row[data-code="' + code + '"] .channel-color-swatch');
+            if (stand) stand.style.setProperty("--swatch-color", detail.color);
             (this.legend.smPickers || []).forEach((p) => {
                 if (p.title === "Colour for " + detail.category && p.setValue) p.setValue(detail.color);
             });
