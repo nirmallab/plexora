@@ -405,7 +405,7 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         # strips one piece of text from every marker name, `removeDna` drops
         # the nuclear stains. Markers are chosen by their names in the table.
         kwargs = dict(cellId=roles["cell_id"], xColumn=roles["x"], yColumn=roles["y"],
-                      customImageid=name, removeDna=bool(options.get("drop_dna")), log=bool(log),
+                      customImageid=info.get("image_name") or name, removeDna=bool(options.get("drop_dna")), log=bool(log),
                       verbose=False, progress=False)
         if options.get("strip"):
             kwargs["removeStringFromName"] = str(options["strip"])
@@ -440,7 +440,7 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         _set_images(adata, info)
         call = {"function": "io.readIntensityTable", "file": info["file"],
                 "kwargs": {k: v for k, v in kwargs.items() if k not in ("verbose", "progress")},
-                "spacing": _named(spaced, name)}
+                "spacing": _named(spaced, info.get("image_name") or name)}
         return adata, roles["cell_id"], call
     if info["type"] in ctx.RUNS:
         return _read_xenium(sm, info, sample=sample, say=say)
@@ -468,7 +468,8 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         adata = sm.pp.subsample(adata, n=int(sample), method="uniform", groupBy=IMAGE_COLUMN,
                                 randomState=0, verbose=False, progress=False)
     cell = info.get("obs_id_field") or roles.get("cell_id")
-    return adata, cell, {"function": "io.init", "file": info["file"], "spacing": _named(spaced, name)}
+    return adata, cell, {"function": "io.init", "file": info["file"],
+                         "spacing": _named(spaced, info.get("image_name") or name)}
 
 
 def _read_xenium(sm, info, sample=None, say=None):
@@ -652,6 +653,38 @@ def _reader_fields(found) -> dict:
     return out
 
 
+_FILE_ENDINGS = (".ome.tiff", ".ome.tif", ".ome.zarr", ".csv.gz", ".tsv.gz", ".txt.gz", ".csv", ".tsv", ".txt",
+                 ".parquet", ".h5ad", ".zarr", ".tiff", ".tif", ".qptiff", ".svs", ".ndpi", ".czi")
+
+
+def _stem(file) -> str:
+    """A file's name without its extension: `LSP11321--mccellpose_cell.csv` -> `LSP11321--mccellpose_cell`."""
+    name = Path(str(file or "")).name
+    for ending in _FILE_ENDINGS:
+        if name.lower().endswith(ending):
+            return name[: -len(ending)]
+    return Path(name).stem
+
+
+def image_names(infos) -> dict:
+    """`{project: image value}` for the projects that are one image with no image column: the image file's
+    name without its extension, or the table file's when the project has no image (owner 2026-12-10), not
+    the project's name, which Plexora may have made unique ("... 5"). The project's name instead when two files share a name, or the name is another
+    project's. A table with an image column, or one image's share of a table, is named as before."""
+    from collections import Counter
+
+    stems = {}
+    for info in infos:
+        roles = info.get("roles") or {}
+        if (info.get("subset") or {}).get("column") or roles.get("image_id") or info.get("type") in ctx.RUNS:
+            continue
+        image = (info.get("image") or {}).get("src") if isinstance(info.get("image"), dict) else None
+        stems[info["project"]] = _stem(image or info.get("file"))
+    count = Counter(stems.values())
+    projects = {i["project"] for i in infos}
+    return {p: s if s and count[s] == 1 and (s == p or s not in projects) else p for p, s in stems.items()}
+
+
 def _set_images(adata, info):
     """`imageid`, which every step groups by and the viewer finds a project's
     cells with: the project's own name when it is one image -- no image
@@ -664,7 +697,7 @@ def _set_images(adata, info):
     if image and not (info.get("subset") or {}).get("column") and image in obs.columns:
         values = obs[image].astype(str).to_numpy()
     else:
-        values = info["project"]
+        values = info.get("image_name") or info["project"]
         if IMAGE_COLUMN in obs.columns and image != IMAGE_COLUMN:
             # Only a column the table brought: the reader writes imageid =
             # the project's name itself (customImageid).
@@ -704,7 +737,8 @@ def discard_partial() -> bool:
     return True
 
 
-def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=None, settle=None) -> dict:
+def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=None, settle=None,
+            previous=None) -> dict:
     """Make the working file. Runs on the runner thread (it imports SCIMAP Pro
     and its reader is numba-backed). Returns the working record.
 
@@ -728,6 +762,13 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     from scimappro._license._errors import LicenseError
 
     infos = [ctx.table_of(name) for name in context["projects"]]
+    named = image_names(infos)
+    if previous and previous.get("images"):
+        # Prepared before: its images keep their names, which its sample details, QC decisions, gates and
+        # regions are keyed by. Only a first Prepare names them after their files.
+        before = {p: v for v, p in (previous.get("image_projects") or {}).items()}
+        named = {p: before.get(p, p) for p in named}
+    infos = [{**i, "image_name": named[i["project"]]} if i["project"] in named else i for i in infos]
     started = time.time()
     if mode == "in_place":
         info = infos[0]
@@ -815,6 +856,10 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                           outputDir=str(tmp), verbose=False, progress=False)
     record = _record(context, mode, path, infos, calls, cell_col, IMAGE_COLUMN, started,
                      dropped=dropped, sample=sample)
+    # Images named after their file: which project each is (images.build reads it).
+    linked = {v: p for p, v in named.items() if v != p}
+    if linked:
+        record["image_projects"] = linked
     if calls and all(c.get("function") == "io.readXenium" for c in calls):
         # readXenium writes centroids in microns.
         record["coordinates"] = "um"

@@ -53,6 +53,8 @@ def build(document, work) -> dict:
     work = work or {}
     projects = _projects(document)
     links = _links(document)
+    # Prepare's images named after their file (working.image_names): `{value: project}`.
+    named = dict(work.get("image_projects") or {})
     column = work.get("image_column") or "imageid"
     values = [str(v) for v in work.get("images") or []]
     counts = {str(k): int(v) for k, v in (work.get("image_counts") or {}).items()}
@@ -60,6 +62,8 @@ def build(document, work) -> dict:
     for value in values:
         if value in links["values"] and links["values"][value] in projects:
             project, status, how = links["values"][value], LINKED, "chosen in Edit data settings"
+        elif value in named and named[value] in projects:
+            project, status, how = named[value], MATCHED, "the image is named after the project's file"
         elif value in projects:
             project, status, how = value, MATCHED, "the image value is the project's name"
         elif len(projects) == 1:
@@ -90,7 +94,7 @@ def build(document, work) -> dict:
     for entry in entries:
         # A project's one value reads as the project; a value among several
         # keeps its own name. Presentation only: calls use `value`.
-        if entry["project"] and per[entry["project"]]["status"] == "one":
+        if entry["project"] and per[entry["project"]]["status"] == "one" and entry["value"] not in named:
             entry["display"] = entry["project"]
     unresolved = [p for p, v in per.items() if v["status"] == "unresolved"] + \
         [e["value"] for e in entries if e["status"] == UNMATCHED]

@@ -2842,7 +2842,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                     with stoppable:
                         made = working.prepare(document["context"], effective["results_dir"],
                                                sample=effective.get("sample"), say=job.say,
-                                               options=effective.get("options"), settle=stoppable.close)
+                                               options=effective.get("options"), settle=stoppable.close,
+                                               previous=document.get("working"))
                 except BaseException:
                     working.discard_partial()
                     raise

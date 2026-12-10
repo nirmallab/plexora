@@ -42,7 +42,7 @@ def client(tmp_path, monkeypatch):
     frame.to_csv(table, index=False)
     spec = csv_spec(str(table), markers=MARKERS)
     (tmp_path / "config.json").write_text(json.dumps({
-        "tonsil": project("tonsil", dataset=spec, image=image_spec(channels=("DNA", "CD3"), width=1000, height=1000),
+        "tonsil": project("tonsil", dataset=spec, image=image_spec(channels=("DNA", "CD3"), width=1000, height=1000, src="/tmp/tonsil.ome.tif"),
                           confirmed=ALL_CONFIRMED).to_entry(),
     }), encoding="utf-8")
     if plugin_registry.find(plexora.app, "scimap") is None:  # pragma: no cover

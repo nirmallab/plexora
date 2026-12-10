@@ -1043,11 +1043,14 @@ def test_a_stop_while_the_form_is_up_ends_the_run_before_anything_started(gating
 
 
 @pytest.mark.pro
-def test_a_command_line_run_fails_on_an_unfinished_set_up_saying_what(gating, tmp_path):
+def test_a_command_line_run_fails_on_an_unfinished_set_up_saying_what(gating, tmp_path, monkeypatch):
     import dataclasses
 
     from plexora.server.models.project import Project
 
+    # Unanswered: a table of numbers is one image by default (owner 2026-12-10), so that is held off here,
+    # as for a table with a text column that could name images.
+    monkeypatch.setattr(Project, "_one_image_by_default", lambda self: self)
     Project.mutate("gsynth", lambda p: p.patch(
         dataset=dataclasses.replace(p.dataset, single_image=False)))
     with FakeGateway(oracle_brain(gating)) as gateway:

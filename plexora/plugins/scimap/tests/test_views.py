@@ -220,7 +220,7 @@ def flow(tmp_path, monkeypatch):
     base._table(table)
     spec = csv_spec(str(table), markers=base.MARKERS)
     (tmp_path / "config.json").write_text(json.dumps({
-        "tonsil": project("tonsil", dataset=spec, image=image_spec(channels=("DNA", "CD3")),
+        "tonsil": project("tonsil", dataset=spec, image=image_spec(channels=("DNA", "CD3"), src="/tmp/tonsil.ome.tif"),
                           confirmed=ALL_CONFIRMED).to_entry(),
     }), encoding="utf-8")
     if plugin_registry.find(plexora.app, "scimap") is None:  # pragma: no cover

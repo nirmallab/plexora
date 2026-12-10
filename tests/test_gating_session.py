@@ -1132,13 +1132,16 @@ def test_a_run_from_the_viewer_waits_for_the_set_up_form(tmp_path):
     assert status["state"] in ("bulk_running", "deciding", "created")
 
 
-def test_a_column_not_set_is_refused_unless_the_run_can_wait(tmp_path):
+def test_a_column_not_set_is_refused_unless_the_run_can_wait(tmp_path, monkeypatch):
     import dataclasses
 
     from plexora.server.models.project import Project
 
     make_gating_project(tmp_path)
     # A multi-image table with no image-id column named: only the user knows it.
+    # Unanswered: a table of numbers is one image by default (owner 2026-12-10), so that is held off here,
+    # as for a table with a text column that could name images.
+    monkeypatch.setattr(Project, "_one_image_by_default", lambda self: self)
     Project.mutate("gsynth", lambda p: p.patch(
         dataset=dataclasses.replace(p.dataset, single_image=False)))
     session = AgentSession()

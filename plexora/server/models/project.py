@@ -2442,6 +2442,28 @@ class Project:
             spec = replace(spec, roles=spec.roles.with_values({"image_id": None}))
         return self.patch(dataset=replace(spec, single_image=bool(flag)))
 
+    def _one_image_by_default(self) -> "Project":
+        """A table whose columns are known, with no image-ID column and none a column's name suggests, is one
+        image (owner, 2026-12-10): recorded as `single_image`, so gating and the notebook need not ask.
+
+        This overrides the rule DataSpec.single_image states (asked, never inferred) for the plain case only:
+        a flat table (CSV, TSV, Parquet) of numbers alone, no column of which a name suggests an image
+        column. A text column could name images, so a table with one is still asked, as are AnnData and
+        SpatialData, a project that is one image's share of a table (`subset`) and one with nothing
+        classified yet. Naming an image-ID column retracts the answer, as it always did."""
+        spec = self.dataset
+        if (spec is None or spec.single_image or spec.roles.image_id or spec.subset
+                or spec.type not in ("csv", "tsv", "parquet") or not spec.src):
+            return self
+        names = [*spec.columns.markers, *spec.columns.metadata]
+        if not names:
+            return self
+        from plexora.server.models.adapters import classify
+
+        if classify.guess_roles(names).get("image_id") or _has_text_column(spec):
+            return self
+        return self.patch(dataset=replace(spec, single_image=True))
+
     def with_flat_cells(self, flag: bool = True) -> "Project":
         """Record the user's answer that this table places no cell in depth.
 
@@ -2759,7 +2781,7 @@ class Project:
         path = paths.config_path(root)
         with _CONFIG_LOCK:
             config = read_config(path)
-            entry = self.to_entry()
+            entry = self._one_image_by_default().to_entry()
             # A record built afresh for a name already here -- registering the
             # same project again -- is the same project, and keeps its id.
             stored = config.get(self.name)
@@ -2795,6 +2817,26 @@ class Project:
             config = read_config(path)
             config.pop(self.name, None)
             write_config(path, config)
+
+
+def _has_text_column(spec) -> bool:
+    """Whether a flat table has a column of text, other than its cell id (read from its first rows); True
+    when it cannot be read, so the image question is asked rather than answered by default."""
+    try:
+        import polars as pl
+
+        if spec.type == "parquet":
+            schema = pl.read_parquet_schema(spec.src)
+        else:
+            from pathlib import Path
+
+            from plexora.server.models.adapters.flat_table import delimited_options
+
+            schema = pl.read_csv(spec.src, n_rows=200, **delimited_options(Path(spec.src))).schema
+    except Exception:  # noqa: BLE001 -- unreadable: ask
+        return True
+    own = {spec.roles.cell_id}
+    return any(name not in own and dtype in (pl.String, pl.Categorical) for name, dtype in schema.items())
 
 
 def ensure_id(name: str, data_root=None) -> str:

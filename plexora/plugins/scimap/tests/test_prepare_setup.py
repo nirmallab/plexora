@@ -75,7 +75,8 @@ def test_create_table_project_registers_a_table_alone(root):
     # Guessed, not confirmed: the Columns step still shows them as suggestions.
     assert info["roles"]["cell_id"] == "CellID"
     assert "role:cell_id" not in info["confirmed"]
-    assert info["single_image"] is False
+    # A table of numbers with no image column is one image from the start (owner 2026-12-10).
+    assert info["single_image"] is True
 
 
 def test_update_project_answers_one_image(root):
@@ -429,18 +430,29 @@ def test_a_xenium_project_is_read_from_its_run(root, scimap, monkeypatch):
     assert list(adata.obs["cell_index"]) == [2, 1, 3]  # Plexora's ids, matched by Xenium's
 
 
-def test_a_table_with_no_image_column_asks_for_one_image_and_saving_it_satisfies_gating(root, scimap):
-    """A table with no image-ID column: Prepare reads it as one image, but the viewer's gating refused every
-    write until the project said so (owner 2026-12-10, "the viewer refused it"). Columns now suggests the
-    answer; saving it satisfies gating, and does not put Prepare out of date (it reads the table the same)."""
+def test_a_table_of_numbers_is_one_image_from_the_start_and_satisfies_gating(root, scimap):
+    """No image-ID column and no text column: one image from creation (owner 2026-12-10), so the viewer's
+    gating takes its gates without asking (it refused them: "the viewer refused it")."""
+    from plexora.plugins.gating import PLUGIN
+    from plexora.server.models.project import Project
+
+    made = api.create_table_project(str(_write(root / "in" / "one.csv")))
+    assert made["single_image"] is True
+    assert PLUGIN.requires.missing_from(Project.load(made["name"])) == []
+
+
+def test_a_table_with_a_text_column_is_asked_and_one_image_satisfies_gating(root, scimap):
+    """A text column could name images, so that table is still asked: Columns suggests One image, saving it
+    satisfies gating, and does not put Prepare out of date (it reads the table the same)."""
     from plexora.plugins.gating import PLUGIN
     from plexora.server.models.project import Project
 
     data, notebooks = scimap
-    made = data.create_table_project(str(_write(root / "in" / "one.csv")))
+    made = data.create_table_project(str(_write(root / "in" / "two.csv", extra={"run_label": "s1"})))
+    assert made["single_image"] is False
     doc = notebooks.create("project", made["name"])
     edits = {"roles": {"cell_id": "CellID", "x": "X_centroid", "y": "Y_centroid"},
-             "markers": MARKERS[1:], "metadata": ["CellID", "X_centroid", "Y_centroid", "Area", "DNA1"],
+             "markers": MARKERS[1:], "metadata": ["CellID", "X_centroid", "Y_centroid", "Area", "DNA1", "run_label"],
              "single_image": False}
     row = data.edit_project(doc["id"], made["name"], edits)["rows"][0]
     assert "image_id" in row["suggested"]
@@ -450,3 +462,36 @@ def test_a_table_with_no_image_column_asks_for_one_image_and_saving_it_satisfies
     assert "image_id" not in row["suggested"] and row["single_image"] is True
     assert PLUGIN.requires.missing_from(Project.load(made["name"])) == []
     assert data._answers(made["name"]) == before
+
+
+def test_one_image_is_named_after_its_image_file_or_its_table():
+    """Prepare's image value (owner 2026-12-10): the image file's name without its extension, else the
+    table's; the project's name when two files share a name or the name is another project's."""
+    from plexora.plugins.scimap.server import images, working
+
+    infos = [{"project": "LSP1 5", "type": "csv", "file": "LSP1--cell.csv", "roles": {}},
+             {"project": "LSP2", "type": "csv", "file": "LSP2.csv", "roles": {}, "image": {"src": "/d/LSP2-scan.ome.tiff"}},
+             {"project": "a", "type": "csv", "file": "same.csv", "roles": {}},
+             {"project": "b", "type": "csv", "file": "same.csv", "roles": {}},
+             {"project": "c", "type": "csv", "file": "a.csv", "roles": {}},
+             {"project": "d", "type": "csv", "file": "d.csv", "roles": {"image_id": "roi"}}]
+    named = working.image_names(infos)
+    assert named == {"LSP1 5": "LSP1--cell", "LSP2": "LSP2-scan", "a": "a", "b": "b", "c": "c"}
+    work = {"images": ["LSP1--cell", "LSP2-scan"], "image_projects": {"LSP1--cell": "LSP1 5", "LSP2-scan": "LSP2"}}
+    doc = {"context": {"kind": "dataset", "projects": ["LSP1 5", "LSP2"]}}
+    built = images.build(doc, work)
+    assert [(e["value"], e["project"], e["display"]) for e in built["entries"]] == \
+        [("LSP1--cell", "LSP1 5", "LSP1--cell"), ("LSP2-scan", "LSP2", "LSP2-scan")]
+
+
+def test_a_notebook_prepared_before_keeps_its_image_names():
+    """Re-running Prepare never renames a notebook's images: its sample details, QC decisions, gates and
+    regions are keyed by them. Only a first Prepare names them after their files."""
+    from plexora.plugins.scimap.server import working
+
+    infos = [{"project": "LSP1 5", "type": "csv", "file": "LSP1--cell.csv", "roles": {}}]
+    first = working.image_names(infos)
+    assert first == {"LSP1 5": "LSP1--cell"}
+    old = {"images": ["LSP1 5"]}  # prepared before this rule: named after the project
+    before = {p: v for v, p in (old.get("image_projects") or {}).items()}
+    assert {p: before.get(p, p) for p in first} == {"LSP1 5": "LSP1 5"}

@@ -357,7 +357,7 @@ def test_qa_data_09_cancel_during_prepare_stops_it_and_leaves_no_partial_file(cl
     partial = tmp_path / "w.part.h5ad"
     started = threading.Event()
 
-    def long_prepare(context, results_dir, *, sample=None, say=None, options=None, settle=None):
+    def long_prepare(context, results_dir, *, sample=None, say=None, options=None, settle=None, previous=None):
         partial.write_bytes(b"half")
         working._partial.path = partial  # noqa: SLF001
         started.set()

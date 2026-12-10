@@ -60,7 +60,8 @@ def client(tmp_path, monkeypatch):
     kinds = _table(table)
     spec = csv_spec(str(table), markers=MARKERS)
     (tmp_path / "config.json").write_text(json.dumps({
-        "tonsil": project("tonsil", dataset=spec, image=image_spec(channels=("DNA", "CD3")),
+        # The image file is named as the project: Prepare names a one-image project's cells after its image file.
+        "tonsil": project("tonsil", dataset=spec, image=image_spec(channels=("DNA", "CD3"), src="/tmp/tonsil.ome.tif"),
                           confirmed=ALL_CONFIRMED).to_entry(),
     }), encoding="utf-8")
     if plugin_registry.find(plexora.app, "scimap") is None:  # pragma: no cover

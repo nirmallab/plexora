@@ -121,7 +121,7 @@ def _build(root, name, frame, *, k, image_id=None, metadata=()):
     spec = csv_spec(str(table), markers=MARKERS, image_id=image_id, metadata=metadata)
     config = root / "config.json"
     entries = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
-    entries[name] = project(name, dataset=spec, image=image_spec(channels=("DNA", "CD3")),
+    entries[name] = project(name, dataset=spec, image=image_spec(channels=("DNA", "CD3"), src=f"/tmp/{name}.ome.tif"),
                             confirmed=ALL_CONFIRMED).to_entry()
     config.write_text(json.dumps(entries), encoding="utf-8")
     client = plexora.app.test_client()

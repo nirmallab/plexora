@@ -502,7 +502,6 @@
 .sm-qr-open-list { font-size: 13px; margin: 10px 0 12px; padding-left: 18px; }
 .sm-qr-open-list li { margin: 3px 0; }
 .sm-qr-steps { color: var(--text-primary); font-size: 13px; line-height: 1.6; margin: 0; padding-left: 20px; }
-.sm-qr-apply-row { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 /* Apply, first on the Summary: the step the review is for. */
 .sm-qr-sec.sm-qr-applycard {
     --ac-edge: var(--sm-ink); --ac-ink: var(--sm-ink);

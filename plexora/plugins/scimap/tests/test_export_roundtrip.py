@@ -66,7 +66,7 @@ def client(tmp_path, monkeypatch):
     _table(table)
     (tmp_path / "config.json").write_text(json.dumps({
         "tonsil": project("tonsil", dataset=csv_spec(str(table), markers=MARKERS),
-                          image=image_spec(channels=("DNA", "CD3")), confirmed=ALL_CONFIRMED).to_entry(),
+                          image=image_spec(channels=("DNA", "CD3"), src="/tmp/tonsil.ome.tif"), confirmed=ALL_CONFIRMED).to_entry(),
     }), encoding="utf-8")
     if plugin_registry.find(plexora.app, "scimap") is None:  # pragma: no cover
         pytest.skip("scimap is not installed")
