@@ -124,7 +124,15 @@ window.ScimapQc = (function () {
         const title = window.ScimapSheet.title(icon("shield"), "QC review", "Reading the findings…");
         const undoBtn = h("button.sm-qr-head-btn", { type: "button", "aria-label": "Undo", "data-tooltip": "Undo (⌘Z)", onclick: () => undo() }, icon("undo", "xs"));
         const redoBtn = h("button.sm-qr-head-btn", { type: "button", "aria-label": "Redo", "data-tooltip": "Redo (⇧⌘Z)", onclick: () => redo() }, icon("redo", "xs"));
-        const saving = h("span.sm-qr-saving", { "aria-live": "polite" });
+        // Decisions save as they are made: a standing tag says so, so no one looks for a Save button.
+        const saving = h("span.sm-qr-saving", { "aria-live": "polite",
+            "data-tooltip": "Your decisions save as you make them. Nothing changes in the data until Apply." });
+        const said = (state, text) => {
+            saving.dataset.state = state;
+            saving.textContent = "";
+            saving.append(state === "saved" ? icon("check", "xs") : null, h("span", null, text));
+        };
+        said("saved", "Auto-saved");
         const done = button("Done", { kind: "primary", class: "sm-qr-done", onclick: () => api.close() });
         const head = [title, h("span.sm-spacer"), saving, undoBtn, redoBtn, h("span.sm-qr-head-rule"), done];
         const rail = h("nav.sm-qr-rail", { "aria-label": "Findings" });
@@ -374,7 +382,7 @@ window.ScimapQc = (function () {
         function persistSoon() {
             dirty = true;
             clearTimeout(saveTimer);
-            saving.textContent = "Saving…";
+            said("saving", "Saving…");
             saveTimer = setTimeout(persist, 500);
         }
         function persist() {
@@ -387,8 +395,7 @@ window.ScimapQc = (function () {
             saveRun = saveRun.then(async () => {
                 const answer = await ws.op(op, { quiet: true });
                 if (S.closed) return;
-                saving.textContent = answer ? "Saved" : "Not saved";
-                setTimeout(() => { if (saving.textContent === "Saved") saving.textContent = ""; }, 1400);
+                if (answer) said("saved", "Auto-saved"); else said("failed", "Not saved");
             });
             return saveRun;
         }
