@@ -36,6 +36,31 @@ window.ScimapQc = (function () {
         } catch (err) { /* not kept */ }
     }
 
+    // Whether this run's QC review has been opened: a guided analysis offers Review findings before Open next step
+    // until it has (owner, 2026-12-11: the review was easy to miss). Kept in this browser, per notebook, by run.
+    const SEEN = (nbId) => "scimap.qcSeen." + nbId;
+    function seenRun(nbId, cellId) {
+        try { return (JSON.parse(localStorage.getItem(SEEN(nbId)) || "{}") || {})[cellId] || null; } catch (err) { return null; }
+    }
+    function markSeen(nbId, cellId, runId) {
+        if (!runId) return;
+        try {
+            const all = JSON.parse(localStorage.getItem(SEEN(nbId)) || "{}") || {};
+            all[cellId] = runId;
+            localStorage.setItem(SEEN(nbId), JSON.stringify(all));
+        } catch (err) { /* not kept */ }
+    }
+    /** Whether a Check quality step's findings still wait to be looked at: flagged cells, nothing decided or
+     *  applied for this run (or ran again since), flags not ignored, and the review never opened on this run. */
+    function needsReview(ws, cell) {
+        if (!cell || cell.tool !== "quality" || cell.flags_ignored === true) return false;
+        const status = cell.review_status;
+        if (!status || !["open", "stale"].includes(status.state) || status.flagged === 0) return false;
+        const run = cell.run || {};
+        const id = run.status === "done" ? run.run_id : (run.previous || {}).run_id;
+        return !id || seenRun(ws.notebookId, cell.id) !== id;
+    }
+
     /** A share of all cells in words: "0.35%", never "0.0%" above zero. */
     function share(part, of) {
         if (!of) return "0%";
@@ -119,6 +144,9 @@ window.ScimapQc = (function () {
         if (open_ && open_.cellId === cellId) { open_.go(o.route || open_.route); return open_; }
         if (open_) open_.close();
         const nbId = ws.notebookId;
+        const shown = ws.view && (ws.view.cells || []).find((c) => c.id === cellId);
+        const run = (shown && shown.run) || {};
+        markSeen(nbId, cellId, run.status === "done" ? run.run_id : (run.previous || {}).run_id);
         const last = lastOf(nbId, cellId) || {};
         const S = {
             ws, nbId, cellId, data: null, ledger: null, decisions: {}, undo: [], redo: [], route: o.route || last.route || OVERVIEW,
@@ -618,5 +646,5 @@ window.ScimapQc = (function () {
         }
     }
 
-    return { open, restore, card, share, current: () => open_ };
+    return { open, restore, card, share, needsReview, current: () => open_ };
 })();

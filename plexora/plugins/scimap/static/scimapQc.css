@@ -337,7 +337,8 @@
 }
 .sm-qr-dc[data-state="out"] { --dc-edge: rgba(232, 93, 63, .55); --dc-bg: rgba(232, 93, 63, .06); --dc-ink: var(--qr-flag-ink); }
 .sm-qr-dc[data-state="kept"] { --dc-edge: rgba(47, 138, 91, .5); --dc-bg: rgba(47, 138, 91, .06); --dc-ink: var(--qr-keep); }
-.sm-qr-dc[data-state="none"] { --dc-edge: var(--border-subtle); --dc-bg: var(--surface-1); --dc-ink: var(--text-muted); }
+/* Nothing to decide reads as all clear (owner 2026-12-11): the Kept green, not a grey that looks unfinished. */
+.sm-qr-dc[data-state="none"] { --dc-edge: rgba(47, 138, 91, .5); --dc-bg: rgba(47, 138, 91, .06); --dc-ink: var(--qr-keep); }
 .sm-qr-dc-main { align-items: center; display: flex; flex-wrap: wrap; gap: 14px 24px; justify-content: space-between; }
 .sm-qr-dc-text { display: flex; flex: 1 1 340px; flex-direction: column; gap: 3px; min-width: 0; }
 .sm-qr-dc-kicker { color: var(--dc-ink); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }

@@ -607,6 +607,13 @@ window.ScimapWorkflow = (function () {
                 finishButton(ws, { class: "sm-btn-sm" }));
         }
         const { next } = found;
+        if (reviewFirst(ws, cell)) {
+            return h("p.sm-wf-nextline", { "data-next": "review" },
+                h("span.sm-wf-nextline-lab", null, "First"),
+                h("span.sm-wf-nextline-ttl", null, "Review the findings"),
+                h("button.sm-ui-link.sm-wf-nextline-go", { type: "button",
+                    onclick: (e) => window.ScimapQc.open(ws, cell.id, { origin: e.currentTarget }) }, "Review", icon("chevR", "xs")));
+        }
         const choosing = next.choose && !next.choose.chosen && next.choose.options.some((o) => o.route) &&
             !["locked", "blocked"].includes(next.status);
         const go = h("button.sm-ui-link.sm-wf-nextline-go", { type: "button", onclick: (e) => {
@@ -681,8 +688,26 @@ window.ScimapWorkflow = (function () {
         return check;
     }
 
+    /** Check quality's findings not looked at yet (ScimapQc.needsReview): the Next waits on Review findings. */
+    function reviewFirst(ws, cell) {
+        return Boolean(cell && window.ScimapQc && window.ScimapQc.needsReview && window.ScimapQc.needsReview(ws, cell));
+    }
+
     function nextBlock(ws, st, next, cell) {
         const check = stepCheck(ws, st, cell);
+        if (reviewFirst(ws, cell)) {
+            // The one thing to do here is the review: Open next step comes once it has been opened.
+            const review = button("Review findings", { kind: "primary", icon: "shield",
+                onclick: (e) => window.ScimapQc.open(ws, cell.id, { origin: e.currentTarget }) });
+            const first = h("div.sm-wf-nextblock", { "data-next": "review" },
+                h("span.sm-wf-nextblock-lab", null, "First"),
+                h("span.sm-wf-nextblock-ttl", null, "Review the findings"),
+                review,
+                h("span.sm-wf-nextblock-why", null, "Decide which flagged cells to leave out before going on. "
+                    + "Next: step " + next.index + " · " + next.title + (next.optional ? " · optional" : "") + "."),
+                check.node);
+            return h("div.sm-wf-stepfoot.is-next", null, first);
+        }
         const choosing = next.choose && !next.choose.chosen && next.choose.options.some((o) => o.route) &&
             !["locked", "blocked"].includes(next.status);
         const go = choosing ? null : button(next.status === "blocked" ? "Why not" : "Open next step", {

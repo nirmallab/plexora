@@ -341,3 +341,51 @@ def test_opening_a_stage_with_no_step_adds_its_own_on_its_column():
     # Neighborhoods by image: a new Cell composition step on the neighborhoods; UMAP, with nothing to prefill,
     # goes through the tool as before.
     assert out == [["composition", {"source": "spatial_kmeans"}], ["pick", "umap"]]
+
+
+# -- Check quality: Review findings before Open next step (owner, 2026-12-11) ----------------------------------
+
+def test_unreviewed_findings_replace_open_next_step_with_review_findings():
+    out = _flow("""
+const opened = [];
+window.ScimapQc = { needsReview: (w, c) => c.id === "m", open: (w, id) => opened.push(id) };
+const block = F.stepFoot(ws, { id: "m", tool: "markers" });
+const line = F.nextLine(ws, { id: "m", tool: "markers" });
+find(block, "sm-btn").attrs.onclick({ currentTarget: null });
+window.ScimapQc.needsReview = () => false;
+const after = F.stepFoot(ws, { id: "m", tool: "markers" });
+process.stdout.write(JSON.stringify([all(block, "sm-btn").map(text), text(find(block, "sm-wf-nextblock-ttl")),
+    line.attrs["data-next"], opened, all(after, "sm-btn").map(text)]));
+""")
+    assert out[0] == ["Review findings"] and out[1] == "Review the findings"
+    assert out[2] == "review" and out[3] == ["m"]
+    assert out[4] == ["Skip", "Open next step"]
+
+
+def test_needs_review_until_this_run_s_review_is_opened():
+    if not node:
+        pytest.skip("no node")
+    script = """
+const fs = require("fs");
+const store = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: (k) => { delete m[k]; } }; };
+global.localStorage = store(); global.sessionStorage = store();
+const h = () => ({ append() {}, setAttribute() {}, addEventListener() {}, dataset: {} });
+global.window = { ScimapDom: { h, icon: () => null, button: () => h(), n: String } };
+eval(fs.readFileSync(process.argv[1], "utf8"));
+const Q = window.ScimapQc;
+const ws = { notebookId: "nb" };
+const cell = (state, extra) => Object.assign({ id: "q", tool: "quality", run: { status: "done", run_id: "r1" },
+    review_status: { state, flagged: 12 } }, extra || {});
+const seen = () => { const all = JSON.parse(localStorage.getItem("scimap.qcSeen.nb") || "{}"); all.q = "r1"; localStorage.setItem("scimap.qcSeen.nb", JSON.stringify(all)); };
+const out = [Q.needsReview(ws, cell("open")), Q.needsReview(ws, cell("stale")), Q.needsReview(ws, cell("draft")),
+    Q.needsReview(ws, cell("applied")), Q.needsReview(ws, cell("open", { flags_ignored: true })),
+    Q.needsReview(ws, cell("open", { review_status: { state: "open", flagged: 0 } })),
+    Q.needsReview(ws, { id: "m", tool: "markers" })];
+seen();
+out.push(Q.needsReview(ws, cell("open")), Q.needsReview(ws, cell("open", { run: { status: "done", run_id: "r2" } })));
+process.stdout.write(JSON.stringify(out));
+"""
+    done = subprocess.run([node, "-e", script, str(STATIC / "scimapQc.js")], capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert json.loads(done.stdout) == [True, True, False, False, False, False, False, False, True]

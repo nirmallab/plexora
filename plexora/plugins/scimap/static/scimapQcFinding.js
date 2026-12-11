@@ -824,7 +824,11 @@ window.ScimapQcFinding = (function () {
             const line = Math.round(100 * Number(cycInfo.image_out !== undefined ? cycInfo.image_out : 0.7));
             const p = Math.max(0, (cycInfo.cycles || []).findIndex((c) => c.index === through));
             const sorted = (cycInfo.images || []).slice().sort((a, b) => a.kept[p] - b.kept[p]);
-            const keepsWords = (k) => k.images + " of " + k.of_images + " images · " + api.share(k.cells, k.of_cells) + " of cells"
+            // What the choice keeps, said as kept (owner 2026-12-11: a bare "73.7% of cells" read as removed). The share
+            // weighs each image by its cells; the bars below are one per image, so the counts carry the weighting.
+            const short = (v) => (window.ScimapFormat && window.ScimapFormat.short ? window.ScimapFormat.short(v) : n(Math.round(v)));
+            const keepsWords = (k) => "Keeps " + k.images + " of " + k.of_images + " images · " + short(k.cells) + " of "
+                + short(k.of_cells) + " cells (" + api.share(k.cells, k.of_cells) + ")"
                 + (markers ? " · " + k.markers + " of " + k.of_markers + " markers" : "");
             const option = (id, title, gone, said, disabled) => {
                 const on = mode === id;
