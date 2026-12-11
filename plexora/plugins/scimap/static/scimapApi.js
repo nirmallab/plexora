@@ -186,10 +186,6 @@ window.ScimapApi = (function () {
         reviewCutoff: (id, cid, body) => request("POST", cell(id, cid) + "/review/cutoff", body),
         reviewApply: (id, cid, body) => request("POST", cell(id, cid) + "/review/apply", body),
         // The Tissue pieces page (server: pieces.py): its answers applied, and one image's pieces drawn.
-        reviewPieces: (id, cid, answers) => request("POST", cell(id, cid) + "/review/pieces", { answers }),
-        reviewPiecesUrl: (id, cid, image, under, drop, size, runId) => url(cell(id, cid) + "/review/pieces.png?image="
-            + encodeURIComponent(image) + "&under=" + (under || 200) + "&drop=" + (drop ? 1 : 0) + "&size=" + (size || 360)
-            + "&run=" + encodeURIComponent(runId || "")),
         figures: (id, cid) => request("GET", cell(id, cid) + "/figures"),
         figureUrl: (id, cid, name, fmt, view, opts) => url(cell(id, cid) + "/figures/" + encodeURIComponent(name) + "." + fmt +
             (view ? "?view=" + encodeURIComponent(view) + "&opts=" + encodeURIComponent(JSON.stringify(opts || {})) : "")),
@@ -229,6 +225,10 @@ window.ScimapApi = (function () {
         reading: (id, memory) => request("POST", nb(id) + "/reading", memory ? { memory } : {}),
         // The "Here is your data" card (server/datacard.py): confirm, unit, adopt, unadopt.
         dataCard: (id, body) => request("POST", nb(id) + "/data-card", body || {}),
+        // Prepare's Tissue pieces (server/pieces.py): `{answers?, apply?}`, and one image's map of its pieces.
+        pieces: (id, body) => request("POST", nb(id) + "/pieces", body || {}),
+        piecesUrl: (id, image, size, stamp) => url(nb(id) + "/pieces.png?image=" + encodeURIComponent(image)
+            + "&size=" + (size || 360) + "&v=" + encodeURIComponent(stamp || "")),
         data: (id) => request("GET", nb(id) + "/data"),
         editData: (id, body) => request("POST", nb(id) + "/data", body),
         projectColumns: (id, name) => request("GET", nb(id) + "/data/projects/" + encodeURIComponent(name)),

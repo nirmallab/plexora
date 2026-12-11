@@ -185,6 +185,11 @@ window.ScimapFollow = (function () {
             } else if (Array.isArray(v)) {
                 if (!v.length) return;
                 text = v.length <= 2 ? v.join(", ") : v.length + " chosen";
+            } else if (v && typeof v === "object") {
+                // A map (Name groups' names): how many are filled in, never "[object Object]" (2026-12-11).
+                const set = Object.values(v).filter((x) => x !== null && x !== undefined && x !== "").length;
+                if (!set) return;
+                text = set + " set";
             } else {
                 if (v === null || v === undefined || v === "") return;
                 const choice = (f.choices || []).find((x) => (Array.isArray(x) ? x[0] : x) === v);
@@ -209,9 +214,14 @@ window.ScimapFollow = (function () {
         const guided = Boolean(ws && Flow && Flow.active(ws));
         const wf = view.workflow || {};
         const Cells = window.ScimapCells;
+        // A subset in use is counted as itself: Passed quality said All cells' 231K (2026-12-11).
+        const entry = ctx.dataEntry ? ctx.dataEntry() : null;
+        const own = entry && entry.kind !== "main";
         return {
-            data: { exists: Boolean(work.exists), cells: work.n_cells || 0, images: (work.images || []).length,
-                markers: (work.markers || []).length, entry: ctx.dataEntry ? ctx.dataEntry() : null },
+            data: { exists: Boolean(work.exists),
+                cells: (own && entry.n_cells != null ? entry.n_cells : work.n_cells) || 0,
+                images: own && entry.n_images != null ? entry.n_images : (work.images || []).length,
+                markers: (work.markers || []).length, entry },
             attention: attention(nb.cells, ctx.tools),
             found: found(wf, nb.cells, ctx.tools, 3),
             next: nextUp({ guided, stage: guided && Flow.stage ? Flow.stage(ws, wf.current) : null, cells: nb.cells,

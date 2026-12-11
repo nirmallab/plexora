@@ -596,6 +596,19 @@ def normalize_playback(value):
             "loop": loop if isinstance(loop, bool) else PLAYBACK_DEFAULTS["loop"]}
 
 
+#: How the cell layer draws (viewerPrefs.js CELLS): `table_only` -- a mask cell with no row in the project's
+#: cell table is not drawn (Settings > General; on by default, 2026-12-11: a table split into pieces, or one
+#: QC filtered, leaves mask cells nobody can gate, click or count).
+CELLS_DEFAULTS = {"table_only": True}
+
+
+def normalize_cells(value):
+    """The cell layer's preferences, repaired."""
+    cells = value if isinstance(value, dict) else {}
+    only = cells.get("table_only")
+    return {"table_only": only if isinstance(only, bool) else CELLS_DEFAULTS["table_only"]}
+
+
 def normalize_viewer_prefs(value):
     """The viewer's preferences, repaired: a share outside its bounds is
     clamped, and anything that does not parse reads as its default."""
@@ -617,7 +630,8 @@ def normalize_viewer_prefs(value):
             "rotate": normalize_rotate(value.get("rotate")),
             "handles": normalize_handles(value.get("handles")),
             "area": normalize_area(value.get("area")),
-            "playback": normalize_playback(value.get("playback"))}
+            "playback": normalize_playback(value.get("playback")),
+            "cells": normalize_cells(value.get("cells"))}
 
 
 @app.route('/viewer_prefs', methods=['GET'])
@@ -659,9 +673,12 @@ def put_viewer_prefs():
         playback = current.get("playback") if isinstance(current.get("playback"), dict) else {}
         if isinstance(payload.get("playback"), dict):
             playback = {**playback, **payload["playback"]}
+        cells = current.get("cells") if isinstance(current.get("cells"), dict) else {}
+        if isinstance(payload.get("cells"), dict):
+            cells = {**cells, **payload["cells"]}
         stored = normalize_viewer_prefs({**current, **payload, "sections": sections, "grid": grid,
                                          "rotate": rotate, "handles": handles, "area": area,
-                                         "playback": playback})
+                                         "playback": playback, "cells": cells})
         settings["viewer"] = stored
         paths.write_settings(settings)
     return jsonify(success=True, prefs=stored)

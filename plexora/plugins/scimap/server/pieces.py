@@ -1,13 +1,14 @@
 """Tissue pieces: one image can hold more than one piece of tissue.
 
 Two biopsies on one slide, the cores of a TMA, a section torn in two: to the
-scanner one image, to the biology two specimens or two parts of one. Check
-quality finds the pieces with SCIMAP Pro's `sp.detectSections` (never a
-detector of our own) and the QC review asks, per image that holds more than
-one, what they are:
+scanner one image, to the biology two specimens or two parts of one. Prepare
+data finds the pieces with SCIMAP Pro's `sp.detectSections` (never a detector
+of our own), from where the cells sit, and its "Here is your data" card asks,
+per image that holds more than one, what they are (owner, 2026-12-11: asked
+once, before Check quality, so quality is checked once on the final images):
 
-* **separate** -- separate samples: each piece becomes its own image from QC
-  on (`LSP11321` -> `LSP11321_s1`, `LSP11321_s2`), each counted as a sample in
+* **separate** -- separate samples: each piece becomes its own image
+  (`LSP11321` -> `LSP11321_s1`, `LSP11321_s2`), each counted as a sample in
   comparisons. The sample details of the image are copied to each piece.
 * **same** -- pieces of one sample: the image keeps its name; every cell is
   labelled with its piece (`section`), and the spatial steps that build
@@ -15,15 +16,16 @@ one, what they are:
   pieces. Statistics still count the image once.
 * **one** -- not separate: nothing changes.
 
-Fragments, the scraps under a number of cells (`UNDER`), are a finding of the
-review like any other: excluded, they are removed by the one Passed quality
-Subset step, never deleted.
+Fragments, the scraps under a number of cells (`UNDER`), are a finding of
+Check quality's review like any other: excluded, they are removed by the one
+Passed quality Subset step, never deleted.
 
 The pieces are found per physical image: the image column, or `parent_image`
 once a split has renamed it, so a piece keeps its name (`<image>_s<k>`,
-numbered left to right by SCIMAP Pro) however often Check quality runs. The
-answers are kept in the working record (`work["pieces"]`, the renamed pieces in
-`work["image_pieces"]`), so a new Prepare applies them again
+numbered left to right by SCIMAP Pro) however often Prepare runs. What Prepare
+found is `work["pieces_found"]`; the draft answers `document["pieces_draft"]`
+(auto-saved); the applied answers the working record (`work["pieces"]`, the
+renamed pieces in `work["image_pieces"]`), so a new Prepare applies them again
 (`working.prepare(previous=...)`, `reapply`).
 """
 
@@ -49,6 +51,10 @@ PARENT = "parent_image"
 SECTION = "section"
 #: The label of the `tl.addMetadata` call that writes them.
 WRITE_LABEL = "plexora_pieces"
+#: The label Prepare's two `sp.detectSections` calls are named after (`columns(FOUND)`).
+FOUND = "plexora_prepare"
+#: The notebook's draft answers, auto-saved until Apply (`{"answers": {image: answer}, "at": time}`).
+DRAFT = "pieces_draft"
 #: Steps that keep choices per image name. Separate samples renames images, so it is refused while one exists.
 KEYED = ("gate", "gating", "celltypes", "regions", "name_groups")
 #: Most fragment sizes sent to the page per image (smallest first).
@@ -102,31 +108,54 @@ def columns(label) -> tuple[str, str]:
     return f"{label}_piece", f"{label}_part"
 
 
-# -- Check quality's calls -----------------------------------------------------------------------------------
+# -- Prepare's look, and Check quality's ---------------------------------------------------------------------
+
+
+def _call(column, common, extra):
+    return {"key": "sp.detectSections", "label": column,
+            "writes": [f"obs:{column}", f"uns:{column}", f"uns:{column}_params"],
+            "kwargs": {**common, **extra, "label": column}}
 
 
 def plan(work, label, xy) -> tuple[list, dict]:
-    """`(calls, checks)`: the two `sp.detectSections` calls Check quality makes first, and what its `checks`
-    record keeps (`pieces`, or `pieces_skipped` with the plain reason). Positions only: one Delaunay pass each."""
+    """`(calls, checks)`: the `sp.detectSections` call Check quality makes first, and what its `checks` record
+    keeps (`pieces`, or `pieces_skipped` with the plain reason). Every connected part on its own (minCells 1,
+    minFraction 0), whose sizes say which are fragments; the pieces themselves are Prepare's (`detect`).
+    Positions only: one Delaunay pass."""
     if not has_coords(work):
         return [], {"pieces_skipped": NO_COORDS}
     from plexora.plugins.scimap.server import install
 
     if not install.has_function("sp.detectSections"):
         return [], {"pieces_skipped": NO_FUNCTION}
-    piece, part = columns(label)
+    _piece, part = columns(label)
     image = physical(work)
-    common = {"imageId": image, **xy}
+    return ([_call(part, {"imageId": image, **xy}, {"minCells": 1, "minFraction": 0.0})],
+            {"pieces": {"part": part, "image": image}})
 
-    def call(column, extra):
-        return {"key": "sp.detectSections", "label": column,
-                "writes": [f"obs:{column}", f"uns:{column}", f"uns:{column}_params"],
-                "kwargs": {**common, **extra, "label": column}}
 
-    # The pieces as SCIMAP Pro calls them (small pieces attached to the nearest), and every connected part on its
-    # own (minCells 1, minFraction 0), whose sizes say which are fragments.
-    calls = [call(piece, {}), call(part, {"minCells": 1, "minFraction": 0.0})]
-    return calls, {"pieces": {"piece": piece, "part": part, "image": image}}
+def detect(path, image_column, x, y, *, say=None) -> dict:
+    """Prepare's look for tissue pieces in the file it made: the pieces as SCIMAP Pro calls them (small ones
+    attached to the nearest) and every connected part, per physical image. Returns the record's
+    `pieces_found` (`{piece, part, image, params}`, or `{skipped: reason}`). The caller holds the file."""
+    from plexora.plugins.scimap.server import adapter, install
+
+    if not install.has_function("sp.detectSections"):
+        return {"pieces_found": {"skipped": NO_FUNCTION}}
+    import h5py
+
+    with h5py.File(str(path), "r") as f:
+        obs = set(f["obs"].keys())
+    if x not in obs or y not in obs:
+        return {"pieces_found": {"skipped": NO_COORDS}}
+    (say or (lambda m: None))("Looking for separate pieces of tissue")
+    source = PARENT if PARENT in obs else image_column
+    piece, part = columns(FOUND)
+    common = {"imageId": source, "xCoordinate": x, "yCoordinate": y}
+    for call in (_call(piece, common, {}), _call(part, common, {"minCells": 1, "minFraction": 0.0})):
+        adapter.execute(str(path), call["key"], call["kwargs"], label=call["label"], writes=call["writes"])
+    return {"pieces_found": {"piece": piece, "part": part, "image": source, "params": {"x": x, "y": y},
+                             "at": time.time()}}
 
 
 # -- reading what was found ----------------------------------------------------------------------------------
@@ -191,13 +220,14 @@ def under_of(review) -> int:
 def fragment_finding(path, checks, under) -> dict | None:
     """The fragments finding: the cells of every connected part under `under` cells. None when Check quality
     did not look for pieces."""
-    _pieces, parts = tables(path, checks)
+    info = (checks or {}).get("pieces") or {}
+    parts = _table(path, info["part"]) if info.get("part") else None
     if parts is None:
         return None
-    column = (checks.get("pieces") or {}).get("part")
+    column = info.get("part")
     small = sorted({str(s) for s, k in zip(parts["section"], parts["nCells"]) if int(k) < under})
     return {
-        "id": FRAGMENTS, "group": "pieces", "title": "Tissue fragments", "unit": "cells",
+        "id": FRAGMENTS, "group": "position", "title": "Tissue fragments", "unit": "cells",
         "short": f"Scraps of tissue under {under:,} cells, apart from the main pieces.",
         "what": "Cells in a part of the image cut off from the rest of the tissue by a gap, and too small to be "
                 "a piece of tissue of its own.",
@@ -218,10 +248,6 @@ def clean_answers(answers, multi) -> dict:
     return {str(k): v for k, v in (answers or {}).items() if str(k) in known and v in ANSWERS}
 
 
-def draft(decisions, multi) -> dict:
-    return clean_answers(((decisions or {}).get(KEY) or {}).get("answers"), multi)
-
-
 def pending(work, answers, multi) -> bool:
     """Whether the answers differ from what the working file carries (Not separate is no change)."""
     now = applied(work)
@@ -231,6 +257,22 @@ def pending(work, answers, multi) -> bool:
         if image not in set(multi or []):
             wanted.setdefault(image, value)
     return wanted != now
+
+
+def projects_missing(work) -> list:
+    """The pieces with no viewer project of their own: a split made before they had one, or one whose project
+    is gone from the library since (deleted there). Apply makes them again."""
+    have = (work or {}).get("piece_projects") or {}
+    pieces = sorted((work or {}).get("image_pieces") or {})
+    if not pieces:
+        return []
+    try:
+        from plexora import api
+
+        there = set(api.list_projects())
+    except Exception:  # noqa: BLE001 -- the library unreadable: judge by the record alone
+        there = None
+    return [p for p in pieces if p not in have or (there is not None and have[p] not in there)]
 
 
 def keyed_steps(document) -> list:
@@ -265,39 +307,77 @@ def rename_refusal(document) -> str | None:
             f"Pieces of one sample keeps the image names.")
 
 
-def blocked(work, decisions, info) -> str | None:
-    """Why the review cannot be applied yet because of the pieces, or None."""
-    if not info or not info.get("multi"):
-        return None
-    answers = draft(decisions, info["multi"])
-    missing = [i for i in info["multi"] if i not in answers]
-    if missing:
-        k = len(missing)
-        return (f"Say what the tissue pieces are in {k} image{'' if k == 1 else 's'} first, on the Tissue "
-                "pieces page.")
-    if pending(work, answers, info["multi"]):
-        return "The tissue pieces are not applied yet: apply them first, on the Tissue pieces page."
-    return None
+#: What Prepare found, read once per file version (`at_prepare`).
+_FOUND: dict = {}
 
 
-def state(document, work, ledger, review, decisions) -> dict | None:
-    """The Tissue pieces page's data, or None when Check quality did not look for pieces."""
-    info = (ledger or {}).get("pieces")
-    if not info:
+def at_prepare(work) -> dict | None:
+    """What Prepare found (`found`, from `work["pieces_found"]`), or None when it did not look."""
+    info = (work or {}).get("pieces_found") or {}
+    path = (work or {}).get("path")
+    if not info.get("piece") or not path:
         return None
+    key = (str(path), str(work.get("mtime")), info["piece"])
+    if key not in _FOUND:
+        from plexora.plugins.scimap.server import notebooks
+
+        with notebooks._reading(path):  # noqa: SLF001
+            got = found(path, {"pieces": info})
+        if len(_FOUND) > 32:
+            _FOUND.clear()
+        _FOUND[key] = got
+    return _FOUND[key]
+
+
+def answers_of(document, work, multi) -> dict:
+    """The answers as they stand: the auto-saved draft, else what the file carries (a new Prepare applied them
+    again)."""
+    said = ((document or {}).get(DRAFT) or {}).get("answers")
+    if said is None:
+        said = applied(work)
+    return clean_answers(said, multi)
+
+
+def prepared(document, work) -> dict | None:
+    """The Tissue pieces row of Prepare's card and its panel: `{images, multi, answers, missing, applied,
+    pending, answers_pending, projects_missing, refused, rename_refused, colors, ...}`, `{skipped: reason}` when
+    Prepare could not look, None when it did not."""
+    info = at_prepare(work)
+    if info is None:
+        skipped = ((work or {}).get("pieces_found") or {}).get("skipped")
+        return {"skipped": skipped} if skipped else None
     from plexora.plugins.scimap.server import palette
 
     multi = info.get("multi") or []
-    answers = draft(decisions, multi)
-    return {"images": info.get("images") or [], "multi": multi, "applied": applied(work),
+    answers = answers_of(document, work, multi)
+    answers_pending = pending(work, answers, multi)
+    lost = projects_missing(work)
+    return {"images": info.get("images") or [], "multi": multi, "answers": answers,
+            "missing": [i for i in multi if i not in answers], "applied": applied(work),
+            "pending": answers_pending or bool(lost), "answers_pending": answers_pending,
+            # Pieces split before they had viewer projects (pieceprojects.py): Apply makes them.
+            "projects_missing": lost,
+            # Why the draft cannot be applied (a rename while steps keep choices per image), and why any rename
+            # would be refused (the page says it beside Separate samples).
+            "refused": refusal(document, work, answers, multi), "rename_refused": rename_refusal(document),
             # The map's colours, piece by piece in its order (s1, s2, ...), for the page's key.
-            "colors": palette.pool()[:24],
-            "pending": pending(work, answers, multi),
-            # Why renaming an image (Separate samples, or back) is refused here; the page says it when a rename
-            # is in the draft.
-            "rename_refused": rename_refusal(document),
-            "under": under_of(review), "under_limits": list(UNDER_LIMITS), "image_column": work.get("image_column")
-            or "imageid", "physical": info.get("physical")}
+            "colors": palette.pool()[:24], "under": UNDER,
+            "image_column": (work or {}).get("image_column") or "imageid", "physical": info.get("physical")}
+
+
+def blocked(document, work) -> str | None:
+    """Why Check quality cannot run yet because of the tissue pieces, or None: what counts as an image decides
+    what it measures per image."""
+    state_ = prepared(document, work)
+    if not state_ or not state_.get("multi"):
+        return None
+    k = len(state_["missing"])
+    if k:
+        return (f"Say what the tissue pieces are in {k} image{'' if k == 1 else 's'} first: Prepare data, "
+                "Tissue pieces.")
+    if state_["answers_pending"]:
+        return "The tissue pieces are not applied yet: apply them first, in Prepare data (Tissue pieces)."
+    return None
 
 
 # -- applying the answers ------------------------------------------------------------------------------------
@@ -378,19 +458,31 @@ def copy_samples(table, renamed) -> dict | None:
     return {**(table or {}), "rows": rows}
 
 
-def apply(notebook_id, cell_id, answers) -> dict:
-    """Apply the answers of a Check quality step's review: write them into the working file, keep them in the
-    working record, carry the review's per-image choices and the sample details over to renamed pieces, then run
-    Check quality again (its per-image measures are per piece now). Returns `{changed, queued, view}`."""
-    from plexora.plugins.scimap.server import notebooks, qcreview, runner, store, working
+def answer(notebook_id, answers=None, *, apply=False) -> dict:
+    """Keep the answers as the draft (auto-saved) and, with `apply`, write them into the working file, keep them
+    in the working record, carry Check quality's per-image choices and the sample details over to renamed
+    pieces, and make each separate piece its own viewer project. A step that read the images is out of date
+    after. Returns `{changed, view}`."""
+    from plexora.plugins.scimap.server import notebooks, runner, store, working
 
-    document, cell, run, work = qcreview._context(notebook_id, cell_id)  # noqa: SLF001
-    ledger = qcreview.ledger_for(notebook_id, document, cell, run, work)
-    info = ledger.get("pieces") or {}
+    document = store.load(notebook_id)
+    work = notebooks.work_of(document)
+    if not work.get("exists"):
+        raise RunError("precondition_missing", "Prepare the data first.")
+    info = at_prepare(work)
+    if info is None:
+        raise RunError("precondition_missing", "Prepare the data again: it has not looked for tissue pieces yet.")
     multi = info.get("multi") or []
+    if answers is not None:
+        answers = clean_answers(answers, multi)
+        kept = answers
+        store.mutate(notebook_id, lambda doc: doc.__setitem__(DRAFT, {"answers": kept, "at": time.time()}))
+    else:
+        answers = answers_of(document, work, multi)
+    if not apply:
+        return {"changed": False, "view": notebooks.view(notebook_id)}
     if not multi and not applied(work):
-        raise RunError("invalid_input", "No image of this run holds more than one piece of tissue.")
-    answers = clean_answers(answers, multi)
+        raise RunError("invalid_input", "No image holds more than one piece of tissue.")
     missing = [i for i in multi if i not in answers]
     if missing:
         raise RunError("invalid_input", f"Say what the pieces are in {', '.join(missing[:4])}"
@@ -398,39 +490,35 @@ def apply(notebook_id, cell_id, answers) -> dict:
     reason = refusal(document, work, answers, multi)
     if reason:
         raise RunError("invalid_input", reason)
-
-    def keep_draft(doc):
-        target = notebooks._find(doc, cell_id)  # noqa: SLF001
-        review = dict(target.get("review") or {})
-        decisions = dict(review.get("decisions") or {}) if review.get("run_id") == run.get("run_id") else {}
-        decisions[KEY] = {"answers": answers}
-        review.update(run_id=run.get("run_id"), decisions=decisions, updated=time.time())
-        target["review"] = review
-        return review
-
     if not pending(work, answers, multi):
-        store.mutate(notebook_id, keep_draft)
-        return {"changed": False, "queued": None, "view": notebooks.view(notebook_id)}
-    checks = (run.get("effective") or {}).get("checks") or {}
-    sections, _parts = tables(work["path"], checks)
+        pieces_now = dict(work.get("image_pieces") or {})
+        if pieces_now and projects_missing(work):
+            # Split before pieces had viewer projects (2026-12-11), or one deleted since: applying again makes them.
+            job = runner.submit(runner.Job("pieces", lambda job: _projects_for(notebook_id, document, work, pieces_now,
+                                                                              say=job.say),
+                                           notebook_id=notebook_id, label="Making a viewer project for each piece"))
+            notebooks._await_write(job, 600)  # noqa: SLF001
+            return {"changed": True, "view": notebooks.view(notebook_id)}
+        return {"changed": False, "view": notebooks.view(notebook_id)}
+    found_ = work.get("pieces_found") or {}
+    sections = _table(work["path"], found_["piece"])
     if sections is None:
-        raise RunError("precondition_missing", "Run Check quality again: its tissue pieces are not in the data.")
-    piece_column = (checks.get("pieces") or {}).get("piece")
+        raise RunError("precondition_missing", "Prepare the data again: its tissue pieces are not in the file.")
     # Images no longer listed keep what they carry.
     wanted = {**{k: v for k, v in applied(work).items() if k not in multi},
               **{k: v for k, v in answers.items() if v != ONE}}
     path = work["path"]
     image_column = work.get("image_column") or "imageid"
-    params = {"x": work.get("x_column") or "X_centroid", "y": work.get("y_column") or "Y_centroid"}
-    record = record_of(wanted, piece_column, params)
+    record = record_of(wanted, found_["piece"], found_.get("params") or {
+        "x": work.get("x_column") or "X_centroid", "y": work.get("y_column") or "Y_centroid"})
     made = {}
 
     def job_work(job):
         with working.writing(path):
-            made["renamed"] = write(path, image_column, piece_column, sections, wanted, say=job.say)
+            made["renamed"] = write(path, image_column, found_["piece"], sections, wanted, say=job.say)
             working.update_record(path, pieces=record, image_pieces=made["renamed"])
         before = applied(work)
-        # The per-image choices move with the names: onto the pieces, or back onto their image.
+        # Check quality's per-image choices move with the names: onto the pieces, or back onto their image.
         moved = dict(made["renamed"])
         back = {}
         for piece, parent in (work.get("image_pieces") or {}).items():
@@ -439,21 +527,44 @@ def apply(notebook_id, cell_id, answers) -> dict:
 
         def change(doc):
             doc["working"] = {**(doc.get("working") or {}), "pieces": record, "image_pieces": made["renamed"]}
-            review = keep_draft(doc)
-            decisions = carry(review.get("decisions") or {}, moved)
-            if back:
-                decisions = _carry_back(decisions, back)
-            review["decisions"] = decisions
+            for target in doc.get("cells") or []:
+                review = target.get("review")
+                if target.get("tool") != "quality" or not isinstance(review, dict) or not review.get("decisions"):
+                    continue
+                decisions = carry(review["decisions"], moved)
+                if back:
+                    decisions = _carry_back(decisions, back)
+                target["review"] = {**review, "decisions": decisions}
         store.mutate(notebook_id, change)
         if made["renamed"] and before != wanted:
             _copy_sample_details(document, made["renamed"])
+        # Each piece gated on its own in the viewer: a project of its own; ones no longer pieces go.
+        made["projects"] = _projects_for(notebook_id, document, work, made["renamed"], say=job.say)
         return made
 
     job = runner.submit(runner.Job("pieces", job_work, notebook_id=notebook_id,
                                    label="Applying the tissue pieces"))
     notebooks._await_write(job, 300)  # noqa: SLF001
-    queued = notebooks.run_cell(notebook_id, cell_id)
-    return {"changed": True, "queued": queued, "view": notebooks.view(notebook_id)}
+    return {"changed": True, "view": notebooks.view(notebook_id)}
+
+
+def _projects_for(notebook_id, document, work, renamed, *, say=None) -> dict:
+    """The viewer projects of the pieces in `renamed` (`{piece: parent}`), made where missing; the ones of
+    pieces no longer split are deleted. Kept as `piece_projects` in the working record and the notebook."""
+    from plexora.plugins.scimap.server import pieceprojects, store, working
+
+    path = work["path"]
+    before = dict(work.get("piece_projects") or {})
+    with working.reading(path):
+        projects = pieceprojects.make(document, {**work, "image_pieces": dict(renamed)}, dict(renamed), say=say)
+    pieceprojects.remove([p for piece, p in before.items() if piece not in renamed and p not in projects.values()])
+    with working.writing(path):
+        working.update_record(path, piece_projects=projects)
+
+    def change(doc):
+        doc["working"] = {**(doc.get("working") or {}), "piece_projects": projects}
+    store.mutate(notebook_id, change)
+    return projects
 
 
 def _carry_back(decisions, back) -> dict:
@@ -487,32 +598,18 @@ def _copy_sample_details(document, renamed) -> None:
 # -- a new Prepare ---------------------------------------------------------------------------------------------
 
 
-def reapply(path, previous, image_column, *, say=None, metadata=None) -> dict:
+def reapply(path, previous, image_column, *, found=None, say=None, metadata=None) -> dict:
     """Apply the answers a working file carried before a new Prepare to the file it made, so the split is not
-    lost: the pieces found again (`sp.detectSections`, the same settings, so the same names), then written as
-    before. Returns the record fields (`pieces`, `image_pieces`), or `{}` when there is nothing to apply."""
+    lost: the pieces Prepare found again (`found`, its `pieces_found`: `sp.detectSections` with the same
+    settings, so the same names), then written as before. Returns the record fields (`pieces`,
+    `image_pieces`, `piece_projects`), or `{}` when there is nothing to apply."""
     answers = {str(k): v for k, v in ((previous or {}).get("answers") or {}).items() if v in (SEPARATE, SAME)}
-    column = (previous or {}).get("column")
+    column = (found or {}).get("piece")
     if not answers or not column:
         return {}
-    from plexora.plugins.scimap.server import adapter, install, samples
+    from plexora.plugins.scimap.server import install, samples
 
-    if not install.has_function("sp.detectSections"):
-        return {}
     say = say or (lambda m: None)
-    say("Finding the tissue pieces again")
-    params = (previous or {}).get("params") or {}
-    import h5py
-
-    with h5py.File(str(path), "r") as f:
-        obs = set(f["obs"].keys())
-    x, y = params.get("x") or "X_centroid", params.get("y") or "Y_centroid"
-    if x not in obs or y not in obs:
-        return {}
-    source = PARENT if PARENT in obs else image_column
-    adapter.execute(str(path), "sp.detectSections",
-                    {"imageId": source, "xCoordinate": x, "yCoordinate": y, "label": column},
-                    label=column, writes=[f"obs:{column}", f"uns:{column}", f"uns:{column}_params"])
     sections = _table(path, column)
     if sections is None:
         return {}
@@ -522,24 +619,28 @@ def reapply(path, previous, image_column, *, say=None, metadata=None) -> dict:
         if any(p in (copied.get("rows") or {}) for p in renamed) and install.supports("metadata"):
             # Joined on the parents before the split; a piece's own row (edited after) wins now.
             samples.write_into(str(path), copied, image_column)
-    return {"pieces": record_of(answers, column, params), "image_pieces": renamed}
+    # The pieces' viewer projects stay theirs (pieceprojects.py).
+    kept = {k: v for k, v in ((previous or {}).get("piece_projects") or {}).items() if k in (renamed or {})}
+    return {"pieces": record_of(answers, column, found.get("params")), "image_pieces": renamed,
+            "piece_projects": kept}
 
 
 # -- the page's map ------------------------------------------------------------------------------------------
 
 
-def _arrays_path(notebook_id, run_id):
+def _arrays_path(notebook_id):
     from plexora.plugins.scimap.server import store
 
-    return store.notebook_dir(notebook_id) / f"qc_pieces_{run_id}.npz"
+    return store.notebook_dir(notebook_id) / "prepare_pieces.npz"
 
 
-def arrays(notebook_id, run, work) -> dict:
-    """Per cell: its image (`image`, codes into `images`), its piece (`piece`, into `pieces`), the size of its
-    connected part (`part_n`) and its position. Read once per run and kept beside the review's ledger."""
+def arrays(notebook_id, work) -> dict:
+    """Per cell: its physical image (`image`, codes into `images`), its piece (`piece`, into `pieces`), the size
+    of its connected part (`part_n`) and its position. Read once per file version and kept in the notebook's
+    folder."""
     from plexora.plugins.scimap.server import notebooks, qcreview, results
 
-    saved = _arrays_path(notebook_id, run.get("run_id"))
+    saved = _arrays_path(notebook_id)
     stamp = str(work.get("mtime"))
     try:
         with np.load(saved, allow_pickle=False) as hit:
@@ -547,15 +648,15 @@ def arrays(notebook_id, run, work) -> dict:
                 return {k: hit[k] for k in hit.files}
     except (OSError, KeyError, ValueError):
         pass
-    checks = (run.get("effective") or {}).get("checks") or {}
-    info = checks.get("pieces") or {}
-    path = work["path"]
-    _sections, parts = tables(path, checks)
+    info = work.get("pieces_found") or {}
     if not info.get("piece"):
-        raise RunError("invalid_input", "This Check quality run did not look for tissue pieces.")
+        raise RunError("invalid_input", "Prepare did not look for tissue pieces: prepare the data again.")
+    path = work["path"]
+    parts = _table(path, info["part"]) if info.get("part") else None
     x_name, y_name = qcreview._xy(work)  # noqa: SLF001
     with notebooks._reading(path):  # noqa: SLF001
-        image = results.obs_column(path, info.get("image") or "imageid").astype(str)
+        # Each cell's physical image: a separate piece's own name is in the image column now.
+        image = results.obs_column(path, physical(work)).astype(str)
         piece = results.obs_column(path, info["piece"]).astype(str)
         part = results.obs_column(path, info["part"]).astype(str) if parts is not None else None
         xs = np.asarray(results.obs_column(path, x_name), dtype=np.float32)
@@ -578,20 +679,22 @@ def arrays(notebook_id, run, work) -> dict:
     return out
 
 
-def map_png(notebook_id, cell_id, image, under=UNDER, drop=True, size=360) -> bytes:
-    """One image's cells, a colour per piece; the fragments under `under` cells grey (light when removed).
-    PNG, `size` px on its long side, y down as in the image."""
+def map_png(notebook_id, image, under=UNDER, size=360) -> bytes:
+    """One image's cells as Prepare found them, a colour per piece; the parts under `under` cells grey (the
+    fragments Check quality asks about). PNG, `size` px on its long side, y down as in the image."""
     import io
 
     from PIL import Image
 
-    from plexora.plugins.scimap.server import palette, qcreview
+    from plexora.plugins.scimap.server import notebooks, palette, store
 
-    _document, _cell, run, work = qcreview._context(notebook_id, cell_id)  # noqa: SLF001
-    found_ = arrays(notebook_id, run, work)
+    work = notebooks.work_of(store.load(notebook_id))
+    if not work.get("exists"):
+        raise RunError("precondition_missing", "Prepare the data first.")
+    found_ = arrays(notebook_id, work)
     names = [str(n) for n in found_["images"]]
     if str(image) not in names:
-        raise RunError("invalid_input", "That image is not in this run.")
+        raise RunError("invalid_input", "That image is not in this data.")
     mine = found_["image"] == names.index(str(image))
     xs, ys = found_["x"][mine].astype(np.float64), found_["y"][mine].astype(np.float64)
     piece = found_["piece"][mine]
@@ -617,9 +720,8 @@ def map_png(notebook_id, cell_id, image, under=UNDER, drop=True, size=360) -> by
             rgb = _rgb(colours[rank % len(colours)])
             sel = ok & (piece == code) & ~small
             _paint(canvas, px[sel], py[sel], (*rgb, 235), dot, w, h)
-        grey = (209, 213, 219, 200) if drop else (156, 163, 175, 235)
         sel = ok & small
-        _paint(canvas, px[sel], py[sel], grey, dot, w, h)
+        _paint(canvas, px[sel], py[sel], (156, 163, 175, 235), dot, w, h)
     buf = io.BytesIO()
     Image.fromarray(canvas, "RGBA").save(buf, format="PNG", optimize=False)
     return buf.getvalue()

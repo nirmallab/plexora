@@ -214,6 +214,28 @@ def scale_data(document, work):
     return main if install.has_param("hl.syncFromViewer", "scaleData") else None
 
 
+def saved_scale(document, work) -> bool | None:
+    """Whether the Gate step that last saved this data's gates read raw intensities logged (True) or as they
+    are (False); None when no Gate step on raw values saved them. Another step that brings the gates back
+    (Cell types) reads them on this scale, so `uns["gates"]` keeps the content the Gate step wrote and the
+    Gate step stays Done (2026-12-11: Cell types read them unlogged, and Gate on the data went Out of date)."""
+    from plexora.plugins.scimap.server import lineage, notebooks
+
+    data_id = (work or {}).get("data_id") or notebooks.MAIN
+    best = None
+    for cell in document.get("cells") or []:
+        if cell.get("tool") != "gate" or notebooks.data_id_of(document, cell) != data_id:
+            continue
+        run = lineage.shown_run(cell) or {}
+        kwargs = (run.get("effective") or {}).get("kwargs") or {}
+        if kwargs.get("layer") != "raw" or "log" not in kwargs:
+            continue
+        at = float(run.get("finished_at") or 0)
+        if best is None or at > best[0]:
+            best = (at, bool(kwargs["log"]))
+    return None if best is None else best[1]
+
+
 def _stored(adata, images, layer, log, image_column, scale=None):
     """`({marker: {image: value}}, savable, reason)`: the viewer's gates on the
     step's values, through SCIMAP Pro's hl.syncFromViewer. `scale`: `scale_data`."""

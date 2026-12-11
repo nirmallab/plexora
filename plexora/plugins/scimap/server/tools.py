@@ -2858,15 +2858,28 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         # when the projects' log switches differ; `_gates.sources`). With a
         # SCIMAP Pro that cannot convert, the gates are read as stored, which
         # `sources` allows only when every project is on one scale.
-        scale = ({"layer": "raw", "log": bool(source_of["logged"])}
-                 if install.supports("gate_scale") else {})
+        # One read per viewer project, with every image value on it (pieces of one image share its project
+        # until they have their own): the viewer's numbers are over all its cells, so they are matched on all
+        # of them, and on the main data's when this step runs on a subset (`scaleData`, gatestep.scale_data).
+        from plexora.plugins.scimap.server import gatestep as _gatestep
+
+        # The scale the notebook's Gate step saved them on, when there is one: the same gates on the same
+        # scale leave uns['gates'] as that step wrote it (`saved_scale`).
+        logged = bool(source_of["logged"])
+        if install.supports("gate_scale"):
+            saved = _gatestep.saved_scale(document, work)
+            logged = logged if saved is None else saved
+        scale = {"layer": "raw", "log": logged} if install.supports("gate_scale") else {}
+        on_project = _gatestep.viewer_groups([{"name": img, "project": project}
+                                              for img, project in source_of["projects"].items()])
+        whole = _gatestep.scale_data(document, work)
         before = [{"key": "hl.syncFromViewer", "label": None,
-                   "kwargs": {"what": ["gates"], "viewer": "plexora", "project": project, "subset": [img],
+                   "kwargs": {"what": ["gates"], "viewer": "plexora", "project": project, "subset": imgs,
                               "imageId": image, "overwrite": True, "recompute": True, "peer": "inprocess",
-                              **scale}}
-                  for img, project in source_of["projects"].items()]
+                              **scale, **({"scaleData": whole} if whole else {})}}
+                  for project, imgs in on_project.items()]
         before.append({"key": "pp.rescale", "label": None, "writes": [f"layers:{GATED_LAYER}"],
-                       "kwargs": {"log": source_of["logged"], "layer": "raw", "targetLayer": GATED_LAYER,
+                       "kwargs": {"log": logged, "layer": "raw", "targetLayer": GATED_LAYER,
                                   "imageId": image, "randomState": 0, "recompute": True}})
         # The layer it reads was just rewritten, which SCIMAP Pro's ledger
         # cannot see: recompute, never reuse an earlier answer.

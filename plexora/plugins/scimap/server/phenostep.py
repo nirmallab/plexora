@@ -488,7 +488,41 @@ def builder_data(work, *, tissue=None, disease=None, matches=None) -> dict:
     kb_markers = [[name, [], classes[name]] for name in sorted(x for x in named if x in classes)]
     # `reads`: the channels the Automatic route reads, each needing a gate (`auto_reads`, the run's own check).
     return {"match": rows, "text": text, "unresolvable": unresolvable, "unused": unused, "kbMarkers": kb_markers,
-            "reads": reads_of(cover, given)}
+            "reads": reads_of(cover, given),
+            "kbStates": kb_states(channels, context, cover.get("markers_given") or None)}
+
+
+def kb_states(channels, context, given=None) -> list:
+    """The knowledge base's states this panel measures (`hl.markerGraph.definitions`, status "measured"), each
+    as `{name, rule, on}`: its markers on the panel written as a rule with channel names, and the cell types it
+    sits on that the panel measures. The builder draws them under those types; a state on no type it shows
+    is not drawn (owner 2026-12-11: show only what can be assigned)."""
+    try:
+        found = _sm().hl.markerGraph.definitions(channels, tissue=context, modality="protein", markers=given)
+    except Exception:  # noqa: BLE001 -- the tree stands without its states
+        return []
+    panel = (found.get("panel") or {}).get("markers") or {}
+    types = {t["id"]: t for t in found.get("types") or [] if t.get("id")}
+
+    def channel(m):
+        info = panel.get(m) or {}
+        return (info.get("channels") or [None])[0]
+
+    out = []
+    for s in found.get("states") or []:
+        if s.get("status") != "measured":
+            continue
+        on = [types[t]["name"] for t in s.get("of") or ()
+              if t in types and types[t].get("status") in ("measured", "implied")]
+        parts = [f"{c}+" for c in map(channel, s.get("require") or ()) if c]
+        for group in s.get("any_of") or ():
+            alts = [f"{c}+" for c in map(channel, group) if c]
+            if alts:
+                parts.append(alts[0] if len(alts) == 1 else "(" + " or ".join(alts) + ")")
+        parts += [f"{c}-" for c in map(channel, s.get("absent") or ()) if c]
+        if on and parts:
+            out.append({"name": s["name"], "rule": ", ".join(parts), "on": on})
+    return out
 
 
 def _marker_classes() -> dict:

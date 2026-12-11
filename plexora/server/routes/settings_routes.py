@@ -33,6 +33,8 @@ from plexora.server.routes.page_routes import template_data
 SECTIONS = (
     {"id": "data", "label": "Data", "icon": "fa-folder-tree",
      "blurb": "Where Plexora keeps your projects and figures."},
+    {"id": "general", "label": "General", "icon": "fa-sliders",
+     "blurb": "How Plexora shows your data, wherever you open it."},
     {"id": "remotes", "label": "Remote servers", "icon": "fa-server",
      "blurb": "Clusters and workstations to run Plexora on."},
     {"id": "nodes", "label": "Data nodes", "icon": "fa-network-wired",

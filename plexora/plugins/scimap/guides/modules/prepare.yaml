@@ -85,6 +85,10 @@ steps:
         - **Images**: every image you expect should be listed.
         - **Left out when joining**: {features} that were not in every project.
         - **Sample metadata**: the columns now written onto every {unit}.
+        - **Tissue pieces**: when an image holds more than one piece of tissue (two biopsies on a
+          slide, the cores of a TMA), say what they are before Check quality: separate samples,
+          pieces of one sample, or not separate. Separate samples gives each piece its own name and
+          counts it as a sample, so it is right only for pieces from different patients or specimens.
       next: >-
         Check quality next, before any result depends on {units} whose position is wrong.
     advance: manual

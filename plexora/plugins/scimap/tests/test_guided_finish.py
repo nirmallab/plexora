@@ -286,6 +286,17 @@ process.stdout.write(JSON.stringify([text(find(block, "sm-wf-nextblock-lab")), t
     assert out[5] == "Neighborhoods by image · optional"
 
 
+def test_no_next_under_a_step_when_a_later_step_already_on_the_page_comes_first():
+    """Prepare is done and UMAP is the next to do, but Find markers, between them, is already on the page:
+    the Next belongs under it, not twice (2026-12-11: under Name the cell types it pointed past the Cell
+    types step just below, to UMAP)."""
+    out = _flow("""
+process.stdout.write(JSON.stringify([F.stepFoot(ws, { id: "p", tool: "prepare" }), F.nextLine(ws, { id: "p", tool: "prepare" }),
+    find(F.stepFoot(ws, { id: "m", tool: "markers" }), "sm-wf-nextblock").attrs["data-next"]]));
+""")
+    assert out[0] is None and out[1] is None and out[2] == "umap"
+
+
 def test_after_the_neighborhoods_the_next_is_naming_them():
     out = _flow("""
 const block = F.stepFoot(ws, { id: "n", tool: "neighborhoods" });

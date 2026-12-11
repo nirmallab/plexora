@@ -5,7 +5,7 @@
 
 {% block style %}
 <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/viewer.css?v=20261204_swatch">
-<link rel="stylesheet" href="{{ data.base_url }}/client/src/css/quickView.css?v=20261021_native_drop">
+<link rel="stylesheet" href="{{ data.base_url }}/client/src/css/quickView.css?v=20261211_recent">
 <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/agentPanel.css?v=20261124_parallel_looks">
 <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/chatPanel.css?v=20261011_fold">
 {% endblock %}
@@ -584,7 +584,7 @@
 <script src="{{ data.base_url }}/client/src/js/services/inspectState.js?v=20261022_bookmarks" defer></script>
 <script src="{{ data.base_url }}/client/src/js/services/perfProbe.js?v=20261010_perf" defer></script>
 <script src="{{ data.base_url }}/client/src/js/services/volumeWindows.js?v=20261010_windows" defer></script>
-<script src="{{ data.base_url }}/client/src/js/services/viewerPrefs.js?v=20261115_timeline" defer></script>
+<script src="{{ data.base_url }}/client/src/js/services/viewerPrefs.js?v=20261211_cells" defer></script>
 {# A channel switched on comes in rather than lands, on every surface the
    channel section drives (the plane, layers, section panes). Before main.js,
    whose boot adds the first channels. #}
@@ -859,7 +859,7 @@
             <ul class="quick-view-recent-list">
                 {% for row in data.recent_projects %}
                 <li class="quick-view-recent-item">
-                    <a class="quick-view-recent-open" href="{{ data.base_url }}/{{ row.name | urlencode }}">
+                    <a class="quick-view-recent-open" href="{{ data.base_url }}/{{ row.href if row.href else (row.name | urlencode) }}">
                         <span class="quick-view-tile tone-{{ row.tone }}" aria-hidden="true"><span class="fas {{ row.icon }}"></span></span>
                         <span class="quick-view-recent-main">
                             <span class="quick-view-recent-name">{{ row.title or row.name }}</span>

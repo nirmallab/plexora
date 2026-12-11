@@ -1448,11 +1448,16 @@ class ImageViewer {
      * not ask for.
      */
     maskDrawList() {
+        const mask = this.tableMask || null;
         if (!this._cellStack.size) {
-            return [this.coreLayerView()];
+            const view = this.coreLayerView();
+            view.tableMask = mask;
+            return [view];
         }
-        return this._cellStack.all().filter(
+        const layers = this._cellStack.all().filter(
             (layer) => layer.visible && ImageViewer.MASK_MODES.includes(layer.mode));
+        layers.forEach((layer) => { layer.tableMask = mask; });
+        return layers;
     }
 
     /**
@@ -3343,8 +3348,43 @@ class ImageViewer {
         }
     }
 
+    /**
+     * The cells with a row in the project's table, one byte per id (1 = in the table), or null: what the cell
+     * layer draws when nothing filters it and Settings > General asks for only the table's cells (viewer
+     * prefs `cells.table_only`, on by default). A mask cell no row describes (a table split into pieces, or
+     * one QC filtered) cannot be gated, clicked or counted, so it is not drawn (owner, 2026-12-11).
+     */
+    tableMaskFor(ids) {
+        const prefs = window.PlexoraViewerPrefs;
+        if (prefs?.cells && prefs.cells().table_only === false) return null;
+        if (!ids?.length) return null;
+        let max = 0;
+        for (let i = 0; i < ids.length; i += 1) if (ids[i] > max) max = ids[i];
+        if (!(max > 0) || max >= 2 ** 24) return null;
+        const mask = new Uint8Array(max + 1);
+        for (let i = 0; i < ids.length; i += 1) if (ids[i] > 0) mask[ids[i]] = 1;
+        return mask;
+    }
+
+    /** Recompute the table mask (the setting changed, or the cells did) and redraw when it moved. */
+    refreshTableMask() {
+        const next = this.tableMaskFor(this.ids);
+        if (!next && !this.tableMask) return;
+        this.tableMask = next;
+        if (this.segmentationReady) {
+            this.rerenderSegmentationTiles(null);
+            this.viewer?.forceRedraw?.();
+        }
+    }
+
     bindSegmentationBuffers(ids, centers) {
         if (!ids?.length || !centers?.length) return;
+        this.tableMask = this.tableMaskFor(ids);
+        if (!this._tableMaskWatch && typeof window !== "undefined" && window.addEventListener) {
+            this._tableMaskWatch = () => this.refreshTableMask();
+            window.addEventListener("plexora:viewer-prefs-changed", this._tableMaskWatch);
+            window.PlexoraViewerPrefs?.load?.();
+        }
         const renderer = this.glRenderer;
         renderer.texture_mag = renderer.texture_mag || [renderer.gl.createTexture(), renderer.gl.createTexture(), renderer.gl.createTexture(), renderer.gl.createTexture()];
         renderer.texture_ids = renderer.texture_ids || renderer.gl.createTexture();

@@ -130,8 +130,9 @@ function renderLabelTile(tileArray, width, height, layer, segmentationMode) {
     // A gate evaluated in the browser (ImageViewer.updateSegmentationFilter):
     // one byte per cell id, 1 = passes, 2 = not called (QC), drawn grey. Ids
     // past its end are not in the table and do not pass, the same as a cell
-    // missing from filterIds.
-    const gateMask = layer.gateMask || null;
+    // missing from filterIds. With neither, `tableMask` (Settings > General, "only cells in the table"): the
+    // cells with a row in the project's table, so a mask cell no table row describes is not drawn.
+    const gateMask = layer.gateMask || (allowedIds ? null : layer.tableMask) || null;
     // Per-cell colour from the plugin owning this layer, or null for the
     // plain white layer this has always drawn. Read once per tile rather
     // than per pixel, and destructured so the inner loop does no
@@ -262,7 +263,7 @@ function renderLabelTile(tileArray, width, height, layer, segmentationMode) {
  */
 function cellColour(layer, cellId) {
     if (!cellId || (layer.filterIds && !layer.filterIds.has(cellId))) return null;
-    const gateMask = layer.gateMask || null;
+    const gateMask = layer.gateMask || (layer.filterIds ? null : layer.tableMask) || null;
     if (gateMask && !gateMask[cellId]) return null;
     if (gateMask && gateMask[cellId] === 2) return [...NOT_CALLED_RGB, 220];
     const lut = layer.lut;

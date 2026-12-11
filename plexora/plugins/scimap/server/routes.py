@@ -478,21 +478,23 @@ def cell_review_apply(notebook_id, cell_id):
                                 use_suggestions=bool(body.get("use_suggestions")), switch=switch))
 
 
-@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/pieces", methods=["POST"])
+@scimap_bp.route("/api/notebooks/<notebook_id>/pieces", methods=["POST"])
 @_guarded
-def cell_review_pieces(notebook_id, cell_id):
-    """Apply the Tissue pieces answers (pieces.py): written into the data, then Check quality runs again."""
+def notebook_pieces(notebook_id):
+    """The Tissue pieces answers of Prepare's card (pieces.py): `{answers?, apply?}`. The answers are kept as the
+    draft; `apply` writes them into the data."""
     from plexora.plugins.scimap.server import pieces
 
     body = _body()
-    answers = body.get("answers") if isinstance(body.get("answers"), dict) else {}
-    return _ok(**pieces.apply(notebook_id, cell_id, answers))
+    answers = body.get("answers") if isinstance(body.get("answers"), dict) else None
+    return _ok(**pieces.answer(notebook_id, answers, apply=bool(body.get("apply"))))
 
 
-@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/pieces.png", methods=["GET"])
+@scimap_bp.route("/api/notebooks/<notebook_id>/pieces.png", methods=["GET"])
 @_guarded
-def cell_review_pieces_map(notebook_id, cell_id):
-    """One image's cells, a colour per piece of tissue, its fragments grey: a PNG, y down as in the image."""
+def notebook_pieces_map(notebook_id):
+    """One image's cells as Prepare found them, a colour per piece of tissue, the small parts grey: a PNG, y
+    down as in the image."""
     from flask import Response
 
     from plexora.plugins.scimap.server import pieces
@@ -503,8 +505,7 @@ def cell_review_pieces_map(notebook_id, cell_id):
         except ValueError:
             return default
 
-    data = pieces.map_png(notebook_id, cell_id, request.args.get("image") or "",
-                          under=number("under", pieces.UNDER), drop=request.args.get("drop") != "0",
+    data = pieces.map_png(notebook_id, request.args.get("image") or "", under=number("under", pieces.UNDER),
                           size=number("size", 360))
     response = Response(data, mimetype="image/png")
     response.headers["Cache-Control"] = "private, max-age=3600"

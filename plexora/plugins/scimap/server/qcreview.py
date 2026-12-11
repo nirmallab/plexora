@@ -63,7 +63,7 @@ def _arrays_path(notebook_id, run_id, under=pieces.UNDER):
 def ledger_for(notebook_id, document, cell, run, work, arrays=False):
     """The run's ledger, built once and kept (`store.put_result`); with `arrays`, also the per-cell arrays
     (`masks`, `codes`, `last`, `rows`: the file's row of each cell the ledger counts). The tissue pieces the run
-    found are `ledger["pieces"]` (`pieces.found`), and its fragments a finding at the review's size."""
+    found (the parts of the tissue, `sp.detectSections`) give its fragments, a finding at the review's size."""
     from plexora.plugins.scimap.server import notebooks
 
     under = pieces.under_of(cell.get("review"))
@@ -79,12 +79,9 @@ def ledger_for(notebook_id, document, cell, run, work, arrays=False):
     base = _base(document, work)
     eff = run.get("effective") or {}
     with notebooks._reading(work["path"]):  # noqa: SLF001
-        found = pieces.found(work["path"], eff.get("checks"))
-        extra = [pieces.fragment_finding(work["path"], eff.get("checks") or {}, under)] if found else []
+        fragments = pieces.fragment_finding(work["path"], eff.get("checks") or {}, under)
         ledger, per_cell = qcledger.build(work["path"], eff, work, base=base,
-                                          arrays=True, extents=_xy(work), extra=extra)
-    if found:
-        ledger["pieces"] = found
+                                          arrays=True, extents=_xy(work), extra=[fragments] if fragments else [])
     store.put_result(notebook_id, key, ledger)
     try:
         np.savez_compressed(saved, **per_cell)
@@ -145,11 +142,6 @@ def clean_decisions(ledger, decisions) -> dict:
                 entry["out"] = sorted({str(i) for i in made["out"] if str(i) in images})
         if entry:
             out[fid] = entry
-    multi = (ledger.get("pieces") or {}).get("multi")
-    if multi:
-        answers = pieces.draft(decisions, multi)
-        if answers:
-            out[pieces.KEY] = {"answers": answers}
     return out
 
 
@@ -189,10 +181,6 @@ def _light_clean(decisions) -> dict:
     out = {}
     for fid, made in (decisions or {}).items():
         if not isinstance(made, dict):
-            continue
-        if fid == pieces.KEY:
-            answers = made.get("answers") if isinstance(made.get("answers"), dict) else {}
-            out[fid] = {"answers": {str(k)[:200]: v for k, v in list(answers.items())[:5000] if v in pieces.ANSWERS}}
             continue
         entry = {k: made[k] for k in ("choice", "by", "through") if k in made}
         if entry.get("choice") not in (None, "exclude", "keep"):
@@ -317,8 +305,8 @@ def state(notebook_id, cell_id) -> dict:
         "image_column": work.get("image_column") or "imageid", "n_images": len(work.get("images") or []),
         "samples": _sample_columns(document, work, ledger),
         "notes": notes, "slide_effect": slide,
-        # The Tissue pieces page: what the run found, what the file carries and what Apply would refuse.
-        "pieces": pieces.state(document, work, ledger, review, decisions),
+        # The fragment size the review counts at (the Tissue fragments finding).
+        "under": pieces.under_of(review), "under_limits": list(pieces.UNDER_LIMITS),
         # Some image has a picture under its cells (tissue.pictures): the map offers it; per image, the frame says.
         "linked": _linked(document, work),
     })
@@ -397,10 +385,6 @@ def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, s
         titles = [f["title"] for f in ledger["findings"] if f["id"] in missing]
         raise RunError("invalid_input", f"{len(missing)} finding{'' if len(missing) == 1 else 's'} not reviewed: "
                                         + ", ".join(titles[:4]) + ". Decide each, or use the suggestions for them.")
-    # The tissue pieces first: what counts as an image decides what every later step reads.
-    blocked = pieces.blocked(work, decisions, ledger.get("pieces"))
-    if blocked:
-        raise RunError("invalid_input", blocked)
     impact = qcledger.impact(ledger, decisions)
     where, markers = compile_where(ledger, decisions)
     label = (shown.get("effective") or {}).get("label")
@@ -608,7 +592,7 @@ def distribution(notebook_id, cell_id, finding_id, image=None) -> dict | None:
     if not measure:
         return None
     if measure.get("kind") == "images":
-        return _image_medians(work["path"], measure, ledger)
+        return _image_medians(work["path"], measure, ledger, (run.get("effective") or {}).get("checks") or {})
     names = np.asarray(ledger["images"])
     pick = np.ones(len(arrays["codes"]), dtype=bool)
     if image is not None:
@@ -827,16 +811,37 @@ def _histogram(values, flagged, log) -> dict:
             "n": int(len(v)), "n_flagged": int(fl.sum()), "missing": int((~finite).sum())}
 
 
-def _image_medians(path, measure, ledger) -> dict | None:
-    """Images unlike the rest: each image's median of each measure, with the ones that failed as a whole."""
+def _image_medians(path, measure, ledger, checks=None) -> dict | None:
+    """Images unlike the rest: each image's median of each measure, with the ones that failed as a whole, and per
+    measure what it is (`measures`: its words, which way an image fails, the others' median and range), so the
+    page can say why in numbers."""
     table = _cut_table(path, measure["groups"])
     if table is None or not len(table):
         return None
+    checks = checks or {}
     rows = []
     for _, r in table.iterrows():
         rows.append({"image": str(r["group"]), "name": "transcripts" if r["name"] == "total_counts" else str(r["name"]),
                      "median": _finite(r["median"]), "fail": bool(r["groupFail"]), "pooled": bool(r["pooled"]),
                      "n": int(r["nCells"])})
+    measures = []
+    for name in dict.fromkeys(r["name"] for r in rows):
+        mine = [r for r in rows if r["name"] == name]
+        others = [r["median"] for r in mine if not r["fail"] and not r["pooled"] and r["median"] is not None]
+        if name == checks.get("size"):
+            title, side, what = "Cell size", "both", "median cell size"
+        elif name == "transcripts":
+            title, side, what = "Transcripts per cell", "below", "median transcripts per cell"
+        elif name == checks.get("dna"):
+            title, side, what = f"Nuclear stain ({name})", "below", f"median {name} (nuclear stain)"
+        else:
+            title, side, what = name, "both", f"median {name}"
+        measures.append({"name": name, "title": title, "what": what, "side": side,
+                         "center": float(np.median(others)) if others else None,
+                         "low": float(min(others)) if others else None, "high": float(max(others)) if others else None,
+                         "n_others": len(others)})
+    return {"kind": "images", "rows": rows, "measures": measures, "mads": checks.get("image_mads"),
+            "finding": "images"}
     return {"kind": "images", "rows": rows, "finding": "images"}
 
 

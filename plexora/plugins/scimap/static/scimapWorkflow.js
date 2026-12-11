@@ -517,7 +517,8 @@ window.ScimapWorkflow = (function () {
     function sidebar(ws, side) {
         const list = h("div.sm-wf-list", { role: "list", "aria-label": "Steps of the guided analysis" },
             stages(ws).map((st) => row(ws, st)));
-        side.append(
+        // Element.append writes a null as the text "null": the parts left out are dropped first.
+        side.append(...[
             h("div.sm-side-head", null, h("span.sm-side-title", null, "Guided analysis"),
                 iconButton("panelClose", "Collapse the step list", () => ws.toggleSidebar())),
             progress(ws),
@@ -529,7 +530,7 @@ window.ScimapWorkflow = (function () {
             h("div.sm-side-foot.sm-wf-foot", null,
                 h("button.sm-wf-switch", { type: "button", onclick: () => chooseMode(ws, "custom") },
                     icon("swap", "sm"), h("span", null, "Switch to Custom analysis")),
-                h("div.sm-brand", null, window.ScimapIcons.mark(), h("span.sm-brand-name", null, "SCIMAP Pro"))));
+                h("div.sm-brand", null, window.ScimapIcons.mark(), h("span.sm-brand-name", null, "SCIMAP Pro")))].filter(Boolean));
         // The first time only: bring the current step into view.
         if (!ws._wfScrolled) {
             ws._wfScrolled = true;
@@ -588,6 +589,10 @@ window.ScimapWorkflow = (function () {
         const st = stageOf(ws, cell);
         if (!st || !["done", "outdated", "skipped"].includes(st.status) || !lastOfStage(ws, st, cell)) return null;
         const next = nextAfter(ws, st);
+        // A stage between this one and the next already on the page carries the Next: under Name the cell types
+        // it pointed past the Cell types step just below it, to UMAP, a second time (2026-12-11).
+        const list = stages(ws);
+        if (next && list.slice(list.indexOf(st) + 1, list.indexOf(next)).some((s) => (s.cells || []).length)) return null;
         if (!next && finishable(ws)) return { st, finish: true };
         // Once the guide is complete its last card is the end: no Next to an optional step.
         if (!next || (next.optional && !active(ws))) return null;

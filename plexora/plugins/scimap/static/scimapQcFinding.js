@@ -319,31 +319,103 @@ window.ScimapQcFinding = (function () {
         return fig;
     }
 
-    /** Images unlike the rest: each image's median of each measure, the ones left out lit. */
+    /** The Tissue fragments finding's size: a part of the tissue under it is a fragment (the flags counted again). */
+    function fragmentSize(api, f) {
+        if (f.id !== "fragments" || !api.under) return null;
+        const u = api.under();
+        const size = h("input.sm-qr-pieces-n", { type: "number", min: u.limits[0], max: u.limits[1], step: 1, value: u.value,
+            "aria-label": "Fragment size, in cells",
+            onchange: (e) => {
+                const v = parseInt(e.currentTarget.value, 10);
+                if (Number.isFinite(v) && v !== u.value) api.setUnder(v);
+            } });
+        return h("label.sm-qr-pieces-frag", null, h("span", null, "A fragment is a part of the tissue under "), size, h("span", null, " cells"));
+    }
+
+    /** Round axis ticks over [lo, hi]: about `k` of them at 1, 2 or 5 times a power of ten. */
+    function ticks(lo, hi, k) {
+        const span = hi - lo;
+        if (!(span > 0)) return [lo];
+        const raw = span / Math.max(1, k);
+        const p = Math.pow(10, Math.floor(Math.log10(raw)));
+        const step = [1, 2, 5, 10].map((m) => m * p).find((m) => m >= raw) || raw;
+        const out = [];
+        for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toPrecision(12));
+        return out;
+    }
+
+    /** Images unlike the rest, in numbers: the reason first, one sentence per image and measure that failed; then
+     *  one panel per measure, every image a dot at its median on the measure's own axis, the other images' range
+     *  shaded with their median marked, and each image unlike the rest named with how far off it is. */
     function imageStrip(d) {
-        const byName = {};
-        (d.rows || []).forEach((r) => { if (r.median !== null && r.median !== undefined) (byName[r.name] = byName[r.name] || []).push(r); });
-        const names = Object.keys(byName);
-        if (!names.length) return h("p.sm-qr-empty", null, "No image medians were kept for this run.");
-        const W = 960, L = 140, R = 16, row = 34;
-        const chart = svg("svg", { class: "sm-qr-strip", viewBox: "0 0 " + W + " " + (row * names.length + 8), role: "img",
-            "aria-label": "Each image's median, by measure" });
-        names.forEach((name, k) => {
-            const rows = byName[name];
-            const vals = rows.map((r) => r.median);
-            const lo = Math.min(...vals), hi = Math.max(...vals);
-            const X = (v) => L + (W - L - R) * (hi > lo ? (v - lo) / (hi - lo) : 0.5);
-            const y = 18 + k * row;
-            chart.append(svg("text", { class: "sm-qr-hist-label", x: L - 10, y: y + 4, "text-anchor": "end" }, name),
-                svg("line", { class: "sm-qr-hist-axis", x1: L, x2: W - R, y1: y, y2: y }));
-            rows.forEach((r) => {
-                const dot = svg("circle", { class: r.fail ? "sm-qr-strip-fail" : "sm-qr-strip-dot", cx: X(r.median), cy: y, r: r.fail ? 5 : 4 });
+        const rows = (d.rows || []).filter((r) => r.median !== null && r.median !== undefined && Number.isFinite(r.median));
+        if (!rows.length) return h("p.sm-qr-empty", null, "No image medians were kept for this run.");
+        const measures = (d.measures && d.measures.length ? d.measures : Array.from(new Set(rows.map((r) => r.name)))
+            .map((name) => ({ name, title: name, what: "median " + name, side: "both" })));
+        const ratio = (v, c) => (c ? v / c : null);
+        const times = (x) => (x === null ? "" : x >= 0.995 && x <= 1.005 ? "about the same as" : (x < 1 ? x.toFixed(2) : x.toFixed(x >= 10 ? 0 : 1)) + "×");
+
+        // -- why, in words
+        const reasons = [];
+        measures.forEach((m) => rows.filter((r) => r.name === m.name && r.fail).forEach((r) => {
+            const has = m.center !== null && m.center !== undefined;
+            const outside = has && m.low !== m.high && (r.median < m.low || r.median > m.high);
+            let text = ": " + m.what + " " + num(r.median);
+            if (has) text += ", " + times(ratio(r.median, m.center)) + " the other images' median (" + num(m.center) + ")";
+            if (outside) text += ", outside their range of " + num(m.low) + "–" + num(m.high);
+            reasons.push(h("li", null, h("strong", null, r.image), text + "."));
+        }));
+        const why = reasons.length ? h("div.sm-qr-why", null, h("strong", null, reasons.length === 1 ? "Why it was flagged" : "Why they were flagged"),
+            h("ul", null, reasons),
+            d.mads ? h("p.sm-muted", null, "An image is flagged when its median is more than " + d.mads + " MADs from the other images' medians"
+                + " (below them only, for a stain or a count).") : null) : null;
+
+        // -- one panel per measure
+        const W = 960, L = 16, R = 16;
+        const panels = measures.map((m) => {
+            const mine = rows.filter((r) => r.name === m.name);
+            if (!mine.length) return null;
+            const vals = mine.map((r) => r.median).concat([m.low, m.high].filter((v) => v !== null && v !== undefined));
+            let lo = Math.min(...vals), hi = Math.max(...vals);
+            const pad = (hi - lo || Math.abs(hi) || 1) * 0.08;
+            lo -= pad; hi += pad;
+            const X = (v) => L + (W - L - R) * (v - lo) / (hi - lo);
+            const flagged = mine.filter((r) => r.fail);
+            const top = flagged.length ? 30 : 12, axisY = top + 22, H = axisY + 26;
+            const chart = svg("svg", { class: "sm-qr-strip", viewBox: "0 0 " + W + " " + H, role: "img",
+                "aria-label": m.title + ": each image's median" });
+            if (m.low !== null && m.low !== undefined) {
+                chart.append(svg("rect", { class: "sm-qr-strip-band", x: X(m.low) - 4, y: top + 8, width: Math.max(8, X(m.high) - X(m.low) + 8), height: 28, rx: 6 }));
+            }
+            if (m.center !== null && m.center !== undefined) {
+                chart.append(svg("line", { class: "sm-qr-strip-center", x1: X(m.center), x2: X(m.center), y1: top + 4, y2: axisY + 4 }));
+            }
+            chart.append(svg("line", { class: "sm-qr-hist-axis", x1: L, x2: W - R, y1: axisY + 4, y2: axisY + 4 }));
+            ticks(lo, hi, 6).forEach((t) => {
+                if (t < lo || t > hi) return;
+                chart.append(svg("line", { class: "sm-qr-hist-tick", x1: X(t), x2: X(t), y1: axisY + 4, y2: axisY + 8 }),
+                    svg("text", { class: "sm-qr-hist-label", x: X(t), y: axisY + 20, "text-anchor": "middle" }, num(t)));
+            });
+            mine.slice().sort((a, b) => a.fail - b.fail).forEach((r) => {
+                const dot = svg("circle", { class: r.fail ? "sm-qr-strip-fail" : "sm-qr-strip-dot", cx: X(r.median), cy: top + 22, r: r.fail ? 7 : 5 });
                 dot.append(svg("title", null, r.image + ": " + num(r.median) + (r.fail ? " · unlike the rest" : "")));
                 chart.append(dot);
             });
-        });
-        return h("figure.sm-qr-hist-fig", null, chart,
-            h("figcaption.sm-qr-cap", null, h("span.sm-qr-key.is-flag"), "Unlike the rest", h("span.sm-qr-key.is-pass"), "Other images",
+            flagged.forEach((r) => {
+                const x = X(r.median);
+                const anchor = x < W * 0.2 ? "start" : x > W * 0.8 ? "end" : "middle";
+                chart.append(svg("text", { class: "sm-qr-strip-name", x, y: top + 4, "text-anchor": anchor },
+                    r.image + " · " + num(r.median) + (m.center ? " · " + times(ratio(r.median, m.center)) : "")));
+            });
+            const said = m.center !== null && m.center !== undefined
+                ? (flagged.length ? "The other " : "All ") + (m.n_others || "") + " images: median " + num(m.center) + (m.low !== m.high ? ", range " + num(m.low) + "–" + num(m.high) : "")
+                : "";
+            return h("figure.sm-qr-hist-fig.sm-qr-strip-fig", null,
+                h("figcaption.sm-qr-strip-head", null, h("strong", null, m.title), h("span.sm-muted", null, said)), chart);
+        }).filter(Boolean);
+        return h("div.sm-qr-strips", null, why, ...panels,
+            h("p.sm-qr-cap", null, h("span.sm-qr-key.is-flag"), "Unlike the rest", h("span.sm-qr-key.is-dim"), "Other images",
+                h("span.sm-qr-key.is-band"), "The other images' range",
                 h("span.sm-qr-cap-axis", null, "One dot per image, at its median")));
     }
 
@@ -846,14 +918,14 @@ window.ScimapQcFinding = (function () {
             const byHand = mode === "samples" && !sameList(out, under);
             const gone = mode === "samples" ? out : under;
             cycCards.textContent = "";
-            cycCards.append(
+            cycCards.append(...[
                 option("cells", "Remove cells", [], "Every image stays. The cells that lost their nucleus by cycle " + through + " are removed.", false),
                 imageNames.length < 2 ? null : option("samples", "Remove samples", gone,
                     byHand ? plural(gone.length, "image") + " left out by hand. The lost cells in the rest are removed too."
                         : gone.length ? plural(gone.length, "image") + " keeping under " + line + "% of their cells by cycle " + through
                             + " left out. The lost cells in the rest are removed too."
                             : "No image keeps under " + line + "% of its cells by cycle " + through + ": nothing to leave out.",
-                    !gone.length));
+                    !gone.length)].filter(Boolean));
         };
         updaters.push(paintCycCards);
         const kicker = h("span.sm-qr-dc-kicker");
@@ -874,7 +946,8 @@ window.ScimapQcFinding = (function () {
             question.textContent = cycOptions && imageNames.length >= 2
                 ? "Keep markers through cycle " + M().throughOf(ledger, S.decisions) + ": remove the lost cells, or the images that lost the most?"
                 : isCycles ? "Keep markers through cycle " + M().throughOf(ledger, S.decisions) + " and remove the cells lost before it?"
-                : f.unit === "images" ? "Leave these " + plural(Object.keys(stats().images).filter((i) => stats().images[i]).length, "image") + " out of the analysis?"
+                : f.unit === "images" ? ((m) => (m === 1 ? "Leave this image" : "Leave these " + plural(m, "image")) + " out of the analysis?")(
+                    Object.keys(stats().images).filter((i) => stats().images[i]).length)
                     : "Leave these " + n(k) + " " + (k === 1 ? "cell" : "cells") + " out of the analysis?";
             buttons.forEach((b, i) => { const on = options[i][0] === c; b.setAttribute("aria-checked", String(on)); b.classList.toggle("is-on", on); });
             suggestion.textContent = "";
@@ -930,10 +1003,11 @@ window.ScimapQcFinding = (function () {
             card.append(h("div.sm-qr-dc-main", null, h("div.sm-qr-dc-text", null, h("span.sm-qr-dc-kicker", null, "Nothing to decide"),
                 h("strong.sm-qr-dc-q", null, "No cell has this flag in this run.")), onward));
         } else {
-            card.append(h("div.sm-qr-dc-main", null, h("div.sm-qr-dc-text", null, kicker, question), group), cycCards,
-                h("div.sm-qr-dc-details", null, suggestion, impactLine,
+            // cycCards is null on every finding but the cycles one: Element.append would write it as "null".
+            card.append(...[h("div.sm-qr-dc-main", null, h("div.sm-qr-dc-text", null, kicker, question), group), cycCards,
+                h("div.sm-qr-dc-details", null, suggestion, impactLine, fragmentSize(api, f),
                     f.other ? h("p.sm-qr-other", null, icon("search", "xs"), h("span", null, h("strong", null, "What else it could be: "), f.other)) : null,
-                    h("div.sm-qr-dc-foot", null, refine, h("span.sm-spacer"), onward)));
+                    h("div.sm-qr-dc-foot", null, refine, h("span.sm-spacer"), onward))].filter(Boolean));
         }
         const decision = card;
 

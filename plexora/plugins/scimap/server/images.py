@@ -63,12 +63,28 @@ def build(document, work) -> dict:
     named = dict(work.get("image_projects") or {})
     # A piece of an image split into separate samples belongs to its image's project.
     split = {str(k): str(v) for k, v in (work.get("image_pieces") or {}).items()}
+    # A piece with a viewer project of its own (pieceprojects.py): gated there, on its own.
+    own = {str(k): str(v) for k, v in (work.get("piece_projects") or {}).items() if str(k) in split}
+    if own:
+        # One deleted from the library since: the piece is on its image's project again until Apply remakes it.
+        try:
+            from plexora import api
+
+            there = set(api.list_projects())
+            own = {k: v for k, v in own.items() if v in there}
+        except Exception:  # noqa: BLE001 -- the library unreadable: keep the record
+            pass
     column = work.get("image_column") or "imageid"
     values = [str(v) for v in work.get("images") or []]
     counts = {str(k): int(v) for k, v in (work.get("image_counts") or {}).items()}
     entries = []
     for value in values:
         parent = split.get(value)
+        if value in own:
+            entries.append({"value": value, "project": own[value], "n_cells": counts.get(value), "status": MATCHED,
+                            "how": f"its own viewer project, a piece of {parent} split into separate samples",
+                            "display": value, "parent": parent})
+            continue
         if parent is not None and value not in links["values"]:
             if parent in named and named[parent] in projects:
                 project = named[parent]
@@ -96,7 +112,7 @@ def build(document, work) -> dict:
         entries.append({"value": value, "project": project, "n_cells": counts.get(value),
                         "status": status, "how": how, "display": value})
     per = {}
-    for project in projects:
+    for project in projects + [p for p in dict.fromkeys(own.values()) if p not in projects]:
         mine = [e["value"] for e in entries if e["project"] == project]
         chosen = links["primary"].get(project)
         if chosen in mine:
@@ -110,7 +126,7 @@ def build(document, work) -> dict:
         parents = {split.get(v) for v in mine}
         if not mine:
             status = "none"
-        elif len(mine) == 1 and mine[0] not in split:
+        elif len(mine) == 1 and (mine[0] not in split or mine[0] in own):
             status = "one"
         elif len(parents) == 1 and None not in parents and chosen not in mine:
             # Every value a piece of one image: all of them are on it.

@@ -143,6 +143,17 @@ def test_done_applies_gmm_only_where_there_is_no_gate_and_no_change():
     assert got["fill"] == {} and got["pending"] == []
 
 
+def test_a_gate_moved_on_one_image_leaves_the_others_to_gmm():
+    """CD45 moved on one image only, its proposal not fetched yet (a reload since): Done still fetches it and
+    gates the other images by GMM (2026-12-11: they were left ungated, the marker counted as gated)."""
+    case = {"autoGmm": True, "setup": {"images": IMAGES, "markers": ["CD45", "CD3"], "stored": {"CD3": {"a": 1.0, "b": 1.0}}},
+            "drafts": {"CD45": {"a": {"value": 7.9, "base": None}}}, "gmm": {}}
+    assert _gmm(case)["pending"] == ["CD45"]
+    case["gmm"] = {"CD45": {"a": 8.1, "b": 7.3}}
+    got = _gmm(case)
+    assert got["fill"] == {"CD45": {"b": {"value": 7.3, "base": None, "gmm": True}}}
+
+
 #: Image p split into separate samples p_s1 and p_s2: one image in the viewer, one gate there for both.
 PIECES = [{"name": "p_s1", "project": "p"}, {"name": "p_s2", "project": "p"}, {"name": "q", "project": "q"}]
 

@@ -257,14 +257,15 @@ window.ScimapPrepare = (function () {
         const grid = h("div.sm-dc-grid", { role: "list" });
         card.rows.forEach((r) => {
             const check = r.state === "check";
-            if (check && open[r.key] === undefined && r.key === "positions") open[r.key] = true;
+            if (check && open[r.key] === undefined && (r.key === "positions" || r.key === "pieces")) open[r.key] = true;
             const act = r.action;
             let edit = h("span");
             if (act) {
-                const label = act.kind === "show" || act.kind === "unit" ? (open[r.key] ? "Close" : act.label) : act.label;
-                edit = h("button.sm-dc-edit", { type: "button", "aria-expanded": act.kind === "show" || act.kind === "unit" ? String(!!open[r.key]) : null,
+                const folds = act.kind === "show" || act.kind === "unit" || act.kind === "pieces";
+                const label = folds ? (open[r.key] ? "Close" : act.label) : act.label;
+                edit = h("button.sm-dc-edit", { type: "button", "aria-expanded": folds ? String(!!open[r.key]) : null,
                     onclick: (e) => {
-                        if (act.kind === "show" || act.kind === "unit") { open[r.key] = !open[r.key]; ctx.rerender(cell.id); }
+                        if (folds) { open[r.key] = !open[r.key]; ctx.rerender(cell.id); }
                         else if (act.kind === "adopt") send({ action: "adopt" }, e.currentTarget);
                         else if (act.kind === "unadopt") send({ action: "unadopt" }, e.currentTarget);
                         else if (act.kind === "samples") ctx.openSetup("samples");
@@ -284,6 +285,7 @@ window.ScimapPrepare = (function () {
                     check ? h("span.sm-dc-flag", null, icon("warning", "xs"), "Check this") : null, ask),
                 edit));
             if (open[r.key] && r.key === "positions") grid.append(unitPicker(card.positions, (unit, node) => send({ action: "unit", unit }, node)));
+            if (open[r.key] && r.key === "pieces" && r.pieces && window.ScimapPieces) grid.append(window.ScimapPieces.panel(ctx, cell, r.pieces));
             if (open[r.key] && r.key === "features") grid.append(h("div.sm-dc-more", null, (r.lists || []).map((l) =>
                 h("div.sm-dc-list", null, h("span.sm-dc-list-t", null, l.title + " (" + l.names.length + ")"),
                     h("span.sm-dc-names", null, l.names.join(", "))))));

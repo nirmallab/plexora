@@ -117,7 +117,7 @@ def _project_card(name, entry, homes, holders, own, places=None):
     }
 
 
-def recent_projects(limit=3):
+def recent_projects(limit=3, keep=None):
     """The `limit` projects opened most recently, as `/projects` cards, newest
     first -- the home page's Recent list.
 
@@ -131,6 +131,9 @@ def recent_projects(limit=3):
     rows are a shortcut on a page whose job is opening an image, and one broken
     record must not cost somebody that page. The library still lists it, and is
     where it gets fixed.
+
+    `keep(card) -> bool`: only cards it keeps count towards `limit` (the home
+    page keeps the ones with an image).
     """
     config = get_config()
     if not config:
@@ -151,9 +154,12 @@ def recent_projects(limit=3):
         if len(cards) == limit:
             break
         try:
-            cards.append(_project_card(name, entry, homes, holders, own))
+            card = _project_card(name, entry, homes, holders, own)
         except Exception:  # noqa: BLE001 -- see the docstring
             app.logger.warning("Recent projects: skipped %r", name, exc_info=True)
+            continue
+        if keep is None or keep(card):
+            cards.append(card)
     return cards
 
 

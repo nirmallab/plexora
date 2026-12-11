@@ -253,6 +253,10 @@ class Writing:
         self.open = False
         _set(self.ws, self.record["run_id"])
         _journal(self.ws, "run.committed", self.record)
+        if self.record.get("shared"):
+            import shutil
+
+            shutil.rmtree(self.record["shared"], ignore_errors=True)
 
     def rollback(self) -> dict:
         if not self.open:
@@ -261,12 +265,32 @@ class Writing:
         return recover(self.ws, self.path, self.record)
 
 
+def keep_shared(path, sections, kept, dest) -> str | None:
+    """Copy the `uns` sections a step is about to rewrite that are in the file now and not in its own kept
+    version -- another step's record it rewrites in passing (Cell types rescales into Gate's `uns:gates`) -- into
+    `dest`, so a run that stops half-way puts them back too. Small by kind (uns). Returns the folder, or None
+    when there is nothing such to keep."""
+    from plexora.plugins.scimap.server import versions
+
+    own = set(versions.sections_of(kept)) if kept and versions.is_saved(kept) else set()
+    present = {s for s, stamp in _stamps(path, [s for s in sections if str(s).startswith("uns:")]).items() if stamp}
+    wanted = sorted(present - own)
+    if not wanted:
+        return None
+    try:
+        saved = versions.save(path, [versions.spec_of(s) for s in wanted], "before", Path(dest))
+    except Exception:  # noqa: BLE001 -- the run goes on; recovery then says what it could not put back
+        return None
+    return None if saved.get("refused") or not saved.get("saved") else str(dest)
+
+
 def begin(path, *, run_id, notebook_id, cell_id, job_id=None, sections=(), kept=None, version=None,
-          restores=None):
+          restores=None, shared=None):
     """Phase 2: mark the step `writing:<run_id>` in the bridge for its whole
     sequence of calls. `kept` is the folder the replaced result was copied
-    to (`version` its number, `restores` its run id). Returns a `Writing`,
-    or None without the bridge."""
+    to (`version` its number, `restores` its run id); `shared` the folder of
+    the other sections it rewrites (`keep_shared`). Returns a `Writing`, or
+    None without the bridge."""
     ws = workspace(path)
     if ws is None:
         return None
@@ -275,6 +299,7 @@ def begin(path, *, run_id, notebook_id, cell_id, job_id=None, sections=(), kept=
     record = {"writer": f"writing:{run_id}", "run_id": run_id, "notebook": notebook_id, "cell": cell_id,
               "job": job_id, "sections": sections, "before": _stamps(path, sections),
               "kept": str(kept) if kept else None, "version": version, "restores": restores,
+              "shared": str(shared) if shared else None,
               "pid": os.getpid(), "host": bridge.hostname(), "since": time.time()}
     try:
         _set(ws, run_id, record)
@@ -321,11 +346,25 @@ def recover(ws, path, record) -> dict:
             restored = set()
         now = _stamps(path, sections)
         changed = [s for s in sections if now.get(s) != before.get(s)]
+    shared = record.get("shared")
+    if changed and shared and versions.is_saved(shared):
+        # Another step's record the run rewrote in passing: put back as it was before the run.
+        try:
+            with committed(path, versions.sections_of(shared), what="restore"):
+                restored |= {versions.section_of(s) for s in versions.restore(path, shared) or []}
+        except versions.Mismatch:
+            pass
+        now = _stamps(path, sections)
+        changed = [s for s in sections if now.get(s) != before.get(s)]
     new = [s for s in changed if before.get(s) is None and now.get(s) is not None]
     if new:
         with committed(path, new, what="drop"):
             out["dropped"] = adapter.drop_elements(path, [versions.spec_of(s) for s in new])
     out["left"] = [s for s in changed if s not in new and s not in restored]
+    if shared:
+        import shutil
+
+        shutil.rmtree(shared, ignore_errors=True)
     with contextlib.suppress(Exception):
         _set(ws, record["run_id"])
     _journal(ws, "run.recovered", record, **out)

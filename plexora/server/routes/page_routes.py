@@ -580,7 +580,9 @@ def _recent_rows(limit=3):
     from plexora.server.routes.project_routes import recent_projects
 
     rows = []
-    for card in recent_projects(limit):
+    # Only what opens to something (owner, 2026-12-11): a project with no image opens an empty viewer, so
+    # its rows give way to projects with an image and the plugins' own entries (Analyze's notebooks).
+    for card in recent_projects(limit, keep=lambda c: c.get("imageKind") not in (None, "", "blank")):
         kind = card.get("imageKind")
         layers = (card.get("layers") or {}).get("count") or 0
         facts = []
@@ -615,7 +617,40 @@ def _recent_rows(limit=3):
             "tone": tone,
             "icon": icon,
         })
-    return rows
+    rows += _plugin_recent(limit)
+    rows.sort(key=lambda r: r.get("opened") or "", reverse=True)
+    return rows[:limit]
+
+
+def _plugin_recent(limit) -> list:
+    """The plugins' own Recent rows (`Plugin.recent_factory`), shaped as the
+    projects' are. A plugin that fails is left out: this is a shortcut list."""
+    from plexora.server import plugins as plugin_registry
+
+    out = []
+    try:
+        available = plugin_registry.available_names()
+        names = plugin_registry.requested()
+    except Exception:  # noqa: BLE001 -- no registry, no plugin rows
+        return out
+    for plugin_name in (available if names is None else names):
+        if plugin_name not in available:
+            continue
+        try:
+            plugin = plugin_registry.load(plugin_name)
+            factory = getattr(plugin, "recent_factory", None) if plugin else None
+            if factory is None:
+                continue
+            for row in (factory()(limit) or [])[:limit]:
+                if not row.get("href") or not row.get("title"):
+                    continue
+                out.append({"name": "", "href": str(row["href"]).lstrip("/"), "title": str(row["title"]),
+                            "meta": str(row.get("meta") or ""), "opened": str(row.get("opened") or ""),
+                            "when": _opened_phrase(row.get("opened")), "remote": "",
+                            "tone": str(row.get("tone") or "spatial"), "icon": str(row.get("icon") or "fa-book")})
+        except Exception:  # noqa: BLE001 -- see the docstring
+            app.logger.warning("Recent: plugin %r's rows skipped", plugin_name, exc_info=True)
+    return out
 
 
 @app.route("/favicon.ico")

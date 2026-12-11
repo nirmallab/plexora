@@ -327,7 +327,8 @@ function createLabelGpu({ renderer, vShaderUrl, fShaderUrl, labelTile, onChange 
                   lutSrc: undefined, lutVersion: -1, lutTex: null, lutMax: 0 };
             state.layers.set(layer.name, s);
         }
-        const gateSrc = layer.gateMask || layer.filterIds || null;
+        // `tableMask`: only the cells in the table, when nothing else filters (labelTile.js says the same).
+        const gateSrc = layer.gateMask || layer.filterIds || layer.tableMask || null;
         if (gateSrc !== s.gateSrc) {
             if (gateSrc) {
                 const mask = gateSrc instanceof Uint8Array ? gateSrc : maskFromSet(gateSrc);

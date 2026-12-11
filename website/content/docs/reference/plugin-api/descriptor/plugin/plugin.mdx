@@ -3,11 +3,11 @@ title: "Plugin"
 description: "A plugin's self-description."
 generated: true
 symbol: "plexora.api.Plugin"
-signature: "Plugin(name: str, label: str, version: str = '0', blueprint_factory: Any = None, panels: Mapping[str, str] = dict(), scripts: tuple[str, ...] = (), styles: tuple[str, ...] = (), viewer_scripts: tuple[str, ...] = (), requires: Requires = Requires(), intro: str = '', nav_items: tuple[NavItem, ...] = (), owns_cell_layer: bool = False, icon: str = '', shortcut: str = '', capabilities_factory: Any = None, mcp_factory: Any = None, cell_exclusions_factory: Any = None, cell_annotations_factory: Any = None, expression_change_factory: Any = None, menu: str = 'tools', order: int = 100, launcher: bool = False, page: str = '', entitlement: str | None = None, endpoint_entitlements: Mapping[str, str] = dict(), tutorials: tuple[str, ...] = ())"
+signature: "Plugin(name: str, label: str, version: str = '0', blueprint_factory: Any = None, panels: Mapping[str, str] = dict(), scripts: tuple[str, ...] = (), styles: tuple[str, ...] = (), viewer_scripts: tuple[str, ...] = (), requires: Requires = Requires(), intro: str = '', nav_items: tuple[NavItem, ...] = (), owns_cell_layer: bool = False, icon: str = '', shortcut: str = '', capabilities_factory: Any = None, mcp_factory: Any = None, cell_exclusions_factory: Any = None, cell_annotations_factory: Any = None, expression_change_factory: Any = None, recent_factory: Any = None, menu: str = 'tools', order: int = 100, launcher: bool = False, page: str = '', entitlement: str | None = None, endpoint_entitlements: Mapping[str, str] = dict(), tutorials: tuple[str, ...] = ())"
 badge: "class"
 aliases: ["PLUGIN", "descriptor"]
 source:
-  end: 1101
+  end: 1109
   path: "plexora/api/plugin.py"
   start: 773
 ---
@@ -40,6 +40,7 @@ Plugin(
     cell_exclusions_factory: Any = None,
     cell_annotations_factory: Any = None,
     expression_change_factory: Any = None,
+    recent_factory: Any = None,
     menu: str = 'tools',
     order: int = 100,
     launcher: bool = False,
@@ -227,6 +228,17 @@ before the viewer re-reads the table. `before` and `after` are
 the table's scale -- gating's thresholds -- and must move them with it.
 What it returns is logged; an exception is logged and never undoes the
 change. A factory for the same reason `capabilities_factory` is one.
+
+</Param>
+
+<Param name={"recent_factory"} type={"Any"} default={"None"}>
+
+Zero-argument callable returning `rows(limit) -> list[dict]`: this plugin's
+own entries for the home page's Recent list, newest first (a notebook, say),
+each `{title, meta, href, opened, tone?, icon?}` -- `href` relative to the
+app's base URL, `opened` an ISO-8601 time. Core mixes them with the projects
+by `opened`. An exception leaves this plugin's rows out. A factory for the
+same reason `capabilities_factory` is one.
 
 </Param>
 

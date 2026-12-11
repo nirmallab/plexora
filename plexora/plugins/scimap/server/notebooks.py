@@ -275,6 +275,13 @@ def work_of(document, data_id=None) -> dict:
         record.setdefault("x_column", working.X_COLUMN)
         record.setdefault("y_column", working.Y_COLUMN)
     work = {**record, **info}
+    # Prepare's look for tissue pieces (pieces.detect) is its own bookkeeping, asked about on its card: never a
+    # column to colour by, group by or pick.
+    from plexora.plugins.scimap.server import pieces as _pieces
+
+    hidden = set(_pieces.columns(_pieces.FOUND))
+    if hidden & {c.get("name") for c in work.get("columns") or []}:
+        work["columns"] = [c for c in work["columns"] if c.get("name") not in hidden]
     work = _notebook_colors(document, work)
     work = _inherit_colors(document, work)
     work = _column_names(document, work, data_id or MAIN)
@@ -1571,6 +1578,17 @@ def _recover(document, cell) -> str:
     except Exception:  # noqa: BLE001
         work = {}
     path = work.get("path")
+    if cell.get("tool") == "prepare" and path and any(r.get("status") in ("queued", "running")
+                                                      for r in store.runs(document["id"], cell["id"])):
+        # Prepare writes a temporary file beside the working file and renames it at the end: stopped before the
+        # rename, the working file is as it was, and the half-made copy is only taking room.
+        from pathlib import Path
+
+        try:
+            Path(path).with_name(Path(path).stem + ".part.h5ad").unlink(missing_ok=True)
+        except OSError:
+            pass
+        message = f"{INTERRUPTED} The data is as it was before: prepare it again to finish."
     ws = commit.workspace(path, create=False) if path and work.get("exists", True) else None
     for run_id, record in commit.records(ws).items():
         if record.get("notebook") != document["id"] or record.get("cell") != cell["id"] or commit.alive(record):
@@ -2347,6 +2365,14 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
         return _keep_both(notebook_id, cell, sample=sample, keep_as=keep_as)
     if tool_id == "subset" and (cell.get("params") or {}).get("node"):
         document, cell = _onto_base(notebook_id, document, cell)
+    if tool_id == "quality" and data_id_of(document, cell) == MAIN:
+        # What counts as an image decides what Check quality measures per image: the tissue pieces Prepare found
+        # are answered first, on its card (pieces.py).
+        from plexora.plugins.scimap.server import pieces
+
+        blocked = pieces.blocked(document, work_of(document))
+        if blocked:
+            raise RunError("precondition_missing", blocked)
     from plexora.plugins.scimap.server import sharing
 
     path = work_for(document, cell).get("path") or (document.get("working") or {}).get("path")
@@ -2919,10 +2945,15 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                     if imported:
                         store.mutate(notebook_id, lambda d: _find(d, cell_id).__setitem__("imported", imported))
                 shown = _shown_run(me) or {}
+                declared = _declared(me, effective)
+                # Other steps' records this one rewrites in passing (Gate's gates, under Cell types): kept too,
+                # so a run stopped half-way leaves them as they were (2026-12-11).
+                shared = commit.keep_shared(work["path"], declared, kept,
+                                            store.notebook_dir(notebook_id) / "before" / run_id)
                 writing = commit.begin(work["path"], run_id=run_id, notebook_id=notebook_id, cell_id=cell_id,
-                                       job_id=getattr(job, "id", None), sections=_declared(me, effective),
+                                       job_id=getattr(job, "id", None), sections=declared,
                                        kept=kept, version=int(kept.name[1:]) if kept else None,
-                                       restores=shown.get("run_id") if kept else None)
+                                       restores=shown.get("run_id") if kept else None, shared=shared)
                 try:
                     outcome, _receipts = _calls(work, effective, document, run_id, job, calls_made)
                     if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):

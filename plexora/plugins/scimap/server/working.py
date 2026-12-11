@@ -801,7 +801,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             metadata = (options or {}).get("metadata")
             if metadata and metadata.get("columns"):
                 record.update(_add_metadata(path, metadata, record["image_column"], say))
-            record.update(_pieces_again(path, previous, record["image_column"], say, metadata))
+            record.update(_pieces(path, previous, record, say, metadata))
             return {**record, **describe(path, refresh=True, image_column=record["image_column"])}
     try:
         per = []
@@ -855,6 +855,13 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
         sm.tl.concatenate(parts, join="inner", imageId=IMAGE_COLUMN,
                           keys=[info["project"] for info, _, _ in per],
                           outputDir=str(tmp), verbose=False, progress=False)
+    # The temporary file is a workspace of its own before anything writes into it (sample details, the tissue
+    # pieces): it holds the same cells as the working file, so the bridge would otherwise take it for that one and
+    # record those writes against it -- and a Prepare stopped before the rename left later steps reading
+    # "imageid was changed outside Plexora" on a file nothing had touched (2026-12-11).
+    from plexora.plugins.scimap.server import sharing
+
+    sharing.fresh_identity(str(tmp))
     record = _record(context, mode, path, infos, calls, cell_col, IMAGE_COLUMN, started,
                      dropped=dropped, sample=sample)
     # Images named after their file: which project each is (images.build reads it).
@@ -880,12 +887,10 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     metadata = (options or {}).get("metadata")
     if metadata and metadata.get("columns"):
         record.update(_add_metadata(str(tmp), metadata, IMAGE_COLUMN, say))
-    record.update(_pieces_again(str(tmp), previous, IMAGE_COLUMN, say, metadata))
+    record.update(_pieces(str(tmp), previous, record, say, metadata))
     write_record(str(tmp), record)
     # A file read from another one may carry its spatialbridge workspace id;
     # this one is a new file and gets its own (ARCHITECT-R4-04).
-    from plexora.plugins.scimap.server import sharing
-
     if settle is not None:
         settle()  # from here on a Cancel waits for the end (the rename is not undone)
     os.replace(tmp, path)
@@ -894,15 +899,23 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     return {**record, **describe(path, refresh=True)}
 
 
-def _pieces_again(path, previous, image_column, say, metadata=None) -> dict:
-    """The tissue pieces a working file carried before (separate samples, pieces of one sample: pieces.py),
-    applied again to the file this Prepare made, so a new Prepare does not lose the split."""
-    pieces_before = (previous or {}).get("pieces")
-    if not pieces_before:
-        return {}
+def _pieces(path, previous, record, say, metadata=None) -> dict:
+    """The tissue pieces of the file this Prepare made (pieces.py): found with SCIMAP Pro's
+    `sp.detectSections` from where the cells sit, so its card can ask what they are before any step measures
+    an image, and the answers a working file carried before applied again, so a new Prepare does not lose the
+    split. The record's `pieces_found`, and `pieces`, `image_pieces`, `piece_projects` when applied."""
     from plexora.plugins.scimap.server import pieces
 
-    return pieces.reapply(path, pieces_before, image_column, say=say, metadata=metadata)
+    image_column = record.get("image_column") or IMAGE_COLUMN
+    found = pieces.detect(path, image_column, record.get("x_column") or X_COLUMN,
+                          record.get("y_column") or Y_COLUMN, say=say)
+    out = dict(found)
+    pieces_before = (previous or {}).get("pieces")
+    if pieces_before:
+        carried = {**pieces_before, "piece_projects": (previous or {}).get("piece_projects") or {}}
+        out.update(pieces.reapply(path, carried, image_column, found=found["pieces_found"], say=say,
+                                  metadata=metadata))
+    return out
 
 
 def stored_dtype(path) -> str | None:

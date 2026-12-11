@@ -1,0 +1,168 @@
+"""A viewer project for each piece of an image split into separate samples.
+
+Separate samples (pieces.py) gives each piece of an image its own image value
+(`<image>_s1`, `<image>_s2`). The viewer keeps one gate per marker for a
+project, so a piece needs a project of its own to be gated on its own (owner,
+2026-12-11: "we should be able to propagate this separation to the viewer").
+
+Each piece project is a copy of its image's project (the same image, mask and
+gates to start from) whose cell table holds only that piece's cells, written
+from the working file: its cell ids, positions and raw intensities, the values
+the viewer showed for them. The viewer draws only the cells in a project's
+table (Settings > General), so the other pieces' cells are not on it.
+
+They are filed in a dataset of their own, `<notebook's dataset> · separate
+samples`, never in the notebook's: a change to that dataset's members asks for
+Prepare again, which would read the pieces as tables of their own. The notebook
+keeps `{piece: project}` as `piece_projects` in its working record, and
+images.build maps a piece to its project from there.
+
+Undoing the split (pieces of one sample again) deletes the projects made here,
+and only those.
+"""
+
+from __future__ import annotations
+
+import logging
+import tempfile
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+#: The dataset the piece projects are filed in: `<the notebook's dataset><DATASET_SUFFIX>`.
+DATASET_SUFFIX = " · separate samples"
+
+
+def parents_of(document, work, parents) -> dict:
+    """`{parent image value: its project}`, as images.build maps the image before it was split."""
+    from plexora.plugins.scimap.server import images
+
+    plain = {**(work or {}), "images": sorted(set(parents)), "image_pieces": {}, "piece_projects": {}}
+    return {e["value"]: e["project"] for e in images.build(document, plain)["entries"] if e["project"]}
+
+
+def write_table(path, piece, image_column, cell_column, x_column, y_column, markers, out) -> tuple:
+    """The piece's cells as a CSV at `out`: cell id, X, Y, the image value and each marker's raw intensity,
+    the values its image's project holds: Prepare keeps them as the `raw` layer (`adata.raw` in an older
+    file; X only where the file has neither). `(cells, markers written)`: the markers are those of `markers`
+    the file has, so the project declares no marker its table lacks (Prepare leaves DNA and AF out)."""
+    import anndata as ad
+    import numpy as np
+    import pandas as pd
+
+    adata = ad.read_h5ad(path)
+    rows = np.flatnonzero(adata.obs[image_column].astype(str).to_numpy() == str(piece))
+    if not rows.size:
+        return 0, []
+    names = [str(n) for n in adata.var_names]
+    if "raw" in adata.layers:
+        values = adata.layers["raw"]
+    elif adata.raw is not None:
+        names = [str(n) for n in adata.raw.var_names]
+        values = adata.raw.X
+    else:
+        values = adata.X
+    keep = [m for m in markers if m in names] or names
+    cols = [names.index(m) for m in keep]
+    matrix = values[rows][:, cols]
+    matrix = matrix.toarray() if hasattr(matrix, "toarray") else np.asarray(matrix)
+    obs = adata.obs.iloc[rows]
+    lead = {}
+    for column in (cell_column, x_column, y_column):
+        if column and column in obs.columns:
+            lead[column] = obs[column].to_numpy()
+    ids = lead.get(cell_column)
+    if ids is not None and ids.dtype.kind == "f" and np.isfinite(ids).all() and np.all(ids == np.round(ids)):
+        # Cell ids as the image's table writes them (55948, never 55948.0): the viewer matches them as text.
+        lead[cell_column] = ids.astype(np.int64)
+    lead[image_column] = [str(piece)] * rows.size
+    frame = pd.concat([pd.DataFrame(lead), pd.DataFrame(matrix, columns=keep)], axis=1)
+    frame.to_csv(out, index=False)
+    return int(rows.size), keep
+
+
+def _dataset_for(document, projects) -> None:
+    """File `projects` in the notebook's pieces dataset (made when there is none)."""
+    from plexora import api
+
+    base = (document.get("context") or {}).get("name") or (document.get("title") or "Notebook")
+    name = f"{base}{DATASET_SUFFIX}"
+    held = next((d for d in api.list_datasets() if d.get("name") == name), None)
+    if held is None:
+        api.create_dataset(name, projects=list(projects))
+    else:
+        members = list(dict.fromkeys(list(held.get("projects") or []) + list(projects)))
+        api.update_dataset(held["id"], projects=members)
+
+
+def make(document, work, renamed, *, say=None) -> dict:
+    """`{piece: project}` for every piece in `renamed` (`{piece: parent value}`): its project, made now when it
+    has none yet. A piece whose image has no project, or whose project cannot be copied, is left out (said in
+    the log): its cells then sit on its image's project, as before."""
+    from plexora import api, paths
+    from plexora.server.models import bundles
+
+    say = say or (lambda *_a, **_k: None)
+    known = dict((work or {}).get("piece_projects") or {})
+    have = set(api.list_projects())
+    out = {p: known[p] for p in renamed if known.get(p) in have}
+    todo = [p for p in renamed if p not in out]
+    if not todo:
+        return out
+    parents = parents_of(document, work, {renamed[p] for p in todo})
+    image_column = work.get("image_column") or "imageid"
+    cell_column = work.get("cell_column")
+    x_column, y_column = work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"
+    made = []
+    for piece in todo:
+        project = parents.get(renamed[piece])
+        if not project or project not in have:
+            continue
+        say(f"Making a viewer project for {piece}")
+        try:
+            info = api.project_info(project)
+            copied = bundles.copy_project(project, as_name=piece)
+            # `target`: the copy's name (`name` is the project it was copied from).
+            name = next((p.get("target") for p in copied.get("projects") or [] if p.get("target")), None)
+            if not name or name == project or name in have:
+                # Never the image's own project, or another one already there: its table is not rewritten.
+                log.warning("the copy of %s for %s came back as %r; not used", project, piece, name)
+                continue
+            target = paths.project_dir(name)
+            target.mkdir(parents=True, exist_ok=True)
+            table = target / f"{piece}.csv"
+            with tempfile.TemporaryDirectory(prefix="plexora-piece-") as tmp:
+                part = Path(tmp) / table.name
+                _n, written = write_table(work["path"], piece, image_column, cell_column, x_column, y_column,
+                                          list(info.get("markers") or []), part)
+                part.replace(table)
+            roles = {k: v for k, v in (info.get("roles") or {}).items() if k in ("cell_id", "x", "y") and v}
+            api.update_project(name, table_src=str(table), roles=roles or None,
+                               markers=written, metadata=[image_column], single_image=True)
+            out[piece] = name
+            made.append(name)
+        except Exception:  # noqa: BLE001 -- the split stands; the piece stays on its image's project
+            log.warning("no viewer project made for %s", piece, exc_info=True)
+    if made:
+        try:
+            _dataset_for(document, made)
+        except Exception:  # noqa: BLE001 -- the projects stand outside a dataset
+            log.warning("the piece projects were not filed in a dataset", exc_info=True)
+    return out
+
+
+def remove(projects) -> list:
+    """Delete the piece projects in `projects` (the ones this module made). Returns those deleted."""
+    from plexora import api
+
+    have = set(api.list_projects())
+    gone = []
+    for name in projects:
+        if name not in have:
+            continue
+        try:
+            api.delete_project(name)
+            gone.append(name)
+        except Exception:  # noqa: BLE001 -- a project that cannot go is left, and said
+            log.warning("the piece project %s was not deleted", name, exc_info=True)
+    return gone

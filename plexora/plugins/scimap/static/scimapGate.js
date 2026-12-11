@@ -156,6 +156,15 @@ window.ScimapGate = (function () {
         return !(g.p.drafts[m] && Object.keys(g.p.drafts[m]).length) && !images(g).some((img) => stored(g, m, img) !== null);
     }
 
+    /** Whether some image still has no gate for `m`, neither the viewer's nor a change of the person's: what
+     *  Auto GMM and Done fetch a proposal for. A gate moved on one image leaves the others to GMM, so this is
+     *  asked per image, never of the marker as a whole (2026-12-11: CD45 moved on one piece left every other
+     *  image's CD45 ungated after Done). */
+    function unfilled(g, m) {
+        // Every image of the step, not only those shown now: Done fills them all.
+        return ((g.setup && g.setup.images) || []).some((i) => stored(g, m, i.name) === null && !draft(g, m, i.name));
+    }
+
     /** Done with Auto GMM on: the GMM proposal for every marker and image with no gate and no change of the
      *  person's, so a marker only looked at is applied as its plot showed it, never left ungated (owner,
      *  2026-12-10). A gate in the viewer, a moved one and a locked marker are never replaced.
@@ -215,7 +224,7 @@ window.ScimapGate = (function () {
         if (!g.p.autoGmm || !g.setup || view.stamp === undefined) return [];
         const table = gmmTable(g, view.stamp);
         const fill = gmmFill(view);
-        return (g.setup.markers || []).filter((m) => m in fill || (!(m in table) && !locked(g, m) && ungated(g, m)));
+        return (g.setup.markers || []).filter((m) => m in fill || (!(m in table) && !locked(g, m) && unfilled(g, m)));
     }
 
     /** The footer's Done: fetch the proposals Auto GMM has not reached yet, take them as changes (one undo
@@ -225,7 +234,7 @@ window.ScimapGate = (function () {
         if (g.p.autoGmm && g.setup && view.stamp !== undefined) {
             const key = gmmKey(g, view.stamp);
             const table = gmmTable(g, view.stamp);
-            const todo = (g.setup.markers || []).filter((m) => !(m in table) && !locked(g, m) && ungated(g, m));
+            const todo = (g.setup.markers || []).filter((m) => !(m in table) && !locked(g, m) && unfilled(g, m));
             if (todo.length) {
                 view.refs.save.disabled = true;
                 try {
@@ -264,8 +273,8 @@ window.ScimapGate = (function () {
                 const table = gmmTable(g, view.stamp);
                 const from = Math.max(0, markers.indexOf(g.p.marker));
                 const order = markers.map((_, i) => markers[(from + i) % markers.length]);
-                const todo = order.filter((m) => !(m in table) && ungated(g, m));
-                if (g.p.markerB && !(g.p.markerB in table) && ungated(g, g.p.markerB)) todo.unshift(g.p.markerB);
+                const todo = order.filter((m) => !(m in table) && unfilled(g, m));
+                if (g.p.markerB && !(g.p.markerB in table) && unfilled(g, g.p.markerB)) todo.unshift(g.p.markerB);
                 if (!todo.length) break;
                 try {
                     await fetchGmm(view, todo.slice(0, 4));
@@ -478,7 +487,7 @@ window.ScimapGate = (function () {
         update(view);
         // A gate cleared or reset: its GMM proposal comes, as it does on opening.
         if (g.p.autoGmm && g.setup && view.stamp !== undefined) {
-            fetchGmm(view, [g.p.marker, g.p.markerB].filter((m) => m && ungated(g, m))).catch(() => {});
+            fetchGmm(view, [g.p.marker, g.p.markerB].filter((m) => m && unfilled(g, m))).catch(() => {});
         }
     }
 
@@ -700,7 +709,7 @@ window.ScimapGate = (function () {
             update(view);
             if (g.p.autoGmm && g.setup) {
                 // The markers on screen first, then the rest in the background.
-                fetchGmm(view, wanted.filter((m) => ungated(g, m))).catch(() => {});
+                fetchGmm(view, wanted.filter((m) => unfilled(g, m))).catch(() => {});
                 autoGmm(view);
             }
         } catch (err) {

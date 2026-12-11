@@ -111,16 +111,13 @@ steps:
         Every finding starts not reviewed. Decide keep or exclude for each, or take the suggestions
         in one step on the Summary.
 
-        When one {sample} holds more than one piece of tissue (two biopsies on a slide, the cores of
-        a TMA), **Tissue pieces** asks first what they are: separate samples, pieces of one sample,
-        or not separate. Scraps under 200 {units} are fragments, removed or kept there too.
+        Scraps of tissue under 200 {units}, apart from the main pieces, are the **Tissue fragments**
+        finding, decided like the others. What a {sample} holding more than one piece of tissue is
+        (separate samples, pieces of one sample, or not separate) is asked before, in Prepare data.
       more: >-
         Nothing is deleted. Apply makes one Subset step, Passed quality, from your decisions, with a
         {unit} flagged twice counted once; the Summary shows what it changes per {sample} and per
         cell type before you apply. Review again at any time: Apply then updates the same step.
-        Separate samples gives each piece its own name and its own row of sample details, and each
-        piece then counts as a sample in comparisons: right only for pieces from different patients
-        or specimens. Pieces of one sample keep one name; the spatial steps then work piece by piece.
     advance: manual
   - id: next
     title: What next

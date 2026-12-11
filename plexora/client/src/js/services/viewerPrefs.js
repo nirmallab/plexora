@@ -51,8 +51,18 @@
     //: PLAYBACK_DEFAULTS): frames a second asked for, and whether it loops.
     const PLAYBACK = { fps: 10, loop: true };
     const PLAYBACK_FPS = [1, 60];
+    //: How the cell layer draws (server/routes/volume_routes.py CELLS_DEFAULTS): `table_only`, a mask cell
+    //: with no row in the cell table is not drawn (Settings > General).
+    const CELLS = { table_only: true };
     const DEFAULTS = { sections: { xz: null, yz: null }, motion: "on", grid: GRID,
-                       rotate: ROTATE, handles: HANDLES, area: AREA, playback: PLAYBACK };
+                       rotate: ROTATE, handles: HANDLES, area: AREA, playback: PLAYBACK, cells: CELLS };
+
+    /** The cell layer's preferences, repaired over `base`. */
+    function mergeCells(base, patch) {
+        const out = { table_only: typeof base?.table_only === "boolean" ? base.table_only : CELLS.table_only };
+        if (patch && typeof patch === "object" && typeof patch.table_only === "boolean") out.table_only = patch.table_only;
+        return out;
+    }
 
     /** Play's rate and loop, repaired over `base` (the server's
      *  `normalize_playback` keeps the same bounds). */
@@ -202,6 +212,11 @@
             return mergePlayback(this.prefs.playback || PLAYBACK, null);
         }
 
+        /** The cell layer: `{table_only}`. */
+        cells() {
+            return mergeCells(this.prefs.cells || CELLS, null);
+        }
+
         /** Whether planes may fade and the 3-D view may coast. */
         smoothMotion() {
             if (this._holds > 0) return false;
@@ -253,6 +268,8 @@
                 ? { area: { ...(this._pending.area || {}), ...(patch.area || {}) } } : {};
             const playback = patch.playback || this._pending.playback
                 ? { playback: { ...(this._pending.playback || {}), ...(patch.playback || {}) } } : {};
+            const cells = patch.cells || this._pending.cells
+                ? { cells: { ...(this._pending.cells || {}), ...(patch.cells || {}) } } : {};
             this._pending = {
                 ...this._pending, ...patch,
                 sections: { ...(this._pending.sections || {}), ...(patch.sections || {}) },
@@ -261,6 +278,7 @@
                 ...handles,
                 ...area,
                 ...playback,
+                ...cells,
             };
             this._paintRoot();
             this._announce();
@@ -284,6 +302,7 @@
                 handles: mergeHandles(this.prefs.handles || HANDLES, patch?.handles),
                 area: mergeArea(this.prefs.area || AREA, patch?.area),
                 playback: mergePlayback(this.prefs.playback || PLAYBACK, patch?.playback),
+                cells: mergeCells(this.prefs.cells || CELLS, patch?.cells),
             };
         }
 
@@ -358,7 +377,7 @@
         _restore(body) {
             const newer = this._pending;
             const merged = { ...body, ...newer };
-            for (const key of ["sections", "grid", "rotate", "handles", "area"]) {
+            for (const key of ["sections", "grid", "rotate", "handles", "area", "playback", "cells"]) {
                 if (body[key] && newer[key]) merged[key] = { ...body[key], ...newer[key] };
             }
             this._pending = merged;

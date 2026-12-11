@@ -2847,6 +2847,13 @@ input[type="checkbox"].sm-check {
 .sm-dc-edit:focus-visible { outline: none; box-shadow: var(--sm-focus-ring); border-radius: 4px; }
 .sm-dc-edit:disabled { color: var(--sm-disabled-ink); cursor: default; }
 .sm-dc-more { grid-column: 1 / -1; padding: 10px 12px 12px 162px; border-bottom: 1px solid var(--sm-rule); background: #fcfcfd; display: flex; flex-direction: column; gap: 8px; }
+/* Prepare's Tissue pieces question (scimapPieces.js): the card's whole width, the three answers side by side. */
+.sm-dc-more.sm-pieces { gap: 10px; padding: 12px 14px 16px; }
+.sm-pieces .sm-qr-short { margin: 0; }
+.sm-pieces .sm-qr-cyc-options { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-top: 2px; }
+.sm-pieces .sm-qr-note { margin: 0; }
+.sm-pieces .sm-qr-pieces-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); margin-top: 6px; }
+.sm-pieces .sm-qr-pieces-swatch.is-fragment { background: #9ca3af; }
 .sm-dc-list { display: flex; flex-direction: column; gap: 2px; }
 .sm-dc-list-t { font-weight: 600; color: var(--sm-ink); }
 .sm-dc-names { font-family: var(--sm-mono); font-size: 11px; color: var(--text-secondary, #526075); line-height: 17px; max-height: 120px; overflow: auto; overflow-wrap: anywhere; }

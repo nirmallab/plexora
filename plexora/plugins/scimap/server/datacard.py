@@ -435,6 +435,37 @@ def build(document, work, mode=None) -> dict | None:
                      "action": {"kind": "unadopt", "label": "Stop using"} if using
                      else {"kind": "adopt", "label": "Use these"}})
 
+    # The tissue pieces (pieces.py): asked here, before any step measures an image (owner, 2026-12-11).
+    from plexora.plugins.scimap.server import pieces
+
+    try:
+        found = pieces.prepared(document, work)
+    except Exception:  # noqa: BLE001 -- the card stands without the row
+        found = None
+    if found and found.get("skipped"):
+        rows.append({"key": "pieces", "label": "Tissue pieces", "value": "not checked", "note": found["skipped"],
+                     "state": "ok"})
+    elif found:
+        multi = found["multi"]
+        if not multi:
+            value, note = "one per image", "no image holds separate pieces of tissue"
+        else:
+            k = len(multi)
+            value = f"{k:,} image{'' if k == 1 else 's'} hold{'s' if k == 1 else ''} more than one"
+            words = {"separate": "separate samples", "same": "pieces of one sample", "one": "not separate"}
+            said = sorted({words[v] for v in found["answers"].values()})
+            if found["missing"]:
+                note = "say what they are before Check quality"
+            elif found["answers_pending"]:
+                note = " · ".join(said) + " · not applied yet"
+            else:
+                note = " · ".join(said)
+        state = "check" if multi and (found["missing"] or found["answers_pending"]) else "ok"
+        rows.append({"key": "pieces", "label": "Tissue pieces", "value": value, "note": note, "state": state,
+                     "pieces": found,
+                     "action": {"kind": "pieces", "label": "Answer" if found["missing"] else "Show"}
+                     if multi else None})
+
     columns = tools.sample_columns(document)
     rows.append({"key": "samples", "label": "Samples",
                  "value": ", ".join(columns) if columns else "none declared",
@@ -458,6 +489,10 @@ def _short(candidate) -> str:
 def _signature(work, where, kinds, markers, controls, taken) -> str:
     body = [work.get("prepared_at"), where.get("unit"), work.get("coordinates_by"), int(work.get("n_cells") or 0),
             kinds, len(markers), (controls or {}).get("n"), sorted(taken)]
+    # The tissue pieces as applied: a split after confirming is confirmed again.
+    answers = ((work or {}).get("pieces") or {}).get("answers") or {}
+    if answers:
+        body.append(sorted(answers.items()))
     return hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
@@ -474,6 +509,11 @@ def act(notebook_id, body) -> dict:
     if not work.get("exists"):
         raise RunError("precondition_missing", "Prepare the data first.")
     if action == "confirm":
+        from plexora.plugins.scimap.server import pieces
+
+        blocked = pieces.blocked(document, work)
+        if blocked:
+            raise RunError("invalid_input", blocked)
         card = build(document, work, work.get("data_mode"))
         signature = (card or {}).get("signature")
 

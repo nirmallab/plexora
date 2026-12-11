@@ -24,8 +24,35 @@ import json
 import threading
 
 
-def _projects(document) -> list:
+def _context_projects(document) -> list:
     return [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
+
+
+def _projects(document) -> list:
+    """The viewer projects the notebook's gates live on: the ones its table's images are on
+    (`images.table_scope` over the working record), so a piece with a project of its own is read there and an
+    image split into pieces is no longer read on its own project (2026-12-11: the Cell types step said "33
+    markers without a gate" with every piece gated). The notebook's own projects before Prepare."""
+    context = _context_projects(document)
+    work = (document or {}).get("working") or {}
+    if not work.get("images"):
+        return context
+    # The document's copy of the record may list an image by the name it had before Separate samples split
+    # it: its pieces stand in for it.
+    pieces = {}
+    for piece, parent in (work.get("image_pieces") or {}).items():
+        pieces.setdefault(str(parent), []).append(str(piece))
+    listed = []
+    for value in (str(v) for v in work["images"]):
+        listed.extend(sorted(pieces[value]) if value in pieces else [value])
+    try:
+        from plexora.plugins.scimap.server import images as _images
+
+        scope = _images.table_scope(document, {**work, "images": list(dict.fromkeys(listed))})
+        mapped = list(dict.fromkeys(str(p) for p in scope.values()))
+    except Exception:  # noqa: BLE001 -- a mapping that cannot be read: the notebook's own projects
+        return context
+    return mapped or context
 
 
 #: The last reading of each project's gates (`_gates_of`), answered while a step writes its table.
@@ -152,7 +179,8 @@ def sample_context(document) -> dict:
     is left out, and so is a session that names neither. `{}` when there is none (or no gating plugin).
 
     The Cell types step starts from it, so the knowledge base reads the tissue the gates were set for."""
-    projects = set(_projects(document))
+    # The images' projects and the notebook's own: a piece's project is a copy that holds no gating session.
+    projects = set(_projects(document)) | set(_context_projects(document))
     if not projects:
         return {}
     try:

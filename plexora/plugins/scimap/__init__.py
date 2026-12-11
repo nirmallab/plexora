@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261208_plugin_css"
+VERSION = "20261211_pieces"
 
 
 def _blueprint():
@@ -46,6 +46,12 @@ def _capabilities():
     from plexora.plugins.scimap.server.capabilities import capabilities
 
     return capabilities()
+
+
+def _recent():
+    from plexora.plugins.scimap.server.recent import rows
+
+    return rows
 
 
 def _annotations():
@@ -77,6 +83,8 @@ PLUGIN = Plugin(
         "scimapFigures.js",
         "scimapAdvanced.js",
         "scimapHistory.js",
+        # Prepare's Tissue pieces question, on its "Here is your data" card.
+        "scimapPieces.js",
         "scimapPrepare.js",
         # The continuous colour maps, shared by the scatter, the ROIs sheet and the plot sidebar.
         "scimapColormaps.js",
@@ -131,7 +139,6 @@ PLUGIN = Plugin(
         "scimapQcMap.js",
         "scimapQcFinding.js",
         "scimapQcSummary.js",
-        "scimapQcPieces.js",
         "scimapData.js",
         # View data's other tabs (scimapData.js opens them): what the data holds, the tissue, the values.
         "scimapDataOverview.js",
@@ -178,6 +185,8 @@ PLUGIN = Plugin(
     # annotation of the loaded project's cells (server/overlay.py). Cell
     # Explorer colours by it; it never writes the user's table.
     cell_annotations_factory=_annotations,
+    # The home page's Recent list: the notebooks worked on last, beside the projects (server/recent.py).
+    recent_factory=_recent,
     owns_cell_layer=False,
     # Guided Tutorials (Help > Guided Tutorials): tutorials/analyze.yaml.
     tutorials=(str(Path(__file__).parent / "tutorials"),),

@@ -1902,14 +1902,25 @@ window.ScimapWorkspace = (function () {
          *  again from the server's copy (fields with unsaved typing keep it). */
         reloadChanged(before, ids, quiet) {
             const old = new Map(((before && before.notebook && before.notebook.cells) || []).map((c) => [c.id, c]));
-            const changed = this.view.notebook.cells.filter((c) => (ids || []).includes(c.id) ||
-                (old.has(c.id) && JSON.stringify(old.get(c.id).params) !== JSON.stringify(c.params)));
+            const differs = (c) => old.has(c.id) && JSON.stringify(old.get(c.id).params) !== JSON.stringify(c.params);
+            // Said only when another window changed something this window had set. Not: the drafts a run that
+            // finished meanwhile dropped (a gate step's Done, `_drop_saved_drafts`), nor a setting this window
+            // left empty that the server filled with its default (a new step's Cell labels) (2026-12-11).
+            const stamp = (c) => JSON.stringify([(c.run || {}).run_id, (c.run || {}).status, (c.run || {}).finished_at]);
+            const elsewhere = this.view.notebook.cells.filter((c) => {
+                const was = old.get(c.id);
+                if (!was) return false;
+                const ran = stamp(was) !== stamp(c), a = was.params || {}, b = c.params || {};
+                return Object.keys({ ...a, ...b }).some((k) => a[k] != null && !(ran && k === "drafts") &&
+                    JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+            });
+            const changed = this.view.notebook.cells.filter((c) => (ids || []).includes(c.id) || differs(c));
             changed.forEach((c) => {
                 const typed = this.pending.get(c.id);
                 if (typed) Object.assign(c.params, typed);
                 this.signatures.delete(c.id);
             });
-            if (changed.length && !quiet) this.toast("Settings changed in another window: the form shows them now.");
+            if (elsewhere.length && !quiet) this.toast("Settings changed in another window: the form shows them now.");
             return changed;
         }
 

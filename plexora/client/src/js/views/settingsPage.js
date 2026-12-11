@@ -3753,6 +3753,23 @@
         if (state && typeof state.compress === "boolean") box.checked = state.compress;
     };
 
+    // General: preferences for every project and notebook (services/viewerPrefs.js keeps them).
+    function GeneralSection() {}
+
+    GeneralSection.prototype.start = function () {
+        // Settings > General: only the table's cells on the image (viewerPrefs.js `cells.table_only`).
+        const onlyTable = el("settings_cells_table_only");
+        const prefs = window.PlexoraViewerPrefs;
+        if (onlyTable && prefs) {
+            onlyTable.checked = prefs.cells().table_only;
+            prefs.load().then(() => { onlyTable.checked = prefs.cells().table_only; });
+            onlyTable.addEventListener("change", () => {
+                prefs.set({ cells: { table_only: onlyTable.checked } });
+                prefs.flush?.();
+            });
+        }
+    };
+
     // Guided Tutorials: the switch for automatic offers, the browser, and a
     // reset of every tutorial's progress (services/tutorials.js does the work).
     function TutorialsSection() {}
@@ -3793,6 +3810,7 @@
 
     PlexoraPage.register(() => {
         const unwireRail = wireRail();
+        if (el("settings_panel_general")) new GeneralSection().start();
         if (el("settings_panel_tutorials")) new TutorialsSection().start();
         if (el("settings_panel_advanced")) new AdvancedSection().start();
         if (el("settings_pyramids")) new PyramidsSection().start();

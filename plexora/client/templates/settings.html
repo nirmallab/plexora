@@ -351,6 +351,27 @@
                SITE -- so the page offers the sites instead, and the questions
                that genuinely differ are asked on the preset's own form. See
                settingsPage.js's drawCatalogue for what used to be here. #}
+            <section class="settings-panel" id="settings_panel_general"
+                     data-section="general" aria-label="General">
+
+                <h2 class="settings-panel-title">General</h2>
+                <p class="settings-panel-lead">
+                    Preferences that hold for every project and notebook on this copy of Plexora.
+                </p>
+
+                <div class="settings-card">
+                    <label class="settings-node-field settings-remote-check">
+                        <input type="checkbox" id="settings_cells_table_only">
+                        <span>Show only cells that are in the table</span>
+                    </label>
+                    <div class="settings-meta">
+                        A cell the segmentation mask outlines but the cell table has no row for (left out by
+                        quality control, or on another piece of a split image) is not drawn: it cannot be
+                        gated, clicked or counted.
+                    </div>
+                </div>
+            </section>
+
             <section class="settings-panel" id="settings_panel_remotes"
                      data-section="remotes" aria-label="Remote servers">
 
@@ -1131,5 +1152,6 @@
 {# remoteState.js is loaded by base.html, above and deferred, so it is parsed
    before this file runs -- the Remote servers section is one of its
    subscribers rather than a poller of its own. #}
-<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261127_tutorials" defer></script>
+<script src="{{ data.base_url }}/client/src/js/services/viewerPrefs.js?v=20261211_cells" defer></script>
+<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261211_general" defer></script>
 {% endblock %}

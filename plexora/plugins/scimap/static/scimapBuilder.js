@@ -30,6 +30,7 @@ let GATES = {};           // {channel: {gated: [project], missing: [project], lo
 let KB_MARKERS = [];       // [canonical, [other names], class] for every knowledge-base marker (the marker search)
 let GATED = null;          // the markers with a gate (the step's cell.gated); null: not known
 let KB_TREE = [], KB = {};
+let KB_STATES = [];        // the knowledge base's states this panel measures: {name, rule, on: [type names]} (phenostep.kb_states)
 const NAME_ALIAS = { dc: "dendritic cells", dcs: "dendritic cells", mac: "macrophage", "cd8 t": "cd8 t cell", "cd4 t": "cd4 t cell", tc: "t cell", "nk": "nk cell", "smc": "smooth muscle cell", "melanocyte": "melanocytic cell" };
 const TISSUES = { common: ["Skin", "Lymph node", "Tonsil"], all: ["Skin", "Lymph node", "Tonsil", "Lung", "Colon", "Breast", "Liver", "Kidney", "Pancreas", "Prostate", "Spleen", "Bone marrow", "Brain", "Ovary"] };
 const DISEASES = { Skin: ["Melanoma", "Basal cell carcinoma", "Squamous cell carcinoma", "Psoriasis", "Atopic dermatitis"],
@@ -60,6 +61,7 @@ function setData(d) {
   KB_MARKERS = d.kbMarkers || KB_MARKERS;
   GATES = d.gates || {};
   KB_TREE = parseIndented(KB_TEXT);
+  KB_STATES = d.kbStates || [];
   KB = {};
   (function index(list, parent) { for (const n of list) { KB[fold(n.name)] = { name: n.name, rule: n.rule, parent, children: n.children.map((c) => c.name) }; index(n.children, n.name); } })(KB_TREE, null);
   KBCLS = null;
@@ -371,7 +373,18 @@ function find(u) { let hit = null; walk(S.model.types, (n, p) => { if (n.uid ===
 function siblingsOf(p) { return p ? p.children : S.model.types; }
 function pathOf(u) { const out = []; let h = find(u); while (h) { out.unshift(h.n); h = h.p ? find(h.p.uid) : null; } return out; }
 function count(list) { let c = 0; walk(list, () => c++); return c; }
-function fromKB(list) { return list.filter((n) => kbFor(n.name)).map((n) => ({ uid: uid(), name: n.name, rule: null, children: fromKB(n.children) })); }
+// The knowledge base's types this panel can assign: a type with no markers here and no subtype that has some is left
+// out (Fibroblast, Myoepithelial cell on a panel without their markers), never drawn as "no markers" (owner 2026-12-11).
+function fromKB(list) {
+  return list.filter((n) => kbFor(n.name)).map((n) => ({ uid: uid(), name: n.name, rule: null, children: fromKB(n.children) }))
+    .filter((n) => kbFor(n.name).rule || n.children.length);
+}
+/* the states the graph draws: the knowledge base's (while Knowledge-base states is on) and, on the Custom route, the
+   person's own; each under the types it sits on that the tree holds, so only states that can be assigned show */
+function graphStates(own) {
+  return [...(S.settings.kbStates !== false ? KB_STATES : []), ...(own ? S.model.states : [])]
+    .filter((s) => s && s.name && s.rule).map((s) => ({ name: s.name, rule: s.rule, on: s.on || [] }));
+}
 function effRule(n) { if (n.rule) return n.rule; const k = kbFor(n.name); return k ? k.rule : null; }
 function inherited(u) { return pathOf(u).slice(0, -1).map(effRule).filter(Boolean); }
 function newNode(name, rule) { return { uid: uid(), name: name.trim(), rule: rule && rule.trim() ? rule.trim() : null, children: [] }; }
@@ -558,46 +571,65 @@ function renderStep() {
 }
 /* read-only rendered graph (Automatic) */
 const SG = { W: 164, H: 44, CX: 178, RY: 78, PAD: 12 };
+const SG_READ = 0.6;   // the smallest scale a tree opens at: names still read
 function mountGraph(wrap, types, detail, open) {   // open(n, el): the step's own tree, where a click opens the sheet
   const L = CUR, onSheet = wrap.classList.contains("sheet");   // on the sheet: the whole page, no button to get there
-  const conv = (n) => ({ n, children: n.children.map(conv) });
-  const root = d3.hierarchy({ root: true, children: types.map(conv) });
+  const sts = graphStates(!!open), stOf = (name) => sts.filter((s) => (name == null ? !s.on.length : s.on.some((o) => fold(o) === fold(name)))).map((st) => ({ st, children: [] }));
+  // A type's states stand in one column under it, each below the last: side by side, 20 states made the tree
+  // so wide that the large view drew it at a third of its size (2026-12-11).
+  const stack = (list) => (list.length ? [list.reduceRight((below, s) => ({ ...s, children: below ? [below] : [] }), null)] : []);
+  const conv = (n) => ({ n, children: [...n.children.map(conv), ...stack(stOf(n.name))] });
+  const root = d3.hierarchy({ root: true, children: [...types.map(conv), ...stack(stOf(null))] });
   d3.tree().nodeSize([SG.CX, SG.RY]).separation((a, b) => (a.parent === b.parent ? 1 : 1.1))(root);
   const ns = root.descendants();
   const x0 = Math.min(...ns.map((d) => d.x)), w = Math.max(...ns.map((d) => d.x)) - x0 + SG.W, h = Math.max(...ns.map((d) => d.y)) + SG.H;
   let html = `<div class="grid"></div><div class="sg-in" style="width:${w}px;height:${h}px"><svg class="sg-e" width="${w}" height="${h}">`;
   root.links().forEach((l) => { const ax = l.source.x - x0 + SG.W / 2, ay = l.source.y + SG.H, bx = l.target.x - x0 + SG.W / 2, by = l.target.y, m = (ay + by) / 2;
-    html += `<path data-t="${ns.indexOf(l.target)}" d="M${ax},${ay}C${ax},${m} ${bx},${m} ${bx},${by}"/>`; });
+    html += `<path data-t="${ns.indexOf(l.target)}"${l.target.data.st ? ' class="st"' : ""} d="M${ax},${ay}C${ax},${m} ${bx},${m} ${bx},${by}"/>`; });
   html += "</svg>";
-  ns.forEach((d, i) => { const n = d.data.n, r = n ? effRule(n) : null;
+  const nStates = ns.filter((d) => d.data.st).length;
+  ns.forEach((d, i) => { const n = d.data.n, st = d.data.st, r = n ? effRule(n) : null;
+    if (st) { html += `<div class="node sg state" data-i="${i}" style="left:${d.x - x0}px;top:${d.y}px" data-tip="${esc(st.name + ": " + st.rule)}"><div class="nm"><span>${esc(st.name)}</span></div><div class="rl">${tokensHTML(st.rule)}</div></div>`; return; }
     html += `<div class="node sg${n ? "" : " root"}" data-i="${i}" style="left:${d.x - x0}px;top:${d.y}px" data-tip="${n ? esc(n.name + (r ? ": " + r : "")) : ""}"><div class="nm">${n ? `<span>${esc(n.name)}</span>` : `${OLI.layers}<span>All cells</span>`}</div>
-      <div class="rl">${!n ? `<span class="kbrule">${count(types)} cell types</span>` : r ? tokensHTML(r) : `<span class="kbrule">${n.children.length ? "through subtypes" : "no markers"}</span>`}</div></div>`; });
+      <div class="rl">${!n ? `<span class="kbrule">${count(types)} cell types${nStates ? ` · ${nStates} state${nStates === 1 ? "" : "s"}` : ""}</span>` : r ? tokensHTML(r) : `<span class="kbrule">${n.children.length ? "through subtypes" : "no markers"}</span>`}</div></div>`; });
   wrap.innerHTML = html + `</div><div class="sg-info"></div><div class="sg-zoom"><button class="ibtn" data-z="in" title="Zoom in">${PLUS_ICON}</button><button class="ibtn" data-z="out" title="Zoom out">${MINUS_ICON}</button><i></i><button class="ibtn" data-z="fit" title="Fit">${FIT_ICON}</button>${open ? `<button class="ibtn" data-z="edit" data-tip="Edit">${EXPAND_ICON}</button>` : onSheet ? "" : `<button class="ibtn" data-z="full" data-tip="Open large">${EXPAND_ICON}</button>`}</div>`;
   const inner = wrap.querySelector(".sg-in"), info = wrap.querySelector(".sg-info");
   const z = d3.zoom().scaleExtent([0.3, 2.5]).filter((e) => !e.target.closest(".sg-zoom") && (!e.button || e.type === "wheel"))
     .on("zoom", (e) => { const t = e.transform; inner.style.transform = `translate(${t.x}px,${t.y}px) scale(${t.k})`; gridTo(wrap, t, 18); });
   const zs = d3.select(wrap).call(z).on("dblclick.zoom", null);
-  wrap._fit = (animate) => {
-    const full = onSheet, cw = wrap.clientWidth;
-    if (!full) wrap.style.height = Math.min(480, Math.max(240, h * Math.min(1, (cw - 2 * SG.PAD) / w) + 2 * SG.PAD)) + "px";
-    const ch = wrap.clientHeight, k = Math.min(full ? 1.3 : 1, (cw - 2 * SG.PAD) / w, full ? (ch - 6 * SG.PAD) / h : Infinity);
-    const t = d3.zoomIdentity.translate((cw - w * k) / 2, Math.max(SG.PAD, (ch - h * k) / 2)).scale(k);
+  // whole: every node in view, however small (the Fit button). Opening never goes below SG_READ: a tree of 36
+  // types and states fitted to a step was specks on the dotted grid, which read as an empty chart (2026-12-11).
+  // Wider than that, it opens on All cells, and pans. The large view (the sheet) always shows the whole tree.
+  wrap._fit = (animate, whole) => {
+    const full = onSheet, cw = wrap.clientWidth, floor = whole || full ? 0 : SG_READ;   // the large view has room for all of it
+    if (!full) wrap.style.height = Math.min(480, Math.max(240, h * Math.max(floor, Math.min(1, (cw - 2 * SG.PAD) / w)) + 2 * SG.PAD)) + "px";
+    const ch = wrap.clientHeight, k = Math.max(floor, Math.min(full ? 1.3 : 1, (cw - 2 * SG.PAD) / w, full ? (ch - 6 * SG.PAD) / h : Infinity));
+    const tx = w * k <= cw ? (cw - w * k) / 2 : cw / 2 - (root.x - x0 + SG.W / 2) * k;
+    const t = d3.zoomIdentity.translate(tx, Math.max(SG.PAD, (ch - h * k) / 2)).scale(k);
     (animate ? zs.transition().duration(dur(300)).ease(easeStd) : zs).call(z.transform, t);
   };
   wrap._fit(false); fitRules(wrap);
+  // Drawn while its step was closed (no width yet): fitted when it first has one, or it opens on nothing.
+  if (wrap._ro) wrap._ro.disconnect();
+  if (window.ResizeObserver) {
+    let had = wrap.clientWidth;
+    wrap._ro = new ResizeObserver(() => { const cw = wrap.clientWidth; if (cw && !had) { wrap._fit(false); fitRules(wrap); } had = cw; });
+    wrap._ro.observe(wrap);
+  }
   wrap.querySelectorAll(".sg-zoom .ibtn").forEach((b) => b.onclick = () => {
     const a = b.dataset.z;
-    if (a === "edit") open(null, wrap); else if (a === "fit") wrap._fit(true); else if (a === "full") { use(L); openGraph(types, wrap); }
+    if (a === "edit") open(null, wrap); else if (a === "fit") wrap._fit(true, true); else if (a === "full") { use(L); openGraph(types, wrap); }
     else zs.transition().duration(dur(200)).ease(easeStd).call(z.scaleBy, a === "in" ? 1.25 : 0.8); });
   const setInfo = (h) => { if (detail) detail.innerHTML = h; info.innerHTML = h; };
   wrap.querySelectorAll(".node").forEach((el) => el.onclick = () => {
     if (open) { open(ns[+el.dataset.i].data.n || null, el); return; }
     wrap.querySelectorAll(".node.sel").forEach((x) => x.classList.remove("sel")); el.classList.add("sel");
-    const d = ns[+el.dataset.i], n = d.data.n;
+    const d = ns[+el.dataset.i], n = d.data.n, st = d.data.st;
     const anc = new Set(n ? d.ancestors().map((a) => ns.indexOf(a)) : []);   // trace All cells down to it
     wrap.classList.toggle("tracing", !!n);
     wrap.querySelectorAll(".node").forEach((x) => x.classList.toggle("onpath", anc.has(+x.dataset.i)));
     wrap.querySelectorAll(".sg-e path").forEach((p) => p.classList.toggle("path", anc.has(+p.dataset.t)));
+    if (st) { setInfo(`<b>${esc(st.name)}</b> ${tokensHTML(st.rule)}<span class="kbrule">a state of ${esc((d.ancestors().find((a) => a.data.n) || {}).data ? d.ancestors().find((a) => a.data.n).data.n.name : "any cell type")}</span>`); return; }
     if (!n) { setInfo(""); return; }
     const inh = d.ancestors().slice(1).map((a) => a.data.n && effRule(a.data.n)).filter(Boolean);
     setInfo(`<b>${esc(n.name)}</b> ${effRule(n) ? tokensHTML(effRule(n)) : '<span class="kbrule">through its subtypes</span>'}${inh.length ? `<span class="kbrule">inherits</span> <span class="muted-rule">${inh.map(tokensHTML).join(" ")}</span>` : ""}`);
@@ -1914,7 +1946,7 @@ async function loadData(L) {
   const fresh = !L.S && !("tissue" in (L.values || {})) && !("disease" in (L.values || {}));
   try {
     const d = await call(L, "tree", { tissue: st.tissue || null, disease: st.disease || null, matches, fresh });
-    L.data = { panel: d.panel || [], kbText: d.text || "", match: d.match || [], unresolvable: d.unresolvable, unused: d.unused, reads: d.reads || [],
+    L.data = { panel: d.panel || [], kbText: d.text || "", kbStates: d.kbStates || [], match: d.match || [], unresolvable: d.unresolvable, unused: d.unused, reads: d.reads || [],
       kbMarkers: d.kbMarkers || [], sample: d.sample || {}, gates: d.gates || {}, fresh };
     L.error = null;
   } catch (err) { L.error = { message: err.message, status: err.status, body: err.body || {} }; }

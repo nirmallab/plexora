@@ -1257,6 +1257,11 @@
     color: var(--accent-success);
 }
 
+.quick-view-tile.tone-notebook {
+    background: rgba(167, 139, 250, 0.12);
+    color: #a78bfa;
+}
+
 .quick-view-tile.tone-slide {
     background: rgba(244, 114, 182, 0.12);
     color: #f472b6;

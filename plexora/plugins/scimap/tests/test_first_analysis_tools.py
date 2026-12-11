@@ -141,6 +141,27 @@ def test_projects_gated_on_different_scales_meet_on_log1p_of_raw(monkeypatch):
         gates.sources(doc, work)
 
 
+def test_cell_types_read_the_gates_on_the_scale_the_gate_step_saved_them(monkeypatch):
+    """The viewer's projects store their gates unlogged, the Gate step saved them on log1p of raw: Cell
+    types reads them back on the Gate step's scale, so uns['gates'] keeps what that step wrote and it
+    stays Done (2026-12-11: they were read unlogged, and Gate on the data went Out of date)."""
+    from plexora.plugins.scimap.server import install
+
+    monkeypatch.setattr(install, "supports", lambda feature: True)
+    monkeypatch.setattr(gates, "_rows_of", lambda project: ([{"channel": "CD3"}], False, "r"))
+    gate = {"id": "g1", "tool": "gate", "run": {"status": "done", "finished_at": 5.0, "effective": {
+        "key": "tl.gateSummary", "kwargs": {"layer": "raw", "log": True}}}}
+    doc = {"context": {"projects": ["a", "b"]}, "cells": [gate]}
+    work = {**WORK, "images": ["a", "b"]}
+    eff = tools.effective("celltypes", {"rules": [{"name": "T", "pos": ["CD3"]}]}, work, doc, "c1")
+    assert all((b["kwargs"]["layer"], b["kwargs"]["log"]) == ("raw", True) for b in eff["before"][:2])
+    assert eff["before"][-1]["kwargs"]["log"] is True
+    # A Gate step on other data, or none, leaves the viewer's own scale.
+    gate["data_id"] = "d_other"
+    eff = tools.effective("celltypes", {"rules": [{"name": "T", "pos": ["CD3"]}]}, work, doc, "c1")
+    assert all(b["kwargs"]["log"] is False for b in eff["before"][:2]) and eff["before"][-1]["kwargs"]["log"] is False
+
+
 def test_cell_types_call_syncfromviewer_then_rescale_into_its_own_layer(monkeypatch):
     from plexora.plugins.scimap.server import install
 

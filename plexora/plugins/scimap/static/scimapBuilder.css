@@ -173,6 +173,10 @@
 .sm-ctb .sg-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .sm-ctb .sg-e { position: absolute; left: 0; top: 0; overflow: visible; }
 .sm-ctb .node.sg { width: 164px; height: 44px; padding: 5px 9px; transition: border-color var(--t-fast), box-shadow var(--t-base), opacity var(--t-base); }
+/* a state under the types it sits on: violet, as the builder's state tags; its edge dashed */
+.sm-ctb .node.sg.state { background: var(--violet-fill); border-color: var(--violet-edge); }
+.sm-ctb .node.sg.state .nm { color: var(--violet); }
+.sm-ctb .sg-e path.st { stroke-dasharray: 3 3; }
 .sm-ctb .sg-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ink); min-height: 22px; animation: ctb-fadeIn var(--t-base) var(--ease-out); }
 .sm-ctb .sg-detail:empty { display: none; }
 .sm-ctb .call { font-family: var(--mono); font-size: 11px; color: var(--text-2); background: var(--sunk); border: 1px solid var(--rule); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; word-break: break-word; line-height: 1.6; }

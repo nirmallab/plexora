@@ -380,3 +380,39 @@ def test_the_reconnect_card_reopens_from_its_click():
     assert "window.location.reload()" in click
     # A folder that is gone goes to the onboarding's Reconnect screen.
     assert 'PlexoraOnboarding.ensure({ reason: "home" })' in click
+
+
+def test_recent_lists_only_what_opens_to_something(empty, tmp_path, monkeypatch):
+    """Owner, 2026-12-11: a project with no image opened an empty viewer from
+    Recent. Recent lists projects with an image, and the plugins' own entries
+    (Analyze's notebooks), newest first, three in all."""
+    import pandas as pd
+
+    from plexora import api
+    from plexora.server.routes import page_routes
+
+    image = tmp_path / "slide.ome.tif"
+    tifffile.imwrite(image, np.random.default_rng(0).integers(0, 3000, (2, 32, 32)).astype(np.uint16))
+    slide = empty.post("/import/sample", json={"paths": [str(image)]}).get_json()["name"]
+    table = tmp_path / "cells.csv"
+    pd.DataFrame({"CellID": [1, 2], "X_centroid": [1.0, 2.0], "Y_centroid": [1.0, 2.0], "CD3": [5.0, 6.0]}).to_csv(
+        table, index=False)
+    bare = api.create_table_project(str(table))["name"]
+
+    config_file = tmp_path / "config.json"
+    config = json.loads(config_file.read_text(encoding="utf-8"))
+    config[slide]["lastOpenedAt"] = "2026-10-03T12:00:00"
+    config[bare]["lastOpenedAt"] = "2026-10-09T12:00:00"      # newer, but no image
+    config_file.write_text(json.dumps(config), encoding="utf-8")
+
+    class Fake:
+        recent_factory = staticmethod(lambda: (lambda limit: [
+            {"title": "My notebook", "meta": "Analysis notebook · 4 steps", "href": "plugins/x/notebook/nb_1",
+             "opened": "2026-10-05T12:00:00", "tone": "notebook", "icon": "fa-book-open"}]))
+
+    monkeypatch.setattr(page_routes.plugin_registry, "available_names", lambda: ["x"])
+    monkeypatch.setattr(page_routes.plugin_registry, "requested", lambda: None)
+    monkeypatch.setattr(page_routes.plugin_registry, "load", lambda name: Fake)
+    rows = page_routes._recent_rows()
+    assert [r["title"] for r in rows] == ["My notebook", slide]
+    assert rows[0]["href"] == "plugins/x/notebook/nb_1"

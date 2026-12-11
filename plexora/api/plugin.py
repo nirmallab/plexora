@@ -934,6 +934,14 @@ class Plugin:
     #: change. A factory for the same reason `capabilities_factory` is one.
     expression_change_factory: Any = None
 
+    #: Zero-argument callable returning `rows(limit) -> list[dict]`: this plugin's
+    #: own entries for the home page's Recent list, newest first (a notebook, say),
+    #: each `{title, meta, href, opened, tone?, icon?}` -- `href` relative to the
+    #: app's base URL, `opened` an ISO-8601 time. Core mixes them with the projects
+    #: by `opened`. An exception leaves this plugin's rows out. A factory for the
+    #: same reason `capabilities_factory` is one.
+    recent_factory: Any = None
+
     #: Which navbar menu lists this tool: "tools" (the default) or "view".
     #: Read server-side when the page splits its tool rows between the two
     #: menus, so it stays out of `describe()` -- the client never needs it.

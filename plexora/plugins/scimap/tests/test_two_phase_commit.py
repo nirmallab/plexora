@@ -327,3 +327,77 @@ def test_architect_r4_01_make_current_and_reuse_commit_through_the_bridge(client
     assert record["stamp"] == wrote["groups"] and record["execution_id"] == f"ex_scimap_{v1['run_id']}"
     assert lineage.describe_writer(record, store.load(nb)) == "Clustering v1"
     assert _cells(client, nb)[clus]["derived"]["state"] == "done"
+
+
+def test_a_prepare_stopped_before_its_rename_leaves_the_data_and_every_step_as_they_were(client, monkeypatch):
+    """Prepare writes a copy beside the working file and renames it at the end. What it writes into the copy (the
+    tissue pieces, sample details) is the copy's own: the copy carried the working file's bridge identity, so
+    those writes were recorded against the working file, and a Prepare stopped before the rename left every later
+    step reading "imageid was changed outside Plexora" (2026-12-11). Reconcile removes the half-made copy."""
+    from pathlib import Path
+
+    from plexora.plugins.scimap.server import working
+
+    nb, clus, comp, v1, path = _setup(client)
+    before = lineage.workspace_sections(v1["lineage"]["file"])
+    prep = next(c for c in store.load(nb)["cells"] if c["tool"] == "prepare")
+    part = Path(path).with_name(Path(path).stem + ".part.h5ad")
+
+    real, stop = working.os.replace, {"on": True}
+
+    def stopped(src, dst):
+        if stop["on"] and str(src).endswith(".part.h5ad"):
+            raise OSError("stopped before the rename")
+        return real(src, dst)
+
+    # A real Prepare, through the runner, that never gets to rename its copy.
+    monkeypatch.setattr(working.os, "replace", stopped)
+    client.post(f"{API}/{nb}/cells/{prep['id']}/run", json={})
+    _idle(300)
+    stop["on"] = False
+    assert lineage.workspace_sections(v1["lineage"]["file"]) == before
+    cells = _cells(client, nb)
+    assert cells[clus]["state"] == "done" and cells[comp]["state"] == "done"
+
+    # The process dies before the rename: reconcile removes the half-made copy and says the data is unchanged.
+    part.write_bytes(b"half")
+    document = store.load(nb)
+    target = next(c for c in document["cells"] if c["id"] == prep["id"])
+    store.put_run(nb, {"run_id": "run_prep_dead", "cell_id": prep["id"], "status": "running", "version": 3,
+                       "started_at": 1.0})
+    target["job_id"] = "job_gone"
+    store.save(document)
+    notebooks._SWEPT = False
+    _ok(client.get(API))  # the first list after a start reconciles every notebook
+    assert not part.exists()
+    cells = _cells(client, nb)
+    assert cells[clus]["state"] == "done" and cells[comp]["state"] == "done"
+    assert "The data is as it was before" in cells[prep["id"]]["interrupted"]["message"]
+    dead = next(r for r in store.runs(nb, prep["id"]) if r["run_id"] == "run_prep_dead")
+    assert dead["status"] == "failed" and dead["error"]["code"] == "interrupted"
+
+
+def test_a_run_stopped_half_way_puts_back_another_steps_record_it_rewrote(client, tmp_path):  # noqa: F811
+    """Cell types rescales into Gate's `uns:gates` on its way. A first Cell types run (nothing of its own to keep)
+    killed after that write left the Gate step out of date, with nothing to put back and its Done greyed out
+    (2026-12-11): the sections a run rewrites in passing are kept before it starts, and put back if it stops."""
+    path = _h5ad(tmp_path / "w.h5ad")
+    with h5py.File(path, "r+") as root:
+        root["uns"].create_dataset("gates_note", data=np.arange(5.0))
+    before = _stamps(path, ["uns:gates_note"])["uns:gates_note"]
+    sections = ["uns:gates_note", "obs:celltypes"]
+    shared = commit.keep_shared(path, sections, None, tmp_path / "before" / "run_x")
+    assert shared and versions.sections_of(shared) == ["uns:gates_note"]
+    writing = commit.begin(path, run_id="run_x", notebook_id="nb", cell_id="c", sections=sections, shared=shared)
+    assert writing is not None
+    with h5py.File(path, "r+") as root:
+        root["uns/gates_note"][:] = 9.0
+    out = commit.recover(writing.ws, path, writing.record)
+    assert out["left"] == [] and "uns:gates_note" not in out["dropped"]
+    assert _stamps(path, ["uns:gates_note"])["uns:gates_note"] == before
+    # Nothing of the copy is left behind.
+    assert not (tmp_path / "before" / "run_x").exists()
+    # A run that finishes leaves no copy either.
+    shared = commit.keep_shared(path, sections, None, tmp_path / "before" / "run_y")
+    commit.begin(path, run_id="run_y", notebook_id="nb", cell_id="c", sections=sections, shared=shared).commit()
+    assert not (tmp_path / "before" / "run_y").exists()
