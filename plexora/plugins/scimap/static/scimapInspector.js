@@ -42,7 +42,7 @@ window.ScimapInspector = (function () {
 
     // Card names short enough for a card; the tooltip holds the full one.
     const SHORT = { grouped: "By sample column", where: "Where each is", binary: "More or less", similarity: "Similarity",
-        correlation: "Correlation", holds: "Composition", radii: "Across radii", voronoi: "Voronoi" };
+        correlation: "Correlation", holds: "Composition", radii: "Across radii", voronoi: "Voronoi", related: "Related clusters" };
 
     function readWidth() {
         try {
@@ -538,15 +538,28 @@ window.ScimapInspector = (function () {
             const live = () => V().current() || { s, p };
             if (c.type === "multi") {
                 if (!(c.choices || []).length) return null;
+                // `defaulted` (Related clusters' Markers): nothing chosen is the view's default set, not every
+                // choice, so picking every marker keeps every marker, and a link goes back to the default.
                 const f = U().field({ label: c.label, onOpen: (anchor) => {
                     const now = live();
                     U().pickList(anchor, { title: c.label, noun: c.noun || "values", items: c.choices, multiple: true,
-                        value: V().valueOf(now.s, now.p, key), onChange: (values, every) => put(every ? null : values) });
+                        value: V().valueOf(now.s, now.p, key),
+                        onChange: (values, every) => put(every && !c.defaulted ? null : values) });
                 } });
-                const update = (now) => { const t = this.fieldText(c, V().valueOf(now.s, now.p, key)); f.set(t.text, t.n); };
+                const back = c.defaulted ? h("button.sm-btn-link", { type: "button", hidden: true,
+                    onclick: () => put(null) }, "Back to the default markers") : null;
+                const update = (now) => {
+                    const chosen = now.p.opts[key] !== undefined;
+                    const t = c.defaulted && !chosen
+                        ? { text: ((V().valueOf(now.s, now.p, key) || []).length
+                            ? "Default · " + V().valueOf(now.s, now.p, key).length + " " + (c.noun || "") : "Default"), n: 0 }
+                        : this.fieldText(c, V().valueOf(now.s, now.p, key));
+                    f.set(t.text, t.n);
+                    if (back) back.hidden = !chosen;
+                };
                 update(live());
                 this.updaters.push(update);
-                return f.node;
+                return back ? h("div.sm-stack", null, f.node, back) : f.node;
             }
             if (c.type === "one") {
                 if (!(c.choices || []).length) return null;
@@ -619,7 +632,7 @@ window.ScimapInspector = (function () {
                 if (V().entryFor) return V().entryFor(now.s, now.p);
                 return { name: now.p.id, view: now.p.view, opts: now.p.opts, title: now.view.name };
             };
-            const formats = view.kind === "table" || view.kind === "rows" ? [] : ["png", "svg", "pdf"];
+            const formats = view.kind === "table" || view.kind === "rows" || view.kind === "related" ? [] : ["png", "svg", "pdf"];
             const tiles = formats.map((fmt) => h("button.sm-insp-format", { type: "button",
                 "data-tooltip": fmt.toUpperCase() + ", drawn by SCIMAP Pro",
                 onclick: () => this.ctx.figureFile(cell, entry(), fmt) }, icon("download", "xs"), h("span", null, fmt.toUpperCase())));

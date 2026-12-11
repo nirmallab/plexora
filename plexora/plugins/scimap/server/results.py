@@ -1217,6 +1217,33 @@ def _niches(path, label, params, groups, source=None) -> dict | None:
             "unit": str(params.get("unitOfReplication") or "") or None}
 
 
+def stability_calls(found) -> dict:
+    """Each checked cluster or neighborhood's call from a stability check, by name: `held`, `between`, `loose`,
+    or `partly` (re-found, but between the cut-offs). One both loose and between is said loose (not re-found).
+    Empty before a check ran, or when it named none (an older SCIMAP Pro)."""
+    found = found if isinstance(found, dict) else {}
+    per = {name: call for call in ("held", "between", "loose") for name in found.get(call) or ()}
+    return {str(c.get("name")): per.get(str(c.get("name"))) or "partly" for c in found.get("clusters") or ()}
+
+
+def cluster_stable(names, found) -> tuple[list, bool]:
+    """Clustering's suggested names (`names` records) with each cluster's stability call (`stable`: the call, the
+    share of its sampled cells a reseed keeps together, and the share closer to another cluster), the words the
+    neighborhoods table uses. `(rows, checked)`; rows unchanged when no check named a cluster. A cluster the
+    check's sample did not reach has no call (None)."""
+    calls = stability_calls(found)
+    if not calls or not names:
+        return list(names or []), False
+    numbers = {str(c.get("name")): c for c in (found or {}).get("clusters") or ()}
+    out = []
+    for row in names:
+        key = str(row.get("cluster"))
+        c = numbers.get(key) or {}
+        out.append({**row, "stable": {"call": calls.get(key), "stability": c.get("stability"),
+                                      "between": c.get("between")} if key in calls else None})
+    return out, True
+
+
 def niche_calls(niches, stability=None) -> dict | None:
     """`niches` with each neighborhood's stability call (`held`, `loose`, `between` from the stability check,
     `partly` between its cut-offs, None before it ran) and a verdict word only where the signals agree: "Holds up" when it is stable, in
@@ -1226,15 +1253,12 @@ def niche_calls(niches, stability=None) -> dict | None:
     if not isinstance(niches, dict) or not niches.get("rows"):
         return niches
     found = stability if isinstance(stability, dict) else {}
-    # A neighborhood both loose and between is said loose (not re-found); one in no list sits between the
-    # cut-offs ("partly": re-found, but not clearly).
-    per = {name: call for call in ("held", "between", "loose") for name in found.get(call) or ()}
-    every = {str(c.get("name")) for c in found.get("clusters") or ()}
-    checked = bool(every)
+    calls = stability_calls(found)
+    checked = bool(calls)
     rows = []
     for row in niches["rows"]:
         row = dict(row)
-        call = (per.get(row["id"]) or ("partly" if row["id"] in every else None)) if checked else None
+        call = calls.get(row["id"])
         n = int(row.get("n_images") or 0)
         share = (row.get("present") or 0) / n if n else 0.0
         top = (row.get("types") or [None])[0]

@@ -435,6 +435,13 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
     if view.kind in ("table", "markers"):
         # Drawn by the page from the step's summary; only the download asks SCIMAP Pro (`export`).
         return entry
+    if view.kind == "related":
+        # Related clusters: the cluster means, default markers and tree the page draws (related.py).
+        try:
+            entry.update(related_entry(spec, data if data is not None else path, c))
+        except Exception as exc:  # noqa: BLE001 -- one view must not cost the others
+            entry["error"] = _first_line(exc)
+        return entry
     if view.kind == "lines":
         try:
             entry.update(profile_entry(spec, data if data is not None else path, c, eff))
@@ -500,6 +507,33 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
     except Exception as exc:  # noqa: BLE001 -- one figure must not cost the others
         entry["error"] = _first_line(exc)
     return entry
+
+
+def related_entry(spec, data, c) -> dict:
+    """Related clusters' numbers (related.payload) and the lines a script would write for them: SCIMAP Pro's
+    group means, then the tree. `data`: the working file's path, or the computed AnnData."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import related
+
+    kw = spec["kwargs"]
+    column = kw["column"]
+    layer, log = kw.get("layer"), bool(kw.get("log"))
+    logged = log or layer == "log" or (layer in (None, "X") and c.x_logged)
+    if isinstance(data, (str, Path)):
+        counts = related.counts_of(data, column)
+    else:
+        values, n = np.unique(np.asarray(data.obs[column]).astype(str), return_counts=True)
+        counts = {str(v): int(k) for v, k in zip(values, n)}
+    body = related.payload(data, column, list(c.markers), layer=layer, log=log, logged=logged, image=c.image,
+                           shown=kw.get("shown"), tree_from=kw.get("tree_from") or "default", counts=counts)
+    body["reads"] = views.reads_text(c, layer or "X", log)
+    layer_arg = "" if layer in (None, "X") else f", layer={layer!r}"
+    call = (f"means = sm.pl.dotplot(adata, markers=markers, groupBy={column!r}{layer_arg}, log={log!r}, "
+            f"returnData=True)  # each cluster's mean of each marker\n"
+            f"# the tree: z-score per marker over {len(body['tree']['markers'])} markers, correlation distance, "
+            f"scipy average linkage")
+    return {"related": body, "call": call}
 
 
 #: Proximity score's two shares (0 to 1). SCIMAP Pro draws the cell counts they come from on the same axis,

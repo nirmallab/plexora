@@ -36,6 +36,34 @@ window.ScimapFormat = (function () {
         return sign + scaled(a / 1e9, "B");
     }
 
+    /** At most three digits, for counts read side by side in a table: 999, 1K, 1.5K, 10K, 212K, 1.2M, 12M.
+     *  Rounded first, then shortened, so 9,950 is 10K (never 9.9K or "10.0K") and 999,600 is 1M. */
+    function short(value) {
+        if (value === null || value === undefined || value === "" || !isFinite(Number(value))) return "—";
+        const v = Number(value);
+        const a = Math.abs(v);
+        const sign = v < 0 ? "-" : "";
+        if (Math.round(a) < 1000) return sign + String(Math.round(a));
+        const units = [[1e3, "K"], [1e6, "M"], [1e9, "B"]];
+        for (let i = 0; i < units.length; i += 1) {
+            const x = a / units[i][0];
+            const t = x < 10 ? Math.round(x * 10) / 10 : Math.round(x);
+            if (t >= 1000 && i < units.length - 1) continue;
+            return sign + (t < 10 ? t.toFixed(1).replace(/\.0$/, "") : String(t)) + units[i][1];
+        }
+        return sign + String(Math.round(a));
+    }
+
+    /** `short` on the page, the exact count on hover (core's tooltip). */
+    function shortNode(value, options) {
+        const o = options || {};
+        const span = document.createElement("span");
+        span.className = "sm-count" + (o.className ? " " + o.className : "");
+        span.textContent = short(value);
+        if (exact(value) !== short(value)) span.setAttribute("data-tooltip", exact(value) + (o.noun ? " " + o.noun : ""));
+        return span;
+    }
+
     /** `count` with a noun: "25K cells", "1 image", "4 images". */
     function counted(value, one, many) {
         const n = Number(value);
@@ -81,5 +109,5 @@ window.ScimapFormat = (function () {
         return "about " + hours + " h" + (rest ? " " + rest + " min" : "") + " left";
     }
 
-    return { exact, count, counted, countNode, pixel, clock, remaining };
+    return { exact, count, short, shortNode, counted, countNode, pixel, clock, remaining };
 })();

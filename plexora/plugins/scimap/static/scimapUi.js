@@ -978,6 +978,12 @@ window.ScimapUi = (function () {
             return polys.map((p, i) => '<polygon points="' + p + '" fill="' + (fills[i] ? INK[fills[i]] : "var(--sm-pv-0)") +
                 '" stroke="var(--sm-pv-bg)" stroke-width="1.4" stroke-linejoin="round"/>').join("");
         },
+        // Related clusters: a tree at the left, a small matrix beside it.
+        tree(rand) {
+            let s = '<path d="M5 6.5H11V13.5H5M11 10H16V23H11M5 20.5H11V25.5H5M16 16.5H20V31H5" fill="none" stroke="var(--sm-pv-2)" stroke-width="1.1"/>';
+            for (let y = 0; y < 4; y += 1) for (let x = 0; x < 5; x += 1) s += r(24 + x * 7.4, 4 + y * 7.4, 6.4, 6.4, INK[Math.floor(rand() * 4)], 1);
+            return s;
+        },
         table() {
             let s = r(6, 4, 52, 6, "var(--sm-pv-2)", 1.2);
             for (let i = 0; i < 4; i += 1) {

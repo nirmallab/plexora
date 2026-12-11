@@ -11588,3 +11588,51 @@ body .color-swatch-popover { z-index: 1300; }
 .plx-segment-setup-progress::-webkit-progress-value { background: var(--accent-channel); border-radius: 3px; }
 .plx-segment-setup-progress::-moz-progress-bar { background: var(--accent-channel); border-radius: 3px; }
 .plx-segment-setup-meta { color: var(--text-muted); display: flex; font-size: 11px; font-variant-numeric: tabular-nums; justify-content: space-between; }
+
+/* -- Clustering: the Stable column, Related clusters and the groups to merge (scimapRelated.js) ------------------ */
+.sm-names-table td.sm-stable-cell { white-space: nowrap; }
+.sm-names-table td.sm-stable-cell.is-warn { color: var(--sm-warn-ink); }
+.sm-related { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sm-related-cut {
+    align-items: center; border-bottom: 1px solid var(--sm-rule); display: flex; flex-wrap: wrap; gap: 6px 12px;
+    padding-bottom: 8px;
+}
+.sm-related-slider { flex: 0 1 260px; min-width: 160px; }
+.sm-related-slider .sm-range { width: 100%; }
+.sm-related-cut-said { color: var(--text-primary); font-size: 12px; font-weight: 600; margin-left: auto; }
+.sm-related-plot { max-width: 100%; overflow-x: auto; }
+.sm-related-svg { display: block; height: auto; max-width: 100%; }
+.sm-related-svg text { font-family: inherit; font-size: 11px; }
+.sm-related-head { fill: #344054; font-weight: 500; }
+.sm-related-head.is-added { font-weight: 700; }
+.sm-related-head.is-col { fill: #667085; font-weight: 600; }
+.sm-related-row { cursor: pointer; }
+.sm-related-row:hover rect:first-child { fill: rgba(47, 109, 181, 0.06); }
+.sm-related-id { fill: #1F2937; font-weight: 600; }
+.sm-related-name { fill: #475467; }
+.sm-related-name.is-merged { fill: #1F2937; font-weight: 600; }
+.sm-related-ex { fill: #8A5A0B; font-weight: 600; }
+.sm-related-cells { fill: #667085; font-variant-numeric: tabular-nums; }
+.sm-related-legend { align-items: center; color: var(--text-muted); display: flex; flex-wrap: wrap; font-size: 11px; gap: 6px 14px; }
+.sm-related-key { align-items: center; display: inline-flex; gap: 5px; }
+.sm-related-dot { border-radius: 4px; display: inline-block; height: 8px; width: 8px; }
+.sm-related-ramp {
+    background: linear-gradient(90deg, #3B6FB6, #F4F5F7, #B5432F); border-radius: 2px; display: inline-block; height: 8px;
+    width: 90px;
+}
+.sm-related-groups { border-top: 1px solid var(--sm-rule); gap: 10px; padding-top: 12px; }
+.sm-related-groups .sm-stack-head { align-items: baseline; flex-wrap: wrap; justify-content: flex-start; }
+.sm-related-how { margin-left: auto; }
+.sm-related-table td { vertical-align: middle; }
+.sm-related-table td.is-warn { color: var(--sm-warn-ink); font-size: 12px; }
+.sm-related-table td.is-ok { color: var(--sm-ok-ink); font-size: 12px; }
+.sm-related-table tr.is-focus td { background: var(--sm-hover); }
+.sm-related-gname { align-items: center; display: flex; gap: 8px; }
+.sm-related-strip { border-radius: 2px; display: inline-block; flex: none; height: 24px; width: 4px; }
+.sm-related-table .sm-related-name-input { font-weight: 600; height: 26px; width: 150px; }
+.sm-related-tags { align-items: center; display: flex; flex-wrap: wrap; gap: 4px; }
+.sm-related-tag.is-added { background: var(--sm-warn-fill); }
+.sm-related-renamed { color: var(--sm-warn-ink); display: block; font-size: 11px; margin-top: 2px; }
+.sm-related-line { align-items: center; border-top: 1px solid var(--sm-rule); display: flex; flex-wrap: wrap; font-size: 12px; gap: 6px 14px; padding-top: 10px; }
+.sm-related-actions { align-items: center; border-top: 1px solid var(--sm-rule); display: flex; gap: 10px; padding-top: 10px; }
+.sm-related-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

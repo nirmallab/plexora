@@ -110,6 +110,29 @@ views:
     cannot_conclude: A difference between conditions.
     mistakes: Comparing counts between images of different sizes.
     next: Composition (shares); for a group from one image, check that image's staining.
+  related:
+    question: Which clusters look alike, and which could be one {identity}?
+    note:
+      observed: The clusters ordered by a tree of their mean {features} (each {feature} scaled across the clusters,
+        correlation, average linkage). The cut makes groups; merging names them in Name the clusters and
+        reclusters nothing.
+      hypothesis: Clusters joined low in the tree with the same suggested name may be one {identity} split in two.
+    patterns:
+    - see: Two clusters join low in the tree and share a suggested name.
+      may_mean: One {identity} the clustering split in two, a candidate to merge.
+      or: Two states of one {identity} that differ in a {feature} not shown (add it, or read Most different inside).
+    - see: A group whose suggestions differ ("2 different").
+      may_mean: Neighbors in expression that are still different, each its own {identity}.
+      or: One of the suggestions is wrong; check its {features} before merging.
+    - see: A cluster marked Not re-found or Sits between joins a group.
+      may_mean: Its cells belong with that group, and merging removes an unstable split.
+      or: A mixed or doublet cluster that sits between two real ones.
+    cannot_conclude: 'That clusters are the same {identity}: the tree reads group means of the {features} it was
+      built from, not the cells, and not whether a difference holds across images.'
+    mistakes: Cutting the tree high and merging everything; reading the tree as built from the {features} you added
+      while Tree from says Default markers.
+    next: Check a group's {features} on the Dot plot and its cells on the tissue, then merge; Undo puts the names
+      back.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'Check each group''s top {features} and where it sits in the tissue before naming it.'
 # Cell types from gates reads these views with its own line, and first the words its labels use (WP36,

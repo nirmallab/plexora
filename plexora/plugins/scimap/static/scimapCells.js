@@ -1867,8 +1867,9 @@ window.ScimapCells = (function () {
                 go.textContent = "Checking…";
                 ctx.stability(cell.id, true).then((found) => {
                     show(found);
-                    // The neighborhoods table takes each neighborhood's call from the check: draw it again.
-                    if (cell.tool === "neighborhoods" && ctx.refreshResult) ctx.refreshResult(cell.id);
+                    // The neighborhoods table and the Suggested names table's Stable column take each one's call
+                    // from the check: draw them again.
+                    if ((cell.tool === "neighborhoods" || cell.tool === "cluster") && ctx.refreshResult) ctx.refreshResult(cell.id);
                 }).catch((e) => {
                     go.disabled = false;
                     go.textContent = "Check stability";
@@ -1904,6 +1905,19 @@ window.ScimapCells = (function () {
             hooks.markers = (opts, key) => window.ScimapMarkers.render({ body, opts, key, colorOf, nameOf });
             hooks.markersCsv = (opts) => window.ScimapMarkers.csv(body, opts);
         }
+        if (tool === "cluster" && window.ScimapRelated) {
+            // Related clusters (scimapRelated.js): the tree, the groups a cut proposes and the merges, in the plot's
+            // colours, with the suggested names and each cluster's stability call the names table shows.
+            const column = body.column || body.label;
+            const lookup = ctx.colorOf(column);
+            const stored = body.colors || {};
+            const cats = (body.groups || []).map((g) => String(g.id));
+            const colorOf = (id, i) => stored[String(id)] || lookup(id, cats.includes(String(id)) ? cats.indexOf(String(id)) : i);
+            const nameOf = ctx.nameOf(column, cell.data_id || "main");
+            const stable = body.stable_checked
+                ? Object.fromEntries((body.names || []).map((r) => [String(r.cluster), r.stable || null])) : null;
+            hooks.related = (args) => window.ScimapRelated.render(Object.assign({ cell, ctx, colorOf, nameOf, stable }, args));
+        }
         if (tool === "composition") hooks.table = () => compositionTable(cell, ctx, body);
         else if (body.table) hooks.table = () => plainTable(cell, ctx, body.table);
         const out = [window.ScimapViews.grid(cell, ctx, run, figs, hooks)];
@@ -1932,6 +1946,27 @@ window.ScimapCells = (function () {
         between: ["Sits between", "Many of its cells are closer to another neighborhood than to their own."],
         partly: ["Partly", "A reseeded run keeps some of its cells together: neither clearly re-found nor lost."],
     };
+
+    /** A Stable word and its tooltip for a cluster or a neighborhood (`noun`), from one table of words. */
+    function stableWords(call, noun) {
+        const st = call && NICHE_STABLE[call];
+        if (!st) return null;
+        return [st[0], noun === "neighborhood" ? st[1] : st[1].replace(/neighborhood/g, noun)];
+    }
+
+    /** Clustering's Stable cell: the word, its meaning and the numbers behind it on hover; a dash for a cluster the
+     *  check's sample did not reach. */
+    function clusterStable(stable) {
+        const w = stableWords(stable && stable.call, "cluster");
+        if (!w) return h("td.is-muted", { "data-tooltip": "Too few of its cells in the check's sample to say." }, "–");
+        const pctOf = (v) => (v === null || v === undefined ? null : Math.round(Number(v) * 100) + "%");
+        const kept = pctOf(stable.stability);
+        const near = pctOf(stable.between);
+        const numbers = [kept ? kept + " of its sampled cells stay together when reseeded" : null,
+            near ? near + " are closer to another cluster" : null].filter(Boolean).join("; ");
+        return h("td.sm-stable-cell" + (stable.call === "loose" || stable.call === "between" ? ".is-warn" : ""),
+            { "data-tooltip": w[1] + (numbers ? " " + numbers + "." : "") }, w[0]);
+    }
 
     function foldText(x) {
         if (x == null) return "";
@@ -1965,7 +2000,7 @@ window.ScimapCells = (function () {
     function nicheTable(cell, ctx, niches) {
         const unit = niches.word || "image";
         const rows = niches.rows.map((r) => {
-            const st = r.stability && NICHE_STABLE[r.stability];
+            const st = stableWords(r.stability, "neighborhood");
             const verdict = r.verdict ? h("span.sm-niche-verdict" + (r.verdict === "Holds up" ? ".is-ok" : ".is-warn"), {
                 "data-tooltip": r.verdict === "Holds up"
                     ? "Stable when regrouped, present in most " + unit + "s" + (niches.testable ? ", and its top cell type comes back " + unit + " after " + unit + "." : ".")
@@ -2099,11 +2134,19 @@ window.ScimapCells = (function () {
                 h("td", null, N.tag(rec, { bare: true, className: "is-cell" })),
                 h("td.is-muted", null, (first.support || []).slice(0, 3).join(", ") || "—"),
                 h("td.is-num", null, n(r.nCells)),
-                h("td.is-num.is-muted", null, r.images && r.images.of ? r.images.agree + " of " + r.images.of : "—"));
+                h("td.is-num.is-muted", null, r.images && r.images.of ? r.images.agree + " of " + r.images.of : "—"),
+                // The stability check's call for this cluster, once it ran (the neighborhoods table's words).
+                checked ? clusterStable(r.stable) : null);
         };
+        // Left out until a stability check named the clusters, as the neighborhoods table does.
+        const checked = Boolean(body.stable_checked);
         const table = (records) => h("table.sm-table", null,
             h("thead", null, h("tr", null, h("th", null, "Cluster"), h("th", null, "Suggestion"), h("th", null, "Markers"),
-                h("th.is-num", null, "Cells"), h("th.is-num", { "data-tooltip": "Images where the cluster is found" }, "Images"))),
+                h("th.is-num", null, "Cells"), h("th.is-num", { "data-tooltip": "Images where the cluster is found" }, "Images"),
+                checked ? h("th", { "data-tooltip": "Holds together: a reseeded run keeps most of its cells together, and "
+                    + "they are not closer to another cluster. Partly: keeps some. Not re-found: does not keep them together, "
+                    + "so it may come from the clustering rather than the cells. Sits between: many of its cells are closer "
+                    + "to another cluster. Hover a word for its numbers." }, "Stable") : null)),
             h("tbody", null, records.map(row)));
         const local = ctx.local(cell.id);
         const all = body.names;

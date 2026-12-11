@@ -105,6 +105,8 @@ PLUGIN = Plugin(
         "scimapGuide.js",
         # Find markers' Top markers: dots, bars or a heatmap of the stored ranking, drawn by the page.
         "scimapMarkers.js",
+        # Clustering's Related clusters: the tree of the clusters, the groups a cut proposes, merging by naming.
+        "scimapRelated.js",
         "scimapCells.js",
         "scimapKit.js",
         # Prepare's checks and Edit data settings (ScimapChecks, ScimapSettings);

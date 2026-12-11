@@ -540,6 +540,16 @@ def controls(c: Ctx) -> dict:
         "to": {"label": "To", "section": "data", "type": "multi", "choices": c.kinds, "noun": "kinds"},
         "target": {"label": "Distance to", "section": "data", "type": "one", "choices": c.kinds},
         "markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers, "noun": "markers"},
+        # Related clusters (`RELATED`): the markers its matrix shows, none chosen meaning the default set, and what
+        # the tree is built from.
+        "related_markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers,
+                            "noun": "markers", "defaulted": True,
+                            "note": "Default: each cluster's top marker against the rest, then the second markers "
+                                    "they share."},
+        "tree_from": {"label": "Tree from", "section": "data", "type": "segment",
+                      "choices": _seg(("default", "Default markers"), ("shown", "Markers shown")),
+                      "note": "Default markers: the groups do not move while you add markers to look at. Markers "
+                              "shown: the tree is rebuilt from them, so adding one can move clusters apart."},
         "markerA": {"label": "Marker", "section": "data", "type": "one", "choices": c.markers},
         "markerB": {"label": "Against", "section": "data", "type": "one", "choices": c.markers},
         "split": {"label": "Split by", "section": "data", "type": "one",
@@ -1177,9 +1187,28 @@ def _grouped(c, o):
 PAIR = {"x": "to", "y": "from"}
 TABLE = View("table", "Table", "The numbers, sortable", "table", None, kind="table")
 
+
+def _related_kw(c, o):
+    """What Related clusters reads: the clusters, the heatmap's reading, the markers shown and the tree's source
+    (related.payload). Not a SCIMAP Pro plot: the page draws it."""
+    r = resolve(c, o)
+    shown = [m for m in (_clean(o, "related_markers") or []) if m in c.markers]
+    tree_from = o.get("tree_from") if o.get("tree_from") in ("default", "shown") else "default"
+    return dict(column=c.group, layer=r["layer"], log=r["log"], shown=shown or None, tree_from=tree_from)
+
+
+#: Clustering's clusters ordered by a tree of their mean expression, a small heatmap of the markers that set them
+#: apart, each one's stability and cells, and under it the groups a cut of the tree proposes to merge (merged by
+#: naming them in Name the clusters, never by reclustering). Drawn by the page (scimapRelated.js) from
+#: `related.payload`.
+RELATED = View("related", "Related clusters", "Which clusters look alike, and which to merge", "tree", None,
+               _related_kw, "Related clusters", controls=("related_markers", "tree_from"),
+               defaults={"tree_from": "default"}, kind="related",
+               when=lambda c: c.tool == "cluster" and bool(c.group) and len(c.groups) > 1 and bool(c.markers))
+
 CATALOGUE = {
     "groups": (
-        HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN, _tissue(), SIZES,
+        HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN, _tissue(), SIZES, RELATED,
     ),
     "embedding": (
         # Drawn by the page from every cell (scimapEmbed.js); downloads as
@@ -2005,6 +2034,10 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
          "significant", "pval", "heat", "cmap", "compare", "basis", "sample", "target_cells",
          "display", "floor", "sort", "values", "density",
+         # Related clusters (`RELATED`): its markers and tree, and what the page keeps of its cut -- where the tree
+         # is cut (0 to 100), the clusters kept apart, those added to another's group, the names typed for groups,
+         # and the names a merge replaced (for its undo).
+         "related_markers", "tree_from", "cut", "apart", "joined", "group_names", "prior",
          # An Image overlay's (`_overlay`).
          "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines",
          # The groups a legend click hid on the page: a download leaves them out (figures.hide_groups).
@@ -2013,6 +2046,11 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
 
 #: The most items a stored display list keeps (hidden markers, groups shown).
 LIST_MAX = 20_000
+
+#: The display settings kept as a small map: Related clusters' `joined` (a cluster -> the cluster whose group it
+#: was added to), `group_names` (a group's key -> the name typed) and `prior` (a cluster -> the name a merge
+#: replaced in Name the clusters).
+DICT_KEYS = frozenset({"joined", "group_names", "prior"})
 
 
 def clean_opts(opts) -> dict:
@@ -2025,6 +2063,12 @@ def clean_opts(opts) -> dict:
             continue
         if isinstance(value, list):
             value = [str(v)[:200] for v in value[:LIST_MAX]]
+        elif isinstance(value, dict):
+            # Related clusters' maps (cluster -> cluster or name): plain short strings, a few thousand at most.
+            if key not in DICT_KEYS:
+                continue
+            value = {str(k)[:200]: str(v)[:200] for k, v in list(value.items())[:LIST_MAX]
+                     if v is not None and not isinstance(v, (dict, list))}
         elif isinstance(value, bool):
             pass
         elif isinstance(value, (int, float)):

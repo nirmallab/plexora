@@ -3985,6 +3985,11 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
         if kept:
             body = {**body, "stability": kept,
                     "headline": headlines.with_cluster_checks(body.get("headline"), (), kept)}
+            # Each cluster's call in the Suggested names table's Stable column (the neighborhoods table's words).
+            named, checked = results.cluster_stable(body.get("names"), kept)
+            if checked:
+                body["names"] = named
+                body["stable_checked"] = True
             # The check line read again with the verdict: never "Looks fine" under "Not reproducible".
             again = workflow.check_line(tool, body, document, shown) if document else None
             if again:

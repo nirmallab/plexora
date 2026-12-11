@@ -18,7 +18,8 @@ window.ScimapViews = (function () {
     const { h, icon, iconButton } = window.ScimapDom;
 
     // Views that need the row to themselves.
-    const WIDE = new Set(["heatmap", "dotplot", "embedding", "overlay", "markers", "correlation", "ranked", "ranked_dots", "ranked_heat"]);
+    const WIDE = new Set(["heatmap", "dotplot", "embedding", "overlay", "markers", "correlation", "ranked", "ranked_dots", "ranked_heat",
+        "related"]);
 
     const steps = new Map(); // cellId -> {cell, run, ctx, catalogue, panels, hooks, grid}
     const drawn = new Map(); // view key -> Promise<entry>
@@ -33,6 +34,8 @@ window.ScimapViews = (function () {
     // are not part of what was drawn. The colour map: the page's scatter
     // repaints itself; the download reads it from the view's settings.
     const LOCAL = new Set(["points", "cmap", "mask", "show"]);
+    // Related clusters' cut and the person's changes to it: the page redraws them itself (scimapRelated.js).
+    ["cut", "apart", "joined", "group_names", "prior"].forEach((k) => LOCAL.add(k));
 
     function stable(opts) {
         const out = {};
@@ -243,6 +246,25 @@ window.ScimapViews = (function () {
             return;
         }
         update(cellId, panelId, { opts });
+    }
+
+    /** Several of a view's own settings at once, kept with the notebook and never redrawn here (Related
+     *  clusters' cut, the clusters kept apart or added, the names typed): the view repaints itself. An empty
+     *  value is removed. */
+    function keep(cellId, panelId, patch) {
+        const s = step(cellId);
+        const p = panelOf(s, panelId);
+        if (!p) return;
+        const opts = Object.assign({}, p.opts);
+        Object.entries(patch || {}).forEach(([k, v]) => {
+            const empty = v === null || v === undefined || (Array.isArray(v) && !v.length) ||
+                (typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length);
+            if (empty) delete opts[k];
+            else opts[k] = v;
+        });
+        p.opts = opts;
+        save(s);
+        notify();
     }
 
     // Every marker size of a plot times `factor`, from the sizes it was drawn
@@ -516,8 +538,9 @@ window.ScimapViews = (function () {
                 h("button.sm-vfocus-body", { type: "button", "data-sm-opt": s.cell.id + "/" + p.id + "/" + k,
                     "aria-haspopup": "dialog", "data-tooltip": "Change what " + c.label.toLowerCase() + " shows",
                     onclick: (e) => multiPicker(e.currentTarget, s, p, k) }, h("em", null, c.label), " ", multiText(c, v)),
-                h("button.sm-vfocus-x", { type: "button", "aria-label": "Show every " + (c.noun || "value").replace(/s$/, ""),
-                    "data-tooltip": "Show all", onclick: () => setOpt(s.cell.id, p.id, k, null) }, icon("x", "xs"))));
+                h("button.sm-vfocus-x", { type: "button", "aria-label": c.defaulted ? "Back to the default " + (c.noun || "values")
+                    : "Show every " + (c.noun || "value").replace(/s$/, ""),
+                    "data-tooltip": c.defaulted ? "Back to the default" : "Show all", onclick: () => setOpt(s.cell.id, p.id, k, null) }, icon("x", "xs"))));
         });
         return out;
     }
@@ -572,7 +595,7 @@ window.ScimapViews = (function () {
             if (s.panels.length < (s.catalogue.max_panels || 3) && (s.catalogue.views || []).length > 1) {
                 items.push({ label: "Add a view beside", icon: "plus", onSelect: () => add(s.cell.id) });
             }
-            if (view.kind !== "table") items.push({ label: "Download…", icon: "download", onSelect: () => download(anchor, s, p) });
+            if (view.kind !== "table" && view.kind !== "related") items.push({ label: "Download…", icon: "download", onSelect: () => download(anchor, s, p) });
             items.push({ label: "Reset this view", icon: "undo", disabled: !Object.keys(p.opts || {}).length, onSelect: () => reset(s.cell.id, p.id) });
             if (s.panels.length > 1) items.push({ label: "Remove this view", icon: "x", onSelect: () => remove(s.cell.id, p.id) });
             s.ctx.menu(anchor, items);
@@ -661,6 +684,31 @@ window.ScimapViews = (function () {
                 ? s.hooks.markers(markerOpts(view, p), s.cell.id + "/" + p.id) : null;
             host.textContent = "";
             host.append(node || h("p.sm-figure-error", null, "No ranking for this step."));
+            return;
+        }
+        if (view.kind === "related") {
+            // Related clusters (scimapRelated.js): the server sends the cluster means and the tree; the cut, the
+            // groups and the merges are drawn and kept here.
+            if (!host.firstChild) host.append(h("p.sm-figure-wait", null, "Reading…"));
+            fetchEntry(s, p).then((entry) => {
+                if (token !== reg.token) return;
+                host.textContent = "";
+                host.style.minHeight = "";
+                if (!entry || entry.error || !entry.related || !s.hooks.related) {
+                    host.append(h("p.sm-figure-error", null, (entry && entry.error) || "Related clusters cannot be drawn for this step."));
+                    return;
+                }
+                // The default markers are known once read: the sidebar's Markers shows them as the default.
+                view.defaults = Object.assign({}, view.defaults || {}, { related_markers: entry.related.default });
+                caption(reg, entry.title || view.name, entry.related.reads ? "Means of " + entry.related.reads : "");
+                host.append(s.hooks.related({ payload: entry.related, opts: p.opts,
+                    keep: (patch) => keep(s.cell.id, p.id, patch) }));
+                notify();
+            }).catch((err) => {
+                if (token !== reg.token) return;
+                host.textContent = "";
+                host.append(h("p.sm-figure-error", null, err.message));
+            });
             return;
         }
         if (view.kind === "rows") {
@@ -1105,7 +1153,7 @@ window.ScimapViews = (function () {
         const p = panelOf(s, panelId);
         if (!s || !p) return false;
         const view = viewOf(s, p.view);
-        if (view.kind === "table" || view.kind === "embedding") return false;
+        if (view.kind === "table" || view.kind === "embedding" || view.kind === "related") return false;
         if (view.kind === "markers") {
             if (!s.hooks.markersCsv) return false;
             const [head, rows] = s.hooks.markersCsv(markerOpts(view, p));
@@ -1203,7 +1251,7 @@ window.ScimapViews = (function () {
     }
 
     return {
-        grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, show, setOpt, reset, add, remove,
+        grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, show, setOpt, keep, reset, add, remove,
         select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker,
         selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, focus, entryFor,
     };
