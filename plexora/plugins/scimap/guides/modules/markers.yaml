@@ -72,5 +72,7 @@ steps:
     title: What next
     target: {anchor: cell.next, cell: "@add"}
     text:
-      next: Name groups gives each group a name from what you have read here.
+      next: >-
+        A UMAP colored by cluster shows which groups sit together, which helps when naming them. Name
+        groups gives each group a name from what you have read here.
     advance: manual

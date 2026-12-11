@@ -896,11 +896,19 @@ def _workflow_into(out, notebook_id, document, work):
 
 
 def workflow_ops(notebook_id, ops) -> dict:
-    """Guided/Custom, skip, unskip, choose: applied in one write."""
+    """Guided/Custom, skip, unskip, choose, finish: applied in one write."""
     from plexora.plugins.scimap.server import workflow
 
     document = store.load(notebook_id)
     work = work_of(document)
+    if any(isinstance(op, dict) and op.get("op") == "finish" for op in ops or []):
+        # Finish analysis once every required step is done, skipped or not possible here: as the page shows it.
+        shown = view(notebook_id).get("workflow") or {}
+        if shown.get("mode") == workflow.GUIDED and not shown.get("complete") and not shown.get("ready"):
+            stage = next((s for s in shown.get("stages") or [] if s.get("id") == shown.get("current")), None)
+            where = f" Step {stage['index']}, {stage['title']}, is still to do." if stage else ""
+            raise RunError("precondition_missing", "Finish the required steps first." + where,
+                           {"stage": stage["id"] if stage else None})
 
     def change(doc):
         for op in ops or []:

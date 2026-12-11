@@ -3,7 +3,7 @@ title: First analysis, single-cell spatial RNA
 summary: >-
   From counts per cell to normalized values, clusters you have named, what the tissue is made of,
   where the types sit, and the genes patterned in space.
-version: 1
+version: 2
 applies: {mode: [st-cell]}
 docs:
   - {label: "SCIMAP Pro reference, by data type", url: "https://pro.scimap.xyz/api/"}
@@ -15,14 +15,15 @@ stages:
   - {id: pca, title: PCA & neighbors, module: pca, requires: [normalize]}
   - {id: cluster, title: Cluster the cells, module: cluster, requires: [pca]}
   - {id: markers, title: Find what sets each cluster apart, module: markers, requires: [cluster]}
-  - {id: name_groups, title: Name the clusters, module: name_groups, requires: [cluster]}
   - {id: umap, title: See the labels on a UMAP, module: umap, requires: [pca], optional: true}
+  - {id: name_groups, title: Name the clusters, module: name_groups, requires: [cluster]}
   - {id: composition, title: What the tissue is made of, module: composition, requires: [cluster]}
   - {id: expression, title: Check the labels by expression, module: expression, requires: [cluster], optional: true}
   - {id: distance, title: How far apart the types are, module: distance, requires: [cluster]}
   - {id: interaction, title: Who is next to whom, module: interaction, requires: [cluster]}
   - {id: neighborhoods, title: Recurring neighborhoods, module: neighborhoods, requires: [cluster]}
   - {id: name_neighborhoods, title: Name the neighborhoods, module: name_neighborhoods, requires: [neighborhoods], optional: true}
+  - {id: neighborhood_composition, title: "Neighborhoods by {sample}", module: neighborhood_composition, requires: [neighborhoods], optional: true}
   - {id: svg, title: Genes patterned in space, module: svg, requires: [normalize], optional: true}
   - {id: compare, title: Compare groups of samples, module: compare, requires: [cluster], when: {images: {min: 2}}, optional: true}
   - {id: tissue, title: Check results on the tissue, module: tissue, optional: true}

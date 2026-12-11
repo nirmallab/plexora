@@ -1238,8 +1238,8 @@ window.ScimapCells = (function () {
     }
 
     /** Every step's one footer. Left, in a guided analysis only: the step's number, a thin bar of the required
-     *  steps done and, until the step is done, the step after it (the Next block under a finished step says the
-     *  rest). Right: why the run cannot start (`hint`), the quiet actions, Skip step (guided, not yet resolved)
+     *  steps done and, until the step is done, the step after it or "Last step" (the Next block, or Finish
+     *  analysis, under a finished step says the rest). Right: why the run cannot start (`hint`), the quiet actions, Skip step (guided, not yet resolved)
      *  and the primary. `o.next === false` / `o.skip === false` leave those out. */
     function stepBar(cell, ctx, o) {
         const opts = o || {};
@@ -1251,6 +1251,8 @@ window.ScimapCells = (function () {
                 h("span.sm-stepbar-step", null, "Step " + info.index + " of " + info.total),
                 info.next && opts.next !== false ? h("span.sm-stepbar-next", { "data-tooltip": "The step after this one" },
                     "Next: " + info.next) : null,
+                !info.next && info.last && opts.next !== false ? h("span.sm-stepbar-next", { "data-tooltip": "Finish analysis comes after it" },
+                    "Last step") : null,
                 h("span.sm-stepbar-track", { role: "progressbar", "aria-label": "Required steps done",
                     "aria-valuemin": "0", "aria-valuemax": String(info.of || 0), "aria-valuenow": String(Math.min(info.done || 0, info.of || 0)),
                     "data-tooltip": (info.done || 0) + " of " + (info.of || 0) + " required steps done" },

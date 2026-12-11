@@ -2,7 +2,8 @@ id: composition
 tool: composition
 title: What the tissue is made of
 summary: How many {units} of each kind, per {sample}, as counts and as shares.
-done_when: {cell: {tool: composition, is: result}}
+# The cell labels' composition: a Cell composition step on the neighborhoods is Neighborhoods by image's.
+done_when: {cell: {tool: composition, is: result, source_role_not: neighborhoods}}
 intro:
   what: >-
     Counts how many {units} of each kind are in each {sample}, as numbers and as shares.
@@ -20,7 +21,7 @@ steps:
         The share of each kind of {unit} is the first description of a tissue and the number most
         comparisons start from.
       how: Press **{Unit} composition** in the tool list to add the step.
-    complete: {when: {cell: {tool: composition, is: present}}, on: click}
+    complete: {when: {cell: {tool: composition, is: present, source_role_not: neighborhoods}}, on: click}
     bind: {cell: {tool: composition, pick: new}}
     advance: auto
     docs:

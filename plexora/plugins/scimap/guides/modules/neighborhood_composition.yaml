@@ -1,0 +1,83 @@
+id: neighborhood_composition
+tool: composition
+title: Neighborhoods by {sample}
+summary: How much of each neighborhood each {sample} holds, as counts and as shares.
+# A Cell composition step on a neighborhoods column; the one on the cell labels is the composition stage's.
+done_when: {cell: {tool: composition, is: result, source_role: neighborhoods}}
+intro:
+  what: >-
+    Counts how many {units} of each neighborhood are in each {sample}, as numbers and as shares.
+  why: >-
+    A neighborhood found in one {sample} only is a feature of that tissue, not a recurring one. The
+    shares per {sample} show where each neighborhood is common and where it is rare.
+  how: >-
+    The step opens on the neighborhoods, named when you named them, counted per {sample}. Press Run
+    and read the bars.
+steps:
+  - id: add
+    title: How much of each neighborhood?
+    target: {anchor: tool, tool: composition}
+    text:
+      why: >-
+        The share of each neighborhood per {sample} says whether a neighborhood recurs across the
+        tissue you have or sits in one {sample}.
+      how: Open **Neighborhoods by {sample}** in the step list. The step opens on the neighborhoods.
+    complete: {when: {cell: {tool: composition, is: present, source_role: neighborhoods}}, on: click}
+    bind: {cell: {tool: composition, pick: new}}
+    advance: auto
+    docs:
+      - {label: "pl.barplot reference", url: "https://pro.scimap.xyz/api/pl/barplot/"}
+  - id: source
+    title: Which neighborhoods
+    target: {anchor: cell.field, cell: "@add", field: source}
+    text:
+      how: >-
+        **{Unit} labels** opens on the neighborhoods: the named column when you named them, else the
+        neighborhood numbers.
+    advance: manual
+  - id: split
+    title: Per {sample}
+    target: {anchor: cell.field, cell: "@add", field: split_by}
+    text:
+      how: >-
+        **Split by** counts per {sample}, as for the cell types. Choose a sample column to count per
+        value of it instead.
+    advance: manual
+  - id: run
+    title: Count them
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The counts are drawn from the neighborhoods as they are now.
+      outdated: The neighborhoods changed since this ran. Run it again to count the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: stacked
+    title: Shares per {sample}
+    target: {anchor: cell.figure, cell: "@add", panel: stacked}
+    text:
+      look: >-
+        One bar per {sample}, each adding to 100%. A neighborhood that fills one bar and is missing
+        from the others belongs to that {sample}. Read the counts too: a share can rise only because
+        another fell.
+    variants:
+      - when: {images: {max: 1}}
+        text:
+          look: >-
+            One bar, adding to 100%: how much of this {sample} each neighborhood covers. It says nothing
+            about how common a neighborhood is in other tissue.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        These are descriptions of each {sample}. Compare groups asks whether the shares differ between
+        groups of samples, counting each sample once.
+    variants:
+      - when: {images: {max: 1}}
+        text:
+          next: >-
+            With one {sample} there is nothing to compare between groups. The summary at the end lists
+            what each step found.
+    advance: manual

@@ -228,9 +228,10 @@ class _Checker(_guides.Checker):
                 if arg.get("is") not in TOOL_STATES:
                     self.err(f"{where}.is must be one of {', '.join(TOOL_STATES)}")
         elif kind == "cell":
-            if self.keys(arg, {"tool", "ref", "is", "param", "source_role"}, ("is",), where):
-                if "source_role" in arg and arg["source_role"] not in ROLES:
-                    self.err(f"{where}: unknown source_role {arg['source_role']!r}")
+            if self.keys(arg, {"tool", "ref", "is", "param", "source_role", "source_role_not"}, ("is",), where):
+                for key in ("source_role", "source_role_not"):
+                    if key in arg and arg[key] not in ROLES:
+                        self.err(f"{where}: unknown {key} {arg[key]!r}")
                 if ("tool" in arg) == ("ref" in arg):
                     self.err(f"{where} takes one of tool or ref")
                 if "tool" in arg and arg["tool"] not in tools.TOOLS:
@@ -595,7 +596,9 @@ def _expand_module(module, prefix):
                 complete[key] = _rewrite_pred(complete[key], mapping)
         if "when" in step:
             step["when"] = _rewrite_pred(step["when"], mapping)
-        steps.append({"id": mapping[raw["id"]], "local": raw["id"], "module": module["id"], "def": step})
+        steps.append({"id": mapping[raw["id"]], "local": raw["id"], "module": module["id"], "def": step,
+                      # Which steps of its tool are this module's (two stages sharing a tool): its done_when's roles.
+                      "roles": cell_roles(module.get("done_when")), "module_tool": module.get("tool")})
     done_when = _rewrite_pred(module["done_when"], mapping) if "done_when" in module else None
     return steps, done_when
 
@@ -797,24 +800,50 @@ def _param_of(cell, name):
     return None
 
 
-def _cell_is(ctx, cell, is_, param, source_role=None):
+def _source_read(ctx, cell):
+    """The column a step reads: what its run read, else its setting, else the column its form opens on
+    (tools.default_choice). None when it reads none yet."""
+    read = tools.ran_on(cell).get("source") or _param_of(cell, "source")
+    if not read:
+        field = next((f for f in tools.TOOLS.get(cell.get("tool"), {}).get("fields") or ()
+                      if f["name"] == "source"), None)
+        if field is not None:
+            choices = tools.columns_for(field.get("role"), ctx.roles, ctx.work)
+            read = tools.default_choice(field.get("role"), choices, ctx.roles, ctx.document,
+                                        exclude=tools.own_outputs(cell), tool=cell.get("tool"),
+                                        cell_id=cell.get("id"))
+    return read
+
+
+def role_ok(ctx, cell, source_role=None, source_role_not=None) -> bool:
+    """Whether the column `cell` reads has the role `source_role` (Name groups on the neighborhoods, not on
+    the clusters) and not the role `source_role_not` (Cell composition of the cell types, not of the
+    neighborhoods). A step that reads nothing yet has no role: it fails `source_role` and passes
+    `source_role_not`."""
+    if not source_role and not source_role_not:
+        return True
+    read = _source_read(ctx, cell)
+    if source_role and (not read or read not in set(tools.columns_for(source_role, ctx.roles, ctx.work))):
+        return False
+    if source_role_not and read and read in set(tools.columns_for(source_role_not, ctx.roles, ctx.work)):
+        return False
+    return True
+
+
+def cell_roles(done_when) -> tuple:
+    """`(source_role, source_role_not)` of a module whose done_when is one cell predicate, else `(None, None)`:
+    which steps of its tool are this module's when two stages share a tool."""
+    arg = (done_when or {}).get("cell") if isinstance(done_when, dict) and len(done_when) == 1 else None
+    if not isinstance(arg, dict):
+        return None, None
+    return arg.get("source_role"), arg.get("source_role_not")
+
+
+def _cell_is(ctx, cell, is_, param, source_role=None, source_role_not=None):
     if param and not all(_same(_param_of(cell, k), v) for k, v in param.items()):
         return False
-    if source_role:
-        # The column the step reads (what its run read, else its setting) has this role: Name groups on the
-        # neighborhoods, not on the clusters.
-        read = tools.ran_on(cell).get("source") or _param_of(cell, "source")
-        if not read:
-            # Not run and not chosen: the column its form opens on (tools.default_choice).
-            field = next((f for f in tools.TOOLS.get(cell.get("tool"), {}).get("fields") or ()
-                          if f["name"] == "source"), None)
-            if field is not None:
-                choices = tools.columns_for(field.get("role"), ctx.roles, ctx.work)
-                read = tools.default_choice(field.get("role"), choices, ctx.roles, ctx.document,
-                                            exclude=tools.own_outputs(cell), tool=cell.get("tool"),
-                                            cell_id=cell.get("id"))
-        if not read or read not in set(tools.columns_for(source_role, ctx.roles, ctx.work)):
-            return False
+    if not role_ok(ctx, cell, source_role, source_role_not):
+        return False
     if is_ == "present":
         return True
     if is_ == "result":
@@ -898,18 +927,19 @@ def evaluate(p, ctx) -> tuple:
 
 
 def _cell_pred(ctx, arg):
-    is_, param, role = arg["is"], arg.get("param"), arg.get("source_role")
+    is_, param = arg["is"], arg.get("param")
+    role = (arg.get("source_role"), arg.get("source_role_not"))
     if "ref" in arg:
         cell = ctx.by_id.get(ctx.bindings.get(arg["ref"][1:]))
-        if cell is None or not _cell_is(ctx, cell, is_, param, role):
+        if cell is None or not _cell_is(ctx, cell, is_, param, *role):
             return False, None
         return True, _basis(ctx, cell)
     candidates = [c for c in ctx.cells if c.get("tool") == arg["tool"]]
     preferred = ctx.by_id.get(ctx.bindings.get(ctx.current)) if ctx.current else None
-    if preferred is not None and preferred.get("tool") == arg["tool"] and _cell_is(ctx, preferred, is_, param, role):
+    if preferred is not None and preferred.get("tool") == arg["tool"] and _cell_is(ctx, preferred, is_, param, *role):
         return True, _basis(ctx, preferred)
     for cell in sorted(candidates, key=ctx.created, reverse=True):
-        if _cell_is(ctx, cell, is_, param, role):
+        if _cell_is(ctx, cell, is_, param, *role):
             return True, _basis(ctx, cell)
     return False, None
 
@@ -1087,7 +1117,10 @@ def _bind(ctx, stages):
         rule = (step["def"].get("bind") or {}).get("cell")
         if not rule:
             continue
-        of_tool = sorted((c for c in ctx.cells if c.get("tool") == rule["tool"]), key=ctx.created, reverse=True)
+        roles = step.get("roles") or (None, None)
+        of_tool = sorted((c for c in ctx.cells if c.get("tool") == rule["tool"]
+                          and (rule["tool"] != step.get("module_tool") or role_ok(ctx, c, *roles))),
+                         key=ctx.created, reverse=True)
         if not of_tool:
             continue
         pick = None

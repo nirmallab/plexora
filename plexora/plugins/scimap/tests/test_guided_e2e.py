@@ -30,6 +30,8 @@ API = "/plugins/scimap/api/notebooks"
 
 #: What only the person can give: names for the clusters.
 PARAMS = {"name_groups": {"names": {"0": "Group A", "1": "Group B"}}}
+#: Names for the neighborhoods (Neighborhood detection's domains), by stage.
+STAGE_PARAMS = {"name_neighborhoods": {"names": {"domain_0": "Niche A", "domain_1": "Niche B"}}}
 
 
 def _view(client, nb):
@@ -54,7 +56,7 @@ def test_the_guided_route_runs_every_stage_in_order(tmp_path, monkeypatch):
     log = []
     for _ in range(20):
         wf = view["workflow"]
-        if wf.get("complete") or not wf.get("current"):
+        if wf.get("ready") or not wf.get("current"):
             break
         stage = next(s for s in wf["stages"] if s["id"] == wf["current"])
         choose = stage.get("choose") or {}
@@ -76,16 +78,22 @@ def test_the_guided_route_runs_every_stage_in_order(tmp_path, monkeypatch):
         moved = next(s for s in after["stages"] if s["id"] == stage["id"])
         assert moved["status"] in ("done", "outdated"), (stage["id"], moved["status"], log)
         assert after.get("current") != stage["id"], ("the pointer stayed on", stage["id"], log)
-    assert view["workflow"].get("complete"), (view["workflow"].get("current"), log)
-    # The optional stages the pointer passed by are open and run.
-    for stage in [s for s in view["workflow"]["stages"] if s["optional"] and not s.get("cells")]:
-        if stage["status"] in ("blocked", "not_applicable") or not stage.get("tool"):
+    # Every required stage resolved: ready to finish, not finished by itself.
+    assert view["workflow"].get("ready") and not view["workflow"].get("complete"), (view["workflow"].get("current"), log)
+    # The optional stages the pointer passed by are open and run, each on what its stage opens it on.
+    for sid in [s["id"] for s in view["workflow"]["stages"] if s["optional"] and not s.get("cells")]:
+        stage = next(s for s in view["workflow"]["stages"] if s["id"] == sid)
+        if stage["status"] in ("blocked", "not_applicable") or not stage.get("tool") or stage.get("cells"):
             continue
-        cell = _add(client, nb, stage["tool"], PARAMS.get(stage["tool"]))
+        params = STAGE_PARAMS.get(sid) or PARAMS.get(stage["tool"]) or {}
+        cell = _add(client, nb, stage["tool"], {**(stage.get("prefill") or {}), **params})
         _ok(client.post(f"{API}/{nb}/cells/{cell}/run", json={}))
         view, step = _wait(client, nb, cell, timeout=180)
         log.append((stage["id"], stage["tool"], step["state"]))
         assert step["state"] == "done", (stage["id"], (step.get("run") or {}).get("error"))
+        assert next(s for s in view["workflow"]["stages"] if s["id"] == sid)["status"] in ("done", "outdated"), sid
     print(log)
     assert {s for s, _, _ in log} >= {"quality", "identity", "markers", "name_groups", "composition",
-                                       "expression", "umap"}, log
+                                       "expression", "umap", "name_neighborhoods", "neighborhood_composition"}, log
+    view = _workflow(client, nb, {"op": "finish"})
+    assert view["workflow"]["complete"] and view["workflow"]["status"] == "completed" and view["workflow"]["final"]

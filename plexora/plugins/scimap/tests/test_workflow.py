@@ -104,16 +104,21 @@ def test_choosing_guided_picks_the_guide_for_the_data():
     assert doc["workflow"]["status"] == "active" and doc["workflow"]["started_at"]
 
 
-def test_completion_is_sticky():
+def test_completion_is_explicit_and_sticky():
     doc = _doc()
     every = [s["id"] for s in workflow.stages(doc, WORK, _bits(doc)) if s["id"] != "prepare"]
     doc["workflow"]["skipped"] = every
-    change = workflow.sync(doc, WORK, _bits(doc))
-    assert change["status"] == "completed"
+    shown = workflow.view(doc, WORK, _bits(doc))
+    assert shown["ready"] and not shown["complete"] and "final" not in shown
+    change = workflow.sync(doc, WORK, _bits(doc)) or {}
+    assert "status" not in change  # the last required step resolved completes nothing by itself
     doc["workflow"].update(change)
+    workflow.apply(doc, {"op": "finish"})
+    assert doc["workflow"]["status"] == "completed" and doc["workflow"]["completed_at"]
     doc["workflow"]["skipped"] = []  # later edits never lock again
     assert workflow.may_add(doc, WORK, _bits(doc), "composition")[0]
     assert workflow.sync(doc, WORK, _bits(doc)) is None
+    assert workflow.view(doc, WORK, _bits(doc))["complete"]
 
 
 def test_check_add_refuses_with_workflow_locked(monkeypatch):

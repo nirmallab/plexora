@@ -3,7 +3,7 @@ title: First analysis of an image
 summary: >-
   From the cell table to cell types, what the tissue is made of, where the types sit, and, with
   enough samples, how groups differ.
-version: 1
+version: 2
 applies: {mode: [imaging]}
 docs:
   - {label: "SCIMAP Pro tutorials", url: "https://pro.scimap.xyz/tutorials/"}
@@ -46,14 +46,16 @@ stages:
           recommend_when: {column: {role: clusters}}
   - {id: celltypes, title: Cell types from gates, module: celltypes, requires: [identity], when: {gates: {min: 1}}}
   - {id: markers, title: Find what sets each cluster apart, module: markers, requires: [identity], when: {column: {role: clusters}}}
+  # Before naming: the clusters on a UMAP help name them. Optional: UMAP is slow on very large data.
+  - {id: umap, title: See the labels on a UMAP, module: umap, requires: [identity], optional: true}
   - {id: name_groups, title: Name the clusters, module: name_groups, requires: [identity], when: {column: {role: clusters}}}
   - {id: expression, title: Check the labels by expression, module: expression, requires: [identity], optional: true}
-  - {id: umap, title: See the labels on a UMAP, module: umap, requires: [identity], optional: true}
   - {id: composition, title: What the tissue is made of, module: composition, requires: [identity]}
   - {id: distance, title: How far apart the types are, module: distance, requires: [identity]}
   - {id: interaction, title: Who is next to whom, module: interaction, requires: [identity]}
   - {id: neighborhoods, title: Recurring neighborhoods, module: neighborhoods, requires: [identity]}
   - {id: name_neighborhoods, title: Name the neighborhoods, module: name_neighborhoods, requires: [neighborhoods], optional: true}
+  - {id: neighborhood_composition, title: "Neighborhoods by {sample}", module: neighborhood_composition, requires: [neighborhoods], optional: true}
   - {id: compare, title: Compare groups of samples, module: compare, requires: [identity], when: {images: {min: 2}}, optional: true}
   - {id: tissue, title: Check results on the tissue, module: tissue, optional: true}
   - {id: export, title: Export, module: export, optional: true}

@@ -102,6 +102,7 @@ steps:
     target: {anchor: cell.next, cell: "@add"}
     text:
       next: >-
-        Name the neighborhoods in Name groups, joining any that are the same. Find markers can also
-        rank what sets each neighborhood apart.
+        Name the neighborhoods in Name groups, joining any that are the same. Neighborhoods by
+        {sample} then counts how much of each neighborhood each {sample} holds. Find markers can
+        also rank what sets each neighborhood apart.
     advance: manual

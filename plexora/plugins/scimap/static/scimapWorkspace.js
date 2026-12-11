@@ -1438,7 +1438,7 @@ window.ScimapWorkspace = (function () {
         workflowKey() {
             const wf = this.view.workflow || {};
             if (wf.mode !== "guided") return wf.mode || "";
-            return wf.status + "|" + (wf.images_missing || []).join("/") + "|" +
+            return wf.status + "|" + (wf.ready ? "ready" : "") + "|" + (wf.images_missing || []).join("/") + "|" +
                 (wf.stages || []).map((s) => s.id + ":" + s.status + (s.check ? ":" + s.check.text : "") +
                     (s.choose ? ":" + s.choose.chosen : "") + (s.found ? ":" + s.found.text : "") +
                     ":" + (s.cells || []).join(".")).join(",");
@@ -1844,10 +1844,11 @@ window.ScimapWorkspace = (function () {
 
         apply(view) {
             if (!view || this.destroyed) return;
-            // The guided analysis finishing while this page is open (never a notebook opened already finished).
+            // The guided analysis finished while this page is open (Finish analysis; never a notebook opened
+            // already finished, and never by itself when the last required step is done).
             const done = (v) => {
                 const w = (v && v.workflow) || {};
-                return w.mode === "guided" && (w.complete || w.status === "completed");
+                return w.mode === "guided" && w.status === "completed";
             };
             const finished = this.view && (this.view.notebook || {}).id === (view.notebook || {}).id
                 && !done(this.view) && done(view);
@@ -2667,7 +2668,7 @@ window.ScimapWorkspace = (function () {
             });
         }
 
-        /** The guided analysis is complete: said once, with the way to its summary. */
+        /** The guided analysis is complete (Finish analysis): said once, with the way to its summary. */
         analysisComplete() {
             if (this.destroyed) return;
             const final = ((this.view.workflow || {}).final) || {};
@@ -2675,7 +2676,7 @@ window.ScimapWorkspace = (function () {
             this.dialog((close) => [
                 h("div.sm-dialog-head", null,
                     h("div", null, h("h1", null, "Analysis complete"),
-                        h("p", null, "Every step of the guided analysis is done.")),
+                        h("p", null, "The guided analysis is finished.")),
                     iconButton("x", "Close", close)),
                 h("div.sm-dialog-body", null,
                     h("p", null, found ? "The summary at the end lists what each step found, what it may mean "

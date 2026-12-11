@@ -10430,6 +10430,23 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-wf-nextline-ttl { color: var(--sm-ink); font-weight: 500; min-width: 0; }
 .sm-wf-nextline-go { align-items: center; display: inline-flex; font-weight: 600; gap: 2px; }
 
+/* An optional next step: Skip beside its Open; the last step to do: Finish analysis (the "finish" op). */
+.sm-wf-nextblock-go { align-items: center; display: inline-flex; gap: 6px; }
+.sm-wf-nextline.is-finish .sm-btn { margin-left: auto; }
+.sm-wf-finish {
+    align-items: center;
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge-strong);
+    border-radius: var(--radius-md, 8px);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 8px;
+    margin: 0 12px 8px 12px;
+    padding: 9px 12px;
+}
+.sm-wf-finish-text { color: var(--text-secondary); flex: 1 1 140px; min-width: 0; }
+
 /* UX-R5-02: the gates the data already holds, above the route cards. */
 .sm-wf-route-found {
     align-items: center;

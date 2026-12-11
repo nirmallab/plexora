@@ -3,8 +3,12 @@
 `document["workflow"]` holds only what a person decided:
 
     {mode: null | "guided" | "custom", guide, status: "active" | "completed" | "exited",
-     choices: {stage: option}, skipped: [stage], reached: int,
+     choices: {stage: option}, skipped: [stage], reached: int, reached_stage: id,
      started_at, completed_at, exited_at}
+
+`reached_stage` is the stage `reached` points at, so a guide whose stages move
+(UMAP before Name the clusters) keeps each notebook's progress; a notebook from
+before it is read through the guide's earlier order (`LEGACY_ORDER`).
 
 Everything else is derived on every view from the guide's own definition
 (`guide.resolve` / `guide.state`: `requires`, `when`, `optional`, `choose`,
@@ -35,9 +39,17 @@ POWER-USER-R5-07). Check quality's leave-out Subset belongs to Check
 quality's stage, so the Next block follows it (UX-R5-12).
 
 Optional stages never hold
-the pointer back and are not needed for completion. Completion is sticky:
-nothing after it locks a tool again. A notebook made before this module, or
-by an agent, is Custom.
+the pointer back and are not needed for completion, but the Next after a
+stage is the next one in the guide's order, optional or not, so UMAP, Name
+the neighborhoods and Neighborhoods by image are reached and can be skipped.
+Two stages may share a tool (Name the clusters, Name the neighborhoods): a
+step belongs to the stage whose module's done_when names the role of the
+column it reads (`source_role`, `source_role_not`), else to the first.
+
+Completion is explicit: once every required stage is resolved the view is
+`ready`, and the person finishes with Finish analysis (the `finish` op),
+which stores `completed`. Completion is sticky: nothing after it locks a tool
+again. A notebook made before this module, or by an agent, is Custom.
 
 The lock is enforced here (`may_add`), from `notebooks.apply_ops` and the
 agent capability alike: while guided and active, a tool is added only when
@@ -90,6 +102,22 @@ TINY_PCT = 0.1
 DOMINANT_PCT = 90.0
 #: More cells flagged than this and the filter may be removing tissue.
 FLAGGED_PCT = 25.0
+#: Why a stage that reads one role of column cannot run when the data holds none.
+NEEDS_ROLE = {"neighborhoods": "Needs neighborhoods: run Recurring neighborhoods first.",
+              "clusters": "Needs clusters: run Clustering first."}
+#: Each guide's stage order before UMAP moved ahead of Name the clusters and Neighborhoods by image came in
+#: (2026-12-10): a stored `reached` index with no `reached_stage` counted stages in this order.
+LEGACY_ORDER = {
+    "imaging-first-analysis": ("prepare", "quality", "batch", "identity", "celltypes", "markers", "name_groups",
+                               "expression", "umap", "composition", "distance", "interaction", "neighborhoods",
+                               "name_neighborhoods", "compare"),
+    "st-cell-first-analysis": ("prepare", "quality", "normalize", "pca", "cluster", "markers", "name_groups", "umap",
+                               "composition", "expression", "distance", "interaction", "neighborhoods",
+                               "name_neighborhoods", "svg", "compare"),
+    "st-spot-first-analysis": ("prepare", "quality", "normalize", "pca", "cluster", "markers", "name_groups", "umap",
+                               "composition", "expression", "neighborhoods", "name_neighborhoods", "svg", "compare"),
+}
+
 GROUP_NOUN = {"cluster": ("cluster", "clusters"), "celltypes": ("cell type", "cell types"),
               "name_groups": ("group", "groups"), "neighborhoods": ("neighborhood", "neighborhoods")}
 
@@ -234,7 +262,8 @@ def stored(document) -> dict:
         return {"mode": CUSTOM, "status": None, "legacy": True}
     return {"mode": wf.get("mode"), "guide": wf.get("guide"), "status": wf.get("status"),
             "choices": dict(wf.get("choices") or {}), "skipped": list(wf.get("skipped") or []),
-            "reached": int(wf.get("reached") or 0), "started_at": wf.get("started_at"),
+            "reached": int(wf.get("reached") or 0), "reached_stage": wf.get("reached_stage"),
+            "started_at": wf.get("started_at"),
             "completed_at": wf.get("completed_at"), "exited_at": wf.get("exited_at")}
 
 
@@ -260,6 +289,41 @@ def pick_guide(document, work, bits) -> str | None:
     listed = guide.catalog(document, work, bits, {})["guides"]
     best = next((g for g in listed if g["recommended"]), None) or (listed[0] if listed else None)
     return best["id"] if best else None
+
+
+def reached_index(wf, listed) -> int:
+    """The index in `listed` (the stages as drawn) of the furthest stage the pointer has been: by its id
+    (`reached_stage`), else, for a notebook from before ids were kept, its stored index read through the
+    guide's earlier order (`LEGACY_ORDER`), so moving a stage never moves a notebook's progress."""
+    ids = [s["id"] for s in listed]
+    sid = wf.get("reached_stage")
+    if sid in ids:
+        return ids.index(sid)
+    n = int(wf.get("reached") or 0)
+    legacy = LEGACY_ORDER.get(wf.get("guide") or "")
+    if sid is None and legacy and n > 0:
+        old = sorted((i for i in ids if i in legacy), key=legacy.index)
+        if n >= len(old):
+            return len(ids)
+        return ids.index(old[n])
+    return n
+
+
+def _prefill(tool, role, ctx) -> dict:
+    """What a new step of a stage that reads one role opens on: the latest column of that role (the named
+    neighborhoods when they are named); for Name groups, the latest no Name groups step wrote."""
+    from plexora.plugins.scimap.server import tools
+
+    try:
+        choices = tools.columns_for(role, ctx.roles, ctx.work)
+        if tool == "name_groups":
+            written = {((c.get("run") or {}).get("effective") or {}).get("label")
+                       for c in ctx.cells if c.get("tool") == "name_groups"}
+            choices = [c for c in choices if c not in written]
+        column = tools.default_choice(role, choices, ctx.roles, ctx.document) if choices else None
+    except Exception:  # noqa: BLE001 -- a step without its prefill still opens on its form's default
+        column = None
+    return {"source": column} if column else {}
 
 
 def _tools_of(stage) -> list:
@@ -353,17 +417,23 @@ def stages(document, work, bits, wf=None) -> list:
     # The tool of each stage (and of each option), from the guide's own plan.
     ctx = guide._ctx(document, work, bits, progress, wf["guide"])
     _raw, _expanded, planned = guide._plan(wf["guide"], ctx)
-    tool_of, module_of = {}, {}
+    tool_of, module_of, roles_of = {}, {}, {}
     for stage in planned:
         if stage["options"] is None:
             tool_of[stage["id"]] = stage["tool"]
             module_of[stage["id"]] = stage.get("module")
+            roles_of[stage["id"]] = guide.cell_roles(stage.get("done_when"))
         else:
             for option in stage["options"]:
                 tool_of[(stage["id"], option["id"])] = option["tool"]
                 module_of[(stage["id"], option["id"])] = option.get("module")
     intro_of = _intros(wf["guide"], ctx)
     missing = _images_missing(document, bits)
+    # Stages sharing a tool, in order, with the roles that tell their steps apart (`_belongs`).
+    out_tools = {}
+    for item in resolved["stages"]:
+        if not item.get("choose") and tool_of.get(item["id"]):
+            out_tools.setdefault(tool_of[item["id"]], []).append((item["id"], roles_of.get(item["id"]) or (None, None)))
     out = []
     for item in resolved["stages"]:
         sid = item["id"]
@@ -434,7 +504,11 @@ def stages(document, work, bits, wf=None) -> list:
             from plexora.plugins.scimap.server import slide
 
             stage["summary"] = slide.stage_reason({"cells": cells}) or stage["summary"]
-        mine = [c for c in cells if c.get("tool") in (_tools_of(stage) or [stage["tool"]])]
+        role, role_not = roles_of.get(sid) or (None, None)
+        if role or role_not:
+            stage["source_role"], stage["source_role_not"] = role, role_not
+        mine = [c for c in cells if c.get("tool") in (_tools_of(stage) or [stage["tool"]])
+                and _belongs(c, stage, out_tools, ctx)]
         own = list(mine)
         if "quality" in (_tools_of(stage) or [stage["tool"]]):
             mine += _leave_outs(cells, own)
@@ -465,6 +539,13 @@ def stages(document, work, bits, wf=None) -> list:
             found = _cached_check(document, own[-1])
             if found:
                 stage["check"] = found
+        if role and not mine and stage["tool"]:
+            # Opening it adds its own step on the column it reads (Name the neighborhoods: the neighborhoods).
+            stage["prefill"] = _prefill(stage["tool"], role, ctx)
+            if not stage["prefill"] and status is None and stage["optional"]:
+                # No such column (Recurring neighborhoods skipped): not possible here, so Next passes it by.
+                stage["status"] = "blocked"
+                stage["reason"] = NEEDS_ROLE.get(role) or f"Needs {role} first."
         out.append(stage)
     # A choose stage nobody chose whose found gates or clusters a later step
     # already used (a notebook that went Custom and back): that route it is.
@@ -486,7 +567,7 @@ def stages(document, work, bits, wf=None) -> list:
             status_of[stage["id"]] = None
     # The pointer: the first required stage not resolved.
     pointer = next((i for i, s in enumerate(out) if not s["optional"] and s["status"] not in RESOLVED), len(out))
-    reached = max(wf.get("reached") or 0, pointer)
+    reached = max(reached_index(wf, out), pointer)
     for i, stage in enumerate(out):
         stage["index"] = i + 1
         if stage["status"] is None:
@@ -499,8 +580,23 @@ def stages(document, work, bits, wf=None) -> list:
     return out
 
 
+def _belongs(cell, stage, out_tools, ctx) -> bool:
+    """Whether `cell` is `stage`'s, when several stages share its tool: the first stage whose roles the column
+    it reads meets (`guide.role_ok`), else the first with no role, else the first."""
+    from plexora.plugins.scimap.server import guide
+
+    sharing = out_tools.get(cell.get("tool")) or []
+    if len(sharing) < 2 or stage.get("choose"):
+        return True
+    owner = next((sid for sid, roles in sharing if any(roles) and guide.role_ok(ctx, cell, *roles)), None)
+    if owner is None:
+        owner = next((sid for sid, roles in sharing if not any(roles)), sharing[0][0])
+    return owner == stage["id"]
+
+
 def view(document, work, bits) -> dict:
-    """What the page draws: `{mode, status, guide, stages, current, next, reached, completed, found}`."""
+    """What the page draws: `{mode, status, guide, stages, current, next, reached, reached_stage, ready, complete,
+    found}`. `ready`: every required stage is resolved, so Finish analysis is offered; `complete`: finished."""
     wf = stored(document)
     out = {"mode": wf.get("mode"), "status": wf.get("status"), "guide": wf.get("guide"),
            "legacy": bool(wf.get("legacy"))}
@@ -520,12 +616,15 @@ def view(document, work, bits) -> dict:
     out.update(progress=progress_of(listed))
     current = listed[pointer] if pointer < len(listed) else None
     following = next((s for s in listed[pointer + 1:] if not s["optional"]), None) if current else None
-    out.update(stages=listed, reached=max(wf.get("reached") or 0, pointer), pointer=pointer,
+    reached = max(reached_index(wf, listed), pointer)
+    out.update(stages=listed, reached=reached, pointer=pointer,
+               reached_stage=listed[min(reached, len(listed) - 1)]["id"] if listed else None,
                current=current["id"] if current else None,
                next={"id": following["id"], "index": following["index"], "title": following["title"]}
                if following else None,
-               complete=current is None, images_missing=_images_missing(document, bits))
-    if out["complete"] or wf.get("status") == COMPLETED:
+               ready=current is None, complete=wf.get("status") == COMPLETED,
+               images_missing=_images_missing(document, bits))
+    if out["complete"]:
         try:
             out["final"] = final_summary(document, work, listed, bits)
         except Exception:  # noqa: BLE001 -- the card is extra; the notebook still opens
@@ -782,17 +881,19 @@ def mark_intro_seen(notebook_id, stage) -> list:
 
 def sync(document, work, bits) -> dict | None:
     """The stored changes the derived state calls for (a pointer that moved
-    on, completion), or None. Applied by the caller in one write."""
+    on, kept by stage id), or None. Applied by the caller in one write.
+    Completion is never stored here: Finish analysis (`finish`) does that."""
     wf = stored(document)
     if wf.get("mode") != GUIDED or wf.get("status") != ACTIVE or not wf.get("guide"):
         return None
     shown = view(document, work, bits)
-    change = {}
-    if shown.get("reached", 0) > (wf.get("reached") or 0):
-        change["reached"] = shown["reached"]
-    if shown.get("complete"):
-        change.update(status=COMPLETED, completed_at=time.time())
-    return change or None
+    listed = shown.get("stages") or []
+    sid = shown.get("reached_stage")
+    if not sid or sid == wf.get("reached_stage"):
+        return None
+    if wf.get("reached_stage") is not None and shown.get("reached", 0) <= reached_index(wf, listed):
+        return None
+    return {"reached": shown["reached"], "reached_stage": sid}
 
 
 def may_add(document, work, bits, tool_id) -> tuple[bool, str, dict]:
@@ -801,7 +902,7 @@ def may_add(document, work, bits, tool_id) -> tuple[bool, str, dict]:
     if wf.get("mode") != GUIDED or wf.get("status") != ACTIVE or tool_id in HELPERS:
         return True, "", {}
     listed = stages(document, work, bits, wf)
-    reached = max([wf.get("reached") or 0] + [i for i, s in enumerate(listed) if s["status"] == "current"])
+    reached = max([reached_index(wf, listed)] + [i for i, s in enumerate(listed) if s["status"] == "current"])
     for i, stage in enumerate(listed):
         tools_here = _tools_of(stage) if stage.get("choose") else [stage["tool"]]
         if tool_id not in tools_here:
@@ -862,6 +963,12 @@ def apply(document, op, work=None, bits=None) -> None:
         if kind == "skip":
             skipped.append(stage)
         wf["skipped"] = skipped
+    elif kind == "finish":
+        # Finish analysis: the person ends the guided analysis (`notebooks.workflow_ops` checks it is ready).
+        if wf.get("mode") != GUIDED or not wf.get("guide"):
+            raise RunError("invalid_input", "Finish analysis is for a guided analysis.")
+        if wf.get("status") != COMPLETED:
+            wf.update(status=COMPLETED, completed_at=wf.get("completed_at") or now)
     elif kind == "choose":
         stage, option = str(op.get("stage") or ""), op.get("option")
         route = ROUTES.get(str(option or ""))
