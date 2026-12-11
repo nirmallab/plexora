@@ -38,8 +38,8 @@ window.ScimapColumns = (function () {
     ];
     const WORDS = { markers: "Markers", metadata: "Metadata" };
     const HELP = {
-        markers: "Expression columns, one per stain or gene. Clustering, gating and every expression plot read these.",
-        metadata: "Everything else about a cell: area, shape, IDs and labels. Kept with each cell, never analyzed as expression.",
+        markers: "One column per stain or gene. Clustering, gating and every expression plot read these.",
+        metadata: "Everything else: area, shape, positions, IDs and labels. Kept with each cell, never analyzed as expression.",
     };
     // Read from a column's name; the first column that matches wins.
     const DETECT = {
@@ -122,12 +122,16 @@ window.ScimapColumns = (function () {
         root.append(
             Kit.card({ title: "Column mapping", desc: "The columns that identify each cell and where it is.",
                 actions: [detectSay, detectBtn], className: "is-map" }, h("div.sm-kit-card-body", null, fields)),
-            Kit.card({ title: "Markers and metadata", desc: "Markers are analyzed as expression. Metadata stays with each cell.",
+            Kit.card({ title: "Sort the columns into markers and metadata",
+                desc: "Drag each column into the bin it belongs in. Only markers are analyzed as expression.",
                 actions: [listSugg, undoBtn, resetBtn], className: "is-lists" },
             h("div.sm-kit-card-body", null,
+                h("div.sm-cb-ask", { role: "note" },
+                    h("span.sm-cb-ask-bin.is-markers", null, h("strong", null, "Markers"), h("span", null, HELP.markers)),
+                    h("span.sm-cb-ask-bin.is-metadata", null, h("strong", null, "Metadata"), h("span", null, HELP.metadata))),
                 h("div.sm-cb-panes", null, panes.markers, h("div.sm-cb-arrows", null, toMeta, toMarkers), panes.metadata),
-                h("p.sm-cb-hint", null, "Shift-click selects a range · drag across rows to select · drag ",
-                    h("span.sm-cb-hint-grip", null, icon("grip", "xs")), " to move"))));
+                h("p.sm-cb-hint", null, "Drag ", h("span.sm-cb-hint-grip", null, icon("grip", "xs")),
+                    " to move a column, or the whole selection, into the other bin · drag across rows to select several · Shift-click selects a range"))));
         container.innerHTML = "";
         container.append(root);
 
@@ -174,7 +178,6 @@ window.ScimapColumns = (function () {
             head.append(
                 h("strong.sm-cb-pane-title", null, WORDS[key]),
                 Kit.badge(query[key] ? items.length + " of " + total : total),
-                Kit.tip(WORDS[key], HELP[key]),
                 h("span.sm-spacer"),
                 sel[key].size ? h("span.sm-cb-picked", null, sel[key].size + " selected") : h("span.sm-cb-picked.is-none"));
             const a = acts[key];
@@ -201,7 +204,7 @@ window.ScimapColumns = (function () {
             });
             if (!items.length) {
                 list.append(h("div.sm-cb-empty", null, query[key] ? "No column matches “" + query[key] + "”."
-                    : key === "markers" ? "No markers yet. Move the expression columns here." : "No metadata columns."));
+                    : key === "markers" ? "No markers yet. Drag the stain or gene columns here." : "No metadata columns. Drag area, shape and ID columns here."));
             }
         }
 

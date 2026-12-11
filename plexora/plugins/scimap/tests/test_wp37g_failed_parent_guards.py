@@ -26,12 +26,12 @@ def test_biologist_r5_08_wp37g_parent_negative_line_ends_or_n_more_past_three_ma
     """Five negative parent markers: the first three are named and the line says "or 2 more" (it used to drop
     them silently); no single gate is linked."""
     line = labelbasis.parent_negative_line(_found(["CD45", "CD3", "CD19", "CD11b", "PanCK"]))
-    assert line["text"].startswith("Named although CD45, CD3, CD19 or 2 more read negative, so labelled (likely): ")
+    assert line["text"].startswith("Likely calls, named from their own markers although CD45, CD3, CD19 or 2 more read negative: ")
     assert "CD11b" not in line["text"] and "marker" not in line
 
 
-@pytest.mark.parametrize("marks, said", [(["CD45"], "Named although CD45 reads negative"),
-                                         (["CD45", "CD3", "CD19"], "Named although CD45 or CD3 or CD19 reads negative")])
+@pytest.mark.parametrize("marks, said", [(["CD45"], "Likely calls, named from their own markers although CD45 reads negative"),
+                                         (["CD45", "CD3", "CD19"], "Likely calls, named from their own markers although CD45 or CD3 or CD19 reads negative")])
 def test_biologist_r5_08_wp37g_parent_negative_line_up_to_three_markers_is_unchanged(marks, said):
     line = labelbasis.parent_negative_line(_found(marks))
     assert line["text"].startswith(said) and "more read" not in line["text"]

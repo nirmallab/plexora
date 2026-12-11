@@ -1206,9 +1206,34 @@ RELATED = View("related", "Related clusters", "Which clusters look alike, and wh
                defaults={"tree_from": "default"}, kind="related",
                when=lambda c: c.tool == "cluster" and bool(c.group) and len(c.groups) > 1 and bool(c.markers))
 
+#: Marker views of the values themselves, not of the groups: offered by Marker expression and by every
+#: labelling step (Cell types from gates, Clustering), so the guided gates route needs no Marker expression step
+#: to see them (owner 2026-12-11).
+MARKER_VIEWS = (
+    View("correlation", "Marker correlation", "Which markers rise and fall together", "grid", "correlation",
+         lambda c, o: _matrix_kw(c, o, by="marker", subsetMarkers=_clean(o, "markers") or c.markers,
+                                 clusterRows=_cluster(o, "cluster"), clusterColumns=_cluster(o, "cluster")),
+         "Correlation between markers", controls=("markers", "layer", "log", "order"),
+         axes={"x": "marker", "y": "marker"},
+         defaults={"order": "cluster", **READING},
+         actions=({"label": "{y} against {x}", "view": "two", "set": {"markerA": "y", "markerB": "x"}},)),
+    View("two", "Two markers", "The density of one marker against another", "density", "densityPlot2D",
+         lambda c, o: _matrix_kw(c, o, markerA=_clean(o, "markerA") or (c.markers[0] if c.markers else None),
+                                 markerB=_clean(o, "markerB") or (c.markers[1] if len(c.markers) > 1 else None),
+                                 subset=_clean(o, "images"), imageId=c.image),
+         lambda c, o: "{} against {}".format(_clean(o, "markerA") or (c.markers[0] if c.markers else ""),
+                                             _clean(o, "markerB") or (c.markers[1] if len(c.markers) > 1 else "")),
+         controls=("markerA", "markerB", "images", "layer", "log"), quick=("markerA", "markerB"),
+         defaults=dict(READING), when=lambda c: len(c.markers) > 1),
+    View("histograms", "Histograms", "Each marker's distribution over all cells", "hist", "distPlot",
+         lambda c, o: _hist(c, o), "Distribution of each marker", controls=("markers", "images", "layer", "log"),
+         quick=("markers",), defaults={"markers": lambda c: c.markers[:6], **READING}),
+)
+
+
 CATALOGUE = {
     "groups": (
-        HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN, _tissue(), SIZES, RELATED,
+        HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN, _tissue(), SIZES, RELATED, *MARKER_VIEWS,
     ),
     "embedding": (
         # Drawn by the page from every cell (scimapEmbed.js); downloads as
@@ -1306,24 +1331,7 @@ CATALOGUE = {
              when=lambda c: bool(c.compared)),
         replace(TABLE, hint="The test's numbers, sortable", when=lambda c: bool(c.compared)),
         HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN,
-        View("correlation", "Marker correlation", "Which markers rise and fall together", "grid", "correlation",
-             lambda c, o: _matrix_kw(c, o, by="marker", subsetMarkers=_clean(o, "markers") or c.markers,
-                                     clusterRows=_cluster(o, "cluster"), clusterColumns=_cluster(o, "cluster")),
-             "Correlation between markers", controls=("markers", "layer", "log", "order"),
-             axes={"x": "marker", "y": "marker"},
-             defaults={"order": "cluster", **READING},
-             actions=({"label": "{y} against {x}", "view": "two", "set": {"markerA": "y", "markerB": "x"}},)),
-        View("two", "Two markers", "The density of one marker against another", "density", "densityPlot2D",
-             lambda c, o: _matrix_kw(c, o, markerA=_clean(o, "markerA") or (c.markers[0] if c.markers else None),
-                                     markerB=_clean(o, "markerB") or (c.markers[1] if len(c.markers) > 1 else None),
-                                     subset=_clean(o, "images"), imageId=c.image),
-             lambda c, o: "{} against {}".format(_clean(o, "markerA") or (c.markers[0] if c.markers else ""),
-                                                 _clean(o, "markerB") or (c.markers[1] if len(c.markers) > 1 else "")),
-             controls=("markerA", "markerB", "images", "layer", "log"), quick=("markerA", "markerB"),
-             defaults=dict(READING), when=lambda c: len(c.markers) > 1),
-        View("histograms", "Histograms", "Each marker's distribution over all cells", "hist", "distPlot",
-             lambda c, o: _hist(c, o), "Distribution of each marker", controls=("markers", "images", "layer", "log"),
-             quick=("markers",), defaults={"markers": lambda c: c.markers[:6], **READING}),
+        *MARKER_VIEWS,
     ),
     "distance": (
         # INTERPRETATION-R5-07, BEGINNER-R5-10: with shuffles the step opens on the ratio its headline quotes;

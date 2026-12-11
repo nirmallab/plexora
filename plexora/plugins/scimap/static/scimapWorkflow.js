@@ -163,7 +163,26 @@ window.ScimapWorkflow = (function () {
     }
 
     /** Add or focus the step of `stageId`, after its intro the first time. */
+    /** Open a stage, once: a second click while it is opening (Open next step pressed twice) waits for the
+     *  first and then only shows the step it made, never a second copy (owner, 2026-12-11). */
     async function open(ws, stageId, options) {
+        ws._wfOpening = ws._wfOpening || new Map();
+        const busy = ws._wfOpening.get(stageId);
+        if (busy) {
+            await busy.catch(() => {});
+            return openOnce(ws, stageId, { ...(options || {}), option: null, again: true });
+        }
+        const running = openOnce(ws, stageId, options);
+        ws._wfOpening.set(stageId, running);
+        try {
+            return await running;
+        } finally {
+            // Held a moment longer: the view that lists the new step can land just after.
+            setTimeout(() => { if (ws._wfOpening.get(stageId) === running) ws._wfOpening.delete(stageId); }, 1500);
+        }
+    }
+
+    async function openOnce(ws, stageId, options) {
         const o = options || {};
         const st = stage(ws, stageId);
         if (!st) return;
@@ -186,6 +205,7 @@ window.ScimapWorkflow = (function () {
         // shows it again.
         window.ScimapIntro.markSeen(ws, st.id);
         const from = o.from && o.from.getBoundingClientRect ? o.from.getBoundingClientRect() : null;
+        if (o.again && !existing.length) return;   // the first click is still adding it
         if (existing.length) {
             const cell = existing[existing.length - 1];
             if (cell.collapsed) await ws.op({ op: "set_collapsed", id: cell.id, collapsed: false });
@@ -530,7 +550,8 @@ window.ScimapWorkflow = (function () {
             h("div.sm-side-foot.sm-wf-foot", null,
                 h("button.sm-wf-switch", { type: "button", onclick: () => chooseMode(ws, "custom") },
                     icon("swap", "sm"), h("span", null, "Switch to Custom analysis")),
-                h("div.sm-brand", null, window.ScimapIcons.mark(), h("span.sm-brand-name", null, "SCIMAP Pro")))].filter(Boolean));
+                h("div.sm-brand", null, h("span.sm-brand-by", null, "Powered by"), window.ScimapIcons.mark(),
+                    h("span.sm-brand-name", null, "SCIMAP Pro")))].filter(Boolean));
         // The first time only: bring the current step into view.
         if (!ws._wfScrolled) {
             ws._wfScrolled = true;
@@ -716,7 +737,12 @@ window.ScimapWorkflow = (function () {
         const choosing = next.choose && !next.choose.chosen && next.choose.options.some((o) => o.route) &&
             !["locked", "blocked"].includes(next.status);
         const go = choosing ? null : button(next.status === "blocked" ? "Why not" : "Open next step", {
-            kind: "primary", onclick: (e) => open(ws, next.id, { from: e.currentTarget }) });
+            kind: "primary", onclick: (e) => {
+                // Pressed once: off until the step is open (a double click opened it twice).
+                const b = e.currentTarget;
+                b.disabled = true;
+                Promise.resolve(open(ws, next.id, { from: b })).finally(() => { if (b.isConnected) b.disabled = false; });
+            } });
         const intro = next.intro || {};
         const about = [["What it does", intro.what || next.summary], ["Why it matters", intro.why], ["What to do", intro.how]]
             .filter(([, text]) => text);

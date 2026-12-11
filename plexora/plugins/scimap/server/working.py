@@ -738,7 +738,7 @@ def discard_partial() -> bool:
 
 
 def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=None, settle=None,
-            previous=None) -> dict:
+            previous=None, pieces_draft=None) -> dict:
     """Make the working file. Runs on the runner thread (it imports SCIMAP Pro
     and its reader is numba-backed). Returns the working record.
 
@@ -801,7 +801,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             metadata = (options or {}).get("metadata")
             if metadata and metadata.get("columns"):
                 record.update(_add_metadata(path, metadata, record["image_column"], say))
-            record.update(_pieces(path, previous, record, say, metadata))
+            record.update(_pieces(path, previous, record, say, metadata, pieces_draft))
             return {**record, **describe(path, refresh=True, image_column=record["image_column"])}
     try:
         per = []
@@ -887,7 +887,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     metadata = (options or {}).get("metadata")
     if metadata and metadata.get("columns"):
         record.update(_add_metadata(str(tmp), metadata, IMAGE_COLUMN, say))
-    record.update(_pieces(str(tmp), previous, record, say, metadata))
+    record.update(_pieces(str(tmp), previous, record, say, metadata, pieces_draft))
     write_record(str(tmp), record)
     # A file read from another one may carry its spatialbridge workspace id;
     # this one is a new file and gets its own (ARCHITECT-R4-04).
@@ -899,7 +899,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     return {**record, **describe(path, refresh=True)}
 
 
-def _pieces(path, previous, record, say, metadata=None) -> dict:
+def _pieces(path, previous, record, say, metadata=None, draft=None) -> dict:
     """The tissue pieces of the file this Prepare made (pieces.py): found with SCIMAP Pro's
     `sp.detectSections` from where the cells sit, so its card can ask what they are before any step measures
     an image, and the answers a working file carried before applied again, so a new Prepare does not lose the
@@ -911,10 +911,23 @@ def _pieces(path, previous, record, say, metadata=None) -> dict:
                           record.get("y_column") or Y_COLUMN, say=say)
     out = dict(found)
     pieces_before = (previous or {}).get("pieces")
+    if not pieces_before and not (previous or {}).get("images") and found["pieces_found"].get("piece"):
+        # The first Prepare: the answers given on the setup's Tissue pieces step before the data was made
+        # (piecesearly.py), found again in this file under the same names; an image nobody answered takes the
+        # preselected one (pieces.DEFAULT), as the step showed it.
+        multi = (pieces.found(path, {"pieces": found["pieces_found"]}) or {}).get("multi") or []
+        if multi:
+            pieces_before = {"answers": pieces.with_default(pieces.clean_answers(draft or {}, multi), multi)}
     if pieces_before:
         carried = {**pieces_before, "piece_projects": (previous or {}).get("piece_projects") or {}}
         out.update(pieces.reapply(path, carried, image_column, found=found["pieces_found"], say=say,
                                   metadata=metadata))
+    if out.get("piece_projects"):
+        # A split piece's pixel size is its own viewer project's, as set there since (pieceprojects.sizes).
+        from plexora.plugins.scimap.server import pieceprojects
+
+        held = record.get("pixel_size") if isinstance(record.get("pixel_size"), dict) else {}
+        out["pixel_size"] = {**held, **pieceprojects.sizes(out["piece_projects"].values())}
     return out
 
 

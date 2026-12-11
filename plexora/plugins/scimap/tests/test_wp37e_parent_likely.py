@@ -34,8 +34,8 @@ def test_biologist_r5_08_wp37e_check_these_sums_the_negative_parent_calls_by_typ
     types = [("Plasma cell", 338), ("CD8 T cell", 120), ("NK cells", 3), ("Macrophage", 11 - 9), ("T cell", 1)]
     lines = labelbasis.check_these(_found(types, [("CD45", "CD45_ch")]))
     [line] = [x for x in lines if "reads negative" in x["text"]]
-    assert line == {"kind": "computed", "marker": "CD45_ch",
-                    "text": "Named although CD45 reads negative, so labelled (likely): Plasma cell 338, CD8 T cell "
+    assert line == {"kind": "computed", "marker": "CD45_ch", "combine": True,
+                    "text": "Likely calls, named from their own markers although CD45 reads negative: Plasma cell 338, CD8 T cell "
                             "120, NK cells 3 and 2 more types (464 cells, 0.8%)."}
     # One or two lines at 1440 px, not a wall: the length does not grow with the number of types.
     many = [(f"Type {i}", 1000 - i) for i in range(40)]
@@ -45,9 +45,9 @@ def test_biologist_r5_08_wp37e_check_these_sums_the_negative_parent_calls_by_typ
 
 def test_biologist_r5_08_wp37e_several_negative_markers_are_named_and_no_gate_is_linked():
     one = labelbasis.check_these(_found([("B cell", 1)], [("CD45", "CD45")]))
-    assert one[0]["text"] == ("Named although CD45 reads negative, so labelled (likely): B cell 1 (1 cell, <0.1%).")
+    assert one[0]["text"] == ("Likely calls, named from their own markers although CD45 reads negative: B cell 1 (1 cell, <0.1%).")
     two = labelbasis.check_these(_found([("CD8 T cell", 40), ("Plasma cell", 10)], [("CD45", "CD45"), ("CD3", "CD3")]))
-    assert two[0]["text"].startswith("Named although CD45 or CD3 reads negative, so labelled (likely): CD8 T cell 40")
+    assert two[0]["text"].startswith("Likely calls, named from their own markers although CD45 or CD3 reads negative: CD8 T cell 40")
     assert "marker" not in two[0]
 
 
@@ -96,7 +96,7 @@ def test_biologist_r5_08_wp37e_the_cell_types_result_shows_the_likely_calls_by_t
     assert all(labels[r["label"]] >= r["cells"] for r in types)
     lines = [x for x in body["check_these"] if "reads negative" in x["text"]]
     assert len(lines) == 1
-    assert lines[0]["text"].startswith(f"Named although {found['parentNegativeMarkers'][0]['marker']}")
+    assert lines[0]["text"].startswith(f"Likely calls, named from their own markers although {found['parentNegativeMarkers'][0]['marker']}")
     assert f"{types[0]['name']} {types[0]['cells']:,}" in lines[0]["text"]
     assert f"({sum(r['cells'] for r in types):,} cells" in lines[0]["text"]
 
@@ -127,3 +127,17 @@ def test_biologist_r5_08_wp37e_the_guide_says_a_negative_parent_marker_gives_lik
     likely = next(p for p in help_["patterns"] if "(likely)" in p["see"])
     assert "parent marker" in likely["or"] and "reads negative" in likely["or"]
     assert reading.check() == []
+
+
+def test_likely_calls_are_defined_and_offer_to_combine_with_their_types():
+    """Owner 2026-12-11: the line says what a likely call is, and the result offers one click to count them as
+    their type (rerun with `likely: ""`, the builder's Merge likely calls)."""
+    from pathlib import Path
+
+    [line] = labelbasis.check_these(_found([("B cell", 5)], [("CD45", "CD45")]))
+    assert line["combine"] is True and line["text"].startswith("Likely calls, named from their own markers")
+    static = Path(__file__).resolve().parents[1] / "static"
+    cells = (static / "scimapCells.js").read_text(encoding="utf-8")
+    assert "Combine with their types" in cells and 'ctx.setParams(cell.id, { likely: "" }, true)' in cells
+    builder = (static / "scimapBuilder.js").read_text(encoding="utf-8")
+    assert "Merge likely calls into their type" in builder and "LIKELY_TIP" in builder

@@ -133,6 +133,46 @@ views:
       while Tree from says Default markers.
     next: Check a group's {features} on the Dot plot and its cells on the tissue, then merge; Undo puts the names
       back.
+  # The marker views, as Marker expression offers them (the gates route has no Marker expression step).
+  correlation:
+    question: Which {features} rise and fall together across cells?
+    patterns:
+    - see: A block of positively correlated {features}.
+      may_mean: '{Features} of one lineage (CD3/CD8/CD4).'
+      or: Spill-over or segmentation bleed between neighboring cells; or cell size driving every intensity.
+    - see: Two {features} of different lineages correlate.
+      may_mean: Spatial mixing creates signal bleed.
+      or: A real co-expressing population.
+    cannot_conclude: Co-expression in the same cell (correlation pools all cells).
+    mistakes: Reading correlation as regulation.
+    next: Two {features} density plot; check double-positives on the tissue.
+  two:
+    question: How do two {features} relate cell by cell?
+    patterns:
+    - see: Separate clouds in the quadrants.
+      may_mean: Distinct populations (e.g. CD4+ vs CD8+).
+      or: Gates could be placed between them.
+    - see: A diagonal smear.
+      may_mean: Both scale with cell size or background.
+      or: Spill-over between channels.
+    cannot_conclude: Where these cells are; whether a double-positive population is real without the image.
+    mistakes: Taking the diagonal as co-expression.
+    next: Gate on the data; check double-positive cells in the viewer.
+  histograms:
+    question: How is each {feature} (or gene) distributed over cells?
+    patterns:
+    - see: Two peaks.
+      may_mean: Negative and positive populations; a gate goes in the valley.
+      or: Two images with different staining.
+    - see: One peak with a long tail.
+      may_mean: A small positive population.
+      or: Bright artifacts (debris, edges).
+    - see: (normalized ST) a spike at zero and few non-zero cells.
+      may_mean: A gene expressed in a rare type.
+      or: A lowly detected or control feature.
+    cannot_conclude: Which cells are positive or where they are.
+    mistakes: Gating on the pooled histogram of images that stain differently.
+    next: Split by image; gate in the viewer.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'Check each group''s top {features} and where it sits in the tissue before naming it.'
 # Cell types from gates reads these views with its own line, and first the words its labels use (WP36,

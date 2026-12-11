@@ -106,7 +106,7 @@ def test_biologist_r5_02_every_part_of_the_report_is_a_computed_line_with_its_nu
     if "parentNegativeTypes" in found:
         # WP37e (D22): the calls labelled "(likely)" for a negative parent, summed by type.
         k = sum(r["cells"] for r in found["parentNegativeTypes"])
-        assert not k or (f"({k:,} cells" in text and "reads negative, so labelled (likely)" in text)
+        assert not k or (f"({k:,} cells" in text and "reads negative: " in text and "Likely calls" in text)
     else:
         assert f"{found['parentNegative']:,} cells" in text and "parent marker is negative" in text
     assert "Myoepithelial cell (likely) 55" in text and "none of their own markers is on the panel" in text

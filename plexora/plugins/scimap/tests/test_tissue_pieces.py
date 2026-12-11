@@ -199,11 +199,13 @@ def test_the_card_asks_what_the_pieces_are_before_check_quality(nb):
     work = nb["work"]()
     row = next(r for r in datacard.build(nb["doc"], work)["rows"] if r["key"] == "pieces")
     assert row["state"] == "check" and row["value"] == "1 image holds more than one"
-    assert row["pieces"]["multi"] == ["A"] and row["pieces"]["missing"] == ["A"]
-    # Check quality waits for the answer, and so does confirming the card.
-    with pytest.raises(RunError, match="Say what the tissue pieces are in 1 image"):
+    # Preselected, not asked (owner, 2026-12-11): Pieces of one sample, waiting to be applied.
+    assert row["pieces"]["multi"] == ["A"] and row["pieces"]["missing"] == []
+    assert row["pieces"]["answers"] == {"A": pieces.DEFAULT} and row["pieces"]["answers_pending"]
+    # Check quality waits for it to be in the data, and so does confirming the card.
+    with pytest.raises(RunError, match="tissue pieces are not applied yet"):
         datacard.act("nb_p", {"action": "confirm"})
-    assert pieces.blocked(nb["doc"], work).startswith("Say what the tissue pieces are in 1 image")
+    assert "not applied yet" in pieces.blocked(nb["doc"], work)
     # Answers are kept (auto-saved) for the images that hold more than one piece, and only the three answers.
     pieces.answer("nb_p", {"A": "same", "B": "separate", "C": "maybe"})
     assert nb["doc"][pieces.DRAFT]["answers"] == {"A": "same"}
@@ -216,7 +218,7 @@ def test_check_quality_is_refused_until_the_pieces_are_answered(nb, monkeypatch)
     monkeypatch.setattr(notebooks, "_busy", lambda notebook_id, cell: False)
     monkeypatch.setattr(notebooks, "_check_revision", lambda document, cell, revision: None)
     monkeypatch.setattr(install, "probe", lambda: {"installed": True, "compatible": True})
-    with pytest.raises(RunError, match="Say what the tissue pieces are"):
+    with pytest.raises(RunError, match="tissue pieces are not applied yet"):
         notebooks._run_cell("nb_p", "q", sample=None, initiated_by="viewer", auto=False, on_clash=None,
                             confirm=False, keep_as=None, revision=None)
     # Answered (Not separate changes nothing), it goes on to its own checks.
@@ -377,9 +379,10 @@ def test_a_new_prepare_keeps_the_split(tmp_path, nb):
     before = _obs(nb["path"])
     assert (obs["imageid"].astype(str).values == before["imageid"].astype(str).values).all()
     assert set(obs.loc[obs["imageid"] == "A_s2", "patient"].astype(str)) == {"p9"}
-    # Nothing carried: the pieces are found, nothing is written.
+    # Prepared before, nothing carried: the pieces are found, nothing is written (the preselected answer is
+    # applied by a first Prepare only).
     again, _ = cells(tmp_path, "again.h5ad", detect=False)
-    assert set(working._pieces(str(again), {}, record, lambda m: None)) == {"pieces_found"}
+    assert set(working._pieces(str(again), {"images": ["A", "B"]}, record, lambda m: None)) == {"pieces_found"}
     assert "parent_image" not in _obs(again).columns
 
 

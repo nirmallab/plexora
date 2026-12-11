@@ -113,6 +113,11 @@ def test_each_piece_gets_a_project_of_its_own_with_only_its_cells(library, form)
         status = gates.marker_status(with_pieces)
         assert sorted(status["CD3"]["gated"]) == sorted(made.values()) and status["CD3"]["missing"] == []
         assert parent not in gates.thresholds(with_pieces)
+    # A step on a subset that holds one piece (the other had no cell passing quality) asks only that piece's
+    # project (2026-12-11: Cell types said CD45 had no gate in the piece the subset left out).
+    with_pieces = {**document, "working": {**work, "images": ["img_s1", "img_s2"], "piece_projects": made}}
+    status = gates.marker_status(with_pieces, {**work, "images": ["img_s1"], "piece_projects": made})
+    assert status["CD3"]["gated"] == [made["img_s1"]] and status["CD3"]["missing"] == []
 
     # Made once: a second call keeps them.
     assert pieceprojects.make(document, {**work, "piece_projects": made}, renamed) == made
@@ -142,3 +147,84 @@ def test_a_piece_whose_image_has_no_project_stays_on_none(library):
     work = {"path": str(path), "images": ["img_s1", "img_s2"], "image_pieces": renamed, "image_column": "imageid"}
     assert pieceprojects.make(document, work, renamed) == {}
     assert set(api.list_projects()) == {parent}
+
+
+def test_after_the_split_a_piece_is_named_by_its_own_project_also_for_its_pixel_size(library, monkeypatch):
+    """Check quality's "Set pixel size" on a split image said "<piece project> is not part of this notebook's
+    data" (owner, 2026-12-11): the pixel size was looked up on the image's project the piece left, so the piece
+    was asked about, and the save refused its own project. Once split, every later step names a piece by its
+    own project: its pixel size is recorded, asked for and saved there."""
+    from plexora.plugins.scimap.server import data, units
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    parent, frame = _parent(library)
+    path = _working(library, frame)
+    renamed = {"img_s1": "img", "img_s2": "img"}
+    work = {"path": str(path), "images": ["img_s1", "img_s2"], "image_pieces": renamed, "image_column": "imageid",
+            "cell_column": "CellID", "x_column": "X_centroid", "y_column": "Y_centroid",
+            "image_counts": {"img_s1": 120, "img_s2": 180}, "pixel_size": {parent: None}}
+    document = {"id": "nb_px", "context": {"kind": "dataset", "name": "Run", "projects": [parent]}}
+    made = pieceprojects.make(document, work, renamed)
+    work = {**work, "piece_projects": made, "pixel_size": {parent: None, **pieceprojects.sizes(made.values())}}
+    document["working"] = work
+
+    # No size anywhere: the ask names the pieces' own projects, never the image's project they left.
+    asked = units.ask_projects(document, work, {"ask": ["img_s1", "img_s2"]})
+    assert sorted(p["project"] for p in asked["projects"]) == sorted(made.values())
+    # The image's project is not reported as holding no cells: its cells are on its pieces' projects.
+    assert images.build(document, work)["projects"][parent]["status"] == "split"
+
+    # Saved on a piece's project: accepted, recorded under its name, read back for its image.
+    monkeypatch.setattr(data.store, "load", lambda _id: document)
+    monkeypatch.setattr(data.store, "mutate", lambda _id, change: change(document) or document)
+    monkeypatch.setattr(data, "view", lambda _id: {})
+    from plexora.plugins.scimap.server import notebooks
+
+    monkeypatch.setattr(notebooks, "work_of", lambda _doc, *a: work)
+    data.edit_project("nb_px", made["img_s1"], {"pixel_size": 0.5, "projects": [made["img_s1"]]})
+    assert document["working"]["pixel_size"][made["img_s1"]] == pytest.approx(0.5)
+    assert api.project_info(made["img_s1"])["pixel_size_effective"] == pytest.approx(0.5)
+    assert units._image_sizes(document, document["working"])["img_s1"] == pytest.approx(0.5)  # noqa: SLF001
+
+    # Its columns are its image's (Prepare reads the image's table): refused with the reason.
+    with pytest.raises(RunError, match="its columns are its image's"):
+        data.edit_project("nb_px", made["img_s2"], {"markers": ["CD3"]})
+    # A project that is no part of the notebook is still refused.
+    with pytest.raises(RunError, match="not part of this notebook's data"):
+        data.edit_project("nb_px", "elsewhere", {"pixel_size": 0.5})
+
+
+def test_a_record_from_before_falls_back_to_the_image_project_size(monkeypatch):
+    """A notebook split before piece projects had sizes of their own reads its image's project's size."""
+    from plexora.plugins.scimap.server import units
+
+    entry = {"value": "img_s1", "project": "img_s1_p", "source": "img"}
+    monkeypatch.setattr(images, "build", lambda *_a: {"entries": [entry]})
+    assert units._image_sizes({}, {"pixel_size": {"img": 0.65}}) == {"img_s1": 0.65}  # noqa: SLF001
+    # Its own size, once recorded, is the one read.
+    assert units._image_sizes({}, {"pixel_size": {"img": 0.65, "img_s1_p": 0.5}}) == {"img_s1": 0.5}  # noqa: SLF001
+
+
+def test_deleting_the_notebook_deletes_its_piece_projects(library):
+    """Deleting a notebook left its pieces' viewer projects behind (`_s1`, `_s1_2`, ...; owner, 2026-12-11)."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    parent, frame = _parent(library)
+    path = _working(library, frame)
+    renamed = {"img_s1": "img", "img_s2": "img"}
+    document = notebooks.create("project", parent, data="ask")
+    work = {"path": str(path), "images": ["img_s1", "img_s2"], "image_pieces": renamed, "image_column": "imageid",
+            "cell_column": "CellID", "x_column": "X_centroid", "y_column": "Y_centroid",
+            "image_counts": {"img_s1": 120, "img_s2": 180}}
+    made = pieceprojects.make(document, work, renamed)
+    assert set(made.values()) <= set(api.list_projects())
+
+    def change(doc):
+        doc["working"] = {**work, "piece_projects": made}
+    store.mutate(document["id"], change)
+
+    out = notebooks.delete_notebooks([document["id"]])
+    assert not set(made.values()) & set(api.list_projects())
+    assert parent in api.list_projects()                                   # the image's own project stays
+    assert sorted(r["name"] for r in out["library"]["removed"] if r["kind"] == "project") == sorted(made.values())
+    assert not [d for d in api.list_datasets() if d["name"].endswith(pieceprojects.DATASET_SUFFIX)]

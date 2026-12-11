@@ -1081,7 +1081,12 @@ window.ScimapWorkspace = (function () {
                 ...(done ? [done] : []),
                 h("label.sm-search", null, icon("search"), searchInput),
                 list,
-                h("div.sm-side-foot", null,
+                // Custom analysis: the way back to Guided, where Guided keeps "Switch to Custom analysis" (owner,
+                // 2026-12-11).
+                h("div.sm-side-foot.sm-wf-foot", null,
+                    ...((this.view.workflow || {}).mode === "custom" && Flow
+                        ? [h("button.sm-wf-switch", { type: "button", onclick: () => Flow.chooseMode(this, "guided") },
+                            icon("swap", "sm"), h("span", null, "Switch to Guided analysis"))] : []),
                     h("div.sm-brand", null, h("span.sm-brand-by", null, "Powered by"), window.ScimapIcons.mark(),
                         h("span.sm-brand-name", null, "SCIMAP Pro"))));
             this.paintToolList(list);
@@ -2842,7 +2847,10 @@ window.ScimapWorkspace = (function () {
                 answer.notebooks.forEach((other) => items.push({ label: other.title, icon: "book", current: other.id === nb.id,
                     hint: other.steps + (other.steps === 1 ? " step" : " steps"), onSelect: () => other.id !== nb.id && this.goNotebook(other.id) }));
                 items.push({ sep: true },
-                    { label: "New notebook", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?" + nb.context.kind + "=" + encodeURIComponent(nb.context.id) + "&new=1"; } },
+                    // New notebook: the data page, to choose or add data (owner, 2026-12-11); the same data has
+                    // its own line.
+                    { label: "New notebook…", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?new=1"; } },
+                    { label: "New notebook on this data", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?" + nb.context.kind + "=" + encodeURIComponent(nb.context.id) + "&new=1"; } },
                     { label: "Rename", icon: "rename", onSelect: () => { this.titleInput.focus(); this.titleInput.select(); } },
                     { label: "Duplicate", icon: "copy", onSelect: async () => {
                         const made = await API.duplicate(nb.id);

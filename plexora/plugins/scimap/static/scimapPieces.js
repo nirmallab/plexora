@@ -1,4 +1,4 @@
-// SCIMAP notebook: the Tissue pieces question of Prepare data's "Here is your data" card (ScimapPrepare).
+// SCIMAP notebook: the Tissue pieces question, a step of Prepare data's setup (scimapSetup.js stepPieces).
 //
 // One image can hold more than one piece of tissue: two biopsies on a slide, the cores of a TMA, a torn section.
 // Prepare finds them with SCIMAP Pro's sp.detectSections (server: pieces.py), and this panel asks, per image that
@@ -30,6 +30,7 @@ window.ScimapPieces = (function () {
         one: "Nothing changes. Cells along the gaps may still be called tissue edge.",
     };
     const WORDS = { separate: "Separate samples", same: "Pieces of one sample", one: "Not separate" };
+    // Every image starts on Pieces of one sample (server: pieces.DEFAULT), preselected rather than asked.
 
     function plural(k, word, many) { return n(k) + " " + (k === 1 ? word : many || word + "s"); }
 
@@ -48,7 +49,8 @@ window.ScimapPieces = (function () {
     /** The panel under the card's Tissue pieces row. `P` is the row's `pieces` (server: pieces.prepared). */
     function panel(ctx, cell, P) {
         const nbId = ctx.nb.id;
-        const stamp = (ctx.work && ctx.work.mtime) || "";
+        // Before the first Prepare the maps are of the background look (`P.stamp`), else of the working file.
+        const stamp = P.stamp || (ctx.work && ctx.work.mtime) || "";
         const multi = P.multi || [];
         const answers = Object.assign({}, P.answers || {});
         const all = P.images || [];
@@ -61,6 +63,7 @@ window.ScimapPieces = (function () {
             try {
                 const a = await API.pieces(nbId, body);
                 if (a.view) ctx.adopt(a.view);
+                if (a.pieces && ctx.setPieces) ctx.setPieces(a.pieces);
                 if (body.apply) {
                     ctx.toast(a.changed ? "Tissue pieces applied. Steps that read the images run on them from here on."
                         : "Tissue pieces: nothing to change in the data.");
@@ -83,8 +86,7 @@ window.ScimapPieces = (function () {
         };
         const lead = h("p.sm-qr-short", null, plural(multi.length, "image") + " of " + n(all.length)
             + (multi.length === 1 ? " holds" : " hold") + " more than one piece of tissue, found from where the cells sit "
-            + "(gaps wider than about 25 cell spacings split them). Say what the pieces are: it decides what counts as an "
-            + "image and a sample in every step, Check quality included.");
+            + "(gaps wider than about 25 cell spacings split them).");
         const cards = h("div.sm-qr-cyc-options", { role: "radiogroup", "aria-label": "What the pieces are" },
             CHOICES.map((c) => {
                 const on = all1 === c.id;
@@ -94,7 +96,8 @@ window.ScimapPieces = (function () {
                         multi.forEach((i) => { next[i] = c.id; });
                         decide(next);
                     } },
-                h("span.sm-qr-cyc-opt-title", null, h("span", null, c.title)),
+                h("span.sm-qr-cyc-opt-title", null, h("span", null, c.title),
+                    on ? h("span.sm-pieces-on", null, icon("check", "xs")) : null),
                 h("span.sm-qr-cyc-opt-counts", null, counts[c.id]),
                 h("span.sm-qr-cyc-opt-said", null, c.said));
             }));
@@ -109,6 +112,8 @@ window.ScimapPieces = (function () {
         if (missing) {
             line = missing === multi.length ? "Choose what the pieces are."
                 : plural(missing, "image") + " still to answer, under " + (missing === 1 ? "its map" : "their maps") + " below.";
+        } else if (P.early) {
+            line = "Saved with the notebook. Prepare data writes these into the data it makes.";
         } else if (P.answers_pending) {
             line = "Not applied yet. Apply writes the pieces into the data.";
         } else if ((P.projects_missing || []).length) {
@@ -116,7 +121,7 @@ window.ScimapPieces = (function () {
         } else {
             line = Object.keys(P.applied || {}).length ? "Applied: the data carries these answers." : "Nothing to apply: the images stay as they are.";
         }
-        if (P.pending || missing) {
+        if (!P.early && (P.pending || missing)) {
             action = button("Apply", { kind: "primary", class: "sm-btn-sm", icon: "check", disabled: missing > 0 || !!P.refused || null,
                 onclick: (e) => send({ answers, apply: true }, e.currentTarget) });
         }
@@ -143,7 +148,7 @@ window.ScimapPieces = (function () {
             mine ? null : h("option", { value: "", selected: true, disabled: true }, "Choose what they are…"),
             CHOICES.map((c) => h("option", { value: c.id, selected: mine === c.id ? true : null }, c.title)));
             const was = (P.applied || {})[img.image];
-            return h("figure.sm-qr-pieces-img", null, mapOf(nbId, img.image, stamp),
+            return h("figure.sm-qr-pieces-img", null, h("div.sm-pieces-mapbox", null, mapOf(nbId, img.image, stamp)),
                 h("figcaption", null, h("strong", { title: img.image }, img.image), pick,
                     was && was !== mine ? h("span.sm-muted", null, "In the data now: " + WORDS[was]) : null,
                     ...rows));

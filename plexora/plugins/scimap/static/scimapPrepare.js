@@ -186,12 +186,13 @@ window.ScimapPrepare = (function () {
         field.addEventListener("change", () => ctx.setResultsDir(cell.id, field.value));
         const shared = data.context.kind === "dataset" && data.rows.length > 1;
         const isDefault = data.results_dir === data.default_results_dir;
-        return h("div.sm-prep-stack.is-tight", null,
-            h("div.sm-prep-inline", { style: { maxWidth: "600px" } },
-                h("label.sm-path-field", { style: { flex: "1" } }, icon("folder"), field),
-                button("Browse…", { onclick: () => ctx.browseFolder(cell.id, data.results_dir) })),
-            h("span.sm-adv-note", null, (isDefault ? (shared ? "Beside the data, in the folder the tables share. " : "Beside the data, in the table's folder. ")
-                : "") + "The working file, every step's results and their history go here."));
+        // A settings row like the setup's others: what it is on the left, the path across the row below.
+        return window.ScimapKit.row({ icon: "folder", title: "Results folder", className: "is-folder",
+            desc: "The working file, every step's results and their history go here." +
+                (isDefault ? (shared ? " Beside the data, in the folder the tables share." : " Beside the data, in the table's folder.") : ""),
+            below: h("div.sm-setup-folder", null,
+                h("label.sm-path-field", null, icon("folder"), field),
+                h("button.sm-btn", { type: "button", onclick: () => ctx.browseFolder(cell.id, data.results_dir) }, h("span", null, "Browse…"))) });
     }
 
     // -- done: the working file and how SCIMAP Pro reads it ----------------------
@@ -257,11 +258,11 @@ window.ScimapPrepare = (function () {
         const grid = h("div.sm-dc-grid", { role: "list" });
         card.rows.forEach((r) => {
             const check = r.state === "check";
-            if (check && open[r.key] === undefined && (r.key === "positions" || r.key === "pieces")) open[r.key] = true;
+            if (check && open[r.key] === undefined && r.key === "positions") open[r.key] = true;
             const act = r.action;
             let edit = h("span");
             if (act) {
-                const folds = act.kind === "show" || act.kind === "unit" || act.kind === "pieces";
+                const folds = act.kind === "show" || act.kind === "unit";
                 const label = folds ? (open[r.key] ? "Close" : act.label) : act.label;
                 edit = h("button.sm-dc-edit", { type: "button", "aria-expanded": folds ? String(!!open[r.key]) : null,
                     onclick: (e) => {
@@ -269,6 +270,8 @@ window.ScimapPrepare = (function () {
                         else if (act.kind === "adopt") send({ action: "adopt" }, e.currentTarget);
                         else if (act.kind === "unadopt") send({ action: "unadopt" }, e.currentTarget);
                         else if (act.kind === "samples") ctx.openSetup("samples");
+                        // Tissue pieces are a step of the setup (scimapSetup.js stepPieces).
+                        else if (act.kind === "pieces") ctx.openSetup("pieces");
                         else if (act.kind === "setup") ctx.openSetup(act.step);
                         // WP29 (INTERPRETATION-R5-03): control probes still in the matrix are set aside by
                         // preparing again, with today's readers.
@@ -285,7 +288,6 @@ window.ScimapPrepare = (function () {
                     check ? h("span.sm-dc-flag", null, icon("warning", "xs"), "Check this") : null, ask),
                 edit));
             if (open[r.key] && r.key === "positions") grid.append(unitPicker(card.positions, (unit, node) => send({ action: "unit", unit }, node)));
-            if (open[r.key] && r.key === "pieces" && r.pieces && window.ScimapPieces) grid.append(window.ScimapPieces.panel(ctx, cell, r.pieces));
             if (open[r.key] && r.key === "features") grid.append(h("div.sm-dc-more", null, (r.lists || []).map((l) =>
                 h("div.sm-dc-list", null, h("span.sm-dc-list-t", null, l.title + " (" + l.names.length + ")"),
                     h("span.sm-dc-names", null, l.names.join(", "))))));

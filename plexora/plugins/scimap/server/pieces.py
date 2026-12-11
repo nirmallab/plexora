@@ -40,6 +40,9 @@ from plexora.plugins.scimap.server.adapter import RunError
 #: The three answers, per image.
 SEPARATE, SAME, ONE = "separate", "same", "one"
 ANSWERS = (SEPARATE, SAME, ONE)
+#: The answer an image starts with (owner, 2026-12-11: preselected, not asked): the safe one when nothing else
+#: is known -- each image still counts once, and spatial steps never join two pieces.
+DEFAULT = SAME
 #: The review's draft key for the answers (`decisions["pieces"] = {"answers": {image: answer}}`).
 KEY = "pieces"
 #: The finding that removes fragments, and its default size.
@@ -329,13 +332,18 @@ def at_prepare(work) -> dict | None:
     return _FOUND[key]
 
 
+def with_default(answers, multi) -> dict:
+    """`answers` with every image of several pieces that has none given the preselected one (`DEFAULT`)."""
+    return {**{str(i): DEFAULT for i in multi or []}, **(answers or {})}
+
+
 def answers_of(document, work, multi) -> dict:
     """The answers as they stand: the auto-saved draft, else what the file carries (a new Prepare applied them
-    again)."""
+    again); an image with neither starts on `DEFAULT`."""
     said = ((document or {}).get(DRAFT) or {}).get("answers")
     if said is None:
         said = applied(work)
-    return clean_answers(said, multi)
+    return with_default(clean_answers(said, multi), multi)
 
 
 def prepared(document, work) -> dict | None:
@@ -468,7 +476,7 @@ def answer(notebook_id, answers=None, *, apply=False) -> dict:
     document = store.load(notebook_id)
     work = notebooks.work_of(document)
     if not work.get("exists"):
-        raise RunError("precondition_missing", "Prepare the data first.")
+        return _answer_early(notebook_id, document, answers, apply)
     info = at_prepare(work)
     if info is None:
         raise RunError("precondition_missing", "Prepare the data again: it has not looked for tissue pieces yet.")
@@ -548,6 +556,24 @@ def answer(notebook_id, answers=None, *, apply=False) -> dict:
     return {"changed": True, "view": notebooks.view(notebook_id)}
 
 
+def _answer_early(notebook_id, document, answers, apply) -> dict:
+    """Before the first Prepare: the answers are kept as the draft, which Prepare writes into the data it makes
+    (working._pieces). Returns `{changed, view, pieces}`, `pieces` the step's panel as it stands now."""
+    from plexora.plugins.scimap.server import notebooks, piecesearly, store
+
+    found_, sig = piecesearly.found_of(notebook_id, document)
+    if found_ is None:
+        raise RunError("precondition_missing", "The tissue pieces are still being looked for.")
+    if apply:
+        raise RunError("invalid_input", "Prepare data writes the tissue pieces into the data it makes.")
+    if answers is not None:
+        kept = clean_answers(answers, found_.get("multi") or [])
+        store.mutate(notebook_id, lambda doc: doc.__setitem__(DRAFT, {"answers": kept, "at": time.time()}))
+        document = store.load(notebook_id)
+    return {"changed": False, "view": notebooks.view(notebook_id),
+            "pieces": piecesearly.state(document, found_, sig)}
+
+
 def _projects_for(notebook_id, document, work, renamed, *, say=None) -> dict:
     """The viewer projects of the pieces in `renamed` (`{piece: parent}`), made where missing; the ones of
     pieces no longer split are deleted. Kept as `piece_projects` in the working record and the notebook."""
@@ -558,11 +584,15 @@ def _projects_for(notebook_id, document, work, renamed, *, say=None) -> dict:
     with working.reading(path):
         projects = pieceprojects.make(document, {**work, "image_pieces": dict(renamed)}, dict(renamed), say=say)
     pieceprojects.remove([p for piece, p in before.items() if piece not in renamed and p not in projects.values()])
+    # The pieces' pixel sizes are their own projects' from now on (every later step reads them there).
+    held = work.get("pixel_size") if isinstance(work.get("pixel_size"), dict) else {}
+    pixel = {k: v for k, v in held.items() if k not in before.values()}
+    pixel.update(pieceprojects.sizes(projects.values()))
     with working.writing(path):
-        working.update_record(path, piece_projects=projects)
+        working.update_record(path, piece_projects=projects, pixel_size=pixel)
 
     def change(doc):
-        doc["working"] = {**(doc.get("working") or {}), "piece_projects": projects}
+        doc["working"] = {**(doc.get("working") or {}), "piece_projects": projects, "pixel_size": pixel}
     store.mutate(notebook_id, change)
     return projects
 
@@ -689,9 +719,13 @@ def map_png(notebook_id, image, under=UNDER, size=360) -> bytes:
     from plexora.plugins.scimap.server import notebooks, palette, store
 
     work = notebooks.work_of(store.load(notebook_id))
-    if not work.get("exists"):
-        raise RunError("precondition_missing", "Prepare the data first.")
-    found_ = arrays(notebook_id, work)
+    if work.get("exists"):
+        found_ = arrays(notebook_id, work)
+    else:
+        # Before the first Prepare: the look made in the background (piecesearly.py).
+        from plexora.plugins.scimap.server import piecesearly
+
+        found_ = piecesearly.arrays(notebook_id)
     names = [str(n) for n in found_["images"]]
     if str(image) not in names:
         raise RunError("invalid_input", "That image is not in this data.")

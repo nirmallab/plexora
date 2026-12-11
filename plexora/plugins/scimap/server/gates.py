@@ -28,13 +28,17 @@ def _context_projects(document) -> list:
     return [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
 
 
-def _projects(document) -> list:
+def _projects(document, work=None) -> list:
     """The viewer projects the notebook's gates live on: the ones its table's images are on
     (`images.table_scope` over the working record), so a piece with a project of its own is read there and an
     image split into pieces is no longer read on its own project (2026-12-11: the Cell types step said "33
-    markers without a gate" with every piece gated). The notebook's own projects before Prepare."""
+    markers without a gate" with every piece gated). The notebook's own projects before Prepare.
+
+    `work`, a step's own data (a subset such as Passed quality): only the projects of the images it holds, so
+    a piece with no cell left in it is not asked for gates it never needed (2026-12-11: Cell types said a
+    marker had no gate in LSP11329_s2, which had no cell passing quality, after the Gate step gated the rest)."""
     context = _context_projects(document)
-    work = (document or {}).get("working") or {}
+    work = work or (document or {}).get("working") or {}
     if not work.get("images"):
         return context
     # The document's copy of the record may list an image by the name it had before Separate samples split
@@ -139,7 +143,7 @@ SET_BY = {"manual": "set by hand", "gmm": "automatic", "ai_accepted": "automatic
           "no_positive_population": "no positive cells"}
 
 
-def marker_status(document) -> dict:
+def marker_status(document, work=None) -> dict:
     """Each marker's gates across the notebook's projects: `{marker: {gated: [project], missing: [project],
     low, by, status}}` -- the threshold, how it was set and its review status from the first project that has
     one. A marker with a gate in no project has `gated: []`. Only the store is read (BEGINNER-22)."""
@@ -148,7 +152,8 @@ def marker_status(document) -> dict:
     except Exception:                                   # a gating plugin without provenance
         provenance = None
     out = {}
-    for project in _projects(document):
+    gate_step = any(c.get("tool") == "gate" and (c.get("run") or {}).get("status") == "done" for c in (document or {}).get("cells") or [])
+    for project in _projects(document, work):
         try:
             found = _gates_of(project)
             if "markers_error" in found:
@@ -168,7 +173,10 @@ def marker_status(document) -> dict:
             row["gated"].append(project)
             if row["low"] is None:
                 how = made.get(marker) or {}
-                row.update(low=float(active[marker][0]), by=SET_BY.get(how.get("method"), "set by hand"),
+                by = SET_BY.get(how.get("method"), "set by hand")
+                if how.get("method") == "agent_set" and gate_step:   # the Gate step's Done writes as the agent
+                    by = "set in the Gate step"
+                row.update(low=float(active[marker][0]), by=by,
                            status=how.get("status") if how.get("status") in ("approved", "locked") else None)
     return out
 
@@ -371,7 +379,7 @@ def progress(document, work=None, status=None) -> dict:
     """The viewer route's progress: how many of the markers the analysis uses have a gate in every
     project ("12 of 14 markers gated"). Done only when every one has. A marker Prepare left out, or one the
     Cell types step's matches set aside, is not counted (`marker_status` for the gates)."""
-    status = marker_status(document) if status is None else status
+    status = marker_status(document, work) if status is None else status
     markers = [str(m) for m in (work or {}).get("markers") or []] or list(status)
     aside = set_aside(document)
     wanted = [m for m in markers if m not in aside and m in status]

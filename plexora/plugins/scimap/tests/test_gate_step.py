@@ -107,7 +107,7 @@ def _setup(monkeypatch, work, stored, layer=None, log=None):
     """`gatestep.setup` with the viewer answering `stored(layer, log) -> (gates, reason)`."""
     import contextlib
 
-    monkeypatch.setattr(notebooks, "_embedding_work", lambda nb: (DOCUMENT, {"path": "unused.h5ad", **work}))
+    monkeypatch.setattr(notebooks, "_embedding_work", lambda nb, *_a: (DOCUMENT, {"path": "unused.h5ad", **work}))
     monkeypatch.setattr(notebooks, "_reading", lambda path: contextlib.nullcontext())
     monkeypatch.setattr(gatestep, "_viewer_state", lambda project: {"status": {}, "revision": "r1"})
     monkeypatch.setattr(gatestep, "_copy", lambda path, *a: None)
@@ -394,7 +394,7 @@ def test_gmm_fits_the_images_of_one_viewer_project_as_one(monkeypatch):
 
     monkeypatch.setattr(adapter, "scimappro", lambda: Fake)
     monkeypatch.setattr(gatestep, "_images", lambda document, work: PIECES)
-    monkeypatch.setattr(notebooks, "_embedding_work", lambda nb: (DOCUMENT, {"path": "unused.h5ad", **WORK}))
+    monkeypatch.setattr(notebooks, "_embedding_work", lambda nb, *_a: (DOCUMENT, {"path": "unused.h5ad", **WORK}))
     monkeypatch.setattr(notebooks, "_reading", lambda path: contextlib.nullcontext())
     monkeypatch.setattr(gatestep, "_copy", lambda path, *a: data)
     got = gatestep.gmm("nb", ["CD3"])
@@ -417,3 +417,60 @@ def test_a_failed_steps_message_is_dismissed_back_to_its_last_good_run():
     assert cells["c1"]["run"] == good           # its last good result, on show again
     assert "run" not in cells["c2"]             # never ran well: not run
     assert cells["c3"]["run"] == good           # nothing failed: nothing changes
+
+
+def test_the_page_reads_the_data_the_step_works_on(monkeypatch):
+    """A Gate step on a subset (Passed quality) offered, fitted and drew All cells' images: a piece none of whose
+    cells passed was GMM-gated, dropped by the save, and stayed "35 not applied yet" (owner, 2026-12-11). Every
+    read of the page names the step, and the server reads that step's data."""
+    asked = []
+    monkeypatch.setattr(notebooks, "_embedding_work",
+                        lambda nb, cell_id=None, *_a: asked.append(cell_id) or (DOCUMENT, {"path": "unused.h5ad", **WORK}))
+    import types
+
+    sm = types.SimpleNamespace(tl=types.SimpleNamespace(gmmGate=lambda *a, **k: None))
+    monkeypatch.setattr(adapter, "scimappro", lambda: sm)
+    monkeypatch.setattr(gatestep, "_images", lambda document, work: PIECES)
+    monkeypatch.setattr(notebooks, "_reading", lambda path: contextlib.nullcontext())
+    monkeypatch.setattr(gatestep, "_copy", lambda path, *a: None)
+    try:
+        gatestep.gmm("nb", ["CD3"], cell_id="c_gate")
+    except Exception:  # noqa: BLE001 -- only the data it asked for is checked here
+        pass
+    assert asked and asked[0] == "c_gate"
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "static" / "scimapGate.js").read_text(encoding="utf-8")
+    for read in ('"/gate/values?marker="', '"/embedding/identity?cell="', "cell: cellOf(view.stamp)",
+                 "new URLSearchParams({ cell: view.cell.id })"):
+        assert read in js
+
+
+def test_a_change_for_an_image_the_step_data_lacks_is_dropped_after_the_save():
+    run = {"receipts": [{"marker": "CD3", "image": "A", "status": "written"},
+                        {"marker": "CD3", "image": "B", "status": "locked"}],
+           "effective": {"gate": {"images": ["A", "B"], "held": ["A", "B"]}}}
+    cell = {"params": {"drafts": {"CD3": {"A": {"value": 1}, "B": {"value": 2}, "GONE": {"value": 3}},
+                                  "CD8": {"B": {"value": 4}}}}}
+    notebooks._drop_saved_drafts(cell, run)  # noqa: SLF001
+    # Written: gone. Refused by the viewer: kept with its reason. Not in the step's data: gone. Another
+    # marker's change on an image the data holds: kept for its own save.
+    assert cell["params"]["drafts"] == {"CD3": {"B": {"value": 2}}, "CD8": {"B": {"value": 4}}}
+
+
+@pytest.mark.parametrize("mode, only, folded", [("guided", None, True), ("guided", ["CD3"], False),
+                                                ("custom", None, False)])
+def test_done_folds_the_gate_step_in_guided_analysis(monkeypatch, mode, only, folded):
+    """After Done applied the gates the step stayed open; in guided analysis it folds, so Open next step is the
+    way on (owner, 2026-12-11). Applying one marker to view it keeps the step open; Custom is untouched."""
+    document = {"workflow": {"mode": mode},
+                "cells": [{"id": "c_g", "tool": "gate", "collapsed": False, "params": {"drafts": {}}}]}
+    monkeypatch.setattr(notebooks.store, "put_run", lambda *a: None)
+    monkeypatch.setattr(notebooks.store, "mutate", lambda _id, change: change(document) or document)
+    monkeypatch.setattr(notebooks, "record_names", lambda *a: None)
+    run = {"run_id": "r1", "status": "done", "receipts": [], "params": {"only": only}, "effective": {}}
+    try:
+        notebooks._finish("nb", "c_g", run)  # noqa: SLF001
+    except Exception:  # noqa: BLE001 -- what follows the change (views, notices) is not under test
+        pass
+    assert document["cells"][0]["collapsed"] is folded

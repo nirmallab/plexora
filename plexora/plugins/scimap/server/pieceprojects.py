@@ -13,7 +13,10 @@ table (Settings > General), so the other pieces' cells are not on it.
 
 They are filed in a dataset of their own, `<notebook's dataset> · separate
 samples`, never in the notebook's: a change to that dataset's members asks for
-Prepare again, which would read the pieces as tables of their own. The notebook
+Prepare again, which would read the pieces as tables of their own. A copy lands
+in its original's dataset first and is moved after, so while `make` runs the
+notebook does not re-read its dataset (`making`, read by data.sync): seen in that
+window, the copies marked Prepare out of date (owner, 2026-12-11). The notebook
 keeps `{piece: project}` as `piece_projects` in its working record, and
 images.build maps a piece to its project from there.
 
@@ -25,9 +28,20 @@ from __future__ import annotations
 
 import logging
 import tempfile
+import threading
 from pathlib import Path
 
 log = logging.getLogger(__name__)
+
+#: The notebooks whose piece projects are being made now: `{notebook id: count}`.
+_MAKING: dict = {}
+_MAKING_LOCK = threading.Lock()
+
+
+def making(notebook_id) -> bool:
+    """Whether piece projects are being made for this notebook now (its dataset's members are passing)."""
+    with _MAKING_LOCK:
+        return bool(_MAKING.get(notebook_id))
 
 #: The dataset the piece projects are filed in: `<the notebook's dataset><DATASET_SUFFIX>`.
 DATASET_SUFFIX = " · separate samples"
@@ -99,8 +113,7 @@ def make(document, work, renamed, *, say=None) -> dict:
     """`{piece: project}` for every piece in `renamed` (`{piece: parent value}`): its project, made now when it
     has none yet. A piece whose image has no project, or whose project cannot be copied, is left out (said in
     the log): its cells then sit on its image's project, as before."""
-    from plexora import api, paths
-    from plexora.server.models import bundles
+    from plexora import api
 
     say = say or (lambda *_a, **_k: None)
     known = dict((work or {}).get("piece_projects") or {})
@@ -110,6 +123,22 @@ def make(document, work, renamed, *, say=None) -> dict:
     if not todo:
         return out
     parents = parents_of(document, work, {renamed[p] for p in todo})
+    key = (document or {}).get("id")
+    with _MAKING_LOCK:
+        _MAKING[key] = _MAKING.get(key, 0) + 1
+    try:
+        return _make(document, work, renamed, todo, out, have, parents, say)
+    finally:
+        with _MAKING_LOCK:
+            _MAKING[key] -= 1
+            if not _MAKING[key]:
+                del _MAKING[key]
+
+
+def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
+    from plexora import api, paths
+    from plexora.server.models import bundles
+
     image_column = work.get("image_column") or "imageid"
     cell_column = work.get("cell_column")
     x_column, y_column = work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"
@@ -149,6 +178,37 @@ def make(document, work, renamed, *, say=None) -> dict:
         except Exception:  # noqa: BLE001 -- the projects stand outside a dataset
             log.warning("the piece projects were not filed in a dataset", exc_info=True)
     return out
+
+
+def sizes(projects) -> dict:
+    """`{project: µm per pixel}` as each piece project's record has it (a copy of its image's), for the working
+    record: once split, a piece's pixel size is its own project's, read and set there."""
+    from plexora import api
+
+    out = {}
+    for name in dict.fromkeys(projects or ()):
+        try:
+            out[name] = api.project_info(name).get("pixel_size_effective")
+        except Exception:  # noqa: BLE001 -- unreadable: no size, asked for like any other
+            out[name] = None
+    return out
+
+
+def forget(document, projects) -> list:
+    """Delete a deleted notebook's piece projects (`remove`), and its pieces' dataset once it holds none
+    (owner, 2026-12-11: deleting a notebook left `_s1`, `_s1_2`, ... behind). Returns those deleted."""
+    from plexora import api
+
+    gone = remove(projects)
+    base = (document.get("context") or {}).get("name") or (document.get("title") or "Notebook")
+    name = f"{base}{DATASET_SUFFIX}"
+    try:
+        held = next((d for d in api.list_datasets() if d.get("name") == name), None)
+        if held is not None and not (held.get("projects") or []):
+            api.delete_dataset(held["id"])
+    except Exception:  # noqa: BLE001 -- an empty dataset left is said nowhere, harmless
+        log.warning("the pieces' dataset %s was not deleted", name, exc_info=True)
+    return gone
 
 
 def remove(projects) -> list:

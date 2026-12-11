@@ -80,8 +80,11 @@ def test_the_page_shows_a_slow_request_a_pressed_run_and_next_outside_the_step()
     # A changed results folder is what Prepare's setup shows from then on.
     assert "setup.data.results_dir = this.view.notebook.results_dir;" in ws
     setup = _js("scimapSetup.js")
-    fold = setup[setup.index("folderFold() {"):setup.index("// -- 4. Review")]
-    assert 'Kit.fold(' not in fold and 'title: "Results folder"' in fold
+    fold = setup[setup.index("folderFold() {"):setup.index("// -- 4. Tissue pieces")]
+    assert 'Kit.fold(' not in fold and "folderBlock(" in fold
+    prepare = _js("scimapPrepare.js")
+    block = prepare[prepare.index("function folderBlock("):prepare.index("// -- done:")]
+    assert 'title: "Results folder"' in block
 
 
 def test_prepare_offers_no_cell_type_role():

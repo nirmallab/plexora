@@ -6834,6 +6834,15 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-cb-arrow:disabled { color: var(--text-muted); cursor: default; opacity: 0.5; }
 .sm-cb-arrow:focus-visible { box-shadow: var(--su-ring); outline: 0; }
 .sm-cb-hint { align-items: center; color: var(--text-muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 3px; margin: 12px 0 0; }
+/* What goes in each bin, said above the two lists, not in a tooltip. */
+.sm-cb-ask { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr); margin: 0 0 12px; }
+.sm-cb-ask-bin { color: var(--text-secondary); display: flex; flex-direction: column; font-size: 12.5px; gap: 2px; line-height: 18px; }
+.sm-cb-ask-bin.is-metadata { grid-column: 3; }
+.sm-cb-ask-bin strong { color: var(--sm-ink); font-size: 13px; font-weight: 650; }
+/* The grip is how a column is moved: always shown, stronger on hover. */
+.sm-cb-handle { opacity: 0.45; }
+.sm-cb-pane.is-over .sm-cb-list { box-shadow: inset 0 0 0 2px var(--sm-primary); }
+@media (max-width: 720px) { .sm-cb-ask { grid-template-columns: minmax(0, 1fr); } .sm-cb-ask-bin.is-metadata { grid-column: auto; } }
 .sm-cb-hint-grip { display: inline-flex; }
 
 /* -- 3. Preprocess -------------------------------------------------------------- */
@@ -11643,3 +11652,36 @@ body .color-swatch-popover { z-index: 1300; }
 .sm-related-line { align-items: center; border-top: 1px solid var(--sm-rule); display: flex; flex-wrap: wrap; font-size: 12px; gap: 6px 14px; padding-top: 10px; }
 .sm-related-actions { align-items: center; border-top: 1px solid var(--sm-rule); display: flex; gap: 10px; padding-top: 10px; }
 .sm-related-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+/* Prepare's setup: Tissue pieces as a step (scimapSetup.js stepPieces), the data card's panel in a card of its own. */
+.sm-kit-card.is-pieces .sm-dc-more.sm-pieces { background: none; border-bottom: 0; padding: 16px 18px 18px; }
+/* Pixel size on the Columns form; read from the image when there is one. */
+.sm-setup-pixel-known { align-items: baseline; display: inline-flex; font-size: 13px; gap: 2px; white-space: nowrap; }
+/* The setup's look for tissue pieces: the notebook's progress block, without a running step's indent. */
+.sm-kit-card.is-pieces-progress .sm-kit-card-body { padding: 18px 20px 16px; }
+.sm-kit-card.is-pieces-progress .sm-progress { padding: 0 0 6px; }
+/* Results folder, a settings row of Preprocess: the path across the row, at the height of the setup's inputs. */
+.sm-setup-folder { align-items: center; display: flex; gap: 8px; min-width: 0; }
+.sm-setup-folder .sm-path-field { border-radius: 8px; height: 36px; max-width: none; min-width: 0; }
+.sm-setup-folder .sm-path-field:hover { border-color: var(--border-strong); }
+.sm-setup-folder .sm-btn { flex: none; height: 36px; }
+
+/* Tissue pieces panel (scimapPieces.js): the choice as three cards, the chosen one checked; each image a
+   card of its own, its map framed on a backdrop so two images' pieces never read as one row. */
+.sm-pieces .sm-qr-cyc-options { gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-top: 4px; }
+.sm-pieces .sm-qr-cyc-opt { border-color: var(--border-subtle); border-radius: 10px; gap: 4px; padding: 14px 16px; text-align: left; }
+.sm-pieces .sm-qr-cyc-opt:hover:not(:disabled) { border-color: var(--border-strong); }
+.sm-pieces .sm-qr-cyc-opt.is-on { background: var(--su-shade, #f4f6fa); border-color: var(--sm-primary); box-shadow: 0 0 0 1px var(--sm-primary); }
+.sm-pieces .sm-qr-cyc-opt-title { color: var(--sm-ink); width: 100%; }
+.sm-pieces-on {
+    align-items: center; background: var(--sm-primary); border-radius: 50%; color: var(--surface-1); display: inline-flex;
+    height: 18px; justify-content: center; margin-left: auto; width: 18px;
+}
+.sm-pieces .sm-qr-pieces-grid { gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); margin-top: 10px; }
+.sm-pieces .sm-qr-pieces-img { background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: 10px; gap: 10px; padding: 10px; }
+.sm-pieces-mapbox { align-items: center; background: var(--surface-0, #f6f7f9); border-radius: 8px; display: flex; height: 150px; justify-content: center; padding: 12px; }
+.sm-pieces .sm-qr-pieces-map { aspect-ratio: auto; background: none; height: 100%; max-width: 100%; object-fit: contain; width: auto; }
+.sm-pieces .sm-qr-pieces-img figcaption { gap: 6px; padding: 0 2px 2px; }
+.sm-pieces .sm-qr-pieces-img .sm-qr-select { height: 34px; margin: 0; }
+.sm-pieces .sm-qr-pieces-row { align-items: flex-start; font-size: 12px; line-height: 17px; }
+.sm-pieces .sm-qr-pieces-swatch { margin-top: 3px; }

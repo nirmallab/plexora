@@ -26,6 +26,7 @@ let UNRESOLVABLE = {};     // folded type name -> which of its markers the panel
 let ALIAS = {};            // folded other names of a marker -> the panel's channel
 let STATE_SUGGEST = [];    // "Name: rule" states worth offering on this panel
 let RELATIONS = [];        // [text, source] relations the knowledge base proposes (Advanced)
+let GATE_STEP = false;    // the notebook's Gate step has run (its Done saved GMM gates): the ungated note says so
 let GATES = {};           // {channel: {gated: [project], missing: [project], low, by, status}} (gates.marker_status)
 let KB_MARKERS = [];       // [canonical, [other names], class] for every knowledge-base marker (the marker search)
 let GATED = null;          // the markers with a gate (the step's cell.gated); null: not known
@@ -59,7 +60,7 @@ function setData(d) {
   STATE_SUGGEST = d.states || STATE_IDEAS.map(([n, ms]) => { const hit = [...new Set(ms.map(has).filter(Boolean))]; return hit.length ? `${n}: ${hit.slice(0, 2).map((m) => m + "+").join(", ")}` : null; }).filter(Boolean);
   RELATIONS = d.relations || [];
   KB_MARKERS = d.kbMarkers || KB_MARKERS;
-  GATES = d.gates || {};
+  GATES = d.gates || {}; GATE_STEP = !!d.gate_step;
   KB_TREE = parseIndented(KB_TEXT);
   KB_STATES = d.kbStates || [];
   KB = {};
@@ -406,7 +407,7 @@ function customUngated() {
 }
 function noGate(g) {
   return S.ungated === "gmm" ? { lvl: "warn", m: `No gate for ${g.join(", ")}: GMM fits one` }
-    : { lvl: "bad", m: `No gate yet for ${g.join(", ")}. Set it in Gating, or use GMM gates` };
+    : { lvl: "bad", m: `No manual gate for ${g.join(", ")}. Use GMM gates, or set it in Gating` };
 }
 function problemsOf(n, p) {
   const out = [];
@@ -748,6 +749,9 @@ async function setContext(which, v) {
   if (S.route === "custom" && SHEET && BL === L) { refresh(); toast(changed.length ? `${changed.length} cell type${changed.length > 1 ? "s" : ""} changed · ${changed.join(", ")}` : "No cell types changed"); }
   renderStep();
 }
+/** What "(likely)" means on a call, in the words the result's Check these list uses (labelbasis.py). */
+const LIKELY_TIP = "A likely call is named from its own markers although a parent marker reads negative "
+  + "(a CD8 T cell that is CD45-negative), so it is less certain. Merged, it counts as the type itself.";
 function settingsPop(anchor) {
   const s = S.settings;
   const html = `<div class="set">
@@ -757,7 +761,8 @@ function settingsPop(anchor) {
     <div class="line"><span>Knowledge-base states</span><button class="tog${s.kbStates ? " on" : ""}" data-k="kbStates" aria-label="Knowledge-base states"></button></div>
     <div class="line"><span>Suggestions</span><button class="tog${s.ghosts ? " on" : ""}" data-k="ghosts" aria-label="Suggestions"></button></div>
     <div class="hr"></div><div class="sec">Labels</div>
-    <div class="lbl3"><label>Unknown<input type="text" id="ctb-lU" value="${esc(s.unknown)}"></label><label>Conflict<input type="text" id="ctb-lC" value="${esc(s.conflict)}"></label><label>Likely<input type="text" id="ctb-lL" value="${esc(s.likely)}"></label></div>
+    <div class="lbl3"><label>Unknown<input type="text" id="ctb-lU" value="${esc(s.unknown)}"></label><label>Conflict<input type="text" id="ctb-lC" value="${esc(s.conflict)}"></label><label>Likely<input type="text" id="ctb-lL" value="${esc(s.likely)}"${s.likely === "" ? " disabled" : ""}></label></div>
+    <div class="line"><span data-tip="${esc(LIKELY_TIP)}">Merge likely calls into their type</span><button class="tog${s.likely === "" ? " on" : ""}" id="ctb-lMerge" aria-label="Merge likely calls into their type"></button></div>
     <div class="hr"></div>
     <div class="line"><span>Borderline cells <span class="exp">Experimental</span></span><button class="tog${s.borderline ? " on" : ""}" data-k="borderline" aria-label="Borderline cells"></button></div>
     ${s.borderline ? `<div class="rel">${RELATIONS.map(([r, src]) => `<div>${esc(r)}<span class="src">${esc(src)}</span></div>`).join("")}<div style="font-family:var(--sans)"><button class="lnk" style="margin-left:-6px;font-size:11px">${OLI.plus}Relation</button></div></div>` : ""}
@@ -768,6 +773,7 @@ function settingsPop(anchor) {
     sm.querySelectorAll("button").forEach((b) => b.onclick = () => { s.mode = b.textContent; sm.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); placeThumb(sm); save(); });
     // a switch flips where it stands (so its knob slides); only Borderline changes what the popover holds
     d.querySelectorAll(".tog").forEach((b) => b.onclick = () => { const k = b.dataset.k; s[k] = !s[k]; b.classList.toggle("on", s[k]); if (k === "borderline") settingsPop(anchor); refresh(); if (k === "kb") checkSoon(CUR); });
+    d.querySelector("#ctb-lMerge").onclick = () => { s.likely = s.likely === "" ? " (likely)" : ""; save(); settingsPop(anchor); };
     [["lU", "unknown"], ["lC", "conflict"], ["lL", "likely"]].forEach(([id, k]) => d.querySelector("#ctb-" + id).oninput = (e) => { s[k] = e.target.value; save(); });
     const t = d.querySelector("#ctb-advT"), m = d.querySelector("#ctb-advM");
     d.querySelector("#ctb-advTog").onclick = () => { S.advOpen = !S.advOpen; settingsPop(anchor); };
@@ -1453,9 +1459,13 @@ function ungatedNote(open) {
     return `<div class="ctb-ungated ok"><p><b>GMM gates</b> for ${names}. The result names them.</p>
       <button class="lnk" id="ctb-ugUndo">Set gates instead</button></div>`;
   }
-  return `<div class="ctb-ungated"><p><b>${n} marker${n === 1 ? "" : "s"} without a gate</b>: ${names}.${where}</p>
-    <div class="row-actions"><button class="btn primary" id="ctb-ugSet">Set gates</button>
-      <button class="btn" id="ctb-ugGmm" data-tip="SCIMAP Pro fits a gate for each by GMM (Gaussian mixture)">Use GMM gates</button></div></div>`;
+  // No gate set by hand: GMM gates are the ready answer (owner 2026-12-11), the first button; after a Gate step
+  // the note says they are the same automatic gates it set.
+  const gmmTip = "SCIMAP Pro fits a gate for each by GMM (Gaussian mixture)";
+  return `<div class="ctb-ungated"><p><b>No manual gate for ${n} marker${n === 1 ? "" : "s"}</b>: ${names}.${where}
+    ${GATE_STEP ? "Use the GMM gates set automatically, as in the Gate step?" : "Use GMM gates set automatically?"}</p>
+    <div class="row-actions"><button class="btn primary" id="ctb-ugGmm" data-tip="${gmmTip}">Use GMM gates</button>
+      <button class="btn" id="ctb-ugSet">Set gates</button></div></div>`;
 }
 /* A marker's gate, as the Markers tab says it: missing in some images, none at all, or its threshold and who set
    it (on hover); the button opens gating in the viewer on that marker. */
@@ -1945,7 +1955,7 @@ async function loadData(L) {
   const matches = L.S ? L.S.match : (L.values && L.values.matches) || null;
   const fresh = !L.S && !("tissue" in (L.values || {})) && !("disease" in (L.values || {}));
   try {
-    const d = await call(L, "tree", { tissue: st.tissue || null, disease: st.disease || null, matches, fresh });
+    const d = await call(L, "tree", { tissue: st.tissue || null, disease: st.disease || null, matches, fresh, cell: L.cell && L.cell.id });
     L.data = { panel: d.panel || [], kbText: d.text || "", kbStates: d.kbStates || [], match: d.match || [], unresolvable: d.unresolvable, unused: d.unused, reads: d.reads || [],
       kbMarkers: d.kbMarkers || [], sample: d.sample || {}, gates: d.gates || {}, fresh };
     L.error = null;

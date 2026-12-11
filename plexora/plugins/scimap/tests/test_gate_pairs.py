@@ -24,7 +24,7 @@ WORK = {"path": "unused.h5ad", "markers": PANEL, "layers": ["raw", "X"], "images
 
 
 def _setup(monkeypatch, document):
-    monkeypatch.setattr(notebooks, "_embedding_work", lambda nb: (document, dict(WORK)))
+    monkeypatch.setattr(notebooks, "_embedding_work", lambda nb, *_a: (document, dict(WORK)))
     monkeypatch.setattr(notebooks, "_reading", lambda path: contextlib.nullcontext())
     monkeypatch.setattr(gatestep, "_images", lambda d, w: [{"name": "imgA", "project": "imgA"}])
     monkeypatch.setattr(gatestep, "_viewer_state", lambda project: {"status": {}, "revision": "r1"})

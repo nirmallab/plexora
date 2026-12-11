@@ -339,10 +339,13 @@ def logged(work, layer) -> bool:
     return layer != "raw" and "log" in str(layer).lower()
 
 
-def setup(notebook_id, layer=None, log=None) -> dict:
+def setup(notebook_id, layer=None, log=None, cell_id=None) -> dict:
+    """What the Gate step's page draws, on the data the step works on (`cell_id`): a step on a subset sees only
+    the subset's images and cells, the ones its Done saves (2026-12-11: a piece whose every cell failed quality
+    was offered and GMM-gated on All cells, then dropped by the save, and stayed "not applied yet")."""
     from plexora.plugins.scimap.server import notebooks
 
-    document, work = notebooks._embedding_work(notebook_id)
+    document, work = notebooks._embedding_work(notebook_id, cell_id)
     layers = list(work.get("layers") or ["X"])
     d_layer, d_log = defaults(work)
     chosen = layer in layers          # the person's choice; else the step picks
@@ -415,6 +418,8 @@ def setup(notebook_id, layer=None, log=None) -> dict:
         "stored": stored,
         "status": status,
         "revision": revision,
+        # The step's data, for the page's caches: a subset rebuilt is new values.
+        "data_stamp": f"{work.get('data_id') or 'main'}:{work.get('mtime') or ''}",
         "savable": savable,
         "reason": why,
         "switch": switch,
@@ -429,7 +434,7 @@ def setup(notebook_id, layer=None, log=None) -> dict:
 _GMM_LOCK = threading.Lock()
 
 
-def gmm(notebook_id, markers, layer=None, log=None) -> dict:
+def gmm(notebook_id, markers, layer=None, log=None, cell_id=None) -> dict:
     """`{marker: {image: gate}}`: SCIMAP Pro's `tl.gmmGate` on the step's
     values, per image, on the copy held in memory (the file is not written).
     A proposal only: the page shows it to accept; nothing is saved here."""
@@ -441,7 +446,7 @@ def gmm(notebook_id, markers, layer=None, log=None) -> dict:
     sm = scimappro()
     if not hasattr(sm.tl, "gmmGate"):
         raise ValueError("This SCIMAP Pro has no tl.gmmGate; update SCIMAP Pro to propose gates.")
-    document, work = notebooks._embedding_work(notebook_id)
+    document, work = notebooks._embedding_work(notebook_id, cell_id)
     known = set(work.get("markers") or [])
     wanted = [m for m in markers if m in known]
     if not wanted:
@@ -514,7 +519,7 @@ def spec(which, opts, work) -> dict:
                        "hline": None, "vline": None, "_log": log}}
 
 
-def draw(notebook_id, which, opts) -> dict:
+def draw(notebook_id, which, opts, cell_id=None) -> dict:
     """One of the step's plots as the page draws it: `{figure}` or `{error}`."""
     import inspect
     import json
@@ -525,7 +530,7 @@ def draw(notebook_id, which, opts) -> dict:
 
     if which not in ("dist", "two"):
         raise RunError("invalid_input", "The Gate cells plots are dist and two.")
-    document, work = notebooks._embedding_work(notebook_id)
+    document, work = notebooks._embedding_work(notebook_id, cell_id)
     markers = set(work.get("markers") or [])
     if opts.get("marker") not in markers or (which == "two" and opts.get("markerB") not in markers):
         raise RunError("invalid_input", "Choose markers of the working file.")
@@ -631,4 +636,5 @@ def plan(document, work, p, image_column) -> dict:
             "label": "gateSummary", "before": before,
             # `inputs` names the columns a step reads (staleness): none here.
             "inputs": {},
-            "gate": {"layer": layer, "log": log, "images": columns, "markers": gated}}
+            # `held`: every image of the step's data, so a change for one it does not hold is dropped after.
+            "gate": {"layer": layer, "log": log, "images": columns, "markers": gated, "held": sorted(images)}}

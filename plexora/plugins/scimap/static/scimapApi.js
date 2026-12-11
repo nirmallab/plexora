@@ -36,7 +36,7 @@ window.ScimapApi = (function () {
     // thin moving bar under the top bar, so a slow read never looks like a
     // stall. Background polls (QUIET) never show it.
     const BUSY_AFTER = 400;
-    const QUIET = /^\/api\/(stamp|status|licence|overlay)\b/;
+    const QUIET = /^\/api\/(stamp|status|licence|overlay)\b|\/pieces\/early\b/;
     let pending = 0;
     let busyTimer = 0;
     let busyNode = null;
@@ -227,6 +227,9 @@ window.ScimapApi = (function () {
         dataCard: (id, body) => request("POST", nb(id) + "/data-card", body || {}),
         // Prepare's Tissue pieces (server/pieces.py): `{answers?, apply?}`, and one image's map of its pieces.
         pieces: (id, body) => request("POST", nb(id) + "/pieces", body || {}),
+        // Before the first Prepare: the background look for tissue pieces (server/piecesearly.py), started when
+        // it has not run for the columns as they are; `start: false` only asks.
+        piecesEarly: (id, start) => request("GET", nb(id) + "/pieces/early" + (start === false ? "?start=0" : "")),
         piecesUrl: (id, image, size, stamp) => url(nb(id) + "/pieces.png?image=" + encodeURIComponent(image)
             + "&size=" + (size || 360) + "&v=" + encodeURIComponent(stamp || "")),
         data: (id) => request("GET", nb(id) + "/data"),

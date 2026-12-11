@@ -490,6 +490,16 @@ def notebook_pieces(notebook_id):
     return _ok(**pieces.answer(notebook_id, answers, apply=bool(body.get("apply"))))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/pieces/early", methods=["GET"])
+@_guarded
+def notebook_pieces_early(notebook_id):
+    """Tissue pieces before the first Prepare (piecesearly.py): where the background look stands, started when
+    it has not run for the columns as they are. `{status, done, total, stage, pieces?}`."""
+    from plexora.plugins.scimap.server import piecesearly
+
+    return _ok(**piecesearly.status(notebook_id, start=request.args.get("start") != "0"))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/pieces.png", methods=["GET"])
 @_guarded
 def notebook_pieces_map(notebook_id):
@@ -673,7 +683,7 @@ def notebook_project_columns(notebook_id, name):
     from plexora.plugins.scimap.server import data
 
     document = store.load(notebook_id)
-    if name not in document["context"]["projects"]:
+    if name not in document["context"]["projects"] and name not in data.piece_projects(document):
         raise RunError("invalid_input", f"{name} is not part of this notebook's data.")
     return _ok(project=data.project_columns(name))
 
@@ -993,7 +1003,7 @@ def gate_setup(notebook_id):
 
     log = request.args.get("log")
     return _ok(setup=gatestep.setup(notebook_id, request.args.get("layer") or None,
-                                    None if log is None else log == "1"))
+                                    None if log is None else log == "1", cell_id=request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/objects/check", methods=["GET"])
@@ -1329,7 +1339,8 @@ def gate_draw(notebook_id):
 
     body = _body()
     opts = body.get("opts") if isinstance(body.get("opts"), dict) else {}
-    return _ok(figure=gatestep.draw(notebook_id, str(body.get("view") or ""), opts))
+    return _ok(figure=gatestep.draw(notebook_id, str(body.get("view") or ""), opts,
+                                    cell_id=body.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/gate/gmm", methods=["GET"])
@@ -1343,7 +1354,7 @@ def gate_gmm(notebook_id):
     log = request.args.get("log")
     try:
         found = gatestep.gmm(notebook_id, markers, layer=request.args.get("layer") or None,
-                             log=None if log is None else log == "1")
+                             log=None if log is None else log == "1", cell_id=request.args.get("cell") or None)
     except ValueError as exc:
         raise RunError("not_available", str(exc)) from exc
     return _ok(gmm=found)
@@ -1353,7 +1364,7 @@ def gate_gmm(notebook_id):
 @_guarded
 def gate_values(notebook_id):
     return _binary(notebooks.gate_values(notebook_id, request.args.get("marker") or "",
-                                         request.args.get("layer") or None))
+                                         request.args.get("layer") or None, request.args.get("cell") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/embedding/identity", methods=["GET"])
@@ -1672,7 +1683,9 @@ def notebook_page():
         kind, ref = "dataset", request.args["dataset"]
     elif request.args.get("project"):
         kind, ref = "project", request.args["project"]
-    else:
+    elif request.args.get("new") != "1":
+        # `?new=1` alone is New notebook: the page where the data is chosen or added, never the latest
+        # notebook of the project the viewer has open (owner, 2026-12-11).
         loaded = _loaded_datasource()
         if loaded:
             kind, ref = "project", loaded
@@ -1766,7 +1779,8 @@ def celltypes_tree(notebook_id):
     from plexora.plugins.scimap.server import gates, notebooks, phenostep
 
     body = _body()
-    document, work = notebooks._embedding_work(notebook_id)
+    # The step's own data (a subset such as Passed quality): its gates are asked of the images it holds.
+    document, work = notebooks._embedding_work(notebook_id, body.get("cell") or None)
     sample = gates.sample_context(document)
     tissue, disease = body.get("tissue") or None, body.get("disease") or None
     if body.get("fresh") and not tissue and not disease:
@@ -1774,7 +1788,10 @@ def celltypes_tree(notebook_id):
     matches = body.get("matches") if isinstance(body.get("matches"), dict) else None
     found = _phenocall(lambda: phenostep.builder_data(work, tissue=tissue, disease=disease, matches=matches),
                        "workflow", "match_markers")
-    return _ok(panel=list(work.get("markers") or []), sample=sample, gates=gates.marker_status(document), **found)
+    gate_step = any(c.get("tool") == "gate" and (c.get("run") or {}).get("status") == "done"
+                    for c in document.get("cells") or [])
+    return _ok(panel=list(work.get("markers") or []), sample=sample, gates=gates.marker_status(document, work),
+               gate_step=gate_step, **found)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/markers", methods=["GET"])

@@ -177,6 +177,11 @@ def sync(document) -> dict:
     context = document.get("context") or {}
     if context.get("kind") != "dataset":
         return document
+    from plexora.plugins.scimap.server import pieceprojects
+
+    if pieceprojects.making(document.get("id")):
+        # Piece projects pass through this dataset while they are made: not a change of its members.
+        return document
     try:
         found = ctx.dataset(context["id"])
     except ctx.ContextError:
@@ -382,6 +387,19 @@ def _answers(name):
             "pixel": info.get("pixel_size_effective")}
 
 
+def piece_projects(document) -> set:
+    """The viewer projects of this notebook's split pieces (pieceprojects.py): part of its data after the split,
+    every later step names a piece by its own project."""
+    held = dict(((document or {}).get("working") or {}).get("piece_projects") or {})
+    try:
+        from plexora.plugins.scimap.server import notebooks
+
+        held.update((notebooks.work_of(document) or {}).get("piece_projects") or {})
+    except Exception:  # noqa: BLE001 -- the file unreadable: the notebook's copy of its record
+        pass
+    return {str(v) for v in held.values() if v}
+
+
 def edit_project(notebook_id, name, edits) -> dict:
     """Save the Columns step to the project itself -- and to every project
     named in `edits["projects"]` (tables with the same columns, sorted once)."""
@@ -390,9 +408,15 @@ def edit_project(notebook_id, name, edits) -> dict:
     document = store.load(notebook_id)
     edits = edits or {}
     names = list(dict.fromkeys([name] + [n for n in edits.get("projects") or [] if n]))
+    pieces = piece_projects(document)
     for each in names:
-        if each not in document["context"]["projects"]:
+        if each not in document["context"]["projects"] and each not in pieces:
             raise RunError("invalid_input", f"{each} is not part of this notebook's data.")
+    if any(each in pieces for each in names) and             any(edits.get(k) not in (None, "", []) for k in ("roles", "markers", "metadata", "table_src", "single_image")):
+        # A piece's viewer project holds a table written from the working file: Prepare reads its image's.
+        raise RunError("invalid_input", f"{next(e for e in names if e in pieces)} is a piece of a split image: "
+                                        "its columns are its image's, set in Prepare data. Only its pixel size "
+                                        "is its own.")
     roles = edits.get("roles")
     if roles is not None:
         roles = {k: (v or None) for k, v in roles.items()
@@ -430,7 +454,8 @@ def edit_project(notebook_id, name, edits) -> dict:
     # the image's ask is gone, and each done step that measured a length says "Data changed" (its `coords`
     # facet holds the pixel sizes, facets.py), with Keep as is and Run again. A spatial step's "Set pixel size"
     # and the Columns step both save through here.
-    columns = any(before[e] is None or before[e]["columns"] != after[e]["columns"] for e in names)
+    columns = any(before[e] is None or before[e]["columns"] != after[e]["columns"] for e in names
+                  if e not in pieces)
     sizes = {e: after[e]["pixel"] for e in names
              if after[e] is not None and (before[e] is None or before[e]["pixel"] != after[e]["pixel"])}
 
@@ -439,7 +464,8 @@ def edit_project(notebook_id, name, edits) -> dict:
             lineage.mark_done([c for c in doc["cells"] if c["tool"] == "prepare"], f"{edited}'s data was edited.")
         held = (doc.get("working") or {}).get("pixel_size")
         if sizes and isinstance(held, dict):
-            held.update({e: v for e, v in sizes.items() if e in held})
+            # A piece's viewer project is recorded under its own name (pieceprojects.sizes), added if it was not.
+            held.update({e: v for e, v in sizes.items() if e in held or e in pieces})
     store.mutate(notebook_id, change)
     return view(notebook_id)
 

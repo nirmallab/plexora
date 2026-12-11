@@ -1794,7 +1794,12 @@ window.ScimapCells = (function () {
         return h("div.sm-check-these", null, h("span.sm-check-title", null, "Check these"),
             h("ul", null, lines.map((line) => h("li", null, computedPill(), h("span", null, line.text),
                 line.marker ? h("button.sm-btn-link.sm-check-gate", { type: "button",
-                    onclick: () => openGate(cell, ctx, line.marker) }, "Open the " + line.marker + " gate") : null))));
+                    onclick: () => openGate(cell, ctx, line.marker) }, "Open the " + line.marker + " gate") : null,
+                // "(likely)" calls counted as their type: the builder's Merge likely calls, then run again
+                line.combine && (cell.params || {}).likely !== "" ? h("button.sm-btn-link.sm-check-gate", { type: "button",
+                    "data-tooltip": "Run again with each likely call counted as its type (no \"(likely)\" label)",
+                    onclick: () => { ctx.setParams(cell.id, { likely: "" }, true); ctx.run(cell.id); } },
+                    "Combine with their types") : null))));
     }
 
     /** The notebook's gate step on `marker`; with none yet, a gate step is added on it, on this step's data. */

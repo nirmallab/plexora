@@ -77,24 +77,28 @@ def build(document, work) -> dict:
     column = work.get("image_column") or "imageid"
     values = [str(v) for v in work.get("images") or []]
     counts = {str(k): int(v) for k, v in (work.get("image_counts") or {}).items()}
+
+    def parent_project(parent):
+        """The notebook's project an image split into pieces was read from."""
+        if parent in named and named[parent] in projects:
+            return named[parent]
+        if parent in projects:
+            return parent
+        return projects[0] if len(projects) == 1 else None
+
     entries = []
     for value in values:
         parent = split.get(value)
         if value in own:
+            # `project` is where the viewer shows the piece; `source` the notebook's project its cells were read
+            # from, which holds what Prepare reads (its columns, its pixel size). Data settings go to `source`.
             entries.append({"value": value, "project": own[value], "n_cells": counts.get(value), "status": MATCHED,
                             "how": f"its own viewer project, a piece of {parent} split into separate samples",
-                            "display": value, "parent": parent})
+                            "display": value, "parent": parent, "source": parent_project(parent)})
             continue
         if parent is not None and value not in links["values"]:
-            if parent in named and named[parent] in projects:
-                project = named[parent]
-            elif parent in projects:
-                project = parent
-            elif len(projects) == 1:
-                project = projects[0]
-            else:
-                project = None
-            entries.append({"value": value, "project": project, "n_cells": counts.get(value),
+            project = parent_project(parent)
+            entries.append({"value": value, "project": project, "source": project, "n_cells": counts.get(value),
                             "status": MATCHED if project else UNMATCHED,
                             "how": f"a piece of {parent}, split into separate samples" if project
                             else "no project of this name", "display": value, "parent": parent})
@@ -109,7 +113,7 @@ def build(document, work) -> dict:
             project, status, how = projects[0], ASSUMED, "the notebook's only project"
         else:
             project, status, how = None, UNMATCHED, "no project of this name"
-        entries.append({"value": value, "project": project, "n_cells": counts.get(value),
+        entries.append({"value": value, "project": project, "source": project, "n_cells": counts.get(value),
                         "status": status, "how": how, "display": value})
     per = {}
     for project in projects + [p for p in dict.fromkeys(own.values()) if p not in projects]:
@@ -124,7 +128,11 @@ def build(document, work) -> dict:
         else:
             primary = None
         parents = {split.get(v) for v in mine}
-        if not mine:
+        moved = [e["value"] for e in entries if e.get("source") == project and e["project"] != project]
+        if not mine and moved:
+            # Every image of it split into pieces with viewer projects of their own: its cells are there.
+            status = "split"
+        elif not mine:
             status = "none"
         elif len(mine) == 1 and (mine[0] not in split or mine[0] in own):
             status = "one"
@@ -134,6 +142,8 @@ def build(document, work) -> dict:
         else:
             status = "several" if primary else "unresolved"
         per[project] = {"values": mine, "primary": primary, "status": status}
+        if moved:
+            per[project]["pieces"] = moved
         if status == "pieces":
             per[project].update(shows=list(mine), parent=next(iter(parents)))
     for entry in entries:
@@ -156,6 +166,24 @@ def project_of(document, work, value) -> str | None:
         if entry["value"] == value:
             return entry["project"]
     return None
+
+
+def source_of(document, work, project) -> str | None:
+    """The notebook project whose data settings (columns, pixel size) `project` stands for: itself when it is
+    one of the notebook's, its image's project when it is a piece's own viewer project, else None."""
+    project = str(project)
+    if project in _projects(document):
+        return project
+    for entry in build(document, work)["entries"]:
+        if entry["project"] == project and entry.get("source"):
+            return entry["source"]
+    return None
+
+
+def pieces_of(document, work, project) -> list:
+    """The viewer projects of the pieces of `project`'s images (pieceprojects.py), each made once."""
+    return list(dict.fromkeys(e["project"] for e in build(document, work)["entries"]
+                              if e.get("source") == str(project) and e["project"] and e["project"] != str(project)))
 
 
 def values_of(document, work, project) -> list:

@@ -141,7 +141,7 @@ window.ScimapLibrary = (function () {
         const count = h("span.sm-lib-count", null, "Loading…");
         const list = h("div.project-results.project-grid.sm-lib-grid", { role: "list", "aria-label": "Notebooks" });
         const create = (id) => h("button.btn.btn-primary.open-project-create", { type: "button", id: id || null,
-            onclick: () => ws.go(ws.base + "/notebook") }, h("span.fas.fa-plus"), " New notebook…");
+            onclick: () => ws.go(ws.base + "/notebook?new=1") }, h("span.fas.fa-plus"), " New notebook…");
         const empty = h("div.open-project-state", { hidden: true }, h("span.fas.fa-book.open-project-state-icon"),
             h("p", null, "No notebooks yet"),
             h("p.sm-lib-hint", null, "Start one from a cell table, or from a project or dataset in Plexora."), create());

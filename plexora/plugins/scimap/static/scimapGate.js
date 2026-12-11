@@ -72,10 +72,17 @@ window.ScimapGate = (function () {
     const shared = { identity: null, identityStamp: null, values: new Map(), figures: new Map(),
         gmm: new Map(), gmmBusy: new Set() };
 
+    /** The step's own data, named on every request: a step on a subset reads, fits and draws the subset's cells,
+     *  the ones its Done saves, never All cells (2026-12-11). `stamp` begins with the step's id. */
+    function cellOf(stamp) {
+        return String(stamp || "").split("|")[0];
+    }
+
     function identity(stamp) {
         if (!shared.identity || shared.identityStamp !== stamp) {
             shared.identityStamp = stamp;
-            shared.identity = binary("/embedding/identity").catch((err) => { shared.identity = null; throw err; });
+            shared.identity = binary("/embedding/identity?cell=" + encodeURIComponent(cellOf(stamp)))
+                .catch((err) => { shared.identity = null; throw err; });
         }
         return shared.identity;
     }
@@ -86,7 +93,8 @@ window.ScimapGate = (function () {
         if (!shared.values.has(key)) {
             if (shared.values.size > 16) shared.values.delete(shared.values.keys().next().value);
             shared.values.set(key, binary("/gate/values?marker=" + encodeURIComponent(marker) +
-                (layer && layer !== "X" ? "&layer=" + encodeURIComponent(layer) : "")).then((got) => {
+                (layer && layer !== "X" ? "&layer=" + encodeURIComponent(layer) : "") +
+                "&cell=" + encodeURIComponent(cellOf(stamp))).then((got) => {
                 const raw = got.arrays.values;
                 const out = log ? new Float32Array(raw.length) : raw;
                 let max = -Infinity;
@@ -130,7 +138,7 @@ window.ScimapGate = (function () {
         if (!wanted.length) return;
         wanted.forEach((m) => shared.gmmBusy.add(key + "|" + m));
         try {
-            const q = new URLSearchParams({ markers: wanted.join(","), log: g.p.log ? "1" : "0" });
+            const q = new URLSearchParams({ markers: wanted.join(","), log: g.p.log ? "1" : "0", cell: cellOf(view.stamp) });
             if (g.p.layer) q.set("layer", g.p.layer);
             const answer = await json("/gate/gmm?" + q.toString());
             wanted.forEach((m) => { table[m] = (answer.gmm || {})[m] || {}; });
@@ -420,10 +428,13 @@ window.ScimapGate = (function () {
      *  images and not others keeps only the rest). True when any went. */
     function dropSaved(g) {
         let dropped = false;
+        // An image the step's data does not hold (a subset none of its cells passed into): its change can never
+        // be applied, so it is not "not applied yet" (2026-12-11).
+        const held = new Set(((g.setup && g.setup.images) || []).map((i) => i.name));
         changedMarkers(g).forEach((m) => {
             Object.entries(g.p.drafts[m]).forEach(([img, d]) => {
                 const now = stored(g, m, img);
-                if (d.clear ? now === null : now !== null && same(now, Number(d.value))) {
+                if ((held.size && !held.has(img)) || (d.clear ? now === null : now !== null && same(now, Number(d.value)))) {
                     delete g.p.drafts[m][img];
                     dropped = true;
                 }
@@ -634,7 +645,7 @@ window.ScimapGate = (function () {
         const stamp = (ctx.working() || {}).mtime || ctx.stamp() || "";
         const key = [g.p.layer || "", g.p.log === null ? "" : g.p.log ? 1 : 0, stamp, g.gatesStamp || ""].join("|");
         if (g.setupKey !== key || !g.setup) {
-            const query = new URLSearchParams();
+            const query = new URLSearchParams({ cell: view.cell.id });
             if (g.p.layer) query.set("layer", g.p.layer);
             if (g.p.log !== null) query.set("log", g.p.log ? "1" : "0");
             const answer = await json("/gate/setup?" + query.toString());
@@ -659,7 +670,8 @@ window.ScimapGate = (function () {
                 return load(view);
             }
         }
-        view.stamp = stamp;
+        // The step's id first (`cellOf`), then its data's own stamp: a subset rebuilt reads new values.
+        view.stamp = [view.cell.id, stamp, g.setup.data_stamp || ""].join("|");
         paint(view);
     }
 
@@ -1351,7 +1363,7 @@ window.ScimapGate = (function () {
         if (!shared.figures.has(key)) {
             if (shared.figures.size > 40) shared.figures.delete(shared.figures.keys().next().value);
             shared.figures.set(key, json("/gate/draw", { method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ view: which, opts }) }).then((answer) => answer.figure)
+                body: JSON.stringify({ view: which, opts, cell: cellOf(view.stamp) }) }).then((answer) => answer.figure)
                 .catch((err) => { shared.figures.delete(key); throw err; }));
         }
         return shared.figures.get(key);

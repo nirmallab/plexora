@@ -146,3 +146,21 @@ def test_the_samples_tab_lists_every_notebook(client):
     # On the Samples page the dialog is core's, as every tab's delete is.
     assert "window.PlexoraConfirm.choose({" in lib
     assert "window.PlexoraSamplesTabs.notebooks = { mount };" in lib
+
+
+def test_new_notebook_opens_the_data_page_not_the_open_projects_notebook(client, tmp_path, monkeypatch):
+    """Samples > Single-cell analysis > New notebook opened the latest notebook of the project the viewer had
+    loaded (owner, 2026-12-11). `?new=1` alone is the page where the data is chosen or added."""
+    from plexora.plugins.scimap.server import routes
+
+    nb = _notebook(client, tmp_path, "tonsil")
+    project = store.load(nb)["context"]["id"]
+    monkeypatch.setattr(routes, "_loaded_datasource", lambda: project)
+    # Bare: still the open project's notebook, as before.
+    bare = client.get("/plugins/scimap/notebook")
+    assert bare.status_code == 302 and nb in bare.headers["Location"]
+    # New notebook: the data page itself, no redirect into a notebook.
+    new = client.get("/plugins/scimap/notebook?new=1")
+    assert new.status_code == 200
+    js = (Path(__file__).resolve().parents[1] / "static" / "scimapLibrary.js").read_text(encoding="utf-8")
+    assert 'ws.base + "/notebook?new=1"' in js

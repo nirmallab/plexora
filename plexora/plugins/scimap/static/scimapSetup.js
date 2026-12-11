@@ -1,6 +1,7 @@
 // Prepare data as a guided setup: a full page in four steps (the data, its
 // columns, how the values are read, a review) before the working AnnData is
-// made.
+// made, and a fifth, Tissue pieces, before Review once Prepare has found an
+// image of more than one piece (it lands there right after such a run).
 //
 // Until the data is prepared the notebook is this page; afterwards the
 // Prepare step's cog opens it again on Review. It opens on the first step
@@ -24,6 +25,9 @@ window.ScimapSetup = (function () {
         { id: "data", label: "Data" },
         { id: "columns", label: "Columns" },
         { id: "preprocess", label: "Preprocess" },
+        // Shown once Prepare has read the data and found an image with more than one piece of tissue
+        // (pieces.py): the pieces are found from where the cells sit, so not before.
+        { id: "pieces", label: "Tissue pieces" },
         { id: "review", label: "Review" },
     ];
     const TABLE_NAME = /\.(csv|tsv|txt|parquet|pq|h5ad)$/i;
@@ -109,7 +113,7 @@ window.ScimapSetup = (function () {
         constructor(ws) {
             this.ws = ws;
             this.state = { step: null, seen: new Set(), drafts: {}, group: 0, sample: false, notice: null,
-                picked: new Set(), samplesOpen: null, advanced: false, more: false, marked: null };
+                picked: new Set(), samplesOpen: null, advanced: false, marked: null, afterRun: false };
             this.data = null;
             this.plan = null;
             this.board = null;
@@ -160,6 +164,7 @@ window.ScimapSetup = (function () {
             if (this.dropOff) this.dropOff();
             this.dropOff = null;
             if (window.ScimapUi) window.ScimapUi.close();
+            clearTimeout(this.earlyTimer);
             this.main = null;
         }
 
@@ -171,7 +176,7 @@ window.ScimapSetup = (function () {
                 this.editing = null;
                 let asked = this.wanted || remembered(this.nb.id);
                 if (asked === "samples") { asked = "data"; this.state.samplesOpen = true; }
-                this.state.step = STEPS.some((s) => s.id === asked) ? asked : this.firstStep();
+                this.state.step = this.visible().some((s) => s.id === asked) ? asked : this.firstStep();
                 this.state.seen.add(this.state.step);
             }
             remember(this.nb.id, this.state.step);
@@ -179,9 +184,54 @@ window.ScimapSetup = (function () {
         }
 
         async load() {
-            const answer = await API.data(this.nb.id);
+            // The look for tissue pieces is asked about with the data, so the steps are right from the start.
+            const [answer] = await Promise.all([API.data(this.nb.id), this.pollEarly({ quiet: true })]);
             this.adoptData(answer.data);
             return this.data;
+        }
+
+        // -- tissue pieces before the first Prepare (server/piecesearly.py) -----------
+        //
+        // Looked for in the background as soon as the columns are settled; asked again after every change
+        // (the server keys the look by the columns and the files, so an unchanged setup costs one stat per
+        // table). While it runs the step shows a progress bar; the answer replaces it when it lands.
+
+        /** Ask where the look stands, starting it when needed; polls on while it runs. */
+        async pollEarly(opts) {
+            const o = opts || {};
+            if ((this.ws.view.working || {}).exists) { this.early = null; return; }
+            if (this.earlyAsking) { this.earlyAgain = true; return; }
+            this.earlyAsking = true;
+            clearTimeout(this.earlyTimer);
+            const before = this.early;
+            try {
+                this.early = await API.piecesEarly(this.nb.id);
+            } catch (err) {
+                this.early = { status: "failed", error: err.message };
+            } finally {
+                this.earlyAsking = false;
+            }
+            const busy = ["queued", "running"].includes(this.early.status);
+            if (busy && this.main) this.earlyTimer = setTimeout(() => this.pollEarly(), 1000);
+            if (this.earlyAgain) { this.earlyAgain = false; this.pollEarly(); }
+            if (o.quiet || !this.main || !this.data || this.running) return;
+            this.earlyChanged(before);
+        }
+
+        earlyChanged(before) {
+            const was = before || {};
+            const now = this.early || {};
+            const same = was.status === now.status && JSON.stringify(was.pieces || null) === JSON.stringify(now.pieces || null);
+            if (same && this.state.step === "pieces" && this.earlyBar) { this.earlyBar(now); return; }
+            if (same) return;
+            this.paintRail();
+            if (this.state.step === "pieces" || this.state.step === "review") { this.paintStage(); }
+            this.paintFoot();
+        }
+
+        /** Whether the look is under way (the step shows its progress). */
+        earlyBusy() {
+            return Boolean(this.early && ["queued", "running"].includes(this.early.status)) && !(this.ws.view.working || {}).exists;
         }
 
         adoptData(data) {
@@ -214,6 +264,25 @@ window.ScimapSetup = (function () {
             const cell = this.prepare;
             if (cell && cell.state === "done" && this.running && (cell.run || {}).run_id !== this.runFrom) {
                 this.running = false;
+                // Prepare found images of more than one piece of tissue: asked here, before the notebook opens,
+                // so every step measures the final images.
+                const P = this.pieceInfo();
+                if (P && !(P.missing || []).length && !P.answers_pending && !P.refused && (P.projects_missing || []).length) {
+                    // Answered before Prepare and written by it: only the pieces' own viewer projects are left
+                    // to make, which needs no question: made from the step the person is on (no jump to
+                    // Tissue pieces and back).
+                    this.state.afterRun = true;
+                    this.finishPieces({ quiet: true });
+                    return;
+                }
+                if (this.piecesOpen()) {
+                    this.state.afterRun = true;
+                    this.state.step = "pieces";
+                    this.state.seen.add("pieces");
+                    remember(this.nb.id, "pieces");
+                    this.paint("next");
+                    return;
+                }
                 this.ws.closeSetup({ done: true });
                 return;
             }
@@ -243,7 +312,28 @@ window.ScimapSetup = (function () {
         }
 
         visible() {
-            return STEPS;
+            const show = this.pieceInfo() || this.earlyBusy() || this.state.step === "pieces";
+            return show ? STEPS : STEPS.filter((s) => s.id !== "pieces");
+        }
+
+        /** The Tissue pieces question when an image holds more than one piece; else null. Before the first
+         *  Prepare it is the background look's (piecesearly.py), after it the data card's `pieces` row
+         *  (pieces.prepared). */
+        pieceInfo() {
+            if (!(this.ws.view.working || {}).exists) {
+                const P = this.early && this.early.status === "done" ? this.early.pieces : null;
+                return P && (P.multi || []).length ? P : null;
+            }
+            const card = this.ws.view.data_card;
+            const row = card && (card.rows || []).find((r) => r.key === "pieces");
+            const P = row && row.pieces;
+            return P && (P.multi || []).length ? P : null;
+        }
+
+        /** Whether the pieces still want an answer or an Apply. */
+        piecesOpen() {
+            const P = this.pieceInfo();
+            return Boolean(P && ((P.missing || []).length || P.pending));
         }
 
         groups() {
@@ -317,6 +407,11 @@ window.ScimapSetup = (function () {
             if (runs.length && d.cap && d.cells > d.cap) {
                 out.push({ step: "review", licence: true, text: "A Xenium run of " + n(d.cells) + " cells needs a license; Starter reads up to " + n(d.cap) + " cells." });
             }
+            // Before the first Prepare: what the pieces are is decided before the data is made.
+            const early = !(this.ws.view.working || {}).exists && this.pieceInfo();
+            if (early && (early.missing || []).length) {
+                out.push({ step: "pieces", text: "Say what the tissue pieces are in " + plural(early.missing.length, "image") + "." });
+            }
             const chosen = ((this.prepare && this.prepare.params) || {}).log;
             (d.problems || []).forEach((text) => {
                 if (/columns first|no cell table/i.test(text)) return;
@@ -339,6 +434,7 @@ window.ScimapSetup = (function () {
 
         needs(step) {
             if (this.problemsIn(step).length) return true;
+            if (step === "pieces") return this.piecesOpen();
             if (step === "columns") {
                 return this.groups().some((g) => !g.anndata && (g.rows[0].suggested || []).length);
             }
@@ -538,6 +634,7 @@ window.ScimapSetup = (function () {
             if (this.editing) return this.doneEdit();
             if (step === "review") return this.run();
             if (this.blocked()) return;
+            if (step === "pieces" && this.state.afterRun) return this.finishPieces();
             if (step === "columns") {
                 const groups = this.groups();
                 if (this.state.group < groups.length - 1) {
@@ -579,7 +676,46 @@ window.ScimapSetup = (function () {
                 const missing = draft.missing || [];
                 if (missing.length) return "Choose the " + listWords(missing.map((m) => ROLE_WORDS[m] || m)) + " column";
             }
+            if (step === "pieces" && this.earlyBusy()) return "Still looking for tissue pieces";
+            if (step === "pieces" && (this.state.afterRun || !(this.ws.view.working || {}).exists)) {
+                const P = this.pieceInfo();
+                const k = P ? (P.missing || []).length : 0;
+                if (k) return "Say what the pieces are in " + plural(k, "image");
+                if (P && P.refused) return "These answers cannot be applied: see above";
+            }
             return "";
+        }
+
+        /** Right after Prepare: apply the pieces' answers if they are not in the data yet (or make the viewer
+         *  projects of pieces already split), then open the notebook. */
+        async finishPieces(o = {}) {
+            if (this.saving) return;
+            const P = this.pieceInfo();
+            if (this.piecesOpen() || (P && (P.projects_missing || []).length)) {
+                this.saving = true;
+                // Right after the run, without a question: the run screen stays up through this last stage, so
+                // no other step flashes by before the notebook opens.
+                this.finishing = Boolean(o.quiet);
+                if (this.finishing) this.paint();
+                else this.paintFoot("Applying the tissue pieces…");
+                let ok = false;
+                try {
+                    const a = await API.pieces(this.nb.id, { answers: P.answers || {}, apply: true });
+                    if (a.view) this.ws.apply(a.view);
+                    ok = true;
+                } catch (err) {
+                    this.ws.toast((err && err.message) || "The tissue pieces could not be applied.");
+                    this.state.step = "pieces";
+                    return;
+                } finally {
+                    this.saving = false;
+                    this.finishing = false;
+                    if (this.main && !ok) this.paint();
+                    else if (this.main && !o.quiet) { this.paintStage(); this.paintFoot(); }
+                }
+            }
+            this.state.afterRun = false;
+            this.ws.closeSetup({ done: true });
         }
 
         /** Save the Columns step's drafts to the projects. `confirm` saves a
@@ -664,6 +800,10 @@ window.ScimapSetup = (function () {
             this.state.marked = null;
             this.state.refused = null;
             this.runFrom = cell.run && cell.run.run_id;
+            const P = this.pieceInfo();
+            this.runPieces = P ? (Object.values(P.answers || {}).includes("separate") ? "split" : "found") : null;
+            this.runAt = -1;
+            this.runStarted = null;
             this.running = true;
             this.paint();
             this.ws.run(cell.id, body);
@@ -706,6 +846,9 @@ window.ScimapSetup = (function () {
             this.paintRail();
             this.paintStage(dir);
             this.paintFoot();
+            // Columns being edited are not saved yet: the look waits for them rather than read stale ones.
+            const editing = this.state.step === "columns" && Object.values(this.state.drafts).some((d) => d && d.dirty);
+            if (!editing && !this.running) this.pollEarly();
         }
 
         paintTop() {
@@ -767,11 +910,12 @@ window.ScimapSetup = (function () {
             if (this.board) { this.board.destroy(); this.board = null; }
             if (this.dropOff) { this.dropOff(); this.dropOff = null; }
             if (window.ScimapUi) window.ScimapUi.close();
-            const step = this.running ? "running" : this.state.step;
+            const step = this.running || this.finishing ? "running" : this.state.step;
             const node = h("section.sm-setup-step", { "data-guide": "setup.step:" + step, "aria-live": "off" });
             try {
                 ({ data: () => this.stepData(node), columns: () => this.stepColumns(node),
-                    preprocess: () => this.stepPreprocess(node), review: () => this.stepReview(node),
+                    preprocess: () => this.stepPreprocess(node), pieces: () => this.stepPieces(node),
+                    review: () => this.stepReview(node),
                     running: () => this.stepRunning(node) })[step]();
             } catch (err) {
                 console.error(err); // eslint-disable-line no-console
@@ -807,7 +951,7 @@ window.ScimapSetup = (function () {
         paintFoot(busyText) {
             if (!this.foot || !this.data) return;
             this.foot.innerHTML = "";
-            if (this.running) {
+            if (this.running || this.finishing) {
                 this.foot.classList.add("is-hidden");
                 return;
             }
@@ -863,7 +1007,9 @@ window.ScimapSetup = (function () {
                     onclick: () => this.run() }, icon("play", "xs"), h("span", null, "Prepare data"));
             } else {
                 const groups = this.groups();
-                const label = step === "columns" && this.state.group < groups.length - 1 ? "Next table" : "Next";
+                const label = step === "columns" && this.state.group < groups.length - 1 ? "Next table"
+                    : step === "pieces" && this.state.afterRun ? (this.piecesOpen() ? "Apply and open the notebook" : "Open the notebook")
+                        : "Next";
                 primary = h("button.sm-btn.sm-btn-primary.sm-setup-go", { type: "button", disabled: Boolean(why) || this.saving || null,
                     "data-guide": "setup.next", onclick: () => this.next() }, h("span", null, label), icon("chevR", "xs"));
             }
@@ -963,6 +1109,7 @@ window.ScimapSetup = (function () {
                 onclick: (e) => { e.stopPropagation(); this.ws.menu(e.currentTarget, [
                     { label: "View in tissue", icon: "tv", onSelect: () => { window.location.href = this.ws.viewerHref(r.project); } },
                     r.has_table ? null : { label: "Import a table into " + r.project + "…", icon: "upload", onSelect: () => this.importInto(r.project) },
+                    r.has_table && TABULAR.includes(r.type) ? { label: "Replace the table file…", icon: "swap", onSelect: () => this.replaceTable(r.project) } : null,
                     { sep: true },
                     { label: "Remove from this analysis", icon: "trash", disabled: !dataset, onSelect: () => this.removeMany([r.project]) },
                 ].filter(Boolean)); } }, icon("dots"));
@@ -1298,43 +1445,47 @@ window.ScimapSetup = (function () {
                     this.paintRail();
                 },
             });
-            node.append(this.moreFold(group));
+            node.append(this.pixelCard(group));
         }
 
-        moreFold(group) {
+        /** Pixel size, on the form itself: distances, radii and the scale bar read it. A project with an image
+         *  takes it from the image, so it is shown, not asked. */
+        pixelCard(group) {
             const first = group.rows[0];
-            const fold = Kit.fold({ label: "Advanced", hint: (first.image ? "" : "Pixel size · ") + (group.rows.length === 1 ? "table file" : ""),
-                open: this.state.more, onToggle: (v) => { this.state.more = v; },
-                content: () => {
-                    const draft = this.draftOf(group);
-                    const box = h("div.sm-setup-rows");
-                    if (!first.image) {
-                        const pixel = Kit.input({ value: draft.pixel_size ?? "", placeholder: "—", label: "Pixel size, µm per pixel", className: "is-num" });
-                        pixel.input.inputMode = "decimal";
-                        pixel.input.addEventListener("change", () => {
-                            const v = pixel.input.value.trim();
-                            this.state.drafts[group.key] = Object.assign({}, this.draftOf(group), { pixel_size: v === "" ? null : v, dirty: true });
-                            this.paintFoot();
-                        });
-                        box.append(Kit.row({ title: "Pixel size", desc: "µm per pixel, for distances and the scale bar.",
-                            control: h("div.sm-setup-inline", null, pixel.node, h("span.sm-muted", null, "µm")) }));
-                    }
-                    if (group.rows.length === 1) {
-                        box.append(Kit.row({ title: "Table file", desc: Kit.path(draft.table_src || first.src),
-                            control: h("button.sm-btn.sm-btn-sm", { type: "button", onclick: async () => {
-                                const picker = window.PlexoraPathPicker || window.PlexoraFileExplorer;
-                                if (!picker || typeof picker.pick !== "function") return;
-                                const chosen = await picker.pick({ mode: "file", title: "Choose the new cell table", start: first.src });
-                                const path = chosen && (typeof chosen === "string" ? chosen : chosen.path || chosen[0]);
-                                if (!path) return;
-                                this.state.drafts[group.key] = Object.assign({}, this.draftOf(group), { table_src: path, dirty: true });
-                                const ok = await this.saveColumns(false);
-                                if (ok) this.paint();
-                            } }, h("span", null, "Replace…")) }));
-                    }
-                    return box;
-                } });
-            return h("div.sm-kit-card.is-fold", null, fold.node);
+            const draft = this.draftOf(group);
+            if (first.image && first.pixel_size) {
+                return Kit.card({ className: "is-pixel" }, Kit.row({ icon: "distance", title: "Pixel size",
+                    desc: "Read from the image. Distances, radii and the scale bar use it.",
+                    control: h("span.sm-setup-pixel-known", null, h("strong", null, String(first.pixel_size)),
+                        h("span.sm-muted", null, " µm per pixel")) }));
+            }
+            const pixel = Kit.input({ value: draft.pixel_size ?? "", placeholder: "e.g. 0.325", label: "Pixel size, µm per pixel", className: "is-num" });
+            pixel.input.inputMode = "decimal";
+            pixel.input.addEventListener("change", () => {
+                const v = pixel.input.value.trim();
+                this.state.drafts[group.key] = Object.assign({}, this.draftOf(group), { pixel_size: v === "" ? null : v, dirty: true });
+                this.paintFoot();
+            });
+            return Kit.card({ className: "is-pixel" }, Kit.row({ icon: "distance", title: "Pixel size",
+                desc: "µm per pixel, when X and Y are in pixels. Distances, radii and the scale bar use it. Often 0.325 at 20×. Leave it empty if X and Y are already in µm.",
+                control: h("div.sm-setup-inline", null, pixel.node, h("span.sm-muted", null, "µm")) }));
+        }
+
+        /** Point a project at a new cell table (its columns are read again). */
+        async replaceTable(project) {
+            const row = (this.data.rows || []).find((r) => r.project === project);
+            const picker = window.PlexoraPathPicker || window.PlexoraFileExplorer;
+            if (!row || !picker || typeof picker.pick !== "function") return;
+            const chosen = await picker.pick({ mode: "file", title: "Choose the new cell table", start: row.src });
+            const path = chosen && (typeof chosen === "string" ? chosen : chosen.path || chosen[0]);
+            if (!path) return;
+            try {
+                const answer = await API.editProject(this.nb.id, project, { table_src: path, projects: [project] });
+                this.adoptData(answer.data);
+                this.ws.apply(answer.view);
+                this.paint();
+                this.ws.toast(project + " reads " + String(path).split(/[\\/]/).pop() + " now.");
+            } catch (err) { this.ws.toast(err.message); }
         }
 
         anndataColumns(group) {
@@ -1392,7 +1543,7 @@ window.ScimapSetup = (function () {
             const counts = this.counts();
             const tab = this.tabular();
             this.head(node, "Preprocess the values", counts ? "Counts are kept as they are; the next steps normalize them."
-                : tab.length ? "Choose the markers to analyze and how the intensities are read." : "The file is read as it is.");
+                : tab.length ? "Choose where the results go, the markers to analyze and how the intensities are read." : "The file is read as it is.");
             const common = (this.data.markers && this.data.markers.common) || [];
             const list = h("div.sm-setup-settings");
             this.countNodes = [];
@@ -1422,7 +1573,8 @@ window.ScimapSetup = (function () {
                     desc: n(this.data.cells) + " cells is over the Starter limit. A random sample (seed 0, recorded with the file), or add a license.",
                     control: h("label.sm-setup-switch", null, sw.node, state) }));
             }
-            node.append(list, this.folderFold());
+            // Where everything goes comes first: the working file is made there.
+            node.append(this.folderFold(), list);
         }
 
         markersRow() {
@@ -1586,11 +1738,72 @@ window.ScimapSetup = (function () {
             const d = this.data;
             // In plain sight, not under Advanced: where the results go is a
             // choice people make, not a setting they hunt for.
-            return Kit.card({ title: "Results folder" }, h("div.sm-kit-card-body", null,
-                window.ScimapPrepare.folderBlock(cell, this.ctx(), d)));
+            // A settings row (scimapPrepare.js folderBlock), first on the step, as Markers and Marker names below it.
+            return h("div.sm-setup-settings", null, window.ScimapPrepare.folderBlock(cell, this.ctx(), d));
         }
 
-        // -- 4. Review ----------------------------------------------------------------
+        // -- 4. Tissue pieces (only when Prepare found some) ----------------------------
+        //
+        // The same panel the data card used (scimapPieces.js): the decision on top, each image's pieces on a
+        // map below. Its answers are auto-saved as they are chosen; right after Prepare the footer applies
+        // them and opens the notebook, later the panel's own Apply does.
+
+        stepPieces(node) {
+            this.earlyBar = null;
+            if (this.earlyBusy()) {
+                this.head(node, "Tissue pieces", "Looking for images that hold more than one piece of tissue, from where the cells sit.");
+                node.append(this.earlyProgress());
+                return;
+            }
+            const P = this.pieceInfo();
+            const k = P ? P.multi.length : 0;
+            const failed = this.early && ["failed", "skipped"].includes(this.early.status) && !(this.ws.view.working || {}).exists;
+            this.head(node, "Tissue pieces", k
+                ? "Define how tissue pieces are grouped for sample comparisons and spatial analysis. By default, all pieces "
+                    + "in an image are treated as one sample. Change this if they come from different patients or specimens, "
+                    + "or if you prefer to analyze them as separate samples."
+                : failed ? "Not looked for yet. Prepare data looks for them when it makes the data, and asks here if it finds any."
+                    : "No image holds more than one piece of tissue.");
+            const why = failed && (this.early.reason || this.early.error);
+            if (why) node.append(h("p.sm-setup-small", null, icon("info", "xs"), why));
+            if (!P || !window.ScimapPieces) return;
+            const cell = this.prepare;
+            const ctx = Object.assign({}, this.ctx(), {
+                view: this.ws.view, work: this.ws.view.working || {},
+                // Before Prepare the panel's answers come back as the step's new state.
+                setPieces: (p) => { if (this.early) this.early = Object.assign({}, this.early, { pieces: p }); },
+                rerender: () => { if (this.main && this.state.step === "pieces") { this.paintStage(); this.paintFoot(); this.paintRail(); } },
+            });
+            node.append(Kit.card({ className: "is-pieces" }, window.ScimapPieces.panel(ctx, cell, P)));
+        }
+
+        /** The look's progress: images done of all, filled as each one is (the notebook's own bar). */
+        earlyProgress() {
+            const what = h("span.sm-progress-what");
+            const count = h("span.sm-progress-time");
+            const fill = h("span.sm-bar-fill");
+            const bar = h("span.sm-bar.sm-progress-bar", { role: "progressbar", "aria-label": "Looking for tissue pieces",
+                "aria-valuemin": "0", "aria-valuemax": "100" }, fill);
+            const paint = (e) => {
+                const total = Number(e.total) || 0;
+                const done = Number(e.done) || 0;
+                const f = total ? Math.max(0, Math.min(1, done / total)) : null;
+                bar.classList.toggle("is-determinate", f !== null);
+                fill.style.transform = "scaleX(" + (f || 0) + ")";
+                if (f !== null) bar.setAttribute("aria-valuenow", String(Math.round(f * 100)));
+                what.textContent = e.status === "queued" ? (e.stage || "Waiting for the step that is running")
+                    : e.stage || "Reading the cell positions";
+                count.textContent = total ? done + " of " + plural(total, "image") : "";
+            };
+            paint(this.early || {});
+            this.earlyBar = paint;
+            return Kit.card({ className: "is-pieces-progress" }, h("div.sm-kit-card-body", null,
+                h("div.sm-progress", null, h("div.sm-progress-line", null, what, count), bar),
+                h("p.sm-setup-small", null, icon("info", "xs"),
+                    "This runs in the background and reads only the positions. You can go back and change anything meanwhile.")));
+        }
+
+        // -- 5. Review ----------------------------------------------------------------
 
         stepReview(node) {
             const d = this.data;
@@ -1659,6 +1872,15 @@ window.ScimapSetup = (function () {
                 : h("span.sm-muted", null, "None · optional"),
             cols.length ? edit("data", { samples: true }) : h("button.sm-btn.sm-btn-sm.sm-btn-quiet.sm-setup-edit", { type: "button", onclick: () => this.edit("data", { samples: true }) }, icon("plus", "xs"), h("span", null, "Add")),
             "samples");
+            const P = this.pieceInfo();
+            if (P) {
+                const words = { separate: "separate samples", same: "pieces of one sample", one: "not separate" };
+                const said = Array.from(new Set(Object.values(P.answers || {}))).map((a) => words[a]).filter(Boolean);
+                const left = (P.missing || []).length;
+                line("layers", "Tissue pieces", h("span", null, h("strong", null, plural(P.multi.length, "image") + " of several pieces"),
+                    h("span.sm-muted", null, " · " + (left ? plural(left, "image") + " to answer" : said.join(", ") + (P.answers_pending ? " · not applied yet" : "")))),
+                edit("pieces"), "pieces");
+            }
             const tags = h("div.sm-setup-tags");
             if (this.counts()) tags.append(h("span.sm-setup-tag", null, "Counts kept as they are"));
             else if (this.tabular().length) {
@@ -1786,21 +2008,32 @@ window.ScimapSetup = (function () {
             if (rows.length > 1) stages.push("Joining the projects");
             else stages.push("Writing the working file");
             if (((d.samples || {}).columns || []).length) stages.push("Adding the sample metadata");
+            // The tissue pieces: looked for in every Prepare; split, and a viewer project made for each piece,
+            // when the Tissue pieces step said separate samples.
+            stages.push("Looking for separate pieces of tissue");
+            if (this.runPieces === "split") stages.push("Writing the tissue pieces");
             stages.push("Asking SCIMAP Pro how to read it");
-            const said = String(job.stage || "");
+            if (this.runPieces === "split") stages.push("Making a viewer project for each piece");
+            const said = this.finishing ? "Making a viewer project for each piece" : String(job.stage || "");
             let at = stages.findIndex((s) => said && (said === s || said.indexOf(s) === 0 || s.indexOf(said) === 0));
-            if (at < 0) at = cell.state === "queued" ? -1 : 0;
+            if (at < 0 && this.finishing) at = stages.length - 1;
+            // A stage this list does not name keeps the furthest one reached: never back to the first file.
+            if (cell.state !== "queued" || this.finishing) at = Math.max(at, this.runAt == null ? 0 : this.runAt, 0);
+            else if (at < 0) at = -1;
+            this.runAt = at;
             const list = h("ol.sm-setup-run");
             stages.forEach((s, i) => list.append(h("li.sm-setup-run-item" + (i < at ? ".is-done" : i === at ? ".is-current" : ""), null,
                 h("span.sm-setup-run-mark", null, i < at ? icon("check", "xs") : i === at ? h("span.sm-spin") : null),
                 h("span", null, s))));
-            const started = job.started_at ? job.started_at * 1000 : Date.now();
+            // The run's own clock, kept through the last stage (made after the run, when it has no job).
+            const started = job.started_at ? job.started_at * 1000 : (this.runStarted || Date.now());
+            this.runStarted = started;
             const clock = h("span.sm-muted");
             const tick = () => { clock.textContent = window.ScimapDom.clock((Date.now() - started) / 1000) + " elapsed"; };
             tick();
             this.ws.ctx().ticker("setup", () => { if (clock.isConnected) tick(); });
-            node.append(Kit.card({ title: cell.state === "queued" ? "Waiting for the step that is running" : "Working",
-                actions: [clock, button("Cancel", { icon: "stop", class: "sm-btn-sm", onclick: () => this.ws.cancel(cell.id) })] },
+            node.append(Kit.card({ title: cell.state === "queued" && !this.finishing ? "Waiting for the step that is running" : "Working",
+                actions: this.finishing ? [clock] : [clock, button("Cancel", { icon: "stop", class: "sm-btn-sm", onclick: () => this.ws.cancel(cell.id) })] },
             h("div.sm-kit-card-body", null, list)));
         }
     }

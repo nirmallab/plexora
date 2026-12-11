@@ -2892,7 +2892,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                         made = working.prepare(document["context"], effective["results_dir"],
                                                sample=effective.get("sample"), say=job.say,
                                                options=effective.get("options"), settle=stoppable.close,
-                                               previous=document.get("working"))
+                                               previous=document.get("working"),
+                                               pieces_draft=((document.get("pieces_draft") or {}).get("answers")))
                 except BaseException:
                     working.discard_partial()
                     raise
@@ -3224,6 +3225,10 @@ def _finish(notebook_id, cell_id, run):
             lineage.clear(cell)
             if cell["tool"] == "gate":
                 _drop_saved_drafts(cell, run)
+                if (document.get("workflow") or {}).get("mode") == "guided" and not (run.get("params") or {}).get("only"):
+                    # Done applied every gate: the step folds, and its Next (Open next step) is the way on
+                    # (owner, 2026-12-11). One marker applied to view it keeps the step open.
+                    cell["collapsed"] = True
             if cell["tool"] == "subset":
                 _register_subset(document, cell, run, previous)
             if cell["tool"] == "prepare":
@@ -3683,6 +3688,17 @@ def delete_notebooks(ids, data=False) -> dict:
             if library["projects"] and key not in {k for k, _ in libraries}:
                 libraries.append((key, library))
     folders = {d.get("results_dir") for d in documents.values()}
+    # The viewer projects of each notebook's split pieces (pieceprojects.py): theirs alone, deleted with them.
+    pieces = []
+    for document in documents.values():
+        try:
+            record = work_of(document)
+        except Exception:  # noqa: BLE001 -- the file unreadable: the notebook's copy of its record
+            record = {}
+        held = {**((document.get("working") or {}).get("piece_projects") or {}),
+                **((record or {}).get("piece_projects") or {})}
+        if held:
+            pieces.append((document, (document.get("working") or {}).get("path"), sorted(set(held.values()))))
     deleted = []
     for notebook_id in documents:
         shutil.rmtree(store.cache_dir(notebook_id), ignore_errors=True)
@@ -3701,6 +3717,15 @@ def delete_notebooks(ids, data=False) -> dict:
         except OSError as exc:
             kept.append({"name": f["name"], "path": f["path"], "by": [], "why": exc.strerror or str(exc)})
     library = {"removed": [], "kept": []}
+    from plexora.plugins.scimap.server import pieceprojects
+
+    for document, path, projects in pieces:
+        # Kept while a notebook left works on the same data file: its pieces are those projects too.
+        users = sharing.users(path) if path else []
+        if users:
+            library["kept"] += [{"kind": "project", "name": p, "by": [u["title"] for u in users]} for p in projects]
+            continue
+        library["removed"] += [{"kind": "project", "name": p} for p in pieceprojects.forget(document, projects)]
     for _key, each in libraries:
         gone, stays = _delete_library(each, skip=set(deleted))
         library["removed"] += gone
@@ -3921,15 +3946,26 @@ def subset_evaluate(notebook_id, nodes, selected=None, describe=None) -> bytes:
     return embedding.pack(meta, arrays)
 
 
+def _images_refused(run, marker) -> set:
+    """The images whose `marker` gate the viewer refused in this run (kept as changes, with the reason)."""
+    return {str(r.get("image")) for r in run.get("receipts") or []
+            if str(r.get("marker")) == str(marker) and r.get("status") not in ("written", "unchanged")}
+
+
 def _drop_saved_drafts(cell, run):
     """Gate cells: a gate the viewer took (or already had) is no longer an
     unsaved change; one it refused (locked, changed since, not convertible)
     stays, with the reason on the step."""
     done = {(str(r.get("marker")), str(r.get("image"))) for r in run.get("receipts") or []
             if r.get("status") in ("written", "unchanged")}
+    # The images the save could write: the step's data holds no other (a subset none of an image's cells
+    # passed into), so a change there is dropped, never left as "not applied yet" (2026-12-11).
+    saved = ((run.get("effective") or {}).get("gate") or {})
+    held = set(map(str, saved.get("held") or ()))
     drafts = dict((cell.get("params") or {}).get("drafts") or {})
     for marker in list(drafts):
-        per = {img: v for img, v in (drafts[marker] or {}).items() if (marker, img) not in done}
+        per = {img: v for img, v in (drafts[marker] or {}).items()
+               if (marker, img) not in done and (not held or img in held or img in _images_refused(run, marker))}
         if per:
             drafts[marker] = per
         else:
@@ -5685,14 +5721,15 @@ def embedding_color(notebook_id, column, layer=None, cell_id=None, data_id=None)
     return embedding.pack(meta, [("values", values)])
 
 
-def gate_values(notebook_id, marker, layer=None) -> bytes:
+def gate_values(notebook_id, marker, layer=None, cell_id=None) -> bytes:
     """One marker's value per cell in `layer`, for the Gate cells step's live
-    plots and counts (the cells' images come from `embedding_identity`)."""
+    plots and counts (the cells' images come from `embedding_identity`), on the
+    data the step `cell_id` works on."""
     import numpy as np
 
     from plexora.plugins.scimap.server import embedding
 
-    _, work = _embedding_work(notebook_id)
+    _, work = _embedding_work(notebook_id, cell_id)
     try:
         with _reading(work["path"]):
             values = embedding.marker_values(work, marker, layer)

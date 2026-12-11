@@ -49,7 +49,9 @@ stages:
   # Before naming: the clusters on a UMAP help name them. Optional: UMAP is slow on very large data.
   - {id: umap, title: See the labels on a UMAP, module: umap, requires: [identity], optional: true}
   - {id: name_groups, title: Name the clusters, module: name_groups, requires: [identity], when: {column: {role: clusters}}}
-  - {id: expression, title: Check the labels by expression, module: expression, requires: [identity], optional: true}
+  # Not after Cell types from gates: its result has the heatmap and the marker views (owner 2026-12-11).
+  - {id: expression, title: Check the labels by expression, module: expression, requires: [identity], optional: true,
+     when: {not: {gates: {min: 1}}}}
   - {id: composition, title: What the tissue is made of, module: composition, requires: [identity]}
   - {id: distance, title: How far apart the types are, module: distance, requires: [identity]}
   - {id: interaction, title: Who is next to whom, module: interaction, requires: [identity]}

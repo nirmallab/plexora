@@ -45,7 +45,10 @@ def _image_sizes(document, work) -> dict:
         entries = images.build(document, work)["entries"]
     except Exception:  # noqa: BLE001 -- no mapping, no per-image sizes
         return {}
-    return {str(e["value"]): _number(pixel.get(e.get("project"))) for e in entries}
+    # Each image's own project: a split piece's is its viewer project (pieceprojects.py), recorded with the size
+    # it was made with; a record from before that falls back to the project its cells were read from.
+    return {str(e["value"]): _number(pixel.get(e.get("project"))) or _number(pixel.get(e.get("source")))
+            for e in entries}
 
 
 def _fmt(value) -> str:

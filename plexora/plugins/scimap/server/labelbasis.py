@@ -157,8 +157,11 @@ def parent_negative_line(found) -> dict | None:
         which = ", ".join(m["marker"] for m in marks[:PARENT_TYPES]) + f" or {more} more"
     else:
         which = " or ".join(m["marker"] for m in marks) if marks else "a parent marker"
-    line = {"kind": "computed",
-            "text": f"Named although {which} {'read' if more > 0 else 'reads'} negative, so labelled (likely): {named} "
+    # `combine`: the result offers to rerun with these counted as their type (the builder's Merge likely calls,
+    # `likely: ""`; owner 2026-12-11).
+    line = {"kind": "computed", "combine": True,
+            "text": f"Likely calls, named from their own markers although {which} "
+                    f"{'read' if more > 0 else 'reads'} negative: {named} "
                     f"({k:,} {'cell' if k == 1 else 'cells'}, {_pct(k / n if n else 0)})."}
     if len(marks) == 1:
         channels = marks[0].get("channels") or []
