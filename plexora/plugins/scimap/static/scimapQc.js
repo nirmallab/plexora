@@ -1,7 +1,8 @@
 // SCIMAP notebook: Check quality's QC review, a full-screen sheet (ScimapSheet) over the notebook.
 //
 // Check quality's findings, one at a time: what each is, how big, where, the cells themselves, and a decision.
-// Detection (Overview) -> inspection and decision (one page per finding) -> final review (Summary) -> Apply.
+// Detection (Overview) -> tissue pieces (when an image holds more than one) -> inspection and decision (one page
+// per finding) -> final review (Summary) -> Apply.
 // Decisions are a draft kept on the step (the `set_review` op, a moment after each change, undoable); nothing
 // leaves the data until Apply, which makes or updates the one "Passed quality" Subset step (server: qcreview.py).
 // Every count follows the draft at once: ScimapQcModel recounts the ledger's rows, overlap counted once.
@@ -15,6 +16,8 @@ window.ScimapQc = (function () {
     const API = () => window.ScimapApi;
     const KEY = (nbId) => "scimap.qcreview.open." + nbId;
     const OVERVIEW = "overview", SUMMARY = "summary";
+    // The Tissue pieces page (ScimapQcPieces) and the finding it holds: fragments are decided there, nowhere else.
+    const PIECES = "pieces", FRAGMENTS = "fragments";
 
     let open_ = null;
 
@@ -173,7 +176,7 @@ window.ScimapQc = (function () {
             finding: (fid) => (S.ledger.findings || []).find((f) => f.id === fid) || null,
             title: (fid) => { const f = api.finding(fid); return f ? f.title : fid; },
             neighbors: (fid) => {
-                const list = S.ledger.findings || [];
+                const list = (S.ledger.findings || []).filter((f) => f.group !== PIECES);
                 const i = list.findIndex((f) => f.id === fid);
                 return { prev: i > 0 ? list[i - 1].id : OVERVIEW, next: i >= 0 && i < list.length - 1 ? list[i + 1].id : SUMMARY };
             },
@@ -203,6 +206,12 @@ window.ScimapQc = (function () {
             viewInTissue: (fid, image) => viewInTissue(fid, image),
             moveCutoff: (fid, value) => moveCutoff(fid, value),
             apply: () => apply(),
+            // Tissue pieces: what the page shows, where the answers stand, applying them, the fragment size.
+            pieces: () => (S.data && S.data.pieces) || null,
+            piecesState: () => piecesState(),
+            piecesUrl: (image, under, drop, size) => API().reviewPiecesUrl(nbId, cellId, image, under, drop, size, S.data.run_id),
+            applyPieces: () => applyPieces(),
+            setUnder: (value) => setUnder(value),
             useSuggestions: () => {
                 const next = M().withSuggestions(S.ledger, S.decisions);
                 commit(next);
@@ -248,7 +257,7 @@ window.ScimapQc = (function () {
             S.empty = M().empty(S.ledger);
             S.decisions = JSON.parse(JSON.stringify(review.decisions || {}));
             if (!first) { S.undo = []; S.redo = []; S.cache.clear(); }
-            if (S.route !== OVERVIEW && S.route !== SUMMARY && !api.finding(S.route)) S.route = OVERVIEW;
+            if (S.route !== OVERVIEW && S.route !== SUMMARY && !(S.route === PIECES && hasPieces()) && !api.finding(S.route)) S.route = OVERVIEW;
             recount();
             paintHead();
             paintRail();
@@ -265,43 +274,18 @@ window.ScimapQc = (function () {
             await flush();
             const title = api.title(fid);
             const was = S.data.run_id;
-            const veil = h("div.sm-qr-rerun", { role: "status" }, h("span.sm-qr-spin", { "aria-hidden": "true" }),
-                h("div", null, h("strong", null, "Check quality is running again"),
-                    h("p", null, (value === null ? title + " back on the step's strictness." : "With the new cut-off for " + title.toLowerCase() + ".")
-                        + " Your decisions carry over.")));
             S.rerun = true;
-            main.parentNode.append(veil);
-            const done = (said) => { S.rerun = false; veil.remove(); if (said) ws.toast(said); };
             try {
                 const answer = await API().reviewCutoff(nbId, cellId, { finding: fid, value });
                 if (answer.view) ws.apply(answer.view);
             } catch (err) {
-                done((err && err.message) || "The cut-off could not be changed.");
+                S.rerun = false;
+                ws.toast((err && err.message) || "The cut-off could not be changed.");
                 return;
             }
-            const started = Date.now();
-            const tick = async () => {
-                if (S.closed) { S.rerun = false; return; }
-                const step = (ws.view.notebook.cells || []).find((c) => c.id === cellId);
-                const status = step && step.run && step.run.status;
-                if (status === "failed" || status === "cancelled") {
-                    done("Check quality did not finish" + (step.run.error && step.run.error.message ? ": " + step.run.error.message : ".")
-                        + " The review shows the run before.");
-                    return;
-                }
-                try {
-                    const answer = await API().review(nbId, cellId);
-                    if (answer.review && answer.review.run_id !== was) {
-                        load(answer.review, false);
-                        done(title + ": " + n(((S.imp.findings || {})[fid] || {}).flagged || 0) + " cells flagged "
-                            + (value === null ? "on the step's strictness." : "with the new cut-off."));
-                        return;
-                    }
-                } catch (err) { /* still running: try again */ }
-                if (Date.now() - started > 15 * 60 * 1000) { done("Check quality is still running. Open the review again when it is done."); return; }
-                setTimeout(tick, 1500);
-            };
-            setTimeout(tick, 1200);
+            await rerunVeil(was, value === null ? title + " back on the step's strictness." : "With the new cut-off for " + title.toLowerCase() + ".",
+                () => title + ": " + n(((S.imp.findings || {})[fid] || {}).flagged || 0) + " cells flagged "
+                    + (value === null ? "on the step's strictness." : "with the new cut-off."));
         }
 
         // -- routing ---------------------------------------------------------------------------------------
@@ -312,9 +296,21 @@ window.ScimapQc = (function () {
         }
 
 
+        function hasPieces() {
+            const P = S.data && S.data.pieces;
+            return !!P && ((P.multi || []).length > 0 || Object.keys(P.applied || {}).length > 0 || fragmentsHere());
+        }
+
+        /** Some part of the tissue is under the fragment size, in some image. */
+        function fragmentsHere() {
+            const f = api.finding(FRAGMENTS);
+            return !!f && !(S.empty && S.empty.has(FRAGMENTS));
+        }
+
         function go(route, first) {
             if (!S.ledger) return;
-            S.route = route === SUMMARY || route === OVERVIEW || api.finding(route) ? route : OVERVIEW;
+            if (route === FRAGMENTS && hasPieces()) route = PIECES;
+            S.route = route === SUMMARY || route === OVERVIEW || (route === PIECES && hasPieces()) || api.finding(route) ? route : OVERVIEW;
             keepRoute();
             paintRail();
             paintFoot();
@@ -323,6 +319,7 @@ window.ScimapQc = (function () {
             let page;
             if (S.route === OVERVIEW) page = window.ScimapQcSummary.overview(api);
             else if (S.route === SUMMARY) page = window.ScimapQcSummary.summary(api);
+            else if (S.route === PIECES) page = window.ScimapQcPieces.render(api);
             else page = window.ScimapQcFinding.render(api, api.finding(S.route));
             S.page = page;
             main.append(page.node);
@@ -436,6 +433,14 @@ window.ScimapQc = (function () {
         function paintRail() {
             rail.textContent = "";
             rail.append(railItem(OVERVIEW, "Overview", null, h("span.sm-qr-mark.is-icon", null, icon("list", "xs"))));
+            if (hasPieces()) {
+                const ps = piecesState();
+                const mark = ps.missing.length || ps.pending
+                    ? h("span.sm-qr-mark.is-open", { "aria-label": ps.missing.length ? "Not answered" : "Not applied yet",
+                        "data-tooltip": ps.missing.length ? "Not answered" : "Not applied yet" })
+                    : h("span.sm-qr-mark.is-kept", { "aria-label": "Answered", "data-tooltip": "Answered" }, icon("check", "xs"));
+                rail.append(railItem(PIECES, "Tissue pieces", ps.multi.length ? n(ps.multi.length) : null, mark));
+            }
             const changedIds = new Set(S.data.changed || []);
             (S.data.groups || []).forEach((g) => {
                 const mine = (S.ledger.findings || []).filter((f) => f.group === g.key);
@@ -475,6 +480,101 @@ window.ScimapQc = (function () {
                 bar, h("span.sm-spacer"), action].filter(Boolean));
         }
 
+        // -- tissue pieces ----------------------------------------------------------------------------------
+
+        /** Where the Tissue pieces answers stand (server: pieces.blocked, pending): `{multi, answers, missing,
+         *  wanted, pending, renamed, refused, blocked}`. Not separate changes nothing, so it is never pending. */
+        function piecesState() {
+            const P = (S.data && S.data.pieces) || {};
+            const multi = (P.multi || []).map(String);
+            const answers = Object.assign({}, ((S.decisions || {}).pieces || {}).answers || {});
+            const missing = multi.filter((i) => !answers[i]);
+            const applied = P.applied || {};
+            const wanted = {};
+            Object.keys(applied).forEach((k) => { if (!multi.includes(k)) wanted[k] = applied[k]; });
+            multi.forEach((i) => { if (answers[i] && answers[i] !== "one") wanted[i] = answers[i]; });
+            const keys = Array.from(new Set(Object.keys(applied).concat(Object.keys(wanted)))).sort();
+            const pending = keys.some((k) => applied[k] !== wanted[k]);
+            const renamed = keys.filter((k) => (applied[k] === "separate") !== (wanted[k] === "separate"));
+            const refused = renamed.length ? P.rename_refused || null : null;
+            const blocked = !multi.length ? null : missing.length
+                ? "Say what the tissue pieces are in " + missing.length + " image" + (missing.length === 1 ? "" : "s") + " first, on the Tissue pieces page."
+                : pending ? "The tissue pieces are not applied yet: apply them first, on the Tissue pieces page." : null;
+            return { multi, answers, missing, wanted, pending, renamed, refused, blocked };
+        }
+
+        /** The answers written into the data, then Check quality again (its per-image measures follow the pieces). */
+        async function applyPieces() {
+            if (S.rerun) return;
+            await flush();
+            const was = S.data.run_id;
+            let answer;
+            S.rerun = true;
+            try {
+                answer = await API().reviewPieces(nbId, cellId, piecesState().answers);
+            } catch (err) {
+                S.rerun = false;
+                ws.toast((err && err.message) || "The tissue pieces could not be applied.");
+                return;
+            }
+            if (answer.view) ws.apply(answer.view);
+            if (!answer.changed) {
+                S.rerun = false;
+                const fresh = await API().review(nbId, cellId).catch(() => null);
+                if (fresh && fresh.review && !S.closed) load(fresh.review, false);
+                ws.toast("Tissue pieces: nothing to change in the data.");
+                return;
+            }
+            await rerunVeil(was, "With the tissue pieces applied.", "Tissue pieces applied. Check quality ran again on them.");
+        }
+
+        /** The size under which a part of the tissue is a fragment: kept on the review, the flags counted again. */
+        async function setUnder(value) {
+            await flush();
+            const answer = await ws.op({ op: "set_review", id: cellId, run_id: S.data.run_id, decisions: S.decisions,
+                fragments_under: value }, { quiet: true });
+            if (!answer || S.closed) return;
+            try {
+                const fresh = await API().review(nbId, cellId);
+                if (!S.closed) load(fresh.review, false);
+            } catch (err) {
+                ws.toast((err && err.message) || "The fragments could not be counted again.");
+            }
+        }
+
+        /** The veil while Check quality runs again, then the review read again (as after a cut-off moves). */
+        function rerunVeil(was, why, said) {
+            return new Promise((resolve) => {
+                const veil = h("div.sm-qr-rerun", { role: "status" }, h("span.sm-qr-spin", { "aria-hidden": "true" }),
+                    h("div", null, h("strong", null, "Check quality is running again"), h("p", null, why + " Your decisions carry over.")));
+                S.rerun = true;
+                main.parentNode.append(veil);
+                const done = (text) => { S.rerun = false; veil.remove(); if (text) ws.toast(text); resolve(); };
+                const started = Date.now();
+                const tick = async () => {
+                    if (S.closed) { S.rerun = false; resolve(); return; }
+                    const step = (ws.view.notebook.cells || []).find((c) => c.id === cellId);
+                    const status = step && step.run && step.run.status;
+                    if (status === "failed" || status === "cancelled") {
+                        done("Check quality did not finish" + (step.run.error && step.run.error.message ? ": " + step.run.error.message : ".")
+                            + " The review shows the run before.");
+                        return;
+                    }
+                    try {
+                        const answer = await API().review(nbId, cellId);
+                        if (answer.review && answer.review.run_id !== was) {
+                            load(answer.review, false);
+                            done(typeof said === "function" ? said() : said);
+                            return;
+                        }
+                    } catch (err) { /* still running: try again */ }
+                    if (Date.now() - started > 15 * 60 * 1000) { done("Check quality is still running. Open the review again when it is done."); return; }
+                    setTimeout(tick, 1500);
+                };
+                setTimeout(tick, 1200);
+            });
+        }
+
         // -- outward -------------------------------------------------------------------------------------
 
         async function viewInTissue(fid, image) {
@@ -495,6 +595,8 @@ window.ScimapQc = (function () {
 
         async function apply() {
             await flush();
+            const blocked = piecesState().blocked;
+            if (blocked) { ws.toast(blocked); return false; }
             const left = M().undecided(S.ledger, S.decisions);
             if (left.length) {
                 ws.toast(left.length + " finding" + (left.length === 1 ? " is" : "s are") + " not reviewed. Decide each, or use the suggestions for them.");

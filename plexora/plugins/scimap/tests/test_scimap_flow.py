@@ -246,8 +246,10 @@ def test_a_csv_project_from_prepare_to_export(client, tmp_path):
     # Check quality flags cells and deletes none.
     quality = _add(client, nb, "quality", {})
     view, step = _run(client, nb, quality)
-    # The crowded check has its own column, so the review can tell it from the other position flags.
-    assert [b["key"] for b in step["run"]["effective"]["before"]] == ["sp.spatialQcMetrics", "sp.filterSpatialOutliers"]
+    # The tissue pieces first (pieces.py), then the crowded check on its own column, so the review can tell it from
+    # the other position flags.
+    assert [b["key"] for b in step["run"]["effective"]["before"]] == ["sp.detectSections", "sp.detectSections",
+                                                                      "sp.spatialQcMetrics", "sp.filterSpatialOutliers"]
     flagged = _result(client, nb, quality)
     assert flagged["n_cells"] == body["n_cells"] and flagged["table"]["rows"]
     # A flag column is not offered as cell labels.

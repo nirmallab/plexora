@@ -260,6 +260,12 @@ def qc_images(document, work, skipped=None) -> tuple:
         if active is None:
             continue
         image = info.get("primary")
+        if info.get("status") == "pieces":
+            # An image split into separate samples: its QC regions sit on the one image all its pieces are on.
+            for piece in info.get("shows") or []:
+                out[piece] = project
+            prints.append(f"{project}:{json.dumps(active, sort_keys=True, default=str)}")
+            continue
         if image is None:
             if skipped is not None and info.get("values"):
                 skipped.append({"project": project,

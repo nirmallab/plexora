@@ -99,8 +99,21 @@ window.ScimapQcSummary = (function () {
                         h("span.sm-qr-ocell.is-state", { role: "columnheader" }, "Decision"), h("span")),
                     rows);
             });
-            return [lead, ...groups, notes(api)];
+            return [lead, piecesLine(api), ...groups, notes(api)];
         });
+    }
+
+    /** The Tissue pieces page in one line, with the way there: only when an image holds more than one piece. */
+    function piecesLine(api) {
+        const P = api.pieces();
+        if (!P || !(P.multi || []).length) return null;
+        const ps = api.piecesState();
+        const k = ps.multi.length;
+        const said = n(k) + (k === 1 ? " image holds" : " images hold") + " more than one piece of tissue. "
+            + (ps.missing.length ? "Say what the pieces are first: it decides what counts as a sample."
+                : ps.pending ? "Your answers are not applied yet." : "Answered.");
+        return h("p.sm-qr-dnote", null, icon(ps.missing.length || ps.pending ? "warning" : "check", "xs"),
+            h("span", null, said, " ", h("button.sm-qr-link", { type: "button", onclick: () => api.go("pieces") }, "Tissue pieces")));
     }
 
     /** Edge cells measured but not written as flagged (the step's edge setting off): the step's card counts fewer. */
@@ -280,9 +293,11 @@ window.ScimapQcSummary = (function () {
             const drift = applied && !applied.stale && JSON.stringify(applied.decisions || {}) !== JSON.stringify(S.decisions);
             // Apply: the step the whole review is for, first on the Summary, large, saying what it keeps.
             const done = !!applied && !applied.stale && !drift;
-            const state = left.length ? "blocked" : done ? "done" : "ready";
+            // The tissue pieces come first: what counts as an image decides what every later step reads.
+            const pieces = api.piecesState().blocked;
+            const state = left.length || pieces ? "blocked" : done ? "done" : "ready";
             const applyBtn = button(done ? "Apply again" : "Apply decisions", { kind: "primary", icon: "check",
-                class: "sm-qr-apply is-big", disabled: left.length > 0, onclick: async (e) => {
+                class: "sm-qr-apply is-big", disabled: left.length > 0 || !!pieces, onclick: async (e) => {
                     const b = e.currentTarget;
                     b.disabled = true;
                     const ok = await api.apply();
@@ -295,12 +310,14 @@ window.ScimapQcSummary = (function () {
                 ? "Keep " + n(imp.kept) + " of " + n(imp.n) + " cells (" + api.share(imp.kept, imp.n) + ")"
                     + (imp.markers.dropped.length ? " and " + imp.markers.kept + " of " + imp.markers.of + " markers" : "")
                 : "Keep every cell";
-            const kicker = left.length ? "Not ready to apply"
+            const kicker = left.length || pieces ? "Not ready to apply"
                 : done ? "Applied" : applied ? (applied.stale ? "Applied to an earlier run" : "Changed since it was applied") : "Ready to apply";
             const doing = h("section.sm-qr-sec.sm-qr-applycard", { "data-state": state, "aria-label": "Apply" },
                 h("div.sm-qr-applycard-main", null,
                     h("div.sm-qr-applycard-text", null, h("span.sm-qr-applycard-kicker", null, kicker), h("strong.sm-qr-applycard-head", null,
-                        left.length ? plural(left.length, "finding") + " still to decide: open them below, or use the suggestions" : headline)),
+                        left.length ? plural(left.length, "finding") + " still to decide: open them below, or use the suggestions"
+                            : pieces || headline),
+                    pieces && !left.length ? h("button.sm-qr-link", { type: "button", onclick: () => api.go("pieces") }, "Open Tissue pieces") : null),
                     h("div.sm-qr-applycard-actions", null, useAll, applyBtn)),
                 h("ol.sm-qr-applycard-steps", { "aria-label": "What Apply does" }, steps.map((t) => h("li", null, t))));
 

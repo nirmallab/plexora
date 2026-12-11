@@ -23,13 +23,14 @@ SPATIAL = {"quality", "distance", "interaction", "neighborhoods", "svg", "region
 EXPRESSION = {"cluster", "umap", "pca", "markers", "expression", "gate", "celltypes",
               "region_expression", "svg", "normalize", "hotspots", "gradients", "batch"}
 IMAGE_SCOPE = {"regions", "quality", "gate", "celltypes"}
-ALL = ("images", "coords", "markers", "policy")
+ALL = ("images", "coords", "markers", "policy", "pieces")
 
 WORDS = {
     "images": "the images were matched to the projects differently",
     "coords": "the cell positions or the pixel size changed",
     "markers": "the markers analysed changed",
     "policy": "the handling of unmeasured values changed",
+    "pieces": "the tissue pieces were set differently",
 }
 
 
@@ -49,6 +50,8 @@ def current(document, work) -> dict:
                           work.get("pixel_size")]),
         "markers": _print(record.get("markers_selected")),
         "policy": _print(record.get("invalid_policy") or "leave_out"),
+        # Which images hold pieces of one sample or separate samples (pieces.py): the spatial steps key on it.
+        "pieces": _print(((record.get("pieces") or {}).get("answers")) or {}),
     }
 
 
@@ -57,7 +60,7 @@ def reads(tool_id) -> tuple:
     if tool_id in IMAGE_SCOPE:
         out.append("images")
     if tool_id in SPATIAL:
-        out.append("coords")
+        out += ["coords", "pieces"]
     if tool_id in EXPRESSION:
         out += ["markers", "policy"]
     return tuple(out)

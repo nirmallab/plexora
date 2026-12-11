@@ -68,9 +68,10 @@ class ObsTable:
         return values if rows is None else values[rows]
 
 
-def build(path, eff, work, base=None, *, arrays=False, extents=None):
+def build(path, eff, work, base=None, *, arrays=False, extents=None, extra=()):
     """The ledger of one Check quality run on the working file at `path`. `base`: an expression for the cells the
-    review can keep at all (the cells Prepare left out are not part of it), or None for every cell.
+    review can keep at all (the cells Prepare left out are not part of it), or None for every cell. `extra`:
+    findings made outside the registry (the tissue fragments, `pieces.fragment_finding`), counted like the rest.
 
     With `arrays`, returns `(ledger, per_cell)`: each counted cell's `masks`, image `codes`, `last` cycle and
     its `rows` in the file. `extents`: the x and y columns, for each image's bounds (`ledger["extents"]`)."""
@@ -80,7 +81,7 @@ def build(path, eff, work, base=None, *, arrays=False, extents=None):
     if base:
         keep = _where.mask(ObsTable(path), base)
     table = ObsTable(path, keep)
-    found = qcfindings.findings(eff, work, table)
+    found = qcfindings.findings(eff, work, table) + [dict(f) for f in extra or () if f]
     tested = [f for f in found if f.get("test")]
     if len(tested) > MAX_BITS:
         tested = tested[:MAX_BITS]

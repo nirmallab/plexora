@@ -16,6 +16,12 @@ Two scopes:
   project holds several values and none is the obvious one, the image scope
   refuses (`image_unresolved`) until the person picks; nothing is guessed.
 
+An image whose pieces of tissue became separate samples (pieces.py,
+`work["image_pieces"]`: `{piece: image}`) is one project holding several
+values that all sit on its one image: its status is `pieces`, and the image
+scope gives every piece (`shows`), so regions, image QC and the overlay place
+the cells of each piece on the parent image.
+
 The map is derived on every call from the working file's description and the
 person's own choices (`document["image_links"]`, kept across a new Prepare),
 so it cannot go stale and an old notebook needs no migration.
@@ -55,11 +61,28 @@ def build(document, work) -> dict:
     links = _links(document)
     # Prepare's images named after their file (working.image_names): `{value: project}`.
     named = dict(work.get("image_projects") or {})
+    # A piece of an image split into separate samples belongs to its image's project.
+    split = {str(k): str(v) for k, v in (work.get("image_pieces") or {}).items()}
     column = work.get("image_column") or "imageid"
     values = [str(v) for v in work.get("images") or []]
     counts = {str(k): int(v) for k, v in (work.get("image_counts") or {}).items()}
     entries = []
     for value in values:
+        parent = split.get(value)
+        if parent is not None and value not in links["values"]:
+            if parent in named and named[parent] in projects:
+                project = named[parent]
+            elif parent in projects:
+                project = parent
+            elif len(projects) == 1:
+                project = projects[0]
+            else:
+                project = None
+            entries.append({"value": value, "project": project, "n_cells": counts.get(value),
+                            "status": MATCHED if project else UNMATCHED,
+                            "how": f"a piece of {parent}, split into separate samples" if project
+                            else "no project of this name", "display": value, "parent": parent})
+            continue
         if value in links["values"] and links["values"][value] in projects:
             project, status, how = links["values"][value], LINKED, "chosen in Edit data settings"
         elif value in named and named[value] in projects:
@@ -84,13 +107,19 @@ def build(document, work) -> dict:
             primary = mine[0]
         else:
             primary = None
+        parents = {split.get(v) for v in mine}
         if not mine:
             status = "none"
-        elif len(mine) == 1:
+        elif len(mine) == 1 and mine[0] not in split:
             status = "one"
+        elif len(parents) == 1 and None not in parents and chosen not in mine:
+            # Every value a piece of one image: all of them are on it.
+            status, primary = "pieces", None
         else:
             status = "several" if primary else "unresolved"
         per[project] = {"values": mine, "primary": primary, "status": status}
+        if status == "pieces":
+            per[project].update(shows=list(mine), parent=next(iter(parents)))
     for entry in entries:
         # A project's one value reads as the project; a value among several
         # keeps its own name. Presentation only: calls use `value`.
@@ -123,6 +152,13 @@ def primary(document, work, project) -> str | None:
     return (build(document, work)["projects"].get(str(project)) or {}).get("primary")
 
 
+def shows(document, work, project) -> list:
+    """Every value whose cells sit on the project's image: its primary, or each piece of an image split into
+    separate samples."""
+    info = build(document, work)["projects"].get(str(project)) or {}
+    return list(info.get("shows") or ([info["primary"]] if info.get("primary") else []))
+
+
 def table_scope(document, work) -> dict:
     """`{value: project}` for every value that has a project."""
     return {e["value"]: e["project"] for e in build(document, work)["entries"] if e["project"]}
@@ -135,6 +171,10 @@ def image_scope(document, work, *, strict=False) -> list[dict]:
     mapping = build(document, work)
     out = []
     for project, info in mapping["projects"].items():
+        if info["status"] == "pieces":
+            for value in info["values"]:
+                out.append({"name": value, "project": project, "display": value})
+            continue
         if info["primary"]:
             entry = next(e for e in mapping["entries"] if e["value"] == info["primary"])
             out.append({"name": info["primary"], "project": project, "display": entry["display"]})

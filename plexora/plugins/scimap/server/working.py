@@ -801,6 +801,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             metadata = (options or {}).get("metadata")
             if metadata and metadata.get("columns"):
                 record.update(_add_metadata(path, metadata, record["image_column"], say))
+            record.update(_pieces_again(path, previous, record["image_column"], say, metadata))
             return {**record, **describe(path, refresh=True, image_column=record["image_column"])}
     try:
         per = []
@@ -879,6 +880,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     metadata = (options or {}).get("metadata")
     if metadata and metadata.get("columns"):
         record.update(_add_metadata(str(tmp), metadata, IMAGE_COLUMN, say))
+    record.update(_pieces_again(str(tmp), previous, IMAGE_COLUMN, say, metadata))
     write_record(str(tmp), record)
     # A file read from another one may carry its spatialbridge workspace id;
     # this one is a new file and gets its own (ARCHITECT-R4-04).
@@ -890,6 +892,17 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     _partial.path = None
     sharing.fresh_identity(path)
     return {**record, **describe(path, refresh=True)}
+
+
+def _pieces_again(path, previous, image_column, say, metadata=None) -> dict:
+    """The tissue pieces a working file carried before (separate samples, pieces of one sample: pieces.py),
+    applied again to the file this Prepare made, so a new Prepare does not lose the split."""
+    pieces_before = (previous or {}).get("pieces")
+    if not pieces_before:
+        return {}
+    from plexora.plugins.scimap.server import pieces
+
+    return pieces.reapply(path, pieces_before, image_column, say=say, metadata=metadata)
 
 
 def stored_dtype(path) -> str | None:

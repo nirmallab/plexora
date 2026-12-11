@@ -89,7 +89,10 @@ def test_no_area_no_stain_and_counts_data_have_nothing_to_cut(supported, tails):
     bare = {**WORK, "markers": ["CD3", "CD8"], "columns": []}
     eff = tools.effective("quality", {"image_qc": False}, bare, DOC, "q")
     assert [b["key"] for b in eff["before"]] == ["sp.spatialQcMetrics", "sp.filterSpatialOutliers"]
-    assert {k: v for k, v in eff["checks"].items() if k != "position"} == {"size": None, "dna": None, "tail": 1.0}
+    assert {k: v for k, v in eff["checks"].items() if k not in ("position", "pieces_skipped")} == \
+        {"size": None, "dna": None, "tail": 1.0}
+    # No cell positions: no tissue pieces either, said in the headline's plain words (pieces.py).
+    assert "no cell positions" in eff["checks"]["pieces_skipped"]
     # Counts data has no stain to read.
     assert tools.nuclear_marker(None, {**WORK, "data_mode": "st-cell"}) is None
     assert tools.nuclear_choices({**WORK, "data_mode": "st-spot"}) == []

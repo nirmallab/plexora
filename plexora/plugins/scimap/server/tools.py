@@ -2528,6 +2528,11 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     p = {**defaults(tool_id), **(_field_defaults(said, tool_id) if said else {}),
          **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
     image = work.get("image_column") or "imageid"
+    # The per-image key of the steps that build neighbor graphs: each piece of tissue on its own when an image
+    # holds pieces of one sample (pieces.spatial_key), so no edge joins two pieces. Statistics keep the image.
+    from plexora.plugins.scimap.server import pieces as _pieces_key
+
+    space = _pieces_key.spatial_key(work)
     if tool_id == "gate":
         from plexora.plugins.scimap.server import gatestep
 
@@ -2988,10 +2993,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
 
             if install.has_function(SLIDE_CALL):
                 checks["slide_skipped"] = "one image"
+        # The tissue pieces first (sp.detectSections, positions only): the QC review asks what they are.
+        from plexora.plugins.scimap.server import pieces as _pieces
+
+        found, said = _pieces.plan(work, label, xy)
+        before = found + list(before)
+        checks.update(said)
         qc = f"{label}_qc"
         before.append({"key": "sp.spatialQcMetrics", "label": qc,
                        "kwargs": {"radius": float(p.get("radius", 30)), "graphMethod": "radius",
-                                  "label": qc, "imageId": image, **xy}})
+                                  "label": qc, "imageId": space, **xy}})
         k = STRICTNESS.get(p.get("strict"), 5.0)
         moved = quality_cutoffs(p)
         # Crowded on a column of its own: the main column holds one reason per cell, so a crowded cell that
@@ -3000,10 +3011,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         before.append({"key": "sp.filterSpatialOutliers", "label": crowded,
                        "writes": [f"obs:{crowded}", f"uns:{crowded}_params"],
                        "kwargs": {"metrics": qc, "minNeighbors": None, "nDeviations": moved.get("crowded", k), "dropEdge": False,
-                                  "removeCells": False, "label": crowded, "imageId": image}})
+                                  "removeCells": False, "label": crowded, "imageId": space}})
         kwargs = {"metrics": qc, "nDeviations": moved.get("crowded", k),
                   "dropEdge": bool(p.get("edge")), "removeCells": False, "label": label,
-                  "imageId": image}
+                  "imageId": space}
         if "isolated" in moved:
             kwargs["minNeighbors"] = moved["isolated"]
         checks.update(position={"metrics": qc, "crowded": crowded, "min_neighbors": moved.get("isolated", 1),
@@ -3049,7 +3060,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         kwargs = {"phenotype": source, _named(call, "graphMethod", "method"): p.get("graph", "radius"),
                   "radius": float(p.get("radius", 30)), "knn": int(p.get("knn", 10)),
                   _named(call, "nPerms", "permutation"): int(p.get("permutations", 1000)),
-                  "randomState": int(p.get("seed", 0)), "label": label, "imageId": image, **xy}
+                  "randomState": int(p.get("seed", 0)), "label": label, "imageId": space, **xy}
         # A7 / WP17: across images, each pair's per-image log ratio against 0
         # (`tl.summarizeSamples`, the signed-rank test), with the replicate
         # pinned (a patient groups its images). Three images or more.
@@ -3071,7 +3082,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         kwargs = {"method": "count", "phenotype": source, "graphMethod": p.get("graph", "radius"),
                   "radius": float(p.get("radius", 30)), "knn": int(p.get("knn", 10)),
                   "nDomains": int(p.get("n", 6)), "randomState": int(p.get("seed", 0)),
-                  "label": label, "imageId": image, **xy}
+                  "label": label, "imageId": space, **xy}
         from plexora.plugins.scimap.server import install
 
         if install.has_function("sp.domainEnrichment"):
@@ -3094,7 +3105,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if len(kinds) < 2:
             raise ValueError(f"Choose two or more cell types of {source}: the zone is where they all meet.")
         kwargs = {"proximity": kinds, "phenotype": source, "scoreBy": image, "graphMethod": "radius",
-                  "radius": float(p.get("radius", 20)), "imageId": image, "label": label, **xy}
+                  "radius": float(p.get("radius", 20)), "imageId": space, "label": label, **xy}
         # The chosen types stay in `kwargs` only: `inputs` holds the columns a step reads, and every reader of
         # it (lineage, the stale-Regions check) takes its values as column names. A list there made the run
         # fail with "unhashable type: 'list'" before it started.
@@ -3103,15 +3114,15 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if not 1 <= purity <= 100:
             raise ValueError("Purity is a percentage between 1 and 100.")
         kwargs = {"phenotype": source, "purity": purity, "graphMethod": "radius",
-                  "radius": float(p.get("radius", 30)), "imageId": image, "label": label, **xy}
+                  "radius": float(p.get("radius", 30)), "imageId": space, "label": label, **xy}
     elif tool_id == "hotspots":
-        kwargs, made, inputs, display = _hotspots(p, work, source, label, image, xy, inputs)
+        kwargs, made, inputs, display = _hotspots(p, work, source, label, space, xy, inputs)
         before += made
     elif tool_id == "gradients":
         kwargs, made, display = _gradients(p, work, document, roles, source, label, image, xy, inputs)
         before += made
     elif tool_id == "boundary":
-        kwargs = _boundary(p, work, document, roles, source, label, image, xy, inputs)
+        kwargs = _boundary(p, work, document, roles, source, label, space, xy, inputs)
     elif tool_id == "mixed_model":
         kwargs, display = _mixed_model(p, roles, work, document, source, label, image, inputs)
     elif tool_id == "fold_change":
@@ -3184,7 +3195,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   "method": p.get("method", "moran"), "layer": matrix["layer"],
                   "graphMethod": p.get("graph", "knn"), "knn": int(p.get("knn", 6)),
                   "radius": float(p.get("radius", 30)), "genes": genes, "label": label,
-                  "imageId": image, **xy}
+                  "imageId": space, **xy}
         if p.get("within"):
             # BIOLOGIST-14 (WP32): within each cell type, on the labels chosen, else the ones this
             # notebook's spatial steps read, pinned and named in the chip.

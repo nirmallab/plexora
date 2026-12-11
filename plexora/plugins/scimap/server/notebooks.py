@@ -4752,7 +4752,10 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
     projects = list(context["projects"])
     # Each project's cells are the rows whose image value its image shows
     # (the registry), not the rows whose value happens to equal its name.
-    shown_by_project = {i["project"]: [i["name"]] for i in _images.image_scope(document, work)}
+    shown_by_project = {}
+    for shown in _images.image_scope(document, work):
+        # Several values on one image (the pieces of an image split into separate samples).
+        shown_by_project.setdefault(shown["project"], []).append(shown["name"])
     record = {"notebook_id": notebook_id, "cell_id": cell_id, "path": work["path"],
               "image_column": work.get("image_column") or "imageid",
               "images_by_project": shown_by_project,

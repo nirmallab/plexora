@@ -309,8 +309,15 @@ def _identity(work, projects):
             ids = _as_labels(raw)
         except KeyError:
             ids = None
+    # Values named after a project's file (Prepare), and the pieces of an image split into separate samples
+    # (pieces.py), are that project's cells too.
+    named = {str(k): str(v) for k, v in (work.get("image_projects") or {}).items()}
+    owner = dict(named)
+    for piece, parent in (work.get("image_pieces") or {}).items():
+        owner[str(piece)] = named.get(str(parent), str(parent))
     for index, name in enumerate(projects):
-        mine = images == name
+        values = [name] + [v for v, p in owner.items() if p == name]
+        mine = np.isin(images, values) if len(values) > 1 else images == name
         if single and not mine.any():
             # One project whose file names its image something else (an
             # AnnData opened in place): every row is this project's.

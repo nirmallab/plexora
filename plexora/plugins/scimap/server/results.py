@@ -1600,6 +1600,8 @@ def _skipped_checks(eff) -> list:
     if checks.get("no_stain") and not checks.get("dna"):
         out.append(f"No faint-nucleus check: {checks['no_stain']}" + ("" if str(checks["no_stain"]).endswith(".")
                                                                        else "."))
+    if checks.get("pieces_skipped"):
+        out.append(str(checks["pieces_skipped"]))
     if checks.get("cycle_problem"):
         out.append(str(checks["cycle_problem"]))
     return out

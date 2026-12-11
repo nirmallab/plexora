@@ -616,3 +616,20 @@
 }
 .sm-qr-rerun strong { color: var(--sm-ink); font-size: 15px; }
 .sm-qr-rerun p { color: var(--text-secondary); font-size: 13px; margin: 4px 0 0; }
+
+/* Tissue pieces (scimapQcPieces.js): the fragment size inline in its sentence, then each image's pieces on a map. */
+.sm-qr-pieces-frag { align-items: center; color: var(--text-primary); cursor: pointer; display: flex; flex-wrap: wrap; font-size: 13px; gap: 6px; min-height: 32px; }
+.sm-qr-pieces-frag input[type="checkbox"] { height: 16px; margin: 0 4px 0 0; width: 16px; }
+.sm-qr-pieces-n { background: var(--surface-0); border: 1px solid var(--border-strong); border-radius: 6px; color: var(--text-primary); font: inherit; height: 28px; padding: 0 6px; width: 84px; }
+.sm-qr-pieces-n:focus { border-color: var(--sm-focus-edge); box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-qr-pieces-key { align-items: baseline; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+.sm-qr-pieces-key .sm-qr-sec-title { margin: 0; }
+.sm-qr-pieces-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: 12px; }
+.sm-qr-pieces-img { display: flex; flex-direction: column; gap: 6px; margin: 0; min-width: 0; }
+.sm-qr-pieces-img figcaption { display: flex; flex-direction: column; font-size: 12px; gap: 4px; min-width: 0; }
+.sm-qr-pieces-img figcaption strong { color: var(--sm-ink); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-qr-pieces-img .sm-qr-select { margin: 2px 0; width: 100%; }
+.sm-qr-pieces-map { aspect-ratio: 4 / 3; background: var(--surface-1); border-radius: 6px; display: block; object-fit: contain; width: 100%; }
+.sm-qr-pieces-row { align-items: center; color: var(--text-secondary); display: flex; gap: 6px; }
+.sm-qr-pieces-swatch { border-radius: 2px; flex: none; height: 10px; width: 10px; }
+.sm-qr-pieces-swatch.is-fragment { background: #d1d5db; }

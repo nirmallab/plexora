@@ -131,6 +131,7 @@ PLUGIN = Plugin(
         "scimapQcMap.js",
         "scimapQcFinding.js",
         "scimapQcSummary.js",
+        "scimapQcPieces.js",
         "scimapData.js",
         # View data's other tabs (scimapData.js opens them): what the data holds, the tissue, the values.
         "scimapDataOverview.js",

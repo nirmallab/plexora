@@ -57,12 +57,24 @@ def images_of(document, work) -> list[dict]:
 
 
 def _primaries(document, work) -> dict:
-    """`{project: image value its image shows}` (None when it cannot be told)."""
+    """`{project: image value its image shows}` (None when it cannot be told). An image split into separate
+    samples (`images` status `pieces`) is named by its own image, which every piece sits on."""
     from plexora.plugins.scimap.server import images
 
     if not (work or {}).get("images"):
         return {p: p for p in _projects(document)}
-    return {p: v["primary"] for p, v in images.build(document, work)["projects"].items()}
+    return {p: (v.get("parent") if v["status"] == "pieces" else v["primary"])
+            for p, v in images.build(document, work)["projects"].items()}
+
+
+def _pieces(document, work) -> dict:
+    """`{project: {piece values}}` of the images split into separate samples: a region of the image is on each."""
+    from plexora.plugins.scimap.server import images
+
+    if not (work or {}).get("images"):
+        return {}
+    return {p: set(v["values"]) for p, v in images.build(document, work)["projects"].items()
+            if v["status"] == "pieces"}
 
 
 def digest(document) -> str:
@@ -94,6 +106,7 @@ def inventory(document, work) -> dict:
     ids): `{label, color, qc, ids, count, images: {image: n}}`."""
     images = images_of(document, work)
     primaries = _primaries(document, work)
+    split = _pieces(document, work)
     by_project = {}
     for image in images:
         by_project.setdefault(image["project"], []).append(image["name"])
@@ -125,8 +138,9 @@ def inventory(document, work) -> dict:
             entry["solid"] += 1 if feature.get("solid") else 0
             per[shown] = per.get(shown, 0) + 1
         for name in names:
-            out_images.append({"name": name, "project": project, "regions": per.get(name, 0),
-                               "shown": name == shown})
+            piece = name in split.get(project, ())
+            out_images.append({"name": name, "project": project, "regions": per.get(shown if piece else name, 0),
+                               "shown": piece or name == shown})
     return {"images": out_images, "categories": [merged[k] for k in order], "unresolved": unresolved}
 
 

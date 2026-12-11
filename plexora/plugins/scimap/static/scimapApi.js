@@ -185,6 +185,11 @@ window.ScimapApi = (function () {
             + "/" + level + "/" + x + "_" + y + ".png?c=" + encodeURIComponent(frame.version)),
         reviewCutoff: (id, cid, body) => request("POST", cell(id, cid) + "/review/cutoff", body),
         reviewApply: (id, cid, body) => request("POST", cell(id, cid) + "/review/apply", body),
+        // The Tissue pieces page (server: pieces.py): its answers applied, and one image's pieces drawn.
+        reviewPieces: (id, cid, answers) => request("POST", cell(id, cid) + "/review/pieces", { answers }),
+        reviewPiecesUrl: (id, cid, image, under, drop, size, runId) => url(cell(id, cid) + "/review/pieces.png?image="
+            + encodeURIComponent(image) + "&under=" + (under || 200) + "&drop=" + (drop ? 1 : 0) + "&size=" + (size || 360)
+            + "&run=" + encodeURIComponent(runId || "")),
         figures: (id, cid) => request("GET", cell(id, cid) + "/figures"),
         figureUrl: (id, cid, name, fmt, view, opts) => url(cell(id, cid) + "/figures/" + encodeURIComponent(name) + "." + fmt +
             (view ? "?view=" + encodeURIComponent(view) + "&opts=" + encodeURIComponent(JSON.stringify(opts || {})) : "")),

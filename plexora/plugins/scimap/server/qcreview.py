@@ -16,13 +16,13 @@ import time
 
 import numpy as np
 
-from plexora.plugins.scimap.server import qcfindings, qcledger, store
+from plexora.plugins.scimap.server import pieces, qcfindings, qcledger, store
 from plexora.plugins.scimap.server.adapter import RunError
 
 #: The Subset step a review makes.
 SUBSET_NAME = "Passed quality"
 #: Cached ledgers: bumped with the ledger's shape.
-LEDGER_KEY = "qcledger:v{version}:{run_id}:{stamp}"
+LEDGER_KEY = "qcledger:v{version}:{run_id}:{stamp}:{under}"
 #: Cells the map draws at most per image (a random sample beyond).
 MAP_CELLS = 400_000
 #: Bins of a distribution.
@@ -55,18 +55,21 @@ def _base(document, work):
     return base or None
 
 
-def _arrays_path(notebook_id, run_id):
-    return store.notebook_dir(notebook_id) / f"qc_review_{run_id}.npz"
+def _arrays_path(notebook_id, run_id, under=pieces.UNDER):
+    tail = "" if under == pieces.UNDER else f"_u{under}"
+    return store.notebook_dir(notebook_id) / f"qc_review_{run_id}{tail}.npz"
 
 
 def ledger_for(notebook_id, document, cell, run, work, arrays=False):
     """The run's ledger, built once and kept (`store.put_result`); with `arrays`, also the per-cell arrays
-    (`masks`, `codes`, `last`, `rows`: the file's row of each cell the ledger counts)."""
+    (`masks`, `codes`, `last`, `rows`: the file's row of each cell the ledger counts). The tissue pieces the run
+    found are `ledger["pieces"]` (`pieces.found`), and its fragments a finding at the review's size."""
     from plexora.plugins.scimap.server import notebooks
 
-    key = LEDGER_KEY.format(version=qcledger.VERSION, run_id=run.get("run_id"), stamp=work.get("mtime"))
+    under = pieces.under_of(cell.get("review"))
+    key = LEDGER_KEY.format(version=qcledger.VERSION, run_id=run.get("run_id"), stamp=work.get("mtime"), under=under)
     ledger = store.get_result(notebook_id, key)
-    saved = _arrays_path(notebook_id, run.get("run_id"))
+    saved = _arrays_path(notebook_id, run.get("run_id"), under)
     if ledger is not None and (not arrays or saved.is_file()):
         _fresh_words(ledger, run, work)
         if not arrays:
@@ -74,9 +77,14 @@ def ledger_for(notebook_id, document, cell, run, work, arrays=False):
         with np.load(saved) as found:
             return ledger, {k: found[k] for k in found.files}
     base = _base(document, work)
+    eff = run.get("effective") or {}
     with notebooks._reading(work["path"]):  # noqa: SLF001
-        ledger, per_cell = qcledger.build(work["path"], run.get("effective") or {}, work, base=base,
-                                          arrays=True, extents=_xy(work))
+        found = pieces.found(work["path"], eff.get("checks"))
+        extra = [pieces.fragment_finding(work["path"], eff.get("checks") or {}, under)] if found else []
+        ledger, per_cell = qcledger.build(work["path"], eff, work, base=base,
+                                          arrays=True, extents=_xy(work), extra=extra)
+    if found:
+        ledger["pieces"] = found
     store.put_result(notebook_id, key, ledger)
     try:
         np.savez_compressed(saved, **per_cell)
@@ -137,6 +145,11 @@ def clean_decisions(ledger, decisions) -> dict:
                 entry["out"] = sorted({str(i) for i in made["out"] if str(i) in images})
         if entry:
             out[fid] = entry
+    multi = (ledger.get("pieces") or {}).get("multi")
+    if multi:
+        answers = pieces.draft(decisions, multi)
+        if answers:
+            out[pieces.KEY] = {"answers": answers}
     return out
 
 
@@ -156,6 +169,19 @@ def set_review(document, op):
     review.update(run_id=run.get("run_id"), decisions=_light_clean(decisions), updated=time.time())
     if isinstance(op.get("seen"), dict):
         review["seen"] = {str(k): int(v) for k, v in op["seen"].items() if isinstance(v, (int, float))}
+    if "fragments_under" in op:
+        # The size under which a part of the tissue is a fragment: the ledger is counted again at it.
+        try:
+            under = int(op["fragments_under"])
+        except (TypeError, ValueError):
+            raise RunError("invalid_input", "The fragment size must be a whole number of cells.") from None
+        lo, hi = pieces.UNDER_LIMITS
+        if not lo <= under <= hi:
+            raise RunError("invalid_input", f"The fragment size must be between {lo:,} and {hi:,} cells.")
+        if under == pieces.UNDER:
+            review.pop("fragments_under", None)
+        else:
+            review["fragments_under"] = under
     cell["review"] = review
 
 
@@ -163,6 +189,10 @@ def _light_clean(decisions) -> dict:
     out = {}
     for fid, made in (decisions or {}).items():
         if not isinstance(made, dict):
+            continue
+        if fid == pieces.KEY:
+            answers = made.get("answers") if isinstance(made.get("answers"), dict) else {}
+            out[fid] = {"answers": {str(k)[:200]: v for k, v in list(answers.items())[:5000] if v in pieces.ANSWERS}}
             continue
         entry = {k: made[k] for k in ("choice", "by", "through") if k in made}
         if entry.get("choice") not in (None, "exclude", "keep"):
@@ -287,6 +317,8 @@ def state(notebook_id, cell_id) -> dict:
         "image_column": work.get("image_column") or "imageid", "n_images": len(work.get("images") or []),
         "samples": _sample_columns(document, work, ledger),
         "notes": notes, "slide_effect": slide,
+        # The Tissue pieces page: what the run found, what the file carries and what Apply would refuse.
+        "pieces": pieces.state(document, work, ledger, review, decisions),
         # Some image has a picture under its cells (tissue.pictures): the map offers it; per image, the frame says.
         "linked": _linked(document, work),
     })
@@ -365,6 +397,10 @@ def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, s
         titles = [f["title"] for f in ledger["findings"] if f["id"] in missing]
         raise RunError("invalid_input", f"{len(missing)} finding{'' if len(missing) == 1 else 's'} not reviewed: "
                                         + ", ".join(titles[:4]) + ". Decide each, or use the suggestions for them.")
+    # The tissue pieces first: what counts as an image decides what every later step reads.
+    blocked = pieces.blocked(work, decisions, ledger.get("pieces"))
+    if blocked:
+        raise RunError("invalid_input", blocked)
     impact = qcledger.impact(ledger, decisions)
     where, markers = compile_where(ledger, decisions)
     label = (shown.get("effective") or {}).get("label")
