@@ -1624,7 +1624,7 @@ def reconcile_all() -> int:
 DELETED_KEPT = 20
 
 #: Ops that change only how the page shows a step: never refused as stale.
-_LAYOUT_OPS = frozenset({"set_collapsed", "dismiss_interrupted", "ignore_flags"})
+_LAYOUT_OPS = frozenset({"set_collapsed", "dismiss_interrupted", "dismiss_failure", "ignore_flags"})
 #: Ops that change what a step's next run does: they move its `edited_rev`.
 _SETTINGS_OPS = frozenset({"set_params", "reset_params", "switch", "set_data", "branch"})
 
@@ -1822,6 +1822,21 @@ def _apply(document, op):
             c["collapsed"] = bool(op.get("collapsed"))
     elif kind == "dismiss_interrupted":
         _find(document, op["id"]).pop("interrupted", None)
+    elif kind == "dismiss_failure":
+        # A failed step's message closed: the step reads as before the attempt (its last good run, else not
+        # run). A failed attempt wrote nothing, so nothing else changes.
+        cell = _find(document, op["id"])
+        run = cell.get("run") or {}
+        job = runner.get(cell["job_id"]) if cell.get("job_id") else None
+        if job and job.get("status") in ("queued", "running"):
+            raise RunError("invalid_input", "This step is running.")
+        if run.get("status") == "failed":
+            previous = run.get("previous")
+            if previous:
+                cell["run"] = previous
+            else:
+                cell.pop("run", None)
+        cell.pop("job_id", None)
     elif kind == "set_review":
         # The QC review's draft decisions on a Check quality step (qcreview): saved as they are made.
         from plexora.plugins.scimap.server import qcreview
@@ -5616,10 +5631,13 @@ def embedding_identity(notebook_id, cell_id=None, data_id=None) -> bytes:
         cache = cache / ("data-" + re.sub(r"[^A-Za-z0-9_.-]", "_", str(work["data_id"])))
     with _reading(work["path"]):
         names, codes, labels = embedding.identity(work, projects, cache)
+        images, image_codes = embedding.image_codes(work)
     matched = int((labels > 0).sum())
+    # `images`/`image_codes`: each row's own image value, which a piece of a split image (`_s1`) is not a
+    # project's name: the Gate step counts by it (2026-12-11).
     return embedding.pack({"projects": names, "n": int(labels.size), "matched": matched,
-                           "stamp": work.get("mtime")},
-                          [("codes", codes), ("labels", labels)])
+                           "stamp": work.get("mtime"), "images": images},
+                          [("codes", codes), ("labels", labels), ("image_codes", image_codes)])
 
 
 def embedding_color(notebook_id, column, layer=None, cell_id=None, data_id=None) -> bytes:

@@ -265,7 +265,12 @@ REASONS = [
     ({"status": "conflict", "reason": "revision 4 is not 3"}, "changed in the viewer since this step read it"),
     ({"status": "skipped", "reason": "'CD3' is not a marker of the viewer project"}, "the viewer's image has no such marker"),
     ({"status": "skipped", "reason": "the viewer already has a gate (overwrite=False)"}, "the viewer already has a gate"),
-    ({"status": "refused", "reason": "bridge said no"}, "the viewer refused it"),
+    # A reason with no plain wording is said as given, never a bare "refused" (2026-12-11).
+    ({"status": "refused", "reason": "bridge said no"}, "the viewer refused it (bridge said no)"),
+    ({"status": "refused"}, "the viewer refused it"),
+    ({"status": "varies", "reason": "images a_s1, a_s2 share viewer project 'a', which keeps one gate per marker, "
+                                    "and their thresholds differ"},
+     "it shares one image in the viewer with other images, which take one gate, and theirs differ"),
 ]
 
 
@@ -327,3 +332,88 @@ def test_on_a_subset_the_viewer_scale_is_matched_on_the_full_working_file(tmp_pa
     assert gatestep.scale_data(document, {"path": str(main)}) is None
     monkeypatch.setattr(install, "has_param", lambda key, name: False)
     assert gatestep.scale_data(document, {"data_id": "d_x", "path": str(sub)}) is None
+
+
+# -- the unit of a gate is the viewer project (2026-12-11) ----------------------------------------------------
+#
+# Several image values can sit on one viewer project: the pieces of an image split into separate samples
+# (`a_s1`, `a_s2`), or images that share one cell table. The viewer keeps one gate per marker for a project, and
+# its numbers cover all its cells, so the step fits, reads back and saves them together.
+
+PIECES = [{"name": "a_s1", "project": "a"}, {"name": "a_s2", "project": "a"}, {"name": "b", "project": "b"}]
+
+
+def test_images_are_grouped_by_their_viewer_project():
+    assert gatestep.viewer_groups(PIECES) == {"a": ["a_s1", "a_s2"], "b": ["b"]}
+    assert gatestep.fit_groups(PIECES) == {"a_s1": "pieces of a", "a_s2": "pieces of a", "b": "b"}
+
+
+def test_gates_are_read_back_once_per_viewer_project_with_all_its_images(monkeypatch):
+    import pandas as pd
+
+    calls = []
+
+    class Fake:
+        class hl:  # noqa: N801
+            @staticmethod
+            def syncFromViewer(adata, **k):
+                calls.append((k["project"], list(k["subset"])))
+                adata.uns["gates"] = pd.DataFrame({name: {"CD3": 5.0} for name in k["subset"]})
+
+    monkeypatch.setattr(adapter, "scimappro", lambda: Fake)
+
+    class Data:
+        uns = {}
+
+    got, reason = gatestep._stored(Data(), PIECES, "raw", True, "imageid")
+    assert calls == [("a", ["a_s1", "a_s2"]), ("b", ["b"])]
+    assert got == {"CD3": {"a_s1": 5.0, "a_s2": 5.0, "b": 5.0}} and reason == ""
+
+
+def test_gmm_fits_the_images_of_one_viewer_project_as_one(monkeypatch):
+    import contextlib
+
+    import pandas as pd
+
+    seen = {}
+
+    class Data:
+        def __init__(self):
+            self.obs = pd.DataFrame({"imageid": ["a_s1", "a_s1", "a_s2", "b"]})
+            self.uns = {}
+
+    data = Data()
+
+    class Fake:
+        class tl:  # noqa: N801
+            @staticmethod
+            def gmmGate(adata, **k):
+                seen["column"] = adata.obs[k["imageId"]].tolist()
+                seen["subset"] = k["subset"]
+                adata.uns["gmmGate"] = pd.DataFrame({key: {"CD3": 1.0 + i} for i, key in enumerate(k["subset"])})
+
+    monkeypatch.setattr(adapter, "scimappro", lambda: Fake)
+    monkeypatch.setattr(gatestep, "_images", lambda document, work: PIECES)
+    monkeypatch.setattr(notebooks, "_embedding_work", lambda nb: (DOCUMENT, {"path": "unused.h5ad", **WORK}))
+    monkeypatch.setattr(notebooks, "_reading", lambda path: contextlib.nullcontext())
+    monkeypatch.setattr(gatestep, "_copy", lambda path, *a: data)
+    got = gatestep.gmm("nb", ["CD3"])
+    assert seen["column"] == ["pieces of a", "pieces of a", "pieces of a", "b"]
+    assert seen["subset"] == ["b", "pieces of a"]
+    assert got == {"CD3": {"a_s1": 2.0, "a_s2": 2.0, "b": 1.0}}
+    assert list(data.obs.columns) == ["imageid"]     # the shared copy is left as it was read
+
+
+def test_a_failed_steps_message_is_dismissed_back_to_its_last_good_run():
+    """Owner 2026-12-11: "after the error appears there is no way to remove it"."""
+    good = {"run_id": "r1", "status": "done"}
+    document = {"cells": [{"id": "c1", "tool": "gate", "run": {"run_id": "r2", "status": "failed",
+                                                                "error": {"message": "refused"}, "previous": good}},
+                          {"id": "c2", "tool": "gate", "run": {"run_id": "r3", "status": "failed", "error": {}}},
+                          {"id": "c3", "tool": "gate", "run": dict(good)}]}
+    for cid in ("c1", "c2", "c3"):
+        notebooks._apply(document, {"op": "dismiss_failure", "id": cid})
+    cells = {c["id"]: c for c in document["cells"]}
+    assert cells["c1"]["run"] == good           # its last good result, on show again
+    assert "run" not in cells["c2"]             # never ran well: not run
+    assert cells["c3"]["run"] == good           # nothing failed: nothing changes

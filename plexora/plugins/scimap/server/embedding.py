@@ -285,6 +285,16 @@ def identity(work, projects, cache_dir) -> tuple[list, np.ndarray, np.ndarray]:
     return list(projects), codes, labels
 
 
+def image_codes(work) -> tuple[list, np.ndarray]:
+    """`(image values, code per row (uint16; MISSING past 65,534 values))` of the working file's image column."""
+    from plexora.plugins.scimap.server import results
+
+    values = results.obs_column(work["path"], work.get("image_column") or "imageid").astype(str)
+    names, inverse = np.unique(np.asarray(values), return_inverse=True)
+    codes = inverse.astype(np.uint16) if len(names) < MISSING else np.full(len(values), MISSING, dtype=np.uint16)
+    return [str(n) for n in names], codes
+
+
 def _identity(work, projects):
     """The mask label of each row, by the viewer's own rule without loading
     anything heavy: a project with a cell-id role is keyed by that column's

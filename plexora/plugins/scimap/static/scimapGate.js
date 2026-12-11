@@ -171,11 +171,42 @@ window.ScimapGate = (function () {
             if (!per || locked(g, m)) return;
             all.forEach((img) => {
                 const v = per[img];
-                if (typeof v !== "number" || !isFinite(v) || stored(g, m, img) !== null || draft(g, m, img)) return;
-                (out[m] = out[m] || {})[img] = { value: v, base: null };
+                const d = draft(g, m, img);
+                // A GMM fill (`gmm`) follows the proposal when it moves (a split image's pieces now fit as one,
+                // 2026-12-11); a gate the person moved is theirs.
+                const stale = d && !same(d.value, v) && (d.gmm || (d.gmm === undefined && d.base === null && piecesDiffer(g, m, img)));
+                if (typeof v !== "number" || !isFinite(v) || stored(g, m, img) !== null || (d && !stale)) return;
+                (out[m] = out[m] || {})[img] = { value: v, base: null, gmm: true };
             });
         });
         return out;
+    }
+
+    /** `[{marker, images}]`: markers whose gates in force differ between images on one viewer project, among
+     *  those changed. Empty when every viewer project's images agree, which a save needs. */
+    function splitGates(g, markers) {
+        const list = (g.setup && g.setup.images) || [];
+        const byProject = new Map();
+        list.forEach((i) => { if (!byProject.has(i.project)) byProject.set(i.project, []); byProject.get(i.project).push(i.name); });
+        const out = [];
+        markers.forEach((m) => {
+            byProject.forEach((names) => {
+                if (names.length < 2 || !names.some((img) => draft(g, m, img))) return;
+                const vals = names.map((img) => gateOf(g, m, img));
+                if (vals.some((v) => !((v === null && vals[0] === null) || same(v, vals[0])))) out.push({ marker: m, images: names });
+            });
+        });
+        return out;
+    }
+
+    /** Whether the pieces of `img`'s split image (one viewer image) hold different unsaved gates for `marker`:
+     *  ones an earlier Done filled per piece, which the viewer refuses (it keeps one gate for them). */
+    function piecesDiffer(g, marker, img) {
+        const list = (g.setup && g.setup.images) || [];
+        const it = list.find((i) => i.name === img);
+        if (!it) return false;
+        const vals = list.filter((i) => i.project === it.project).map((i) => draft(g, marker, i.name)).filter(Boolean).map((d) => Number(d.value));
+        return vals.length > 1 && vals.some((v) => !same(v, vals[0]));
     }
 
     /** Markers Done would gate by GMM: proposed and fillable, or ungated with no proposal fetched yet. */
@@ -324,11 +355,17 @@ window.ScimapGate = (function () {
         return out;
     }
 
-    /** The images a moved line changes. */
+    /** The images a moved line changes. One image at a time still moves the pieces of a split image together:
+     *  the viewer keeps one gate for them (2026-12-11). */
     function targets(g) {
         const chosen = images(g);
         if (g.p.mode === "each" && chosen.length > 1) {
-            return [chosen.indexOf(g.p.active) >= 0 ? g.p.active : chosen[0]];
+            const active = chosen.indexOf(g.p.active) >= 0 ? g.p.active : chosen[0];
+            const list = (g.setup && g.setup.images) || [];
+            const it = list.find((i) => i.name === active);
+            if (!it) return [active];
+            const together = new Set(list.filter((i) => i.project === it.project).map((i) => i.name));
+            return chosen.filter((img) => together.has(img));
         }
         return chosen;
     }
@@ -452,10 +489,12 @@ window.ScimapGate = (function () {
         const { g } = view;
         const key = images(g).join("\u0001");
         if (view.cellImg && view.cellImgKey === key) return view.cellImg;
-        const names = view.ident.meta.projects || [];
+        // Each row's own image value (a piece of a split image, `_s1`, is no project's name), else its project.
+        const own = view.ident.meta.images && view.ident.arrays.image_codes;
+        const names = (own ? view.ident.meta.images : view.ident.meta.projects) || [];
         const shown = images(g);
         const codeTo = names.map((nm) => shown.indexOf(nm));
-        const codes = view.ident.arrays.codes;
+        const codes = own ? view.ident.arrays.image_codes : view.ident.arrays.codes;
         const out = new Int16Array(codes.length);
         for (let i = 0; i < codes.length; i += 1) {
             const c = codes[i];
@@ -1947,7 +1986,10 @@ window.ScimapGate = (function () {
         const names = (xs) => (xs.length === 1 ? xs[0] : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
         const groups = new Map();
         refused.forEach((r) => {
-            const why = r.why || (r.status === "locked" ? "locked in the viewer" : "the viewer refused it");
+            // Never a bare "refused" when the receipt says why (2026-12-11).
+            const first = String(r.reason || "").split(". ")[0].trim().replace(/\.$/, "").slice(0, 200);
+            const why = r.why || (r.status === "locked" ? "locked in the viewer"
+                : first ? "the viewer refused it (" + first + ")" : "the viewer refused it");
             const key = r.image + "\u0001" + why;
             if (!groups.has(key)) groups.set(key, { image: r.image, why, markers: [] });
             groups.get(key).markers.push(r.marker);
@@ -2000,6 +2042,14 @@ window.ScimapGate = (function () {
         const clash = conflicts(g).filter((c) => wanted.includes(c.marker));
         if (clash.length) {
             ctx.toast(clash[0].marker + " moved in the viewer since you changed it: choose whose to keep first.");
+            return false;
+        }
+        // The viewer keeps one gate per marker for the images on one of its images: different gates for them
+        // are said here, not sent to be refused (2026-12-11).
+        const split = splitGates(g, wanted);
+        if (split.length) {
+            ctx.toast(split[0].marker + ": " + split[0].images.join(" and ") + " are one image in the viewer, which " +
+                "keeps one gate for them. Give them the same gate first (one gate for all images, or move it on one of them).");
             return false;
         }
         // The viewer's revisions this step last read: a gate changed there
@@ -2129,6 +2179,6 @@ window.ScimapGate = (function () {
 
     // `pairs`: the second marker's rules, for the tests (tests/test_gate_pairs.py); `rules`, the
     // drafts and counts (tests/test_gate_page_rules.py).
-    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count, refusalLines, gmmFill, gmmPending, gmmTable },
+    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count, refusalLines, gmmFill, gmmPending, gmmTable, targets, splitGates },
         pairs: { partnersIn, openingB, followB, yItems: (setup, p) => yItems({ setup, p }), pairOf: (setup, a, b) => pairOf({ setup }, a, b) } };
 })();

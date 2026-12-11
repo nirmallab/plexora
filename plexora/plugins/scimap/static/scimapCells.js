@@ -2510,7 +2510,9 @@ window.ScimapCells = (function () {
                 // A study-size refusal: running again changes nothing, so its way forward leads.
                 ws: ctx.ws, where: "step", retry: err.code === "too_few_samples" || inBar ? null : () => ctx.run(cell.id),
                 quietAction: inBar,
-                extra: inBar ? [] : [failSettings(cell, ctx)],
+                // Every failure's message closes (2026-12-11): the step reads as before the attempt.
+                extra: (inBar ? [] : [failSettings(cell, ctx)]).concat([button("Dismiss", { class: "sm-btn-sm",
+                    onclick: () => ctx.op({ op: "dismiss_failure", id: cell.id }) })]).filter(Boolean),
                 note: inBar ? null : failNote(cell),
             }));
         }
@@ -2529,6 +2531,7 @@ window.ScimapCells = (function () {
             h("div.sm-failure-actions", null,
                 button("Retry", { kind: "primary", icon: "refresh", onclick: () => ctx.run(cell.id) }),
                 cell.tool === "gate" ? null : button("Settings", { icon: "cog", onclick: () => openSettings(cell, ctx) }),
+                button("Dismiss", { class: "sm-btn-sm", onclick: () => ctx.op({ op: "dismiss_failure", id: cell.id }) }),
                 h("span", null, shownRun(cell) ? "Nothing was written. The previous result of this step is still shown below."
                     : "Nothing was written.")));
     }

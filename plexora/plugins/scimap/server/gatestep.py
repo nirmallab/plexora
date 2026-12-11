@@ -142,6 +142,8 @@ _BY_STATUS = {
     "locked": "locked in the viewer",
     "conflict": "changed in the viewer since this step read it",
     "skipped": "skipped by the viewer",
+    # hl.syncToViewer's `varies`: pieces of one image (separate samples) share one gate in the viewer.
+    "varies": "it shares one image in the viewer with other images, which take one gate, and theirs differ",
 }
 
 
@@ -154,7 +156,12 @@ def plain_reason(receipt) -> str:
     for words, plain in _PLAIN:
         if words in reason:
             return plain
-    return _BY_STATUS.get(status, "the viewer refused it")
+    if status in _BY_STATUS:
+        return _BY_STATUS[status]
+    # A reason with no plain wording yet is said as SCIMAP Pro gave it: a bare "refused" hides the cause
+    # (2026-12-11: `varies` read as "the viewer refused it").
+    first = reason.split(". ")[0].strip().rstrip(".")
+    return f"the viewer refused it ({first[:200]})" if first else "the viewer refused it"
 
 
 def _names(items) -> str:
@@ -221,10 +228,13 @@ def _stored(adata, images, layer, log, image_column, scale=None):
     # earlier run's, on its own scale) must not show through.
     for key in ("gates", "gates_provenance"):
         adata.uns.pop(key, None)
-    for image in images:
+    # One read per viewer image, with every table image on it (pieces of a split image, images sharing one
+    # cell table): the viewer keeps one gate for them, and its numbers cover all their cells, so matching them
+    # on one piece's cells alone sits off (2026-12-11).
+    for project, names in viewer_groups(images).items():
         try:
-            sm.hl.syncFromViewer(adata, what="gates", viewer="plexora", project=image["project"],
-                                 subset=[image["name"]], imageId=image_column, overwrite=True,
+            sm.hl.syncFromViewer(adata, what="gates", viewer="plexora", project=project,
+                                 subset=names, imageId=image_column, overwrite=True,
                                  layer=None if layer in (None, "", "X") else layer, log=bool(log),
                                  recompute=True, peer="inprocess", verbose=False, progress=False,
                                  **({"scaleData": scale} if scale else {}))
@@ -237,13 +247,24 @@ def _stored(adata, images, layer, log, image_column, scale=None):
             reason = reason or (str(exc).splitlines() or [type(exc).__name__])[0][:300]
             continue
         table = adata.uns.get("gates")
-        if table is None or image["name"] not in getattr(table, "columns", []):
-            continue
-        for marker, value in table[image["name"]].items():
-            if value is None or (isinstance(value, float) and math.isnan(value)):
+        for name in names:
+            if table is None or name not in getattr(table, "columns", []):
                 continue
-            out.setdefault(str(marker), {})[image["name"]] = float(value)
+            for marker, value in table[name].items():
+                if value is None or (isinstance(value, float) and math.isnan(value)):
+                    continue
+                out.setdefault(str(marker), {})[name] = float(value)
     return out, reason
+
+
+def viewer_groups(listed) -> dict:
+    """`{viewer project: [image values on it]}`, in the order given. The viewer keeps one gate per marker for
+    a project, so every image on one is gated, fitted, matched and saved together: the step's unit for gates
+    is the viewer project, never the image value alone (2026-12-11)."""
+    out = {}
+    for item in listed:
+        out.setdefault(item["project"], []).append(item["name"])
+    return out
 
 
 def _matches(document) -> dict | None:
@@ -408,22 +429,45 @@ def gmm(notebook_id, markers, layer=None, log=None) -> dict:
     layer = layer if layer in layers else d_layer
     log = d_log if log is None else bool(log)
     image_column = work.get("image_column") or "imageid"
-    images = [i["name"] for i in _images(document, work)]
+    listed = _images(document, work)
+    images = [i["name"] for i in listed]
+    fit_on = fit_groups(listed)
     with notebooks._reading(work["path"]):
         adata = _copy(work["path"], layer, image_column)
     out = {}
     with _GMM_LOCK:
-        sm.tl.gmmGate(adata, markers=wanted, layer=None if layer in (None, "", "X") else layer, log=log,
-                      imageId=image_column, subset=images, label="gmmGate", recompute=True,
-                      verbose=False, progress=False)
+        column = image_column
+        if any(key != image for image, key in fit_on.items()):
+            # Pieces of one image share its one gate in the viewer: one fit on all their cells (2026-12-11).
+            column = _FIT_COLUMN
+            adata.obs[column] = adata.obs[image_column].astype(str).map(lambda v: fit_on.get(v, v))
+        try:
+            sm.tl.gmmGate(adata, markers=wanted, layer=None if layer in (None, "", "X") else layer, log=log,
+                          imageId=column, subset=sorted(set(fit_on.values())), label="gmmGate", recompute=True,
+                          verbose=False, progress=False)
+        finally:
+            if column == _FIT_COLUMN:
+                del adata.obs[column]   # the copy is shared: leave it as it was read
         table = adata.uns.get("gmmGate")
         for image in images:
-            if table is None or image not in getattr(table, "columns", []):
+            key = fit_on.get(image, image)
+            if table is None or key not in getattr(table, "columns", []):
                 continue
-            for marker, value in table[image].items():
+            for marker, value in table[key].items():
                 if marker in wanted and value is not None and not (isinstance(value, float) and math.isnan(value)):
                     out.setdefault(str(marker), {})[image] = float(value)
     return out
+
+
+#: The copy's column the fit groups pieces by (removed after the fit).
+_FIT_COLUMN = "_plexora_gate_fit"
+
+
+def fit_groups(listed) -> dict:
+    """`{image: fit key}`: an image fits on its own cells; the images of one viewer project (`viewer_groups`)
+    fit as one, since the viewer keeps one gate per marker for them and refuses ones whose gates differ."""
+    return {name: (name if len(names) == 1 else "pieces of " + project)
+            for project, names in viewer_groups(listed).items() for name in names}
 
 
 # -- the plots ------------------------------------------------------------------
