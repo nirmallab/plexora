@@ -190,9 +190,26 @@ def _viewer_state(project) -> dict:
     return {"status": provenance.protected(ds.name), "revision": model.revision(ds)}
 
 
-def _stored(adata, images, layer, log, image_column):
+def scale_data(document, work):
+    """The working file with every cell the viewer shows, when the step runs on a subset (Passed quality...):
+    SCIMAP Pro matches the viewer's per-marker numbers, which cover all its cells, on it (`scaleData`), since
+    removed cells move them (2026-12-11: a QC subset keeping 59% of an image's cells sat 30% off and matched
+    nothing). None on the main data, or with a SCIMAP Pro that does not take it."""
+    from pathlib import Path
+
+    from plexora.plugins.scimap.server import install, notebooks
+
+    if (work.get("data_id") or notebooks.MAIN) == notebooks.MAIN:
+        return None
+    main = (document.get("working") or {}).get("path")
+    if not main or main == work.get("path") or not Path(main).exists():
+        return None
+    return main if install.has_param("hl.syncFromViewer", "scaleData") else None
+
+
+def _stored(adata, images, layer, log, image_column, scale=None):
     """`({marker: {image: value}}, savable, reason)`: the viewer's gates on the
-    step's values, through SCIMAP Pro's hl.syncFromViewer."""
+    step's values, through SCIMAP Pro's hl.syncFromViewer. `scale`: `scale_data`."""
     import math
 
     from plexora.plugins.scimap.server.adapter import scimappro
@@ -209,7 +226,8 @@ def _stored(adata, images, layer, log, image_column):
             sm.hl.syncFromViewer(adata, what="gates", viewer="plexora", project=image["project"],
                                  subset=[image["name"]], imageId=image_column, overwrite=True,
                                  layer=None if layer in (None, "", "X") else layer, log=bool(log),
-                                 recompute=True, peer="inprocess", verbose=False, progress=False)
+                                 recompute=True, peer="inprocess", verbose=False, progress=False,
+                                 **({"scaleData": scale} if scale else {}))
         except ValueError as exc:
             # No gates in the viewer yet is not a reason the values cannot be saved.
             if not _empty_answer(exc):
@@ -308,8 +326,9 @@ def setup(notebook_id, layer=None, log=None) -> dict:
             adata = _copy(work["path"], at_layer, image_column)
         # SCIMAP Pro's sync reads the working file again: under its lock (WP18 lock audit). The GMM lock
         # is never held while the file's is taken, so the order cannot deadlock.
+        scale = scale_data(document, work)
         with notebooks._reading(work["path"]), _GMM_LOCK:  # the same copy tl.gmmGate works on
-            got, reason = _stored(adata, images, at_layer, at_log, image_column)
+            got, reason = _stored(adata, images, at_layer, at_log, image_column, scale)
         if reason and ok and not got:
             ok, because = False, reason
         return got, ok, because
@@ -516,6 +535,7 @@ def plan(document, work, p, image_column) -> dict:
     frame["__frame__"]["index"] = gated
     expected = {str(k): str(v) for k, v in (p.get("revisions") or {}).items() if k in table}
     layer_arg = None if layer == "X" else layer
+    scale = scale_data(document, work)
     before = []
     for project in sorted({images[c] for c in columns}):
         shown = [c for c in columns if images[c] == project]
@@ -524,14 +544,14 @@ def plan(document, work, p, image_column) -> dict:
                                   "viewer": "plexora", "imageId": image_column, "subset": shown,
                                   "project": project, "markers": gated,
                                   "expectedRevision": expected or None, "overwrite": True,
-                                  "peer": "inprocess"}})
+                                  "peer": "inprocess", **({"scaleData": scale} if scale else {})}})
         # `empty_ok`: where the viewer refused every write (a receipt says why),
         # there is nothing to read back, and the run goes on to say so.
         before.append({"key": "hl.syncFromViewer", "label": None, "empty_ok": True,
                        "kwargs": {"what": ["gates"], "viewer": "plexora", "project": project,
                                   "subset": shown, "imageId": image_column, "overwrite": True,
                                   "layer": layer_arg, "log": log, "recompute": True,
-                                  "peer": "inprocess"}})
+                                  "peer": "inprocess", **({"scaleData": scale} if scale else {})}})
     writes = [i for i, step in enumerate(before) if step["key"] == "hl.syncToViewer"]
     if writes:
         before[writes[-1]]["viewer_done"] = True

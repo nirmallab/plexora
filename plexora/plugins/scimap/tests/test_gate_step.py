@@ -112,7 +112,7 @@ def _setup(monkeypatch, work, stored, layer=None, log=None):
     monkeypatch.setattr(gatestep, "_viewer_state", lambda project: {"status": {}, "revision": "r1"})
     monkeypatch.setattr(gatestep, "_copy", lambda path, *a: None)
     monkeypatch.setattr(gatestep, "pairs", lambda document, markers: {})
-    monkeypatch.setattr(gatestep, "_stored", lambda adata, images, at, lg, col: stored(at, lg))
+    monkeypatch.setattr(gatestep, "_stored", lambda adata, images, at, lg, col, scale=None: stored(at, lg))
     return gatestep.setup("nb", layer=layer, log=log)
 
 
@@ -310,3 +310,20 @@ def test_a_project_never_marked_one_image_says_where_to_answer():
     said = gatestep.plain_reason({"status": "refused",
                                   "reason": "'LSP1 5' is missing what gating.get_all needs"})
     assert said == "the table isn't marked as one image (Prepare data, Columns: Image ID, One image)"
+
+
+def test_on_a_subset_the_viewer_scale_is_matched_on_the_full_working_file(tmp_path, monkeypatch):
+    # The viewer's per-marker numbers cover all its cells; a QC subset holds fewer, so SCIMAP Pro is pointed
+    # at the full working file to find the viewer's matrix (scaleData), and only where it takes that argument.
+    from plexora.plugins.scimap.server import gatestep, install
+
+    main = tmp_path / "main.h5ad"
+    main.write_bytes(b"")
+    sub = tmp_path / "passed.h5ad"
+    document = {"working": {"path": str(main)}}
+    monkeypatch.setattr(install, "has_param", lambda key, name: name == "scaleData")
+    assert gatestep.scale_data(document, {"data_id": "d_x", "path": str(sub)}) == str(main)
+    assert gatestep.scale_data(document, {"data_id": "main", "path": str(main)}) is None
+    assert gatestep.scale_data(document, {"path": str(main)}) is None
+    monkeypatch.setattr(install, "has_param", lambda key, name: False)
+    assert gatestep.scale_data(document, {"data_id": "d_x", "path": str(sub)}) is None
