@@ -784,7 +784,11 @@ window.ScimapWorkflow = (function () {
     // -- D6: a table-only project gets its image ----------------------------------------
 
     /** Ask for the tissue image (Browse) and an optional segmentation mask,
-     *  then link them to `project` through the core's sample re-import. */
+     *  then link them to `project` through the core's sample re-import. The
+     *  one way to give a table-only project its image: the route cards, View in
+     *  tissue (ws.askImageFirst) and every map's Image choice
+     *  (ScimapTissue.imageChoice) open it. Once linked, every open map reads its
+     *  image again (ScimapTissue.linked), no reload. */
     function linkImage(ws, project) {
         const projects = (ws.view.notebook && ws.view.notebook.context && ws.view.notebook.context.projects) || [];
         const target = project || (wf(ws).images_missing || ws.view.images_missing || projects)[0];
@@ -812,6 +816,7 @@ window.ScimapWorkflow = (function () {
                     const answer = await API().linkImage(ws.notebookId, target, image.input.value, mask.input.value);
                     if (answer && answer.view) ws.apply(answer.view);
                     close();
+                    if (window.ScimapTissue && window.ScimapTissue.linked) window.ScimapTissue.linked(target);
                     ws.toast("Image linked to " + target + ".");
                 } catch (err) {
                     said.hidden = false;
@@ -821,7 +826,8 @@ window.ScimapWorkflow = (function () {
             } });
             return [
                 h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Link an image"),
-                    h("p", null, target + " has a cell table and no image. Gating and View in tissue need the image.")),
+                    h("p", null, target + " has a cell table and no image. With its image, every tissue map can show the cells "
+                        + "over the tissue, View in tissue opens it in the viewer, and gating can read the markers from it.")),
                 iconButton("x", "Close", close)),
                 h("div.sm-dialog-body.sm-wf-link", null, image.node, mask.node, said),
                 h("div.sm-dialog-foot", null, h("span.sm-foot-note", null, "The image's cells must line up with the table's."),

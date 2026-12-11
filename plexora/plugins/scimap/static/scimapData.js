@@ -202,14 +202,9 @@ window.ScimapData = (function () {
         panes.data.append(h("div.sm-dv-body", null, map, pane));
         let tab = null;
         const tabs = window.ScimapUi.segmented({ label: "View data", className: "sm-dv-tabs",
-            choices: TABS.map((t) => ({ value: t.value, label: t.label, icon: t.icon })), value: "overview",
+            choices: TABS.map((t) => ({ value: t.value, label: t.label, icon: t.icon,
+                disabled: offered(t) ? null : "These cells have no positions in the tissue." })), value: "overview",
             onChange: (v) => show(v) });
-        TABS.forEach((t, i) => {
-            if (offered(t)) return;
-            const b = tabs.node.querySelectorAll(".sm-ui-seg-opt")[i];
-            b.disabled = true;
-            b.setAttribute("data-tooltip", "These cells have no positions in the tissue.");
-        });
         // Clearing goes through the map when it is open: the selection is the viewer's too (PlexoraCellSelection).
         const selChip = h("button.sm-dv-selchip", { type: "button", hidden: true, "data-tooltip": "Cells selected on the tissue. Click to clear.",
             onclick: () => (shared.clearSelection ? shared.clearSelection() : shared.setSelection(null)) });

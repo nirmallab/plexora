@@ -2436,15 +2436,20 @@ window.ScimapWorkspace = (function () {
             else window.location.href = href;
         }
 
+        /** D6: a table-only project asks for its image before the viewer opens on it (the link dialog,
+         *  ScimapWorkflow.linkImage). True when it asked: the caller goes no further. Every way to the viewer
+         *  goes through here. */
+        askImageFirst(project) {
+            if (!project || !(this.view.images_missing || []).includes(project) || !window.ScimapWorkflow) return false;
+            window.ScimapWorkflow.linkImage(this, project);
+            return true;
+        }
+
         async viewInViewer(cellId, body) {
             await this.flush();
             try {
                 const answer = await API.show(this.notebookId, cellId, body || {});
-                // D6: a table-only project asks for its image first.
-                if ((this.view.images_missing || []).includes(answer.project) && window.ScimapWorkflow) {
-                    window.ScimapWorkflow.linkImage(this, answer.project);
-                    return;
-                }
+                if (this.askImageFirst(answer.project)) return;
                 this.leaveReturn();
                 // Gate cells opens the viewer's gating panel, its quadrant
                 // shown as the selection over it.
@@ -2464,10 +2469,7 @@ window.ScimapWorkspace = (function () {
             try {
                 const answer = cellId ? await API.show(this.notebookId, cellId, body || {})
                     : await API.showMap(this.notebookId, body || {});
-                if ((this.view.images_missing || []).includes(answer.project) && window.ScimapWorkflow) {
-                    window.ScimapWorkflow.linkImage(this, answer.project);
-                    return;
-                }
+                if (this.askImageFirst(answer.project)) return;
                 try {
                     window.sessionStorage.setItem("plexora:scimap-handoff",
                         JSON.stringify(Object.assign({ project: answer.project, t: Date.now() }, note || {})));
@@ -2503,10 +2505,7 @@ window.ScimapWorkspace = (function () {
         openViewer(options) {
             const context = this.view.notebook.context;
             const project = context.kind === "dataset" ? (this.lastProject || context.projects[0]) : context.projects[0];
-            if ((this.view.images_missing || []).includes(project) && window.ScimapWorkflow) {
-                window.ScimapWorkflow.linkImage(this, project);
-                return;
-            }
+            if (this.askImageFirst(project)) return;
             this.leaveReturn();
             this.go(this.viewerHref(project, options && options.tool ? "tool=" + options.tool : ""));
         }

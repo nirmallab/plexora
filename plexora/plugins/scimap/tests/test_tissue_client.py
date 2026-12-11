@@ -177,9 +177,11 @@ def test_the_maps_handlers_move_the_images_camera():
         const own = { zoomBy() {} };
         const a = P.camera.call({ tissue: null, gl: own }) === own;
         const b = P.camera.call({ tissue: layer, gl: own }) === layer.camera;
-        const want = (o) => P.wantsImage.call(Object.assign({ osdHost: {}, isSpatial: () => true, scatter: { overlay: {} } }, o));
+        const want = (o) => P.wantsImage.call(Object.assign({ osdHost: {}, isSpatial: () => true, scatter: { overlay: {} },
+            showsImage: P.showsImage, picture: () => ({ picture: true }) }, o));
         console.log(JSON.stringify({ routed, a, b, plain: want({ scatter: {} }), umap: want({ isSpatial: () => false }),
-                                     glass: want({ osdHost: null }), overlay: want({}) }));
+                                     glass: want({ osdHost: null }), overlay: want({}),
+                                     nopicture: want({ picture: () => ({ picture: false, none: "No image." }) }) }));
     """, embed=True)
     assert got["routed"][0] == ["panBy", -0.3, 0.1]
     assert got["routed"][1] == ["zoomBy", 1.5, [1, 0.5]]
@@ -187,6 +189,7 @@ def test_the_maps_handlers_move_the_images_camera():
     assert got["a"] and got["b"]
     assert got["overlay"] is True
     assert not got["plain"] and not got["umap"] and not got["glass"], "no view asks, no image"
+    assert not got["nopicture"], "an image with no picture is never read: the map is shown"
 
 
 def test_the_cells_colours_by_mask_label_outline_and_fill_a_label_tile():

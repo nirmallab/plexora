@@ -153,10 +153,16 @@ window.ScimapQc = (function () {
                 return !!(focused && typeof focused.qrCancel === "function" && focused.qrCancel());
             },
             closeTo: () => { const node = ws.cellNodes && ws.cellNodes.get(cellId); return node || null; },
-            onClose: () => { flush(); S.closed = true; if (S.page && S.page.destroy) S.page.destroy(); keep(nbId, null); document.removeEventListener("keydown", onKey, true); },
+            onClose: () => { flush(); S.closed = true; unlinked(); if (S.page && S.page.destroy) S.page.destroy(); keep(nbId, null); document.removeEventListener("keydown", onKey, true); },
             onClosed: () => { open_ = null; ws.apply(ws.view); },
         });
 
+        // An image linked from anywhere on the page (ScimapWorkflow.linkImage): the frames and crops read before are
+        // dropped and the page is drawn again, so its map shows the image.
+        const unlinked = window.ScimapTissue && window.ScimapTissue.onLinked ? window.ScimapTissue.onLinked(() => {
+            for (const key of Array.from(S.cache.keys())) if (key.startsWith("i:") || key.startsWith("e:")) S.cache.delete(key);
+            if (S.ledger && !S.closed) go(S.route);
+        }) : () => {};
         const api = {
             S, ws, cellId, nbId, share,
             close: () => sheet.close(),
@@ -475,10 +481,7 @@ window.ScimapQc = (function () {
             await flush();
             try {
                 const answer = await API().reviewView(nbId, cellId, fid, image || null);
-                if ((ws.view.images_missing || []).includes(answer.project) && window.ScimapWorkflow) {
-                    window.ScimapWorkflow.linkImage(ws, answer.project);
-                    return;
-                }
+                if (ws.askImageFirst && ws.askImageFirst(answer.project)) return;
                 keep(nbId, { cell: cellId, route: S.route });
                 sheet.close({ leaving: true });
                 // The review opens again when the page comes back (restore).

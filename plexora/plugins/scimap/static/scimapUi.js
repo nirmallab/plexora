@@ -486,7 +486,9 @@ window.ScimapUi = (function () {
 
     // -- small pieces -------------------------------------------------------------
 
-    /** Choices sharing the width evenly, a thumb sliding to the one chosen. */
+    /** Choices sharing the width evenly, a thumb sliding to the one chosen. A choice that cannot be taken now
+     *  (`disabled`: the reason, shown on hover as a disabled switch's is) stays in its place, greyed, and is
+     *  skipped by the arrow keys; `setDisabled(value, reason | null)` changes that later. */
     function segmented(options) {
         const o = options || {};
         const choices = o.choices || [];
@@ -500,9 +502,19 @@ window.ScimapUi = (function () {
         c.icon ? icon(c.icon, "xs") : null, c.label ? h("span.sm-ui-seg-text", null, c.label) : null,
         h("span.sm-ui-seg-badge", { hidden: true })));
         node.append(...buttons);
+        const off = (k) => buttons[k].disabled;
+        function setDisabled(v, reason) {
+            const k = choices.findIndex((c) => c.value === v);
+            if (k < 0) return;
+            const b = buttons[k];
+            b.disabled = Boolean(reason);
+            const tip = reason ? (typeof reason === "string" ? reason : choices[k].tip) : choices[k].tip;
+            if (tip) b.setAttribute("data-tooltip", tip); else b.removeAttribute("data-tooltip");
+        }
+        choices.forEach((c) => { if (c.disabled) setDisabled(c.value, c.disabled); });
         function choose(v, user) {
             const i = choices.findIndex((c) => c.value === v);
-            if (i < 0) return;
+            if (i < 0 || (user && off(i))) return;
             const changed = v !== value;
             value = v;
             node.style.setProperty("--i", String(i));
@@ -513,15 +525,22 @@ window.ScimapUi = (function () {
             if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
             e.preventDefault();
             const i = choices.findIndex((c) => c.value === value);
-            const next = choices[(i + (e.key === "ArrowRight" ? 1 : choices.length - 1)) % choices.length];
-            choose(next.value, true);
-            buttons[choices.indexOf(next)].focus();
+            const step = e.key === "ArrowRight" ? 1 : choices.length - 1;
+            let k = i;
+            for (let n = 0; n < choices.length; n += 1) {
+                k = (k + step) % choices.length;
+                if (!off(k)) break;
+            }
+            if (k === i || off(k)) return;
+            choose(choices[k].value, true);
+            buttons[k].focus();
         });
         choose(value, false);
         if (!choices.some((c) => c.value === value)) node.style.setProperty("--i", "0");
         return {
             node,
             set: (v) => choose(v, false),
+            setDisabled,
             setBadge: (v, n) => {
                 const b = buttons[choices.findIndex((c) => c.value === v)];
                 const badge = b && b.querySelector(".sm-ui-seg-badge");

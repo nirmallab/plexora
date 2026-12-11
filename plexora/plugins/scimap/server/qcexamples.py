@@ -73,9 +73,16 @@ def examples(notebook_id, cell_id, finding_id, *, image=None, how="extreme", cha
     here = arrays["codes"] == code
     out = {"image": str(image), "how": how, "finding": finding_id, "tiles": []}
     projects = list((document.get("context") or {}).get("projects") or [])
-    if not projects:
-        out["none"] = "No image is linked to these cells, so there is nothing to look at. Link the image first."
-        out["link"] = True
+    from plexora.plugins.scimap.server import tissue
+
+    # Whether this image has a picture to crop (tissue.pictures, the one answer every map reads), said before
+    # anything is read.
+    picture = tissue.pictures(document, work).get(str(image)) or {}
+    if not projects or not picture.get("picture", True):
+        out["none"] = picture.get("none") or tissue.NO_PROJECT
+        if picture.get("link"):
+            out["link"] = True
+            out["project"] = picture.get("project")
         return out
     # The same cells for the same question, across restarts (hash() of a string is salted per process).
     rng = np.random.default_rng(zlib.crc32(f"{finding_id}|{image}|{how}".encode()))

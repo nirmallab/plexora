@@ -41,6 +41,12 @@ window.ScimapEmbed = (function () {
     const kept = new Map();
     const dataCache = new Map();
 
+    /** Every frame read so far: an image just linked (ScimapTissue.linked) is read again, not answered from here. */
+    function forgetFrames() {
+        for (const key of Array.from(dataCache.keys())) if (key.includes("|frame|")) dataCache.delete(key);
+    }
+    if (window.ScimapTissue && window.ScimapTissue.onLinked) window.ScimapTissue.onLinked(forgetFrames);
+
     // -- small helpers ------------------------------------------------------
 
     function h(tag, attrs, ...children) {
@@ -621,8 +627,10 @@ window.ScimapEmbed = (function () {
             this.selVersion = 0;
             this.sentVersion = -1;
             this.settings = readSettings();
-            // The image under the cells: its channels (kept when the image changes), why there is none.
-            this.imageState = { channels: [], note: null };
+            // The image under the cells: its channels (kept when the image changes); `none`, what its frame said
+            // when it has no picture (`{image, picture: false, none, link, project}`); `said`, the image whose
+            // reason was last said.
+            this.imageState = { channels: [], none: null, said: null };
             this.tissue = null;
             // A view's scatter spec (C5): which coordinates (an embedding, or
             // the cells' positions in one image), the colour and its layer,
@@ -665,6 +673,9 @@ window.ScimapEmbed = (function () {
             // A colour picked anywhere in the notebook (ScimapColors): this map's groups follow.
             this.onColors = (e) => this.takeColor(e && e.detail);
             window.addEventListener("scimap:colors", this.onColors);
+            // An image linked from anywhere on the page (ScimapWorkflow.linkImage): this map shows it without a reload.
+            this.unlinked = window.ScimapTissue && window.ScimapTissue.onLinked
+                ? window.ScimapTissue.onLinked(() => this.relinked()) : null;
             window.addEventListener("plexora:cells-selected", this.onBus);
             window.addEventListener("plexora:cells-selection-mode", this.onMode);
             window.addEventListener("plexora:cells-region", this.onRegion);
@@ -759,11 +770,10 @@ window.ScimapEmbed = (function () {
                 this.downloadButton = this.iconButton("download", "Download the figure", (e) => this.o.download && this.o.download(e.currentTarget), ".is-box");
                 this.keyField = h("span.sm-emb-keyfield", { hidden: true }, this.keySelect);
                 // A map that may show its image (`imageToggle`: View data's Spatial): the cells alone or over the
-                // image, one choice (ScimapUi.segmented, as the notebook's other two-way choices).
-                this.imageMode = this.o.imageToggle && window.ScimapUi && window.ScimapUi.segmented
-                    ? window.ScimapUi.segmented({ className: "sm-emb-imagemode", label: "Tissue map or image overlay",
-                        value: this.scatter && this.scatter.overlay ? "overlay" : "map",
-                        choices: [{ value: "map", label: "Tissue map" }, { value: "overlay", label: "Image overlay" }],
+                // image, the one choice every map offers (ScimapTissue.imageChoice): disabled, with why and
+                // "Link an image…", on an image with no picture.
+                this.imageMode = this.o.imageToggle && window.ScimapUi && window.ScimapTissue && window.ScimapTissue.imageChoice
+                    ? window.ScimapTissue.imageChoice({ value: this.scatter && this.scatter.overlay ? "overlay" : "map",
                         onChange: (v) => {
                             this.setScatter(Object.assign({}, this.scatter, { overlay: v === "overlay" ? {} : null }));
                             if (this.o.onImageMode) this.o.onImageMode(v);
@@ -779,7 +789,7 @@ window.ScimapEmbed = (function () {
                     ? h("div.sm-emb-bar.is-lean", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
                         this.imageField, this.keyField, this.roiButton, help, h("span.sm-emb-spacer"), openViewer)
                     : h("div.sm-emb-bar", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
-                        this.imageField, this.imageMode ? this.imageMode.node : null, this.keyField, this.roiButton, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer,
+                        this.imageField, this.imageMode ? this.imageMode.node : null, this.imageMode ? this.imageMode.linkNode : null, this.keyField, this.roiButton, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer,
                         this.panelToggle, this.o.download ? this.downloadButton : null);
                 // Beside the plot, never on it (owner, 2026-12-09): the legend and, for many images, the images,
                 // as sections that fold (scimapSideCol.js). Inside the plot are only the image's channels and the
@@ -997,10 +1007,10 @@ window.ScimapEmbed = (function () {
         }
 
         /** "Select cells" only where a selection is of use: not over an Image overlay, which shows a result on
-         *  the image (owner, 2026-12-09). */
+         *  the image (owner, 2026-12-09). An image with no picture shows the map: cells can be selected on it. */
         paintSelectButton() {
             if (!this.selectButton) return;
-            const off = Boolean(this.scatter && this.scatter.overlay);
+            const off = this.showsImage();
             this.selectButton.hidden = off;
             if (off && this.selecting) this.setSelecting(false);
         }
@@ -1026,10 +1036,59 @@ window.ScimapEmbed = (function () {
             return this.tissue ? this.tissue.camera : this.gl;
         }
 
-        /** An image is shown under a map of positions whose view asks for one (`scatter.overlay`); a map that does
-         *  not ask never reads a tile. */
+        /** Whether the image shown has a picture under its cells (ScimapTissue.pictureOf): what its frame said,
+         *  else what `/embedding` said of it. */
+        picture() {
+            const image = this.state.image || "";
+            const none = this.imageState.none;
+            if (none && none.image === image) return none;
+            return window.ScimapTissue && window.ScimapTissue.pictureOf
+                ? window.ScimapTissue.pictureOf(this.state.info, image) : { picture: true };
+        }
+
+        /** The view asks for its image (`scatter.overlay`) and the image shown has a picture to show. */
+        showsImage() {
+            return Boolean(this.scatter && this.scatter.overlay) && this.picture().picture !== false;
+        }
+
+        /** The Image choice (`imageMode`) and Select cells follow the image shown. */
+        paintImageChoice() {
+            if (this.imageMode) {
+                this.imageMode.set(this.scatter && this.scatter.overlay ? "overlay" : "map");
+                this.imageMode.setPicture(this.picture());
+            }
+            this.paintSelectButton();
+        }
+
+        /** Why the view's image is not under its cells, said once per image: on the map's toast, with "Link an
+         *  image…" where linking one gives it a picture. Where the map has the Image choice, its tooltip says it. */
+        sayNoPicture(state) {
+            const image = this.state.image || "";
+            if (this.imageMode || !state || state.picture !== false || this.imageState.said === image) return;
+            this.imageState.said = image;
+            const T = window.ScimapTissue;
+            this.flash(state.none, T && T.canLink && T.canLink(state)
+                ? [h("button.sm-emb-link", { type: "button", onclick: () => T.askLink(state) }, "Link an image…")] : null, 9000);
+        }
+
+        /** An image was just linked (ScimapTissue.linked): read which images have a picture again, and show it. */
+        async relinked() {
+            if (!this.state.info || !this.gl) return;
+            try {
+                const info = await this.data.info();
+                if (this.state.info) this.state.info.pictures = info.pictures;
+            } catch (err) { return; }
+            this.imageState.none = null;
+            this.imageState.said = null;
+            this.closeImage(false);
+            this.paintImageChoice();
+            this.syncImage();
+        }
+
+        /** An image is shown under a map of positions whose view asks for one (`scatter.overlay`) and has a picture;
+         *  a map that does not ask never reads a tile. */
         wantsImage() {
-            return Boolean(this.osdHost && this.isSpatial() && this.scatter && this.scatter.overlay
+            return Boolean(this.osdHost && this.isSpatial() && this.showsImage()
                 && window.ScimapTissue && window.ScimapTissue.supported());
         }
 
@@ -1051,6 +1110,8 @@ window.ScimapEmbed = (function () {
         /** Open, switch or close the image to match the view and the image chosen. */
         async syncImage() {
             const seq = (this.imageSeq = (this.imageSeq || 0) + 1);
+            this.paintImageChoice();
+            if (this.state.info && this.isSpatial() && this.scatter && this.scatter.overlay) this.sayNoPicture(this.picture());
             if (!this.wantsImage() || !this.state.info) { this.closeImage(false); return; }
             const image = this.state.image || "";
             if (this.tissue && this.tissueImage === image) { this.tissue.follow(); return; }
@@ -1058,14 +1119,23 @@ window.ScimapEmbed = (function () {
             try {
                 frame = await this.data.frame(image, this.state.info.stamp);
             } catch (err) {
-                frame = { none: true, link: err.message };
+                frame = null;
+                if (seq === this.imageSeq) this.flash(err.message || "The image could not be read; the cells are drawn on their own.");
             }
             if (seq !== this.imageSeq || !this.gl) return;
             const parked = this.parked && this.parked.image === image ? this.parked.view : null;
             this.parked = null;
             this.closeImage(false);
-            this.imageState.note = frame && frame.none ? (frame.link || "No image is linked to these cells.") : null;
-            if (!frame || frame.none) return;
+            if (frame && frame.none) {
+                // No picture after all (the frame knows more than /embedding: a file moved, cells that do not
+                // line up): the map is shown, and the Image choice says why.
+                this.imageState.none = Object.assign({ image }, window.ScimapTissue.pictureOf(frame));
+                this.paintImageChoice();
+                this.sayNoPicture(this.imageState.none);
+                if (this.imageMode) this.flash(this.imageState.none.none);
+                return;
+            }
+            if (!frame) return;
             this.tissue = window.ScimapTissue.create({
                 host: this.osdHost, frame, gl: () => this.gl,
                 tileUrl: (level, x, y, channel) => this.data.tileUrl(frame, level, x, y, channel),
@@ -3489,6 +3559,7 @@ window.ScimapEmbed = (function () {
             window.removeEventListener("plexora:cells-selection-mode", this.onMode);
             window.removeEventListener("plexora:cells-region", this.onRegion);
             window.removeEventListener("scimap:colors", this.onColors);
+            if (this.unlinked) { this.unlinked(); this.unlinked = null; }
             if (this.fullKey) { document.removeEventListener("keydown", this.fullKey); this.fullKey = null; }
             (this.legend.smPickers || []).forEach((p) => p.destroy && p.destroy());
             this.closePop();

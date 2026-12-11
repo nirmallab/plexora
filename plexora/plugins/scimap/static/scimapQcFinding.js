@@ -649,9 +649,8 @@ window.ScimapQcFinding = (function () {
                 if (fresh) {
                     viewer.show(xy, lit);
                     shownImage = want;
-                    // The image under the cells, when the notebook has it linked; the cells never wait for it.
-                    const linked = S.data.linked !== false;
-                    if (!linked) { viewer.image(null, ""); return; }
+                    // The image under the cells, when it has a picture; the cells never wait for it. Without one the
+                    // frame says why at once (server/tissue.py answers from the record), and the map says it.
                     api.frame(want).then((frame) => {
                         if (ask !== mapAsk && shownImage !== want) return;
                         if (!frame || frame.none) { viewer.image(null, frame && frame.none ? frame.none : ""); return; }

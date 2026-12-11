@@ -192,16 +192,16 @@ window.ScimapRegionSheet = (function () {
         const colorSlot = h("span.sm-rg-topslot");
         const imageSlot = h("span.sm-rg-topslot");
         const toolSlot = h("span.sm-rg-topslot.is-tools");
-        // Tissue map or Image overlay: the one choice View data's Spatial tab offers, in the same place.
-        const modeSeg = UI().segmented({ className: "sm-emb-imagemode", label: "Tissue map or image overlay", value: S.mode,
-            choices: [{ value: "map", label: "Tissue map" }, { value: "overlay", label: "Image overlay" }],
+        // Tissue map or Image overlay: the one choice every map offers (ScimapTissue.imageChoice), in the place View
+        // data's Spatial tab has it. `S.mode` is the person's choice, kept; an image with no picture shows the map.
+        const modeSeg = window.ScimapTissue.imageChoice({ value: S.mode,
             onChange: (v) => { S.mode = v; writeMode(v); syncImage(); } });
         // Three parts: what the cells show (Color by, the image) on the left, the drawing tools in the middle, the
         // map's look (Tissue map or Image overlay) and undo on the right.
         const topBar = h("div.sm-rg-top", { role: "toolbar", "aria-label": "Tissue map" },
             h("div.sm-rg-topside", null, h("span.sm-rg-toplabel", null, "Color by"), colorSlot, imageSlot),
             drawSlot,
-            h("div.sm-rg-topside.is-end", null, modeSeg.node, toolSlot));
+            h("div.sm-rg-topside.is-end", null, modeSeg.linkNode, modeSeg.node, toolSlot));
         const keyNode = h("div.sm-emb-legend", { hidden: true });
         const keyCol = h("div.sm-emb.is-light.sm-rg-keycol", { hidden: true }, h("div.sm-emb-legcol", null, keyNode));
         const barSize = h("div.sm-rg-dock.is-right");
@@ -246,6 +246,7 @@ window.ScimapRegionSheet = (function () {
                 window.removeEventListener("resize", onResize);
                 if (stageSize) stageSize.disconnect();
                 if (picker) picker.destroy();
+                unlinked();
                 closeImage();
                 if (chanUi) chanUi.destroy();
                 if (drawBar) drawBar.destroy();
@@ -295,18 +296,47 @@ window.ScimapRegionSheet = (function () {
             return chanUi;
         }
 
+        /** Whether the image on the map has a picture under its cells (ScimapTissue.pictureOf): what its frame
+         *  said, else what `/embedding` said of it. */
+        const noPicture = new Map();
+        function pictureNow() {
+            return noPicture.get(S.image) || window.ScimapTissue.pictureOf(S.info, S.image);
+        }
+        // An image linked from anywhere on the page (ScimapWorkflow.linkImage): asked again, shown without a reload.
+        const unlinked = window.ScimapTissue.onLinked(() => {
+            noPicture.clear();
+            closeImage();
+            loadInfo().then(() => syncImage());
+        });
+
         /** Open, switch or close the image to match the choice and the image on the map. */
         async function syncImage() {
             const seq = ++imageSeq;
-            const want = S.mode === "overlay" && gl && S.image && S.coords.has(S.image)
+            modeSeg.setPicture(pictureNow());
+            if (drawBar) renderDrawBar();
+            const want = modeSeg.value === "overlay" && gl && S.image && S.coords.has(S.image)
                 && window.ScimapTissue && window.ScimapTissue.supported();
             if (!want) { closeImage(); return; }
             if (tissue && tissueImage === S.image) { tissue.follow(); return; }
             let frame = null;
-            try { frame = (await window.ScimapApi.tissueFrame(nbId, S.image)).frame; } catch (err) { frame = { none: true, link: err.message }; }
+            try {
+                frame = (await window.ScimapApi.tissueFrame(nbId, S.image)).frame;
+            } catch (err) {
+                if (seq === imageSeq) ws.toast(err.message || "The image could not be read; the cells are drawn on their own.");
+                return;
+            }
             if (seq !== imageSeq || !gl) return;
             closeImage();
-            if (!frame || frame.none) { ws.toast(frame && frame.link ? frame.link : "No image is linked to these cells."); return; }
+            if (!frame || frame.none) {
+                // No picture after all (a file moved, cells that do not line up): the map, and the choice says why.
+                const said = window.ScimapTissue.pictureOf(frame || { none: true });
+                noPicture.set(S.image, said);
+                modeSeg.setPicture(said);
+                if (drawBar) renderDrawBar();
+                ws.toast(said.none, window.ScimapTissue.canLink(said)
+                    ? { label: "Link an image…", run: () => window.ScimapTissue.askLink(said) } : null);
+                return;
+            }
             tissue = window.ScimapTissue.create({
                 host: osdHost, frame, gl: () => gl,
                 tileUrl: (level, x, y, channel) => window.ScimapApi.tissueTileUrl(nbId, frame, level, x, y, channel),
@@ -456,6 +486,10 @@ window.ScimapRegionSheet = (function () {
             const kept = readColor(nbId);
             if (kept && !S.colorBy && S.info) setColorBy(kept, { quiet: true });
             else paintDock();
+            // Which images have a picture is known now: the Image choice follows.
+            modeSeg.setPicture(pictureNow());
+            if (drawBar) renderDrawBar();
+            if (modeSeg.value !== (tissue ? "overlay" : "map")) syncImage();
         }
 
         /** Every other image's counts, one at a time behind the first, so no row waits for its image to be opened. */
@@ -2109,6 +2143,7 @@ window.ScimapRegionSheet = (function () {
         /** The other way to draw, on the image in the viewer: it opens where this map looks, with the image's
          *  channels as shown here (the share every map has; scimapViewerReturn.js applies the note once). */
         async function shareToViewer() {
+            if (ws.askImageFirst && ws.askImageFirst(projectOf(S.image))) return;
             let frame = tissue ? tissue.frame : null;
             if (!frame && S.image) {
                 try { frame = (await window.ScimapApi.tissueFrame(nbId, S.image)).frame; } catch (err) { frame = null; }
@@ -2123,7 +2158,7 @@ window.ScimapRegionSheet = (function () {
         }
 
         function setTool(tool) {
-            if (tool === "magic" && !magicReady()) { ws.toast("Magic select outlines what the image shows: turn on Image overlay first."); return; }
+            if (tool === "magic" && !magicReady()) { ws.toast(magicWhy(), magicLink()); return; }
             S.tool = TOOLS.some((t) => t.id === tool) ? tool : "select";
             S.drawing = null;
             S.magic = null;
@@ -2182,7 +2217,7 @@ window.ScimapRegionSheet = (function () {
             drawBar.render(S.tool, noMagic);
             showMagicBar(S.tool === "magic");
             const magic = drawBar.buttons && drawBar.buttons.magic;
-            if (magic) magic.dataset.tooltip = magicReady() ? "Magic select  E" : "Magic select: turn on Image overlay";
+            if (magic) magic.dataset.tooltip = magicReady() ? "Magic select  E" : magicWhy();
         }
 
         function startRedraw(r) {
@@ -2288,6 +2323,18 @@ window.ScimapRegionSheet = (function () {
             return segmentLoad;
         }
         function magicReady() { return Boolean(tissue && tissue.frame && tissue.frame.transform); }
+        /** Why Magic select is not offered: it outlines what the image shows, so it needs a picture under the cells
+         *  (this image has none: why, and the link) or the Image overlay on. */
+        function magicWhy() {
+            const pic = pictureNow();
+            return pic.picture === false ? "Magic select outlines what the image shows. " + pic.none
+                : "Magic select outlines what the image shows: turn on Image overlay first.";
+        }
+        function magicLink() {
+            const pic = pictureNow();
+            return pic.picture === false && window.ScimapTissue.canLink(pic)
+                ? { label: "Link an image…", run: () => window.ScimapTissue.askLink(pic) } : null;
+        }
         const toPixel = (x, y) => { const [ax, bx, ay, by] = tissue.frame.transform; return { x: ax * x + bx, y: ay * y + by }; };
         const fromPixel = ([px, py]) => { const [ax, bx, ay, by] = tissue.frame.transform; return [(px - bx) / ax, (py - by) / ay]; };
         const toData = (g) => (g.type === "Polygon" ? { type: "Polygon", coordinates: g.coordinates.map((ring) => ring.map(fromPixel)) }

@@ -41,9 +41,10 @@ window.ScimapSubsetMap = (function () {
             onclick: (e) => pickImage(e.currentTarget) }, h("span", null, image || ""), icon("chevD", "xs")) : null;
         const lassoBtn = h("button.sb-map-btn", { type: "button", "aria-label": "Draw a shape (L)", "data-tooltip": "Draw a shape (L)",
             "aria-pressed": "false", onclick: () => (drawing ? stopDrawing() : startDrawing(null)) }, icon("lasso", "xs"));
-        // Tissue map or Image overlay, the choice every map offers (short words: the panel is small).
-        const modeSeg = window.ScimapUi.segmented({ className: "sb-map-mode", label: "Tissue map or image overlay", value: place.mode,
-            choices: [{ value: "map", label: "Map", tip: "Tissue map: the cells" }, { value: "overlay", label: "Image", tip: "Image overlay: the cells over the image" }],
+        // Tissue map or Image overlay, the choice every map offers (ScimapTissue.imageChoice; short words: the panel
+        // is small). `place.mode` is the person's choice, kept; an image with no picture shows the map, and
+        // "Link an image…" sits in the foot.
+        const modeSeg = window.ScimapTissue.imageChoice({ short: true, className: "sb-map-mode", value: place.mode,
             onChange: (v) => { place.mode = v; remember(Object.assign({}, place, { image })); syncImage(); } });
         const head = h("div.sb-map-head", null,
             modeSeg.node, imageBtn, h("span.sb-grow"),
@@ -70,7 +71,8 @@ window.ScimapSubsetMap = (function () {
         const dock = cellsBar ? h("div.sm-emb-dock.sm-glass.sb-map-dock", { role: "group", "aria-label": "Display" }, cellsBar.opacityRow) : null;
         if (dock) ["pointerdown", "wheel", "dblclick"].forEach((t) => dock.addEventListener(t, (e) => e.stopPropagation()));
         const body = h("div.sb-map-body", null, osdHost, canvas, ink, cellsBar ? cellsBar.node : null, dock);
-        const panel = h("section.sb-map", { "aria-label": "Tissue map" }, head, body, h("div.sb-map-foot", null, status), grip);
+        const panel = h("section.sb-map", { "aria-label": "Tissue map" }, head, body,
+            h("div.sb-map-foot", null, status, h("span.sb-grow"), modeSeg.linkNode), grip);
         const pill = h("button.sb-map-pill", { type: "button", onclick: () => fold(false) }, icon("map", "xs"), h("span", null, "Tissue"));
         stage.append(panel, pill);
 
@@ -187,16 +189,48 @@ window.ScimapSubsetMap = (function () {
         let tissue = null, tissueImage = null, imageSeq = 0, chanUi = null, channels = null;
         const cam = () => (tissue ? tissue.camera : gl);
 
+        // What the data says of its images (`/embedding`): which have a picture (ScimapTissue.pictureOf), and the
+        // stamp the cells' identity is read at. Read once, and again after an image is linked.
+        const data = new window.ScimapEmbed.Data(window.ScimapApi.url(""), o.notebookId);
+        let info = null, infoLoad = null;
+        function loadInfo() {
+            if (!infoLoad) {
+                infoLoad = data.info().then((got) => { info = got; syncImage(); return got; })
+                    .catch((err) => { infoLoad = null; throw err; });
+            }
+            return infoLoad;
+        }
+        const noPicture = new Map();
+        const pictureNow = () => noPicture.get(image || "") || window.ScimapTissue.pictureOf(info, image || "");
+        const unlinked = window.ScimapTissue.onLinked(() => {
+            noPicture.clear();
+            infoLoad = null;
+            closeImage();
+            loadInfo().catch(() => {});
+        });
+
         async function syncImage() {
             const seq = ++imageSeq;
-            const want = place.mode === "overlay" && gl && n && window.ScimapTissue && window.ScimapTissue.supported();
+            if (!info) loadInfo().catch(() => {});
+            modeSeg.setPicture(pictureNow());
+            const want = modeSeg.value === "overlay" && gl && n && window.ScimapTissue && window.ScimapTissue.supported();
             if (!want) { closeImage(); return; }
             if (tissue && tissueImage === image) { tissue.follow(); return; }
             let frame = null;
-            try { frame = (await window.ScimapApi.tissueFrame(o.notebookId, image || "")).frame; } catch (err) { frame = { none: true, link: err.message }; }
+            try {
+                frame = (await window.ScimapApi.tissueFrame(o.notebookId, image || "")).frame;
+            } catch (err) {
+                if (seq === imageSeq) status.textContent = err.message || "The image could not be read.";
+                return;
+            }
             if (seq !== imageSeq || !gl) return;
             closeImage();
-            if (!frame || frame.none) { status.textContent = (frame && frame.link) || "No image is linked to these cells."; return; }
+            if (!frame || frame.none) {
+                // No picture after all (a file moved, cells that do not line up): the map, and the choice says why.
+                noPicture.set(image || "", window.ScimapTissue.pictureOf(frame || { none: true }));
+                modeSeg.setPicture(pictureNow());
+                return;
+            }
             tissue = window.ScimapTissue.create({
                 host: osdHost, frame, gl: () => gl,
                 tileUrl: (level, x, y, channel) => window.ScimapApi.tissueTileUrl(o.notebookId, frame, level, x, y, channel),
@@ -259,8 +293,7 @@ window.ScimapSubsetMap = (function () {
         let flagsNow = null, identity = null, identityLoad = null;
         function loadIdentity() {
             if (identity || identityLoad) return;
-            const data = new window.ScimapEmbed.Data(window.ScimapApi.url(""), o.notebookId);
-            identityLoad = data.info().then((info) => data.identity(info.stamp)).then((got) => {
+            identityLoad = loadInfo().then((got) => data.identity(got.stamp)).then((got) => {
                 identity = { projects: got.meta.projects, codes: got.arrays.codes, labels: got.arrays.labels };
                 paintCells();
             }).catch(() => { identityLoad = null; });
@@ -447,6 +480,8 @@ window.ScimapSubsetMap = (function () {
             relayout() { layout(false); },
             destroy() {
                 if (observer) observer.disconnect();
+                unlinked();
+                imageSeq += 1;
                 closeImage();
                 if (chanUi) chanUi.destroy();
                 if (gl) gl.destroy();

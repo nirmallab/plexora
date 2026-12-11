@@ -27,6 +27,12 @@
 // bar (Dots, Outlines, Filled), and an Opacity row (the main viewer's slider) for the map's display card.
 // ScimapTissue.supported() -> whether the page has what the image layer needs (OpenSeadragon, WebGL2, the tile
 // pass); without it the map draws its cells alone.
+// ScimapTissue.pictureOf(info, image) -> { picture, none, link, project }: whether the image has a picture under its
+// cells, from `/embedding`'s `pictures` (server/tissue.py pictures), or from a frame's `{none, link, project}`.
+// ScimapTissue.imageChoice({ value, short, className, onChange(v) }) -> { node, linkNode, value, wanted, set(v),
+// setPicture(state) }: the "Tissue map | Image overlay" choice every map of positions offers, the same everywhere.
+// ScimapTissue.onLinked(fn) -> unsubscribe; ScimapTissue.linked(project): an image was linked (ScimapWorkflow
+// .linkImage), so every open map asks again.
 window.ScimapTissue = (function () {
     "use strict";
 
@@ -710,5 +716,91 @@ window.ScimapTissue = (function () {
         };
     }
 
-    return { create, supported, lookup, paintLabels, cellsBar, MASK_MIN };
+    // -- whether the image shown has a picture, and the one choice every map makes of it ---------------------------
+
+    /** Whether `image`'s cells have a picture under them: `{picture, none, link, project}`. Read from `/embedding`'s
+     *  `pictures` (one answer per image: a dataset of a project with an image and one without offers the overlay
+     *  for the first only), or, given a frame (`{none, link, project}` when there is none), from it. A picture when
+     *  nothing says otherwise: the frame says why there is none then. */
+    function pictureOf(info, image) {
+        if (info && info.none) {
+            return { picture: false, none: typeof info.none === "string" ? info.none : "This image has no picture under its cells.",
+                     link: info.link === true, project: info.project || null };
+        }
+        if (info && info.transform) return { picture: true, project: info.project || null };
+        const all = info && info.pictures;
+        if (!all) return { picture: true };
+        const names = Object.keys(all);
+        const one = all[String(image === null || image === undefined ? "" : image)]
+            || (names.length === 1 ? all[names[0]] : null);
+        if (!one) return { picture: true };
+        return one.picture === false
+            ? { picture: false, none: one.none || "This image has no picture under its cells.", link: one.link === true,
+                project: one.project || null }
+            : { picture: true, project: one.project || null };
+    }
+
+    const linkedFns = new Set();
+    /** Called after an image is linked (`ScimapWorkflow.linkImage`): every open map reads its pictures again. */
+    function onLinked(fn) {
+        linkedFns.add(fn);
+        return () => linkedFns.delete(fn);
+    }
+    function linked(project) {
+        linkedFns.forEach((fn) => { try { fn(project); } catch (err) { console.error(err); } }); // eslint-disable-line no-console
+    }
+
+    /** "Link an image…" for a project with no picture: the notebook's one dialog (ScimapWorkflow.linkImage). */
+    function canLink(state) {
+        return Boolean(state && state.link && state.project && window.ScimapWorkflow && window.ScimapWorkflow.linkImage
+            && window.__scimap);
+    }
+    function askLink(state) {
+        if (canLink(state)) window.ScimapWorkflow.linkImage(window.__scimap, state.project);
+    }
+
+    /** The "Tissue map | Image overlay" choice of every map of positions (View data's Spatial, the ROI and Subsets
+     *  maps; ScimapUi.segmented, as the notebook's other two-way choices). `value` is the person's choice and is
+     *  kept whatever image is shown: on an image with no picture (`setPicture({picture: false, none, link,
+     *  project})`) the map is shown, Image overlay is disabled with the reason as its tooltip, and "Link an image…"
+     *  (`linkNode`, beside it) opens the link dialog for its project; the next image with a picture shows the
+     *  overlay again. `value` is what the map shows; `wanted` the person's choice. `short`: "Map | Image", for a
+     *  small panel. */
+    function imageChoice(options) {
+        const o = options || {};
+        let wanted = o.value === "overlay" ? "overlay" : "map";
+        let why = null;
+        const shown = () => (wanted === "overlay" && !why ? "overlay" : "map");
+        const seg = window.ScimapUi.segmented({ className: o.className || "sm-emb-imagemode", label: "Tissue map or image overlay",
+            value: shown(),
+            choices: o.short
+                ? [{ value: "map", label: "Map", tip: "Tissue map: the cells" },
+                   { value: "overlay", label: "Image", tip: "Image overlay: the cells over the image" }]
+                : [{ value: "map", label: "Tissue map" }, { value: "overlay", label: "Image overlay" }],
+            onChange: (v) => { wanted = v; if (o.onChange) o.onChange(v); } });
+        const linkNode = document.createElement("button");
+        linkNode.type = "button";
+        linkNode.className = "sm-ui-link";
+        linkNode.textContent = "Link an image…";
+        linkNode.hidden = true;
+        linkNode.addEventListener("click", () => askLink(why));
+        function paint() {
+            seg.setDisabled("overlay", why ? why.none : null);
+            seg.set(shown());
+            linkNode.hidden = !canLink(why);
+            if (!linkNode.hidden) linkNode.setAttribute("data-tooltip", "Link an image to " + why.project);
+        }
+        return {
+            node: seg.node,
+            linkNode,
+            get value() { return shown(); },
+            get wanted() { return wanted; },
+            /** The person's choice, set from outside (a view's spec): no onChange. */
+            set(v) { wanted = v === "overlay" ? "overlay" : "map"; paint(); },
+            /** What `pictureOf` says of the image shown; null or a picture: the overlay can be chosen. */
+            setPicture(state) { why = state && state.picture === false ? state : null; paint(); },
+        };
+    }
+
+    return { create, supported, lookup, paintLabels, cellsBar, MASK_MIN, pictureOf, imageChoice, onLinked, linked, askLink, canLink };
 })();

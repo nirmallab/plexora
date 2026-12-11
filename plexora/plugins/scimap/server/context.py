@@ -46,22 +46,21 @@ def _info(name) -> dict:
 
 
 def has_image(name) -> bool:
-    """Whether the project has a tissue image in Plexora: its own image, or an
-    image layer over a table's blank frame. Read from the record, nothing is
-    opened. An unknown project has none."""
+    """Whether the project has a picture under its cells: its reference image
+    is an image file, not the blank frame a table-only project is drawn on.
+
+    The one definition the notebook reads wherever an image is needed (D6): the
+    tissue maps' Image overlay (`tissue.pictures`), View in tissue, the gating
+    routes and the image QC. It is what those draw: the reference image, the
+    one the core's re-import makes of a linked image (`data.link_image`). A
+    layer added over a blank frame is not it (no map, and no gate, reads a
+    layer's pixels). Read from the record, nothing is opened. An unknown
+    project has none."""
     try:
-        if _info(name).get("image") is not None:
-            return True
+        image = _info(name).get("image")
     except ContextError:
         return False
-    try:
-        from plexora.server.models.project import Project
-
-        project = Project.find(name)
-        return any(getattr(layer, "kind", None) == "image"
-                   for layer in (getattr(project, "spatial_layers", None) or ()))
-    except Exception:  # noqa: BLE001 -- no record, no image
-        return False
+    return bool(image and image.get("src"))
 
 
 def images_missing(projects) -> list:

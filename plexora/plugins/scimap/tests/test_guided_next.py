@@ -325,8 +325,9 @@ def test_d6_link_image_refuses_what_it_cannot_link(monkeypatch, tmp_path):
 
 def test_d6_view_in_tissue_on_a_table_only_project_asks_for_the_image():
     work = _js("scimapWorkspace.js")
-    # View in tissue, a map's share button (openMapInViewer), and Open viewer / gating.
-    assert work.count("window.ScimapWorkflow.linkImage(this,") == 3
+    # View in tissue, a map's share button (openMapInViewer), and Open viewer / gating: one gate, askImageFirst.
+    assert work.count("window.ScimapWorkflow.linkImage(this,") == 1
+    assert work.count("this.askImageFirst(") == 3
     flow = _js("scimapWorkflow.js")
     assert '"Link an image and mask"' in flow and "PlexoraPathPicker" in flow and "API().linkImage(" in flow
     assert 'kind === "link_image"' in _js("scimapError.js")

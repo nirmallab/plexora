@@ -220,6 +220,8 @@ window.ScimapRegions = (function () {
         const images = setup ? setup.images : projects.map((p) => ({ name: p, project: p }));
         const go = (entry) => {
             const project = entry.project || entry.name;
+            // A table-only project asks for its image first, as every way to the viewer does.
+            if (ws.askImageFirst && ws.askImageFirst(project)) return;
             const known = setup ? setup.regions.filter((r) => r.project === project).map((r) => r.id) : null;
             try {
                 window.sessionStorage.setItem(ARRIVAL_KEY, JSON.stringify({ project, tool: "freehand", at: Date.now(),

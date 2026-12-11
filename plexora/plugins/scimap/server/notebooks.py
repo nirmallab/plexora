@@ -5544,7 +5544,21 @@ def embedding_info(notebook_id, cell_id=None, data_id=None) -> dict:
             "data_id": work.get("data_id") or MAIN,
             # The roles a hover card reads one row by (the image, the cell id).
             "image_column": work.get("image_column"), "cell_column": work.get("cell_column"),
+            # Per image, whether a picture can be shown under its cells, and why not (every map's Image choice).
+            "pictures": _pictures(document, work),
             "stamp": work.get("mtime")}
+
+
+def _pictures(document, work) -> dict:
+    from plexora.plugins.scimap.server import tissue
+
+    try:
+        return tissue.pictures(document, work)
+    except Exception:  # noqa: BLE001 -- unknown: each map asks the frame, which says
+        import logging
+
+        logging.getLogger(__name__).exception("tissue pictures")
+        return {}
 
 
 def embedding_coords(notebook_id, key, dims=(0, 1), image=None, cell_id=None, data_id=None) -> bytes:

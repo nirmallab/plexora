@@ -51,6 +51,8 @@ window.ScimapDataSpatial = (function () {
             const context = ws.view.notebook.context || {};
             const project = cell.project || (context.kind === "dataset" ? cell.image : (context.projects || [])[0]);
             if (!project) return;
+            // A table-only project asks for its image first, as every way to the viewer does.
+            if (ws.askImageFirst && ws.askImageFirst(project)) return;
             if (Number.isFinite(cell.x) && Number.isFinite(cell.y)) {
                 try {
                     sessionStorage.setItem(FOCUS_KEY, JSON.stringify({ project, x: cell.x, y: cell.y, width: 200, t: Date.now() }));

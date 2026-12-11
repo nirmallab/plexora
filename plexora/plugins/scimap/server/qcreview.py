@@ -287,8 +287,18 @@ def state(notebook_id, cell_id) -> dict:
         "image_column": work.get("image_column") or "imageid", "n_images": len(work.get("images") or []),
         "samples": _sample_columns(document, work, ledger),
         "notes": notes, "slide_effect": slide,
-        "linked": bool(document.get("context", {}).get("projects")),
+        # Some image has a picture under its cells (tissue.pictures): the map offers it; per image, the frame says.
+        "linked": _linked(document, work),
     })
+
+
+def _linked(document, work) -> bool:
+    from plexora.plugins.scimap.server import tissue
+
+    try:
+        return tissue.linked(document, work)
+    except Exception:  # noqa: BLE001 -- the review opens; each image's frame says why it has none
+        return bool((document.get("context") or {}).get("projects"))
 
 
 def _sample_columns(document, work, ledger) -> list:

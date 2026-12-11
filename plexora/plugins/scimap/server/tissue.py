@@ -149,19 +149,52 @@ def _cache_file(notebook_id, image, stamp):
     return store.notebook_dir(notebook_id) / "cache" / f"tissue-frame-{safe}.json"
 
 
-def linked(document, work, image=None) -> bool:
-    """Whether a map of this data can show an image: a project is linked and, for `image`, it is one of them."""
-    from plexora.plugins.scimap.server import images
+#: Why a map shows no image, in the words every map shows (`none`); `link` says the link dialog can give it one.
+NO_PROJECT = "These cells come from a file, not a Plexora project, so there is no image to show under them."
+NOT_TIED = "This image's cells are not tied to a project yet. Choose its project in Edit data settings."
+
+
+def no_picture(project) -> str:
+    """Why a table-only project's cells have no image under them."""
+    return f"{project} has a cell table and no image, so there is no picture to show under its cells."
+
+
+def pictures(document, work) -> dict:
+    """`{value: {project, picture, none?, link?}}` for every image of the working file: whether a map of that
+    image's cells can show a picture under them (`context.has_image` of its project, from the record alone), and
+    when not, why (`none`) and whether linking an image to its project gives it one (`link`). Per image, so a
+    dataset of a project with an image and one without offers the overlay for the first only."""
+    from plexora.plugins.scimap.server import context, images
 
     projects = [str(p) for p in ((document or {}).get("context") or {}).get("projects") or []]
-    if not projects or not (work or {}).get("images"):
-        return False
-    if image in (None, ""):
-        return True
+    values = [str(v) for v in (work or {}).get("images") or []]
+    if not projects:
+        return {v: {"project": None, "picture": False, "none": NO_PROJECT} for v in values}
     try:
-        return images.project_of(document, work, str(image)) is not None
-    except Exception:  # noqa: BLE001
-        return False
+        scope = images.table_scope(document or {}, work or {})
+    except Exception:  # noqa: BLE001 -- no mapping: no image is tied
+        scope = {}
+    has = {}
+    out = {}
+    for value in values:
+        project = scope.get(value)
+        if project is None:
+            out[value] = {"project": None, "picture": False, "none": NOT_TIED}
+            continue
+        if project not in has:
+            has[project] = context.has_image(project)
+        out[value] = ({"project": project, "picture": True} if has[project] else
+                      {"project": project, "picture": False, "none": no_picture(project), "link": True})
+    return out
+
+
+def linked(document, work, image=None) -> bool:
+    """Whether a map of this data can show an image under its cells: some image's project has a picture
+    (`pictures`), or, for `image`, that image's does. Step views offer their Image overlay on this."""
+    found = pictures(document, work)
+    if image in (None, ""):
+        return any(v["picture"] for v in found.values())
+    return bool((found.get(str(image)) or {}).get("picture"))
 
 
 def frame(notebook_id, image, *, cell_id=None, data_id=None) -> dict:
@@ -175,14 +208,19 @@ def frame(notebook_id, image, *, cell_id=None, data_id=None) -> dict:
         raise RunError("invalid_input", "That image is not in this data.")
     projects = [str(p) for p in (document.get("context") or {}).get("projects") or []]
     if not projects:
-        return {"none": "No image is linked to these cells.", "link": True}
+        return {"none": NO_PROJECT}
     project = images.project_of(document, work, image)
     if project is None:
-        return {"none": "This image's cells are not tied to a project yet.", "link": True}
+        return {"none": NOT_TIED}
+    from plexora.plugins.scimap.server import context
+
+    if not context.has_image(project):
+        # Said from the record before anything is read: a table-only project has no picture to line up.
+        return {"none": no_picture(project), "link": True, "project": project}
     try:
         stamp = _image_stamp(project)
     except Exception as exc:  # noqa: BLE001
-        return {"none": f"{project} cannot be opened ({exc}).", "link": True}
+        return {"none": f"{project} cannot be opened ({exc}).", "link": True, "project": project}
     key = (notebook_id, work.get("path"), work.get("mtime"), image, stamp)
     with _FRAMES_LOCK:
         if key in _FRAMES:
@@ -224,20 +262,21 @@ def _fit(document, work, image, project, projects, cache, embedding, notebooks) 
     mine = np.isfinite(xs) & np.isfinite(ys)
     codes, labels = np.asarray(codes), np.asarray(labels)
     if project not in known:
-        return {"none": f"{project} is not one of this notebook's projects.", "link": True}
+        return {"none": f"{project} is not one of this notebook's projects."}
     here = np.flatnonzero(mine & (labels > 0) & (codes == known.index(project)))
     try:
         record = session.project(project)
     except Exception as exc:  # noqa: BLE001
-        return {"none": f"{project} cannot be opened ({exc}).", "link": True}
+        return {"none": f"{project} cannot be opened ({exc}).", "link": True, "project": project}
     src = getattr(record.image, "src", None)
     if not src or not record.image.real_channels:
-        return {"none": f"{project} has no picture, only its cells."}
+        return {"none": no_picture(project), "link": True, "project": project}
     import os
 
     remote = (getattr(record, "resources", None) or {}).get("image") is not None
     if not remote and os.path.isabs(str(src)) and not os.path.exists(str(src)):
-        return {"none": f"The image of {project} is not where the project says ({src}).", "link": True}
+        return {"none": f"The image of {project} is not where the project says ({src}).", "link": True,
+                "project": project}
     if len(here) < 3:
         return {"none": "These cells are not found in the linked image's cells, so the image cannot be lined up."}
     if len(here) > FIT_CELLS:
@@ -247,8 +286,7 @@ def _fit(document, work, image, project, projects, cache, embedding, notebooks) 
 
         ids, px, py, _keep = table_cells(session.data(project))
     except FileNotFoundError as exc:
-        return {"none": f"The cell table of {project} is not where the project says ({exc.filename or 'its file'}).",
-                "link": True}
+        return {"none": f"The cell table of {project} is not where the project says ({exc.filename or 'its file'})."}
     position = {int(c): k for k, c in enumerate(np.asarray(ids).tolist())}
     pairs = [(i, position.get(int(labels[i]))) for i in here]
     pairs = [(i, k) for i, k in pairs if k is not None]

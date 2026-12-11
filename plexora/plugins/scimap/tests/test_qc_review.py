@@ -173,13 +173,21 @@ def test_the_cycles_map_follows_the_draft(nb):
     assert early[:8] == late[:8] == b"\x89PNG\r\n\x1a\n" and early != late
 
 
-def test_with_no_image_linked_the_cells_say_so_and_offer_the_link(nb):
-    from plexora.plugins.scimap.server import qcexamples
+def test_with_no_image_linked_the_cells_say_so_and_offer_the_link(nb, monkeypatch):
+    from plexora.plugins.scimap.server import context, qcexamples, tissue
 
+    # A table-only project: said from the record, with the link to its project.
+    monkeypatch.setattr(context, "has_image", lambda name: False)
+    said = qcexamples.examples("nb_r", "q", "small", image="b")
+    assert said["image"] == "b" and said["tiles"] == [] and said["link"] is True and said["project"] == "a"
+    assert said["none"] == tissue.no_picture("a")
+    assert qcreview.state("nb_r", "q")["linked"] is False
+    monkeypatch.setattr(context, "has_image", lambda name: True)
+    assert qcreview.state("nb_r", "q")["linked"] is True
+    # Cells from a file, not a project: nothing to link an image to.
     nb["doc"].setdefault("context", {})["projects"] = []
     said = qcexamples.examples("nb_r", "q", "small", image="b")
-    assert said["image"] == "b" and said["tiles"] == [] and said["link"] is True
-    assert "No image is linked" in said["none"]
+    assert said["tiles"] == [] and not said.get("link") and said["none"] == tissue.NO_PROJECT
     # No image named: the one with the most flagged cells.
     worst = qcexamples.examples("nb_r", "q", "small")
     small = nb["obs"][f"{L}_small"].astype(str) == "fail"
@@ -236,7 +244,8 @@ def test_with_no_image_linked_the_map_draws_the_cells_alone_and_says_why(nb):
 
     nb["doc"]["context"]["projects"] = []
     found = tissue.frame("nb_r", "a", cell_id="q")
-    assert found["link"] is True and "No image" in found["none"]
+    # Cells from a file, not a project: why, and no link (there is no project to link an image to).
+    assert found == {"none": tissue.NO_PROJECT}
     with pytest.raises(RunError):
         tissue.frame("nb_r", "nowhere", cell_id="q")
 
