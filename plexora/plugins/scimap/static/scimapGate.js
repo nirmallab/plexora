@@ -264,7 +264,26 @@ window.ScimapGate = (function () {
             Object.entries(fill).forEach(([m, per]) => { g.p.drafts[m] = Object.assign(g.p.drafts[m] || {}, per); });
             commit(view);
         }
+        if (!changedMarkers(g).length && refreshable(view)) return refreshGates(view);
         return saveGates(view, null);
+    }
+
+    /** Outdated with nothing new: the data under the step was made again (Prepare, Check quality) after its
+     *  gates were applied. Done then counts the applied gates again on the data as it is; Keep as is would keep
+     *  the old counts. */
+    function refreshable(view) {
+        const { g, cell } = view;
+        return cell.state === "outdated" && Boolean(g.setup && g.setup.savable)
+            && Object.keys((g.setup && g.setup.stored) || {}).length > 0;
+    }
+
+    function refreshGates(view) {
+        const { g, cell, ctx } = view;
+        ctx.setParams(cell.id, { drafts: {}, only: null, refresh: true, images: images(g), layer: g.p.layer,
+            log: g.p.log, marker: g.p.marker, markerB: g.p.markerB, mode: g.p.mode,
+            revisions: g.setup.revision || {} }, true);
+        ctx.run(cell.id);
+        return true;
     }
 
     /** Auto GMM: every marker without a gate, the ones ahead of the user
@@ -1925,10 +1944,12 @@ window.ScimapGate = (function () {
             const k = changed.length;
             const filled = gmmPending(view).filter((m) => !changed.includes(m)).length;
             const gmmText = filled ? "GMM gates for " + (filled === 1 ? "1 marker" : filled + " markers") + " with no gate" : "";
-            view.refs.save.disabled = (!k && !filled) || !g.setup.savable;
+            const again = !k && !filled && refreshable(view);
+            view.refs.save.disabled = (!k && !filled && !again) || !g.setup.savable;
             view.refs.save.setAttribute("data-tooltip", !g.setup.savable ? "Explore only: these values can't be applied"
                 : k || filled ? "Apply " + [k ? "the " + (k === 1 ? changed[0] + " gate" : k + " changed gates") : "", gmmText]
                     .filter(Boolean).join(", and ") + " to the viewer and the next steps"
+                    : again ? "The data changed since these gates were applied: count them again on it, as they are"
                     : "Every gate is applied");
             view.refs.auto.hidden = !k;
             view.refs.undo.disabled = !g.undo.length;
@@ -2075,7 +2096,7 @@ window.ScimapGate = (function () {
         }
         // The viewer's revisions this step last read: a gate changed there
         // since is refused as a conflict, never written over.
-        ctx.setParams(cell.id, { drafts: g.p.drafts, only: only || null, images: images(g), layer: g.p.layer, log: g.p.log,
+        ctx.setParams(cell.id, { drafts: g.p.drafts, only: only || null, refresh: false, images: images(g), layer: g.p.layer, log: g.p.log,
             marker: g.p.marker, markerB: g.p.markerB, mode: g.p.mode, revisions: g.setup.revision || {} }, true);
         ctx.run(cell.id);
         return true;

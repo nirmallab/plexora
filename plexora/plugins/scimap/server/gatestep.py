@@ -563,8 +563,39 @@ def draw(notebook_id, which, opts, cell_id=None) -> dict:
 # -- the run: the save --------------------------------------------------------------
 
 
+def _refresh(document, work, p, image_column, images, markers, layer, log) -> dict:
+    """Done on an outdated step with nothing new: the gates as they are, read back from the viewer onto the data
+    as it is now and counted again. Nothing is written to the viewer. A step goes outdated when the data under it
+    is made again (Prepare, Check quality); without this its only way on was Keep as is, which keeps the old
+    counts."""
+    # Every image: the data was made again, so its gate table may have lost any of them (the step's own image
+    # choice is where the page is looking, not what the data holds).
+    chosen = sorted(images)
+    if not chosen:
+        raise ValueError("There is no image to read the gates of.")
+    layer_arg = None if layer == "X" else layer
+    scale = scale_data(document, work)
+    before = []
+    for project in sorted({images[c] for c in chosen}):
+        shown = [c for c in chosen if images[c] == project]
+        before.append({"key": "hl.syncFromViewer", "label": None, "empty_ok": True,
+                       "kwargs": {"what": ["gates"], "viewer": "plexora", "project": project,
+                                  "subset": shown, "imageId": image_column, "overwrite": True,
+                                  "layer": layer_arg, "log": log, "recompute": True,
+                                  "peer": "inprocess", **({"scaleData": scale} if scale else {})}})
+    pairs = [[p["marker"], p["markerB"]]] if p.get("marker") in markers and p.get("markerB") in markers else None
+    # `markers=None`: every marker the viewer has a gate for, as read back just before.
+    kwargs = {"layer": layer_arg, "log": log, "markers": None, "pairs": pairs,
+              "imageId": image_column, "subset": chosen, "label": "gateSummary", "recompute": True,
+              "strict": True}
+    return {"key": "tl.gateSummary", "kwargs": {k: v for k, v in kwargs.items() if v is not None or k == "layer"},
+            "label": "gateSummary", "before": before, "inputs": {},
+            "gate": {"layer": layer, "log": log, "images": chosen, "markers": None, "refresh": True}}
+
+
 def plan(document, work, p, image_column) -> dict:
-    """`{before, key, kwargs, label, receipts}`: the calls Save makes."""
+    """`{before, key, kwargs, label, receipts}`: the calls Save makes; with nothing to save and `refresh`, the
+    gates as they are, counted again on the data as it is now (`_refresh`)."""
     import math
 
     from plexora.plugins.scimap.server import tools
@@ -595,9 +626,13 @@ def plan(document, work, p, image_column) -> dict:
                 continue
             if image in images and math.isfinite(value):
                 table.setdefault(image, {})[marker] = value
+    savable, why = _savable(work, layer)
+    if not table and p.get("refresh"):
+        if not savable:
+            raise ValueError(why)
+        return _refresh(document, work, p, image_column, images, markers, layer, log)
     if not table:
         raise ValueError("Move a gate first: there is nothing to save.")
-    savable, why = _savable(work, layer)
     if not savable:
         raise ValueError(why)
     gated = sorted({m for per in table.values() for m in per})

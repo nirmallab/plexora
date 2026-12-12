@@ -83,6 +83,27 @@ def test_nothing_to_save_and_unsavable_values_are_refused():
         gatestep.plan(DOCUMENT, work, {"layer": "gated", "drafts": {"CD3": {"imgA": {"value": 0.5}}}}, "imageid")
 
 
+def test_done_on_an_outdated_step_with_nothing_new_counts_the_applied_gates_again():
+    # Prepare or Check quality made the data again after the gates were applied: the step is outdated and holds no
+    # draft. Done reads the viewer's gates back onto the data as it is and counts every gated marker, writing
+    # nothing to the viewer (before this, Done was disabled and Keep as is kept the old counts).
+    p = {"drafts": {}, "refresh": True, "layer": "raw", "log": True, "marker": "CD3", "markerB": "CD8A",
+         "images": ["imgB"]}
+    made = gatestep.plan(DOCUMENT, WORK, p, "imageid")
+    assert [step["key"] for step in made["before"]] == ["hl.syncFromViewer", "hl.syncFromViewer"]
+    assert [step["kwargs"]["project"] for step in made["before"]] == ["imgA", "imgB"]
+    assert all(step["kwargs"]["what"] == ["gates"] and step["empty_ok"] for step in made["before"])
+    assert made["key"] == "tl.gateSummary" and "markers" not in made["kwargs"]
+    # Every image, whatever the page is looking at: the data made again may have lost any image's gates.
+    assert made["kwargs"]["subset"] == ["imgA", "imgB"] and made["kwargs"]["pairs"] == [["CD3", "CD8A"]]
+    # Drafts win over a refresh, and an unsavable layer is refused either way.
+    drafts = {**p, "drafts": {"CD3": {"imgA": {"value": 6.4}}}}
+    assert [s["key"] for s in gatestep.plan(DOCUMENT, WORK, drafts, "imageid")["before"]][0] == "hl.syncToViewer"
+    work = {**WORK, "layers": ["raw", "X", "gated"]}
+    with pytest.raises(ValueError, match="cannot be turned back"):
+        gatestep.plan(DOCUMENT, work, {**p, "layer": "gated"}, "imageid")
+
+
 def test_a_save_clears_only_the_gates_the_viewer_took():
     cell = {"tool": "gate", "params": {"marker": "CD3", "drafts": {
         "CD3": {"imgA": {"value": 6.4}, "imgB": {"value": 6.4}},
