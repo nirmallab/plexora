@@ -850,6 +850,11 @@ functions:
       io.exportCells, io.exportObs, io.exportResults]
     viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.toPlexora, hl.viewImage]
     the tutorials' example data, which a notebook in Plexora does not need: [io.fetchExampleData]
+    segmentation and quantification from the image, not wired into the notebook yet: [im.editMask, im.exportMask,
+      im.importMask, im.models, im.polarization, im.quantify, im.recommendChannels, im.segment, im.segmentationQc,
+      im.suggestRegions, pl.segmentationPreview]
+    cell polarization, which follows im.polarization and is not offered yet: [pl.spatialPolarization,
+      sp.spatialPolarization]
     plots of analyses the notebook does not offer: [pl.cohortDesign, pl.featureAssociation,
       pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]
     preprocessing the notebook does not offer: [pp.calculateQcThresholds, pp.detectDoublets,

@@ -426,7 +426,10 @@ def test_plan_4_2_the_matrix_lists_every_function_from_the_command_line(registry
 
 def _expected() -> int:
     """150 functions; from SCIMAP Pro 0.1.38 one fewer, where tl.autoPhenotype became sc.phenotype, and one
-    more each for io.fetchExampleData and hl.toPlexora, both added with the tutorials."""
+    more each for io.fetchExampleData and hl.toPlexora, both added with the tutorials; then the ten im.*
+    functions with pl.segmentationPreview (segmentation and quantification), and sp/pl.spatialPolarization."""
     from plexora.plugins.scimap.server import install
-    return (150 - bool(install.feature_one_phenotype()) + bool(install.has_function("io.fetchExampleData"))
-            + bool(install.has_function("hl.toPlexora")))
+    added = ("io.fetchExampleData", "hl.toPlexora", "im.editMask", "im.exportMask", "im.importMask", "im.models",
+             "im.polarization", "im.quantify", "im.recommendChannels", "im.segment", "im.segmentationQc",
+             "im.suggestRegions", "pl.segmentationPreview", "sp.spatialPolarization", "pl.spatialPolarization")
+    return 150 - bool(install.feature_one_phenotype()) + sum(bool(install.has_function(k)) for k in added)
