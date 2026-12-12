@@ -20,7 +20,7 @@ steps:
       why: >-
         For each {unit}, the most common type in its neighborhood is taken; when it fills at least the
         purity share, the {unit} is labeled with it.
-      how: Press **Cell aggregates** in the tool list to add the step.
+      how: Open **Advanced analysis** at the end of the tool list, then press **Cell aggregates** to add the step.
       more: >-
         The other {units} are stored as 'non-significant': below the purity threshold, not a test result.
     complete: {when: {cell: {tool: aggregates, is: present}}, on: click}

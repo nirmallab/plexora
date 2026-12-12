@@ -119,15 +119,20 @@ TEXT = {
                                         "help": "Each {unit}'s counts are scaled to add up to this before the log."}}},
     "pca": {"summary": "Reduces the {features} to their main axes of variation and links each {unit} to the "
                        "{units} most like it: the graph clustering and UMAP read."},
-    "proximity": {"fields": {"source": {"label": "{Unit} labels"}}},
+    # `line`: the tool's card in the Advanced analysis library (tools.CARDS).
+    "proximity": {"line": "How much of each {sample} the chosen {identity}s share.",
+                  "fields": {"source": {"label": "{Unit} labels"}}},
     "aggregates": {"summary": "Patches where one {identity} fills most of each {unit}'s neighborhood, such as "
                               "tumor nests or lymphoid aggregates. Writes a column to group by; no test.",
+                   "line": "Nests and aggregates where one {identity} dominates.",
                    "fields": {"source": {"label": "{Unit} labels"}}},
     "hotspots": {"summary": "Where a {identity} or {feature} is concentrated or sparse, a p-value per {unit} "
                             "(Getis-Ord, per {sample}).",
+                 "line": "Where a {identity} or {feature} is concentrated or sparse.",
                  "fields": {"source": {"label": "{Unit} labels"}, "marker": {"label": "{Feature}"}}},
     "gradients": {"summary": "How each {feature} changes with distance from a structure, such as an ROI or a "
                              "{identity}, each {sample} on its own.",
+                  "line": "How {features} change with distance from a structure.",
                   "fields": {"markers": {"label": "{Features}",
                                          "help": "The {features} scored for a rise or fall with distance. Leave "
                                                  "empty for every {feature}."},
@@ -136,10 +141,12 @@ TEXT = {
                                                 "structure. Only {features} get a trend score."}}},
     "boundary": {"summary": "The {units} on the interface between two regions, and what each interface is made "
                             "of, each {sample} on its own. No test.",
+                 "line": "The {units} on the interface between two regions.",
                  "fields": {"labels": {"label": "{Unit} labels"}}},
     "mixed_model": {"summary": "Group differences with several {sample}s per patient, counting each patient "
                                "once."},
     "fold_change": {"summary": "Each {identity}'s share against a reference, as a ratio. No test.",
+                    "line": "Each {identity}'s share against a reference, as a ratio.",
                     "fields": {"source": {"label": "{Unit} labels"}}},
     "svg": {"name": "Spatially variable {features}",
             "summary": "Ranks the {features} whose expression is patterned in the tissue, each {sample} on its own.",
@@ -336,6 +343,8 @@ def _worded(tool, mode, defaults):
     # The primary button follows the name it is shown under, unless the tool has words of its own (RUN_LABELS).
     if "name" in text and "run_label" in tool:
         tool["run_label"] = tools.run_label(tool["id"], tool["name"])
+    if "line" in text and tool.get("card"):
+        tool["card"]["line"] = lexicon.fill(text["line"], mode)
     for field in tool.get("fields") or ():
         for key, value in (text.get("fields") or {}).get(field["name"], {}).items():
             field[key] = lexicon.fill(value, mode)

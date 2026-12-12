@@ -97,7 +97,7 @@ def _work_after(path):
 def test_the_three_steps_open_the_advanced_category():
     cats = {c["id"]: c for c in tools.describe()}
     assert [t["id"] for t in cats["advanced"]["tools"]][:3] == ["proximity", "aggregates", "hotspots"]
-    assert cats["advanced"].get("folded")
+    assert cats["advanced"].get("library")
     assert tools.TOOLS["proximity"]["call"] == "sp.spatialProximityScore"
     assert tools.TOOLS["aggregates"]["call"] == "sp.spatialAggregate"
     assert tools.TOOLS["hotspots"]["call"] == "sp.spatialHotspots"

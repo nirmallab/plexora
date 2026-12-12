@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261212_pair_viewer"
+VERSION = "20261212_library"
 
 
 def _blueprint():
@@ -154,6 +154,9 @@ PLUGIN = Plugin(
         # Guided or Custom analysis, and each step's intro.
         "scimapIntro.js",
         "scimapWorkflow.js",
+        # The Advanced analysis library: its diagrams, and the cards over the notebook.
+        "scimapDiagrams.js",
+        "scimapAnalysisLibrary.js",
         "scimapWorkspace.js",
     ),
     styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css", "scimapRegions.css", "scimapSubsets.css", "scimapQc.css"),

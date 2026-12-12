@@ -21,7 +21,7 @@ steps:
       why: >-
         Each {unit} is compared with the rest of its own {sample} (Getis-Ord), and the false discovery rate
         is applied within each {sample}.
-      how: Press **Hotspots** in the tool list to add the step.
+      how: Open **Advanced analysis** at the end of the tool list, then press **Hotspots** to add the step.
       more: >-
         For patches that one cell type fills, by a purity threshold, use Cell aggregates instead.
     complete: {when: {cell: {tool: hotspots, is: present}}, on: click}

@@ -19,7 +19,7 @@ steps:
       why: >-
         Distance is to the nearest {unit} of the structure, so it is zero inside it; the structure's own
         {units} are left out of the trend.
-      how: Press **Distance gradients** in the tool list to add the step.
+      how: Open **Advanced analysis** at the end of the tool list, then press **Distance gradients** to add the step.
       more: >-
         For a gradient inside a region, measure from its edge: run Boundaries first and choose its interface.
     complete: {when: {cell: {tool: gradients, is: present}}, on: click}

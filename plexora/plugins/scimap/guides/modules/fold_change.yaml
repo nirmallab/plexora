@@ -20,7 +20,7 @@ steps:
       why: >-
         A ratio says how much more; it does not say whether that is more than chance. One sample against
         another is one replicate against one, however many {units} each holds.
-      how: Press **Fold change** in the tool list to add the step.
+      how: Open **Advanced analysis** at the end of the tool list, then press **Fold change** to add the step.
       more: >-
         Compare groups tests the shares across samples, with a p-value and an interval.
     complete: {when: {cell: {tool: fold_change, is: present}}, on: click}

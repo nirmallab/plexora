@@ -21,7 +21,7 @@ steps:
       why: >-
         A {unit} is in the zone when every chosen type is in its neighborhood, itself included. Each added
         type makes the zone rarer.
-      how: Press **Proximity score** in the tool list to add the step.
+      how: Open **Advanced analysis** at the end of the tool list, then press **Proximity score** to add the step.
       more: >-
         Nothing is compared with chance, so there is no p-value. Cell–cell interaction tests whether two
         kinds are neighbors more often than chance.

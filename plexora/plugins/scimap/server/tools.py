@@ -43,13 +43,35 @@ CATEGORIES = (
                             "svg")),
     # Tests between groups of samples, or against an outcome: each sample (or patient) counted once.
     ("statistics", "Statistics", ("compare", "association", "survival")),
-    # Folded on the page until opened (FOLDED): used less often than the sections above.
-    ("advanced", "Advanced", ("proximity", "aggregates", "hotspots", "gradients", "boundary", "mixed_model",
-                              "fold_change")),
+    # The Advanced analysis library (LIBRARY): used less often than the sections above.
+    ("advanced", "Advanced analysis", ("proximity", "aggregates", "hotspots", "gradients", "boundary",
+                                       "mixed_model", "fold_change")),
 )
 
-#: Categories the page shows folded, under a toggle, until opened.
-FOLDED = frozenset({"advanced"})
+#: Categories the tool list leaves out: a quiet "Advanced analysis" link at the end of the list opens them as a
+#: library of cards (scimapAnalysisLibrary.js). A search in the tool list still finds them.
+LIBRARY = frozenset({"advanced"})
+
+#: Each library tool's card: a diagram of what the analysis looks at (scimapDiagrams.js), one line on what it
+#: reveals (imaging words; modes.TEXT `line` words it for the other data), and the group the library sorts it
+#: under once it holds enough cards to need groups. tests/test_analysis_library.py keeps every line one short
+#: sentence and every diagram drawn.
+CARDS = {
+    "proximity": {"diagram": "proximity", "group": "Spatial",
+                  "line": "How much of each image the chosen cell types share."},
+    "aggregates": {"diagram": "aggregates", "group": "Spatial",
+                   "line": "Nests and aggregates where one cell type dominates."},
+    "hotspots": {"diagram": "hotspots", "group": "Spatial",
+                 "line": "Where a cell type or marker is concentrated or sparse."},
+    "gradients": {"diagram": "gradients", "group": "Spatial",
+                  "line": "How markers change with distance from a structure."},
+    "boundary": {"diagram": "boundary", "group": "Spatial",
+                 "line": "The cells on the interface between two regions."},
+    "mixed_model": {"diagram": "mixed_model", "group": "Statistics",
+                    "line": "Group differences, counting each patient once."},
+    "fold_change": {"diagram": "fold_change", "group": "Statistics",
+                    "line": "Each cell type's share against a reference, as a ratio."},
+}
 
 #: Sidebar rows that add another tool's step opened on one of its views:
 #: `{id: {name, icon, summary, opens, view}}`. Not tools: a notebook never
@@ -1239,10 +1261,11 @@ def describe(shortcuts=False) -> list:
         for i in ids:
             if i in TOOLS:
                 rows.append({"id": i, **{k: v for k, v in TOOLS[i].items()},
-                             "run_label": run_label(i, TOOLS[i].get("name"))})
+                             "run_label": run_label(i, TOOLS[i].get("name")),
+                             **({"card": dict(CARDS[i])} if i in CARDS else {})})
             elif shortcuts:
                 rows.append({"id": i, "fields": [], **SHORTCUTS[i]})
-        out.append({"id": key, "title": title, "tools": rows, **({"folded": True} if key in FOLDED else {})})
+        out.append({"id": key, "title": title, "tools": rows, **({"library": True} if key in LIBRARY else {})})
     return out
 
 

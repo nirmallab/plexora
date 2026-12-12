@@ -14,8 +14,6 @@ window.ScimapWorkspace = (function () {
     const SIDEBAR_KEY = "plexora.scimap.sidebar";
     const INSPECTOR_KEY = "plexora.scimap.inspector";
     const RETURN_KEY = "plexora:scimap-return";
-    //: Which folded categories of the tool list (Advanced) are open: "id,id".
-    const FOLD_KEY = "plexora.scimap.folds";
     //: The data tools in the top bar's middle: not in the tool list as well.
     const HELPER_TOOLS = new Set(["regions", "subset"]);
     //: A row of the tool list: not a top-bar tool, and not Gate in the viewer,
@@ -1041,7 +1039,7 @@ window.ScimapWorkspace = (function () {
                     Flow.rail(this, side);
                     return;
                 }
-                this.catalog.forEach((cat, ci) => {
+                this.catalog.filter((cat) => !cat.library).forEach((cat, ci) => {
                     if (ci) side.append(h("span.sm-rail-rule"));
                     cat.tools.filter(listedTool).forEach((t) => {
                         const a = avail[t.id] || {};
@@ -1050,6 +1048,12 @@ window.ScimapWorkspace = (function () {
                             onclick: () => this.pickTool(t.id) }, icon(t.icon)));
                     });
                 });
+                // The library: one button at the foot of the rail, in place of a row per analysis.
+                if (this.hasLibrary()) {
+                    side.append(h("span.sm-rail-fill"), h("button.sm-rail-btn.sm-rail-lib", { type: "button",
+                        "aria-label": "Advanced analysis", title: "Advanced analysis", "data-guide": "library",
+                        onclick: () => this.openLibrary() }, icon("library")));
+                }
                 return;
             }
             if (guided) {
@@ -1092,6 +1096,15 @@ window.ScimapWorkspace = (function () {
             this.paintToolList(list);
         }
 
+        /** Whether any tool lives in the Advanced analysis library (tools.CARDS). */
+        hasLibrary() {
+            return Object.values(this.tools || {}).some((t) => t && t.card && !t.retired);
+        }
+
+        openLibrary() {
+            if (window.ScimapAnalysisLibrary) window.ScimapAnalysisLibrary.open(this);
+        }
+
         // A row is its name only (owner, 2026-12-05: no reasons under rows). A
         // blocked row is dimmed; its reason and the step that unlocks it ("Add
         // Normalize") are its tooltip, and a click takes that step, or says
@@ -1110,51 +1123,40 @@ window.ScimapWorkspace = (function () {
             const folded = [];
             const listed = new Set();
             this.catalog.forEach((cat) => {
+                // A library category (Advanced analysis) lives behind the link at the foot; a search finds its tools.
+                if (cat.library && !q) {
+                    cat.tools.forEach((t) => listed.add(t.id));
+                    return;
+                }
                 const all = cat.tools.filter(listedTool).filter(matches);
                 all.forEach((t) => listed.add(t.id));
                 all.filter((t) => (avail[t.id] || {}).not_for).forEach((t) => folded.push(t));
                 const tools = all.filter((t) => !(avail[t.id] || {}).not_for);
                 if (!tools.length) return;
-                // A folded category (Advanced): a toggle, its rows under it once opened. A search opens it.
-                let out = list;
-                if (cat.folded) {
-                    if (!this.openFolds) this.openFolds = new Set(String(store(FOLD_KEY) || "").split(",").filter(Boolean));
-                    const open = Boolean(q) || this.openFolds.has(cat.id);
-                    out = h("div.sm-tools-fold-body.sm-tools-cat-body", { hidden: !open });
-                    const toggle = h("button.sm-tools-fold.sm-tools-cat-fold", { type: "button", "aria-expanded": String(open),
-                        "data-guide": "category:" + cat.id,
-                        onclick: () => {
-                            const now = out.hidden;
-                            out.hidden = !now;
-                            toggle.setAttribute("aria-expanded", String(now));
-                            if (now) this.openFolds.add(cat.id); else this.openFolds.delete(cat.id);
-                            store(FOLD_KEY, [...this.openFolds].join(",") || null);
-                        } }, icon("chevR", "xs"), h("span", null, cat.title), h("span.sm-more-count", null, String(tools.length)));
-                    list.append(toggle, out);
-                } else {
-                    list.append(h("div.sm-tools-group", null, cat.title));
-                }
+                list.append(h("div.sm-tools-group", null, cat.title));
                 tools.forEach((t) => {
                     const a = avail[t.id] || {};
                     const tail = [];
                     if (t.id === "prepare" && a.done) tail.push(h("span.sm-tool-tail.is-done", { title: "Done" }, icon("check", "sm")));
                     if (t.id === "prepare" && a.start) tail.push(h("span.sm-tag", null, "Start here"));
                     if (t.viewer) tail.push(h("span.sm-tool-tail", null, "Viewer", icon("external", "xs")));
-                    out.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), {
+                    list.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), {
                         type: "button", "aria-disabled": String(!a.enabled), title: this.rowTitle(t, a), "data-guide": "tool:" + t.id,
                         "data-tool": t.id, onclick: () => this.pickTool(t.id),
                     }, icon(t.icon),
                     h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name)),
                     tail));
                     const notice = this.rowNotices && this.rowNotices[t.id];
-                    if (notice) out.append(this.noticeNode(notice, () => { delete this.rowNotices[t.id]; this.paintToolList(list); }));
+                    if (notice) list.append(this.noticeNode(notice, () => { delete this.rowNotices[t.id]; this.paintToolList(list); }));
                 });
             });
             // Tools SCIMAP Pro left out for this data are not hidden: they fold here, with the reason.
             Object.keys(avail).forEach((id) => {
                 const a = avail[id] || {};
                 const t = this.tools[id];
-                if (a.hidden && a.not_for && t && !listed.has(id) && !HELPER_TOOLS.has(id) && !t.viewer && matches(t)) folded.push(t);
+                // A library tool's card says it in the library; the list leaves it to a search there.
+                if (a.hidden && a.not_for && t && !listed.has(id) && !HELPER_TOOLS.has(id) && !t.viewer && matches(t)
+                    && (q || !t.card)) folded.push(t);
             });
             if (folded.length) {
                 const open = Boolean(this.foldOpen);
@@ -1178,6 +1180,14 @@ window.ScimapWorkspace = (function () {
                 list.append(toggle, body);
             }
             if (!list.children.length) list.append(h("div.sm-tools-group", null, "No tool matches “" + this.search + "”"));
+            // The analyses used less often: a quiet link at the end of the list (not pinned to the foot, where it
+            // would take the list's room: owner, 2026-12-12) opens their library (scimapAnalysisLibrary.js). A
+            // search lists them as rows instead.
+            if (!q && this.hasLibrary()) {
+                list.append(h("button.sm-lib-link", { type: "button", "data-guide": "library", "aria-haspopup": "dialog",
+                    onclick: () => this.openLibrary() }, icon("library", "xs"), h("span", null, "Advanced analysis"),
+                icon("arrowR", "xs")));
+            }
         }
 
         /** A blocked row's way forward (server notebooks._offer_fixes). */

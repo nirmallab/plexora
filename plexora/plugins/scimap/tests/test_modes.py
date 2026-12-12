@@ -58,6 +58,8 @@ def test_every_template_reads_as_the_tool_table_for_imaging():
         for key in ("name", "summary"):
             if key in text:
                 assert lexicon.fill(text[key], "imaging") == tool[key], (tool_id, key)
+        if "line" in text:
+            assert lexicon.fill(text["line"], "imaging") == tools.CARDS[tool_id]["line"], (tool_id, "line")
         fields = {f["name"]: f for f in tool["fields"]}
         for name, entries in (text.get("fields") or {}).items():
             for key, value in entries.items():

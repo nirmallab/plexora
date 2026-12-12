@@ -119,6 +119,8 @@ window.ScimapIcons = (function () {
         square: '<rect x="4" y="4" width="16" height="16" rx="1.5"/>',
         squarePlus: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.5v7M8.5 12h7"/>',
         pointer: '<path d="M6 3.5 18.5 12l-5.6 1.3 3.2 6.2-2.3 1.2-3.2-6.2L6.5 18z"/>',
+        // The Advanced analysis library: a shelf of analyses, one of them picked.
+        library: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><circle cx="17" cy="17" r="3.6"/>',
     };
 
     function svg(name, extra) {

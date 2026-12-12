@@ -11782,3 +11782,217 @@ body .color-swatch-popover { z-index: 1300; }
 .sm-pieces .sm-qr-pieces-img .sm-qr-select { height: 34px; margin: 0; }
 .sm-pieces .sm-qr-pieces-row { align-items: flex-start; font-size: 12px; line-height: 17px; }
 .sm-pieces .sm-qr-pieces-swatch { margin-top: 3px; }
+
+/* -- the Advanced analysis library (scimapAnalysisLibrary.js, scimapDiagrams.js) ------------------------------
+   A quiet link at the foot of the tool list opens a library of cards over the notebook: a diagram of what each
+   analysis looks at, its icon and name, one line on what it reveals. The diagrams draw in ink and one accent,
+   so a card's state recolours its diagram here and nowhere else. */
+
+.sm-workspace {
+    --sm-dg-ink: #3f4a5c;
+    --sm-dg-faint: rgba(63, 74, 92, 0.2);
+    --sm-dg-acc: #c0566e;
+    --sm-dg-acc-soft: rgba(192, 86, 110, 0.12);
+    --sm-dg-cold: #4a7fb0;
+    --sm-dg-cold-soft: rgba(74, 127, 176, 0.12);
+}
+
+/* The way in: a quiet link at the end of the tool list, under the last group; it scrolls with the tools. */
+.sm-lib-link {
+    align-items: center;
+    align-self: flex-start;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    gap: 6px;
+    margin: 14px 0 6px;
+    padding: 4px 8px;
+    transition: color var(--sm-fast) var(--sm-ease);
+}
+.sm-lib-link .sm-ic { color: inherit; height: 12px; width: 12px; }
+.sm-lib-link .sm-ic:last-child { transition: transform var(--sm-fast) var(--sm-ease); }
+.sm-lib-link:hover { color: var(--sm-ink); }
+.sm-lib-link:hover .sm-ic:last-child { transform: translateX(2px); }
+.sm-lib-link:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+
+/* The rail's library button sits at its foot, under the tools. */
+.sm-rail-fill { flex: 1 1 auto; min-height: 8px; }
+.sm-rail-btn.sm-rail-lib { color: var(--text-muted); }
+
+/* The dialog. */
+.sm-lib-head { align-items: center; padding-bottom: 14px; }
+.sm-lib-tools { align-items: center; display: flex; gap: 6px; }
+.sm-lib-search.sm-search { margin: 0; width: 220px; }
+.sm-lib-scroll { background: var(--surface-0); border-top: 1px solid var(--sm-rule); padding: 18px 20px 22px; }
+.sm-lib-body { display: flex; flex-direction: column; gap: 14px; }
+
+.sm-lib-groups { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 12px; }
+.sm-lib-chip {
+    background: none;
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: 999px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 3px 10px;
+}
+.sm-lib-chip:hover { border-color: var(--sm-ui-edge-strong); color: var(--sm-ink); }
+.sm-lib-chip[aria-pressed="true"] { background: var(--sm-primary); border-color: var(--sm-primary); color: #ffffff; }
+
+.sm-lib-grid {
+    display: grid;
+    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+}
+
+.sm-lib-section {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    padding-top: 6px;
+    text-transform: uppercase;
+}
+
+.sm-lib-empty { color: var(--text-muted); font-size: 13px; padding: 32px 0; text-align: center; }
+
+/* A card: the picture, the name, one line, and a foot with its state on the left and its action on the right.
+   Cards in a row are one height, so their feet line up. */
+.sm-lib-card {
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge);
+    border-radius: var(--radius-lg, 12px);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    color: var(--text-primary);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 8px;
+    transition: border-color var(--sm-fast) var(--sm-ease), box-shadow var(--sm-fast) var(--sm-ease),
+                transform var(--sm-fast) var(--sm-ease);
+}
+.sm-lib-card:hover:not([aria-disabled="true"]) {
+    border-color: var(--sm-ui-edge-strong);
+    box-shadow: var(--sm-float);
+    transform: translateY(-1px);
+}
+.sm-lib-card:focus-within { border-color: var(--sm-ui-edge-strong); }
+.sm-lib-card[aria-disabled="true"] { cursor: default; }
+
+.sm-lib-art {
+    background: radial-gradient(120% 90% at 50% 40%, var(--sm-lib-tint, transparent), transparent 75%), #f7f8fa;
+    border-radius: 8px;
+    display: block;
+    overflow: hidden;
+}
+.sm-lib-art .sm-dg { transition: transform 240ms var(--sm-ease); }
+.sm-lib-card:hover:not([aria-disabled="true"]) .sm-lib-art .sm-dg { transform: scale(1.04); }
+
+.sm-lib-card-body { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 12px 6px 4px; }
+.sm-lib-card-head { align-items: center; display: flex; gap: 10px; min-width: 0; }
+.sm-lib-glyph {
+    align-items: center;
+    background: var(--sm-dg-acc-soft, var(--sm-ui-fill));
+    border-radius: 7px;
+    color: var(--sm-dg-acc, var(--sm-ink));
+    display: inline-flex;
+    flex: none;
+    height: 26px;
+    justify-content: center;
+    width: 26px;
+}
+.sm-lib-glyph .sm-ic { height: 14px; width: 14px; }
+.sm-lib-title { color: var(--sm-ink); font-size: 14px; font-weight: 600; line-height: 18px; }
+.sm-lib-card-line { color: var(--text-secondary); font-size: 12.5px; line-height: 18px; margin: 0; }
+
+.sm-lib-card-foot {
+    align-items: center;
+    border-top: 1px solid var(--sm-rule);
+    display: flex;
+    gap: 10px;
+    justify-content: space-between;
+    margin: 10px 6px 0;
+    min-height: 44px;
+    padding-top: 8px;
+}
+.sm-lib-group { color: var(--text-muted); font-size: 11.5px; font-weight: 500; min-width: 0; }
+.sm-lib-need {
+    align-items: flex-start;
+    color: var(--sm-warn-ink);
+    display: flex;
+    font-size: 11.5px;
+    gap: 6px;
+    line-height: 16px;
+    margin: 2px 0 0;
+}
+.sm-lib-need .sm-ic { flex: none; height: 12px; margin-top: 2px; width: 12px; }
+.sm-lib-card[data-state="notfor"] .sm-lib-need { color: var(--text-muted); }
+
+.sm-lib-cta {
+    align-items: center;
+    background: var(--surface-1);
+    border: 1px solid var(--sm-ui-edge-strong);
+    border-radius: 8px;
+    color: var(--sm-ink);
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    gap: 5px;
+    height: 28px;
+    padding: 0 11px;
+    transition: background-color var(--sm-fast) var(--sm-ease), border-color var(--sm-fast) var(--sm-ease),
+                color var(--sm-fast) var(--sm-ease);
+    white-space: nowrap;
+}
+.sm-lib-cta .sm-ic { height: 12px; width: 12px; }
+.sm-lib-card:hover .sm-lib-cta { background: var(--sm-ui-fill); }
+.sm-lib-cta.is-primary { background: var(--sm-primary); border-color: var(--sm-primary); color: #ffffff; }
+.sm-lib-card:hover .sm-lib-cta.is-primary { background: var(--sm-primary-hover); border-color: var(--sm-primary-hover); }
+.sm-lib-cta:focus-visible { box-shadow: var(--sm-ui-ring); outline: none; }
+
+/* A card that cannot run yet: its picture greys, its words stay readable. */
+/* A blocked card keeps its colour: its lock line and its button already say it cannot run yet. Only an
+   analysis that is not for this data goes grey. */
+.sm-lib-card[data-state="blocked"] .sm-lib-art .sm-dg { opacity: 0.8; }
+.sm-lib-card[data-state="notfor"] .sm-lib-art { filter: grayscale(1); opacity: 0.55; }
+.sm-lib-card[data-state="notfor"] .sm-lib-glyph { background: var(--sm-ui-fill); color: var(--text-muted); }
+.sm-lib-card[data-state="notfor"] { background: transparent; border-style: dashed; box-shadow: none; }
+.sm-lib-card[data-state="notfor"] .sm-lib-title { color: var(--text-secondary); }
+
+/* The diagram: drawn 120 × 60, a 2:1 frame. */
+.sm-dg-frame { aspect-ratio: 2 / 1; display: block; width: 100%; }
+.sm-dg { display: block; height: 100%; width: 100%; }
+.sm-dg .sm-dg-faint { fill: var(--sm-dg-faint); }
+.sm-dg .sm-dg-ink { fill: var(--sm-dg-ink); }
+.sm-dg .sm-dg-ink-bar { fill: var(--sm-dg-ink); opacity: 0.45; }
+.sm-dg .sm-dg-ink-s { fill: none; stroke: var(--sm-dg-ink); stroke-linecap: round; stroke-width: 1.2; }
+.sm-dg .sm-dg-acc { fill: var(--sm-dg-acc); }
+.sm-dg .sm-dg-acc-faint { fill: var(--sm-dg-acc); opacity: 0.32; }
+.sm-dg .sm-dg-acc-s { fill: none; stroke: var(--sm-dg-acc); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.1; }
+.sm-dg .sm-dg-cold { fill: var(--sm-dg-cold); }
+.sm-dg .sm-dg-cold-s { fill: none; stroke: var(--sm-dg-cold); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.1; }
+.sm-dg .sm-dg-zone { fill: var(--sm-dg-acc-soft); }
+.sm-dg .sm-dg-zone-cold { fill: var(--sm-dg-cold-soft); }
+.sm-dg .sm-dg-box { fill: #ffffff; stroke: rgba(63, 74, 92, 0.35); stroke-width: 0.9; }
+.sm-dg .sm-dg-rule { fill: none; stroke: rgba(63, 74, 92, 0.28); stroke-dasharray: 2 2.5; stroke-width: 0.9; }
+.sm-dg .sm-dg-dash { stroke-dasharray: 2.5 2; }
+.sm-dg .sm-dg-thick { stroke-width: 1.6; }
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-lib-card, .sm-lib-cta, .sm-lib-link .sm-ic:last-child { transition: none; }
+    .sm-lib-card:hover:not([aria-disabled="true"]) { transform: none; }
+    .sm-lib-card:hover:not([aria-disabled="true"]) .sm-lib-art .sm-dg { transform: none; }
+    .sm-lib-art .sm-dg { transition: none; }
+}

@@ -9432,11 +9432,25 @@ spans projects and needs the width.
   modality. Shared client helpers: `scimapFormat.js` (counts, pixel sizes),
   `scimapLoad.js`, `scimapImagePick.js`.
 - **The tool list is `tools.CATEGORIES`, headings only** -- QC, Gating,
-  Phenotyping, Distribution, Spatial, Statistics, Advanced -- because a
-  notebook stores tool ids, never a category, so regrouping moves no step.
-  Categories in `FOLDED` (Advanced) come back from `describe()` with
-  `folded` and are drawn under a toggle, open state kept per browser in
-  `plexora.scimap.folds`, opened by a search. Gate in the viewer is not a
+  Phenotyping, Distribution, Spatial, Statistics, Advanced analysis --
+  because a notebook stores tool ids, never a category, so regrouping moves
+  no step. Categories in `LIBRARY` (Advanced analysis) come back from
+  `describe()` with `library`, and each of their tools with its
+  `tools.CARDS` card (`diagram`, `line`, `group`; `modes.TEXT` `line` words
+  it for counts data). The tool list leaves them out, except as matches of
+  a search; a quiet "Advanced analysis" link at the end of the tool list (one
+  button at the foot of the collapsed rail, both `data-guide="library"`)
+  opens `scimapAnalysisLibrary.js`, a `Workspace.dialog` of cards with a
+  diagram from `scimapDiagrams.js` (inline SVG, seeded, ink plus one
+  accent). A card's foot shows the server's own availability on the left
+  and its one action, the card's only button, on the right: Add step when
+  ready; a blocked card's `reason` and its `fix` ("Add Clustering"); a tool
+  this data is not for, last under "Not for this data", with "Use <tool>"
+  when its `instead` can run. Groups appear as filters past
+  `GROUPS_FROM` cards. A guide step on a library tool points at the link
+  (the guide's ring sits under dialogs). `test_analysis_library.py` keeps
+  every line one sentence of at most 64 characters and every diagram
+  drawn. Gate in the viewer is not a
   row (`listedTool` drops `t.viewer` tools), since the Gate step's View in
   tissue opens it. `SHORTCUTS` (Cell density) are page-only rows that add
   another tool's step opened on one view (`add_cell` `views`); only `GET
@@ -9554,8 +9568,8 @@ spans projects and needs the width.
   The subset tree added `test_subset_tree_model.py`,
   `test_subset_tree_flow.py` and `test_scimap_on_a_node.py` (a real node
   process, `tests/node_harness.py`); the flow tests skip unless a SCIMAP Pro
-  with `tl.subsetTree` is first on `PYTHONPATH`. The Advanced category
-  added `test_advanced_spatial1.py`, `test_advanced_spatial2.py` and
+  with `tl.subsetTree` is first on `PYTHONPATH`. The Advanced analysis
+  steps added `test_advanced_spatial1.py`, `test_advanced_spatial2.py` and
   `test_advanced_stats.py`.
 - `audit/` holds the redesign's review rounds (`review/r1`..`r5`), its
   proposal and the build records `build/WP00.md`..`WP38.md`; no server code

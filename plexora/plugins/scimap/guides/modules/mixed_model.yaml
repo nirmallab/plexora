@@ -22,7 +22,7 @@ steps:
       why: >-
         A difference between conditions is a claim about patients. Counting every {sample} as a replicate
         would count one patient several times.
-      how: Press **Mixed model** in the tool list to add the step.
+      how: Open **Advanced analysis** at the end of the tool list, then press **Mixed model** to add the step.
       more: |-
         It needs a sample column for the groups, one naming the patient of each {sample}, and at least 3 patients in each group. Each patient sits in one group.
 

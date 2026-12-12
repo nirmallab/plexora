@@ -71,8 +71,11 @@ window.ScimapGuide = (function () {
     const ANCHORS = {
         // A tool's row in the tool list, its step in the guided list, or (Regions,
         // Subset) its button in the top bar.
+        // A tool of the Advanced analysis library has no row: the library's link at the end of the tool list, which opens the
+        // library (the guide's ring sits under a dialog, so it points at the way in, not at the card).
         "tool": (t) => ws.root.querySelector('.sm-sidebar [data-guide="tool:' + t.tool + '"]') ||
-            ws.root.querySelector('.sm-header [data-guide="tool:' + t.tool + '"]'),
+            ws.root.querySelector('.sm-header [data-guide="tool:' + t.tool + '"]') ||
+            (((ws.tools || {})[t.tool] || {}).card ? ws.root.querySelector('.sm-sidebar [data-guide="library"]') : null),
         "suggest": (t) => ws.root.querySelector('[data-guide="suggest:' + t.tool + '"]'),
         // The Guide button, at the foot of the plot sidebar.
         "header.guide": () => ws.root.querySelector('[data-guide="header.guide"]'),
@@ -139,10 +142,6 @@ window.ScimapGuide = (function () {
         if (anchor === "tool") {
             if (ws.collapsed) ws.toggleSidebar();
             if (ws.search) { ws.search = ""; ws.paintSidebar(); }
-            // A row in a folded category (Advanced): open the fold first.
-            const cat = (ws.catalog || []).find((c) => c.folded && (c.tools || []).some((t) => t.id === target.tool));
-            const fold = cat && document.querySelector(`[data-guide="category:${cat.id}"]`);
-            if (fold && fold.getAttribute("aria-expanded") !== "true") fold.click();
         } else if (anchor.indexOf("inspector") === 0 || anchor === "header.guide") {
             if (typeof ws.openInspector === "function") ws.openInspector(target.section);
         } else if (anchor === "cell" || anchor.indexOf("cell.") === 0 || anchor.indexOf("gate.") === 0) {

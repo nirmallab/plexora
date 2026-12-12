@@ -20,7 +20,7 @@ steps:
       why: >-
         An interface is decided by neighbors, not by shape: a {unit} whose neighbors are all in its own region
         is interior, however close it is to the edge of the tissue.
-      how: Press **Boundaries** in the tool list to add the step.
+      how: Open **Advanced analysis** at the end of the tool list, then press **Boundaries** to add the step.
       more: >-
         It needs regions: draw ROIs (ROIs in the top bar) or run Neighborhood detection first.
     complete: {when: {cell: {tool: boundary, is: present}}, on: click}
