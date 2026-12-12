@@ -895,3 +895,36 @@
 .cex-embed-action[hidden] {
     display: none;
 }
+
+/* What a plugin's annotation draws besides its colours (cellExplorerAnnotationLayers.js): a pair's links and
+   density, one row each, the core switch at the right as the channel list has it. */
+.cex-layers {
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+    padding-top: 10px;
+}
+
+.cex-layers[hidden] {
+    display: none;
+}
+
+.cex-layer {
+    align-items: center;
+    cursor: pointer;
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    min-height: 24px;
+}
+
+.cex-layer-label {
+    color: var(--text-primary);
+    font-size: var(--panel-font-body, 13px);
+}
+
+.cex-layer-note {
+    margin: 0;
+}

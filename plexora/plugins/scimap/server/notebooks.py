@@ -4423,7 +4423,7 @@ def _build_figures(notebook_id, cell_id) -> dict:
     out = []
     for panel in panels:
         entry = _drawn(notebook_id, cell, run, work, effective, display, panel["view"], panel["opts"])
-        out.append({"name": panel["id"], "opts": panel["opts"], **entry})
+        out.append({"name": panel["id"], "opts": panel["opts"], **entry, **({"back": panel["back"]} if panel.get("back") else {})})
     body = {"run_id": run["run_id"], "display": display, "catalogue": catalogue, "figures": out}
     store.put_result(notebook_id, key, body)
     return body
@@ -4484,7 +4484,7 @@ def figures_for(notebook_id, cell_id, timeout=180) -> dict:
         if entry is None:
             out = None
             break
-        out.append({"name": panel["id"], "opts": panel["opts"], **entry})
+        out.append({"name": panel["id"], "opts": panel["opts"], **entry, **({"back": panel["back"]} if panel.get("back") else {})})
     if out is not None:
         body = {"run_id": run["run_id"], "display": display, "catalogue": catalogue, "figures": out}
         store.put_result(notebook_id, key, body)
@@ -4754,14 +4754,17 @@ def lasso(notebook_id, cell_id, polygon, color=None) -> dict:
 
 
 def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project=None, cells=None,
-                   image=None, column=None, data_id=None) -> dict:
+                   image=None, column=None, data_id=None, pair=None) -> dict:
     """Record what to colour, and where to open the viewer. `cells`: a bitmask
     over the working file's rows the page chose (Gate cells' quadrant), kept
     as the step's selection first. `image`: the image value the page is
     showing; the viewer opens that image's project. `column`: the category
     column a map is coloured by now (its Color by), in place of the step's own;
     with no `cell_id` (a map that is no step's: View data, ROIs, Subsets) the
-    viewer is opened on the notebook's data `data_id` with it."""
+    viewer is opened on the notebook's data `data_id` with it. `pair`: the
+    pair of cell types an interaction or distance map shows ("See in tissue"),
+    `{from, to, links, density, scale, range, stops}`; the viewer colours it as
+    the map does and draws its lines and density (overlay `kind` "pair")."""
     from plexora.plugins.scimap.server import images as _images
 
     document = store.load(notebook_id)
@@ -4851,6 +4854,16 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
               # (ARCHITECTURE-14): a record on another file is dropped.
               "data_id": data_id_of(document, cell) if cell else (data_id or MAIN), "version": (run or {}).get("version"),
               "workspace": _file_workspace(work["path"]), "colors": _column_colors(work, column)}
+    pair = _pair_request(pair) if tool_id in ("interaction", "distance") and not selection else None
+    if pair and column and (pair["from"] or pair["to"]):
+        side = lambda v: v or "every cell type"  # noqa: E731
+        record.update(kind="pair", focus=None,
+                      title=f"{tools.TOOLS[tool_id]['name']}: {side(pair['from'])} \u2192 {side(pair['to'])}",
+                      pair={**pair, "tool": tool_id, "effective": effective,
+                            # What the viewer's bar offers for From and To, in the notebook's colours.
+                            "choices": _pair_choices(work, column), "colors": record.get("colors") or {},
+                            "work": {k: work.get(k) for k in ("path", "image_column", "x_column", "y_column",
+                                                               "coordinate_unit", "microns_per_unit", "mtime")}})
     if selection:
         path = store.notebook_dir(notebook_id) / f"selection_{sel_key}.npy"
         if not path.is_file():
@@ -4878,6 +4891,34 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
             raise _images.unresolved_error(target, info.get("values") or [], record["image_column"])
     return {"project": target, "overlay": overlay.public(record) if record else None,
             "annotation": overlay.ANNOTATION if record else None}
+
+
+def _pair_choices(work, column) -> list:
+    """The cell types of `column`, in the notebook's order: what a pair's From and To can be."""
+    try:
+        from plexora.plugins.scimap.server import embedding
+
+        with _reading(work["path"]):
+            cats, _ = embedding.categorical_codes(work["path"], column)
+        return [str(c) for c in cats][:500]
+    except Exception:  # noqa: BLE001 -- the viewer's bar then offers what the record names
+        return []
+
+
+def _pair_request(pair) -> dict | None:
+    """The page's pair, checked: two sides (a type, or None for every type), the layers, the colour scale."""
+    if not isinstance(pair, dict):
+        return None
+    side = lambda v: str(v)[:200] if isinstance(v, str) and v and v != "*" else None  # noqa: E731
+    stops = [str(c) for c in pair.get("stops") or [] if isinstance(c, str) and len(c) <= 9][:32]
+    rng = pair.get("range")
+    try:
+        rng = [float(rng[0]), float(rng[1])] if isinstance(rng, list) and len(rng) == 2 else None
+    except (TypeError, ValueError):
+        rng = None
+    return {"from": side(pair.get("from")), "to": side(pair.get("to")), "links": bool(pair.get("links")),
+            "density": bool(pair.get("density")), "scale": "log" if pair.get("scale") == "log" else "linear",
+            "range": rng, "stops": stops or None}
 
 
 def _project_with_most_selected(record, projects, project_of=None):
@@ -6020,30 +6061,24 @@ def overlay_column(notebook_id, column, cell_id=None) -> dict:
     return {"overlay": overlay.public(record), "annotation": overlay.ANNOTATION}
 
 
-def embedding_edges(notebook_id, image, *, column=None, a=None, b=None, radius=None, knn=None, cell_id=None,
-                    data_id=None) -> bytes:
-    """Neighboring cells of one image as row pairs (the tissue viewer's edge layer)."""
-    from plexora.plugins.scimap.server import embedding
+def embedding_pair(notebook_id, cell_id, image, *, source=None, target=None, box=None, lines=True) -> bytes:
+    """One pair of cell types of an interaction or distance step on one image, as that step scored it
+    (server/pairs.py): a flag per cell, the partner counts or distances, and the lines."""
+    from plexora.plugins.scimap.server import embedding, pairs
 
-    _, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
+    document, work = _embedding_work(notebook_id, cell_id)
+    cell = _find(document, cell_id)
+    eff = (cell.get("run") or {}).get("effective") or {}
+    if not eff:
+        raise RunError("invalid_input", "Run the step first.")
     try:
         with _reading(work["path"]):
-            meta, pairs = embedding.edges(work, image, column=column, a=a, b=b, radius=radius, knn=knn)
+            meta, arrays = pairs.pair(work, eff, cell.get("tool"), image, source or None, target or None,
+                                      box=box, lines=lines)
+            meta["colors"] = embedding.category_colors(work, meta["column"], meta.get("categories") or [])
     except KeyError as exc:
         raise RunError("invalid_input", f"The working file has no {exc.args[0]}.") from exc
-    except ValueError as exc:
+    except pairs.PairError as exc:
         raise RunError("invalid_input", str(exc)) from exc
-    return embedding.pack({**meta, "stamp": work.get("mtime")}, [("pairs", pairs)])
-
-
-def embedding_links(notebook_id, image, *, column, source, target, cell_id=None, data_id=None) -> bytes:
-    """Each `source` cell of one image joined to its nearest `target` cell (the tissue viewer's link layer)."""
-    from plexora.plugins.scimap.server import embedding
-
-    _, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
-    try:
-        with _reading(work["path"]):
-            meta, pairs, dist = embedding.links(work, image, column=column, source=source, target=target)
-    except KeyError as exc:
-        raise RunError("invalid_input", f"The working file has no {exc.args[0]}.") from exc
-    return embedding.pack({**meta, "stamp": work.get("mtime")}, [("pairs", pairs), ("distance", dist)])
+    order = ("flag", "count", "value", "near", "pairs")
+    return embedding.pack({**meta, "stamp": work.get("mtime")}, [(k, arrays[k]) for k in order if k in arrays])

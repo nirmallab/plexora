@@ -157,15 +157,46 @@ class CellExplorerState {
     categorical(column) {
         if (!column) return { colors: {}, hidden: [] };
         let entry = this.settings.categorical[column];
+        // A derived column (QC's status, say) arrives with the colours its
+        // provider gives each level: the starting point, the user's to change.
+        const seeded = this.descriptor?.(column)?.colors;
         if (!entry) {
-            // A derived column (QC's status, say) arrives with the colours its
-            // provider gives each level: the starting point, the user's to change.
-            const seeded = this.descriptor?.(column)?.colors;
             entry = this.settings.categorical[column] = {
-                colors: seeded ? Object.assign({}, seeded) : {}, hidden: [] };
+                colors: seeded ? Object.assign({}, seeded) : {}, hidden: [],
+                ...(seeded ? { seeded: Object.assign({}, seeded) } : {}) };
+        } else if (seeded) {
+            // The provider's levels and colours can change under the same name
+            // (SCIMAP's overlay is one annotation for whichever step was sent):
+            // a level the user never recoloured follows the provider, a new
+            // level takes the provider's colour, a colour the user chose stays.
+            entry.colors = entry.colors || {};
+            const before = entry.seeded || {};
+            for (const [label, hex] of Object.entries(seeded)) {
+                if (!(label in entry.colors) || entry.colors[label] === before[label]) entry.colors[label] = hex;
+            }
+            // A level the provider drops, never recoloured, goes with it: when it comes back (the same pair sent
+            // again after another one) it takes the provider's colour then, instead of standing as a choice
+            // nobody made.
+            for (const [label, hex] of Object.entries(before)) {
+                if (!(label in seeded) && entry.colors[label] === hex) delete entry.colors[label];
+            }
+            entry.seeded = Object.assign({}, seeded);
         }
         entry.colors = entry.colors || {};
         entry.hidden = entry.hidden || [];
+        // The levels a provider leaves out at first (SCIMAP's pair: "Other", the cells the image keeps): hidden
+        // when the provider starts hiding them, shown again when it stops; a level the user showed or hid by
+        // hand in between keeps their choice until the provider's own list changes.
+        const providerHidden = this.descriptor?.(column)?.hidden || [];
+        const before = entry.seededHidden || [];
+        if (providerHidden.join("\u0000") !== before.join("\u0000")) {
+            const now = new Set(entry.hidden);
+            before.forEach((label) => { if (!providerHidden.includes(label)) now.delete(label); });
+            providerHidden.forEach((label) => { if (!before.includes(label)) now.add(label); });
+            entry.hidden = Array.from(now).sort();
+            if (providerHidden.length) entry.seededHidden = providerHidden.slice();
+            else delete entry.seededHidden;
+        }
         return entry;
     }
 

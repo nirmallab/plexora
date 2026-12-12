@@ -1455,7 +1455,8 @@ def cell_view(notebook_id, cell_id):
     shown = notebooks.show_in_viewer(notebook_id, cell_id, focus=body.get("focus"),
                                      selection=bool(body.get("selection")),
                                      project=body.get("project"), cells=cells,
-                                     image=body.get("image"), column=body.get("column"))
+                                     image=body.get("image"), column=body.get("column"),
+                                     pair=body.get("pair"))
     return _ok(**shown)
 
 
@@ -1540,6 +1541,34 @@ def import_notebook():
 @scimap_bp.route("/api/overlay", methods=["GET"])
 def get_overlay():
     return _ok(overlay=overlay.public(overlay.get()))
+
+
+@scimap_bp.route("/api/overlay/layer/<layer>", methods=["GET"])
+def overlay_layer(layer):
+    """The pair's lines or density for the viewer's project (overlay.pair_layer), float32 in image pixels."""
+    if layer not in ("links", "density"):
+        return jsonify(success=False, error="not_found", message="No such layer."), 404
+    try:
+        ds = api.project_data(request.args.get("project") or "")
+    except Exception:  # noqa: BLE001
+        return jsonify(success=False, error="not_found", message="No such project."), 404
+    return Response(overlay.pair_layer(ds, layer), mimetype="application/octet-stream",
+                    headers={"Cache-Control": "no-store"})
+
+
+@scimap_bp.route("/api/overlay/pair", methods=["POST"])
+def change_overlay_pair():
+    """The viewer's pair bar: another From or To, the lines, the density or the scale (overlay.change_pair). The
+    viewers on its projects colour again (Cell Explorer re-reads the annotation)."""
+    record = overlay.change_pair(_body())
+    if record is None:
+        return jsonify(success=False, error="invalid_input", message="There is no pair to change."), 400
+    for project in record.get("projects") or []:
+        try:
+            api.notify_viewers(project, "core", "dataset.changed", {"sections": [f"obs:{overlay.ANNOTATION}"]})
+        except Exception:  # noqa: BLE001
+            pass
+    return _ok(overlay=overlay.public(record))
 
 
 @scimap_bp.route("/api/overlay", methods=["DELETE"])
@@ -1945,24 +1974,20 @@ def tissue_labels(notebook_id, project, level, x, y):
     return response
 
 
-@scimap_bp.route("/api/notebooks/<notebook_id>/embedding/edges.bin", methods=["GET"])
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/pair.bin", methods=["GET"])
 @_guarded
-def embedding_edges(notebook_id):
-    """Neighboring cells of one image, as row pairs: within `radius`, or each cell's `knn` nearest; with
-    `column`, `a`, `b`, only pairs of an `a` and a `b` cell."""
+def embedding_pair(notebook_id, cell_id):
+    """One pair of cell types of an interaction or distance step on one image: `from` and `to` (empty: every
+    type), `lines=0` to leave the lines out, `box=x0,y0,x1,y1` for the lines touching the view."""
     args = request.args
-    number = lambda k: float(args[k]) if args.get(k) not in (None, "") else None  # noqa: E731
-    return _binary(notebooks.embedding_edges(
-        notebook_id, args.get("image") or "", column=args.get("column") or None, a=args.get("a") or None,
-        b=args.get("b") or None, radius=number("radius"), knn=int(number("knn") or 0) or None,
-        cell_id=args.get("cell") or None, data_id=args.get("data") or None))
-
-
-@scimap_bp.route("/api/notebooks/<notebook_id>/embedding/links.bin", methods=["GET"])
-@_guarded
-def embedding_links(notebook_id):
-    """Each `source` cell of one image joined to its nearest `target` cell, with the distance."""
-    args = request.args
-    return _binary(notebooks.embedding_links(
-        notebook_id, args.get("image") or "", column=args.get("column") or "", source=args.get("source") or "",
-        target=args.get("target") or "", cell_id=args.get("cell") or None, data_id=args.get("data") or None))
+    box = None
+    if args.get("box"):
+        try:
+            box = [float(v) for v in args["box"].split(",")]
+        except ValueError:
+            box = None
+        if box is not None and len(box) != 4:
+            box = None
+    return _binary(notebooks.embedding_pair(
+        notebook_id, cell_id, args.get("image") or "", source=args.get("from") or None,
+        target=args.get("to") or None, box=box, lines=args.get("lines") != "0"))

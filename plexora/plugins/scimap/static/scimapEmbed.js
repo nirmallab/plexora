@@ -384,19 +384,15 @@ window.ScimapEmbed = (function () {
             return this.base + this.nb + "/tissue/labels/" + encodeURIComponent(frame.project) + "/" + level + "/" + x
                 + "_" + y + ".png?c=" + encodeURIComponent(frame.version);
         }
-        /** Neighbors of one image as row pairs: within `radius` or each cell's `knn` nearest, a pair of kinds of
-         *  `column` when `a` and `b` are named (an Image overlay's edges). */
-        edges(image, spec, stamp) {
-            const q = "image=" + encodeURIComponent(image || "") + "&column=" + encodeURIComponent(spec.column || "")
-                + "&a=" + encodeURIComponent(spec.a || "") + "&b=" + encodeURIComponent(spec.b || "")
-                + (spec.knn ? "&knn=" + encodeURIComponent(spec.knn) : "&radius=" + encodeURIComponent(spec.radius || ""));
-            return this.cached(this.key + "|edges|" + q, stamp, () => this.bin(this.at("/embedding/edges.bin?" + q)));
-        }
-        /** Each cell of one image joined to its nearest cell of `target` (an Image overlay's links). */
-        links(image, spec, stamp) {
-            const q = "image=" + encodeURIComponent(image || "") + "&column=" + encodeURIComponent(spec.column || "")
-                + "&source=" + encodeURIComponent(spec.source || "") + "&target=" + encodeURIComponent(spec.target || "");
-            return this.cached(this.key + "|links|" + q, stamp, () => this.bin(this.at("/embedding/links.bin?" + q)));
+        /** One pair of cell types of an interaction or distance step on one image, as the step scored it
+         *  (server/pairs.py): `flag` per cell, partner `count`s or distances (`value`, `near`) and the lines
+         *  (`pairs`, row pairs), the lines touching `box` [x0, y0, x1, y1] when given. */
+        pair(cell, image, spec, box, stamp) {
+            const q = "image=" + encodeURIComponent(image || "") + "&from=" + encodeURIComponent(spec.from || "")
+                + "&to=" + encodeURIComponent(spec.to || "") + "&lines=" + (spec.links ? "1" : "0")
+                + (box ? "&box=" + box.map((v) => v.toPrecision(7)).join(",") : "");
+            const path = this.nb + "/cells/" + encodeURIComponent(cell) + "/pair.bin?" + q;
+            return this.cached(this.key + "|pair|" + cell + "|" + q, stamp, () => this.bin(path));
         }
         color(column, stamp, layer) {
             const q = "column=" + encodeURIComponent(column) + (layer ? "&layer=" + encodeURIComponent(layer) : "");
@@ -451,6 +447,121 @@ window.ScimapEmbed = (function () {
         if (ticks.length > 5) ticks = within([1, 3]);
         if (ticks.length > 5) ticks = within([1]);
         return ticks;
+    }
+
+    /** Where every scrolling box above `node` (and the page) stands, and a function that puts them back:
+     *  leaving fullscreen returns to the spot it was entered from. */
+    function scrollSpot(node) {
+        const spots = [];
+        for (let el = node && node.parentElement; el; el = el.parentElement) {
+            if (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) spots.push([el, el.scrollTop, el.scrollLeft]);
+        }
+        const wx = window.scrollX, wy = window.scrollY;
+        const back = () => {
+            spots.forEach(([el, top, left]) => { if (el.isConnected) { el.scrollTop = top; el.scrollLeft = left; } });
+            if (window.scrollX !== wx || window.scrollY !== wy) window.scrollTo(wx, wy);
+        };
+        // Once now and once after the plot has been laid out again at its own size.
+        return () => { back(); requestAnimationFrame(() => { back(); requestAnimationFrame(back); }); };
+    }
+
+    //: The lightness (relative luminance) a pair's distance colour starts at over an image.
+    const LIFT_LUMINANCE = 0.11;
+
+    function luminance(hex) {
+        const n = parseInt(String(hex).slice(1, 7), 16);
+        const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+        return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+    }
+
+    let colorProbe = null;
+    /** Any CSS colour as `{rgb: [r, g, b], a}`. */
+    function colorOf(str) {
+        if (!colorProbe) colorProbe = document.createElement("canvas").getContext("2d");
+        colorProbe.fillStyle = "#000000";
+        colorProbe.fillStyle = String(str);
+        const v = colorProbe.fillStyle;
+        if (v[0] === "#") { const n = parseInt(v.slice(1, 7), 16); return { rgb: [(n >> 16) & 255, (n >> 8) & 255, n & 255], a: 1 }; }
+        const m = v.match(/[\d.]+/g) || [0, 0, 0];
+        return { rgb: [Number(m[0]), Number(m[1]), Number(m[2])], a: m[3] !== undefined ? Number(m[3]) : 1 };
+    }
+
+    function rgbHex(rgb) {
+        return "#" + rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+    }
+
+    /** One PDF page `wPt` x `hPt` points holding `canvas` as an RGB image: deflated (lossless) where the browser
+     *  can compress, else a JPEG at high quality. Written here: the page has no PDF library. */
+    async function pdfOf(canvas, wPt, hPt) {
+        const pw = canvas.width, ph = canvas.height;
+        let body, filter;
+        if (typeof CompressionStream === "function") {
+            const rgba = canvas.getContext("2d").getImageData(0, 0, pw, ph).data;
+            const rgb = new Uint8Array(pw * ph * 3);
+            for (let i = 0, o = 0; i < rgba.length; i += 4, o += 3) { rgb[o] = rgba[i]; rgb[o + 1] = rgba[i + 1]; rgb[o + 2] = rgba[i + 2]; }
+            const stream = new Blob([rgb]).stream().pipeThrough(new CompressionStream("deflate"));
+            body = new Uint8Array(await new Response(stream).arrayBuffer());
+            filter = "/FlateDecode";
+        } else {
+            const jpg = await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.95));
+            body = new Uint8Array(await jpg.arrayBuffer());
+            filter = "/DCTDecode";
+        }
+        const enc = new TextEncoder();
+        const parts = [];
+        const offsets = [];
+        let size = 0;
+        const put = (chunk) => { const b = typeof chunk === "string" ? enc.encode(chunk) : chunk; parts.push(b); size += b.length; };
+        const obj = (n, text, stream) => {
+            offsets[n] = size;
+            put(n + " 0 obj\n" + text);
+            if (stream) { put("\nstream\n"); put(stream); put("\nendstream"); }
+            put("\nendobj\n");
+        };
+        const W = wPt.toFixed(2), H = hPt.toFixed(2);
+        const content = enc.encode("q " + W + " 0 0 " + H + " 0 0 cm /Im0 Do Q");
+        put("%PDF-1.4\n%\u00e2\u00e3\n");
+        obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + W + " " + H + "] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
+        obj(4, "<< /Type /XObject /Subtype /Image /Width " + pw + " /Height " + ph + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter "
+            + filter + " /Length " + body.length + " >>", body);
+        obj(5, "<< /Length " + content.length + " >>", content);
+        const xref = size;
+        put("xref\n0 6\n0000000000 65535 f \n" + offsets.slice(1).map((o) => String(o).padStart(10, "0") + " 00000 n \n").join(""));
+        put("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+        return new Blob(parts, { type: "application/pdf" });
+    }
+
+    /** A colour map's stops from the first one light enough to read on a dark image (at least three kept). */
+    function lighterStops(stops) {
+        let k = 0;
+        while (k < stops.length - 3 && luminance(stops[k]) < LIFT_LUMINANCE) k += 1;
+        return stops.slice(k);
+    }
+
+    /** 256 RGB entries spread evenly over `stops` (scimapColormaps.js `lut`, for any stops). */
+    function lutOf(stops) {
+        const points = stops.map((s) => { const n = parseInt(String(s).slice(1, 7), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; });
+        const out = new Uint8Array(256 * 3);
+        for (let i = 0; i < 256; i += 1) {
+            const at = (i / 255) * (points.length - 1);
+            const a = Math.min(points.length - 2, Math.floor(at));
+            const f = at - a;
+            for (let c = 0; c < 3; c += 1) out[3 * i + c] = Math.round(points[a][c] + (points[a + 1][c] - points[a][c]) * f);
+        }
+        return out;
+    }
+
+    /** Round values between `lo` and `hi` for a linear legend: a 1, 2 or 5 step giving two to four ticks. */
+    function linearTicks(lo, hi) {
+        if (!(hi > lo)) return [];
+        const raw = (hi - lo) / 3;
+        const p = Math.pow(10, Math.floor(Math.log10(raw)));
+        const step = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw) || 10 * p;
+        const out = [];
+        for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Number(v.toPrecision(6)));
+        return out;
     }
 
     function tickText(v) {
@@ -569,6 +680,91 @@ window.ScimapEmbed = (function () {
         }
         g.putImageData(img, 0, 0);
         return { image: canvas, x0, y0, bin, nx, ny };
+    }
+
+    // -- a pair of cell types (`scatter.pair`) -----------------------------------------------------------------
+
+    // Flags of server/pairs.py: the cell is of the From type, of the To type, has a partner as From, as To.
+    const P_FROM = 1, P_TO = 2, P_FROM_WITH = 4, P_TO_WITH = 8;
+    // Links are drawn once they can be told apart: at most this many on screen, at least this long (CSS px).
+    const LINKS_MOST = 30000;
+    const LINKS_SHORTEST = 2.5;
+    //: Line pixels per plot pixel past which the links are a mesh (shown once zoomed in), and up to which they
+    //: are drawn at full strength.
+    const LINKS_INK = 0.25;
+    const LINKS_INK_FULL = 0.06;
+    // The density surface's bins across the image, its blur (in bins) and the share of its peak it starts at.
+    const DENSITY_BINS = 110;
+    const DENSITY_SIGMA = 1.6;
+    const DENSITY_FROM = 0.12;
+    // Under a pair the image steps back (owner, 2026-12-11): to 55% under the cell types, 38% under distances.
+    const PAIR_IMAGE = 0.55;
+    const PAIR_IMAGE_DISTANCE = 0.38;
+    //: A distance pair's To cells, against the From cells' full strength.
+    const PAIR_TO_ALPHA = 0.5;
+    const DENSITY_STOPS = [[255, 237, 160], [254, 178, 76], [240, 59, 32], [189, 0, 38]];
+
+    /** Neighbor pairs per area: each cell's partner count (the edges it is the From end of) summed in bins,
+     *  blurred, one hue from clear to deep red. `{image, x0, y0, bin, nx, ny, peak}` or null. */
+    function densitySurface(xy, n, extent, counts) {
+        const [x0, x1, y0, y1] = extent;
+        const span = Math.max(x1 - x0, y1 - y0);
+        if (!(span > 0) || !counts || !n) return null;
+        const bin = span / DENSITY_BINS;
+        const nx = Math.max(1, Math.ceil((x1 - x0) / bin) + 1);
+        const ny = Math.max(1, Math.ceil((y1 - y0) / bin) + 1);
+        const sum = new Float32Array(nx * ny);
+        let any = 0;
+        for (let i = 0, p = 0; i < n; i += 1, p += 2) {
+            const c = counts[i];
+            if (!c) continue;
+            const x = xy[p], y = xy[p + 1];
+            if (!(x === x) || !(y === y)) continue;
+            sum[Math.min(ny - 1, Math.floor((y - y0) / bin)) * nx + Math.min(nx - 1, Math.floor((x - x0) / bin))] += c;
+            any += c;
+        }
+        if (!any) return null;
+        const s = blur(sum, nx, ny, DENSITY_SIGMA);
+        // blur's kernel is not normalised (a Hotspots map divides two blurs, which cancels it): a count must keep
+        // its total, so divide by the kernel's sum, once per axis.
+        let k = 0;
+        const r = Math.max(1, Math.ceil(DENSITY_SIGMA * 3));
+        for (let i = -r; i <= r; i += 1) k += Math.exp(-(i * i) / (2 * DENSITY_SIGMA * DENSITY_SIGMA));
+        const norm = k * k;
+        let peak = 0;
+        for (let j = 0; j < s.length; j += 1) {
+            s[j] /= norm;
+            if (s[j] > peak) peak = s[j];
+        }
+        return { grid: s, image: null, x0, y0, bin, nx, ny, peak };
+    }
+
+    /** The density surface's picture for a range of its values (`lo`, `hi`, summed and blurred counts): clear
+     *  under `lo`, deepest red from `hi` up. By default DENSITY_FROM of the peak to the peak. */
+    function densityImage(surface, lo, hi) {
+        const { grid, nx, ny } = surface;
+        const span = hi > lo ? hi - lo : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = nx;
+        canvas.height = ny;
+        const g = canvas.getContext("2d");
+        const img = g.createImageData(nx, ny);
+        for (let j = 0; j < nx * ny; j += 1) {
+            const v = grid[j];
+            if (!(v > 0) || v < lo) continue;
+            const u = Math.min(1, (v - lo) / span);
+            const at = u * (DENSITY_STOPS.length - 1);
+            const k = Math.min(DENSITY_STOPS.length - 2, Math.floor(at));
+            const f = at - k;
+            const a = DENSITY_STOPS[k], b = DENSITY_STOPS[k + 1];
+            const q = j * 4;
+            img.data[q] = Math.round(a[0] + (b[0] - a[0]) * f);
+            img.data[q + 1] = Math.round(a[1] + (b[1] - a[1]) * f);
+            img.data[q + 2] = Math.round(a[2] + (b[2] - a[2]) * f);
+            img.data[q + 3] = Math.round(255 * (0.25 + 0.6 * u));
+        }
+        g.putImageData(img, 0, 0);
+        return canvas;
     }
 
     /** What the image viewer is to show, as a map shows it: `view` (the box on screen in image pixels), `channels`
@@ -704,7 +900,10 @@ window.ScimapEmbed = (function () {
             this.overlay = h("canvas.sm-emb-overlay", { "aria-hidden": "true" });
             // A smooth surface of a per-cell score under the cells (a Hotspots map's `scatter.heat`).
             this.heatCanvas = h("canvas.sm-emb-heat", { "aria-hidden": "true" });
-            this.heatKey = h("div.sm-emb-heatkey", { hidden: true, "aria-label": "Hotspot score: blue low, red high" },
+            this.heatKey = h("div.sm-emb-heatkey.sm-glass", { hidden: true, "aria-label": "Hotspot score: blue low, red high",
+                onclick: () => { if (this.heatKey.classList.contains("is-adjustable")) this.toggleHeatPanel(); },
+                onkeydown: (e) => { if ((e.key === "Enter" || e.key === " ") && this.heatKey.classList.contains("is-adjustable")) { e.preventDefault(); this.toggleHeatPanel(); } },
+                onpointerdown: (e) => { if (this.heatKey.classList.contains("is-adjustable")) e.stopPropagation(); } },
                 h("span.sm-emb-heatkey-label", null, "Hotspot score"),
                 h("span.sm-emb-heatkey-row", null, h("span", null, "−3"), h("span.sm-emb-heatkey-bar"), h("span", null, "+3")));
             // Under the selection's own ink, so a lasso is drawn over the ROIs.
@@ -772,10 +971,17 @@ window.ScimapEmbed = (function () {
                 // A map that may show its image (`imageToggle`: View data's Spatial): the cells alone or over the
                 // image, the one choice every map offers (ScimapTissue.imageChoice): disabled, with why and
                 // "Link an image…", on an image with no picture.
+                // An Image overlay's spec waits in `overlay_off` while the cells show alone, with what was set on the
+                // page (`overlayLocal`: its mask, a colour range), so the image comes back as it was.
                 this.imageMode = this.o.imageToggle && window.ScimapUi && window.ScimapTissue && window.ScimapTissue.imageChoice
                     ? window.ScimapTissue.imageChoice({ value: this.scatter && this.scatter.overlay ? "overlay" : "map",
                         onChange: (v) => {
-                            this.setScatter(Object.assign({}, this.scatter, { overlay: v === "overlay" ? {} : null }));
+                            const sc = this.scatter || {};
+                            const kept = Object.assign({}, sc.overlay || sc.overlay_off || {}, this.overlayLocal || {});
+                            const local = this.overlayLocal;
+                            this.setScatter(Object.assign({}, sc, v === "overlay" ? { overlay: kept, overlay_off: null }
+                                : { overlay: null, overlay_off: kept }));
+                            this.overlayLocal = local;
                             if (this.o.onImageMode) this.o.onImageMode(v);
                         } })
                     : null;
@@ -785,11 +991,18 @@ window.ScimapEmbed = (function () {
                 // selection shows, Annotate and Download are the sidebar's. Color
                 // by stays here too: the sidebar shows it only once the plot is
                 // selected, and the column is the first thing a UMAP is read by.
+                // A pair map names its pair where Color by stands: the colours are the pair's (paintPairChip).
+                this.colorLabel = h("span.sm-emb-bar-label", null, "Color by");
+                // Each side opens its own list of cell types (`onPairPick`); the layers of the pair (`onPairOpt`)
+                // sit beside it as switches.
+                this.pairChip = h("span.sm-emb-pairchip", { hidden: true });
+                this.pairOpts = h("span.sm-emb-pairopts", { hidden: true });
+                const imageNodes = this.imageMode ? [this.imageMode.node, this.imageMode.linkNode] : [];
                 this.bar = this.external
-                    ? h("div.sm-emb-bar.is-lean", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
-                        this.imageField, this.keyField, this.roiButton, help, h("span.sm-emb-spacer"), openViewer)
-                    : h("div.sm-emb-bar", null, h("span.sm-emb-bar-label", null, "Color by"), this.colorSelect,
-                        this.imageField, this.imageMode ? this.imageMode.node : null, this.imageMode ? this.imageMode.linkNode : null, this.keyField, this.roiButton, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer,
+                    ? h("div.sm-emb-bar.is-lean", null, this.colorLabel, this.colorSelect, this.pairChip, this.pairOpts,
+                        this.imageField, ...imageNodes, this.keyField, this.roiButton, help, h("span.sm-emb-spacer"), openViewer)
+                    : h("div.sm-emb-bar", null, this.colorLabel, this.colorSelect, this.pairChip, this.pairOpts,
+                        this.imageField, ...imageNodes, this.keyField, this.roiButton, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer,
                         this.panelToggle, this.o.download ? this.downloadButton : null);
                 // Beside the plot, never on it (owner, 2026-12-09): the legend and, for many images, the images,
                 // as sections that fold (scimapSideCol.js). Inside the plot are only the image's channels and the
@@ -910,8 +1123,25 @@ window.ScimapEmbed = (function () {
         }
 
         /** 256 RGB steps of the chosen map; a grey ramp if the maps are not loaded. */
+        /** Over an image a pair's distance colours start where the colour map is light enough to read on a dark
+         *  image: its darkest stops are left out (viridis's purple sat on the dimmed image as black). The cells,
+         *  the legend and the main viewer (`shareToViewer`'s stops) use the same stops. */
+        liftDark() {
+            // The view's own spec says there is an image (`overlay`; `overlay_off` on the map), not the image
+            // layer, which may arrive after the pair: the legend painted before it stayed dark.
+            const overImage = Boolean(this.tissue || (this.scatter && this.scatter.overlay));
+            return Boolean(overImage && this.pair && this.pair.meta && this.pair.meta.tool === "distance"
+                && this.pair.spec && this.pair.spec.to && this.isContinuous());
+        }
+
         rampLut() {
             const cm = CM();
+            if (cm && this.liftDark()) {
+                const stops = this.rampStops();
+                const key = stops.join(",");
+                if (!this.liftedLut || this.liftedLut.key !== key) this.liftedLut = { key, lut: lutOf(stops) };
+                return this.liftedLut.lut;
+            }
             if (cm) return cm.lut(this.cmapName());
             if (!this.greyLut) {
                 this.greyLut = new Uint8Array(256 * 3);
@@ -921,7 +1151,8 @@ window.ScimapEmbed = (function () {
         }
 
         rampStops() {
-            return CM() ? CM().stops(this.cmapName()) : ["#000000", "#ffffff"];
+            const stops = CM() ? CM().stops(this.cmapName()) : ["#000000", "#ffffff"];
+            return this.liftDark() ? lighterStops(stops) : stops;
         }
 
         /** Choose the colour map: the cells and the legend repaint once, and
@@ -1151,7 +1382,7 @@ window.ScimapEmbed = (function () {
             this.channelControls().set(frame, this.imageState.channels);
             this.paintLayerBar();
             this.paintCellsOnImage();
-            this.loadLinks();
+            this.paintPairImage();
             if (parked) requestAnimationFrame(() => this.tissue && this.tissue.setView(parked));
         }
 
@@ -1163,7 +1394,6 @@ window.ScimapEmbed = (function () {
             this.tissue = null;
             this.tissueImage = null;
             this.root.classList.remove("has-image", "is-moving");
-            this.links = null;
             if (this.chanUi) this.chanUi.hide();
             if (this.layerBar) this.layerBar.hidden = true;
             if (this.canvas) this.canvas.style.visibility = "";
@@ -1174,6 +1404,227 @@ window.ScimapEmbed = (function () {
          *  heat surface, the cells, the ROIs, the links and the scale bar), never from the page, so no control
          *  is in it. At the screen's resolution. Resolves to a Blob. */
         exportPng() {
+            const out = this.exportCanvas();
+            return new Promise((resolve) => out.toBlob((blob) => resolve(blob), "image/png"));
+        }
+
+        /** The map as drawn now in `fmt`: png, svg (the picture inside an SVG of the plot's size) or pdf (one page
+         *  of the plot's size, the picture lossless). What the Image overlay's downloads give, so each follows
+         *  the view on the page (owner, 2026-12-11). Resolves to a Blob. */
+        async exportFile(fmt) {
+            if (window.ScimapFigureFile) return window.ScimapFigureFile.file(await this.figureModel(), fmt);
+            const out = this.exportCanvas();
+            const w = this.plot.clientWidth, hgt = this.plot.clientHeight;
+            const png = await new Promise((resolve) => out.toBlob((blob) => resolve(blob), "image/png"));
+            if (fmt === "svg") {
+                const data = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(png); });
+                return new Blob(['<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="' + w
+                    + '" height="' + hgt + '" viewBox="0 0 ' + w + " " + hgt + '"><image width="' + w + '" height="' + hgt
+                    + '" xlink:href="' + data + '"/></svg>'], { type: "image/svg+xml" });
+            }
+            if (fmt === "pdf") return pdfOf(out, w * 0.75, hgt * 0.75);
+            return png;
+        }
+
+        /** The map as a figure (scimapFigureFile.js): what the plot draws as one picture (the image, a density
+         *  or hotspot surface, the cells, the regions, the links), and over and beside it the scale bar and the
+         *  legend as shapes and text, each a layer of its own. The cells and links stay in the picture: as shapes a
+         *  whole slide's million cells would make a file no editor opens (owner, 2026-12-11). */
+        async figureModel() {
+            const w = this.plot.clientWidth, hgt = this.plot.clientHeight;
+            const clip = [0, 0, w, hgt];
+            const lf = this.links && this.gl ? this.linkFrame(w, hgt) : null;
+            const linksDrawn = Boolean(lf && !lf.wait && lf.m);
+            const layers = [{ name: "Map", clip, items: [{ t: "image", x: 0, y: 0, w, h: hgt, canvas: this.mapPicture(lf) }] }];
+            const bar = this.figureScaleBar(w, hgt);
+            if (bar) layers.push({ name: "Scale bar", clip, items: bar });
+            const legend = this.figureLegend(w + 20, 14, linksDrawn);
+            const withLegend = legend.items.length > 0;
+            if (withLegend) layers.push({ name: "Legend", clip: null, items: legend.items });
+            return { width: withLegend ? w + 20 + legend.width + 16 : w, height: Math.max(hgt, legend.height + 28),
+                     background: "#ffffff", layers };
+        }
+
+        /** The plot as drawn now, without its controls, notes or scale bar (the figure draws that as a shape):
+         *  composed from its canvases at the screen's resolution, the links drawn in. */
+        mapPicture(lf) {
+            const w = this.plot.clientWidth, hgt = this.plot.clientHeight;
+            const dpr = window.devicePixelRatio || 1;
+            const out = document.createElement("canvas");
+            out.width = Math.max(1, Math.round(w * dpr));
+            out.height = Math.max(1, Math.round(hgt * dpr));
+            const g = out.getContext("2d");
+            g.fillStyle = this.tissue || this.glass ? "#000" : "#fff";
+            g.fillRect(0, 0, out.width, out.height);
+            // The cells drawn in this task, so the WebGL canvas still holds them when it is read.
+            if (this.gl) this.gl.draw();
+            this.paintHeat();
+            this.paintRois();
+            [this.tissue && this.tissue.canvas(), this.heat ? this.heatCanvas : null,
+             this.canvas && this.canvas.style.visibility !== "hidden" ? this.canvas : null, this.roiCanvas]
+                .forEach((c) => { if (c && c.width && c.height) g.drawImage(c, 0, 0, out.width, out.height); });
+            if (lf && !lf.wait && lf.m) {
+                g.save();
+                g.scale(out.width / w, out.height / hgt);
+                g.lineWidth = 1;
+                g.strokeStyle = "rgba(" + lf.color.join(",") + "," + lf.alpha.toFixed(3) + ")";
+                g.beginPath();
+                for (let k = 0; k < lf.m; k += 4) { g.moveTo(lf.out[k], lf.out[k + 1]); g.lineTo(lf.out[k + 2], lf.out[k + 3]); }
+                g.stroke();
+                g.restore();
+            }
+            return out;
+        }
+
+        /** The scale bar as on the map: a bar and its length. */
+        figureScaleBar(w, hgt) {
+            const meta = this.coordMeta || {};
+            if (meta.key !== "spatial" || !this.gl) return null;
+            const per = Number(meta.microns_per_unit) || 0;
+            const scale = per ? this.gl.unitsPerPixel() * per : this.gl.unitsPerPixel();
+            const bar = niceLength(scale * 110);
+            const px = bar / scale;
+            if (!(px > 8 && isFinite(px))) return null;
+            const dark = Boolean(this.glass || this.tissue);
+            const left = Boolean(this.tissue);
+            const x0 = left ? 16 : w - 16 - px;
+            const y0 = hgt - 14;
+            const ink = dark ? [255, 255, 255] : [43, 50, 75];
+            return [{ t: "rect", x: x0, y: y0 - 3, w: px, h: 3, color: ink, alpha: dark ? 0.9 : 1 },
+                { t: "text", x: left ? x0 : x0 + px, y: y0 - 6, text: fmtLength(bar) + " " + (per ? "µm" : meta.unit || "px"), size: 11.5,
+                  color: ink, alpha: dark ? 0.86 : 1, align: left ? "left" : "right", baseline: "bottom" }];
+        }
+
+        /** The legend beside the plot, for a figure: what each colour on the map means. A pair says its cells
+         *  (with and without a partner, the distance scale, the type measured to, the other cells), then the
+         *  density or hotspot key and the links. `{items, width, height}`. */
+        figureLegend(x0, y0, linksDrawn) {
+            const FF = window.ScimapFigureFile;
+            const ink = [29, 35, 52], muted = [102, 112, 133];
+            const items = [];
+            let y = y0, width = 0;
+            const text = (s, size, bold, color, x) => {
+                const at = x === undefined ? x0 : x;
+                items.push({ t: "text", x: at, y, text: String(s), size, bold, color: color || ink, baseline: "top" });
+                width = Math.max(width, at - x0 + FF.measure(s, size, bold));
+            };
+            const title = (s, sub) => {
+                text(s, 11.5, true);
+                y += 16;
+                if (sub) { text(sub, 9.5, false, muted); y += 14; }
+                y += 4;
+            };
+            const swatch = (label, rgb, alpha, line) => {
+                if (line) items.push({ t: "lines", segs: [x0, y + 6, x0 + 12, y + 6], color: rgb, alpha, width: 1.5 });
+                else items.push({ t: "dots", xs: [x0 + 5], ys: [y + 6], r: 4.5, color: rgb, alpha });
+                text(label, 10, false, ink, x0 + 18);
+                y += 16;
+            };
+            const ramp = (label, stops, lo, hi, ticks) => {
+                text(label, 10, false, muted);
+                y += 15;
+                const rw = 150;
+                items.push({ t: "ramp", x: x0, y, w: rw, h: 9, stops });
+                y += 12;
+                // Ticks whose labels would touch the next one's or an end's are left out.
+                const wide = (k) => FF.measure(k.text, 9, false);
+                const span = (k) => {
+                    const x = x0 + k.at * rw, half = wide(k) / 2;
+                    return k.at === 0 ? [x, x + 2 * half] : k.at === 1 ? [x - 2 * half, x] : [x - half, x + half];
+                };
+                const ends = [{ at: 0, text: lo }, { at: 1, text: hi }];
+                const kept = [ends[0]];
+                ticks.forEach((k) => {
+                    const s = span(k);
+                    if (s[0] > span(kept[kept.length - 1])[1] + 4 && s[1] < span(ends[1])[0] - 4) kept.push(k);
+                });
+                kept.push(ends[1]);
+                kept.forEach((k) => {
+                    items.push({ t: "rect", x: x0 + k.at * rw - 0.4, y: y - 3, w: 0.8, h: 3, color: muted });
+                    items.push({ t: "text", x: x0 + k.at * rw, y: y + 1, text: k.text, size: 9, color: muted,
+                                 align: k.at === 0 ? "left" : k.at === 1 ? "right" : "center", baseline: "top" });
+                });
+                width = Math.max(width, rw);
+                y += 18;
+            };
+            const gap = () => { y += 8; };
+            const meta = this.colorMeta;
+            const byType = Boolean(meta) && meta.kind === "category";
+            const p = this.pair && this.hasPair() ? this.pair : null;
+            const spec = p ? p.spec : null;
+            const faint = this.tissue || this.glass ? [150, 158, 172] : [211, 217, 226];
+            const cats = p ? (p.meta.categories || []).map(String) : [];
+            const ownHex = (name) => {
+                if (meta && meta.kind === "category" && meta.column === (this.scatter && this.scatter.color)) {
+                    const k = meta.categories.map(String).indexOf(String(name));
+                    if (k >= 0 && meta.colors[k]) return meta.colors[k];
+                }
+                const k = cats.indexOf(String(name));
+                return (p && p.meta.colors && p.meta.colors[k]) || "#8b93a6";
+            };
+            const own = (name) => FF.rgbOf(ownHex(name));
+            const scaleTicks = (lo, hi, log) => (log ? logTicks(lo, hi) : linearTicks(lo, hi)).map((v) => ({
+                at: log ? (Math.log1p(v) - Math.log1p(Math.max(0, lo))) / ((Math.log1p(hi) - Math.log1p(Math.max(0, lo))) || 1)
+                    : (v - lo) / ((hi - lo) || 1), text: tickText(v) })).filter((k) => k.at > 0.12 && k.at < 0.88);
+            if (spec && p.meta.tool === "interaction") {
+                const a = spec.from || null, b = spec.to || null;
+                title((a || "Every type") + " – " + (b || "Every type"), "Cell–cell interaction");
+                const pale = this.tissue ? 0.36 : 0.26;
+                [[a, b], [b, a]].forEach(([one, other], i) => {
+                    if (!one || (i === 1 && a === b)) return;
+                    swatch(other ? one + ", next to " + other : one + ", with a neighbor", own(one), 1);
+                    swatch(other ? one + ", no " + other + " near" : one + ", no neighbor", own(one), pale);
+                });
+                swatch("Other cells", faint, 0.5);
+            } else if (spec && p.meta.tool === "distance") {
+                if (spec.to) {
+                    title((spec.from || "Every cell") + " to the nearest " + spec.to, "Spatial distance");
+                    const [lo, hi] = this.colorRange((meta && meta.kind === "number" && meta.range) || p.meta.range || [0, 1]);
+                    const log = this.logScale();
+                    const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
+                    ramp("Distance (" + (p.meta.unit || "px") + ") · " + (log ? "log" : "linear") + " scale", this.rampStops(),
+                         lo.toFixed(digits), hi.toFixed(digits), scaleTicks(lo, hi, log));
+                    swatch(spec.to + " (measured to)", own(spec.to), PAIR_TO_ALPHA);
+                } else {
+                    title((spec.from || "Every cell") + ": the nearest other type", "Spatial distance");
+                    cats.forEach((c) => { if (c !== spec.from) swatch("Nearest: " + c, own(c), 1); });
+                }
+                swatch("Other cells", faint, 0.5);
+            } else if (byType) {
+                title(meta.column);
+                const hidden = this.hiddenSet();
+                meta.categories.forEach((c, k) => { if (!hidden.has(k)) swatch(String(c), FF.rgbOf(meta.colors[k] || "#8b93a6"), 1); });
+            } else if (meta && meta.kind) {
+                title(meta.column);
+                const [lo, hi] = this.colorRange(meta.range);
+                const log = this.logScale();
+                const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
+                ramp(log ? "log scale" : "linear scale", this.rampStops(), lo.toFixed(digits), hi.toFixed(digits),
+                     log || this.hasPair() ? scaleTicks(lo, hi, log) : []);
+            }
+            // The density or hotspot key, as its glass key on the map says it.
+            const key = this.heat && this.heatKey && !this.heatKey.hidden ? this.heatKey : null;
+            if (key) {
+                const label = (key.querySelector(".sm-emb-heatkey-label") || {}).textContent || "";
+                const ends = Array.from(key.querySelectorAll(".sm-emb-heatkey-row > span")).filter((n) => !n.classList.contains("sm-emb-heatkey-bar"));
+                const bar = key.querySelector(".sm-emb-heatkey-bar");
+                const paint = bar ? (bar.style.background || getComputedStyle(bar).backgroundImage || "") : "";
+                const stops = (paint.match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi) || []).map((c) => rgbHex(colorOf(c).rgb));
+                if (stops.length) {
+                    gap();
+                    ramp(label, stops, ends[0] ? ends[0].textContent : "", ends[1] ? ends[1].textContent : "", []);
+                }
+            }
+            if (linksDrawn && spec) {
+                gap();
+                const r = p.meta.radius;
+                swatch(p.meta.tool === "interaction" ? "Neighbor pairs the step counted" + (r ? " (within " + r + " " + (p.meta.unit || "px") + ")" : "")
+                    : "To the nearest " + (spec.to || "cell"), [43, 50, 75], 0.8, true);
+            }
+            return { items: items.length ? items : [], width, height: y - y0 };
+        }
+
+        exportCanvas() {
             const w = this.plot.clientWidth, hgt = this.plot.clientHeight;
             const dpr = window.devicePixelRatio || 1;
             const out = document.createElement("canvas");
@@ -1189,7 +1640,7 @@ window.ScimapEmbed = (function () {
                             this.canvas && this.canvas.style.visibility !== "hidden" ? this.canvas : null,
                             this.roiCanvas, this.overlay];
             layers.forEach((c) => { if (c && c.width && c.height) g.drawImage(c, 0, 0, out.width, out.height); });
-            return new Promise((resolve) => out.toBlob((blob) => resolve(blob), "image/png"));
+            return out;
         }
 
         /** The images of a multi-image dataset, a section of the column beside a tissue map (scimapImageNav.js):
@@ -1235,20 +1686,74 @@ window.ScimapEmbed = (function () {
 
         /** The view's Image overlay descriptor (views.overlay_spec), with its defaults. */
         overlaySpec() {
-            const ov = Object.assign({}, (this.scatter && this.scatter.overlay) || {}, this.overlayLocal || {});
+            const sc = this.scatter || {};
+            const ov = Object.assign({}, sc.overlay || sc.overlay_off || {}, this.overlayLocal || {});
             return { mask: ov.mask || "outlines", show: ov.show || "both", links: ov.links || null,
-                     edges: ov.edges || null, range: ov.range || null };
+                     edges: ov.edges || null, range: ov.range || null, heat_range: ov.heat_range || null };
         }
 
         /** How the cells show over the image, set on the viewer (the bottom bar) or in the sidebar: `mask`
          *  (centroids, outlines, filled) or `show` (both, image, overlay). A repaint on the page; the caller keeps
          *  it as the view's (onOverlay). */
         setOverlayOpt(key, value, quiet) {
-            if (key !== "mask" && key !== "show") return;
+            if (!["mask", "show", "range", "heat_range"].includes(key)) return;
             this.overlayLocal = Object.assign({}, this.overlayLocal || {}, { [key]: value });
-            this.paintCellsOnImage();
-            this.paintLayerBar();
+            if (key === "range") {
+                // A pair map's colour range (a distance's): the cells and the legend.
+                this.paintColors();
+                this.paintLegend();
+            } else if (key === "heat_range") {
+                if (this.pairHeat) this.paintPairHeat();
+            } else {
+                this.paintCellsOnImage();
+                this.paintLayerBar();
+            }
             if (!quiet && this.o.onOverlay) this.o.onOverlay(key, value);
+        }
+
+        /** A pair map's colour range: the one the person set (`range`), else `fallback` (the data's 1st–99th
+         *  percentile). Other maps keep their own. */
+        colorRange(fallback) {
+            if (!this.hasPair()) return fallback;
+            const r = this.overlaySpec().range;
+            const lo = r ? Number(r[0]) : NaN, hi = r ? Number(r[1]) : NaN;
+            return Number.isFinite(lo) && Number.isFinite(hi) && hi > lo ? [lo, hi] : fallback;
+        }
+
+        /** Under a pair map's colour scale: its range, dragged or typed (the main viewer's slider), and a reset. */
+        scaleAdjust(meta, log) {
+            if (this.scaleSlider && this.scaleSlider.destroy) this.scaleSlider.destroy();
+            this.scaleSlider = null;
+            if (!this.hasPair() || !window.PlexoraSlider || !this.o.onOverlay) return null;
+            const vals = (this.pair && this.pair.value) || this.colorValues;
+            let min = Infinity, max = -Infinity;
+            if (vals) for (let i = 0; i < vals.length; i += 1) {
+                const v = vals[i];
+                if (v === v) { if (v < min) min = v; if (v > max) max = v; }
+            }
+            if (!(max > min)) return null;
+            const decimals = max - min >= 100 ? 0 : 1;
+            const unit = Math.pow(10, decimals);
+            min = Math.floor(min * unit) / unit;
+            max = Math.ceil(max * unit) / unit;
+            const [lo, hi] = this.colorRange(meta.range);
+            const keep = (v) => Math.max(min, Math.min(max, v));
+            const set = Boolean(this.overlaySpec().range);
+            const reset = h("button.sm-emb-scale-reset", { type: "button", "aria-label": "Reset the color range",
+                "data-tip": "Back to the 1st–99th percentile", disabled: set ? null : true,
+                onclick: () => this.setOverlayOpt("range", null) }, icon("undo", 13));
+            this.scaleSlider = new window.PlexoraSlider(null, {
+                mode: "range", scale: log && min > 0 ? "log" : "linear", min, max, step: decimals ? 0.1 : 1,
+                low: keep(lo), high: keep(hi), decimals, format: (v) => Number(v).toFixed(decimals),
+                fitFields: { low: 4, high: 5 }, ariaLabels: ["Color range: lowest", "Color range: highest"],
+                onInput: ([a, b]) => {
+                    this.overlayLocal = Object.assign({}, this.overlayLocal || {}, { range: [a, b] });
+                    this.paintColors();
+                    reset.disabled = false;
+                },
+                onChange: ([a, b]) => this.setOverlayOpt("range", [a, b]),
+            });
+            return h("div.sm-emb-scale-adjust", null, this.scaleSlider.el, reset);
         }
 
         /** Bottom centre of the plot, glass: the cells as dots, outlines or fills (when the image has a mask),
@@ -1290,7 +1795,7 @@ window.ScimapEmbed = (function () {
             const code = this.identity.projects.indexOf(t.frame.project);
             if (masked && code >= 0 && this.lastRgba) {
                 const selected = this.count1() > 0;
-                t.setCells(window.ScimapTissue.lookup(this.identity, code, this.lastRgba, selected ? this.rows : null,
+                t.setCells(window.ScimapTissue.lookup(this.identity, code, this.pairMask || this.lastRgba, selected ? this.rows : null,
                                                       selected ? 0.18 : null));
                 t.setMask({ mode: ov.mask });
             } else {
@@ -1315,47 +1820,498 @@ window.ScimapEmbed = (function () {
             if (this.canvas.style.visibility !== value) this.canvas.style.visibility = value;
         }
 
-        /** An Image overlay's lines: links (Spatial distance: each cell to its nearest cell of the kind measured
-         *  to) or edges (Cell-cell interaction: the chosen pair's neighbors). */
-        async loadLinks() {
-            const ov = this.tissue ? this.overlaySpec() : {};
-            const spec = ov.links || ov.edges || null;
-            const seq = (this.linksSeq = (this.linksSeq || 0) + 1);
-            if (!spec || !this.state.info) { this.links = null; this.paintOverlay(); return; }
-            try {
-                const read = ov.links ? this.data.links.bind(this.data) : this.data.edges.bind(this.data);
-                const got = await read(this.state.image || "", spec, this.state.info.stamp);
-                if (seq !== this.linksSeq) return;
-                this.links = { pairs: got.arrays.pairs, cut: Boolean(got.meta.cut) };
-            } catch (err) {
-                this.links = null;
+        // -- a pair of cell types (Cell-cell interaction, Spatial distance: `scatter.pair`) ----------------------
+
+        pairSpec() { return (this.scatter && this.scatter.pair) || null; }
+
+        /** Reads the pair the view names on the image shown (server/pairs.py), then paints it: the colours, the
+         *  image stepped back, the density, the lines and the pair's numbers. */
+        async loadPair() {
+            const spec = this.pairSpec();
+            const seq = (this.pairSeq = (this.pairSeq || 0) + 1);
+            clearTimeout(this.boxTimer);
+            // Another pair: a colour range set on the page for the last one goes with it.
+            const key = spec ? (spec.from || "") + "|" + (spec.to || "") : "";
+            if (this.pairKey !== undefined && key !== this.pairKey) {
+                if (this.overlayLocal) { delete this.overlayLocal.range; delete this.overlayLocal.heat_range; }
+                this.toggleHeatPanel(false);
             }
+            this.pairKey = key;
+            if (!spec || !this.state.info || !this.o.cell || (!spec.from && !spec.to)) {
+                this.pair = null;
+                this.links = null;
+                this.paintPair();
+                return;
+            }
+            try {
+                const got = await this.data.pair(this.o.cell, this.state.image || "", spec, null, this.state.info.stamp);
+                if (seq !== this.pairSeq) return;
+                const a = got.arrays;
+                this.pair = { spec, meta: got.meta, flag: a.flag, count: a.count || null, value: a.value || null,
+                              near: a.near || null };
+                this.links = spec.links && a.pairs && a.pairs.length
+                    ? { pairs: a.pairs, cut: Boolean(got.meta.cut), total: got.meta.lines || 0, box: null } : null;
+            } catch (err) {
+                if (seq !== this.pairSeq) return;
+                this.pair = null;
+                this.links = null;
+                this.flash(err.message || "The pair could not be read.");
+            }
+            this.paintPair();
+        }
+
+        paintPair() {
+            this.paintPairChip();
+            this.paintColors();
+            this.paintLegend();
+            this.paintPairImage();
+            this.loadPairDensity();
+            this.paintPairNote();
             this.paintOverlay();
         }
 
-        /** The links on screen, once cells are far enough apart to tell one line from another; culled to the
-         *  view and capped, so a zoomed-out tissue never draws 400,000 lines. */
-        paintLinks(g, w, hgt) {
+        /** True when the view shows a pair of cell types (one side may be every type). */
+        hasPair() {
+            const spec = this.pairSpec();
+            return Boolean(spec && (spec.from || spec.to));
+        }
+
+        /** The pair, named on the plot bar in place of Color by: each type with its notebook colour, each side a
+         *  button that opens its list of cell types (`onPairPick`); beside it the pair's layers as switches. */
+        paintPairChip() {
+            const chip = this.pairChip;
+            if (!chip) return;
+            const on = this.hasPair();
+            chip.hidden = !on;
+            if (this.colorLabel) this.colorLabel.hidden = on;
+            if (this.colorSelect) this.colorSelect.hidden = on;
+            chip.textContent = "";
+            this.paintPairOpts();
+            if (!on) return;
+            const spec = this.pairSpec();
+            const m = (this.pair && this.pair.meta) || {};
+            const cats = (m.categories || []).map(String);
+            const colors = m.colors || [];
+            const distance = (spec.tool || m.tool) === "distance";
+            const pick = this.o.onPairPick;
+            const side = (key, name, every) => {
+                const k = name ? cats.indexOf(String(name)) : -1;
+                const dot = h("span.sm-emb-pairchip-dot" + (k < 0 ? ".is-every" : ""));
+                if (k >= 0 && colors[k]) dot.style.background = colors[k];
+                const label = (key === "from" ? "From: " : "To: ") + (name || every);
+                return pick
+                    ? h("button.sm-emb-pairchip-side", { type: "button", "aria-haspopup": "dialog", "aria-label": label + ". Change",
+                        "data-pair-side": key,
+                        "data-tip": key === "from" ? "Change From" : "Change To", onclick: (e) => pick(key, e.currentTarget) },
+                        dot, h("span.sm-emb-pairchip-name", null, name || every), icon("chevD", 12))
+                    : h("span.sm-emb-pairchip-side", { "aria-label": label }, dot, h("span.sm-emb-pairchip-name", null, name || every));
+            };
+            chip.append(side("from", spec.from, distance ? "Every cell" : "Every type"), h("span.sm-emb-pairchip-arrow", { "aria-hidden": "true" }, "→"),
+                side("to", spec.to, distance ? "Nearest type" : "Every type"));
+        }
+
+        /** A pair's layers on the plot bar: Neighbor links and Density (interaction), Nearest links (distance). */
+        paintPairOpts() {
+            const box = this.pairOpts;
+            if (!box) return;
+            box.textContent = "";
+            const spec = this.pairSpec();
+            const set = this.o.onPairOpt;
+            box.hidden = !(spec && set && window.ScimapUi && window.ScimapUi.toggle);
+            if (box.hidden) return;
+            const interaction = spec.tool === "interaction";
+            const one = (key, label, value, tip) => {
+                const sw = window.ScimapUi.toggle({ on: value, label, onChange: (v) => set(key, v) });
+                return h("label.sm-emb-pairopt", { "data-tip": tip }, sw.node, h("span", null, label));
+            };
+            box.append(one("links", interaction ? "Neighbor links" : "Nearest links", Boolean(spec.links),
+                interaction ? "A line for each neighbor pair the step counted, once the lines can be told apart"
+                    : "A line from each cell to the nearest cell of the type measured to"));
+            if (interaction) box.append(one("pair_density", "Density", Boolean(spec.density),
+                "Neighbor pairs per area under the cells: a count, it follows how crowded the tissue is"));
+        }
+
+        /** Under a pair the image steps back, so the colours read; as it was once the pair is gone. */
+        paintPairImage() {
+            if (!this.tissue || !this.tissue.setImageOpacity) return;
+            const p = this.pair;
+            this.tissue.setImageOpacity(!p ? 1 : p.meta.tool === "distance" && p.spec.to ? PAIR_IMAGE_DISTANCE : PAIR_IMAGE);
+        }
+
+        /** The colour of every cell for the pair, or null when the pair names no type (the cell types as they are).
+         *  Interaction: a cell with a partner of the other type in its own colour, one without as a pale tint,
+         *  every other cell faint. Distance: each From cell by its distance to the nearest To cell (or by the type
+         *  nearest to it), the To cells in their colour, the rest faint. Also sets the mask's colours
+         *  (`pairMask`): the faint cells left to the image. */
+        pairColors(n, alpha) {
+            const p = this.pair;
+            if (!p || !p.flag || p.flag.length !== n) { this.pairMask = null; return null; }
+            const meta = this.colorMeta;
+            const cats = p.meta.categories || [];
+            const own = meta && meta.kind === "category" && meta.column === this.scatter.color
+                ? meta.colors.map(hex) : (p.meta.colors || []).map(hex);
+            const codes = meta && meta.kind === "category" ? this.colorValues : null;
+            const typeOf = (i) => (codes ? codes[i] : -1);
+            const rgba = new Uint8Array(n * 4);
+            const mask = new Uint8Array(n * 4);
+            const faint = this.tissue || this.glass ? [150, 158, 172] : [211, 217, 226];
+            const faintAlpha = Math.round(alpha * 0.5);
+            const paleAlpha = Math.round(alpha * (this.tissue ? 0.36 : 0.26));
+            const put = (o, c, a, onMask) => {
+                rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = a;
+                if (onMask) { mask[o] = c[0]; mask[o + 1] = c[1]; mask[o + 2] = c[2]; mask[o + 3] = a; }
+            };
+            const flag = p.flag;
+            const spec = p.spec;
+            if (p.meta.tool === "interaction") {
+                const fromCode = spec.from ? cats.indexOf(spec.from) : -1;
+                const toCode = spec.to ? cats.indexOf(spec.to) : -1;
+                for (let i = 0, o = 0; i < n; i += 1, o += 4) {
+                    const f = flag[i];
+                    const code = typeOf(i);
+                    const c = own[code] || own[(f & P_FROM) && fromCode >= 0 ? fromCode : toCode] || faint;
+                    if (f & (P_FROM_WITH | P_TO_WITH)) put(o, c, alpha, true);
+                    else if (((f & P_FROM) && spec.from) || ((f & P_TO) && spec.to)) put(o, c, paleAlpha, true);
+                    else put(o, faint, faintAlpha, false);
+                }
+            } else {
+                const values = p.value;
+                const toCode = spec.to ? cats.indexOf(spec.to) : -1;
+                const toColor = own[toCode] || [43, 50, 75];
+                const log = Boolean(this.scatter && this.scatter.scale === "log");
+                const at = log ? (v) => Math.log1p(v > 0 ? v : 0) : (v) => v;
+                const range = this.colorRange((meta && meta.kind === "number" && meta.range) || p.meta.range || [0, 1]);
+                const lo = at(range[0]);
+                const span = at(range[1]) > lo ? at(range[1]) - lo : 1;
+                const lut = this.rampLut();
+                for (let i = 0, o = 0; i < n; i += 1, o += 4) {
+                    const f = flag[i];
+                    // The cells measured to, in their colour at half strength: often the many (3,848 epithelial cells
+                    // around 452 CD8 T cells on an Orion region), they would hide the colours that are measured.
+                    if (spec.to && (f & P_TO)) { put(o, toColor, Math.round(alpha * PAIR_TO_ALPHA), true); continue; }
+                    if (f & P_FROM) {
+                        if (spec.to) {
+                            const v = values[i];
+                            if (v === v) {
+                                const k = Math.max(0, Math.min(255, Math.round(((at(v) - lo) / span) * 255))) * 3;
+                                put(o, [lut[k], lut[k + 1], lut[k + 2]], alpha, true);
+                                continue;
+                            }
+                        } else if (p.near && p.near[i] !== MISSING) {
+                            put(o, own[p.near[i]] || faint, alpha, true);
+                            continue;
+                        }
+                    }
+                    put(o, faint, faintAlpha, false);
+                }
+            }
+            this.pairMask = mask;
+            return rgba;
+        }
+
+        /** The density surface of an interaction pair (`spec.density`): the partner counts, summed and blurred. */
+        loadPairDensity() {
+            const p = this.pair;
+            const want = Boolean(p && p.spec.density && p.count && this.gl && p.count.length === this.gl.n);
+            if (!want) {
+                if (this.pairHeat) { this.pairHeat = false; this.heat = null; this.heatKey.hidden = true; this.toggleHeatPanel(false); this.paintHeat(); }
+                return;
+            }
+            this.heat = densitySurface(this.gl.xy, this.gl.n, this.gl.extent, p.count);
+            this.pairHeat = true;
+            const per = Number((this.coordMeta || {}).microns_per_unit) || 0;
+            const area = this.heat ? this.heat.bin * this.heat.bin * (per ? per * per : 1) : 1;
+            // Summed counts to the key's unit: pairs per 100 × 100 µm, or per 100 × 100 of the coordinates' own unit
+            // (pixels) when their size is not known (per unit area would read 0.0 to 0.0).
+            this.heatUnit = 10000 / area;
+            this.heatLabel = "Neighbor pairs per 100 × 100 " + (per ? "µm" : ((this.coordMeta || {}).unit || "px"));
+            this.paintPairHeat();
+        }
+
+        /** The density's range in the key's unit: the one the person set (`heat_range`), else DENSITY_FROM of the
+         *  peak to the peak. `{lo, hi, most, set}`. */
+        pairHeatRange() {
+            const most = this.heat ? this.heat.peak * (this.heatUnit || 1) : 0;
+            const r = this.overlaySpec().heat_range;
+            const lo = r ? Number(r[0]) : NaN, hi = r ? Number(r[1]) : NaN;
+            const set = Number.isFinite(lo) && Number.isFinite(hi) && hi > lo;
+            return { lo: set ? lo : DENSITY_FROM * most, hi: set ? hi : most, most, set };
+        }
+
+        /** The density surface coloured for its range, and its key (glass, a click adjusts the range). */
+        paintPairHeat() {
+            if (!this.heat) { this.heatKey.hidden = true; this.paintHeat(); return; }
+            const r = this.pairHeatRange();
+            const unit = this.heatUnit || 1;
+            this.heat.image = densityImage(this.heat, r.lo / unit, r.hi / unit);
+            const fig = (v) => (v >= 10 ? String(Math.round(v)) : String(Number(v.toPrecision(2))));
+            this.paintHeatKey(this.heatLabel, fig(r.lo), fig(r.hi),
+                "linear-gradient(90deg, rgba(255,237,160,0.4), #feb24c, #f03b20, #bd0026)", true);
+            this.heatKey.hidden = false;
+            this.paintHeat();
+        }
+
+        /** Over the heat key, glass: the density's colour range, dragged or typed (the main viewer's slider), and
+         *  a reset. Open until a press outside or Escape. */
+        toggleHeatPanel(force) {
+            const open = force === undefined ? !this.heatPanel : force;
+            if (!open || !this.pairHeat || !this.heat || !window.PlexoraSlider) {
+                if (this.heatSlider && this.heatSlider.destroy) this.heatSlider.destroy();
+                if (this.heatPanel) this.heatPanel.remove();
+                this.heatPanel = this.heatSlider = null;
+                this.heatKey.classList.remove("is-active");
+                document.removeEventListener("pointerdown", this.heatOutside, true);
+                document.removeEventListener("keydown", this.heatEscape, true);
+                return;
+            }
+            if (this.heatPanel) this.toggleHeatPanel(false);
+            const r = this.pairHeatRange();
+            const max = r.most >= 10 ? Math.ceil(r.most) : Math.ceil(r.most * 10) / 10;
+            const decimals = r.most >= 10 ? 0 : 1;
+            const reset = h("button.sm-emb-heatpanel-reset", { type: "button", "aria-label": "Reset the color range",
+                "data-tip": "Back to the full range", disabled: r.set ? null : true,
+                onclick: () => { this.setOverlayOpt("heat_range", null); this.toggleHeatPanel(true); } }, icon("undo", 13));
+            const live = (a, b) => {
+                this.overlayLocal = Object.assign({}, this.overlayLocal || {}, { heat_range: [a, b] });
+                this.paintPairHeat();
+                reset.disabled = false;
+            };
+            this.heatSlider = new window.PlexoraSlider(null, {
+                mode: "range", scale: "linear", min: 0, max, step: decimals ? 0.1 : 1,
+                low: Math.min(r.lo, max), high: Math.min(r.hi, max), decimals,
+                format: (v) => Number(v).toFixed(decimals), fitFields: { low: 4, high: 5 },
+                ariaLabels: ["Color range: clear below", "Color range: deepest from"],
+                onInput: ([a, b]) => live(a, b),
+                onChange: ([a, b]) => this.setOverlayOpt("heat_range", [a, b]),
+            });
+            this.heatSlider.el.style.setProperty("--plx-slider-accent", "#f03b20");
+            this.heatPanel = h("div.sm-emb-heatpanel.sm-glass.is-active", { role: "dialog", "aria-label": "Density color range" },
+                h("div.sm-emb-heatpanel-head", null, h("span", null, this.heatLabel), reset),
+                h("div.sm-emb-heatpanel-range", null, this.heatSlider.el),
+                h("div.sm-emb-heatpanel-hint", null, "Clear below the first number, deepest red from the second."));
+            ["pointerdown", "wheel", "dblclick", "keydown"].forEach((type) => this.heatPanel.addEventListener(type, (e) => e.stopPropagation()));
+            const keyBottom = parseFloat(getComputedStyle(this.heatKey).bottom) || 10;
+            this.heatPanel.style.bottom = keyBottom + this.heatKey.offsetHeight + 6 + "px";
+            this.plot.append(this.heatPanel);
+            this.heatKey.classList.add("is-active");
+            this.heatOutside = (e) => {
+                if (this.heatPanel && !this.heatPanel.contains(e.target) && !this.heatKey.contains(e.target)) this.toggleHeatPanel(false);
+            };
+            this.heatEscape = (e) => { if (e.key === "Escape") { e.stopPropagation(); this.toggleHeatPanel(false); } };
+            document.addEventListener("pointerdown", this.heatOutside, true);
+            document.addEventListener("keydown", this.heatEscape, true);
+        }
+
+        /** The heat key's words and bar (the hotspot score, or a pair's density, whose range a click adjusts). */
+        paintHeatKey(label, lo, hi, gradient, adjustable) {
+            const k = this.heatKey;
+            k.textContent = "";
+            const can = Boolean(adjustable && window.PlexoraSlider);
+            k.classList.toggle("is-adjustable", can);
+            if (can) {
+                k.setAttribute("role", "button");
+                k.setAttribute("tabindex", "0");
+                k.setAttribute("data-tip", "Adjust the color range");
+            } else {
+                k.removeAttribute("role");
+                k.removeAttribute("tabindex");
+                k.removeAttribute("data-tip");
+            }
+            const bar = h("span.sm-emb-heatkey-bar");
+            if (gradient) bar.style.background = gradient;
+            k.setAttribute("aria-label", label + ": " + lo + " to " + hi);
+            k.append(h("span.sm-emb-heatkey-label", null, label), h("span.sm-emb-heatkey-row", null, h("span", null, lo), bar,
+                h("span", null, hi)));
+        }
+
+        /** What the pair on screen is, in the result's own terms, under the legend. */
+        paintPairNote() {
+            if (!this.pairNote) {
+                this.pairNote = h("div.sm-emb-pairnote", { hidden: true, role: "note" });
+                if (this.legendCol) this.legendCol.append(this.pairNote);
+                else if (this.plot) this.plot.append(this.pairNote);
+            }
+            const node = this.pairNote;
+            // Last in the column: under the legend and the scale's own switches.
+            if (this.legendCol && node.parentNode === this.legendCol) this.legendCol.append(node);
+            const p = this.pair;
+            node.textContent = "";
+            node.hidden = !p;
+            if (!p) return;
+            const m = p.meta;
+            const num = (v) => Number(v || 0).toLocaleString();
+            // Three figures are as many as a reader uses: 41.4 px (20.7 µm).
+            const fig = (v) => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : String(Number(Number(v).toPrecision(3))));
+            const len = (v) => {
+                const um = m.um_per_unit ? v * m.um_per_unit : null;
+                return m.unit === "µm" ? fig(v) + " µm" : fig(v) + " px" + (um ? " (" + fig(um) + " µm)" : "");
+            };
+            const lines = [];
+            const a = p.spec.from, b = p.spec.to;
+            if (m.tool === "interaction") {
+                const graph = m.method === "knn"
+                    ? "among each cell's " + num((m.knn || 1) - 1) + " nearest (k = " + num(m.knn) + " with the cell itself)"
+                    : m.method === "delaunay" ? "joined by the triangulation" : "within " + len(m.radius || 0);
+                lines.push(h("b", null, num(m.observed) + " neighbor pairs " + graph),
+                    " in " + (m.image || "this image") + ": the edges the step counted" + (m.directed ? ", from each " + (a || "cell") + " to its neighbors." : "."));
+                if (a && b) {
+                    lines.push(h("br"), num(m.n_from_with) + " of " + num(m.n_from) + " " + a + " next to " + b);
+                    if (a !== b) lines.push("; " + num(m.n_to_with) + " of " + num(m.n_to) + " " + b + " next to " + a);
+                    lines.push(". Pale: none near. Grey: other cells.");
+                } else {
+                    lines.push(h("br"), num(a ? m.n_from_with : m.n_to_with) + " of " + num(a ? m.n_from : m.n_to) + " " + (a || b)
+                        + " have a neighbor; their neighbors in their own colors.");
+                }
+                if (p.spec.density) lines.push(h("br"), "Density counts neighbor pairs per area: it follows how crowded the tissue is.");
+            } else if (b) {
+                lines.push(h("b", null, (a ? "Each " + a : "Every cell") + " colored by its distance to the nearest " + b),
+                    ", as the step stored it" + (m.median !== null && m.median !== undefined ? ": median " + len(m.median) + " in " + m.image : "") + ".");
+            } else {
+                const shares = (m.shares || []).map((v, k) => [v, k]).filter(([v]) => v).sort((x, y) => y[0] - x[0]).slice(0, 4);
+                const total = (m.shares || []).reduce((x, y) => x + y, 0) || 1;
+                lines.push(h("b", null, "Each " + a + " colored by the cell type nearest to it"),
+                    ": " + shares.map(([v, k]) => (m.categories || [])[k] + " " + Math.round((100 * v) / total) + "%").join(", ") + ". Its own type is left out.");
+            }
+            lines.forEach((x) => node.append(x));
+        }
+
+        /** The view's box in data units, a little larger than the screen. */
+        viewBox() {
+            const w = this.canvas.clientWidth || 1, hh = this.canvas.clientHeight || 1;
+            const [x0, y0] = this.gl.toData(0, 0);
+            const [x1, y1] = this.gl.toData(w, hh);
+            const px = Math.abs(x1 - x0) * 0.25, py = Math.abs(y1 - y0) * 0.25;
+            return [Math.min(x0, x1) - px, Math.min(y0, y1) - py, Math.max(x0, x1) + px, Math.max(y0, y1) + py];
+        }
+
+        /** More lines than one answer carries: once the view has settled, the lines touching it. */
+        pairViewChanged() {
+            const l = this.links;
+            if (!l || !l.cut || !this.pair) return;
+            clearTimeout(this.boxTimer);
+            this.boxTimer = setTimeout(async () => {
+                const want = this.viewBox();
+                const have = l.box;
+                if (have && want[0] >= have[0] && want[1] >= have[1] && want[2] <= have[2] && want[3] <= have[3]) return;
+                const seq = this.pairSeq;
+                try {
+                    const got = await this.data.pair(this.o.cell, this.state.image || "", this.pair.spec, want, this.state.info.stamp);
+                    if (seq !== this.pairSeq || !this.links) return;
+                    this.links = { pairs: got.arrays.pairs, cut: true, total: this.links.total, box: got.meta.cut ? null : want,
+                                   boxCut: Boolean(got.meta.cut) };
+                    this.paintOverlay();
+                } catch (err) { /* the lines already held stay */ }
+            }, 300);
+        }
+
+        /** The pair's lines, once they can be told apart: at most LINKS_MOST on screen and at least LINKS_SHORTEST
+         *  long; until then a note says how many there are. Over an image light, on the map dark. */
+        /** The links' two ends in data units (x0, y0, x1, y1 each), and their mean and median length: read once per
+         *  set of links, so a frame only moves them to the screen. */
+        linkSegments() {
             const links = this.links;
-            if (!links || !this.gl || !this.tissue || this.tissue.pixelZoom() < 0.15) return;
             const xy = this.gl.xy;
+            if (links.segments && links.segments.xy === xy) return links.segments;
             const pairs = links.pairs;
-            const CAP = 30000;
+            const n = pairs.length >> 1;
+            const ends = new Float32Array(4 * n);
+            const lengths = new Float32Array(n);
+            let sum = 0;
+            for (let k = 0; k < n; k += 1) {
+                const i = pairs[2 * k], j = pairs[2 * k + 1];
+                const x0 = xy[2 * i], y0 = xy[2 * i + 1], x1 = xy[2 * j], y1 = xy[2 * j + 1];
+                ends[4 * k] = x0; ends[4 * k + 1] = y0; ends[4 * k + 2] = x1; ends[4 * k + 3] = y1;
+                lengths[k] = Math.hypot(x1 - x0, y1 - y0);
+                sum += lengths[k];
+            }
+            const sorted = lengths.slice().sort();
+            links.segments = { xy, ends, n, mean: n ? sum / n : 0, median: n ? sorted[n >> 1] : 0,
+                               screen: new Float32Array(4 * Math.min(n, LINKS_MOST)) };
+            return links.segments;
+        }
+
+        /** The links as they would be drawn now: in view, on screen (`out`, `m` numbers), and whether they wait for
+         *  a zoom (`wait`). Shared by the map and its figure download. */
+        linkFrame(w, hgt) {
+            const links = this.links;
+            const seg = this.linkSegments();
+            // The camera once per frame (scimapScatterGL `toScreen`, inlined): 9,206 links took 21 ms a frame when
+            // each end asked the canvas its size again.
+            const gl = this.gl;
+            const inv = 1 / gl.unitsPerPixel();
+            const cx = gl.view.cx, cy = gl.view.cy, ys = gl.ySign, hw = w / 2, hh = hgt / 2;
+            const ends = seg.ends, out = seg.screen;
+            let inView = 0, m = 0;
+            for (let k = 0, o = 0; k < seg.n; k += 1, o += 4) {
+                const ax = (ends[o] - cx) * inv + hw, ay = (cy - ends[o + 1]) * ys * inv + hh;
+                const bx = (ends[o + 2] - cx) * inv + hw, by = (cy - ends[o + 3]) * ys * inv + hh;
+                if ((ax < 0 && bx < 0) || (ax > w && bx > w) || (ay < 0 && by < 0) || (ay > hgt && by > hgt)) continue;
+                inView += 1;
+                if (inView <= LINKS_MOST) { out[m] = ax; out[m + 1] = ay; out[m + 2] = bx; out[m + 3] = by; m += 4; }
+            }
+            const median = seg.median * inv;
+            const mean = seg.mean * inv;
+            // How much of the plot the lines would cover: past LINKS_INK they are a mesh that hides the cells
+            // and the image (9,206 links at 30 µm over a whole Orion region), so they wait for a zoom.
+            const ink = (mean * Math.min(inView, LINKS_MOST)) / Math.max(1, w * hgt);
+            const partial = links.cut && !links.box;
+            const wait = inView > LINKS_MOST || median < LINKS_SHORTEST || ink > LINKS_INK || partial;
+            // Fainter as they crowd, so the cells under them still read.
+            const fade = Math.max(0.3, Math.min(1, LINKS_INK_FULL / Math.max(ink, 1e-6)));
+            const onDark = Boolean(this.tissue || this.glass);
+            return { inView, m, out, wait, partial, color: onDark ? [255, 255, 255] : [43, 50, 75],
+                     alpha: (onDark ? 0.72 : 0.55) * fade };
+        }
+
+        paintLinks(g, w, hgt) {
+            if (!this.links || !this.gl) return;
+            const f = this.linkFrame(w, hgt);
+            if (f.wait) {
+                if (f.inView) this.paintPill(g, w, "Zoom in to see the " + (f.partial ? "" : f.inView.toLocaleString() + " ") + "links");
+                return;
+            }
+            const out = f.out;
             g.save();
             g.lineWidth = 1;
-            g.strokeStyle = "rgba(255,255,255,0.7)";
+            g.strokeStyle = "rgba(" + f.color.join(",") + "," + f.alpha.toFixed(3) + ")";
             g.beginPath();
-            let drawn = 0;
-            for (let k = 0; k < pairs.length && drawn < CAP; k += 2) {
-                const i = pairs[k], j = pairs[k + 1];
-                const a = this.gl.toScreen(xy[2 * i], xy[2 * i + 1]);
-                const b = this.gl.toScreen(xy[2 * j], xy[2 * j + 1]);
-                if ((a[0] < 0 && b[0] < 0) || (a[0] > w && b[0] > w) || (a[1] < 0 && b[1] < 0) || (a[1] > hgt && b[1] > hgt)) continue;
-                g.moveTo(a[0], a[1]);
-                g.lineTo(b[0], b[1]);
-                drawn += 1;
+            for (let k = 0; k < f.m; k += 4) {
+                g.moveTo(out[k], out[k + 1]);
+                g.lineTo(out[k + 2], out[k + 3]);
             }
             g.stroke();
+            g.restore();
+        }
+
+        /** A short note at the top of the plot, glass. */
+        paintPill(g, w, text) {
+            g.save();
+            g.font = "500 12px " + (getComputedStyle(this.root).fontFamily || "sans-serif");
+            const tw = g.measureText(text).width;
+            const pw = tw + 24, ph = 26;
+            let x = (w - pw) / 2, y = 12;
+            // Clear of the controls at the top: the channels at the left, the zoom at the right; under them when
+            // the plot is too narrow for all three on one line.
+            const plot = this.plot && this.plot.getBoundingClientRect();
+            const box = (node) => (node && !node.hidden && node.offsetWidth ? node.getBoundingClientRect() : null);
+            const chan = plot && box(this.chanUi && this.chanUi.root);
+            const zoom = plot && box(this.zoom);
+            const leftEdge = chan ? chan.right - plot.left + 8 : 8;
+            const rightEdge = zoom ? zoom.left - plot.left - 8 : w - 8;
+            if (x < leftEdge) x = leftEdge;
+            if (x + pw > rightEdge) {
+                x = Math.max(8, (w - pw) / 2);
+                y = (chan ? chan.bottom - plot.top : 12) + 8;
+            }
+            g.fillStyle = "rgba(18,22,30,0.72)";
+            g.strokeStyle = "rgba(255,255,255,0.18)";
+            g.beginPath();
+            if (g.roundRect) g.roundRect(x, y, pw, ph, 10); else g.rect(x, y, pw, ph);
+            g.fill();
+            g.stroke();
+            g.fillStyle = "rgba(255,255,255,0.94)";
+            g.textBaseline = "middle";
+            g.fillText(text, x + 12, y + ph / 2);
             g.restore();
         }
 
@@ -1468,7 +2424,7 @@ window.ScimapEmbed = (function () {
                 }
                 if (!this.gl) {
                     this.gl = window.ScimapScatterGL.create(this.canvas);
-                    this.gl.onView = () => { this.paintHeat(); this.paintOverlay(); this.paintRois(); this.placeCard(); };
+                    this.gl.onView = () => { this.paintHeat(); this.paintOverlay(); this.paintRois(); this.placeCard(); this.pairViewChanged(); };
                     // What the cells are drawn in is what the image's mask is coloured from: every colour, opacity
                     // or selection the map draws reaches the mask too (one lookup a frame, only with an image).
                     const setColors = this.gl.setColors.bind(this.gl);
@@ -1490,6 +2446,7 @@ window.ScimapEmbed = (function () {
                 this.paintAll();
                 this.loadOutlines();
                 this.loadHeat();
+                this.loadPair();
                 this.syncImage();
             } catch (err) {
                 this.state.error = err.message;
@@ -1612,9 +2569,9 @@ window.ScimapEmbed = (function () {
             } else if (this.tissue && JSON.stringify(spec.overlay) !== JSON.stringify(before.overlay)) {
                 if (((spec.overlay || {}).focus || null) !== ((before.overlay || {}).focus || null)) this.paintColors();
                 this.paintCellsOnImage();
-                const lines = (x) => JSON.stringify([(x.overlay || {}).links, (x.overlay || {}).edges]);
-                if (lines(spec) !== lines(before)) this.loadLinks();
             }
+            if (moved || JSON.stringify(spec.pair || null) !== JSON.stringify(before.pair || null)) this.loadPair();
+            else if (this.pair && rescale) this.paintColors();
         }
 
         // -- the heat surface (a Hotspots map's `scatter.heat`) ------------------
@@ -1749,6 +2706,12 @@ window.ScimapEmbed = (function () {
             const nanAlpha = Math.round((90 * alpha) / base);
             const none = this.glass ? [120, 130, 146] : [201, 206, 216];
             let shown = null;
+            const paired = this.pair ? this.pairColors(n, alpha) : (this.pairMask = null);
+            if (paired) {
+                this.gl.setShown(null);
+                this.gl.setColors(paired);
+                return;
+            }
             if (meta && meta.kind === "category") {
                 const table = meta.colors.map(hex);
                 const hidden = this.hiddenSet();
@@ -1780,8 +2743,9 @@ window.ScimapEmbed = (function () {
                 // On a log scale (a distance) each value is placed by log1p, from 0 up.
                 const log = Boolean(this.scatter && this.scatter.scale === "log");
                 const at = log ? (v) => Math.log1p(v > 0 ? v : 0) : (v) => v;
-                const lo = at(meta.range[0]);
-                const hi = at(meta.range[1]);
+                const range = this.colorRange(meta.range);
+                const lo = at(range[0]);
+                const hi = at(range[1]);
                 const span = hi > lo ? hi - lo : 1;
                 const lut = this.rampLut();
                 for (let i = 0, o = 0; i < n; i += 1, o += 4) {
@@ -2340,6 +3304,12 @@ window.ScimapEmbed = (function () {
                     const at = layers ? layers.getBoundingClientRect().left - this.plot.getBoundingClientRect().left : Infinity;
                     const meets = left && layers && x1 + 56 > at;
                     const y0 = hgt - 14 - (meets ? layers.offsetHeight + 10 : 0);
+                    // Over an image the heat key stands above the scale bar, clear of the layers.
+                    if (this.heatKey) {
+                        const keyW = this.heatKey.hidden ? 0 : this.heatKey.offsetWidth;
+                        const keyMeets = left && layers && 10 + keyW + 8 > at;
+                        this.heatKey.style.bottom = left ? Math.max(hgt - y0 + 24, keyMeets ? layers.offsetHeight + 18 : 0) + "px" : "";
+                    }
                     g.fillStyle = dark ? "rgba(255,255,255,0.9)" : "#2b324b";
                     g.fillRect(x1 - px, y0 - 3, px, 3);
                     g.fillStyle = inkText;
@@ -2426,8 +3396,10 @@ window.ScimapEmbed = (function () {
             if (!meta) return;
             // In the column the section folds the legend; elsewhere (the glass window) its own title does.
             const collapsed = !this.legendSec && this.settings.legend === false;
+            const named = this.pairLegendTitle(meta);
+            const title = named ? named.title : meta.column;
             if (this.legendSec) {
-                this.legendSec.setTitle(meta.column);
+                this.legendSec.setTitle(title);
                 this.legendSec.setCount(meta.kind === "category" ? meta.categories.length + (meta.missing ? 1 : 0) : "");
                 this.legendSec.setActions([]);
             }
@@ -2435,8 +3407,7 @@ window.ScimapEmbed = (function () {
             legend.classList.toggle("is-scale", meta.kind !== "category");
             const n = this.gl ? this.gl.n : 0;
             if (meta.kind !== "category") {
-                const lo = meta.range[0];
-                const hi = meta.range[1];
+                const [lo, hi] = this.colorRange(meta.range);
                 const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
                 const log = this.logScale();
                 legend.setAttribute("data-tip", meta.column + "|" + "|" + (meta.marker ? "marker, " : "") + "1st–99th percentile"
@@ -2450,13 +3421,25 @@ window.ScimapEmbed = (function () {
                     const at = (Math.log1p(t) - Math.log1p(Math.max(0, lo))) / ((Math.log1p(hi) - Math.log1p(Math.max(0, lo))) || 1);
                     if (at > 0.12 && at < 0.88) ramp.append(h("span.sm-emb-tick", { style: { left: (at * 100).toFixed(1) + "%" } }, tickText(t)));
                 });
+                // A pair map switches Linear | Log: its linear scale is ticked as well, so the switch shows on the
+                // legend (where the middle values sit) as well as on the cells.
+                else if (this.hasPair()) linearTicks(lo, hi).forEach((t) => {
+                    const at = (t - lo) / ((hi - lo) || 1);
+                    if (at > 0.12 && at < 0.88) ramp.append(h("span.sm-emb-tick", { style: { left: (at * 100).toFixed(1) + "%" } }, tickText(t)));
+                });
                 ramp.classList.toggle("has-ticks", ramp.children.length > 0);
-                append(legend, h("span.sm-emb-scale-name", null, meta.column),
+                append(legend, named
+                        ? h("span.sm-emb-scale-name.is-words", null, named.scale, h("span.sm-emb-scale-kind", null, log ? " · log scale" : " · linear scale"))
+                        : h("span.sm-emb-scale-name", null, meta.column),
                     h("span.sm-emb-scale-end", null, lo.toFixed(digits)),
                     ramp,
                     h("span.sm-emb-scale-end", null, hi.toFixed(digits)),
                     means ? h("span.sm-emb-scale-sel", null, h("strong", null, fmt(means.count) + " selected"),
                         " · mean " + fmtValue(means.selected) + " · all " + fmtValue(means.all)) : null);
+                // A pair map's range is the person's to set, under the scale.
+                const adjust = this.scaleAdjust(meta, log);
+                legend.classList.toggle("has-adjust", Boolean(adjust));
+                if (adjust) legend.append(adjust);
                 this.legendSel = this.selVersion;
                 return;
             }
@@ -2475,6 +3458,20 @@ window.ScimapEmbed = (function () {
                 this.legendSec.setActions(all ? [all] : []);
                 if (head) head.remove();
             }
+            // A pair of two types: the others are faint on the map, and so in the legend.
+            const spec = this.hasPair() ? this.pairSpec() : null;
+            const two = spec && spec.from && spec.to && meta.column === this.scatter.color ? new Set([String(spec.from), String(spec.to)]) : null;
+            legend.querySelectorAll(".sm-emb-legend-row").forEach((row) => {
+                const code = Number(row.dataset.code);
+                row.classList.toggle("is-aside", Boolean(two) && !two.has(String(meta.categories[code])));
+            });
+        }
+
+        /** A distance map's legend says what its colour is, not the stored column's name. */
+        pairLegendTitle(meta) {
+            const p = this.pair;
+            if (!p || !this.hasPair() || meta.kind === "category" || p.meta.tool !== "distance" || !p.spec.to) return null;
+            return { title: "To the nearest " + p.spec.to, scale: "Distance" + (p.meta.unit ? " (" + p.meta.unit + ")" : "") };
         }
 
         /** `{column, category, color}`: a group's new colour, on the map at once; the legend's own picker
@@ -3208,6 +4205,17 @@ window.ScimapEmbed = (function () {
                 const hidden = this.hiddenSet();
                 if (hidden.size) body.focus = meta.categories.filter((_, i) => !hidden.has(i)).map(String);
             }
+            const pair = this.pair && this.pair.spec;
+            if (pair && (pair.from || pair.to) && !(this.rows && this.count1() > 0)) {
+                // The pair as this map draws it: the viewer colours the same cells the same way (Cell Explorer),
+                // with the same lines and density, and the distance colours on the same scale and colour map.
+                delete body.column;
+                delete body.focus;
+                body.pair = { from: pair.from || null, to: pair.to || null, links: Boolean(pair.links),
+                    density: Boolean(pair.density), scale: (this.scatter && this.scatter.scale) || "linear",
+                    range: this.colorRange((meta && meta.kind === "number" && meta.range) || this.pair.meta.range || null),
+                    stops: this.rampStops() };
+            }
             if (this.rows && this.count1() > 0) { body.cells = bitmaskBase64(this.rows); body.selection = true; }
             ws.openMapInViewer(this.o.cell || null, body, await this.viewNote());
         }
@@ -3468,6 +4476,7 @@ window.ScimapEmbed = (function () {
                 if (this.legendCol) this.legendCol.append(node);
                 else if (this.bar) this.bar.insertBefore(node, before);
             });
+            if (this.pairNote && this.legendCol && this.pairNote.parentNode === this.legendCol) this.legendCol.append(this.pairNote);
         }
 
         /** The Color by choices, grouped as the plot's own picker shows them. */
@@ -3532,6 +4541,7 @@ window.ScimapEmbed = (function () {
                 this.fullKey = null;
             }
             if (on) {
+                this.scrollBack = scrollSpot(this.root);
                 this.placeholder = h("div.sm-emb-placeholder", { style: { height: this.root.offsetHeight + "px" } });
                 this.root.before(this.placeholder);
                 document.body.append(this.root);
@@ -3539,6 +4549,8 @@ window.ScimapEmbed = (function () {
             } else if (this.placeholder) {
                 this.placeholder.replaceWith(this.root);
                 this.placeholder = null;
+                if (this.scrollBack) this.scrollBack();
+                this.scrollBack = null;
             }
             // The cells framed again at the new size, both ways: a larger copy of the same view is not what
             // fullscreen is for (owner 2026-12-07).
@@ -3600,7 +4612,8 @@ window.ScimapEmbed = (function () {
                                      onColor: options.onColor, onLabeled: options.onLabeled, download: options.download,
                                      onPoints: options.onPoints, onAnnotate: options.onAnnotate || embed.o.onAnnotate,
                                      onOpacity: options.onOpacity, onCmap: options.onCmap, onOpenCell: options.onOpenCell,
-                                     onSelection: options.onSelection || embed.o.onSelection });
+                                     onSelection: options.onSelection || embed.o.onSelection,
+                                     onPairPick: options.onPairPick, onPairOpt: options.onPairOpt, onImageMode: options.onImageMode || embed.o.onImageMode });
             if (options.scatter) embed.setScatter(options.scatter);
         }
         if (options.leading || options.trailing) embed.setBarExtras(options.leading, options.trailing);
@@ -3627,5 +4640,5 @@ window.ScimapEmbed = (function () {
     }
 
     return { Embed, Data, mount, forget, create: (options) => new Embed(options), unpack, bitmaskBase64, fillLegend,
-             IMAGE_DOTS: { floor: IMAGE_DOT_FLOOR, fill: IMAGE_DOT_FILL }, viewNoteOf };
+             IMAGE_DOTS: { floor: IMAGE_DOT_FLOOR, fill: IMAGE_DOT_FILL }, viewNoteOf, densitySurface };
 })();

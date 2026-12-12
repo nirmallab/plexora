@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261212_gaterefresh"
+VERSION = "20261212_pair_viewer"
 
 
 def _blueprint():
@@ -94,6 +94,8 @@ PLUGIN = Plugin(
         "scimapChannels.js",
         "scimapImageNav.js",
         "scimapSideCol.js",
+        # A map's download as a figure: PNG, SVG, or a PDF with every overlay editable.
+        "scimapFigureFile.js",
         "scimapEmbed.js",
         "scimapUi.js",
         # A spatial step's "Set pixel size", set in place.
@@ -163,7 +165,7 @@ PLUGIN = Plugin(
     # And the guide's provider (scimapGuideStore.js), so a guided analysis
     # that sends the user to the tissue carries on there and back.
     viewer_scripts=("scimapViewerReturn.js", "scimapColormaps.js", "scimapPicker.js", "scimapScatterGL.js",
-                    "scimapEmbed.js", "scimapEmbedWindow.js", "scimapGuideStore.js"),
+                    "scimapFigureFile.js", "scimapEmbed.js", "scimapEmbedWindow.js", "scimapGuideStore.js"),
     requires=Requires(),
     icon="chart-simple",
     order=60,

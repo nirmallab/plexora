@@ -29,8 +29,10 @@ views:
     # Text audit 2026-12-06: this map colors every cell by a distance, not by a label.
     question: How far is each {unit} of one {sample} from the nearest {unit} of the chosen kind?
     note:
-      observed: Color = each {unit}'s distance to the nearest {unit} of the kind under Distance to. Log spreads out
-        the short distances; the color bar stays in real units.
+      observed: Color = each From {unit}'s distance to the nearest {unit} of the To kind, the distance the step
+        stored; the To {units} in their own color, every other {unit} grey. With To set to every kind, each From
+        {unit} is colored by the kind nearest to it. Log spreads out the short distances; the color bar stays in
+        real units.
       hypothesis: A gradient from a structure suggests exclusion or attraction to be tested.
     patterns:
     - see: Distance rises steadily away from one region.

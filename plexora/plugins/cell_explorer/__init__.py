@@ -28,7 +28,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261127_tutorials"
+VERSION = "20261211_annotation_layers"
 
 
 def _blueprint():
@@ -74,6 +74,8 @@ PLUGIN = Plugin(
         "cellExplorerAnalysisBridge.js",
         # The app-wide selection (core services/cellSelection.js) on the tissue.
         "cellExplorerSelection.js",
+        # A plugin annotation's own layers (SCIMAP's pair: links, density), drawn while it is the column shown.
+        "cellExplorerAnnotationLayers.js",
         "cellExplorerSidebarController.js",
     ),
     styles=("cell_explorer.css",),

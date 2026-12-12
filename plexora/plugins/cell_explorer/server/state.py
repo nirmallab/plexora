@@ -220,7 +220,13 @@ def _categorical_entry(raw) -> dict:
     }
     hidden = sorted({str(category) for category in raw.get("hidden") or ()
                      if isinstance(category, (str, int, float, bool))})
-    return {"colors": colors, "hidden": hidden}
+    # The provider's colours as last seen, for a derived column: a level whose colour still equals them was
+    # never recoloured by the user, and follows the provider (cellExplorerState.js `categorical`).
+    seeded = {str(category): color for category, color in _mapping(raw.get("seeded")).items() if _is_hex(color)}
+    # The levels the provider hid, as last seen: the same rule for what is hidden (cellExplorerState.js).
+    seeded_hidden = sorted({str(c) for c in raw.get("seededHidden") or () if isinstance(c, (str, int, float))})
+    return {"colors": colors, "hidden": hidden, **({"seeded": seeded} if seeded else {}),
+            **({"seededHidden": seeded_hidden} if seeded_hidden else {})}
 
 
 def _continuous_entry(raw) -> dict:

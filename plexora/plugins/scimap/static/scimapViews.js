@@ -33,7 +33,8 @@ window.ScimapViews = (function () {
     // Settings the page applies to a drawn plot itself (no redraw), so they
     // are not part of what was drawn. The colour map: the page's scatter
     // repaints itself; the download reads it from the view's settings.
-    const LOCAL = new Set(["points", "cmap", "mask", "show"]);
+    // A colour range set on an Image overlay (`range`, a distance's; `heat_range`, a density's) too.
+    const LOCAL = new Set(["points", "cmap", "mask", "show", "range", "heat_range", "imagemode"]);
     // Related clusters' cut and the person's changes to it: the page redraws them itself (scimapRelated.js).
     ["cut", "apart", "joined", "group_names", "prior"].forEach((k) => LOCAL.add(k));
 
@@ -86,7 +87,8 @@ window.ScimapViews = (function () {
         let s = steps.get(cell.id);
         const catalogue = (figs && figs.catalogue) || (s && s.catalogue) || { views: [], controls: {}, max_panels: 3 };
         if (!s || s.runId !== run.run_id) {
-            const panels = ((figs && figs.figures) || []).map((f) => ({ id: f.name, view: f.view, opts: Object.assign({}, f.opts || {}) }));
+            const panels = ((figs && figs.figures) || []).map((f) => ({ id: f.name, view: f.view, opts: Object.assign({}, f.opts || {}),
+                back: f.back || null }));
             s = { runId: run.run_id, panels };
             steps.set(cell.id, s);
         }
@@ -187,7 +189,7 @@ window.ScimapViews = (function () {
         clearTimeout(saving.get(s.cell.id));
         saving.set(s.cell.id, setTimeout(() => {
             saving.delete(s.cell.id);
-            s.ctx.op({ op: "set_views", id: s.cell.id, views: s.panels.map((p) => ({ id: p.id, view: p.view, opts: p.opts })) }, { quiet: true });
+            s.ctx.op({ op: "set_views", id: s.cell.id, views: s.panels.map((p) => Object.assign({ id: p.id, view: p.view, opts: p.opts }, p.back ? { back: p.back } : {})) }, { quiet: true });
         }, 450));
     }
 
@@ -198,6 +200,10 @@ window.ScimapViews = (function () {
         const wasView = p.view;
         if (patch.view) p.view = patch.view;
         if (patch.opts) p.opts = patch.opts;
+        // The heatmap a pair map was opened from: kept while the pair map is shown, forgotten once the panel
+        // shows another view by any other way.
+        if ("back" in patch) p.back = patch.back || null;
+        else if (p.back && wasView !== p.view) p.back = null;
         save(s);
         const kind = (v) => viewOf(s, v).kind;
         if (wasView !== p.view && (kind(wasView) === "embedding" || kind(p.view) === "embedding" ||
@@ -240,10 +246,15 @@ window.ScimapViews = (function () {
             const div = key === "points" && reg && reg.host.querySelector(".sm-plotly");
             if (div) applyPoints(div, Number(opts.points) || 1);
             // An Image overlay's mask or layers: a repaint of the map on the page, no new figure.
-            const embed = (key === "mask" || key === "show") && s.embeds && s.embeds[panelId];
+            const embed = ["mask", "show", "range", "heat_range"].includes(key) && s.embeds && s.embeds[panelId];
             if (embed && embed.setOverlayOpt) embed.setOverlayOpt(key, value === undefined ? null : value, true);
             notify();
             return;
+        }
+        // Another pair: a colour range set for the last one says nothing about this one.
+        if (key === "pair_from" || key === "pair_to") {
+            delete opts.range;
+            delete opts.heat_range;
         }
         update(cellId, panelId, { opts });
     }
@@ -787,11 +798,21 @@ window.ScimapViews = (function () {
             scatter.overlay = Object.assign({}, scatter.overlay);
             if (p.opts.mask) scatter.overlay.mask = p.opts.mask;
             if (p.opts.show) scatter.overlay.show = p.opts.show;
+            if (p.opts.range) scatter.overlay.range = p.opts.range;
+            if (p.opts.heat_range) scatter.overlay.heat_range = p.opts.heat_range;
+        }
+        // A pair's Image overlay with the image off (`imagemode`, kept on the page): the cells alone, the overlay
+        // kept for when the image comes back (scimapEmbed.js `imageMode`).
+        const pair = Boolean(scatter.pair && (scatter.overlay || scatter.overlay_off));
+        if (pair && p.opts.imagemode === "map" && scatter.overlay) {
+            scatter.overlay_off = scatter.overlay;
+            scatter.overlay = null;
         }
         const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
             notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter,
             // Which of the pair this is, a tag the eye finds first: Before grey, After tinted.
-            leading: twin(s) && (p.view === "before" || p.view === "after")
+            leading: p.back ? backButton(s, p)
+                : twin(s) && (p.view === "before" || p.view === "after")
                 ? h("span.sm-emb-twin.is-" + p.view, null, p.view === "before" ? "Before correction" : "After correction") : null,
             trailing: [customizeButton(s, p)], legendExtras: quickSegments(s, p),
             onAnnotate: () => s.ctx.inspect(s.cell.id, p.id, "annotate"),
@@ -800,6 +821,19 @@ window.ScimapViews = (function () {
             onColor: (column) => { if (owns("color")) setOpt(s.cell.id, p.id, "color", column); },
             onPoints: (value) => { if (owns("points")) setOpt(s.cell.id, p.id, "points", value); },
             onCmap: (name) => setOpt(s.cell.id, p.id, "cmap", name),
+            // A pair map: From and To each open their list on the plot bar; Links and Density switch there too;
+            // Tissue map | Image overlay moves between the step's two pair views, the way back kept.
+            onPairPick: (side, anchor) => {
+                const key = side === "from" ? "pair_from" : "pair_to";
+                if (!control(s, key)) return;
+                onePicker(anchor, s, p, key, () => {
+                    const e = s.embeds && s.embeds[p.id];
+                    return e && e.root ? e.root.querySelector('[data-pair-side="' + side + '"]') : null;
+                });
+            },
+            onPairOpt: (key, value) => { if (owns(key)) setOpt(s.cell.id, p.id, key, value); },
+            imageToggle: pair,
+            onImageMode: pair ? (v) => setOpt(s.cell.id, p.id, "imagemode", v === "map" ? "map" : null) : null,
             onOverlay: (key, value) => setOpt(s.cell.id, p.id, key, value),
             onViewInTissue: () => s.ctx.viewInViewer && s.ctx.viewInViewer(s.cell.id, {}),
             onLabeled: () => s.ctx.refreshView && s.ctx.refreshView(),
@@ -876,6 +910,8 @@ window.ScimapViews = (function () {
             if (!div.__smWired && div.on) {
                 div.__smWired = true;
                 div.on("plotly_click", (ev) => drill(div.__smPanel, ev));
+                div.on("plotly_hover", (ev) => pairHover(div, ev));
+                div.on("plotly_unhover", () => pairCardLeave());
             }
             done();
         }).catch((err) => {
@@ -892,9 +928,9 @@ window.ScimapViews = (function () {
         return () => document.querySelector('[data-sm-opt="' + s.cell.id + "/" + p.id + "/" + key + '"]');
     }
 
-    function onePicker(anchor, s, p, key) {
+    function onePicker(anchor, s, p, key, reanchor) {
         const c = control(s, key);
-        window.ScimapUi.pickList(anchor, { title: c.label, noun: c.noun || "values", reanchor: chipFor(s, p, key),
+        window.ScimapUi.pickList(anchor, { title: c.label, noun: c.noun || "values", reanchor: reanchor || chipFor(s, p, key),
             items: c.choices.map((v) => ({ value: v, label: choiceLabel(c, v) })),
             value: effective(s, p, key), onChange: (v) => setOpt(s.cell.id, p.id, key, v === "" ? null : v) });
     }
@@ -932,6 +968,264 @@ window.ScimapViews = (function () {
     // menu's words and for what a click narrows to (a filter on "T cell (n=4,052)" matched nothing).
     const bareCategory = (v) => (typeof v === "string" ? v.replace(/\s*\(n=[\d,.]+\)\s*$/, "") : v);
 
+    /** The categories a click or hover on a heatmap cell names: x, y and the series. */
+    function pointVals(pt) {
+        const horizontal = pt.data && pt.data.orientation === "h";
+        return { x: bareCategory(horizontal ? pt.y : pt.x), y: bareCategory(horizontal ? pt.x : pt.y),
+            series: pt.data && pt.data.name };
+    }
+
+    /** `[head, said]`: the pair a cell names in words ("CD8 T cell next to B cell") and, for interaction, its
+     *  number said in words (the log2 ratio of neighbors to chance); `said` is "" otherwise. */
+    function pointHeading(s, view, vals, value) {
+        const axes = view.axes || {};
+        const tool = s.cell.tool;
+        const row = rowPair(s, view, vals);
+        let head;
+        if (row) head = (row.from || "Every cell type") + " next to " + (row.to || "every cell type") + " · " + row.image;
+        else {
+            const parts = [];
+            if (axes.y && vals.y !== undefined) parts.push(String(vals.y));
+            if (axes.x && vals.x !== undefined) parts.push(String(vals.x));
+            head = parts.join(tool === "interaction" ? " next to " : axes.x && axes.x.role === "to" ? " → " : " · ");
+            if (axes.series && vals.series) head += " · " + vals.series;
+        }
+        let said = "";
+        if (tool === "interaction" && typeof value === "number" && isFinite(value)) {
+            said = (Math.abs(value) < 0.05 ? "About as often as chance" : (value > 0 ? "More" : "Fewer") + " neighbors than chance")
+                + " (log2 " + (value > 0 ? "+" : "−") + fmt(Math.abs(value)) + ")";
+        }
+        return [head, said];
+    }
+
+    /** The view a step shows for `viewId`: a Tissue map is the Image overlay where an image is linked
+     *  (server/views.py `_in_place`). */
+    function inPlace(s, viewId) {
+        const ids = new Set((s.catalogue.views || []).map((v) => v.id));
+        return viewId === "tissue" && !ids.has("tissue") && ids.has("overlay") ? "overlay" : viewId;
+    }
+
+    /** The heatmap's "See in tissue" action, when the step can show its pair on the tissue. */
+    function pairAction(s, view) {
+        const ids = new Set((s.catalogue.views || []).map((v) => v.id));
+        return (view.actions || []).find((a) => a.pair && ids.has(inPlace(s, a.view))) || null;
+    }
+
+    /** By image (Cell-cell interaction): each row is a pair, "From-To" as SCIMAP Pro labels it, each column an
+     *  image. `{from, to, image}`, the row split where both halves are cell types; null for other heatmaps. */
+    function rowPair(s, view, vals) {
+        const a = (view.actions || []).find((x) => x.pair === "row");
+        if (!a || typeof vals.y !== "string") return null;
+        const kinds = ((control(s, "pair_from") || {}).choices || []).filter((k) => k !== "*").map(String);
+        for (const k of kinds) {
+            if (vals.y.startsWith(k + "-") && kinds.includes(vals.y.slice(k.length + 1))) {
+                return { from: k, to: vals.y.slice(k.length + 1), image: vals.x === undefined ? null : String(vals.x) };
+            }
+        }
+        return null;
+    }
+
+    function actionFits(s, a, vals) {
+        const ids = new Set((s.catalogue.views || []).map((v) => v.id));
+        if (a.view && !ids.has(inPlace(s, a.view))) return false;
+        if (a.pair === "row") return Boolean(rowPair(s, { actions: [a] }, vals));
+        return !Object.values(a.set || {}).some((axis) => axis && vals[axis] === undefined);
+    }
+
+    /** What a menu entry or the hover card's button does: the panel to the action's view with the clicked
+     *  categories set. "See in tissue" also keeps the heatmap as it was (`back`), for Back to heatmap. */
+    function runAction(s, p, a, vals) {
+        pairCardClose();
+        const opts = Object.assign({}, p.opts);
+        const row = a.pair === "row" ? rowPair(s, { actions: [a] }, vals) : null;
+        if (row) {
+            opts.pair_from = row.from;
+            opts.pair_to = row.to;
+            if (row.image && window.ScimapImagePick) window.ScimapImagePick.set(row.image);
+        } else {
+            Object.entries(a.set || {}).forEach(([opt, axis]) => {
+                const c = control(s, opt);
+                if (!axis) delete opts[opt];
+                else opts[opt] = c && c.type === "multi" ? [String(vals[axis])] : String(vals[axis]);
+            });
+        }
+        const patch = { view: a.view ? inPlace(s, a.view) : p.view, opts };
+        if (a.pair) patch.back = { view: p.view, opts: Object.assign({}, p.opts) };
+        update(s.cell.id, p.id, patch);
+    }
+
+    /** Back to the heatmap a pair map was opened from, as it was left. */
+    function backButton(s, p) {
+        return h("button.sm-btn.sm-btn-sm.sm-emb-back", { type: "button", title: "Back to " + viewOf(s, p.back.view).name,
+            onclick: () => update(s.cell.id, p.id, { view: p.back.view, opts: Object.assign({}, p.back.opts || {}), back: null }) },
+            icon("chevL", "xs"), h("span", null, "Back to heatmap"));
+    }
+
+    // -- the hover card on a pair heatmap --------------------------------------
+    //
+    // plotly's own label follows the cursor and cannot hold a button. On a heatmap whose pair can be seen in the
+    // tissue, its lines move into a card fixed to the hovered cell, with "See in tissue"; the card stays while the
+    // pointer travels onto it. A click still opens the menu, which has the same action first.
+
+    const CARD_OPEN_MS = 120;
+    const CARD_CLOSE_MS = 180;
+    // Another cell while a card is open: the card moves only once the pointer rests there, so the way onto the
+    // card can cross other cells.
+    const CARD_SWITCH_MS = 320;
+    let card = null;
+
+    function pairCardClose() {
+        if (!card) return;
+        clearTimeout(card.openTimer);
+        clearTimeout(card.closeTimer);
+        clearTimeout(card.switchTimer);
+        if (card.el) card.el.remove();
+        if (card.ring) card.ring.remove();
+        document.removeEventListener("keydown", card.onKey, true);
+        window.removeEventListener("scroll", card.onScroll, true);
+        card = null;
+    }
+
+    function pairCardLeave() {
+        if (!card) return;
+        clearTimeout(card.openTimer);
+        clearTimeout(card.closeTimer);
+        clearTimeout(card.switchTimer);
+        if (!card.el) { pairCardClose(); return; }
+        card.closeTimer = setTimeout(() => { if (card && !card.over) pairCardClose(); }, CARD_CLOSE_MS);
+    }
+
+    /** The lines plotly drew for the hovered point (its label is hidden on these heatmaps, not removed). */
+    function hoverLines(div) {
+        const text = div.querySelector(".hoverlayer .hovertext text.nums");
+        if (!text) return [];
+        const lines = text.querySelectorAll("tspan.line");
+        return (lines.length ? Array.from(lines) : [text]).map((n) => n.textContent.trim()).filter(Boolean);
+    }
+
+    /** The hovered cell's box on the page, from the axes plotly hands with the point; null if it cannot say. */
+    function cellBox(div, pt) {
+        try {
+            const xa = pt.xaxis, ya = pt.yaxis;
+            const idx = Array.isArray(pt.pointNumber) ? pt.pointNumber : null;
+            if (!xa || !ya || !idx) return null;
+            const box = div.getBoundingClientRect();
+            const xi = idx[1], yi = idx[0];
+            const x0 = xa.l2p(xi - 0.5), x1 = xa.l2p(xi + 0.5), y0 = ya.l2p(yi - 0.5), y1 = ya.l2p(yi + 0.5);
+            if (![x0, x1, y0, y1].every(isFinite)) return null;
+            return { left: box.left + xa._offset + Math.min(x0, x1), right: box.left + xa._offset + Math.max(x0, x1),
+                top: box.top + ya._offset + Math.min(y0, y1), bottom: box.top + ya._offset + Math.max(y0, y1) };
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /** Where the card goes: off the heatmap's cells, so every other cell can still be hovered. Right of the
+     *  drawn cells, else left of them, in line with the hovered row; else under or over them, in line with its
+     *  column; else beside the cell. Always on the screen. */
+    function cardPlace(div, box, w, hgt) {
+        const gap = 8, edge = 8, W = window.innerWidth, H = window.innerHeight;
+        const layer = div.querySelector(".heatmaplayer");
+        const r = layer && layer.getBoundingClientRect();
+        const cells = r && r.width && r.height ? r : null;
+        const rowTop = Math.max(edge, Math.min(box.top, H - hgt - edge));
+        const colLeft = Math.max(edge, Math.min(box.left, W - w - edge));
+        if (cells) {
+            if (cells.right + gap + w <= W - edge) return { left: cells.right + gap, top: rowTop };
+            if (cells.left - gap - w >= edge) return { left: cells.left - gap - w, top: rowTop };
+            if (cells.bottom + gap + hgt <= H - edge) return { left: colLeft, top: cells.bottom + gap };
+            if (cells.top - gap - hgt >= edge) return { left: colLeft, top: cells.top - gap - hgt };
+        }
+        let left = box.right + gap;
+        if (left + w > W - edge) left = Math.max(edge, box.left - gap - w);
+        return { left, top: rowTop };
+    }
+
+    function pairHover(div, ev) {
+        const where = div.__smPanel;
+        const s = where && step(where.cellId);
+        const p = s && panelOf(s, where.panelId);
+        const pt = ev && ev.points && ev.points[0];
+        const view = p && viewOf(s, p.view);
+        const a = view && pairAction(s, view);
+        const vals = a && pt ? pointVals(pt) : null;
+        const fits = Boolean(vals && actionFits(s, a, vals));
+        // plotly's label is hidden only where the card takes its place.
+        div.classList.toggle("sm-pair-hover", fits);
+        if (!fits) { pairCardLeave(); return; }
+        const key = where.cellId + "/" + where.panelId + "/" + vals.x + "/" + vals.y;
+        if (card && card.key === key) { clearTimeout(card.closeTimer); clearTimeout(card.switchTimer); return; }
+        if (card && card.el) {
+            clearTimeout(card.closeTimer);
+            clearTimeout(card.switchTimer);
+            card.switchTimer = setTimeout(() => {
+                if (!card || card.over) return;
+                pairCardClose();
+                pairHover(div, ev);
+            }, CARD_SWITCH_MS);
+            return;
+        }
+        pairCardClose();
+        const e = ev.event || {};
+        card = { key, over: false, el: null, onKey: null };
+        card.openTimer = setTimeout(() => {
+            if (!card || card.key !== key || !div.isConnected) return;
+            const value = pt.z !== undefined ? pt.z : null;
+            const [head, said] = pointHeading(s, view, vals, value);
+            // plotly's lines, less the two that name the pair (the card's title says it).
+            const named = new Set([vals.x, vals.y].map((v) => String(v)));
+            const lines = hoverLines(div).filter((l, i) => {
+                const at = l.indexOf(": ");
+                return l !== head && l !== said && !(i < 2 && at > 0 && named.has(String(bareCategory(l.slice(at + 2)))));
+            });
+            // A count plotly was handed as a float ("768.0") reads as the count.
+            // So does a count plotly wrote in exponent form ("1.075e+4").
+            const tidy = (v) => {
+                const s = v.trim();
+                if (/^-?\d+(\.0+)?$/.test(s)) return Number(s).toLocaleString();
+                if (/^-?\d+(\.\d+)?e\+\d+$/i.test(s)) return Math.round(Number(s)).toLocaleString();
+                return v;
+            };
+            const rows = lines.map((l) => {
+                const at = l.indexOf(": ");
+                return at > 0 ? [h("span.sm-pair-card-k", null, l.slice(0, at)), h("span.sm-pair-card-v", null, tidy(l.slice(at + 2)))]
+                    : [h("span.sm-pair-card-line", null, l)];
+            });
+            const go = h("button.sm-btn.sm-btn-primary.sm-btn-sm", { type: "button", onclick: () => runAction(s, p, a, vals) },
+                icon("image", "xs"), h("span", null, a.label || "See in tissue"));
+            const el = h("div.sm-pair-card", { role: "dialog", "aria-label": head },
+                h("div.sm-pair-card-head", null, head),
+                said ? h("div.sm-pair-card-said" + (typeof value === "number" && value < 0 ? ".is-fewer" : ""), null, said) : null,
+                rows.length ? h("div.sm-pair-card-rows", null, ...[].concat(...rows)) : null,
+                h("div.sm-pair-card-foot", null, go, h("span.sm-pair-card-hint", null, "or click the cell")));
+            el.addEventListener("mouseenter", () => {
+                if (card) { card.over = true; clearTimeout(card.closeTimer); clearTimeout(card.switchTimer); }
+            });
+            el.addEventListener("mouseleave", () => { if (card) { card.over = false; pairCardLeave(); } });
+            (document.getElementById("sm_workspace") || document.body).append(el);
+            card.el = el;
+            card.onKey = (k) => { if (k.key === "Escape") pairCardClose(); };
+            document.addEventListener("keydown", card.onKey, true);
+            // Fixed on the screen: once the page scrolls it no longer points at the cell.
+            card.onScroll = () => pairCardClose();
+            window.addEventListener("scroll", card.onScroll, true);
+            const cell = cellBox(div, pt);
+            const box = cell || { left: e.clientX || 0, right: e.clientX || 0, top: e.clientY || 0, bottom: e.clientY || 0 };
+            // The hovered cell outlined, so the card's numbers point at one cell.
+            if (cell) {
+                card.ring = h("div.sm-pair-ring", { "aria-hidden": "true" });
+                Object.assign(card.ring.style, { left: cell.left + "px", top: cell.top + "px",
+                    width: cell.right - cell.left + "px", height: cell.bottom - cell.top + "px" });
+                (document.getElementById("sm_workspace") || document.body).append(card.ring);
+            }
+            el.style.left = "0px";
+            el.style.top = "0px";
+            const at = cardPlace(div, box, el.offsetWidth, el.offsetHeight);
+            el.style.left = at.left + "px";
+            el.style.top = at.top + "px";
+        }, CARD_OPEN_MS);
+    }
+
     function drill(where, ev) {
         const s = step(where.cellId);
         const p = panelOf(s, where.panelId);
@@ -940,44 +1234,18 @@ window.ScimapViews = (function () {
         const view = viewOf(s, p.view);
         const axes = view.axes || {};
         if (!Object.keys(axes).length) return;
-        const horizontal = pt.data && pt.data.orientation === "h";
-        const vals = {
-            x: bareCategory(horizontal ? pt.y : pt.x),
-            y: bareCategory(horizontal ? pt.x : pt.y),
-            series: pt.data && pt.data.name,
-        };
+        const vals = pointVals(pt);
         const tool = s.cell.tool;
         const value = pt.z !== undefined ? pt.z : (axes.y ? null : vals.y);
-        const parts = [];
-        if (axes.y && vals.y !== undefined) parts.push(String(vals.y));
-        if (axes.x && vals.x !== undefined) parts.push(String(vals.x));
-        let head = parts.join(tool === "interaction" ? " next to " : axes.x && axes.x.role === "to" ? " → " : " · ");
-        if (axes.series && vals.series) head += " · " + vals.series;
         const items = [];
-        if (tool === "interaction" && typeof value === "number" && isFinite(value)) {
-            // The matrix's number said in words: the log2 ratio of neighbors to chance.
-            const said = Math.abs(value) < 0.05 ? "About as often as chance"
-                : (value > 0 ? "More" : "Fewer") + " neighbors than chance";
-            items.push({ label: head, heading: true },
-                { label: said + " (log2 " + (value > 0 ? "+" : "−") + fmt(Math.abs(value)) + ")", heading: true });
-        } else {
-            if (value !== null && value !== undefined && value !== "") head += "   " + fmt(value);
-            items.push({ label: head, heading: true });
-        }
+        const [head, said] = pointHeading(s, view, vals, value);
+        items.push({ label: head + (said || value === null || value === undefined || value === "" ? "" : "   " + fmt(value)), heading: true });
+        if (said) items.push({ label: said, heading: true });
         const fill = (text) => String(text).replace(/\{(\w+)\}/g, (_, a) => (vals[a] === undefined ? "" : String(vals[a])));
-        const offered = new Set((s.catalogue.views || []).map((v) => v.id));
         (view.actions || []).forEach((a) => {
-            if (a.view && !offered.has(a.view)) return;
-            if (Object.values(a.set || {}).some((axis) => axis && vals[axis] === undefined)) return;
-            items.push({ label: fill(a.label), icon: a.view ? (viewOf(s, a.view).icon || "grid") : "check", onSelect: () => {
-                const opts = Object.assign({}, p.opts);
-                Object.entries(a.set || {}).forEach(([opt, axis]) => {
-                    const c = control(s, opt);
-                    if (!axis) delete opts[opt];
-                    else opts[opt] = c && c.type === "multi" ? [String(vals[axis])] : String(vals[axis]);
-                });
-                update(s.cell.id, p.id, { view: a.view || p.view, opts });
-            } });
+            if (!actionFits(s, a, vals)) return;
+            items.push({ label: fill(a.label), icon: a.pair ? "image" : a.view ? (viewOf(s, inPlace(s, a.view)).icon || "grid") : "check",
+                onSelect: () => runAction(s, p, a, vals) });
         });
         // What an action above already narrows (from, by this axis) is not
         // offered again as a plain "Only".
@@ -1000,8 +1268,9 @@ window.ScimapViews = (function () {
                 if (!tissue.get(a.column).includes(String(v))) tissue.get(a.column).push(String(v));
             }
         });
-        // Both kinds of a pair are one look at the tissue, not two.
-        tissue.forEach((values, column) => items.push({ label: (values.length > 1 ? "Show both" : "Show " + values[0]) + " in the tissue", icon: "image",
+        // Both kinds of a pair are one look at the tissue, not two; where the pair itself can be seen in the
+        // tissue ("See in tissue"), that is the look.
+        if (!pairAction(s, view)) tissue.forEach((values, column) => items.push({ label: (values.length > 1 ? "Show both" : "Show " + values[0]) + " in the tissue", icon: "image",
             onSelect: () => s.ctx.viewColumn(column, values) }));
         if (items.filter((it) => !it.heading).length < 1) return;
         const e = ev.event || {};
@@ -1012,6 +1281,7 @@ window.ScimapViews = (function () {
         drillAnchor.style.left = (e.clientX || 0) + "px";
         drillAnchor.style.top = (e.clientY || 0) + "px";
         s.ctx.closeFloating();
+        pairCardClose();
         const plot = ev.event && ev.event.target && ev.event.target.closest && ev.event.target.closest(".sm-plotly");
         if (plot && window.Plotly && window.Plotly.Fx) window.Plotly.Fx.unhover(plot);
         s.ctx.menu(drillAnchor, items);
@@ -1043,11 +1313,28 @@ window.ScimapViews = (function () {
         s.ctx.figureMenu(anchor, s.cell, entryFor(s, p));
     }
 
+    /** Where every scrolling box above `node` (and the page) stands, and a function that puts them back:
+     *  leaving fullscreen returns to the spot it was entered from. */
+    function scrollSpot(node) {
+        const spots = [];
+        for (let el = node && node.parentElement; el; el = el.parentElement) {
+            if (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) spots.push([el, el.scrollTop, el.scrollLeft]);
+        }
+        const wx = window.scrollX, wy = window.scrollY;
+        const back = () => {
+            spots.forEach(([el, top, left]) => { if (el.isConnected) { el.scrollTop = top; el.scrollLeft = left; } });
+            if (window.scrollX !== wx || window.scrollY !== wy) window.scrollTo(wx, wy);
+        };
+        // Once now and once after the plot has been laid out again at its own size.
+        return () => { back(); requestAnimationFrame(() => { back(); requestAnimationFrame(back); }); };
+    }
+
     function fullscreen(reg, force) {
         const on = force === undefined ? !reg.full : Boolean(force);
         if (on === Boolean(reg.full)) return;
         const block = reg.block;
         if (on) {
+            reg.scrollBack = scrollSpot(block);
             reg.placeholder = h("div.sm-view-placeholder", { style: { height: block.offsetHeight + "px" } });
             block.before(reg.placeholder);
             reg.full = h("div.sm-view-full", { role: "dialog", "aria-modal": "true", "aria-label": "Fullscreen view" });
@@ -1061,6 +1348,8 @@ window.ScimapViews = (function () {
             reg.full = null;
             reg.placeholder = null;
             document.removeEventListener("keydown", reg.onKey);
+            if (reg.scrollBack) reg.scrollBack();
+            reg.scrollBack = null;
         }
         block.classList.toggle("is-full", on);
         const full = block.querySelector('[aria-label="Fullscreen"], [aria-label="Exit fullscreen (Esc)"]');

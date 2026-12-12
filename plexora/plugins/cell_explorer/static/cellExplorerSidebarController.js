@@ -139,6 +139,9 @@ class CellExplorerSidebarController {
         // region), drawn through this panel's colour table.
         this.selectionLayer = typeof CellExplorerSelection === "function"
             ? new CellExplorerSelection(this).attach() : null;
+        // What a plugin's annotation draws besides its colours (a pair's links and density), with a switch each.
+        this.annotationLayers = typeof CellExplorerAnnotationLayers === "function"
+            ? new CellExplorerAnnotationLayers(this) : null;
         this.bindEmbeddingButton();
 
         this.bindVariablePicker();
@@ -388,6 +391,7 @@ class CellExplorerSidebarController {
         this.restoreOpacity();
         this.restoreMode();
         this.recolor();
+        this.annotationLayers?.setShown(true);
         this.render();
     }
 
@@ -398,6 +402,7 @@ class CellExplorerSidebarController {
      *  worth doing is writing out anything the debounce has not got to yet. */
     onHide() {
         this.disarmKeys();
+        this.annotationLayers?.setShown(false);
         this.flushSave();
     }
 
@@ -424,6 +429,8 @@ class CellExplorerSidebarController {
         this.analysisBridge = null;
         this.selectionLayer?.destroy();
         this.selectionLayer = null;
+        this.annotationLayers?.destroy();
+        this.annotationLayers = null;
         if (this._onEmbeddingAvailable) {
             window.removeEventListener("plexora:embedding-available", this._onEmbeddingAvailable);
         }
@@ -932,6 +939,7 @@ class CellExplorerSidebarController {
         // behind as controls with nothing to act on.
         const categoryControls = this.el("cell_explorer_category_controls");
         if (categoryControls) categoryControls.hidden = !categorical;
+        this.annotationLayers?.render(ready ? this.state.descriptor(column) : null);
 
         if (!ready) return;
         if (kind === "categorical") {

@@ -513,6 +513,17 @@
     white-space: nowrap;
 }
 
+/* A pair map's scale is named in words ("Distance (px)"), not by a column: the page's own type, and how the
+   colours are spread beside it. */
+.sm-emb-scale-name.is-words {
+    font-family: inherit;
+}
+
+.sm-emb-scale-kind {
+    color: var(--e-ink-3);
+    font-weight: 400;
+}
+
 .sm-emb-scale-end {
     color: var(--e-ink-3);
     font-variant-numeric: tabular-nums;
@@ -981,6 +992,101 @@
 
 .sm-emb-btn:hover {
     background: var(--e-face-2);
+}
+
+/* A pair map's pair, where Color by stands (scimapEmbed.js `paintPairChip`): one bar control holding two
+   buttons, From and To, each opening its list of cell types. */
+.sm-emb-pairchip {
+    align-items: center;
+    background: var(--e-face);
+    border: 1px solid var(--e-edge);
+    border-radius: 8px;
+    color: var(--e-ink);
+    display: inline-flex;
+    font-weight: 600;
+    gap: 2px;
+    height: 30px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0 3px;
+    white-space: nowrap;
+}
+
+.sm-emb-pairchip[hidden],
+.sm-emb-pairopts[hidden] {
+    display: none;
+}
+
+.sm-emb-pairchip-side {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    display: inline-flex;
+    font: inherit;
+    gap: 6px;
+    height: 24px;
+    min-width: 0;
+    padding: 0 6px;
+}
+
+button.sm-emb-pairchip-side {
+    cursor: pointer;
+}
+
+button.sm-emb-pairchip-side:hover,
+button.sm-emb-pairchip-side[aria-expanded="true"] {
+    background: var(--e-face-2);
+}
+
+button.sm-emb-pairchip-side:focus-visible {
+    outline: 2px solid var(--sm-ui-mark, #3d7bff);
+    outline-offset: 1px;
+}
+
+button.sm-emb-pairchip-side > svg {
+    color: var(--e-ink-3);
+    flex: none;
+}
+
+.sm-emb-pairchip-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sm-emb-pairchip-dot {
+    border-radius: 3px;
+    flex: none;
+    height: 10px;
+    width: 10px;
+}
+
+.sm-emb-pairchip-dot.is-every {
+    background: conic-gradient(#3d7bff 0 25%, #22e07a 0 50%, #ffd23d 0 75%, #ff4d4d 0);
+    opacity: 0.8;
+}
+
+.sm-emb-pairchip-arrow {
+    color: var(--e-ink-3);
+    font-weight: 400;
+}
+
+/* The pair's layers beside it (`paintPairOpts`): Neighbor links, Density; a switch and its words. */
+.sm-emb-pairopts {
+    align-items: center;
+    display: inline-flex;
+    gap: 14px;
+    padding: 0 4px;
+}
+
+.sm-emb-pairopt {
+    align-items: center;
+    color: var(--e-ink-2, var(--e-ink));
+    cursor: pointer;
+    display: inline-flex;
+    gap: 7px;
+    white-space: nowrap;
 }
 
 .sm-emb-ib.is-box {
@@ -1613,6 +1719,36 @@
     font-size: 11.5px;
     line-height: 15px;
     margin-top: -4px;
+}
+
+/* What the pair on screen is, in the result's terms, under the legend (scimapEmbed.js `paintPairNote`). */
+.sm-emb-pairnote {
+    border-top: 1px solid var(--e-edge, rgba(43, 50, 75, 0.12));
+    color: var(--e-ink-2, #3d4560);
+    font-size: 11.5px;
+    line-height: 16px;
+    margin-top: 8px;
+    padding-top: 8px;
+}
+
+.sm-emb-pairnote b {
+    color: var(--e-ink, #1d2939);
+    font-weight: 600;
+}
+
+.sm-emb-pairnote[hidden] {
+    display: none;
+}
+
+/* A pair of two types: the other types, faint on the map, are faint in the legend too. */
+.sm-emb-legend-row.is-aside {
+    opacity: 0.45;
+}
+
+/* With the pair's note under it, the legend takes its own height, so the note sits right under the list rather
+   than at the column's foot. */
+.sm-scol-inner:has(> .sm-emb-pairnote:not([hidden])) > .sm-emb-legend {
+    flex: 0 1 auto;
 }
 
 .sm-emb-chip {
@@ -3403,4 +3539,102 @@
     --plx-slider-halo: rgba(255, 255, 255, 0.12);
     --plx-slider-halo-active: rgba(255, 255, 255, 0.2);
     --plx-slider-ring-gap: rgba(16, 20, 28, 0.9);
+}
+
+/* A pair map's colour range, under its scale (scimapEmbed.js `scaleAdjust`): the main viewer's slider, typed or
+   dragged, and a reset. */
+.sm-emb-legend.is-scale.has-adjust {
+    flex-wrap: wrap;
+}
+
+.sm-emb-scale-adjust {
+    align-items: center;
+    display: flex;
+    flex-basis: 100%;
+    gap: 4px;
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+.sm-emb-scale-adjust .plx-slider {
+    flex: 1;
+    min-width: 0;
+}
+
+.sm-emb-scale-reset,
+.sm-emb-heatpanel-reset {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+    height: 24px;
+    justify-content: center;
+    opacity: 0.75;
+    padding: 0;
+    width: 24px;
+}
+
+.sm-emb-scale-reset:hover:not(:disabled),
+.sm-emb-heatpanel-reset:hover:not(:disabled) {
+    background: var(--e-face-2, rgba(127, 127, 127, 0.16));
+    opacity: 1;
+}
+
+.sm-emb-scale-reset:disabled,
+.sm-emb-heatpanel-reset:disabled {
+    cursor: default;
+    opacity: 0.3;
+}
+
+/* The heat key is glass, as every control on the map; a pair's density key opens its range. */
+.sm-emb-heatkey.is-adjustable {
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.sm-emb-heatkey.is-adjustable:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.7);
+    outline-offset: 2px;
+}
+
+.sm-emb-heatpanel {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    font-size: 11px;
+    gap: 6px;
+    left: 10px;
+    max-width: calc(100% - 20px);
+    padding: 8px 10px 9px;
+    position: absolute;
+    width: 260px;
+    z-index: 6;
+}
+
+.sm-emb-heatpanel-head {
+    align-items: center;
+    display: flex;
+    font-weight: 500;
+    justify-content: space-between;
+}
+
+.sm-emb-heatpanel-range .plx-slider {
+    width: 100%;
+}
+
+.sm-emb-heatpanel-hint {
+    opacity: 0.7;
+}
+
+/* With the range under it, the slider's boxes are the scale's ends: the ramp takes the row. */
+.sm-emb-legend.has-adjust .sm-emb-scale-end {
+    display: none;
+}
+
+.sm-side .sm-emb-legend.is-scale.has-adjust .sm-emb-ramp {
+    grid-column: 1 / -1;
 }

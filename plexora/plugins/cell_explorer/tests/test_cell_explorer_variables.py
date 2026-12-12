@@ -253,3 +253,20 @@ def test_a_legend_past_a_hundred_needs_confirming():
     assert descriptor["identifier_like"] is False, (
         "150 categories over 3000 cells is crowded, not an identifier"
     )
+
+
+# --------------------------------------------------------------------------
+# A plugin annotation's own layers
+# --------------------------------------------------------------------------
+
+
+def test_a_derived_annotation_keeps_the_layers_it_draws():
+    """SCIMAP's pair of cell types is labels plus its links and density: the descriptor carries the layers for
+    cellExplorerAnnotationLayers.js, and stays labels."""
+    body = {"values": ["A, next to B", "Other", None], "categories": ["A, next to B", "Other"],
+            "colors": {"A, next to B": "#ff0000", "Other": "#c9ced8"}, "fingerprint": "1|2",
+            "layers": [{"id": "links", "kind": "lines", "url": "/x", "on": True}, "junk"]}
+    descriptor = variables._describe_derived("scimap", body)
+    assert descriptor["kind"] == "categorical" and descriptor["derived"] is True
+    assert descriptor["layers"] == [{"id": "links", "kind": "lines", "url": "/x", "on": True}]
+    assert "layers" not in variables._describe_derived("plain", {**body, "layers": None})

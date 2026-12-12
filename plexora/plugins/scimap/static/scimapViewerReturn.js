@@ -41,7 +41,18 @@
         });
     }
 
+    /** A viewer opened with `?tool=cell_explorer` shows the panel the server drew, registered a moment after the
+     *  page is ready: a colour asked for before that would open Cell Explorer a second time (two panels, each
+     *  painting the other's legend). Wait for it, briefly. */
+    async function toolSettled() {
+        const wanted = new URLSearchParams(window.location.search).get("tool") === "cell_explorer";
+        const tools = window.PlexoraToolLoader;
+        if (!wanted || !tools || typeof tools.isToolOpen !== "function") return;
+        for (let i = 0; i < 60 && !tools.isToolOpen("cell_explorer"); i += 1) await new Promise((r) => setTimeout(r, 250));
+    }
+
     async function colour(attempts) {
+        await toolSettled();
         for (let i = 0; i < attempts; i += 1) {
             try {
                 await window.PlexoraAgentBridge.run("set_color_by", { column: ANNOTATION });
@@ -72,13 +83,22 @@
     // The viewer's own liquid glass (viewer.css `.plx-view-back`, the
     // bookmark tray): the tissue blurred through a dark pill.
     const STYLE = `
-#sm_viewer_return{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:950;display:flex;
+#sm_viewer_return{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:950;display:flex;width:max-content;
+ touch-action:none;
  align-items:center;gap:10px;height:40px;padding:0 5px 0 14px;box-sizing:border-box;max-width:calc(100vw - 32px);
  border-radius:999px;color:var(--text-primary,#eef1f6);font:13px 'Source Sans Pro','Source Sans 3',system-ui,sans-serif;
  -webkit-backdrop-filter:blur(18px) saturate(170%) brightness(1.05);backdrop-filter:blur(18px) saturate(170%) brightness(1.05);
  background:linear-gradient(180deg,rgba(34,40,52,.66),rgba(12,16,22,.62) 70%);border:1px solid rgba(255,255,255,.16);
  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(255,255,255,.03),0 8px 24px rgba(0,0,0,.32);
  animation:sm-return-in var(--duration-fast,140ms) var(--ease-standard,cubic-bezier(.2,0,0,1))}
+#sm_viewer_return.is-placed{transform:none;animation:sm-return-fade var(--duration-fast,140ms) ease-out}
+#sm_viewer_return.is-placed.is-leaving{animation:sm-return-fade 120ms ease-in reverse forwards}
+@keyframes sm-return-fade{from{opacity:0}to{opacity:1}}
+#sm_viewer_return.is-dragging{cursor:grabbing;user-select:none;transition:none}
+#sm_viewer_return .sm-r-grip{width:14px;height:24px;margin-left:-8px;flex:none;cursor:grab;border-radius:6px;opacity:.55;
+ background-image:radial-gradient(currentColor 1.2px,transparent 1.3px);background-size:6px 6px;background-position:1px 3px}
+#sm_viewer_return .sm-r-grip:hover{opacity:.9;background-color:rgba(255,255,255,.06)}
+#sm_viewer_return.is-dragging .sm-r-grip{cursor:grabbing}
 #sm_viewer_return.is-leaving{animation:sm-return-out 120ms var(--ease-standard,cubic-bezier(.2,0,0,1)) forwards}
 #sm_viewer_return .sm-r-text{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #sm_viewer_return .sm-r-text svg{flex:none;color:var(--text-secondary,#aab3c2)}
@@ -93,9 +113,45 @@
 #sm_viewer_return .sm-r-close{width:30px;height:30px;border-radius:999px;border:0;background:transparent;color:var(--text-secondary,#aab3c2)}
 #sm_viewer_return .sm-r-close:hover{background:rgba(255,255,255,.1);color:var(--text-primary,#eef1f6)}
 #sm_viewer_return button:focus-visible{outline:2px solid var(--accent-channel,#38bdf8);outline-offset:2px}
+#sm_viewer_return .sm-r-pair{display:flex;align-items:center;gap:4px;flex:none}
+#sm_viewer_return .sm-r-side{height:30px;gap:7px;padding:0 9px 0 10px;border-radius:999px;font-size:12.5px;font-weight:600;
+ background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);max-width:190px}
+#sm_viewer_return .sm-r-side:hover,#sm_viewer_return .sm-r-side[aria-expanded="true"]{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.26)}
+#sm_viewer_return .sm-r-side span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sm_viewer_return .sm-r-dot,#sm_viewer_pick .sm-r-dot{width:10px;height:10px;border-radius:3px;flex:none;background:conic-gradient(#3d7bff 0 25%,#22e07a 0 50%,#ffd23d 0 75%,#ff4d4d 0)}
+#sm_viewer_return .sm-r-arrow{color:var(--text-secondary,#aab3c2);padding:0 2px}
+#sm_viewer_return .sm-r-sep{width:1px;height:20px;background:rgba(255,255,255,.16);flex:none}
+#sm_viewer_return .sm-r-switch{gap:7px;height:30px;padding:0 8px;border-radius:999px;border:0;background:transparent;font-size:12.5px;color:var(--text-secondary,#c4cbd6)}
+#sm_viewer_return .sm-r-switch:hover{background:rgba(255,255,255,.08);color:var(--text-primary,#eef1f6)}
+#sm_viewer_return .sm-r-knob{width:26px;height:15px;border-radius:999px;background:rgba(255,255,255,.22);position:relative;flex:none;transition:background 140ms}
+#sm_viewer_return .sm-r-knob::after{content:"";position:absolute;left:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#fff;transition:transform 160ms}
+#sm_viewer_return .sm-r-switch[aria-checked="true"]{color:var(--text-primary,#eef1f6)}
+#sm_viewer_return .sm-r-switch[aria-checked="true"] .sm-r-knob{background:var(--accent-channel,#38bdf8)}
+#sm_viewer_return .sm-r-switch[aria-checked="true"] .sm-r-knob::after{transform:translateX(11px)}
+#sm_viewer_return .sm-r-seg{display:inline-flex;height:28px;padding:2px;border-radius:999px;background:rgba(255,255,255,.08);flex:none}
+#sm_viewer_return .sm-r-seg button{height:24px;padding:0 10px;border-radius:999px;border:0;background:transparent;font-size:12px;color:var(--text-secondary,#c4cbd6)}
+#sm_viewer_return .sm-r-seg button[aria-pressed="true"]{background:rgba(255,255,255,.2);color:var(--text-primary,#eef1f6);font-weight:600}
+#sm_viewer_return.is-busy .sm-r-pair{opacity:.6;pointer-events:none}
+#sm_viewer_pick{position:fixed;z-index:960;min-width:200px;max-height:min(420px,60vh);overflow:auto;padding:5px;box-sizing:border-box;
+ border-radius:12px;color:var(--text-primary,#eef1f6);font:13px 'Source Sans Pro','Source Sans 3',system-ui,sans-serif;
+ -webkit-backdrop-filter:blur(18px) saturate(170%);backdrop-filter:blur(18px) saturate(170%);
+ background:linear-gradient(180deg,rgba(34,40,52,.86),rgba(12,16,22,.84));border:1px solid rgba(255,255,255,.16);box-shadow:0 12px 32px rgba(0,0,0,.4)}
+#sm_viewer_pick .sm-r-pick-title{padding:6px 9px 5px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-secondary,#aab3c2)}
+#sm_viewer_pick button{display:flex;align-items:center;gap:9px;width:100%;height:30px;padding:0 9px;border:0;border-radius:8px;background:transparent;
+ color:inherit;font:inherit;cursor:pointer;text-align:left}
+#sm_viewer_pick button:hover,#sm_viewer_pick button:focus-visible{background:rgba(255,255,255,.1);outline:none}
+#sm_viewer_pick button[aria-checked="true"]{font-weight:600;background:rgba(255,255,255,.14)}
 @keyframes sm-return-in{from{opacity:0;transform:translate(-50%,6px)}to{opacity:1;transform:translate(-50%,0)}}
 @keyframes sm-return-out{to{opacity:0;transform:translate(-50%,6px)}}
-@media (prefers-reduced-motion:reduce){#sm_viewer_return,#sm_viewer_return.is-leaving{animation:none}}`;
+@media (prefers-reduced-motion:reduce){#sm_viewer_return,#sm_viewer_return.is-placed{transform:none;animation:sm-return-fade var(--duration-fast,140ms) ease-out}
+#sm_viewer_return.is-placed.is-leaving{animation:sm-return-fade 120ms ease-in reverse forwards}
+@keyframes sm-return-fade{from{opacity:0}to{opacity:1}}
+#sm_viewer_return.is-dragging{cursor:grabbing;user-select:none;transition:none}
+#sm_viewer_return .sm-r-grip{width:14px;height:24px;margin-left:-8px;flex:none;cursor:grab;border-radius:6px;opacity:.55;
+ background-image:radial-gradient(currentColor 1.2px,transparent 1.3px);background-size:6px 6px;background-position:1px 3px}
+#sm_viewer_return .sm-r-grip:hover{opacity:.9;background-color:rgba(255,255,255,.06)}
+#sm_viewer_return.is-dragging .sm-r-grip{cursor:grabbing}
+#sm_viewer_return.is-leaving{animation:none}}`;
 
     function style() {
         if (document.getElementById("sm_viewer_return_style")) return;
@@ -156,12 +212,278 @@
         close.addEventListener("click", async () => {
             remove(true);
             if (drawing) return;
+            if (overlay.kind === "pair" && window.PlexoraAgentBridge) dimImage(1);
             try {
                 await fetch(url("/plugins/scimap/api/overlay"), { method: "DELETE" });
             } catch (err) { /* it will be offered again next load */ }
         });
-        node.append(text, back, close);
+        node.append(text);
+        const bar = overlay.kind === "pair" && overlay.pair ? pairBar(overlay, node) : null;
+        // A pair steps the image back as the notebook's map does (scimapEmbed.js PAIR_IMAGE, PAIR_IMAGE_DISTANCE), so
+        // the cells' colours read: the viewer's image layer, for this page view only (a layer's opacity is never
+        // saved), until the pair is closed.
+        if (bar && window.PlexoraAgentBridge) dimImage(overlay.pair.tool === "distance" && overlay.pair.to ? 0.38 : 0.55);
+        else if (dimmed && window.PlexoraAgentBridge) dimImage(1);
+        if (bar) {
+            // The pair names itself on the bar: the title keeps only the step's name.
+            strong.textContent = String(overlay.title || "SCIMAP").split(":")[0];
+            rest.textContent = "";
+            node.append(bar);
+        }
+        node.append(back, close);
+        node.prepend(grip(node));
         document.body.appendChild(node);
+        place(node);
+    }
+
+    // -- where the card sits: centred under the image, or where the person dragged it ---------------------------
+
+    const PLACE_KEY = "plexora:scimap-return-place";
+
+    /** The image's own area (the viewer, without the sidebars). */
+    function stage() {
+        const el = document.getElementById("openseadragon_wrapper") || document.getElementById("openseadragon");
+        const r = el && el.getBoundingClientRect();
+        return r && r.width > 0 ? r : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    }
+
+    function savedPlace() {
+        try {
+            const v = JSON.parse(window.localStorage.getItem(PLACE_KEY) || "null");
+            return v && Number.isFinite(v.x) && Number.isFinite(v.y) ? v : null;
+        } catch (err) { return null; }
+    }
+
+    /** Centred under the image by default; dragged, it keeps its place as a share of the image's area, so a
+     *  wider sidebar or window moves it with the image. Always fully on screen. */
+    function place(node) {
+        if (!node || !node.isConnected) return;
+        const box = stage();
+        const w = node.offsetWidth, hgt = node.offsetHeight;
+        const at = savedPlace();
+        let left, top;
+        if (at) {
+            left = box.left + at.x * box.width - w / 2;
+            top = box.top + at.y * box.height - hgt / 2;
+        } else {
+            left = box.left + (box.width - w) / 2;
+            top = box.top + box.height - hgt - 28;
+        }
+        left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
+        top = Math.max(8, Math.min(window.innerHeight - hgt - 8, top));
+        node.classList.add("is-placed");
+        node.style.left = left + "px";
+        node.style.top = top + "px";
+        node.style.bottom = "auto";
+    }
+
+    function grip(node) {
+        const handle = document.createElement("span");
+        handle.className = "sm-r-grip";
+        handle.setAttribute("role", "button");
+        handle.setAttribute("tabindex", "0");
+        handle.setAttribute("aria-label", "Move. Double-click to centre again");
+        handle.title = "Drag to move · double-click to centre";
+        handle.addEventListener("pointerdown", (e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            const r = node.getBoundingClientRect();
+            const dx = e.clientX - r.left, dy = e.clientY - r.top;
+            node.classList.add("is-dragging");
+            handle.setPointerCapture(e.pointerId);
+            const move = (ev) => {
+                const left = Math.max(8, Math.min(window.innerWidth - r.width - 8, ev.clientX - dx));
+                const top = Math.max(8, Math.min(window.innerHeight - r.height - 8, ev.clientY - dy));
+                node.style.left = left + "px";
+                node.style.top = top + "px";
+            };
+            const up = () => {
+                handle.removeEventListener("pointermove", move);
+                handle.removeEventListener("pointerup", up);
+                handle.removeEventListener("pointercancel", up);
+                node.classList.remove("is-dragging");
+                const box = stage(), now = node.getBoundingClientRect();
+                const at = { x: (now.left + now.width / 2 - box.left) / box.width, y: (now.top + now.height / 2 - box.top) / box.height };
+                try { window.localStorage.setItem(PLACE_KEY, JSON.stringify(at)); } catch (err) { /* this page view only */ }
+            };
+            handle.addEventListener("pointermove", move);
+            handle.addEventListener("pointerup", up);
+            handle.addEventListener("pointercancel", up);
+        });
+        const centre = () => {
+            try { window.localStorage.removeItem(PLACE_KEY); } catch (err) { /* nothing kept */ }
+            place(node);
+        };
+        handle.addEventListener("dblclick", centre);
+        handle.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); centre(); } });
+        return handle;
+    }
+
+    // The image's area changes with the window and the sidebars: the card follows it.
+    let placing = 0;
+    const replace = () => {
+        cancelAnimationFrame(placing);
+        placing = requestAnimationFrame(() => place(document.getElementById("sm_viewer_return")));
+    };
+    window.addEventListener("resize", replace);
+    if (typeof ResizeObserver === "function") {
+        let tries = 0;
+        const watch = () => {
+            const el = document.getElementById("openseadragon_wrapper");
+            if (el) new ResizeObserver(replace).observe(el);
+            else if ((tries += 1) < 30) setTimeout(watch, 1000);
+        };
+        watch();
+    }
+
+    // -- a pair of cell types: the notebook's controls, on the viewer ---------------------------------------------
+    //
+    // "See in tissue" then the share button: the viewer shows the pair as the notebook's map did. Its From and To,
+    // its lines and density (and a distance's Linear | Log) change here as they do on the notebook's bar; the
+    // server keeps the change in the overlay and Cell Explorer colours again (`/api/overlay/pair`).
+
+    function closePick() {
+        const pop = document.getElementById("sm_viewer_pick");
+        if (!pop) return;
+        if (pop.__anchor) pop.__anchor.setAttribute("aria-expanded", "false");
+        pop.remove();
+        document.removeEventListener("pointerdown", pop.__away, true);
+        document.removeEventListener("keydown", pop.__key, true);
+    }
+
+    function pick(anchor, title, items, value, onPick) {
+        const open = document.getElementById("sm_viewer_pick");
+        const same = open && open.__anchor === anchor;
+        closePick();
+        if (same) return;
+        const pop = document.createElement("div");
+        pop.id = "sm_viewer_pick";
+        pop.setAttribute("role", "menu");
+        pop.setAttribute("aria-label", title);
+        const head = document.createElement("div");
+        head.className = "sm-r-pick-title";
+        head.textContent = title;
+        pop.append(head);
+        items.forEach((item) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.setAttribute("role", "menuitemradio");
+            b.setAttribute("aria-checked", String(item.value === value));
+            const dot = document.createElement("span");
+            dot.className = "sm-r-dot";
+            if (item.color) dot.style.background = item.color;
+            const name = document.createElement("span");
+            name.textContent = item.label;
+            b.append(dot, name);
+            b.addEventListener("click", () => { closePick(); if (item.value !== value) onPick(item.value); });
+            pop.append(b);
+        });
+        document.body.append(pop);
+        const r = anchor.getBoundingClientRect();
+        const w = Math.max(pop.offsetWidth, r.width);
+        pop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left)) + "px";
+        pop.style.bottom = (window.innerHeight - r.top + 8) + "px";
+        pop.__anchor = anchor;
+        anchor.setAttribute("aria-expanded", "true");
+        pop.__away = (e) => { if (!pop.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) closePick(); };
+        pop.__key = (e) => { if (e.key === "Escape") { e.stopPropagation(); closePick(); anchor.focus(); } };
+        document.addEventListener("pointerdown", pop.__away, true);
+        document.addEventListener("keydown", pop.__key, true);
+        const chosen = pop.querySelector('[aria-checked="true"]') || pop.querySelector("button");
+        if (chosen) chosen.focus({ preventScroll: false });
+    }
+
+    function pairBar(overlay, node) {
+        const p = overlay.pair;
+        const distance = p.tool === "distance";
+        const colors = p.colors || {};
+        const choices = (p.choices || []).slice();
+        [p.from, p.to].forEach((v) => { if (v && choices.indexOf(v) < 0) choices.push(v); });
+        const every = (side) => (distance ? (side === "from" ? "Every cell" : "Nearest type") : "Every cell type");
+        const bar = document.createElement("span");
+        bar.className = "sm-r-pair";
+
+        async function change(patch) {
+            closePick();
+            node.classList.add("is-busy");
+            try {
+                const response = await fetch(url("/plugins/scimap/api/overlay/pair"), { method: "POST",
+                    headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+                const answer = await response.json();
+                if (!response.ok || !answer.overlay) throw new Error(answer.message || "The pair could not be changed.");
+                card(answer.overlay, true);
+                // Cell Explorer hears the change from the server; asked again here in case this page missed it.
+                if (window.PlexoraAgentBridge) colour(3);
+            } catch (err) {
+                node.classList.remove("is-busy");
+                if (window.PlexoraToast && window.PlexoraToast.show) window.PlexoraToast.show({ title: err.message || String(err), tone: "warning" });
+            }
+        }
+
+        const side = (key) => {
+            const value = p[key] || null;
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "sm-r-side";
+            b.setAttribute("aria-haspopup", "menu");
+            b.setAttribute("aria-expanded", "false");
+            b.setAttribute("aria-label", (key === "from" ? "From: " : "To: ") + (value || every(key)) + ". Change");
+            b.title = key === "from" ? "Change From" : "Change To";
+            const dot = document.createElement("span");
+            dot.className = "sm-r-dot";
+            if (value && colors[value]) dot.style.background = colors[value];
+            const name = document.createElement("span");
+            name.textContent = value || every(key);
+            b.append(dot, name);
+            b.insertAdjacentHTML("beforeend", '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+                'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>');
+            b.addEventListener("click", () => {
+                const items = [{ value: null, label: every(key) }].concat(choices.map((c) => ({ value: c, label: c, color: colors[c] })));
+                pick(b, key === "from" ? "From" : "To", items, value, (v) => change({ [key]: v }));
+            });
+            return b;
+        };
+        const toggle = (key, label, on, tip) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "sm-r-switch";
+            b.setAttribute("role", "switch");
+            b.setAttribute("aria-checked", String(Boolean(on)));
+            b.title = tip;
+            const knob = document.createElement("span");
+            knob.className = "sm-r-knob";
+            const name = document.createElement("span");
+            name.textContent = label;
+            b.append(knob, name);
+            b.addEventListener("click", () => change({ [key]: !on }));
+            return b;
+        };
+        const arrow = document.createElement("span");
+        arrow.className = "sm-r-arrow";
+        arrow.setAttribute("aria-hidden", "true");
+        arrow.textContent = "\u2192";
+        const sep = () => { const s = document.createElement("span"); s.className = "sm-r-sep"; return s; };
+        bar.append(side("from"), arrow, side("to"), sep(),
+            toggle("links", distance ? "Nearest links" : "Neighbor links", p.links,
+                distance ? "A line from each cell to the nearest cell it was measured to" : "A line for each neighbor pair the step counted"));
+        if (!distance) bar.append(toggle("density", "Density", p.density, "Neighbor pairs per area: it follows how crowded the tissue is"));
+        if (distance && p.to) {
+            const seg = document.createElement("span");
+            seg.className = "sm-r-seg";
+            seg.setAttribute("role", "group");
+            seg.setAttribute("aria-label", "Color scale");
+            ["linear", "log"].forEach((mode) => {
+                const b = document.createElement("button");
+                b.type = "button";
+                b.textContent = mode === "log" ? "Log" : "Linear";
+                b.setAttribute("aria-pressed", String((p.scale || "linear") === mode));
+                b.addEventListener("click", () => { if ((p.scale || "linear") !== mode) change({ scale: mode }); });
+                seg.append(b);
+            });
+            bar.append(seg);
+        }
+        bar.append(sep());
+        return bar;
     }
 
     async function arrive() {
@@ -190,6 +512,15 @@
         const ready = await whenReady(30000);
         const coloured = ready && overlay.column !== null ? await colour(8) : false;
         card(overlay, coloured || overlay.kind === "selection" ? coloured : false);
+        return coloured ? overlay : null;
+    }
+
+    /** Cell Explorer may put back the project's own column once it has finished loading, after the first ask: a
+     *  second ask once the image is set up keeps the step's colours on screen. */
+    async function colourAgain(overlay) {
+        if (!overlay) return;
+        await new Promise((r) => setTimeout(r, 1500));
+        await colour(4);
     }
 
     // View data's "View in tissue" (scimapDataSpatial.js): one cell to centre on, for this project, once.
@@ -234,7 +565,24 @@
         }
     }
 
-    const land = () => { arrive().then(applyHandoff, applyHandoff); focusCell(); };
+    // Whether this page stepped its image back for a pair: only then is it put back.
+    let dimmed = false;
+
+    /** The viewer's image layer at `opacity` (1: as it was). */
+    async function dimImage(opacity, run) {
+        dimmed = opacity < 1;
+        const call = run || ((type, args) => window.PlexoraAgentBridge.run(type, args));
+        try {
+            const state = await call("get_state", {});
+            const image = ((state && state.layers) || []).find((layer) => layer.kind === "image");
+            if (image) await call("set_layer_opacity", { layer_id: image.id, opacity });
+        } catch (err) { /* the image stays as it is */ }
+    }
+
+    const land = () => {
+        arrive().then((shown) => applyHandoff().then(() => colourAgain(shown)), applyHandoff);
+        focusCell();
+    };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", land);
     else land();
     // The router keeps the viewer alive (hidden) behind other pages: the card

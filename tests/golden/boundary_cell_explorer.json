@@ -604,19 +604,20 @@
           "tool_panel_slot": "cell_explorer/panel.html"
         },
         "active_tool_scripts": [
-          "/plugins/cell_explorer/static/cellExplorerColors.js?v=20261127_tutorials",
-          "/plugins/cell_explorer/static/cellExplorerApi.js?v=20261127_tutorials",
-          "/plugins/cell_explorer/static/cellExplorerState.js?v=20261127_tutorials",
-          "/plugins/cell_explorer/static/cellExplorerLegend.js?v=20261127_tutorials",
-          "/plugins/cell_explorer/static/cellExplorerContinuous.js?v=20261127_tutorials",
-          "/plugins/cell_explorer/static/cellExplorerRoiBridge.js?v=20261127_tutorials",
-          "/plugins/cell_explorer/static/cellExplorerFigureBridge.js?v=20261127_tutorials",
-          "/plugins/cell_explorer/static/cellExplorerAnalysisBridge.js?v=20261127_tutorials",
-          "/plugins/cell_explorer/static/cellExplorerSelection.js?v=20261127_tutorials",
-          "/plugins/cell_explorer/static/cellExplorerSidebarController.js?v=20261127_tutorials"
+          "/plugins/cell_explorer/static/cellExplorerColors.js?v=20261211_annotation_layers",
+          "/plugins/cell_explorer/static/cellExplorerApi.js?v=20261211_annotation_layers",
+          "/plugins/cell_explorer/static/cellExplorerState.js?v=20261211_annotation_layers",
+          "/plugins/cell_explorer/static/cellExplorerLegend.js?v=20261211_annotation_layers",
+          "/plugins/cell_explorer/static/cellExplorerContinuous.js?v=20261211_annotation_layers",
+          "/plugins/cell_explorer/static/cellExplorerRoiBridge.js?v=20261211_annotation_layers",
+          "/plugins/cell_explorer/static/cellExplorerFigureBridge.js?v=20261211_annotation_layers",
+          "/plugins/cell_explorer/static/cellExplorerAnalysisBridge.js?v=20261211_annotation_layers",
+          "/plugins/cell_explorer/static/cellExplorerSelection.js?v=20261211_annotation_layers",
+          "/plugins/cell_explorer/static/cellExplorerAnnotationLayers.js?v=20261211_annotation_layers",
+          "/plugins/cell_explorer/static/cellExplorerSidebarController.js?v=20261211_annotation_layers"
         ],
         "active_tool_styles": [
-          "/plugins/cell_explorer/static/cell_explorer.css?v=20261127_tutorials"
+          "/plugins/cell_explorer/static/cell_explorer.css?v=20261211_annotation_layers"
         ],
         "available_tools": [
           {
@@ -902,16 +903,17 @@
         "/client/src/js/views/toolLoader.js?v=20261205_tabs",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261204_openspeed",
-        "/plugins/cell_explorer/static/cellExplorerColors.js?v=20261127_tutorials",
-        "/plugins/cell_explorer/static/cellExplorerApi.js?v=20261127_tutorials",
-        "/plugins/cell_explorer/static/cellExplorerState.js?v=20261127_tutorials",
-        "/plugins/cell_explorer/static/cellExplorerLegend.js?v=20261127_tutorials",
-        "/plugins/cell_explorer/static/cellExplorerContinuous.js?v=20261127_tutorials",
-        "/plugins/cell_explorer/static/cellExplorerRoiBridge.js?v=20261127_tutorials",
-        "/plugins/cell_explorer/static/cellExplorerFigureBridge.js?v=20261127_tutorials",
-        "/plugins/cell_explorer/static/cellExplorerAnalysisBridge.js?v=20261127_tutorials",
-        "/plugins/cell_explorer/static/cellExplorerSelection.js?v=20261127_tutorials",
-        "/plugins/cell_explorer/static/cellExplorerSidebarController.js?v=20261127_tutorials",
+        "/plugins/cell_explorer/static/cellExplorerColors.js?v=20261211_annotation_layers",
+        "/plugins/cell_explorer/static/cellExplorerApi.js?v=20261211_annotation_layers",
+        "/plugins/cell_explorer/static/cellExplorerState.js?v=20261211_annotation_layers",
+        "/plugins/cell_explorer/static/cellExplorerLegend.js?v=20261211_annotation_layers",
+        "/plugins/cell_explorer/static/cellExplorerContinuous.js?v=20261211_annotation_layers",
+        "/plugins/cell_explorer/static/cellExplorerRoiBridge.js?v=20261211_annotation_layers",
+        "/plugins/cell_explorer/static/cellExplorerFigureBridge.js?v=20261211_annotation_layers",
+        "/plugins/cell_explorer/static/cellExplorerAnalysisBridge.js?v=20261211_annotation_layers",
+        "/plugins/cell_explorer/static/cellExplorerSelection.js?v=20261211_annotation_layers",
+        "/plugins/cell_explorer/static/cellExplorerAnnotationLayers.js?v=20261211_annotation_layers",
+        "/plugins/cell_explorer/static/cellExplorerSidebarController.js?v=20261211_annotation_layers",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
         "/client/src/js/services/firstView.js?v=20261111_first_load",
         "/client/src/js/services/viewSnapshot.js?v=20261004_magic_select",
@@ -982,7 +984,7 @@
         "/client/src/css/quickView.css?v=20261211_recent",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
-        "/plugins/cell_explorer/static/cell_explorer.css?v=20261127_tutorials"
+        "/plugins/cell_explorer/static/cell_explorer.css?v=20261211_annotation_layers"
       ],
       "tool_mounts": [
         [

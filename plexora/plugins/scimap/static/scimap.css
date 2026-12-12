@@ -3215,6 +3215,100 @@ input[type="checkbox"].sm-check {
     width: 1px;
 }
 
+/* A pair heatmap's hover card (scimapViews.js `pairHover`): plotly's lines, fixed beside the hovered cell, with
+   "See in tissue". plotly's own label is hidden only where the card takes its place. */
+.sm-pair-hover .hoverlayer {
+    opacity: 0;
+}
+
+.sm-pair-card {
+    animation: sm-pop-in var(--sm-fast) var(--sm-ease);
+    background: var(--surface-1, #fff);
+    border: 1px solid var(--border-subtle, #e4e7ee);
+    border-radius: 8px;
+    box-shadow: var(--sm-pop);
+    box-sizing: border-box;
+    color: var(--text-primary, #344054);
+    font-size: 12px;
+    max-width: 300px;
+    min-width: 230px;
+    padding: 11px 12px 12px;
+    position: fixed;
+    z-index: 60;
+}
+
+.sm-pair-card-head {
+    color: var(--sm-ink, #1d2939);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 17px;
+}
+
+.sm-pair-card-said {
+    color: #9a3412;
+    margin-top: 2px;
+}
+
+.sm-pair-card-said.is-fewer {
+    color: #1d4f91;
+}
+
+.sm-pair-card-rows {
+    display: grid;
+    gap: 3px 10px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin-top: 8px;
+}
+
+.sm-pair-card-k {
+    color: var(--text-muted, #6b7689);
+}
+
+.sm-pair-card-v {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.sm-pair-card-line {
+    color: var(--text-secondary, #526075);
+    grid-column: 1 / -1;
+}
+
+.sm-pair-card-foot {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.sm-pair-card-foot .sm-btn {
+    gap: 6px;
+}
+
+.sm-pair-card-hint {
+    color: var(--text-muted, #6b7689);
+    font-size: 11px;
+}
+
+/* The hovered cell, outlined while its card is open (the card sits off the cells). */
+.sm-pair-ring {
+    border: 2px solid var(--sm-ink, #1d2939);
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+    box-sizing: border-box;
+    pointer-events: none;
+    position: fixed;
+    z-index: 59;
+}
+
+/* Back to the heatmap a pair map was opened from, at the plot bar's left (scimapViews.js `backButton`). */
+.sm-emb-back {
+    gap: 4px;
+    margin-right: 4px;
+    padding-left: 6px;
+    white-space: nowrap;
+}
+
 /* What a view is narrowed to: a checklist that applies as it changes. */
 .sm-vpick {
     background: var(--surface-1);
@@ -4124,7 +4218,10 @@ input[type="checkbox"].sm-check {
     justify-content: center;
     letter-spacing: 0.02em;
     min-width: 0;
+    overflow: hidden;
+    padding: 0 6px;
     transition: background-color 120ms var(--sm-ui-ease), border-color 120ms var(--sm-ui-ease), transform 120ms var(--sm-ui-ease);
+    white-space: nowrap;
 }
 
 .sm-insp-format .sm-ic {

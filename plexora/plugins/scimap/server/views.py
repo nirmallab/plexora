@@ -47,6 +47,9 @@ class View:
     controls: tuple = ()
     #: The one or two controls that sit in the plot's own bar.
     quick: tuple = ()
+    #: Controls the plot itself draws (a pair map's From → To, its layer switches and Linear | Log): set there
+    #: only, never repeated in the sidebar (owner, 2026-12-11: no control in two places).
+    on_plot: tuple = ()
     defaults: dict = field(default_factory=dict)
     #: plot | image (matplotlib only, sent as a picture) | compute (needs a
     #: computation the step did not make) | table | embedding (page-drawn) |
@@ -125,6 +128,8 @@ class Ctx:
     enriched: bool = False
     #: The step's own top feature (Spatially variable genes), which its tissue map opens on (WP32).
     top: str | None = None
+    #: Cell-cell interaction: the pair it found most enriched (results.interaction_top), which its pair map opens on.
+    top_pair: tuple | None = None
     #: The confirmed condition column the images are grouped by, and the sample column naming each image
     #: ("P01"), stored with a Cell composition or a described Compare run (BIOLOGIST-R5-11, WP33).
     by: str | None = None
@@ -297,6 +302,13 @@ def context(tool_id, eff, work, display=None) -> Ctx:
             c.graph = {"knn": int(k["knn"])}
         elif k.get("radius"):
             c.graph = {"radius": float(k["radius"])}
+        if label and work.get("path"):
+            try:
+                from plexora.plugins.scimap.server import results
+
+                c.top_pair = results.interaction_top(work.get("path"), label)
+            except Exception:  # noqa: BLE001 -- the pair map falls back to every cell type
+                c.top_pair = None
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
         c.group = c.color
@@ -539,6 +551,14 @@ def controls(c: Ctx) -> dict:
         "from": {"label": "From", "section": "data", "type": "multi", "choices": c.kinds, "noun": "kinds"},
         "to": {"label": "To", "section": "data", "type": "multi", "choices": c.kinds, "noun": "kinds"},
         "target": {"label": "Distance to", "section": "data", "type": "one", "choices": c.kinds},
+        # A pair on the tissue (Cell-cell interaction, Spatial distance): one type on each side, or every type.
+        "pair_from": {"label": "From", "section": "data", "type": "one", "choices": [ALL_KINDS] + c.kinds,
+                      "labels": {ALL_KINDS: "Every cell type"},
+                      "note": "The cells measured from." if c.tool == "distance" else "The cells looked at."},
+        "pair_to": {"label": "To", "section": "data", "type": "one", "choices": [ALL_KINDS] + c.kinds,
+                    "labels": {ALL_KINDS: "Every cell type"},
+                    "note": "The type measured to. Every cell type: each cell colored by the type nearest to it."
+                    if c.tool == "distance" else "Their neighbors."},
         "markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers, "noun": "markers"},
         # Related clusters (`RELATED`): the markers its matrix shows, none chosen meaning the default set, and what
         # the tree is built from.
@@ -650,9 +670,14 @@ def controls(c: Ctx) -> dict:
         "edges": {"label": "Neighbor links", "section": "style", "type": "toggle",
                   "note": "A line between each pair of the chosen kinds within the radius the step scored, "
                           "drawn when zoomed in."},
-        "links": {"label": "Nearest links", "section": "style", "type": "toggle",
-                  "note": "A line from each cell to the nearest cell of the kind measured to, drawn when "
-                          "zoomed in."},
+        "links": {"label": "Neighbor links" if c.tool == "interaction" else "Nearest links", "section": "style",
+                  "type": "toggle",
+                  "note": "A line for each neighbor pair the step counted, drawn once the lines can be told apart."
+                  if c.tool == "interaction" else
+                  "A line from each cell to the nearest cell of the kind measured to, drawn when zoomed in."},
+        "pair_density": {"label": "Density", "section": "style", "type": "toggle",
+                         "note": "Neighbor pairs per area under the cells. A count: it follows how crowded the "
+                                 "tissue is, not the score against chance."},
         "pval": {"label": "Adjusted p below", "section": "statistic", "type": "range",
                  "min": 0.001, "max": P_MAX, "step": 0.001, "unit": "", "prefix": "p < ", "requires": "significant"},
     }
@@ -1117,6 +1142,60 @@ def _distance_title(c, o):
     return f"Mean of each image's median distance to the nearest cell of each kind ({c.unit})"
 
 
+#: The steps whose maps show one pair of cell types.
+PAIR_TOOLS = ("interaction", "distance")
+
+#: "Every cell type" on one side of a pair (`pair_from`, `pair_to`): a value of its own, so it is kept with the
+#: panel (an empty value is the default).
+ALL_KINDS = "*"
+
+#: A heatmap cell to the same pair on the tissue (the hover card's button and the click menu's first entry).
+SEE_IN_TISSUE = {"label": "See in tissue", "view": "tissue", "set": {"pair_from": "y", "pair_to": "x"}, "pair": True}
+#: The same from a By image heatmap of interaction, whose rows are pairs ("From-To", as SCIMAP Pro labels them) and
+#: whose columns are images: the page splits the row into the two cell types and opens that image.
+SEE_IN_TISSUE_ROW = {"label": "See in tissue", "view": "tissue", "set": {}, "pair": "row"}
+
+
+def pair_value(c, o, key):
+    """One side of the pair a map shows: a cell type, or None for every type."""
+    value = o.get(key)
+    if key == "pair_to" and c.tool == "distance" and o.get("target") in c.kinds \
+            and value == (c.kinds[0] if c.kinds else None):
+        value = o["target"]  # a map kept from before pairs: its Distance to
+    if isinstance(value, list):
+        value = value[0] if len(value) == 1 else None
+    return str(value) if value not in (None, "", ALL_KINDS) and str(value) in c.kinds else None
+
+
+def pair_spec(c, o) -> dict:
+    """What the page draws for a pair (scimapEmbed.js `pair`): the step, the two sides, the lines and the
+    density, read on the page from `cells/<id>/pair.bin` (server/pairs.py)."""
+    return {"tool": c.tool, "from": pair_value(c, o, "pair_from"), "to": pair_value(c, o, "pair_to"),
+            "links": bool(o.get("links")), "density": c.tool == "interaction" and bool(o.get("pair_density")),
+            "unit": c.unit}
+
+
+def _pair_title(c, o):
+    a, b = pair_value(c, o, "pair_from"), pair_value(c, o, "pair_to")
+    where = " in " + (_one(c, o) or "the tissue")
+    if c.tool == "interaction":
+        if a and b:
+            return f"{a} next to {b}" + where
+        if a or b:
+            return f"{a or b} and its neighbors of every type" + where
+        return _said_first(c.source) + where
+    if b:
+        return f"Distance ({c.unit}) from {('each ' + a) if a else 'each cell'} to the nearest {b}" + where
+    if a:
+        return f"The cell type nearest each {a}" + where
+    return _said_first(c.source) + where
+
+
+def _distance_map(c, o):
+    to = pair_value(c, o, "pair_to")
+    return _scatter(c, o, f"{c.label}:{to}" if to else c.source, scale=o.get("scale") if to else None)
+
+
 CHANCE_TITLE = "Distance against chance (log2 observed / expected; below 0, red, closer)"
 #: Reversed red-blue: negative (closer than chance) draws red. See `_distance("chance")`.
 CHANCE_CMAP = "RdBu"
@@ -1339,14 +1418,15 @@ CATALOGUE = {
         View("chance", "Against chance", "Every pair against the shuffled labels", "grid", "spatialDistance",
              _distance("chance"), lambda c, o: CHANCE_TITLE, controls=("images", "from", "to", "target_cells", "order"),
              quick=("images",), axes=PAIR, when=lambda c: c.shuffled, defaults=dict(DISTANCE_DEFAULTS),
-             actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
+             actions=(SEE_IN_TISSUE,
+                      {"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
                       {"label": "From {y} to every cell type", "set": {"from": "y", "to": None}})),
         View("matrix", "Matrix", "Every pair at once", "grid", "spatialDistance", _distance("matrix"),
              _distance_title, controls=("images", "from", "to", "averaged", "scale", "target_cells", "order"),
              quick=("images", "scale"), axes=PAIR, defaults=dict(DISTANCE_DEFAULTS),
-             actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
-                      {"label": "From {y} to every cell type", "set": {"from": "y", "to": None}},
-                      {"label": "{y} by distance to {x}, in the tissue", "view": "tissue", "set": {"target": "x"}})),
+             actions=(SEE_IN_TISSUE,
+                      {"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
+                      {"label": "From {y} to every cell type", "set": {"from": "y", "to": None}})),
         View("distribution", "Distribution", "The spread behind a median", "violin", "spatialDistance",
              _distance("distribution"),
              lambda c, o: "Distance from each cell" + (f" of {', '.join(o['from'])}" if _clean(o, "from") else "")
@@ -1358,30 +1438,47 @@ CATALOGUE = {
              lambda c, o: f"Median distance in {_one(c, o)} ({c.unit})",
              controls=("image", "from", "to", "scale", "target_cells", "order"),
              quick=("image", "scale"), axes=PAIR, when=lambda c: c.many, defaults=dict(DISTANCE_DEFAULTS),
-             actions=({"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},)),
-        View("tissue", "Tissue map", "Cells colored by distance to one kind", "map", "spatialScatterPlot",
-             lambda c, o: _scatter(c, o, f"{c.label}:{_clean(o, 'target') or (c.kinds[0] if c.kinds else '')}",
-                                   scale=o.get("scale")),
-             lambda c, o: f"Distance ({c.unit}) to the nearest {_clean(o, 'target') or (c.kinds[0] if c.kinds else '')}, "
-             f"in {_one(c, o)}",
-             controls=("target", "image", "scale", "points"), quick=("target", "image", "scale"),
-             defaults={"points": 1.0}, kind="embedding"),
+             actions=(SEE_IN_TISSUE,
+                      {"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}})),
+        # One pair on the tissue: each From cell coloured by its stored distance to the nearest To cell, the To
+        # cells in their own colour (server/pairs.py, scimapEmbed.js `pair`).
+        View("tissue", "Tissue map", "One pair on the tissue: each cell by its distance to the nearest of a type",
+             "map", "spatialScatterPlot", _distance_map, _pair_title,
+             controls=("pair_from", "pair_to", "image", "scale", "links", "points"),
+             quick=("pair_from", "pair_to", "image", "scale"), on_plot=("pair_from", "pair_to", "scale", "links"),
+             # Nearest links on (owner, 2026-12-11): drawn once they can be told apart, as interaction's are.
+             defaults={"points": 1.0, "pair_from": ALL_KINDS, "pair_to": lambda c: c.kinds[0] if c.kinds else ALL_KINDS,
+                       "links": True, "scale": "log"},
+             kind="embedding", when=lambda c: bool(c.images) and bool(c.source)),
     ),
     "interaction": (
         View("matrix", "Matrix", "Every pair against chance", "grid", "spatialCooccurrence", _cooccurrence(),
              "Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)",
              controls=("from", "to") + SIGNIFICANCE + ("order",), axes=PAIR, defaults=dict(SIGNIFICANCE_DEFAULTS),
-             actions=({"label": "This pair in each image", "view": "byimage", "set": {"from": "y", "to": "x"}},
+             actions=(SEE_IN_TISSUE,
+                      {"label": "This pair in each image", "view": "byimage", "set": {"from": "y", "to": "x"}},
                       {"label": "{y} with every cell type", "set": {"from": "y", "to": None}})),
         View("network", "Network", "The pairs that stand out, as a graph", "network", "spatialCooccurrence",
              _cooccurrence(kind="network"), "Pairs that are neighbors more or less than chance",
              controls=("from", "to") + SIGNIFICANCE, defaults=dict(SIGNIFICANCE_DEFAULTS)),
         View("byimage", "By image", "The scores of each image", "grid", "spatialCooccurrence",
              _cooccurrence(summarizePlot=False), "Neighbors against chance, in each image",
-             controls=("from", "to", "order"), axes={"x": "to", "y": "from"}, when=lambda c: c.many),
+             controls=("from", "to", "order"), axes={"x": "to", "y": "from"}, when=lambda c: c.many,
+             actions=(SEE_IN_TISSUE_ROW,)),
         View("radii", "Across radii", "The pairs scored at 20, 50, 100 and 200 {coord_unit}", "radii",
              "spatialCooccurrence", _radii, lambda c, o: f"Neighbors against chance, across radii ({c.unit})",
              controls=("from", "to"), kind="compute", cost="a few seconds"),
+        # One pair on the tissue: the cells with a partner of the other type bright, those without one pale, the
+        # step's own edges between them (server/pairs.py, scimapEmbed.js `pair`).
+        View("tissue", "Tissue map", "One pair on the tissue: the cells with a neighbor of the other type",
+             "map", "spatialScatterPlot", lambda c, o: _scatter(c, o, c.source), _pair_title,
+             controls=("pair_from", "pair_to", "image", "links", "pair_density", "points"),
+             quick=("pair_from", "pair_to", "image"), on_plot=("pair_from", "pair_to", "links", "pair_density"),
+             # Opened on the pair the step found most enriched, so the map shows a pair (owner, 2026-12-11).
+             defaults={"points": 1.0, "pair_from": lambda c: c.top_pair[0] if c.top_pair else ALL_KINDS,
+                       "pair_to": lambda c: c.top_pair[1] if c.top_pair else ALL_KINDS, "links": True,
+                       "pair_density": True},
+             kind="embedding", when=lambda c: bool(c.images) and bool(c.source)),
     ),
     "neighborhoods": (
         # BIOLOGIST-13, COMPUTATIONAL-R5-08 (WP32): the default view is each neighborhood against the tissue,
@@ -1588,7 +1685,7 @@ def _overlay(base: View, hint: str, *, extra: Callable | None = None, controls: 
     return View("overlay", "Image overlay", hint, "overlay", base.fn, base.kw, base.title,
                 controls=tuple(dict.fromkeys(base.controls + OVERLAY_CONTROLS + controls)),
                 # A step's own pick (the group it focuses) sits on the plot's bar, as every pick does.
-                quick=tuple(dict.fromkeys(base.quick + controls)),
+                quick=tuple(dict.fromkeys(base.quick + controls)), on_plot=base.on_plot,
                 defaults={**base.defaults, **OVERLAY_DEFAULTS, **(defaults or {})}, kind="embedding",
                 when=lambda c: c.linked and bool(c.images) and base_when(c) and (when is None or when(c)),
                 overlay=extra or (lambda c, o: {}))
@@ -1836,21 +1933,14 @@ def _with_overlay(family, hint, **kw):
     CATALOGUE[family] = tuple(out)
 
 
-def _distance_links(c, o):
-    """Spatial distance: a line from each cell to the nearest cell of the kind measured to (`links.bin`)."""
-    target = _clean(o, "target") or (c.kinds[0] if c.kinds else None)
-    if not (o.get("links") and target and c.source):
-        return {}
-    chosen = _clean(o, "from") or []
-    source = chosen[0] if isinstance(chosen, list) and len(chosen) == 1 else None
-    return {"links": {"column": c.source, "source": source, "target": target}}
-
-
 _with_overlay("groups", "Each group's cells on the image, outlined or filled", controls=("group",))
 _with_overlay("embedding", "The UMAP's colors on the image")
 _with_overlay("neighborhoods", "Each neighborhood on the image", defaults={"mask": "filled"}, controls=("group",))
-_with_overlay("distance", "Distance to one kind on the image, with the nearest links",
-              extra=_distance_links, controls=("links",), defaults={"links": False})
+# A pair is read from its colours: each cell a dot, the mask's outlines one click away (owner, 2026-12-11).
+_with_overlay("distance", "One pair on the image: each cell by its distance to the nearest of a type",
+              defaults={"mask": "centroids"})
+_with_overlay("interaction", "One pair on the image: the cells with a neighbor of the other type",
+              defaults={"mask": "centroids"})
 _with_overlay("proximity", "The cells the zone reaches, on the image")
 _with_overlay("aggregates", "Each patch on the image", defaults={"mask": "filled"})
 _with_overlay("hotspots", "Hot and cold cells on the image")
@@ -1882,15 +1972,6 @@ def _marker_channel(c, o):
     return {"channels": [marker] if marker else [], "legend": "scale"}
 
 
-def _pair_edges(c, o):
-    """Cell-cell interaction: the chosen pair's neighbors, as the step scored them, joined by a line."""
-    a = (_clean(o, "from") or [None])[0] if isinstance(_clean(o, "from"), list) else None
-    b = (_clean(o, "to") or [None])[0] if isinstance(_clean(o, "to"), list) else None
-    if not (o.get("edges") and c.graph and c.source):
-        return {}
-    return {"edges": {"column": c.source, "a": a or "", "b": b or a or "", **c.graph}}
-
-
 _add_overlay("expression", View("tissue", "Tissue map", "", "map", "spatialScatterPlot", _marker_map,
                                 lambda c, o: f"{_marker_shown(c, o)} in " + (_one(c, o) or "the tissue"),
                                 controls=("markerA", "image", "layer", "points"), quick=("markerA", "image"),
@@ -1899,10 +1980,6 @@ _add_overlay("expression", View("tissue", "Tissue map", "", "map", "spatialScatt
                                 when=lambda c: bool(c.markers) and not c.compared),
              "One marker's values on the cells, over its own stain", extra=_marker_channel,
              defaults={"mask": "filled"})
-_add_overlay("interaction", _map("", lambda c, o: f"{_said_first(c.source)}", lambda c, o: c.source,
-                                 when=lambda c: bool(c.images) and bool(c.source)),
-             "The cell types on the image, the chosen pair's neighbors joined", extra=_pair_edges,
-             controls=("from", "to", "edges"), defaults={"edges": True})
 _add_overlay("composition", _map("", lambda c, o: f"{_said_first(c.source)}", lambda c, o: c.source,
                                  when=lambda c: bool(c.images) and bool(c.source) and not c.per),
              "Each kind of cell on the image")
@@ -2048,6 +2125,12 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "related_markers", "tree_from", "cut", "apart", "joined", "group_names", "prior",
          # An Image overlay's (`_overlay`).
          "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines",
+         # A pair on the tissue (`pair_spec`).
+         "pair_from", "pair_to", "pair_density",
+         # The colour range a person set on a pair map (`range` above, a distance's) and on its density.
+         "heat_range",
+         # A pair's Image overlay with its image off: the cells alone (scimapEmbed.js `imageMode`).
+         "imagemode",
          # The groups a legend click hid on the page: a download leaves them out (figures.hide_groups).
          "hidden"}
 
@@ -2101,8 +2184,18 @@ def clean_panels(tool_id, panels) -> list[dict]:
         if pid in seen:
             continue
         seen.add(pid)
-        out.append({"id": pid, "view": panel["view"], "opts": clean_opts(panel.get("opts"))})
+        kept = {"id": pid, "view": panel["view"], "opts": clean_opts(panel.get("opts"))}
+        back = panel.get("back")
+        if isinstance(back, dict) and back.get("view") in known:
+            # The heatmap a pair map was opened from ("See in tissue"), so Back to heatmap returns to it as it was.
+            kept["back"] = {"view": back["view"], "opts": clean_opts(back.get("opts"))}
+        out.append(kept)
     return out
+
+
+def back_of(panel) -> dict:
+    """`{"back": ...}` for a panel opened from a heatmap ("See in tissue"), else nothing: what the page is sent."""
+    return {"back": panel["back"]} if panel.get("back") else {}
 
 
 def panels_of(cell, c: Ctx | None = None) -> list[dict]:
@@ -2161,6 +2254,8 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         out["scatter"] = scatter_spec(view.fn, kwargs, c, o)
         if view.overlay is not None and view.fn == "spatialScatterPlot":
             out["scatter"]["overlay"] = overlay_spec(view, c, o)
+        if c.tool in PAIR_TOOLS and view.id in ("tissue", "overlay"):
+            out["scatter"]["pair"] = pair_spec(c, o)
     if "layer" in view.controls or view.fn in ("heatmap", "dotplot", "rankFeatures"):
         # The view spec the page, the download and Figure Builder draw from.
         r = resolve(c, o)
@@ -2258,7 +2353,7 @@ def catalogue(tool_id, c: Ctx) -> dict:
         hint = lexicon.fill(v.hint.replace("{coord_unit}", c.unit), c.mode)
         views.append({
             "id": v.id, "name": v.name, "hint": hint, "icon": v.icon, "kind": v.kind, "cost": v.cost,
-            "controls": names, "quick": list(v.quick), "defaults": given,
+            "controls": names, "quick": list(v.quick), "defaults": given, "on_plot": list(v.on_plot),
             "axes": {axis: {"role": role, **roles.get(role, {})} for axis, role in v.axes.items()},
             # Only actions that land on a view this step offers (PR-4: a drill entry always draws).
             "actions": [dict(a, view=_in_place(a["view"], offered_ids)) if a.get("view") else dict(a)

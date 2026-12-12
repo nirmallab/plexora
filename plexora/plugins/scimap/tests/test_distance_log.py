@@ -55,9 +55,11 @@ def test_every_distance_view_offers_linear_log_on_its_own_bar():
     scale = cat["controls"]["scale"]
     assert scale["type"] == "segment" and [x["label"] for x in scale["choices"]] == ["Linear", "Log"]
     assert scale["section"] == "statistic", "under the sidebar's Display"
-    # Linear stays the default everywhere.
-    for vid in ("matrix", "distribution", "byimage", "tissue"):
+    # Linear stays the default on the heatmaps and the distribution; the pair map opens on Log (owner's review of
+    # the pair mock-ups, 2026-12-11: the closest cells, the darkest colour, vanish on a linear scale).
+    for vid in ("matrix", "distribution", "byimage"):
         assert "scale" not in (by_id[vid].get("defaults") or {}), vid
+    assert by_id["tissue"]["defaults"]["scale"] == "log"
     # Gradients: its Against distance view, on distance along x.
     g = _ctx("gradients", "grad", "kmeans", {"reference": "0"})
     g.features = ["CD3", "CD20"]
@@ -101,7 +103,7 @@ def test_the_tissue_map_colours_by_log1p_on_the_page_and_scimap_pros_call_is_unc
     assert log["scatter"]["color"] == "dist:1"
     line = figures.call_text(log)
     assert "_scale" not in line.split("#")[0] and line.endswith("# colours on a log scale (log1p)")
-    plain = views.spec("distance", tissue, c, {"target": "1"})
+    plain = views.spec("distance", tissue, c, {"target": "1", "scale": "linear"})
     assert "_scale" not in plain["kwargs"] and "scale" not in plain["scatter"]
     # Every other tissue map is as it was.
     other = views.context("cluster", {"label": "kmeans", "inputs": {}}, WORK)
@@ -263,7 +265,7 @@ def test_the_log_tissue_map_download_colours_by_log1p(distance_file, monkeypatch
     assert bar.ax.get_ylabel().endswith(", log scale")
     labels = [t.get_text() for t in bar.ax.get_yticklabels() if t.get_text()]
     assert labels and all(t.replace(",", "").replace(".", "").isdigit() for t in labels), labels
-    plain = _export_figure(monkeypatch, distance_file, "tissue", {"target": "1"})
+    plain = _export_figure(monkeypatch, distance_file, "tissue", {"target": "1", "scale": "linear"})
     assert not any(isinstance(c.norm, FuncNorm) for a in plain.axes for c in a.collections)
 
 
@@ -291,7 +293,7 @@ def test_the_embed_colours_by_log1p_only_when_the_spec_asks():
             const view = { gl: { n: 4, setShown() {}, setColors(c) { rgba = c; } }, glass: false,
                 colorMeta: meta, colorValues: meta.kind === "category" ? new Uint16Array([0, 1, 0, 1]) : new Float32Array([0, 9, 99, 999]),
                 scatter: scale ? { scale } : {}, chosenOpacity: () => null, hiddenSet: () => new Set(),
-                isContinuous: P.isContinuous, logScale: P.logScale, rampLut: P.rampLut };
+                isContinuous: P.isContinuous, logScale: P.logScale, rampLut: P.rampLut, colorRange: (r) => r };
             P.paintColors.call(view);
             return [0, 1, 2, 3].map((i) => rgba[i * 4]);
         };
@@ -314,7 +316,7 @@ def test_the_log_legend_reads_in_real_units():
             const legend = new Node("div");
             const view = { colorMeta: { kind: "number", column: "dist:1", range: [5, 500] }, legend, legendCol: null,
                 settings: {}, gl: { n: 4 }, scatter: scale ? { scale } : {}, selVersion: 0,
-                isContinuous: P.isContinuous, logScale: P.logScale, selectionMeans: () => null,
+                isContinuous: P.isContinuous, logScale: P.logScale, pairLegendTitle: P.pairLegendTitle, colorRange: (r) => r, scaleAdjust: () => null, hasPair: () => false, selectionMeans: () => null,
                 cmapName: () => "viridis", rampStops: () => ["#000000", "#ffffff"] };
             P.paintLegend.call(view);
             return { ticks: find(legend, "sm-emb-tick").map((t) => ({ text: t.textContent, left: t.style.left })),
@@ -330,3 +332,18 @@ def test_the_log_legend_reads_in_real_units():
     assert np.allclose(lefts, expect, atol=0.1)
     assert log["ends"] == ["5.0", "500.0"] and log["tip"].endswith(", log scale")
     assert got["linear"]["ticks"] == [] and not got["linear"]["tip"].endswith("log scale")
+
+
+def test_a_pair_density_keeps_its_total():
+    """The density surface is a count spread out: its bins add up to the partner counts it was made of, so the
+    key's "neighbor pairs per 100 × 100 µm" is a real number (the blur's kernel is not normalised)."""
+    got = node("""
+        const n = 400, xy = new Float32Array(2 * n), counts = new Uint16Array(n);
+        for (let i = 0; i < n; i += 1) { xy[2 * i] = 300 + (i % 20) * 20; xy[2 * i + 1] = 300 + Math.floor(i / 20) * 20; counts[i] = i % 4; }
+        const s = E.densitySurface(xy, n, [0, 1000, 0, 1000], counts);
+        let total = 0; for (const v of s.grid) total += v;
+        let want = 0; for (const c of counts) want += c;
+        console.log(JSON.stringify({ total, want }));
+    """)
+    assert got["want"] == 600
+    assert abs(got["total"] - got["want"]) / got["want"] < 0.01

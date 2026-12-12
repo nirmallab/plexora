@@ -161,6 +161,12 @@ def _describe_derived(name, body) -> dict:
                       description=body.get("description"),
                       colors=dict(body.get("colors") or {}),
                       fingerprint=body.get("fingerprint"))
+    if body.get("hidden"):
+        # The levels the provider leaves out at first (a pair's "Other"): the legend can show them again.
+        descriptor["hidden"] = [str(level) for level in body["hidden"] if isinstance(level, (str, int, float))]
+    if body.get("layers"):
+        # What the annotation draws besides its colours (cellExplorerAnnotationLayers.js).
+        descriptor["layers"] = [dict(layer) for layer in body["layers"] if isinstance(layer, dict)]
     # Labels, whatever the count: a status is never a scale.
     if descriptor.get("kind") != "categorical":
         descriptor.update(kind="categorical", ambiguous=False,

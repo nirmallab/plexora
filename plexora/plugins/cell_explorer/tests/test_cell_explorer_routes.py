@@ -303,3 +303,126 @@ def test_a_newer_stored_document_is_refused_rather_than_overwritten(client):
 def test_a_body_that_is_not_an_object_is_refused(client):
     assert client.post("/plugins/cell_explorer/api/state",
                        json=["nope"]).status_code == 400
+
+
+def test_a_derived_columns_provider_colours_are_kept_with_its_settings():
+    """`seeded` (the provider's colours as last seen) survives the store, so a level the user never recoloured
+    follows the provider after a reload; anything not a colour is dropped."""
+    from plexora.plugins.cell_explorer.server import state
+
+    entry = state._categorical_entry({"colors": {"A": "#ff0000"}, "hidden": [], "seeded": {"A": "#ff0000", "B": 3}})
+    assert entry == {"colors": {"A": "#ff0000"}, "hidden": [], "seeded": {"A": "#ff0000"}}
+    assert "seeded" not in state._categorical_entry({"colors": {}, "hidden": []})
+
+
+def test_a_providers_hidden_levels_are_kept_with_its_settings():
+    """`seededHidden` (the levels the provider hid, as last seen) survives the store, so a level it stops hiding is
+    shown again after a reload; anything not a label is dropped."""
+    from plexora.plugins.cell_explorer.server import state
+
+    entry = state._categorical_entry({"colors": {}, "hidden": ["Other"], "seededHidden": ["Other", None]})
+    assert entry == {"colors": {}, "hidden": ["Other"], "seededHidden": ["Other"]}
+    assert "seededHidden" not in state._categorical_entry({"colors": {}, "hidden": []})
+
+
+def test_a_providers_hidden_levels_follow_the_provider_until_the_user_chooses():
+    """SCIMAP's pair hides "Other" (the cells the image keeps): hidden when the provider starts hiding it, shown
+    again when it stops (a plain step's colours), and a level shown by hand in between stays shown."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        import pytest
+
+        pytest.skip("node is not installed")
+    source = (Path(__file__).resolve().parents[1] / "static" / "cellExplorerState.js").read_text(encoding="utf-8")
+    script = source + """
+        const s = new CellExplorerState();
+        const at = (hidden) => { s.descriptors = [{ name: "scimap", hidden }]; return s.categorical("scimap").hidden.slice(); };
+        const out = { first: at(["Other"]) };
+        s.setHidden("scimap", "Other", false);
+        out.shownByHand = at(["Other"]);
+        out.stopped = at(undefined);
+        out.again = at(["Other"]);
+        console.log(JSON.stringify(out));
+    """
+    done = subprocess.run([node, "-"], input=script, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    import json
+
+    got = json.loads(done.stdout)
+    assert got == {"first": ["Other"], "shownByHand": [], "stopped": [], "again": ["Other"]}
+
+
+def test_a_level_the_provider_drops_takes_its_colour_again_when_it_returns():
+    """SCIMAP's one annotation is whichever pair was sent last. A distance pair, then an interaction pair, then
+    the distance pair again: its levels take the provider's colours of the third time (the lifted ramp), not the
+    first time's, which stood as a choice nobody made. A colour the user chose survives the round trip."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        import pytest
+
+        pytest.skip("node is not installed")
+    source = (Path(__file__).resolve().parents[1] / "static" / "cellExplorerState.js").read_text(encoding="utf-8")
+    script = source + """
+        const s = new CellExplorerState();
+        const at = (colors) => { s.descriptors = [{ name: "scimap", colors }]; return Object.assign({}, s.categorical("scimap").colors); };
+        at({ "near": "#48186a", "far": "#fde725", "Other": "#c9ced8" });
+        s.categorical("scimap").colors["far"] = "#ff0000";
+        at({ "T, next to B": "#aa4499", "Other": "#c9ced8" });
+        console.log(JSON.stringify(at({ "near": "#33638d", "far": "#fde725", "Other": "#c9ced8" })));
+    """
+    done = subprocess.run([node, "-"], input=script, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    got = json.loads(done.stdout)
+    assert got["near"] == "#33638d"
+    assert got["far"] == "#ff0000"
+    assert "T, next to B" not in got
+
+
+def test_a_changed_column_is_read_again_not_from_the_cache():
+    """SCIMAP sends its one annotation for another pair under the same name. The catalogue came back with the new
+    levels while the cached codes were the old pair's, so each code painted another level's cells: one Treg row
+    shown lit every cell of the image. A change names the column, and its cached values go before it is read."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        import pytest
+
+        pytest.skip("node is not installed")
+    source = (Path(__file__).resolve().parents[1] / "static" / "cellExplorerAnalysisBridge.js").read_text(encoding="utf-8")
+    script = source + """
+        const calls = [];
+        const controller = {
+            state: { column: "scimap", descriptors: [{ name: "scimap", derived: true }, { name: "phenotype" }] },
+            api: { forget: (c) => calls.push("forget " + c) },
+            fetchCatalogue: async () => { calls.push("catalogue"); },
+            select: async (c) => { calls.push("select " + c); },
+            render: () => {},
+        };
+        const bridge = new CellExplorerAnalysisBridge(controller);
+        (async () => {
+            await bridge.onChanged({ detail: { plugin: "core", kind: "dataset.changed", payload: { sections: ["obs:scimap"] } } });
+            calls.push("|");
+            await bridge.colorBy("scimap");
+            calls.push("|");
+            await bridge.colorBy("phenotype");
+            console.log(JSON.stringify(calls));
+        })();
+    """
+    done = subprocess.run([node, "-"], input=script, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == ["forget scimap", "catalogue", "select scimap", "|",
+                                       "catalogue", "forget scimap", "select scimap", "|",
+                                       "catalogue", "select phenotype"]

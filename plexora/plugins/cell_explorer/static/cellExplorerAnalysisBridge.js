@@ -65,6 +65,11 @@ class CellExplorerAnalysisBridge {
             throw new Error(`no column "${name}" in this table`
                 + (listed ? ` (it has: ${listed}${columns.length > 12 ? ", ..." : ""})` : ""));
         }
+        // A plugin's derived column (SCIMAP's pair) can change its levels under the same name: its codes are
+        // read again with the levels just read, never the cached ones of the levels before.
+        if ((this.controller.state.descriptors || []).some((d) => d.name === name && d.derived)) {
+            this.controller.api?.forget?.(name);
+        }
         await this.controller.select(name, { persist: false });
         this.controller.render?.();
         return { column: name, selected: this.controller.state.column === name };
@@ -88,6 +93,10 @@ class CellExplorerAnalysisBridge {
         if (detail.plugin !== "core" || detail.kind !== "dataset.changed") return;
         const sections = ((detail.payload || {}).sections || []).map(String);
         const current = this.controller.state.column;
+        // The named columns' cached values go first: a column whose levels changed (SCIMAP's one annotation,
+        // sent for another pair) came back with the new levels and the old codes, and each code then painted
+        // the cells of another level (one Treg cell's row lit every cell of the image).
+        sections.filter((s) => s.startsWith("obs:")).forEach((s) => this.controller.api?.forget?.(s.slice(4)));
         try {
             await this.controller.fetchCatalogue();
             if (current && sections.includes(`obs:${current}`) && this.known().includes(current)) {

@@ -453,7 +453,10 @@ window.ScimapInspector = (function () {
             const display = [];
             const dataKeys = [];
             const displayKeys = [];
+            // A control the plot draws itself (`on_plot`: a pair map's From → To and layers) is set there only.
+            const onPlot = new Set(view.on_plot || []);
             (view.controls || []).forEach((key) => {
+                if (onPlot.has(key)) return;
                 const c = V().control(s, key);
                 if (!c) return;
                 const made = this.control(s, p, key, c);
@@ -633,26 +636,27 @@ window.ScimapInspector = (function () {
                 return { name: now.p.id, view: now.p.view, opts: now.p.opts, title: now.view.name };
             };
             const formats = view.kind === "table" || view.kind === "rows" || view.kind === "related" ? [] : ["png", "svg", "pdf"];
-            const tiles = formats.map((fmt) => h("button.sm-insp-format", { type: "button",
-                "data-tooltip": fmt.toUpperCase() + ", drawn by SCIMAP Pro",
-                onclick: () => this.ctx.figureFile(cell, entry(), fmt) }, icon("download", "xs"), h("span", null, fmt.toUpperCase())));
-            // An Image overlay: the image with the cells on it, as drawn on the page (SCIMAP Pro's download above
-            // is the map alone).
+            // An Image overlay: every download is the picture on the page -- the image, the cells, the links and
+            // the density, without the controls -- not SCIMAP Pro's map alone (owner, 2026-12-11).
             const embed = view.id === "overlay" ? this.embedOf(cur) : null;
-            if (embed && embed.exportPng) {
-                tiles.unshift(h("button.sm-insp-format", { type: "button",
-                    "data-tooltip": "The image with the cells on it, as on the page, without the controls",
-                    onclick: async () => {
-                        const blob = await embed.exportPng();
-                        if (!blob) return;
-                        const url = URL.createObjectURL(blob);
-                        const a = h("a", { href: url, download: (cur.view.name || "overlay").replace(/[^\w.-]+/g, "_") + ".png" });
-                        document.body.append(a);
-                        a.click();
-                        a.remove();
-                        setTimeout(() => URL.revokeObjectURL(url), 4000);
-                    } }, icon("download", "xs"), h("span", null, "Image PNG")));
-            }
+            const onPage = Boolean(embed && embed.exportFile);
+            const tiles = formats.map((fmt) => h("button.sm-insp-format", { type: "button",
+                "data-tooltip": onPage ? ({ png: "PNG: the map as on the page, with its legend",
+                    svg: "SVG: the map as a picture; its scale bar and legend editable",
+                    pdf: "PDF: the map as a picture; its scale bar and legend editable, each on its own layer" })[fmt]
+                    : fmt.toUpperCase() + ", drawn by SCIMAP Pro",
+                onclick: async () => {
+                    if (!onPage) { this.ctx.figureFile(cell, entry(), fmt); return; }
+                    const now = this.embedOf(V().current() || cur) || embed;
+                    const blob = await now.exportFile(fmt);
+                    if (!blob) return;
+                    const url = URL.createObjectURL(blob);
+                    const a = h("a", { href: url, download: (cur.view.name || "overlay").replace(/[^\w.-]+/g, "_") + "." + fmt });
+                    document.body.append(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 4000);
+                } }, icon("download", "xs"), h("span", null, fmt.toUpperCase())));
             tiles.push(h("button.sm-insp-format", { type: "button", "data-tooltip": "The plotted numbers",
                 onclick: async () => {
                     const now = V().current() || cur;
@@ -745,7 +749,11 @@ window.ScimapInspector = (function () {
                     refill();
                     if (strip) strip.set(embed.cmapName());
                     if (cmapRow) cmapRow.hidden = !continuous();
+                    if (colorRow) colorRow.hidden = paired();
                 };
+                // A pair map is coloured by its pair (From and To below), not by a column.
+                const paired = () => Boolean(embed.hasPair && embed.hasPair());
+                let colorRow = null;
                 // Drawn before the embedding has read its columns: fill in when it has.
                 if (embed.root) {
                     embed.root.addEventListener("sm-emb-columns", refill);
@@ -755,7 +763,9 @@ window.ScimapInspector = (function () {
                         embed.root.removeEventListener("sm-emb-display", follow);
                     };
                 }
-                data.push(this.row("Color by", picker.root));
+                colorRow = this.row("Color by", picker.root);
+                colorRow.hidden = paired();
+                data.push(colorRow);
                 this.picker = picker;
                 this.updaters.push(() => picker.setValue(embed.state && embed.state.column));
                 display.push(this.row("Point size", this.slider({ min: 0.3, max: 3, step: 0.1, unit: "×", label: "Point size" },
@@ -766,7 +776,7 @@ window.ScimapInspector = (function () {
             // The view's own settings beside them: a distance map's kind of
             // cell, a gene map's gene, the image (Color by, point size and the colour map are above).
             const { s, p, view } = cur;
-            (view.controls || []).filter((k) => k !== "color" && k !== "points" && k !== "cmap").forEach((key) => {
+            (view.controls || []).filter((k) => k !== "color" && k !== "points" && k !== "cmap" && !(view.on_plot || []).includes(k)).forEach((key) => {
                 const c = V().control(s, key);
                 const made = c && this.control(s, p, key, c);
                 // A distance map's Linear / Log is how it is drawn: under Display, as on the other distance views.

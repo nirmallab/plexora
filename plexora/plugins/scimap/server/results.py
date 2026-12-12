@@ -2321,6 +2321,32 @@ def hotspots_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
+#: Labels that name no cell type: an interaction map does not open on them.
+_NOT_A_TYPE = {"unknown", "other", "unassigned", "none", "nan", ""}
+
+
+def interaction_top(path, label, *, least=10):
+    """The pair of two cell types the Cell-cell interaction step found most enriched against chance: the highest
+    median `logRatio` over the images where the pair met at least `least` times. Its Image overlay and Tissue map
+    open on it (owner, 2026-12-11: the overlay opened on every type, which drew no pair). None when nothing
+    qualifies."""
+    frame = _uns_frame(path, label)
+    if not hasattr(frame, "columns") or not {"phenotype", "neighbour_phenotype", "logRatio"} <= set(frame.columns):
+        return None
+    a = frame["phenotype"].astype(str)
+    b = frame["neighbour_phenotype"].astype(str)
+    keep = (a != b) & ~a.str.lower().isin(_NOT_A_TYPE) & ~b.str.lower().isin(_NOT_A_TYPE)
+    if "observed" in frame.columns:
+        keep &= frame["observed"].astype(float) >= least
+    ratio = frame["logRatio"].astype(float)
+    keep &= np.isfinite(ratio.to_numpy())
+    if not keep.any():
+        return None
+    median = ratio[keep].groupby([a[keep], b[keep]], sort=False).median()
+    best = median.idxmax()
+    return (str(best[0]), str(best[1])) if median[best] > 0 else None
+
+
 def hotspots_top(path, label):
     """The cell type or marker the Hotspots headline names first: its tissue map opens on it."""
     from plexora.plugins.scimap.server import headlines

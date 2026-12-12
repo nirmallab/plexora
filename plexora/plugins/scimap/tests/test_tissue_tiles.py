@@ -195,8 +195,27 @@ def _clustered(client, nb):
     return cluster, next(c for c in view["notebook"]["cells"] if c["id"] == cluster)["run"]["effective"]["label"]
 
 
-def test_edges_and_nearest_links_are_the_pairs_a_kd_tree_finds(prepared):
-    from scipy.spatial import cKDTree
+def _ran(client, nb, tool, params):
+    """A step added and run: its id and effective call."""
+    cid = _ok(client.patch(f"{API}/{nb}", json={"ops": [{"op": "add_cell", "tool": tool,
+                                                         "params": params}]}))["created"][0]
+    _ok(client.post(f"{API}/{nb}/cells/{cid}/run", json={}))
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        view = _ok(client.get(f"{API}/{nb}"))["view"]
+        cell = next(c for c in view["notebook"]["cells"] if c["id"] == cid)
+        if cell["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.2)
+    assert cell["state"] == "done", cell
+    return cid, cell["run"]["effective"]
+
+
+def test_a_pair_on_the_tissue_is_what_the_step_scored(prepared):
+    """Cell-cell interaction: the edges of the pair are the step's own (their count is the `observed` it stored);
+    Spatial distance: each line's length is the distance the step stored for that cell."""
+    import h5py
+    from anndata.io import read_elem
 
     client, nb, work, info = prepared
     image = work["images"][0]
@@ -205,28 +224,120 @@ def test_edges_and_nearest_links_are_the_pairs_a_kd_tree_finds(prepared):
     xy = coords[1]["xy"].reshape(-1, 2)
     groups = _unpack(client.get(f"{API}/{nb}/embedding/color", query_string={"column": label}).data)
     codes = groups[1][next(iter(groups[1]))]
-
-    meta, arrays = _unpack(client.get(f"{API}/{nb}/embedding/edges.bin",
-                                      query_string={"image": image, "radius": 80}).data)
-    pairs = arrays["pairs"].reshape(-1, 2)
-    expected = cKDTree(xy).query_pairs(80, output_type="ndarray")
-    assert meta["n"] == len(expected) == len(pairs)
-    assert np.all(np.hypot(*(xy[pairs[:, 0]] - xy[pairs[:, 1]]).T) <= 80 + 1e-4)
-
     cats = groups[0]["categories"]
-    meta, arrays = _unpack(client.get(f"{API}/{nb}/embedding/edges.bin", query_string={
-        "image": image, "radius": 80, "column": label, "a": cats[0], "b": cats[1]}).data)
-    pairs = arrays["pairs"].reshape(-1, 2)
-    assert len(pairs) and np.all(codes[pairs[:, 0]] != codes[pairs[:, 1]])
 
-    meta, arrays = _unpack(client.get(f"{API}/{nb}/embedding/links.bin", query_string={
-        "image": image, "column": label, "source": cats[0], "target": cats[1]}).data)
-    pairs, dist = arrays["pairs"].reshape(-1, 2), arrays["distance"]
-    src = np.flatnonzero(codes == 0)
-    dst = np.flatnonzero(codes == 1)
-    want, _idx = cKDTree(xy[dst]).query(xy[src])
-    assert meta["n"] == len(src) and np.allclose(np.sort(dist), np.sort(want), atol=1e-3)
+    cid, eff = _ran(client, nb, "interaction", {"source": label, "radius": 80, "permutations": 10})
+    got = client.get(f"{API}/{nb}/cells/{cid}/pair.bin", query_string={"image": image, "from": cats[0],
+                                                                         "to": cats[1]})
+    meta, arrays = _unpack(got.data)
+    with h5py.File(work["path"], "r") as f:
+        stored = read_elem(f["uns"][eff["label"]])
+    row = stored[(stored["image"].astype(str) == str(image)) & (stored["phenotype"].astype(str) == cats[0])
+                 & (stored["neighbour_phenotype"].astype(str) == cats[1])]
+    assert meta["observed"] == int(row["observed"].iloc[0]) > 0
+    pairs = arrays["pairs"].reshape(-1, 2)
+    assert meta["lines"] == len(pairs) == meta["observed"], "a radius graph: one line per scored pair of two types"
+    assert np.all(np.hypot(*(xy[pairs[:, 0]] - xy[pairs[:, 1]]).T) <= 80 + 1e-4)
+    ends = np.sort(codes[pairs], axis=1)
+    assert np.all(ends == [0, 1])
+    flag = arrays["flag"]
+    from_ends = np.where(codes[pairs[:, 0]] == 0, pairs[:, 0], pairs[:, 1])
+    assert int(((flag & 4) > 0).sum()) == meta["n_from_with"] == len(np.unique(from_ends))
+    assert arrays["count"].sum() == meta["observed"]
+
+    cid, eff = _ran(client, nb, "distance", {"source": label})
+    meta, arrays = _unpack(client.get(f"{API}/{nb}/cells/{cid}/pair.bin", query_string={
+        "image": image, "from": cats[0], "to": cats[1], "lines": "1"}).data)
+    pairs = arrays["pairs"].reshape(-1, 2)
+    value = arrays["value"]
+    assert meta["lines"] == len(pairs) == int(((arrays["flag"] & 1) > 0).sum())
     assert np.all(codes[pairs[:, 0]] == 0) and np.all(codes[pairs[:, 1]] == 1)
+    assert np.allclose(np.hypot(*(xy[pairs[:, 0]] - xy[pairs[:, 1]]).T), value[pairs[:, 0]], atol=1e-3)
+    # With no To: each cell's nearest other type, and that distance.
+    meta, arrays = _unpack(client.get(f"{API}/{nb}/cells/{cid}/pair.bin", query_string={
+        "image": image, "from": cats[0]}).data)
+    measured = (arrays["flag"] & 1) > 0
+    assert np.all(arrays["near"][measured] == 1) and sum(meta["shares"]) == int(measured.sum())
+
+
+def test_see_in_tissue_opens_the_viewer_with_the_same_pair(prepared):
+    """The pair map's export: the viewer colours the same cells as the map (one label each, through Cell
+    Explorer's annotation), and draws the step's own lines over the image, in the image's pixels."""
+    from plexora import api
+    from plexora.plugins.scimap.server import overlay as overlay_module
+
+    client, nb, work, info = prepared
+    _cluster_id, label = _clustered(client, nb)
+    groups = _unpack(client.get(f"{API}/{nb}/embedding/color", query_string={"column": label}).data)
+    a, b = groups[0]["categories"][:2]
+    cid, _eff = _ran(client, nb, "interaction", {"source": label, "radius": 80, "permutations": 10})
+    shown = _ok(client.post(f"{API}/{nb}/cells/{cid}/view", json={
+        "pair": {"from": a, "to": b, "links": True, "density": False, "scale": "log", "stops": ["#000000"]}}))
+    assert shown["annotation"] == "scimap"
+    public = _ok(client.get("/plugins/scimap/api/overlay"))["overlay"]
+    assert public["kind"] == "pair" and {k: public["pair"][k] for k in ("tool", "from", "to", "links", "density")} == {
+        "tool": "interaction", "from": a, "to": b, "links": True, "density": False}
+    # What the viewer's pair bar offers: every cell type for From and To, in the notebook's colours.
+    assert a in public["pair"]["choices"] and b in public["pair"]["choices"] and public["pair"]["scale"] == "log"
+    assert "work" not in public["pair"] and "effective" not in public["pair"]
+    record = overlay_module.get()
+    ds = api.project_data(shown["project"])
+    body = overlay_module.provider(ds)["scimap"]
+    values = [v for v in body["values"] if v is not None]
+    assert f"{a}, next to {b}" in body["categories"] and set(body["categories"]) <= set(body["colors"])
+    assert [layer["id"] for layer in body["layers"]] == ["links", "density"]
+    assert body["layers"][0]["on"] is True and body["layers"][1]["on"] is False
+
+    # The lines are the pair map's: as many as the step scored in the images this project shows.
+    expected = 0
+    for image in record["images_by_project"][shown["project"]]:
+        meta, _arrays = _unpack(client.get(f"{API}/{nb}/cells/{cid}/pair.bin", query_string={
+            "image": image, "from": a, "to": b}).data)
+        expected += meta["lines"]
+    got = client.get(f"/plugins/scimap/api/overlay/layer/links", query_string={"project": shown["project"]})
+    lines = np.frombuffer(got.data, dtype=np.float32).reshape(-1, 4)
+    assert len(lines) == expected > 0
+    # Each line joins two cells within the radius the step scored (the table's pixels are the step's here).
+    assert np.all(np.hypot(lines[:, 0] - lines[:, 2], lines[:, 1] - lines[:, 3]) <= 80 + 1e-3)
+    # Every cell with a partner is in a colour of its type; the labelled cells are the map's flagged ones.
+    with_partner = sum(1 for v in values if ", next to " in v)
+    assert with_partner > 0
+    density = client.get(f"/plugins/scimap/api/overlay/layer/density", query_string={"project": shown["project"]})
+    assert np.frombuffer(density.data, dtype=np.float32).size % 3 == 0
+    assert client.get("/plugins/scimap/api/overlay/layer/nope", query_string={"project": "x"}).status_code == 404
+    # Every other cell is left to the image, as on the notebook's map: hidden at first, the legend can show it.
+    if "Other" in body["categories"]:
+        assert body["hidden"] == ["Other"]
+
+    # The viewer's own pair bar: another To, Density on; the same record, drawn again with the new pair.
+    changed = _ok(client.post("/plugins/scimap/api/overlay/pair", json={"from": b, "to": a, "density": True}))["overlay"]
+    assert changed["pair"]["from"] == b and changed["pair"]["to"] == a and changed["pair"]["density"] is True
+    assert changed["title"].endswith(f"{b} \u2192 {a}")
+    assert overlay_module.get()["pair"]["range"] is None, "a colour range set for one pair goes with it"
+    body = overlay_module.provider(ds)["scimap"]
+    assert f"{b}, next to {a}" in body["categories"] and body["layers"][1]["on"] is True
+    # A cell type the column does not hold is no side; with neither side left there is no pair to show.
+    assert _ok(client.post("/plugins/scimap/api/overlay/pair", json={"to": "no such type"}))["overlay"]["pair"]["to"] is None
+    assert client.post("/plugins/scimap/api/overlay/pair", json={"from": None, "to": None}).status_code == 400
+
+
+def test_a_pair_map_opened_from_a_heatmap_keeps_the_way_back(prepared):
+    """See in tissue keeps the heatmap it came from (`back`), saved with the panel, so a reload still returns."""
+    client, nb, work, info = prepared
+    _cluster_id, label = _clustered(client, nb)
+    cid, _eff = _ran(client, nb, "interaction", {"source": label, "radius": 80, "permutations": 10})
+    back = {"view": "matrix", "opts": {"order": "cluster"}}
+    _ok(client.patch(f"{API}/{nb}", json={"ops": [{"op": "set_views", "id": cid, "views": [
+        {"id": "a", "view": "overlay", "opts": {"pair_from": "*", "pair_to": "*"}, "back": back}]}]}))
+    figures = _ok(client.get(f"{API}/{nb}/cells/{cid}/figures"))["figures"]
+    first = figures["figures"][0]
+    assert first["view"] == "overlay" and first["back"]["view"] == "matrix"
+    actions = next(v for v in figures["catalogue"]["views"] if v["id"] == "matrix")["actions"]
+    assert actions[0]["label"] == "See in tissue" and actions[0]["view"] == "overlay" and actions[0]["pair"] is True
+    # A back to a view the step does not have is dropped.
+    _ok(client.patch(f"{API}/{nb}", json={"ops": [{"op": "set_views", "id": cid, "views": [
+        {"id": "a", "view": "overlay", "opts": {}, "back": {"view": "nope"}}]}]}))
+    assert "back" not in _ok(client.get(f"{API}/{nb}/cells/{cid}/figures"))["figures"]["figures"][0]
 
 
 def test_a_linked_step_offers_its_image_overlay_and_its_spec_says_how_to_draw_it(prepared):
@@ -290,10 +401,29 @@ def test_every_family_with_cells_in_place_has_an_overlay_and_each_reads_its_own_
     spec = views.spec("expression", overlay, c, {"markerA": "CD8"})
     assert spec["scatter"]["color"] == "CD8" and spec["scatter"]["overlay"]["channels"] == ["CD8"]
     c = views.Ctx(tool="interaction", label="co", source="phenotype", image="imageid", images=["A"], markers=[],
-                  columns={}, layer="raw", log=None, x="X", y="Y", linked=True, graph={"radius": 30.0})
+                  columns={"phenotype": {"categories": ["B", "T"]}}, layer="raw", log=None, x="X", y="Y",
+                  linked=True, graph={"radius": 30.0})
     overlay = next(v for v in views.CATALOGUE["interaction"] if v.id == "overlay")
-    spec = views.spec("interaction", overlay, c, {"from": ["T"], "to": ["B"], "edges": True})
-    assert spec["scatter"]["overlay"]["edges"] == {"column": "phenotype", "a": "T", "b": "B", "radius": 30.0}
+    spec = views.spec("interaction", overlay, c, {"pair_from": "T", "pair_to": "B"})
+    # The pair is read on the page from the step's own graph (server/pairs.py), not drawn from a second one.
+    # Density on and each cell a dot, as a pair opens (owner, 2026-12-11).
+    assert spec["scatter"]["pair"] == {"tool": "interaction", "from": "T", "to": "B", "links": True,
+                                       "density": True, "unit": c.unit}
+    assert spec["scatter"]["overlay"]["mask"] == "centroids"
+    assert spec["scatter"]["overlay"]["edges"] is None
+    # The pair's controls are drawn on the plot (scimapEmbed.js pair bar), so the sidebar leaves them out
+    # (owner, 2026-12-11: no control in two places).
+    shown = next(v for v in views.catalogue("interaction", c)["views"] if v["id"] == "overlay")
+    assert set(shown["on_plot"]) == {"pair_from", "pair_to", "links", "pair_density"}
+    c = views.Ctx(tool="distance", label="d", source="phenotype", image="imageid", images=["A"], markers=[],
+                  columns={"phenotype": {"categories": ["B", "T"]}}, layer="raw", log=None, x="X", y="Y",
+                  linked=True)
+    overlay = next(v for v in views.CATALOGUE["distance"] if v.id == "overlay")
+    spec = views.spec("distance", overlay, c, {"pair_from": "T", "pair_to": "B"})
+    # Nearest links on as a distance pair opens (owner, 2026-12-11); density is not offered for distance.
+    assert spec["scatter"]["pair"]["links"] is True and spec["scatter"]["pair"]["density"] is False
+    shown = next(v for v in views.catalogue("distance", c)["views"] if v["id"] == "overlay")
+    assert set(shown["on_plot"]) == {"pair_from", "pair_to", "scale", "links"}
 
 
 def test_a_16_bit_plane_is_rescaled_whatever_its_byte_order_or_layout():
@@ -308,3 +438,87 @@ def test_a_16_bit_plane_is_rescaled_whatever_its_byte_order_or_layout():
         out = tissue._fit_to(plane, 40, 30)  # noqa: SLF001
         assert out.shape == (30, 40)
         assert np.isfinite(out).all() and out.max() > 0
+
+
+def test_the_viewers_distance_colours_skip_the_darkest_stops():
+    """The main viewer draws a distance pair over the image: a record sent with viridis's or magma's own stops (an
+    older page) is lifted on the server as the notebook's map lifts it, and lifting twice changes nothing."""
+    from plexora.plugins.scimap.server import pairs
+
+    magma = ["#000004", "#1c1044", "#4f127b", "#812581", "#b5367a", "#e55064", "#fb8761", "#fec287", "#fcfdbf"]
+    lifted = pairs.lighter_stops(magma)
+    assert lifted[0] != "#000004" and all(pairs._luminance(s) >= pairs.LIFT_LUMINANCE for s in lifted[:1])
+    assert pairs.lighter_stops(lifted) == lifted
+    assert len(pairs.lighter_stops(["#000000", "#010101", "#020202", "#030303"])) == 3
+
+
+def test_an_interaction_pair_map_opens_on_the_most_enriched_pair(tmp_path):
+    """The interaction's Image overlay opened on every cell type, which draws no pair. It opens on the pair of two
+    named types with the highest median log ratio over the images where they met often enough (owner,
+    2026-12-11); self pairs, Unknown and pairs that met under 10 times are not picked."""
+    import anndata as ad
+    import numpy as np
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import results
+
+    rows = []
+    for image, ratios in (("A", {("B", "B"): 5.0, ("T", "B"): 1.2, ("T", "Unknown"): 3.0, ("M", "T"): 0.4, ("M", "B"): 4.0}),
+                          ("B", {("B", "B"): 5.0, ("T", "B"): 1.0, ("T", "Unknown"): 3.0, ("M", "T"): 0.8, ("M", "B"): 4.0})):
+        for (a, b), r in ratios.items():
+            rows.append({"image": image, "phenotype": a, "neighbour_phenotype": b, "observed": 3.0 if a == "M" and b == "B" else 50.0,
+                         "expected": 10.0, "logRatio": r})
+    data = ad.AnnData(np.zeros((2, 1), dtype=np.float32))
+    data.uns["co"] = pd.DataFrame(rows)
+    path = tmp_path / "w.h5ad"
+    data.write_h5ad(path)
+    assert results.interaction_top(str(path), "co") == ("T", "B")
+    data.uns["co"] = pd.DataFrame([dict(r, logRatio=-1.0) for r in rows])
+    data.write_h5ad(path)
+    assert results.interaction_top(str(path), "co") is None
+
+
+def test_a_figure_pdfs_scale_bar_and_legend_are_editable(tmp_path):
+    """The Image overlay's PDF (scimapFigureFile.js): the map is one picture (embed.figureModel), and the scale bar
+    and the legend are shapes and text, each on a named layer (optional content), so they can be edited (owner,
+    2026-12-11: cells and links stay in the picture, as shapes they break on a large image)."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    pypdf = pytest.importorskip("pypdf")
+    source = (Path(__file__).resolve().parents[1] / "static" / "scimapFigureFile.js").read_text(encoding="utf-8")
+    out = tmp_path / "fig.pdf"
+    script = """
+        globalThis.window = globalThis;
+        globalThis.document = { createElement: () => ({ getContext: () => ({ font: "", measureText: (s) => ({ width: s.length * 5 }) }) }) };
+    """ + source + """
+        const fig = { width: 300, height: 200, background: "#ffffff", layers: [
+            { name: "Map", clip: [0, 0, 200, 200], items: [{ t: "rect", x: 0, y: 0, w: 200, h: 200, color: [0, 0, 0] }] },
+            { name: "Scale bar", clip: [0, 0, 200, 200], items: [{ t: "rect", x: 16, y: 183, w: 50, h: 3, color: [255, 255, 255], alpha: 0.9 },
+                { t: "text", x: 16, y: 180, text: "100 µm", size: 11.5, color: [255, 255, 255], baseline: "bottom" }] },
+            { name: "Legend", clip: null, items: [{ t: "text", x: 210, y: 10, text: "B cell – CD4 T cell", size: 11.5, bold: true, color: [0, 0, 0], baseline: "top" },
+                { t: "dots", xs: [215], ys: [36], r: 4.5, color: [92, 65, 231], alpha: 1 },
+                { t: "lines", segs: [210, 60, 222, 60], color: [43, 50, 75], alpha: 0.8, width: 1.5 },
+                { t: "ramp", x: 210, y: 80, w: 80, h: 8, stops: ["#000000", "#ffffff"] }] },
+        ] };
+        ScimapFigureFile.pdf(fig).then(async (blob) => {
+            require("fs").writeFileSync(process.argv[2], Buffer.from(await blob.arrayBuffer()));
+        });
+    """
+    done = subprocess.run([node, "-", str(out)], input=script, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    reader = pypdf.PdfReader(str(out))
+    names = [o.get_object()["/Name"] for o in reader.trailer["/Root"]["/OCProperties"]["/OCGs"]]
+    assert names == ["Map", "Scale bar", "Legend"]
+    content = reader.pages[0].get_contents().get_data().decode("latin-1")
+    assert "(100 \\265m) Tj" in content and "(B cell \\226 CD4 T cell) Tj" in content  # text, WinAnsi
+    assert "/F2 " in content  # the legend's title in Helvetica-Bold
+    assert content.count(" c h") == 1 and "\nS\n" in content  # a swatch and a line sample, as shapes
+    text = reader.pages[0].extract_text()
+    assert "100 µm" in text and "B cell" in text

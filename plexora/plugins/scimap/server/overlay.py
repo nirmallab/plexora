@@ -84,8 +84,42 @@ def public(record) -> dict | None:
     """What the viewer script needs; no file paths."""
     if not record:
         return None
-    return {k: record.get(k) for k in ("notebook_id", "cell_id", "title", "column", "projects",
-                                       "context", "focus", "kind", "set_at", "selected", "data_id", "version")}
+    out = {k: record.get(k) for k in ("notebook_id", "cell_id", "title", "column", "projects",
+                                      "context", "focus", "kind", "set_at", "selected", "data_id", "version")}
+    if record.get("pair"):
+        # The pair as the viewer's bar shows it, and the cell types its From and To offer.
+        out["pair"] = {k: record["pair"].get(k) for k in ("tool", "from", "to", "links", "density", "scale", "choices",
+                                                          "colors")}
+    return out
+
+
+def change_pair(changes) -> dict | None:
+    """The pair the viewer shows, changed from the viewer's own bar (`{from, to, links, density, scale}`, any of
+    them): the same record, the new pair, drawn again. None when the overlay is no pair."""
+    record = get()
+    if not record or record.get("kind") != "pair" or not isinstance(changes, dict):
+        return None
+    pair = dict(record["pair"])
+    choices = [str(c) for c in pair.get("choices") or []]
+    for key in ("from", "to"):
+        if key in changes:
+            value = changes[key]
+            pair[key] = str(value) if isinstance(value, str) and value in choices else None
+    for key in ("links", "density"):
+        if key in changes:
+            pair[key] = bool(changes[key])
+    if "scale" in changes:
+        pair["scale"] = "log" if changes["scale"] == "log" else "linear"
+    if pair.get("from") != record["pair"].get("from") or pair.get("to") != record["pair"].get("to"):
+        # A colour range set for one pair says nothing about another.
+        pair["range"] = None
+    if pair.get("tool") != "interaction":
+        pair["density"] = False
+    if not (pair.get("from") or pair.get("to")):
+        return None
+    side = lambda v: v or "every cell type"  # noqa: E731
+    name = str(record.get("title") or "").split(":")[0] or "Pair"
+    return put({**record, "pair": pair, "title": f"{name}: {side(pair.get('from'))} \u2192 {side(pair.get('to'))}"})
 
 
 def colors_for(categories) -> dict:
@@ -143,7 +177,14 @@ def _build(ds, record, stamp):
 
         if sharing.workspace_id(path) != record["workspace"]:
             return {}
-    if record.get("kind") == "selection":
+    layers = None
+    if record.get("kind") == "pair":
+        drawn = _pair_values(record, shown, mine)
+        if drawn is None:
+            return {}
+        values, categories, colors = drawn
+        layers = _pair_layers(record, ds)
+    elif record.get("kind") == "selection":
         chosen = selected_rows(record, path, image_col, cell_col, len(images))
         if chosen is None:
             return {}
@@ -179,7 +220,152 @@ def _build(ds, record, stamp):
         "values": out_values, "categories": present,
         "colors": {c: colors[c] for c in present},
         "fingerprint": f"{record.get('set_at')}|{stamp}",
-        "description": "the result of a SCIMAP notebook step"}}
+        "description": "the result of a SCIMAP notebook step",
+        # A pair leaves every other cell to the image, as the notebook's map does (the legend can show them).
+        **({"hidden": [OTHER]} if record.get("kind") == "pair" and OTHER in present else {}),
+        **({"layers": layers} if layers else {})}}
+
+
+# -- one pair of cell types (Cell-cell interaction, Spatial distance: "See in tissue", then the viewer) -----------
+
+
+def _pair_state(record, shown):
+    """`(meta, arrays)` of the pair over the image values this project shows (server/pairs.py), or None."""
+    from plexora.plugins.scimap.server import pairs
+
+    spec = record.get("pair") or {}
+    work, eff, tool = spec.get("work") or {}, spec.get("effective") or {}, spec.get("tool")
+    meta, merged, lines = None, None, []
+    for image in shown:
+        try:
+            m, got = pairs.pair(work, eff, tool, image, spec.get("from"), spec.get("to"), lines=True)
+        except (KeyError, pairs.PairError):
+            continue
+        if merged is None:
+            meta, merged = m, {k: v.copy() for k, v in got.items() if k != "pairs"}
+        else:
+            hit = got["flag"] > 0
+            merged["flag"] |= got["flag"]
+            for k in ("count", "value", "near"):
+                if k in got:
+                    merged[k][hit] = got[k][hit]
+        if got["pairs"].size:
+            lines.append(got["pairs"].reshape(-1, 2))
+    if merged is None:
+        return None
+    merged["pairs"] = np.concatenate(lines) if lines else np.zeros((0, 2), dtype=np.int32)
+    return meta, merged
+
+
+def _pair_values(record, shown, mine):
+    """The pair as one label per working-file row (pairs.viewer_labels), drawn as the notebook drew it."""
+    from plexora.plugins.scimap.server import embedding, pairs
+
+    state = _pair_state(record, shown)
+    if state is None:
+        return None
+    meta, arrays = state
+    spec = record["pair"]
+    cats, codes = embedding.categorical_codes(spec["work"]["path"], meta["column"])
+    from plexora.plugins.scimap.server import palette
+
+    named = {**colors_for(cats), **palette.colors(spec["work"]["path"], meta["column"]),
+             **{str(k): str(v) for k, v in (record.get("colors") or {}).items()}}
+    if isinstance(spec.get("range"), list) and len(spec["range"]) == 2:
+        meta = {**meta, "range": [float(spec["range"][0]), float(spec["range"][1])]}
+    labels, order, colors = pairs.viewer_labels(meta, arrays, cats, codes, mine, [named[c] for c in cats],
+                                                scale=spec.get("scale") or "linear", stops=spec.get("stops"))
+    return np.where(labels == None, OTHER, labels).astype(object), order, colors  # noqa: E711
+
+
+def _pair_layers(record, ds) -> list:
+    """The pair's lines and density, drawn by Cell Explorer over the image (`layers` of the annotation)."""
+    spec = record.get("pair") or {}
+    tool = spec.get("tool")
+    stamp = record.get("set_at")
+    url = lambda layer: (f"/plugins/scimap/api/overlay/layer/{layer}?project={_quote(ds.name)}"  # noqa: E731
+                         f"&set_at={stamp}")
+    out = []
+    if spec.get("from") or spec.get("to"):
+        # Switched on the viewer's pair bar (scimapViewerReturn.js), not in Cell Explorer's panel as well.
+        out.append({"id": "links", "kind": "lines", "url": url("links"), "on": bool(spec.get("links")), "switch": False,
+                    "label": "Neighbor links" if tool == "interaction" else "Nearest links",
+                    "note": ("A line for each neighbor pair the step counted." if tool == "interaction" else
+                             "A line from each cell to the nearest cell it was measured to.")})
+    if tool == "interaction" and (spec.get("from") or spec.get("to")):
+        out.append({"id": "density", "kind": "density", "url": url("density"), "on": bool(spec.get("density")),
+                    "switch": False,
+                    "label": "Density",
+                    "note": "Neighbor pairs per area: it follows how crowded the tissue is, not chance."})
+    return out
+
+
+def _quote(text):
+    from urllib.parse import quote
+
+    return quote(str(text), safe="")
+
+
+def pair_layer(ds, layer) -> bytes:
+    """One layer of the pair on screen, in the loaded image's pixels, as float32: `links` is x0, y0, x1, y1 per
+    line; `density` is x, y, count per cell with a partner. Empty when the overlay is no pair of this project."""
+    from plexora.plugins.scimap.server import results, working
+
+    record = get()
+    if not record or record.get("kind") != "pair" or ds is None or ds.name not in (record.get("projects") or []):
+        return b""
+    path = record["path"]
+    image_col = record.get("image_column") or "imageid"
+    with working.reading(path, timeout=10.0):
+        images = results.obs_column(path, image_col).astype(str)
+        shown = (record.get("images_by_project") or {}).get(ds.name) or [ds.name]
+        mine = np.isin(images, [str(v) for v in shown])
+        state = _pair_state(record, shown)
+        if state is None:
+            return b""
+        rows = _rows(ds, path, record.get("cell_column"), mine)
+    if rows is None:
+        return b""
+    xy = _table_xy(ds)
+    if xy is None:
+        return b""
+    # Working-file row -> the loaded table's row (-1: not there).
+    where = np.full(mine.size, -1, dtype=np.int64)
+    where[np.flatnonzero(mine)] = rows
+    _, arrays = state
+    if layer == "links":
+        pairs = arrays["pairs"]
+        if not len(pairs):
+            return b""
+        i, j = where[pairs[:, 0]], where[pairs[:, 1]]
+        ok = (i >= 0) & (j >= 0) & (i < len(xy)) & (j < len(xy))
+        out = np.concatenate([xy[i[ok]], xy[j[ok]]], axis=1)
+        return np.ascontiguousarray(out, dtype=np.float32).tobytes()
+    if layer == "density":
+        count = arrays.get("count")
+        if count is None:
+            return b""
+        r = np.flatnonzero((count > 0) & (where >= 0))
+        t = where[r]
+        ok = t < len(xy)
+        out = np.column_stack([xy[t[ok]], count[r[ok]].astype(np.float32)])
+        return np.ascontiguousarray(out, dtype=np.float32).tobytes()
+    return b""
+
+
+def _table_xy(ds):
+    """The loaded table's x, y per row (image pixels: where the viewer draws each cell), or None."""
+    geometry = ds.table.geometry()
+    if geometry is None:
+        return None
+    schema = getattr(ds, "schema", None)
+    names = [getattr(schema, "x", None), getattr(schema, "y", None)]
+    if not all(n in geometry.columns for n in names):
+        names = next(([x, y] for x, y in (("x", "y"), ("X_centroid", "Y_centroid")) if x in geometry.columns
+                      and y in geometry.columns), None)
+        if names is None:
+            return None
+    return np.column_stack([geometry[names[0]].cast(float).to_numpy(), geometry[names[1]].cast(float).to_numpy()])
 
 
 def identity_keys(images, ids) -> np.ndarray:
