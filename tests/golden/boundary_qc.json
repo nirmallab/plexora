@@ -8,6 +8,7 @@
     "plexora.plugins.gating": false,
     "plexora.plugins.qc": true,
     "plexora.plugins.roi": true,
+    "plexora.plugins.segquant": false,
     "plexora.plugins.transcripts": false,
     "plexora.plugins.video_studio": false,
     "plexora.plugins.visium_hd": false,
@@ -1107,7 +1108,7 @@
       ]
     }
   },
-  "route_count": 350,
+  "route_count": 352,
   "routes": [
     "DELETE /nodes/<name>/resources/<resource_id>",
     "DELETE /project/<string:name>/layers/<path:layer_id>",
@@ -1248,6 +1249,7 @@
     "GET /settings/remotes/<name>/status",
     "GET /settings/remotes/<name>/vm",
     "GET /settings/remotes/_askpass/answer",
+    "GET /settings/segquant",
     "GET /settings/webdata",
     "GET /settings/webdata/jobs",
     "GET /settings/webdata/options",
@@ -1426,6 +1428,7 @@
     "POST /settings/remotes/<name>/vm/start",
     "POST /settings/remotes/<name>/vm/stop",
     "POST /settings/remotes/_askpass/prompt",
+    "POST /settings/segquant",
     "POST /settings/webdata",
     "POST /settings/webdata/clear",
     "POST /settings/webdata/options",

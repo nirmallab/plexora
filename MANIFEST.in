@@ -24,6 +24,7 @@ recursive-include plexora/tutorials *.yaml
 recursive-include plexora/plugins/*/tutorials *.yaml
 recursive-include plexora/plugins/gating/static *
 recursive-include plexora/plugins/roi/static *
+recursive-include plexora/plugins/segquant/static *
 recursive-include plexora/plugins/video_studio/static *
 # The telemetry Worker (Cloudflare) is deployed separately, never shipped.
 prune backend

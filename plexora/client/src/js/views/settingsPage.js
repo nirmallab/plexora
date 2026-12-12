@@ -3725,6 +3725,45 @@
             : "Applies to projects opened after the change.");
     };
 
+    // -- Segment & Quantify --------------------------------------------------
+    //
+    // The formats a run writes (OME-TIFF or OME-Zarr masks, .h5ad or .csv
+    // table) and the Python that runs it, from /settings/segquant. A radio
+    // writes at once; the Python is written when the field is left.
+    function SegquantSection() {}
+
+    SegquantSection.prototype.start = function () {
+        const bind = (name, key) => {
+            for (const radio of document.querySelectorAll(`input[name="${name}"]`)) {
+                radio.addEventListener("change", async () => {
+                    if (!radio.checked) return;
+                    this.draw(await postJson("settings/segquant", { [key]: radio.value }));
+                });
+            }
+        };
+        bind("settings_segquant_mask", "maskFormat");
+        bind("settings_segquant_table", "tableFormat");
+        const field = el("settings_segquant_python");
+        if (field) {
+            field.addEventListener("change", async () => {
+                this.draw(await postJson("settings/segquant", { python: field.value.trim() }));
+            });
+        }
+        getJson("settings/segquant").then((state) => this.draw(state));
+    };
+
+    SegquantSection.prototype.draw = function (state) {
+        if (!state || state.error) return;
+        for (const radio of document.querySelectorAll('input[name="settings_segquant_mask"]')) {
+            radio.checked = radio.value === state.maskFormat;
+        }
+        for (const radio of document.querySelectorAll('input[name="settings_segquant_table"]')) {
+            radio.checked = radio.value === state.tableFormat;
+        }
+        const field = el("settings_segquant_python");
+        if (field && document.activeElement !== field) field.value = state.python || "";
+    };
+
     // -- Pyramids -----------------------------------------------------------
     //
     // "Compress pyramid copies" (paths.compress_pyramids), from
@@ -3814,6 +3853,7 @@
         if (el("settings_panel_tutorials")) new TutorialsSection().start();
         if (el("settings_panel_advanced")) new AdvancedSection().start();
         if (el("settings_pyramids")) new PyramidsSection().start();
+        if (el("settings_panel_segquant")) new SegquantSection().start();
         if (!el("settings_panel_data")) return unwireRail || null;
         if (el("settings_panel_nodes")) new NodesSection().start();
         let remotes = null;

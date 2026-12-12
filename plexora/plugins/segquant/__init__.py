@@ -1,0 +1,46 @@
+"""Segment & Quantify: SCIMAP Pro's sm.im, run from the viewer.
+
+A raw multiplexed image goes in; a cell mask, a nuclei mask and a cell table
+come out, saved beside the image and named after it, ready to be this
+project's own. All computation is SCIMAP Pro's (`sm.im.segment`,
+`exportMask`, `quantify`), run in a separate Python that has torch
+(`server/runtime.py`); Plexora supplies the viewer, the previews, the run and
+the wiring.
+
+The tool is a card in the sidebar that lists four steps -- Model, Preview,
+Run, Review -- and the current step's page floats on the right of the image
+(owner, 2026-12-12). It needs nothing but an image: `Requires()`.
+
+Not `segmentation` (the removed Cellpose plugin's name, still counted in
+telemetry) and not `segment` (core's magic select owns `/segment/v1`).
+"""
+
+from plexora.api.plugin import Plugin, Requires
+
+VERSION = "20261212_segquant6"
+
+
+def _blueprint():
+    from plexora.plugins.segquant.server.routes import segquant_bp
+
+    return segquant_bp
+
+
+PLUGIN = Plugin(
+    name="segquant",
+    label="Segment & Quantify",
+    version=VERSION,
+    blueprint_factory=_blueprint,
+    icon="shapes",
+    order=5,
+    panels={"tool_panel_slot": "segquant/panel.html"},
+    scripts=(
+        "segquantApi.js",
+        "segquantModels.js",
+        "segquantPages.js",
+        "segquantSidebarController.js",
+    ),
+    styles=("segquant.css",),
+    requires=Requires(),
+    owns_cell_layer=False,
+)

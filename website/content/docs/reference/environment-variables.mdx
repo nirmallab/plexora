@@ -391,6 +391,22 @@ Set to `inline` to compute a z-stack's brightness window before its first tile, 
 
 </ParamTable>
 
+## Segmentation
+
+<ParamTable>
+
+<Param name={"PLEXORA_SEGMENT_PYTHON"}>
+
+The Python that Segment & Quantify runs SCIMAP Pro's segmentation in, for example a conda environment with a CUDA build of torch. It needs `scimappro[segment]` installed. Unset, Plexora uses its own Python when that can import `scimappro.im` and torch.
+
+```bash
+export PLEXORA_SEGMENT_PYTHON=/opt/conda/envs/seg/bin/python
+```
+
+</Param>
+
+</ParamTable>
+
 ## AI agents
 
 <ParamTable>

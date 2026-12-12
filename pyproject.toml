@@ -320,6 +320,7 @@ scimap = "plexora.plugins.scimap:PLUGIN"
 gating = "plexora.plugins.gating:PLUGIN"
 qc = "plexora.plugins.qc:PLUGIN"
 roi = "plexora.plugins.roi:PLUGIN"
+segquant = "plexora.plugins.segquant:PLUGIN"
 video_studio = "plexora.plugins.video_studio:PLUGIN"
 
 [project.entry-points.jupyter_serverproxy_servers]

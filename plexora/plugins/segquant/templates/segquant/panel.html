@@ -1,0 +1,29 @@
+{# The card's body. Core draws the header (name, ?, eye, x).
+
+   The card is the step selector: Model, Preview, Run, Review, each with one
+   line saying where it stands. The step's own page floats on the right of
+   the image (segquantPages.js), so the sidebar stays as narrow as every other
+   tool card (owner, 2026-12-12). #}
+<section class="sidebar-section sq-panel" id="sq_panel" data-guide="segquant.panel">
+    <div id="sq_setup" class="sq-setup" hidden>
+        <strong>Set up segmentation</strong>
+        <div class="sq-note" id="sq_setup_detail">SCIMAP Pro and torch are needed in the Python that segments.</div>
+        <code class="sq-code" id="sq_setup_line">pip install "scimappro[segment]"</code>
+        <div class="sq-note">Then choose that Python in Settings &rsaquo; Segment &amp; Quantify, or start Plexora with <code>PLEXORA_SEGMENT_PYTHON</code>.</div>
+        <div class="layer-card-actions"><button type="button" class="layer-card-action" id="sq_setup_retry">Check again</button></div>
+    </div>
+
+    <ol class="sq-steps" id="sq_steps" aria-label="Steps">
+        <li><button type="button" class="sq-step" data-step="model"><span class="sq-dot">1</span><span class="sq-step-text"><span class="sq-step-name">Model</span><span class="sq-step-sub" data-sub="model">Choose a model</span></span></button></li>
+        <li><button type="button" class="sq-step" data-step="preview"><span class="sq-dot">2</span><span class="sq-step-text"><span class="sq-step-name">Preview</span><span class="sq-step-sub" data-sub="preview">Not yet</span></span></button></li>
+        <li><button type="button" class="sq-step" data-step="run"><span class="sq-dot">3</span><span class="sq-step-text"><span class="sq-step-name">Run</span><span class="sq-step-sub" data-sub="run">This image</span></span></button></li>
+        <li><button type="button" class="sq-step" data-step="review"><span class="sq-dot">4</span><span class="sq-step-text"><span class="sq-step-name">Review</span><span class="sq-step-sub" data-sub="review">After the run</span></span></button></li>
+    </ol>
+
+    <footer id="sq_footer" class="plx-panel-footer" aria-label="Previous and next step">
+        <button type="button" class="plx-panel-shortcut" data-step-move="-1"
+                title="Previous step ([)"><kbd class="plx-kbd">[</kbd> Back</button>
+        <button type="button" class="plx-panel-shortcut" data-step-move="1"
+                title="Next step (])"><kbd class="plx-kbd">]</kbd> Next</button>
+    </footer>
+</section>

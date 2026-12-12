@@ -60,6 +60,7 @@ WATCHED = (
     "plexora.plugins.gating",
     "plexora.plugins.roi",
     "plexora.plugins.qc",
+    "plexora.plugins.segquant",
     "plexora.plugins.transcripts",
     "plexora.plugins.visium_hd",
     # Nothing Plexora ships uses it: a build must never load PyTorch.

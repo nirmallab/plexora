@@ -42,7 +42,8 @@ GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 ADDON_ONLY_IMPORTS = ("anndata", "h5py", "plexora.plugins.cell_explorer",
                       "plexora.plugins.figure_builder",
                       "plexora.plugins.gating", "plexora.plugins.roi",
-                      "plexora.plugins.qc", "plexora.plugins.transcripts",
+                      "plexora.plugins.qc", "plexora.plugins.segquant",
+                      "plexora.plugins.transcripts",
                       "plexora.plugins.visium_hd",
                       "plexora.plugins.video_studio", "imageio_ffmpeg",
                       "torch")
@@ -125,6 +126,11 @@ def qc(tmp_path_factory):
 @pytest.fixture(scope="module")
 def visium_hd(tmp_path_factory):
     return _probe("visium_hd", tmp_path_factory.mktemp("visium_hd"))
+
+
+@pytest.fixture(scope="module")
+def segquant(tmp_path_factory):
+    return _probe("segquant", tmp_path_factory.mktemp("segquant"))
 
 
 @pytest.fixture(scope="module")
@@ -666,3 +672,34 @@ def test_video_studio_is_not_mounted_on_a_free_licence(video_studio):
 
 def test_video_studio_route_inventory_matches_golden(video_studio):
     _check_golden("video_studio", video_studio)
+
+
+# --------------------------------------------------------------------------
+# Segment & Quantify: SCIMAP Pro's sm.im run in another Python. Plexora's own
+# process must never load torch or SCIMAP Pro for it.
+# --------------------------------------------------------------------------
+
+
+def test_segquant_installs_only_namespaced_routes(core, segquant):
+    routes = {r.split(" ", 1)[1] for r in segquant["routes"] if "/plugins/segquant/" in r}
+    assert "/plugins/segquant/api/preview" in routes
+    assert "/plugins/segquant/api/run" in routes
+    missing = sorted(set(core["routes"]) - set(segquant["routes"]))
+    assert missing == [], f"installing segquant removed or altered core routes: {missing}"
+
+
+def test_a_segquant_build_loads_no_torch_and_no_other_plugin(segquant):
+    imported = segquant["imported"]
+    assert not imported["torch"]
+    assert not imported["plexora.plugins.gating"]
+
+
+def test_segquant_needs_nothing_of_the_project_but_an_image():
+    from plexora.plugins.segquant import PLUGIN
+
+    assert PLUGIN.requires.satisfied_by({"imageData": []})
+    assert PLUGIN.owns_cell_layer is False
+
+
+def test_segquant_route_inventory_matches_golden(segquant):
+    _check_golden("segquant", segquant)

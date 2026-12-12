@@ -193,7 +193,7 @@ BLUEPRINTS = {
     # the page sends it itself and never asks these (feedback_routes.py).
     "feedback": "python",
     "cell_explorer": "python", "figure_builder": "python", "gating": "python", "qc": "python",
-    "roi": "python", "scimap": "python", "transcripts": "python",
+    "roi": "python", "scimap": "python", "segquant": "python", "transcripts": "python",
     "video_studio": "python", "visium_hd": "python",
 }
 
@@ -276,6 +276,9 @@ PYTHON = (
     # website's page builds exact copies itself and shows no card for it, so
     # Python only answers its own setting.
     "settings_pyramids", "settings_pyramids_set",
+    # Segment & Quantify's formats and Python (plugins/segquant): a run is
+    # Python's, so only Python answers what it writes.
+    "settings_segquant", "settings_segquant_set",
 )
 
 

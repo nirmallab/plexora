@@ -372,6 +372,78 @@
                 </div>
             </section>
 
+            {# Segment & Quantify (plugins/segquant): what a run writes beside the
+               image, and the Python with SCIMAP Pro and torch that runs it. The
+               masks are OME-TIFF and the table .h5ad unless changed here (owner,
+               2026-12-12). #}
+            <section class="settings-panel" id="settings_panel_segquant"
+                     data-section="segquant" aria-label="Segment &amp; Quantify">
+
+                <h2 class="settings-panel-title">Segment &amp; Quantify</h2>
+                <p class="settings-panel-lead">
+                    The files a run writes next to the image, named after it.
+                </p>
+
+                <div class="settings-card">
+                    <fieldset class="settings-choice" id="settings_segquant_masks">
+                        <legend class="settings-field-label">Masks</legend>
+                        <label class="settings-radio">
+                            <input type="radio" name="settings_segquant_mask" value="ome-tiff">
+                            <span>
+                                <strong>OME-TIFF</strong>
+                                <small>Tiled and compressed, one file for cells and one for nuclei: <code>C04_cells.ome.tif</code>. Opens in Plexora, QuPath, napari and most tools. The run works in a Zarr copy and deletes it at the end.</small>
+                            </span>
+                        </label>
+                        <label class="settings-radio">
+                            <input type="radio" name="settings_segquant_mask" value="zarr">
+                            <span>
+                                <strong>OME-Zarr</strong>
+                                <small>One folder holding cells and nuclei with how they were made: <code>C04.masks.zarr</code>.</small>
+                            </span>
+                        </label>
+                        <label class="settings-radio">
+                            <input type="radio" name="settings_segquant_mask" value="both">
+                            <span>
+                                <strong>Both</strong>
+                                <small>The two TIFFs, and the Zarr kept beside them for correcting masks or another run later.</small>
+                            </span>
+                        </label>
+                    </fieldset>
+                </div>
+
+                <div class="settings-card">
+                    <fieldset class="settings-choice" id="settings_segquant_tables">
+                        <legend class="settings-field-label">Cell table</legend>
+                        <label class="settings-radio">
+                            <input type="radio" name="settings_segquant_table" value="h5ad">
+                            <span>
+                                <strong>.h5ad</strong>
+                                <small>AnnData, as SCIMAP Pro and scanpy read it: <code>C04.h5ad</code>.</small>
+                            </span>
+                        </label>
+                        <label class="settings-radio">
+                            <input type="radio" name="settings_segquant_table" value="csv">
+                            <span>
+                                <strong>.csv</strong>
+                                <small>One row per cell, one column per marker and measurement: <code>C04.csv</code>.</small>
+                            </span>
+                        </label>
+                    </fieldset>
+                </div>
+
+                <div class="settings-card">
+                    <label class="settings-field-label" for="settings_segquant_python">Python for segmentation</label>
+                    <div class="settings-input-row">
+                        <input type="text" id="settings_segquant_python" class="settings-input"
+                               placeholder="This Plexora's own" spellcheck="false" autocomplete="off">
+                    </div>
+                    <div class="settings-meta" id="settings_segquant_note">
+                        A Python with SCIMAP Pro and torch (<code>pip install "scimappro[segment]"</code>).
+                        Empty uses this Plexora's own when it has them.
+                    </div>
+                </div>
+            </section>
+
             <section class="settings-panel" id="settings_panel_remotes"
                      data-section="remotes" aria-label="Remote servers">
 
@@ -1153,5 +1225,5 @@
    before this file runs -- the Remote servers section is one of its
    subscribers rather than a poller of its own. #}
 <script src="{{ data.base_url }}/client/src/js/services/viewerPrefs.js?v=20261211_cells" defer></script>
-<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261211_general" defer></script>
+<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261212_segquant" defer></script>
 {% endblock %}

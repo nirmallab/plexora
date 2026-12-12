@@ -35,6 +35,8 @@ SECTIONS = (
      "blurb": "Where Plexora keeps your projects and figures."},
     {"id": "general", "label": "General", "icon": "fa-sliders",
      "blurb": "How Plexora shows your data, wherever you open it."},
+    {"id": "segquant", "label": "Segment & Quantify", "icon": "fa-shapes",
+     "blurb": "The files a segmentation run writes, and the Python it runs in."},
     {"id": "remotes", "label": "Remote servers", "icon": "fa-server",
      "blurb": "Clusters and workstations to run Plexora on."},
     {"id": "nodes", "label": "Data nodes", "icon": "fa-network-wired",
@@ -125,6 +127,55 @@ def settings_advanced_set():
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     return settings_advanced()
+
+
+#: Segment & Quantify's choices (plugins/segquant): the mask and cell-table
+#: formats a run writes beside the image, and the Python that runs SCIMAP
+#: Pro's sm.im. Kept here, in core, because the settings page is core's; the
+#: plugin reads the same keys (plugins/segquant/server/project.py).
+SEGQUANT_FORMATS = {"maskFormat": ("ome-tiff", "zarr", "both"), "tableFormat": ("h5ad", "csv")}
+
+
+def _segquant_state():
+    saved = dict(paths.read_settings().get("segquant") or {})
+    out = {key: (saved.get(key) if saved.get(key) in allowed else allowed[0])
+           for key, allowed in SEGQUANT_FORMATS.items()}
+    out["python"] = saved.get("python") or ""
+    return out
+
+
+@app.route('/settings/segquant')
+def settings_segquant():
+    """`{maskFormat, tableFormat, python}`: OME-TIFF and .h5ad unless changed."""
+    return jsonify(_segquant_state())
+
+
+@app.route('/settings/segquant', methods=['POST'])
+def settings_segquant_set():
+    """Any of `maskFormat` (ome-tiff | zarr | both), `tableFormat` (h5ad | csv) and
+    `python` (a path, or "" for none). The next run follows them; files
+    already written stay as they are."""
+    payload = request.get_json(silent=True) or {}
+    for key, allowed in SEGQUANT_FORMATS.items():
+        if key in payload and payload[key] not in allowed:
+            return jsonify(error=f"{key} is one of {', '.join(allowed)}."), 400
+    if "python" in payload and not isinstance(payload["python"], str):
+        return jsonify(error="python is a path."), 400
+    with paths.settings_lock():
+        settings = paths.read_settings()
+        mine = dict(settings.get("segquant") or {})
+        for key in SEGQUANT_FORMATS:
+            if key in payload:
+                mine[key] = payload[key]
+        if "python" in payload:
+            python = payload["python"].strip()
+            if python:
+                mine["python"] = python
+            else:
+                mine.pop("python", None)
+        settings["segquant"] = mine
+        paths.write_settings(settings)
+    return settings_segquant()
 
 
 @app.route('/settings/pyramids')

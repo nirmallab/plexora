@@ -20,6 +20,7 @@ here runs on `settings_root` instead -- a root chosen the way a real desktop
 install chooses one, through the settings file.
 """
 
+import html
 import json
 import shutil
 import subprocess
@@ -104,7 +105,7 @@ def test_the_page_renders_a_rail_entry_for_every_declared_section(client):
         len(settings_routes.SECTIONS)
     for section in settings_routes.SECTIONS:
         assert f'data-section="{section["id"]}"' in body
-        assert section["label"] in body
+        assert html.escape(section["label"], quote=False) in body
         # Both halves: the rail button and the panel it reveals.
         assert f'id="settings_panel_{section["id"]}"' in body
 

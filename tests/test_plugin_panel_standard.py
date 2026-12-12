@@ -102,7 +102,7 @@ def test_the_panel_ends_on_a_footer_of_its_keys(name, template):
 
 
 #: Every plugin that draws in the sidebar, tool card or layer section.
-SIDEBAR_PLUGINS = ["cell_explorer", "gating", "qc", "roi", "transcripts", "visium_hd"]
+SIDEBAR_PLUGINS = ["cell_explorer", "gating", "qc", "roi", "segquant", "transcripts", "visium_hd"]
 #: Retired panel tokens: their two radii are --radius-control now.
 RETIRED = ("--panel-field-radius", "--panel-hover-radius")
 

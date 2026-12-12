@@ -204,6 +204,11 @@ public:
     group: Z-stacks
     description: Set to `inline` to compute a z-stack's brightness window before its first tile, as before; by default the first tiles use a provisional window and the exact one is computed in the background.
 
+  - name: PLEXORA_SEGMENT_PYTHON
+    group: Segmentation
+    description: The Python that Segment & Quantify runs SCIMAP Pro's segmentation in, for example a conda environment with a CUDA build of torch. It needs `scimappro[segment]` installed. Unset, Plexora uses its own Python when that can import `scimappro.im` and torch.
+    example: /opt/conda/envs/seg/bin/python
+
   - name: PLEXORA_AI_MODELS
     group: AI agents
     description: Path of the task-to-model file an agent driving Plexora over MCP follows (which model answers each gating and QC task). Defaults to `ai-models.yaml` beside the settings file; `plexora ai models init` writes a starting one. Absent, the agent chooses every model.
@@ -255,6 +260,8 @@ internal:
   - PLEXORA_MOUNT_READONLY
   - PLEXORA_NOTEBOOK_MODE
   - PLEXORA_SAMPLES_URL
+  - PLEXORA_SEGMENT_DEBUG             # Segment & Quantify: show the worker's stderr
+  - PLEXORA_SEGMENT_PYTHONPATH        # Segment & Quantify: put a source checkout of SCIMAP Pro first
   - PLEXORA_SERVER_IS_REMOTE
   - PLEXORA_SERVER_URL
   - PLEXORA_SITE_ORIGIN
