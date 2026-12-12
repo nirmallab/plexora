@@ -1456,7 +1456,7 @@ def cell_view(notebook_id, cell_id):
                                      selection=bool(body.get("selection")),
                                      project=body.get("project"), cells=cells,
                                      image=body.get("image"), column=body.get("column"),
-                                     pair=body.get("pair"))
+                                     pair=body.get("pair"), polar=body.get("polar"))
     return _ok(**shown)
 
 
@@ -1545,14 +1545,16 @@ def get_overlay():
 
 @scimap_bp.route("/api/overlay/layer/<layer>", methods=["GET"])
 def overlay_layer(layer):
-    """The pair's lines or density for the viewer's project (overlay.pair_layer), float32 in image pixels."""
-    if layer not in ("links", "density"):
+    """The pair's lines or density (overlay.pair_layer), or polarization's arrows (overlay.polar_layer), for the
+    viewer's project: float32 in image pixels."""
+    if layer not in ("links", "density", "arrows"):
         return jsonify(success=False, error="not_found", message="No such layer."), 404
     try:
         ds = api.project_data(request.args.get("project") or "")
     except Exception:  # noqa: BLE001
         return jsonify(success=False, error="not_found", message="No such project."), 404
-    return Response(overlay.pair_layer(ds, layer), mimetype="application/octet-stream",
+    data = overlay.polar_layer(ds) if layer == "arrows" else overlay.pair_layer(ds, layer)
+    return Response(data, mimetype="application/octet-stream",
                     headers={"Cache-Control": "no-store"})
 
 
@@ -1563,6 +1565,21 @@ def change_overlay_pair():
     record = overlay.change_pair(_body())
     if record is None:
         return jsonify(success=False, error="invalid_input", message="There is no pair to change."), 400
+    for project in record.get("projects") or []:
+        try:
+            api.notify_viewers(project, "core", "dataset.changed", {"sections": [f"obs:{overlay.ANNOTATION}"]})
+        except Exception:  # noqa: BLE001
+            pass
+    return _ok(overlay=overlay.public(record))
+
+
+@scimap_bp.route("/api/overlay/polar", methods=["POST"])
+def change_overlay_polar():
+    """The viewer's polarization bar: another marker, From or To, the layers, the colour or a slider
+    (overlay.change_polar). The viewers on its projects colour again."""
+    record = overlay.change_polar(_body())
+    if record is None:
+        return jsonify(success=False, error="invalid_input", message="There is no polarization to change."), 400
     for project in record.get("projects") or []:
         try:
             api.notify_viewers(project, "core", "dataset.changed", {"sections": [f"obs:{overlay.ANNOTATION}"]})
@@ -1972,6 +1989,29 @@ def tissue_labels(notebook_id, project, level, x, y):
     response = _tile_response(data, mimetype, request.args.get("c") and tissue._image_stamp(project))  # noqa: SLF001
     response.headers["Server-Timing"] = f"labels;dur={(time.perf_counter() - started) * 1000:.1f}"
     return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/polar.bin", methods=["GET"])
+@_guarded
+def embedding_polar(notebook_id, cell_id):
+    """One marker of a Cell polarization step on one image: `marker`, `from` and `to` (empty: every type it
+    tested)."""
+    args = request.args
+    return _binary(notebooks.embedding_polar(notebook_id, cell_id, args.get("image") or "", args.get("marker") or "",
+                                             source=args.get("from") or None, target=args.get("to") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/polar/cell", methods=["GET"])
+@_guarded
+def polar_cell(notebook_id, cell_id):
+    """One cell's polarization numbers for the hover card: `row`, `image`, `marker`, `from`, `to`."""
+    args = request.args
+    try:
+        row = int(args.get("row") or "")
+    except ValueError:
+        return jsonify({"error": "row must be a whole number"}), 400
+    return jsonify(notebooks.polar_cell(notebook_id, cell_id, args.get("image") or "", args.get("marker") or "",
+                                        row, source=args.get("from") or None, target=args.get("to") or None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/pair.bin", methods=["GET"])

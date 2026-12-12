@@ -20,7 +20,8 @@ def test_sidebar_runs_in_the_order_of_a_first_analysis():
                      # Statistics, after Spatial: each tests across samples, never cells.
                      "compare", "association", "survival",
                      # The Advanced analysis library: spatial steps used less often, then a mixed model and fold change.
-                     "proximity", "aggregates", "hotspots", "gradients", "boundary", "mixed_model", "fold_change"]
+                     "proximity", "aggregates", "hotspots", "gradients", "boundary", "polarization", "mixed_model",
+                     "fold_change"]
     assert [title for _key, title, _ids in tools.CATEGORIES] == ["QC", "Gating", "Phenotyping", "Distribution",
                                                                   "Spatial", "Statistics",
                                                                   "Advanced analysis"]

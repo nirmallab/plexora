@@ -77,6 +77,77 @@ void main() {
   outColor = vec4(v_color.rgb, v_color.a * edge);
 }`;
 
+    // Arrows (Cell polarization, scimapPolar.js): one instanced quad per arrow, the arrow cut out of it in the
+    // fragment shader with a dark casing so it reads over the image and over the plain map. An instance is twelve
+    // bytes -- its position and its four bytes (angle, length, strength, toward) -- uploaded when the marker or
+    // the pair changes; the vector scale, opacity and minimum strength are uniforms, so a slider uploads nothing.
+    // The arrow starts at the cell, as SCIMAP Pro's quiver draws it.
+    const ARROW_VERT = `#version 300 es
+in vec2 a_at;
+in vec4 a_pol;
+uniform vec2 u_center;
+uniform vec2 u_scale;
+uniform float u_upp;
+uniform float u_len;
+uniform float u_min;
+uniform float u_hw;
+uniform float u_pad;
+uniform int u_color;
+uniform vec4 u_none;
+uniform sampler2D u_lut;
+out vec2 v_local;
+flat out vec4 v_color;
+flat out float v_length;
+void main() {
+  float lengthData = a_pol.y / 255.0 * u_len;
+  float lengthPx = lengthData / u_upp;
+  if (a_at.x != a_at.x || a_pol.z / 255.0 < u_min || lengthPx < 1.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  float angle = a_pol.x / 256.0 * 6.283185307179586;
+  vec2 d = vec2(cos(angle), sin(angle));
+  vec2 n = vec2(-d.y, d.x);
+  int corner = gl_VertexID;
+  float t = (corner == 1 || corner == 2 || corner == 4) ? 1.0 : 0.0;
+  float s = (corner == 2 || corner == 4 || corner == 5) ? 1.0 : -1.0;
+  float across = 3.0 * u_hw + u_pad;
+  float along = mix(-u_pad, lengthPx + u_pad, t);
+  vec2 world = a_at + (d * along + n * s * across) * u_upp;
+  gl_Position = vec4((world - u_center) * u_scale, 0.0, 1.0);
+  v_local = vec2(along, s * across);
+  v_length = lengthPx;
+  if (u_color == 0) {
+    v_color = a_pol.w > 254.5 ? u_none : texelFetch(u_lut, ivec2(int(a_pol.w * 255.0 / 254.0 + 0.5), 0), 0);
+  } else {
+    v_color = texelFetch(u_lut, ivec2(int(a_pol.z + 0.5), 0), 0);
+  }
+}`;
+
+    const ARROW_FRAG = `#version 300 es
+precision highp float;
+in vec2 v_local;
+flat in vec4 v_color;
+flat in float v_length;
+uniform float u_hw;
+uniform float u_pad;
+uniform float u_opacity;
+uniform vec4 u_casing;
+out vec4 outColor;
+bool inside(vec2 p, float e) {
+  float L = v_length;
+  float head = min(6.4 * u_hw, 0.5 * L);
+  float y = abs(p.y);
+  if (p.x < -e || p.x > L + e) return false;
+  if (p.x <= L - head) return y <= u_hw + e;
+  return y <= 3.0 * u_hw * (L - p.x) / head + e;
+}
+void main() {
+  if (inside(v_local, 0.0)) outColor = vec4(v_color.rgb, u_opacity);
+  else if (inside(v_local, u_pad)) outColor = vec4(u_casing.rgb, u_casing.a * u_opacity);
+  else discard;
+}`;
+
     /** 0..n-1 shuffled (Fisher-Yates, a fixed seed): the same picture on every draw and every reload. */
     function drawOrder(n) {
         const order = new Uint32Array(n);
@@ -134,6 +205,117 @@ void main() {
             this.hasSelection = false;
             this.frame = 0;
             this.flags = null;
+            this.arrows = null;
+        }
+
+        // -- arrows (Cell polarization) -------------------------------------------------------------------------
+
+        arrowProgram() {
+            if (this.arrowGl) return this.arrowGl;
+            const gl = this.gl;
+            const program = gl.createProgram();
+            gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, ARROW_VERT));
+            gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, ARROW_FRAG));
+            gl.linkProgram(program);
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+            const loc = {};
+            ["a_at", "a_pol"].forEach((n) => { loc[n] = gl.getAttribLocation(program, n); });
+            ["u_center", "u_scale", "u_upp", "u_len", "u_min", "u_hw", "u_pad", "u_color", "u_none", "u_lut",
+             "u_opacity", "u_casing"].forEach((n) => { loc[n] = gl.getUniformLocation(program, n); });
+            const lut = gl.createTexture();
+            this.arrowGl = { program, loc, lut, sets: {}, lutColor: null };
+            return this.arrowGl;
+        }
+
+        /** One set of arrows (`name`: "cells" or "field"): `at` interleaved x, y (data) and `pol` four bytes each. */
+        setArrowSet(name, at, pol) {
+            const gl = this.gl;
+            const a = this.arrowProgram();
+            let set = a.sets[name];
+            if (!set) {
+                set = { vao: gl.createVertexArray(), at: gl.createBuffer(), pol: gl.createBuffer(), n: 0 };
+                a.sets[name] = set;
+            }
+            set.n = at ? at.length >> 1 : 0;
+            gl.bindVertexArray(set.vao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, set.at);
+            gl.bufferData(gl.ARRAY_BUFFER, at || new Float32Array(0), gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(a.loc.a_at);
+            gl.vertexAttribPointer(a.loc.a_at, 2, gl.FLOAT, false, 0, 0);
+            gl.vertexAttribDivisor(a.loc.a_at, 1);
+            gl.bindBuffer(gl.ARRAY_BUFFER, set.pol);
+            gl.bufferData(gl.ARRAY_BUFFER, pol || new Uint8Array(0), gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(a.loc.a_pol);
+            gl.vertexAttribPointer(a.loc.a_pol, 4, gl.UNSIGNED_BYTE, false, 0, 0);
+            gl.vertexAttribDivisor(a.loc.a_pol, 1);
+            gl.bindVertexArray(null);
+            this.redraw();
+        }
+
+        /**
+         * The arrows to draw, or null for none: `{color: "toward" | "strength", lut (256 RGBA), none (RGB of no
+         * target), scale, opacity, min (0..1 of the strength range), plan(unitsPerPixel) -> {set, step, lengthPerUnit}}`.
+         * `plan` runs inside each draw, so the level of detail follows the camera in the same frame.
+         */
+        setArrows(arrows) {
+            this.arrows = arrows || null;
+            if (arrows) {
+                const a = this.arrowProgram();
+                if (a.lutColor !== arrows.color || a.lutData !== arrows.lut) {
+                    const gl = this.gl;
+                    gl.bindTexture(gl.TEXTURE_2D, a.lut);
+                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, arrows.lut);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+                    gl.bindTexture(gl.TEXTURE_2D, null);
+                    a.lutColor = arrows.color;
+                    a.lutData = arrows.lut;
+                }
+            }
+            this.redraw();
+        }
+
+        /** The sliders: vector scale, opacity, minimum strength. Uniforms only. */
+        setArrowStyle(style) {
+            if (!this.arrows) return;
+            Object.assign(this.arrows, style || {});
+            this.redraw();
+        }
+
+        drawArrows() {
+            const r = this.arrows;
+            if (!r || !r.plan) return;
+            const u = this.unitsPerPixel();
+            const plan = r.plan(u);
+            this.arrowDrawn = plan ? plan.set : null;
+            const a = this.arrowGl;
+            const set = plan && a && a.sets[plan.set];
+            if (!set || !set.n) return;
+            const gl = this.gl;
+            gl.useProgram(a.program);
+            const loc = a.loc;
+            gl.uniform2f(loc.u_center, this.view.cx, this.view.cy);
+            gl.uniform2f(loc.u_scale, 2 / (u * this.canvas.clientWidth), 2 * this.ySign / (u * this.canvas.clientHeight));
+            // The arrow's own frame is the image's (y down): with data y up the screen flips it, so draw in data
+            // units and let u_scale's sign carry it.
+            gl.uniform1f(loc.u_upp, u);
+            gl.uniform1f(loc.u_len, plan.lengthPerUnit * (r.scale || 1));
+            gl.uniform1f(loc.u_min, r.min || 0);
+            gl.uniform1f(loc.u_hw, plan.set === "field" ? 1.4 : 1.1);
+            gl.uniform1f(loc.u_pad, 0.9);
+            gl.uniform1i(loc.u_color, r.color === "toward" ? 0 : 1);
+            const none = r.none || [217, 217, 217];
+            gl.uniform4f(loc.u_none, none[0] / 255, none[1] / 255, none[2] / 255, 1);
+            gl.uniform1f(loc.u_opacity, r.opacity === undefined ? 0.9 : r.opacity);
+            // Light over an image (dark tissue), dark over the plain map: the ramp's dark ends read on both.
+            const casing = r.casing || [20, 23, 33, 0.78];
+            gl.uniform4f(loc.u_casing, casing[0] / 255, casing[1] / 255, casing[2] / 255, casing[3]);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, a.lut);
+            gl.uniform1i(loc.u_lut, 0);
+            gl.bindVertexArray(set.vao);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, set.n);
+            gl.bindVertexArray(null);
         }
 
         /** Coordinates (interleaved x,y float32) and their extent. `yDown`:
@@ -333,11 +515,16 @@ void main() {
             gl.uniform1i(this.loc.u_selOwn, s.selOwn ? 1 : 0);
             gl.uniform1i(this.loc.u_hasSel, this.hasSelection ? 1 : 0);
             gl.bindVertexArray(this.vao);
-            for (const pass of [0, 1]) {
-                gl.uniform1i(this.loc.u_pass, pass);
-                gl.drawElements(gl.POINTS, this.n, gl.UNSIGNED_INT, 0);
+            // Under a cell mask drawn as outlines or fills the dots step aside (the mask is each cell), the arrows
+            // over it stay.
+            if (!s.hideDots) {
+                for (const pass of [0, 1]) {
+                    gl.uniform1i(this.loc.u_pass, pass);
+                    gl.drawElements(gl.POINTS, this.n, gl.UNSIGNED_INT, 0);
+                }
             }
             gl.bindVertexArray(null);
+            this.drawArrows();
             if (this.onView) this.onView();
         }
 
@@ -417,6 +604,15 @@ void main() {
             const gl = this.gl;
             if (this.frame) cancelAnimationFrame(this.frame);
             Object.values(this.buffers).forEach((b) => gl.deleteBuffer(b));
+            if (this.arrowGl) {
+                Object.values(this.arrowGl.sets).forEach((set) => {
+                    gl.deleteBuffer(set.at);
+                    gl.deleteBuffer(set.pol);
+                    gl.deleteVertexArray(set.vao);
+                });
+                gl.deleteTexture(this.arrowGl.lut);
+                gl.deleteProgram(this.arrowGl.program);
+            }
             gl.deleteVertexArray(this.vao);
             gl.deleteProgram(this.program);
             gl.getExtension("WEBGL_lose_context")?.loseContext();

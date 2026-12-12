@@ -31,6 +31,11 @@ The channel button (**Channels, colours and contrast**) lists the image's marker
 **View in tissue** opens the image viewer with the step's result on the cells, coloured as in the notebook, on every image of a dataset. A card at the foot names the result; **Back to analysis** returns to the notebook, and **×** stops showing it. On a map, the zoom bar's **Open in the image viewer** button carries the colours, the groups shown and the view box as they are.
 </Step>
 <Step>
+### See cell polarization on the tissue
+
+On a **Cell polarization** step, hover a square of the heatmap and press **See in tissue**. Each cell carries an arrow toward the side of the cell where the marker gathers, after the image's typical direction is removed. When you have zoomed out, each arrow is the mean of the cells in a square. Use the bar on the map to change the marker, **From** and **To**, choose **Vectors**, **Heatmap** or **Both**, and colour by **Toward** or **Strength**. Press the key to open **Vector scale**, **Opacity** and **Minimum strength**. The arrow colour is the cosine to the nearest target cell within reach. It is not the tested effect, which also removes what the neighbourhood's shape explains. **Open in the image viewer** carries all of it to Cell Explorer, with the same bar at the foot.
+</Step>
+<Step>
 ### Select cells on the UMAP
 
 On a UMAP step, **View in tissue** opens the embedding in a window over the tissue. Use **Lasso**, **Polygon** or **Brush** to select cells, and **Highlight**, **Dim others** or **Only** to choose how the image shows them. A pill reports how many are selected and how many are on this image; **Next image →** moves on to the next image.

@@ -1385,7 +1385,8 @@ def auto_values(tool_id, params, work) -> dict:
 
 #: The calls whose run time grows with a repeat count, and the field that sets it.
 _REPEATS = {"distance": ("sp.spatialDistance", "shuffles", 0),
-            "interaction": ("sp.spatialCooccurrence", "permutations", 1000)}
+            "interaction": ("sp.spatialCooccurrence", "permutations", 1000),
+            "polarization": ("sp.spatialPolarization", "permutations", 1000)}
 #: Below this many seconds a run is not announced.
 COST_NOTICE_S = 20
 
@@ -4754,7 +4755,7 @@ def lasso(notebook_id, cell_id, polygon, color=None) -> dict:
 
 
 def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project=None, cells=None,
-                   image=None, column=None, data_id=None, pair=None) -> dict:
+                   image=None, column=None, data_id=None, pair=None, polar=None) -> dict:
     """Record what to colour, and where to open the viewer. `cells`: a bitmask
     over the working file's rows the page chose (Gate cells' quadrant), kept
     as the step's selection first. `image`: the image value the page is
@@ -4764,7 +4765,9 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
     viewer is opened on the notebook's data `data_id` with it. `pair`: the
     pair of cell types an interaction or distance map shows ("See in tissue"),
     `{from, to, links, density, scale, range, stops}`; the viewer colours it as
-    the map does and draws its lines and density (overlay `kind` "pair")."""
+    the map does and draws its lines and density (overlay `kind` "pair"). `polar`: the marker, pair, layers,
+    colour and sliders a Cell polarization map shows; the viewer colours the cells and draws the arrows (overlay
+    `kind` "polar")."""
     from plexora.plugins.scimap.server import images as _images
 
     document = store.load(notebook_id)
@@ -4787,7 +4790,7 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
     elif tool_id in tools.LABEL_TOOLS:
         column = effective.get("label")
     elif tool_id in ("composition", "expression", "distance", "interaction", "markers", "compare", "association",
-                     "survival", "mixed_model", "fold_change"):
+                     "survival", "mixed_model", "fold_change", "polarization"):
         column = (effective.get("inputs") or {}).get("source")
     elif tool_id == "proximity":
         # The cells of the chosen types the zone reaches.
@@ -4864,6 +4867,9 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
                             "choices": _pair_choices(work, column), "colors": record.get("colors") or {},
                             "work": {k: work.get(k) for k in ("path", "image_column", "x_column", "y_column",
                                                                "coordinate_unit", "microns_per_unit", "mtime")}})
+    if tool_id == "polarization" and isinstance(polar, dict) and not selection:
+        record = _polar_record(record, work, effective, column, polar)
+        column = record["column"]
     if selection:
         path = store.notebook_dir(notebook_id) / f"selection_{sel_key}.npy"
         if not path.is_file():
@@ -4903,6 +4909,25 @@ def _pair_choices(work, column) -> list:
         return [str(c) for c in cats][:500]
     except Exception:  # noqa: BLE001 -- the viewer's bar then offers what the record names
         return []
+
+
+def _polar_record(record, work, effective, column, polar) -> dict:
+    """The overlay record of a Cell polarization map (overlay `kind` "polar"), or `record` unchanged when the
+    page's state does not name a marker the step measured."""
+    from plexora.plugins.scimap.server import polar as _polar
+
+    params = _polar.step_params(work, effective)
+    tested = bool(params.get("tested"))
+    choices = _pair_choices(work, column) if tested and column else []
+    state = overlay.polar_request(polar, params.get("markers") or [], choices, tested)
+    if state is None:
+        return record
+    state.update(tested=tested, markers=[str(m) for m in params.get("markers") or []], choices=choices,
+                 colors=record.get("colors") or {}, data_at=time.time(), tool="polarization", effective=effective,
+                 work={k: work.get(k) for k in ("path", "image_column", "x_column", "y_column", "coordinate_unit",
+                                                 "microns_per_unit", "mtime")})
+    return {**record, "kind": "polar", "focus": None, "column": column or effective.get("label") or "polarization",
+            "title": overlay.polar_title(tools.TOOLS["polarization"]["name"], state), "polar": state}
 
 
 def _pair_request(pair) -> dict | None:
@@ -6059,6 +6084,47 @@ def overlay_column(notebook_id, column, cell_id=None) -> dict:
         except Exception:  # noqa: BLE001
             pass
     return {"overlay": overlay.public(record), "annotation": overlay.ANNOTATION}
+
+
+def _polar_step(notebook_id, cell_id):
+    document, work = _embedding_work(notebook_id, cell_id)
+    cell = _find(document, cell_id)
+    eff = (cell.get("run") or {}).get("effective") or {}
+    if not eff or cell.get("tool") != "polarization":
+        raise RunError("invalid_input", "Run the Cell polarization step first.")
+    return work, eff
+
+
+def embedding_polar(notebook_id, cell_id, image, marker, *, source=None, target=None) -> bytes:
+    """One marker of a Cell polarization step on one image (server/polar.py): the rows that carry a vector,
+    four bytes each (angle, length, strength, toward the nearest target), and the target rows."""
+    from plexora.plugins.scimap.server import embedding, polar
+
+    work, eff = _polar_step(notebook_id, cell_id)
+    try:
+        with _reading(work["path"]):
+            meta, arrays = polar.polar(work, eff, image, marker, source or None, target or None)
+            if meta.get("column"):
+                meta["colors"] = embedding.category_colors(work, meta["column"], meta.get("categories") or [])
+    except KeyError as exc:
+        raise RunError("invalid_input", f"The working file has no {exc.args[0]}.") from exc
+    except polar.PolarError as exc:
+        raise RunError("invalid_input", str(exc)) from exc
+    return embedding.pack({**meta, "stamp": work.get("mtime")}, arrays)
+
+
+def polar_cell(notebook_id, cell_id, image, marker, row, *, source=None, target=None) -> dict:
+    """One cell's exact polarization numbers, for the hover card."""
+    from plexora.plugins.scimap.server import polar
+
+    work, eff = _polar_step(notebook_id, cell_id)
+    try:
+        with _reading(work["path"]):
+            return polar.cell(work, eff, image, marker, int(row), source or None, target or None)
+    except KeyError as exc:
+        raise RunError("invalid_input", f"The working file has no {exc.args[0]}.") from exc
+    except polar.PolarError as exc:
+        raise RunError("invalid_input", str(exc)) from exc
 
 
 def embedding_pair(notebook_id, cell_id, image, *, source=None, target=None, box=None, lines=True) -> bytes:

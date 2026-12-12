@@ -3638,3 +3638,57 @@ button.sm-emb-pairchip-side > svg {
 .sm-side .sm-emb-legend.is-scale.has-adjust .sm-emb-ramp {
     grid-column: 1 / -1;
 }
+
+/* -- Cell polarization: the arrows' key, their sliders and the marker on the plot bar (scimapEmbed.js polar) -- */
+
+.sm-emb-polarkey {
+    max-width: 220px;
+}
+
+.sm-emb-polarkey-none,
+.sm-emb-polarkey-level {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    opacity: 0.8;
+}
+
+.sm-emb-polarkey-swatch {
+    background: #d9d9d9;
+    border: 1px solid rgba(43, 50, 75, 0.15);
+    border-radius: 2px;
+    height: 7px;
+    width: 14px;
+}
+
+.sm-emb-polarpanel-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sm-emb-polarpanel-row .plx-slider {
+    width: 100%;
+}
+
+.sm-emb-polarpanel-label {
+    font-weight: 500;
+}
+
+.sm-emb-pairchip-dotsep {
+    color: var(--e-ink-3, rgba(43, 50, 75, 0.5));
+    padding: 0 2px;
+}
+
+.sm-emb-polarchip-marker .sm-emb-pairchip-name {
+    font-weight: 600;
+}
+
+.sm-emb-inspect-polar {
+    display: contents;
+}
+
+/* Over an image the dock holds the mask's modes at the foot: the arrows' key sits above it. */
+.sm-emb.has-image .sm-emb-polarkey {
+    bottom: 58px;
+}

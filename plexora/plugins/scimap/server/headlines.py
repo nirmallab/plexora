@@ -698,6 +698,73 @@ def proximity(rows, kinds, *, reach="", sample_word="image", column=None) -> dic
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
 
 
+#: Cell polarization's unit, in words: SCIMAP Pro tests each image on its own, over spatial blocks of it.
+POLAR_UNIT = ("Tested within each image over spatial blocks of it, not across images or patients; "
+              "with several images the heatmap shows the mean effect and no significance.")
+#: What the arrows' colour is, beside the tested effect (which also removes neighborhood geometry).
+POLAR_COLOR_NOTE = ("An arrow's colour is the cosine to the nearest target cell, a description; the tested effect "
+                    "also removes the shared direction and the geometry of the neighborhood.")
+
+
+def polarization(rows, *, images=1, blocks=0, column=None, shared=()) -> dict:
+    """Cell polarization (`sp.spatialPolarization`): the marker, source and target with the largest effect,
+    toward or away. On one image its adjusted p is read (blocks of the image are the unit); over several images
+    the mean effect is named and no p, as SCIMAP Pro's heatmap. `rows`: `[{marker, source, target, effect, padj,
+    cells}]` already averaged over images when there are several."""
+    usable = [r for r in rows if _finite(r.get("effect")) is not None and r.get("source") != r.get("target")]
+    notes = [{"text": POLAR_UNIT, "kind": "caveat"}]
+    if shared:
+        notes.append({"text": "The cells of " + _and(list(shared)) + " share one direction (a mask-to-image "
+                      "shift or a stain gradient does this). The test removes a shared direction, but per-cell "
+                      "angles of these markers are suspect.", "kind": "warning"})
+    contract = {"n_images": int(images), "blocks": int(blocks), "p_read": images == 1, "test": "permutation"}
+    if not usable:
+        return {"headline": {"strong": "No source cell was within reach of a target",
+                             "rest": ". Raise the reach, or check the cell types chosen."},
+                "contract": contract, "notes": notes}
+    hits = [r for r in usable if images == 1 and _finite(r.get("padj")) is not None and r["padj"] < ALPHA]
+    lead = max(hits or usable, key=lambda r: abs(r["effect"]))
+    way = "toward" if lead["effect"] > 0 else "away from"
+    src, tgt = feature_name(lead["source"], column), feature_name(lead["target"], column)
+    contract.update(marker=lead["marker"], source=lead["source"], target=lead["target"], effect=lead["effect"],
+                    significant=len(hits))
+    strong = f"{lead['marker']} in {src} points {way} {tgt}"
+    if images == 1:
+        p = _finite(lead.get("padj"))
+        rest = (f" (effect {lead['effect']:+.2f}, adjusted p {p_text(p)}, {blocks:,} spatial blocks)."
+                if p is not None else f" (effect {lead['effect']:+.2f}).")
+        rest += (f" {len(hits)} of {len(usable)} combinations pass an adjusted p below {ALPHA:g}." if hits else
+                 f" None of {len(usable)} combinations passes an adjusted p below {ALPHA:g}; that does not show "
+                 "the cells point nowhere.")
+    else:
+        rest = (f" (mean effect {lead['effect']:+.2f} over {images} images). Each image is tested on its own; "
+                "open By image for its p-values.")
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
+
+
+def polarization_measured(rows, *, shared=()) -> dict:
+    """Cell polarization without cell types (`im.polarization` only): how many cells carry a vector per marker.
+    `rows`: `[{marker, measured, cells}]` summed over images."""
+    notes = [{"text": "Measured only: add a cell type column to test which way the cells point toward another "
+                      "type.", "kind": "caveat"}]
+    if shared:
+        notes.append({"text": "The cells of " + _and(list(shared)) + " share one direction (a mask-to-image shift "
+                      "or a stain gradient does this); their per-cell angles are suspect.", "kind": "warning"})
+    contract = {"p_read": False, "test": None, "markers": [r["marker"] for r in rows]}
+    measured = [r for r in rows if r.get("measured")]
+    if not measured:
+        return {"headline": {"strong": "No cell was bright enough to measure",
+                             "rest": ". Lower the minimum signal-to-noise in More settings."},
+                "contract": contract, "notes": notes}
+    lead = max(measured, key=lambda r: r["measured"])
+    cells = lead.get("cells") or 0
+    of = f" of {cells:,}" if cells else ""
+    strong = f"{lead['measured']:,}{of} cells carry a {lead['marker']} vector"
+    rest = (f"; {len(measured)} of {len(rows)} markers measured." if len(rows) > 1 else ".")
+    rest += " Cells too dim, too close to a bright neighbor or on the image edge are left out."
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
+
+
 def aggregates(per_image, *, purity=None, reach="", below="non-significant", sample_word="image",
                column=None) -> dict:
     """Cell aggregates: the share of cells in a patch one cell type fills at `purity`, the types holding most,
@@ -1887,6 +1954,7 @@ __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "I
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "survival",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
-           "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "aggregates",
+           "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "polarization", "polarization_measured", "POLAR_UNIT",
+           "POLAR_COLOR_NOTE", "aggregates",
            "hotspots", "gradient_rank", "gradients", "boundary", "mixed_model", "fold_change", "MIXED_FITTED",
            "DISTANCE_MIN_CELLS", "sparse_targets_note"]

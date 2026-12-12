@@ -33,7 +33,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261212_library"
+VERSION = "20261212_polar"
 
 
 def _blueprint():
@@ -89,6 +89,7 @@ PLUGIN = Plugin(
         # The continuous colour maps, shared by the scatter, the ROIs sheet and the plot sidebar.
         "scimapColormaps.js",
         "scimapPicker.js",
+        "scimapPolar.js",
         "scimapScatterGL.js",
         "scimapTissue.js",
         "scimapChannels.js",
@@ -167,7 +168,7 @@ PLUGIN = Plugin(
     # a window over the tissue, opened from Cell Explorer or a UMAP step.
     # And the guide's provider (scimapGuideStore.js), so a guided analysis
     # that sends the user to the tissue carries on there and back.
-    viewer_scripts=("scimapViewerReturn.js", "scimapColormaps.js", "scimapPicker.js", "scimapScatterGL.js",
+    viewer_scripts=("scimapViewerReturn.js", "scimapColormaps.js", "scimapPicker.js", "scimapPolar.js", "scimapScatterGL.js",
                     "scimapFigureFile.js", "scimapEmbed.js", "scimapEmbedWindow.js", "scimapGuideStore.js"),
     requires=Requires(),
     icon="chart-simple",

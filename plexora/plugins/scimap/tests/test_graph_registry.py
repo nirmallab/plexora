@@ -131,6 +131,14 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
     if tool_id == "hotspots":
         # Advanced (added after the graph): a marker needs no cell labels, so none is a need.
         return {"enabled": True, "reason": "", "link": None}
+    if tool_id == "polarization":
+        # Advanced (added after the graph): read from the pixels, so an image with its cell mask; cell labels are
+        # used for the test when there are some, not needed.
+        from plexora.plugins.scimap.server import polar
+
+        if not polar.any_masked(document, work):
+            return off("Requires an image with a cell mask")
+        return {"enabled": True, "reason": "", "link": None}
     if tool_id == "mixed_model":
         # Advanced (added after the graph): several samples and sample columns; labels only for a composition,
         # and the patients per group are counted when it runs.
@@ -424,12 +432,17 @@ def test_plan_4_2_the_matrix_lists_every_function_from_the_command_line(registry
     assert text.getvalue().startswith("| Function | Class |")
 
 
+#: Added with sm.im (segment and quantify an image) and cellular polarization, 2026-12-12.
+IMAGE_FUNCTIONS = ("im.editMask", "im.exportMask", "im.importMask", "im.models", "im.polarization", "im.quantify",
+                   "im.recommendChannels", "im.segment", "im.segmentationQc", "im.suggestRegions",
+                   "pl.segmentationPreview", "pl.spatialPolarization", "sp.spatialPolarization")
+
+
 def _expected() -> int:
     """150 functions; from SCIMAP Pro 0.1.38 one fewer, where tl.autoPhenotype became sc.phenotype, and one
-    more each for io.fetchExampleData and hl.toPlexora, both added with the tutorials; then the ten im.*
-    functions with pl.segmentationPreview (segmentation and quantification), and sp/pl.spatialPolarization."""
+    more each for io.fetchExampleData and hl.toPlexora, both added with the tutorials, and for each of the image
+    and polarization functions (IMAGE_FUNCTIONS)."""
     from plexora.plugins.scimap.server import install
-    added = ("io.fetchExampleData", "hl.toPlexora", "im.editMask", "im.exportMask", "im.importMask", "im.models",
-             "im.polarization", "im.quantify", "im.recommendChannels", "im.segment", "im.segmentationQc",
-             "im.suggestRegions", "pl.segmentationPreview", "sp.spatialPolarization", "pl.spatialPolarization")
-    return 150 - bool(install.feature_one_phenotype()) + sum(bool(install.has_function(k)) for k in added)
+    return (150 - bool(install.feature_one_phenotype()) + bool(install.has_function("io.fetchExampleData"))
+            + bool(install.has_function("hl.toPlexora"))
+            + sum(bool(install.has_function(k)) for k in IMAGE_FUNCTIONS))

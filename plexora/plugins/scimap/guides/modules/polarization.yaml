@@ -1,0 +1,67 @@
+id: polarization
+tool: polarization
+title: Measure which way a protein points in each cell
+summary: Which way each chosen marker gathers inside each {unit}, and whether {units} of one type point it toward another.
+done_when: {cell: {tool: polarization, is: result}}
+intro:
+  what: >-
+    Measures, for each {unit} and marker, which way the protein is gathered to one side of the {unit} and how
+    strongly, from the image and its cell mask. With cell types it tests whether {units} of one type point the
+    marker toward the nearest {unit} of another.
+  why: >-
+    A protein gathered on the side facing a neighbor, such as granzyme toward a tumor cell, is a sign of contact
+    that counts and distances do not show.
+  how: >-
+    Choose the markers, and the cell types if you have them, then press Run. Read the heatmap and open a pair on
+    the tissue.
+steps:
+  - id: add
+    title: Which way does each marker point?
+    target: {anchor: tool, tool: polarization}
+    text:
+      why: >-
+        Each {unit}'s pixels are read from the image inside its outline in the mask. The image and its mask must
+        be linked to the project.
+      how: Open **Advanced analysis** at the end of the tool list, then press **Cell polarization** to add the step.
+      more: >-
+        Without cell types the step only measures. With them it tests each image on its own, over spatial blocks
+        of it, against a shared direction and the shape of each neighborhood.
+    complete: {when: {cell: {tool: polarization, is: present}}, on: click}
+    bind: {cell: {tool: polarization, pick: new}}
+    advance: auto
+    docs:
+      - {label: "sp.spatialPolarization reference", url: "https://pro.scimap.xyz/api/sp/spatialPolarization/"}
+  - id: markers
+    title: The markers and the cell types
+    target: {anchor: cell.field, cell: "@add", field: markers}
+    text:
+      how: |-
+        - **Markers**: the proteins whose direction is measured. Membrane and granule markers work best.
+        - **{Unit} labels**: the column the cell types are read from; leave it empty to measure only.
+        - **From** and **Toward**: the types whose cells point, and the types they may point toward. Empty is every type.
+        - **Reach**: how far the nearest target may be, in {coord_unit}.
+    advance: manual
+  - id: run
+    title: Measure and test
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The vectors and the test are stored with the step.
+      outdated: The labels or the markers changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: heatmap
+    title: Read the heatmap
+    target: {anchor: cell.figure, cell: "@add", panel: matrix}
+    text:
+      look: >-
+        Red: the marker points toward the target type; blue: away. Press a square and **See in tissue** to draw
+        the arrows of that pair on the image.
+    advance: manual
+  - id: next
+    title: What next
+    target: {anchor: cell.next, cell: "@add"}
+    text:
+      next: >-
+        Cell–cell interaction says whether the same types are neighbors more often than chance.
+    advance: manual

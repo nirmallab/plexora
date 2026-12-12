@@ -36,7 +36,8 @@ STATES = ("available", "blocked", "not_applicable")
 
 #: Condition kinds a graph record may use.
 KINDS = frozenset({"all", "any", "not", "prepared", "valid", "function", "supports", "rna", "layer", "obsm",
-                   "obsp", "uns", "coords", "role", "markers", "gates", "images", "replicates", "fact", "mode"})
+                   "obsp", "uns", "coords", "role", "markers", "gates", "images", "replicates", "fact", "mode",
+                   "masks"})
 
 #: Which column roles each role a need names accepts (the same sets as `tools.columns_for`).
 ROLE_GROUPS = {"labels": {"labels", "clusters", "neighborhoods", "regions", "aggregates"},
@@ -260,6 +261,11 @@ def holds(cond, ctx, tool_id=None) -> tuple:
 
         why = tools.too_few_samples(ctx.document, tools.columns_for("samples", ctx.roles, ctx.work))
         return (not why) == bool(arg), why
+    if kind == "masks":
+        # An image of the data with its picture and cell mask on this machine (polar.masked_images).
+        from plexora.plugins.scimap.server import polar
+
+        return polar.any_masked(ctx.document, ctx.work) == bool(arg), ""
     if kind == "fact":
         facts = ctx.work.get("facts") or {}
         return all(facts.get(k) == v for k, v in (arg or {}).items()), ""

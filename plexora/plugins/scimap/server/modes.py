@@ -37,7 +37,8 @@ ANALYSIS = {"gating": "annotate-cells-gating", "celltypes": "annotate-cells-gati
             "compare": "compare-composition", "quality": "spatial-qc",
             "proximity": "proximity-score", "aggregates": "find-aggregates", "hotspots": "spatial-hotspots",
             "gradients": "spatial-gradients", "boundary": "boundary-analysis",
-            "mixed_model": "compare-feature", "fold_change": "describe-composition"}
+            "mixed_model": "compare-feature", "fold_change": "describe-composition",
+            "polarization": "measure-polarization"}
 #: The tool that makes each call a recipe step names: how a recipe's order becomes "Suggested next".
 FUNCTIONS = {"pp.normalizeTotal": "normalize", "pp.transform": "normalize", "pp.log1p": "normalize",
              "pp.highlyVariableGenes": "pca", "pp.pca": "pca", "pp.neighbors": "pca",
@@ -65,6 +66,7 @@ FIELD_ARGS = {
     "aggregates": {"radius": (None, "@maxDistance")},
     "hotspots": {"radius": (None, "@maxDistance")},
     "boundary": {"radius": (None, "@maxDistance")},
+    "polarization": {"radius": (None, "@maxDistance")},
 }
 #: The tools added for counts data. On other data they are listed only when a SCIMAP Pro roadmap says they fit
 #: (its catalogue lets spatially variable features apply to an image's markers); with no roadmap, not at all.
@@ -120,6 +122,8 @@ TEXT = {
     "pca": {"summary": "Reduces the {features} to their main axes of variation and links each {unit} to the "
                        "{units} most like it: the graph clustering and UMAP read."},
     # `line`: the tool's card in the Advanced analysis library (tools.CARDS).
+    "polarization": {"line": "Which way a protein points inside each {unit}.",
+                     "fields": {"source": {"label": "{Unit} labels"}}},
     "proximity": {"line": "How much of each {sample} the chosen {identity}s share.",
                   "fields": {"source": {"label": "{Unit} labels"}}},
     "aggregates": {"summary": "Patches where one {identity} fills most of each {unit}'s neighborhood, such as "

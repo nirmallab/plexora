@@ -130,6 +130,10 @@ class Ctx:
     top: str | None = None
     #: Cell-cell interaction: the pair it found most enriched (results.interaction_top), which its pair map opens on.
     top_pair: tuple | None = None
+    #: Cell polarization: whether it tested a pair of cell types (else it measured only), and whether it measured
+    #: the effect by distance (`distanceBins`).
+    tested: bool = False
+    profiled: bool = False
     #: The confirmed condition column the images are grouped by, and the sample column naming each image
     #: ("P01"), stored with a Cell composition or a described Compare run (BIOLOGIST-R5-11, WP33).
     by: str | None = None
@@ -353,6 +357,24 @@ def context(tool_id, eff, work, display=None) -> Ctx:
                 c.top = results.gradients_top(work.get("path"), label)
             except Exception:  # noqa: BLE001 -- the profile falls back to the first marker
                 c.top = None
+    if tool_id == "polarization":
+        # The markers it measured (the marker every view picks among), whether it tested a pair of cell types, and
+        # the marker and pair it found most polarized, which the heatmap and the tissue map open on.
+        k = eff.get("kwargs") or {}
+        c.features = [str(m) for m in shown.get("markers") or k.get("markers") or []]
+        c.tested = eff.get("key") == "sp.spatialPolarization"
+        c.profiled = c.tested and bool(k.get("distanceBins"))
+        if c.tested and label and work.get("path"):
+            try:
+                from plexora.plugins.scimap.server import results
+
+                top = results.polarization_top(work.get("path"), label)
+            except Exception:  # noqa: BLE001 -- the views fall back to the first marker and every type
+                top = None
+            if top:
+                c.top, c.top_pair = top[0], (top[1], top[2])
+        if not c.top and c.features:
+            c.top = c.features[0]
     if tool_id == "boundary":
         # The cell labels each interface's make-up is split by (and coloured as the notebook keeps them).
         c.group = inputs.get("labels") if inputs.get("labels") in columns else None
@@ -678,6 +700,18 @@ def controls(c: Ctx) -> dict:
         "pair_density": {"label": "Density", "section": "style", "type": "toggle",
                          "note": "Neighbor pairs per area under the cells. A count: it follows how crowded the "
                                  "tissue is, not the score against chance."},
+        # Cell polarization: the marker shown, and on its tissue map what is drawn and how each arrow is colored.
+        "polar_marker": {"label": "Marker", "section": "data", "type": "one", "choices": c.features or c.markers},
+        "polar_layers": {"label": "Show", "section": "style", "type": "segment",
+                         "choices": _seg(("vectors", "Vectors"), ("heat", "Heatmap"), ("both", "Both")),
+                         "note": "Vectors: an arrow per cell where the marker is gathered, or the mean of the cells "
+                                 "of a square when zoomed out. Heatmap: each cell colored."},
+        "polar_color": {"label": "Color", "section": "style", "type": "segment",
+                        "choices": _seg(("toward", "Toward"), ("strength", "Strength"))
+                        if c.tested else _seg(("strength", "Strength"),),
+                        "note": "Toward: how directly each cell points at its nearest cell of the To type, red "
+                                "toward, blue away (not the tested effect, which also removes the neighborhood's "
+                                "geometry). Strength: how strongly the marker is gathered to one side."},
         "pval": {"label": "Adjusted p below", "section": "statistic", "type": "range",
                  "min": 0.001, "max": P_MAX, "step": 0.001, "unit": "", "prefix": "p < ", "requires": "significant"},
     }
@@ -1905,6 +1939,131 @@ CATALOGUE["svg"] = (
          kind="embedding", when=lambda c: bool(c.markers)),
 )
 
+# -- Cell polarization: sp.spatialPolarization's heatmaps, the rose and the distance profile, and the vectors on
+# the tissue, drawn by the page (server/polar.py, scimapEmbed.js `polar`) --------------------------------------
+
+
+def polar_marker(c, o, key="polar_marker"):
+    """The marker a polarization view shows: the one chosen, else the one the step found most polarized."""
+    pick = _clean(o, key)
+    if pick in (c.features or []):
+        return pick
+    return c.top or (c.features[0] if c.features else None)
+
+
+#: Red toward the target, blue away: SCIMAP Pro's diverging map, which the page's arrows share.
+POLAR_SAID = "red toward, blue away"
+
+
+def _polar(kind, *, every_marker=False, one_image=False, pair=False):
+    def kw(c, o):
+        out = dict(kind=kind, label=c.label, marker=None if every_marker else polar_marker(c, o),
+                   source=_clean(o, "from"), target=_clean(o, "to"))
+        if pair:
+            out.update(source=pair_value(c, o, "pair_from") or (c.top_pair[0] if c.top_pair else None),
+                       target=pair_value(c, o, "pair_to") or (c.top_pair[1] if c.top_pair else None))
+        if one_image:
+            out["image"] = _one(c, o)
+        return out
+    return kw
+
+
+def _polar_title(what):
+    def title(c, o):
+        marker = polar_marker(c, o)
+        if what == "matrix":
+            where = f", the mean of {len(c.images)} images" if c.many else ""
+            return f"{marker} pointing toward each cell type ({POLAR_SAID}{where})"
+        if what == "markers":
+            return f"Each marker pointing toward each cell type ({POLAR_SAID})"
+        if what == "byimage":
+            return f"{marker} in {_one(c, o)} ({POLAR_SAID}; hatched: adjusted p 0.05 or more)"
+        if what == "profile":
+            return f"{marker}: the effect at increasing distance from the target ({c.unit})"
+        a = pair_value(c, o, "pair_from") or (c.top_pair[0] if c.top_pair else "each cell")
+        b = pair_value(c, o, "pair_to") or (c.top_pair[1] if c.top_pair else "the target")
+        return f"{marker}: each {a}'s angle to the nearest {b}"
+    return title
+
+
+def polar_spec(c, o) -> dict:
+    """What the page draws for polarization (scimapEmbed.js `polar`): the marker, the pair, the layers and the
+    color, read on the page from `cells/<id>/polar.bin` (server/polar.py)."""
+    color = o.get("polar_color") if o.get("polar_color") in ("toward", "strength") else None
+    return {"tool": "polarization", "marker": polar_marker(c, o), "tested": c.tested,
+            "from": pair_value(c, o, "pair_from") if c.tested else None,
+            "to": pair_value(c, o, "pair_to") if c.tested else None,
+            "layers": o.get("polar_layers") if o.get("polar_layers") in ("vectors", "heat", "both") else "vectors",
+            "color": color if c.tested else "strength", "unit": c.unit,
+            "scale": _number(o.get("polar_scale"), 1.0, 0.25, 4.0),
+            "opacity": _number(o.get("polar_opacity"), 0.9, 0.1, 1.0),
+            "min": _number(o.get("polar_min"), 0.0, 0.0, 1.0)}
+
+
+def _number(value, default, lo, hi) -> float:
+    """A stored number within [lo, hi], else `default`."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return min(hi, max(lo, v)) if v == v else default
+
+
+def _polar_map_title(c, o):
+    marker = polar_marker(c, o)
+    where = " in " + (_one(c, o) or "the tissue")
+    if not c.tested:
+        return f"Where {marker} is gathered in each cell" + where
+    a, b = pair_value(c, o, "pair_from"), pair_value(c, o, "pair_to")
+    if a or b:
+        return f"{marker} in {a or 'every tested cell type'}, toward the nearest {b or 'tested cell type'}" + where
+    return f"{marker} in every tested cell type" + where
+
+
+#: Opens the tissue map of the pair (and the marker shown, which both views share as `polar_marker`).
+POLAR_SEE_IN_TISSUE = SEE_IN_TISSUE
+
+CATALOGUE["polarization"] = (
+    View("matrix", "Heatmap", "One marker: every pair of cell types", "grid", "spatialPolarization",
+         _polar("heatmap"), _polar_title("matrix"), controls=("polar_marker", "from", "to"),
+         quick=("polar_marker",), axes=PAIR, when=lambda c: c.tested,
+         defaults={"polar_marker": lambda c: c.top},
+         actions=(POLAR_SEE_IN_TISSUE,
+                  {"label": "This pair's angles", "view": "rose", "set": {"pair_from": "y", "pair_to": "x"}})),
+    View("markers", "All markers", "Every marker side by side", "grid", "spatialPolarization",
+         _polar("heatmap", every_marker=True), _polar_title("markers"), controls=("from", "to"),
+         when=lambda c: c.tested and len(c.features) > 1),
+    View("byimage", "By image", "One image's heatmap, with its p-values", "grid", "spatialPolarization",
+         _polar("heatmap", one_image=True), _polar_title("byimage"),
+         controls=("polar_marker", "image", "from", "to"), quick=("polar_marker", "image"), axes=PAIR,
+         when=lambda c: c.tested and c.many, defaults={"polar_marker": lambda c: c.top},
+         actions=(POLAR_SEE_IN_TISSUE,)),
+    View("profile", "By distance", "The effect at increasing distance from the target", "lines",
+         "spatialPolarization", _polar("distance"), _polar_title("profile"), controls=("polar_marker", "from", "to"),
+         quick=("polar_marker",), when=lambda c: c.profiled, kind="plot",
+         defaults={"polar_marker": lambda c: c.top}),
+    View("rose", "Rose", "One pair: the angle of each cell to its nearest target", "rose", "spatialPolarization",
+         _polar("rose", pair=True), _polar_title("rose"), controls=("polar_marker", "pair_from", "pair_to"),
+         quick=("polar_marker",), when=lambda c: c.tested,
+         defaults={"polar_marker": lambda c: c.top,
+                   "pair_from": lambda c: c.top_pair[0] if c.top_pair else ALL_KINDS,
+                   "pair_to": lambda c: c.top_pair[1] if c.top_pair else ALL_KINDS}),
+    replace(TABLE, hint="The numbers behind the step: each pair per image, or the cells measured per marker"),
+    # The vectors on the tissue: an arrow per cell where the marker is gathered, colored toward the nearest target
+    # or by strength, and each cell colored as a heatmap (server/polar.py, scimapEmbed.js `polar`).
+    View("tissue", "Tissue map", "The vectors on the tissue: which way each cell's marker points",
+         "map", "spatialScatterPlot", lambda c, o: _scatter(c, o, c.source or c.image),
+         _polar_map_title,
+         controls=("polar_marker", "pair_from", "pair_to", "image", "polar_layers", "polar_color", "points"),
+         quick=("polar_marker", "image"),
+         on_plot=("polar_marker", "pair_from", "pair_to", "polar_layers", "polar_color"),
+         defaults={"points": 1.0, "polar_marker": lambda c: c.top,
+                   "pair_from": lambda c: c.top_pair[0] if c.top_pair else ALL_KINDS,
+                   "pair_to": lambda c: c.top_pair[1] if c.top_pair else ALL_KINDS,
+                   "polar_layers": "vectors", "polar_color": lambda c: "toward" if c.tested else "strength"},
+         kind="embedding", when=lambda c: bool(c.images)),
+)
+
 # BIOLOGIST-R5-12: Cell types by region opens on each region's log2 observed / expected bars, the median over
 # images, grey under the count floor; p ranks within an image and is not drawn (SCIMAP Pro pl.volcano(kind="bars")).
 REGION_BARS_TITLE = "Cell types in each ROI against the whole image (log2 observed / expected)"
@@ -1946,6 +2105,8 @@ _with_overlay("aggregates", "Each patch on the image", defaults={"mask": "filled
 _with_overlay("hotspots", "Hot and cold cells on the image")
 _with_overlay("quality", "The flagged cells on the image: is it the staining, the segmentation or the tissue?")
 _with_overlay("boundary", "Interface and interior cells on the image")
+_with_overlay("polarization", "The vectors on the image: which way each cell's marker points",
+              defaults={"mask": "centroids"})
 _with_overlay("svg", "One gene's cells on the image")
 _with_overlay("nbh_labels", "Each neighborhood on the image", defaults={"mask": "filled"}, controls=("group",))
 
@@ -2000,6 +2161,7 @@ FAMILY = {
     "association": "association", "survival": "survival",
     "proximity": "proximity", "aggregates": "aggregates", "hotspots": "hotspots",
     "gradients": "gradients", "boundary": "boundary", "mixed_model": "mixed_model", "fold_change": "fold_change",
+    "polarization": "polarization",
     "batch": "batch",
 }
 
@@ -2024,6 +2186,7 @@ DEFAULTS = {
     "hotspots": ("tissue",),
     "gradients": ("profile",),
     "boundary": ("meets",),
+    "polarization": ("matrix", "tissue"),
     "mixed_model": ("forest",),
     "fold_change": ("heatmap",),
     "quality": ("perimage",),
@@ -2127,6 +2290,9 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines",
          # A pair on the tissue (`pair_spec`).
          "pair_from", "pair_to", "pair_density",
+         # Cell polarization's tissue map (`polar_spec`): the marker, what is drawn and how it is colored, and the
+         # arrows' length, opacity and the weakest strength drawn, set on the plot's own panel.
+         "polar_marker", "polar_layers", "polar_color", "polar_scale", "polar_opacity", "polar_min",
          # The colour range a person set on a pair map (`range` above, a distance's) and on its density.
          "heat_range",
          # A pair's Image overlay with its image off: the cells alone (scimapEmbed.js `imageMode`).
@@ -2256,6 +2422,8 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
             out["scatter"]["overlay"] = overlay_spec(view, c, o)
         if c.tool in PAIR_TOOLS and view.id in ("tissue", "overlay"):
             out["scatter"]["pair"] = pair_spec(c, o)
+        if c.tool == "polarization" and view.id in ("tissue", "overlay"):
+            out["scatter"]["polar"] = polar_spec(c, o)
     if "layer" in view.controls or view.fn in ("heatmap", "dotplot", "rankFeatures"):
         # The view spec the page, the download and Figure Builder draw from.
         r = resolve(c, o)

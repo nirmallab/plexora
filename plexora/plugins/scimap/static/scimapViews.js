@@ -37,6 +37,8 @@ window.ScimapViews = (function () {
     const LOCAL = new Set(["points", "cmap", "mask", "show", "range", "heat_range", "imagemode"]);
     // Related clusters' cut and the person's changes to it: the page redraws them itself (scimapRelated.js).
     ["cut", "apart", "joined", "group_names", "prior"].forEach((k) => LOCAL.add(k));
+    // Cell polarization's sliders: uniforms on the page's arrows (scimapEmbed.js `setPolarOpt`), no redraw.
+    ["polar_scale", "polar_opacity", "polar_min"].forEach((k) => LOCAL.add(k));
 
     function stable(opts) {
         const out = {};
@@ -248,6 +250,7 @@ window.ScimapViews = (function () {
             // An Image overlay's mask or layers: a repaint of the map on the page, no new figure.
             const embed = ["mask", "show", "range", "heat_range"].includes(key) && s.embeds && s.embeds[panelId];
             if (embed && embed.setOverlayOpt) embed.setOverlayOpt(key, value === undefined ? null : value, true);
+            // A polarization slider already moved the arrows as it was dragged: kept now, nothing redrawn.
             notify();
             return;
         }
@@ -801,6 +804,13 @@ window.ScimapViews = (function () {
             if (p.opts.range) scatter.overlay.range = p.opts.range;
             if (p.opts.heat_range) scatter.overlay.heat_range = p.opts.heat_range;
         }
+        // Cell polarization's sliders are kept on the page (LOCAL): a spec drawn before they moved keeps them.
+        if (scatter.polar) {
+            scatter.polar = Object.assign({}, scatter.polar);
+            [["polar_scale", "scale"], ["polar_opacity", "opacity"], ["polar_min", "min"]].forEach(([k, name]) => {
+                if (typeof p.opts[k] === "number") scatter.polar[name] = p.opts[k];
+            });
+        }
         // A pair's Image overlay with the image off (`imagemode`, kept on the page): the cells alone, the overlay
         // kept for when the image comes back (scimapEmbed.js `imageMode`).
         const pair = Boolean(scatter.pair && (scatter.overlay || scatter.overlay_off));
@@ -810,6 +820,8 @@ window.ScimapViews = (function () {
         }
         const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
             notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter,
+            // Cell polarization: a cell's direction, strength and angle to its target on hover.
+            inspect: Boolean(scatter.polar),
             // Which of the pair this is, a tag the eye finds first: Before grey, After tinted.
             leading: p.back ? backButton(s, p)
                 : twin(s) && (p.view === "before" || p.view === "after")
@@ -832,6 +844,14 @@ window.ScimapViews = (function () {
                 });
             },
             onPairOpt: (key, value) => { if (owns(key)) setOpt(s.cell.id, p.id, key, value); },
+            // Cell polarization: the marker opens its list on the plot bar.
+            onPolarPick: (anchor) => {
+                if (!control(s, "polar_marker")) return;
+                onePicker(anchor, s, p, "polar_marker", () => {
+                    const e = s.embeds && s.embeds[p.id];
+                    return e && e.root ? e.root.querySelector("[data-polar-marker]") : null;
+                });
+            },
             imageToggle: pair,
             onImageMode: pair ? (v) => setOpt(s.cell.id, p.id, "imagemode", v === "map" ? "map" : null) : null,
             onOverlay: (key, value) => setOpt(s.cell.id, p.id, key, value),
@@ -991,6 +1011,10 @@ window.ScimapViews = (function () {
             if (axes.series && vals.series) head += " · " + vals.series;
         }
         let said = "";
+        if (tool === "polarization" && typeof value === "number" && isFinite(value)) {
+            said = (Math.abs(value) < 0.005 ? "Points neither way" : "Points " + (value > 0 ? "toward" : "away from") + " the target")
+                + " (effect " + (value > 0 ? "+" : "−") + fmt(Math.abs(value)) + ")";
+        }
         if (tool === "interaction" && typeof value === "number" && isFinite(value)) {
             said = (Math.abs(value) < 0.05 ? "About as often as chance" : (value > 0 ? "More" : "Fewer") + " neighbors than chance")
                 + " (log2 " + (value > 0 ? "+" : "−") + fmt(Math.abs(value)) + ")";

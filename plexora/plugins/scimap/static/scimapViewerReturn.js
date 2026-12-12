@@ -132,6 +132,12 @@
 #sm_viewer_return .sm-r-seg button{height:24px;padding:0 10px;border-radius:999px;border:0;background:transparent;font-size:12px;color:var(--text-secondary,#c4cbd6)}
 #sm_viewer_return .sm-r-seg button[aria-pressed="true"]{background:rgba(255,255,255,.2);color:var(--text-primary,#eef1f6);font-weight:600}
 #sm_viewer_return.is-busy .sm-r-pair{opacity:.6;pointer-events:none}
+#sm_viewer_return .sm-r-tune{width:30px;height:30px;border-radius:999px;border:0;background:transparent;color:var(--text-secondary,#c4cbd6)}
+#sm_viewer_return .sm-r-tune:hover,#sm_viewer_return .sm-r-tune[aria-expanded="true"]{background:rgba(255,255,255,.12);color:var(--text-primary,#eef1f6)}
+#sm_viewer_pick.sm-r-tunepop{min-width:260px;padding:6px 10px 10px}
+#sm_viewer_pick .sm-r-tunerow{display:grid;grid-template-columns:112px 1fr;align-items:center;gap:8px;min-height:30px;font-size:12.5px}
+#sm_viewer_pick .sm-r-tunerow input[type=range]{width:100%}
+#sm_viewer_pick .sm-r-tunehint{margin:6px 0 0;font-size:11.5px;line-height:1.35;color:var(--text-secondary,#aab3c2);max-width:260px}
 #sm_viewer_pick{position:fixed;z-index:960;min-width:200px;max-height:min(420px,60vh);overflow:auto;padding:5px;box-sizing:border-box;
  border-radius:12px;color:var(--text-primary,#eef1f6);font:13px 'Source Sans Pro','Source Sans 3',system-ui,sans-serif;
  -webkit-backdrop-filter:blur(18px) saturate(170%);backdrop-filter:blur(18px) saturate(170%);
@@ -212,17 +218,18 @@
         close.addEventListener("click", async () => {
             remove(true);
             if (drawing) return;
-            if (overlay.kind === "pair" && window.PlexoraAgentBridge) dimImage(1);
+            if ((overlay.kind === "pair" || overlay.kind === "polar") && window.PlexoraAgentBridge) dimImage(1);
             try {
                 await fetch(url("/plugins/scimap/api/overlay"), { method: "DELETE" });
             } catch (err) { /* it will be offered again next load */ }
         });
         node.append(text);
-        const bar = overlay.kind === "pair" && overlay.pair ? pairBar(overlay, node) : null;
+        const bar = overlay.kind === "pair" && overlay.pair ? pairBar(overlay, node)
+            : overlay.kind === "polar" && overlay.polar ? polarBar(overlay, node) : null;
         // A pair steps the image back as the notebook's map does (scimapEmbed.js PAIR_IMAGE, PAIR_IMAGE_DISTANCE), so
         // the cells' colours read: the viewer's image layer, for this page view only (a layer's opacity is never
         // saved), until the pair is closed.
-        if (bar && window.PlexoraAgentBridge) dimImage(overlay.pair.tool === "distance" && overlay.pair.to ? 0.38 : 0.55);
+        if (bar && window.PlexoraAgentBridge) dimImage(overlay.pair && overlay.pair.tool === "distance" && overlay.pair.to ? 0.38 : 0.55);
         else if (dimmed && window.PlexoraAgentBridge) dimImage(1);
         if (bar) {
             // The pair names itself on the bar: the title keeps only the step's name.
@@ -484,6 +491,170 @@
         }
         bar.append(sep());
         return bar;
+    }
+
+    // -- Cell polarization: the notebook's controls for its arrows, on the viewer --------------------------------
+    //
+    // The marker, From and To read the arrows again; Arrows | Heatmap | Both and the colour restyle; the sliders
+    // restyle the arrows at once (an event Cell Explorer's layer hears) and are kept on release
+    // (`/api/overlay/polar`).
+
+    const TUNE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/>' +
+        '<circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>';
+
+    function polarBar(overlay, node) {
+        const p = overlay.polar;
+        const colors = p.colors || {};
+        const choices = (p.choices || []).slice();
+        const bar = document.createElement("span");
+        bar.className = "sm-r-pair";
+
+        async function change(patch) {
+            closePick();
+            node.classList.add("is-busy");
+            try {
+                const response = await fetch(url("/plugins/scimap/api/overlay/polar"), { method: "POST",
+                    headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+                const answer = await response.json();
+                if (!response.ok || !answer.overlay) throw new Error(answer.message || "The polarization could not be changed.");
+                card(answer.overlay, true);
+                if (window.PlexoraAgentBridge) colour(3);
+            } catch (err) {
+                node.classList.remove("is-busy");
+                if (window.PlexoraToast && window.PlexoraToast.show) window.PlexoraToast.show({ title: err.message || String(err), tone: "warning" });
+            }
+        }
+
+        const chooser = (label, value, color, tip, title, items, onPick) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "sm-r-side";
+            b.setAttribute("aria-haspopup", "menu");
+            b.setAttribute("aria-expanded", "false");
+            b.setAttribute("aria-label", tip + ": " + label + ". Change");
+            b.title = "Change " + tip;
+            const dot = document.createElement("span");
+            dot.className = "sm-r-dot";
+            if (color) dot.style.background = color;
+            const name = document.createElement("span");
+            name.textContent = label;
+            if (color !== false) b.append(dot);
+            b.append(name);
+            b.insertAdjacentHTML("beforeend", '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+                'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>');
+            b.addEventListener("click", () => pick(b, title, items, value, onPick));
+            return b;
+        };
+        const side = (key) => {
+            const value = p[key] || null;
+            const every = key === "from" ? "Every tested type" : "Nearest tested type";
+            const items = [{ value: null, label: every }].concat(choices.map((c) => ({ value: c, label: c, color: colors[c] })));
+            return chooser(value || every, value, value ? colors[value] : null, key === "from" ? "From" : "To",
+                key === "from" ? "From" : "To", items, (v) => change({ [key]: v }));
+        };
+        const segmented = (label, options, value, key) => {
+            const seg = document.createElement("span");
+            seg.className = "sm-r-seg";
+            seg.setAttribute("role", "group");
+            seg.setAttribute("aria-label", label);
+            options.forEach(([mode, text, tip]) => {
+                const b = document.createElement("button");
+                b.type = "button";
+                b.textContent = text;
+                b.title = tip;
+                b.setAttribute("aria-pressed", String(value === mode));
+                b.addEventListener("click", () => { if (value !== mode) change({ [key]: mode }); });
+                seg.append(b);
+            });
+            return seg;
+        };
+        const sep = () => { const s = document.createElement("span"); s.className = "sm-r-sep"; return s; };
+        const markers = (p.markers || []).map((m) => ({ value: m, label: m }));
+        bar.append(chooser(p.marker, p.marker, false, "Marker", "Marker", markers, (v) => change({ marker: v })));
+        if (p.tested) {
+            const arrow = document.createElement("span");
+            arrow.className = "sm-r-arrow";
+            arrow.setAttribute("aria-hidden", "true");
+            arrow.textContent = "\u2192";
+            bar.append(side("from"), arrow, side("to"));
+        }
+        bar.append(sep(), segmented("Layers", [["vectors", "Vectors", "One arrow per cell, or the mean of a square when zoomed out"],
+            ["heat", "Heatmap", "The cells coloured, without arrows"], ["both", "Both", "The cells coloured, with arrows"]],
+        p.layers || "vectors", "layers"));
+        if (p.tested) {
+            bar.append(segmented("Color", [["toward", "Toward", "The cosine to the nearest target cell within reach: red toward, blue away"],
+                ["strength", "Strength", "How strongly the marker gathers to one side"]], p.color || "toward", "color"));
+        }
+        const tune = document.createElement("button");
+        tune.type = "button";
+        tune.className = "sm-r-tune";
+        tune.innerHTML = TUNE;
+        tune.title = "Arrow scale, opacity and minimum strength";
+        tune.setAttribute("aria-label", "Arrow scale, opacity and minimum strength");
+        tune.setAttribute("aria-haspopup", "dialog");
+        tune.setAttribute("aria-expanded", "false");
+        tune.addEventListener("click", () => tunePop(tune, p, change));
+        bar.append(tune, sep());
+        return bar;
+    }
+
+    /** The three arrow sliders over the bar: each restyles the arrows while dragged, and is kept on release. */
+    function tunePop(anchor, p, change) {
+        const open = document.getElementById("sm_viewer_pick");
+        const same = open && open.__anchor === anchor;
+        closePick();
+        if (same) return;
+        const pop = document.createElement("div");
+        pop.id = "sm_viewer_pick";
+        pop.className = "sm-r-tunepop";
+        pop.setAttribute("role", "dialog");
+        pop.setAttribute("aria-label", "Arrows");
+        const head = document.createElement("div");
+        head.className = "sm-r-pick-title";
+        head.textContent = "Arrows";
+        pop.append(head);
+        const live = (key, value) => window.dispatchEvent(new CustomEvent("plexora:annotation-layer-style",
+            { detail: { id: "arrows", style: { [key]: value } } }));
+        const row = (key, label, min, max, step, value) => {
+            const line = document.createElement("div");
+            line.className = "sm-r-tunerow";
+            const name = document.createElement("span");
+            name.textContent = label;
+            line.append(name);
+            const commit = (v) => { if (Number(v) !== Number(p[key])) change({ [key]: Number(v) }); };
+            if (typeof window.PlexoraSlider === "function") {
+                const slider = new window.PlexoraSlider(null, { mode: "single", min, max, step, value, decimals: 2,
+                    ariaLabel: label, onInput: (v) => live(key, Number(v)), onChange: (v) => commit(v) });
+                line.append(slider.el);
+            } else {
+                const input = document.createElement("input");
+                input.type = "range";
+                Object.assign(input, { min, max, step, value });
+                input.setAttribute("aria-label", label);
+                input.addEventListener("input", () => live(key, Number(input.value)));
+                input.addEventListener("change", () => commit(input.value));
+                line.append(input);
+            }
+            pop.append(line);
+        };
+        row("scale", "Vector scale", 0.25, 4, 0.05, p.scale == null ? 1 : p.scale);
+        row("opacity", "Opacity", 0.1, 1, 0.05, p.opacity == null ? 0.9 : p.opacity);
+        row("min", "Minimum strength", 0, 1, 0.01, p.min || 0);
+        const hint = document.createElement("p");
+        hint.className = "sm-r-tunehint";
+        hint.textContent = "Minimum strength is a share of the image's strong end. Zoomed out, each arrow is the mean of the cells in a square.";
+        pop.append(hint);
+        document.body.append(pop);
+        const r = anchor.getBoundingClientRect();
+        pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.left + r.width / 2 - pop.offsetWidth / 2)) + "px";
+        pop.style.bottom = (window.innerHeight - r.top + 8) + "px";
+        pop.__anchor = anchor;
+        anchor.setAttribute("aria-expanded", "true");
+        pop.__away = (e) => { if (!pop.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) closePick(); };
+        pop.__key = (e) => { if (e.key === "Escape") { e.stopPropagation(); closePick(); anchor.focus(); } };
+        document.addEventListener("pointerdown", pop.__away, true);
+        document.addEventListener("keydown", pop.__key, true);
     }
 
     async function arrive() {

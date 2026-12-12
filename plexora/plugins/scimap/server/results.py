@@ -2261,6 +2261,120 @@ def proximity_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
+def _polar_shared(path, values) -> list:
+    """`im.polarization`'s shared-direction check (`uns[values_params]["images"]`): "CD3e in A1 (0.31)" for each
+    marker and image whose cells point one way above SCIMAP Pro's warning level (a mask shift or a stain
+    gradient). [] for Segment & Quantify's layers, which keep no such record."""
+    params = _uns_dict(path, f"{values}_params") if values else {}
+    out = []
+    for image, record in (params.get("images") or {}).items():
+        if not isinstance(record, dict):
+            continue
+        for marker, ratio in zip(list(record.get("markers") or []), list(record.get("sharedDirection") or [])):
+            r = _finite_num(ratio)
+            if r is not None and r > 0.1:
+                out.append(f"{marker} in {image} ({r:.2f})")
+    return out
+
+
+def _polar_frame(path, label):
+    frame = _uns_frame(path, label)
+    if not hasattr(frame, "columns") or not {"marker", "source", "target", "effect"} <= set(frame.columns):
+        raise KeyError(label)
+    return frame.reset_index(drop=True)
+
+
+def polarization_summary(path, label, work, eff):
+    """Cell polarization: with cell types, SCIMAP Pro's test table (`uns[label]`: image, marker, source, target,
+    nCells, nBlocks, effect, control, pval, pval_adj), the headline from the largest effect (the mean over images
+    when there are several, as its heatmap); without them, how many cells carry a vector per marker."""
+    from plexora.plugins.scimap.server import headlines, polar
+
+    display = (eff or {}).get("display") or {}
+    column = ((eff or {}).get("inputs") or {}).get("source")
+    if (eff or {}).get("key") != "sp.spatialPolarization":
+        markers = [str(m) for m in display.get("markers") or ((eff or {}).get("kwargs") or {}).get("markers") or []]
+        values = display.get("vectors") or label
+        n_cells = int((work or {}).get("n_cells") or 0)
+        rows, records = [], []
+        for marker in markers:
+            try:
+                x = polar.vectors(work, values, marker)[0]
+                measured = int(np.isfinite(x).sum())
+                n_cells = n_cells or len(x)
+            except Exception:  # noqa: BLE001 -- a marker the run left out counts as none measured
+                measured = 0
+            records.append({"marker": marker, "measured": measured, "cells": n_cells})
+            rows.append([marker, measured, n_cells, _num(100 * measured / n_cells, 1) if n_cells else None])
+        made = headlines.polarization_measured(records, shared=_polar_shared(path, values))
+        columns = [{"key": "marker", "label": "Marker"}, {"key": "measured", "label": "Cells measured", "num": True},
+                   {"key": "cells", "label": "All cells", "num": True},
+                   {"key": "share", "label": "% measured", "num": True}]
+        return {**made, "tested": False, "markers": markers, "measured": records,
+                "images": list(display.get("measured_images") or []),
+                "unmeasured": dict(display.get("unmeasured") or {}),
+                "experimental_unit": {"unit": None, "nReplicates": None},
+                "table": {"columns": columns, "rows": rows}}
+    frame = _polar_frame(path, label)
+    params = _uns_dict(path, f"{label}_params")
+    images = [str(i) for i in frame["image"].astype(str).unique()]
+    many = len(images) > 1
+    pval = frame["pval_adj"] if "pval_adj" in frame.columns else frame["effect"] * np.nan
+    grouped = (frame.assign(padj=pval).groupby(["marker", "source", "target"], sort=False)
+               .agg(effect=("effect", "mean"), padj=("padj", "min"), cells=("nCells", "sum")).reset_index())
+    lead_rows = [{"marker": str(r["marker"]), "source": str(r["source"]), "target": str(r["target"]),
+                  "effect": _finite_num(r["effect"]), "padj": None if many else _finite_num(r["padj"]),
+                  "cells": _count(r["cells"])} for r in grouped.to_dict("records")]
+    blocks = int(frame["nBlocks"].sum()) if "nBlocks" in frame.columns else 0
+    made = headlines.polarization(lead_rows, images=len(images), blocks=blocks, column=column,
+                                  shared=_polar_shared(path, params.get("values")))
+    made["notes"] = made["notes"] + [{"text": headlines.POLAR_COLOR_NOTE, "kind": "caveat"}]
+    rows = [[str(r["image"]), str(r["marker"]), str(r["source"]), str(r["target"]), _count(r.get("nCells")),
+             _count(r.get("nBlocks")), _num(r.get("effect")), _num(r.get("control")), _num(r.get("pval"), 4),
+             _num(r.get("pval_adj"), 4)] for r in frame.to_dict("records")]
+    columns = [{"key": "image", "label": "Image"}, {"key": "marker", "label": "Marker"},
+               {"key": "source", "label": "From"}, {"key": "target", "label": "Toward"},
+               {"key": "cells", "label": "Cells", "num": True}, {"key": "blocks", "label": "Blocks", "num": True},
+               {"key": "effect", "label": "Effect", "num": True},
+               {"key": "control", "label": "Removed as shared", "num": True},
+               {"key": "p", "label": "p", "num": True}, {"key": "padj", "label": "Adjusted p", "num": True}]
+    return {**made, "tested": True, "markers": [str(m) for m in pd_unique(frame["marker"])],
+            "pairs": lead_rows, "images": images,
+            "unmeasured": dict(display.get("unmeasured") or {}),
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": columns, "rows": rows}}
+
+
+def pd_unique(series) -> list:
+    """The values of `series` in their first order."""
+    seen, out = set(), []
+    for v in series:
+        if v not in seen:
+            seen.add(v)
+            out.append(v)
+    return out
+
+
+def polarization_top(path, label, *, least=10):
+    """`(marker, source, target)` the Cell polarization heatmap and tissue map open on: the largest |mean effect|
+    over the images among pairs of two different types with at least `least` source cells, a significant one
+    first when there is one image. None when nothing qualifies."""
+    frame = _polar_frame(path, label)
+    frame = frame[(frame["source"].astype(str) != frame["target"].astype(str))]
+    if "nCells" in frame.columns:
+        frame = frame[frame["nCells"].astype(float) >= least]
+    frame = frame[np.isfinite(frame["effect"].astype(float).to_numpy())]
+    if frame.empty:
+        return None
+    single = frame["image"].astype(str).nunique() == 1
+    if single and "pval_adj" in frame.columns:
+        hits = frame[frame["pval_adj"].astype(float) < 0.05]
+        frame = hits if not hits.empty else frame
+    mean = frame.groupby(["marker", "source", "target"], sort=False)["effect"].mean()
+    best = mean.abs().idxmax()
+    return str(best[0]), str(best[1]), str(best[2])
+
+
 #: What `sp.spatialAggregate` stores for a cell below the purity threshold: its spelling, not a test result.
 BELOW_PURITY = "non-significant"
 
@@ -2992,6 +3106,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = quality_summary(path, label, work, eff)
     elif tool_id == "proximity":
         body = proximity_summary(path, label, work, eff)
+    elif tool_id == "polarization":
+        body = polarization_summary(path, label, work, eff)
     elif tool_id == "aggregates":
         body = aggregates_summary(path, label, work, eff)
     elif tool_id == "hotspots":

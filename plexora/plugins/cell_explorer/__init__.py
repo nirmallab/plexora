@@ -28,7 +28,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261211_annotation_layers"
+VERSION = "20261212_arrows"
 
 
 def _blueprint():

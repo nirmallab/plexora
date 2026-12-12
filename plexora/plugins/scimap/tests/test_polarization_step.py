@@ -1,0 +1,313 @@
+"""Cell polarization in the notebook, end to end on a synthetic project whose direction is planted.
+
+The scene is the agent fixture's grid of round cells, with each CD8-positive cell's CD8 painted brighter on one
+side: the right in even rows, the left in odd rows. The step measures it from the image and its mask
+(`im.polarization`), the page reads the vectors from `polar.bin`, and what the page draws must be what SCIMAP Pro
+draws (`pl.spatialPolarization(kind="vectors", returnData=True)`).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import time
+
+import numpy as np
+import pytest
+
+import plexora
+from plexora.server import plugins as plugin_registry
+from tests import agent_fixtures as fx
+from tests.helpers import ALL_CONFIRMED, csv_spec, image_spec, project, use_data_root
+
+pytest.importorskip("scimappro")
+pytest.importorskip("scimappro.im")
+
+API = "/plugins/scimap/api/notebooks"
+SIZE, GRID, RADIUS = 512, 8, 18
+
+
+def _planted(folder):
+    """The fixture's scene with CD8 gathered to one side of each positive cell: `(info, side by cell id)`."""
+    image, labels, cells = fx.blob_scene(seed=0, size=SIZE, grid=GRID, radius=RADIUS)
+    image = image.astype(np.float32)
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE]
+    side = {}
+    spacing = SIZE / GRID
+    for cell in cells:
+        if cell["group"] != "positive":
+            continue
+        row = int(cell["y"] // spacing)
+        sign = 1.0 if row % 2 == 0 else -1.0
+        inside = labels == cell["id"]
+        ramp = 1.0 + 0.8 * sign * (xx[inside] - cell["x"]) / RADIUS
+        image[1][inside] = cell["cd8"] * ramp
+        side[cell["id"]] = sign
+    image = np.clip(image, 0, 65535).astype(np.uint16)
+    image_path = fx.write_image_pyramid(folder / "image.ome.tif", image)
+    mask_path = fx.write_mask_pyramid(folder / "mask.tif", labels)
+    csv_path = fx.write_table(folder / "cells.csv", cells)
+    return image_path, mask_path, csv_path, cells, side
+
+
+def _register(data_root, name="polar"):
+    folder = data_root / f"_{name}_files"
+    folder.mkdir(parents=True, exist_ok=True)
+    image_path, mask_path, csv_path, cells, side = _planted(folder)
+    record = project(name, dataset=csv_spec(csv_path, markers=fx.CHANNELS, metadata=()),
+                     segmentation=str(mask_path),
+                     image=image_spec(channels=fx.CHANNELS, width=SIZE, height=SIZE, src=str(image_path)),
+                     confirmed=ALL_CONFIRMED)
+    record = dataclasses.replace(record, image=dataclasses.replace(record.image, max_level=2, tile_width=128,
+                                                                   tile_height=128))
+    config_path = data_root / "config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    config[name] = record.to_entry()
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    return cells, side
+
+
+def _ok(response):
+    body = response.get_json()
+    assert response.status_code == 200, body
+    assert body["success"], body
+    return body
+
+
+def _wait(client, nb, cid):
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        view = _ok(client.get(f"{API}/{nb}"))["view"]
+        cell = next(c for c in view["notebook"]["cells"] if c["id"] == cid)
+        if cell["state"] not in ("queued", "running"):
+            return view, cell
+        time.sleep(0.2)
+    raise AssertionError("the run did not finish")
+
+
+def _ran(client, nb, tool, params):
+    cid = _ok(client.patch(f"{API}/{nb}", json={"ops": [{"op": "add_cell", "tool": tool,
+                                                         "params": params}]}))["created"][0]
+    _ok(client.post(f"{API}/{nb}/cells/{cid}/run", json={}))
+    view, cell = _wait(client, nb, cid)
+    assert cell["state"] == "done", json.dumps(cell.get("run"), default=str)[:3000]
+    return cid, cell, view
+
+
+def _unpack(data):
+    import struct
+
+    assert data[:4] == b"PXB1"
+    (n,) = struct.unpack("<I", data[4:8])
+    meta = json.loads(data[8:8 + n])
+    base = 8 + n
+    arrays = {a["name"]: np.frombuffer(data, dtype=a["dtype"], count=a["length"], offset=base + a["offset"])
+              for a in meta["arrays"]}
+    return meta, arrays
+
+
+@pytest.fixture
+def prepared(tmp_path, monkeypatch):
+    from plexora.plugins.scimap.server import runner, tissue
+
+    deadline = time.time() + 120
+    while runner.active() and time.time() < deadline:
+        time.sleep(0.1)
+    use_data_root(monkeypatch, tmp_path)
+    tissue.clear()
+    cells, side = _register(tmp_path)
+    if plugin_registry.find(plexora.app, "scimap") is None:  # pragma: no cover
+        pytest.skip("scimap is not installed")
+    client = plexora.app.test_client()
+    made = _ok(client.post(API, json={"kind": "project", "ref": "polar"}))
+    nb = made["notebook_id"]
+    first = made["view"]["notebook"]["cells"][0]["id"]
+    _ok(client.post(f"{API}/{nb}/cells/{first}/run", json={}))
+    view, cell = _wait(client, nb, first)
+    assert cell["state"] == "done"
+    yield client, nb, view["working"], cells, side
+    tissue.clear()
+
+
+def _cell_ids(work):
+    import h5py
+    from anndata.io import read_elem
+
+    with h5py.File(work["path"], "r") as f:
+        obs = read_elem(f["obs"])
+    return obs["CellID"].astype(int).to_numpy(), obs
+
+
+def test_the_measured_arrows_point_where_the_signal_was_planted(prepared):
+    """Without cell types the step only measures; each positive cell's arrow points to the side its CD8 was
+    painted on (angle byte 0 is +x, 128 is -x: image frame, y down)."""
+    client, nb, work, cells, side = prepared
+    image = work["images"][0]
+    cid, cell, view = _ran(client, nb, "polarization", {"markers": ["CD8"]})
+    eff = cell["run"]["effective"]
+    assert eff["key"] == "im.polarization"
+    meta, arrays = _unpack(client.get(f"{API}/{nb}/cells/{cid}/polar.bin",
+                                      query_string={"image": image, "marker": "CD8"}).data)
+    assert meta["tested"] is False and meta["n_sources"] == len(arrays["rows"]) > 0
+    ids, _obs = _cell_ids(work)
+    pol = arrays["pol"].reshape(-1, 4)
+    angle = pol[:, 0].astype(float) / 256 * 2 * np.pi
+    right = left = agree = 0
+    for row, a in zip(arrays["rows"], angle):
+        sign = side.get(int(ids[row]))
+        if sign is None:
+            continue
+        want = 0.0 if sign > 0 else np.pi
+        off = abs((a - want + np.pi) % (2 * np.pi) - np.pi)
+        agree += off < np.pi / 4
+        right += sign > 0
+        left += sign < 0
+    assert right and left, "both sides planted are measured"
+    assert agree >= 0.9 * (right + left)
+    assert pol[:, 3].min() == 255, "nothing to point toward before cell types: every toward byte is 'no target'"
+    result = _ok(client.get(f"{API}/{nb}/cells/{cid}/result"))["result"]
+    assert result["tested"] is False and "carry a CD8 vector" in result["headline"]["strong"]
+
+
+def test_the_tissue_arrows_are_what_scimap_pro_draws(prepared):
+    """With cell types the step tests them, and each arrow's colour on the page (the cosine to the nearest
+    target) is the `toward` SCIMAP Pro's own vectors plot returns, cell by cell; the hover card says the same."""
+    import scimappro as sm
+    from anndata import read_h5ad
+
+    client, nb, work, cells, side = prepared
+    image = work["images"][0]
+    cluster = _ok(client.patch(f"{API}/{nb}", json={"ops": [{"op": "add_cell", "tool": "cluster",
+                                                             "params": {"method": "kmeans", "k": 2}}]}))["created"][0]
+    _ok(client.post(f"{API}/{nb}/cells/{cluster}/run", json={}))
+    view, cluster_cell = _wait(client, nb, cluster)
+    label = cluster_cell["run"]["effective"]["label"]
+    cid, cell, view = _ran(client, nb, "polarization", {"markers": ["CD8"], "source": label, "reach": 200,
+                                                        "permutations": 20, "target_negative": False})
+    eff = cell["run"]["effective"]
+    assert eff["key"] == "sp.spatialPolarization"
+    adata = read_h5ad(work["path"])
+    drawn = sm.pl.spatialPolarization(adata, kind="vectors", marker="CD8", image=image, label=eff["kwargs"]["label"],
+                                      returnData=True, show=False)
+    data = drawn if hasattr(drawn, "columns") else drawn[-1]
+    meta, arrays = _unpack(client.get(f"{API}/{nb}/cells/{cid}/polar.bin",
+                                      query_string={"image": image, "marker": "CD8"}).data)
+    names = adata.obs_names
+    row_of = {str(n): i for i, n in enumerate(names)}
+    rows = [row_of[str(i)] for i in data.index]
+    got = dict(zip(arrays["rows"].tolist(), arrays["pol"].reshape(-1, 4)[:, 3].tolist()))
+    assert set(rows) == set(got), "the same source cells"
+    for row, toward in zip(rows, data["toward"].to_numpy()):
+        byte = got[row]
+        if np.isfinite(toward):
+            assert byte != 255 and abs(byte / 254 * 2 - 1 - toward) <= 1 / 254 + 1e-9
+        else:
+            assert byte == 255
+    lengths = np.hypot(data["u"], data["v"]).to_numpy()
+    assert meta["typical"] == pytest.approx(float(np.nanpercentile(lengths, 90)), rel=1e-6)
+    # The hover card's exact numbers for one cell.
+    row = rows[0]
+    card = _ok_json(client.get(f"{API}/{nb}/cells/{cid}/polar/cell",
+                               query_string={"image": image, "marker": "CD8", "row": row}))
+    assert card["measured"] and card["u"] == pytest.approx(float(data["u"].iloc[0]))
+    toward = float(data["toward"].iloc[0])
+    assert (card["cos"] is None) == (not np.isfinite(toward))
+    if card["cos"] is not None:
+        assert card["cos"] == pytest.approx(toward)
+    # The summary names the unit; the measure-only summary of the first test counts cells instead.
+    result = _ok(client.get(f"{API}/{nb}/cells/{cid}/result"))["result"]
+    assert result.get("tested") is True and "spatial blocks" in json.dumps(result)
+    assert result["headline"]["strong"].startswith("CD8 in ")
+
+
+def _ok_json(response):
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()
+
+
+def test_without_a_mask_the_step_is_off_and_says_why(tmp_path, monkeypatch):
+    """A project with no cell mask: the step is offered, blocked with the reason, never run."""
+    from plexora.plugins.scimap.server import tissue
+
+    use_data_root(monkeypatch, tmp_path)
+    tissue.clear()
+    fx.make_synthetic_project(tmp_path, name="plain", mask=False)
+    if plugin_registry.find(plexora.app, "scimap") is None:  # pragma: no cover
+        pytest.skip("scimap is not installed")
+    client = plexora.app.test_client()
+    made = _ok(client.post(API, json={"kind": "project", "ref": "plain"}))
+    nb = made["notebook_id"]
+    first = made["view"]["notebook"]["cells"][0]["id"]
+    _ok(client.post(f"{API}/{nb}/cells/{first}/run", json={}))
+    view, _cell = _wait(client, nb, first)
+    said = (view.get("availability") or {}).get("polarization") or {}
+    assert said.get("enabled") is False
+    assert "cell mask" in (said.get("reason") or "")
+
+
+def test_the_viewer_shows_the_same_arrows_and_its_bar_restyles_them(prepared):
+    """"See in tissue", then the share button: the viewer colours the cells as the map does (Cell Explorer's
+    annotation, in classes of the toward cosine) and draws the step's arrows over the image, one per cell with a
+    vector. Its bar's sliders restyle without reading the arrows again; a new marker or pair reads them again."""
+    from plexora import api
+    from plexora.plugins.scimap.server import overlay as overlay_module
+
+    client, nb, work, cells, side = prepared
+    image = work["images"][0]
+    cluster = _ok(client.patch(f"{API}/{nb}", json={"ops": [{"op": "add_cell", "tool": "cluster",
+                                                             "params": {"method": "kmeans", "k": 2}}]}))["created"][0]
+    _ok(client.post(f"{API}/{nb}/cells/{cluster}/run", json={}))
+    _view, cluster_cell = _wait(client, nb, cluster)
+    label = cluster_cell["run"]["effective"]["label"]
+    cid, _cell, _view = _ran(client, nb, "polarization", {"markers": ["CD8"], "source": label, "reach": 200,
+                                                         "permutations": 20, "target_negative": False})
+    shown = _ok(client.post(f"{API}/{nb}/cells/{cid}/view", json={"image": image, "polar": {
+        "marker": "CD8", "from": None, "to": None, "layers": "both", "color": "toward", "scale": 1.5,
+        "opacity": 0.7, "min": 0.0}}))
+    assert shown["annotation"] == "scimap"
+    public = _ok(client.get("/plugins/scimap/api/overlay"))["overlay"]
+    assert public["kind"] == "polar" and public["polar"]["marker"] == "CD8" and public["polar"]["tested"] is True
+    assert public["polar"]["markers"] == ["CD8"] and public["polar"]["choices"]
+    assert "work" not in public["polar"] and "effective" not in public["polar"]
+    assert public["title"].startswith("Cell polarization: CD8")
+
+    ds = api.project_data(shown["project"])
+    body = overlay_module.provider(ds)["scimap"]
+    assert set(body["categories"]) <= set(body["colors"])
+    assert any("(toward)" in c for c in body["categories"]) or "No target within reach" in body["categories"]
+    [arrows] = body["layers"]
+    assert arrows["kind"] == "arrows" and arrows["on"] is True and arrows["switch"] is False
+    style = arrows["style"]
+    assert style["color"] == "toward" and style["scale"] == 1.5 and style["opacity"] == 0.7
+    assert style["spacing"] > 0 and style["typical"] > 0
+
+    # One arrow per cell that carries a vector, as polar.bin serves the notebook's map.
+    meta, served = _unpack(client.get(f"{API}/{nb}/cells/{cid}/polar.bin",
+                                      query_string={"image": image, "marker": "CD8"}).data)
+    got = client.get(arrows["url"].split("?")[0],
+                     query_string={"project": shown["project"]})
+    frame = np.frombuffer(got.data, dtype=np.float32).reshape(-1, 6)
+    assert len(frame) == meta["n_sources"] == len(served["rows"]) > 0
+    # Its toward values are the map's bytes, cell for cell (as a multiset: the two are ordered differently).
+    toward = served["pol"].reshape(-1, 4)[:, 3]
+    mapped = np.where(toward == 255, np.nan, toward / 254 * 2 - 1)
+    assert np.isnan(frame[:, 4]).sum() == np.isnan(mapped).sum()
+    np.testing.assert_allclose(np.sort(frame[:, 4][~np.isnan(frame[:, 4])]), np.sort(mapped[~np.isnan(mapped)]),
+                               atol=1.5 / 254)
+
+    # The bar: a slider restyles (same arrows URL); a colour or a layer switch too; a new pair reads again.
+    url = arrows["url"]
+    _ok(client.post("/plugins/scimap/api/overlay/polar", json={"scale": 3, "layers": "vectors"}))
+    body = overlay_module.provider(ds)["scimap"]
+    assert body["layers"][0]["url"] == url and body["layers"][0]["style"]["scale"] == 3
+    assert any(c.endswith("cells") or c == "Cells with a vector" for c in body["categories"])
+    choice = public["polar"]["choices"][0]
+    changed = _ok(client.post("/plugins/scimap/api/overlay/polar", json={"from": choice}))["overlay"]
+    assert changed["polar"]["from"] == choice and choice in changed["title"]
+    body = overlay_module.provider(ds)["scimap"]
+    assert body["layers"][0]["url"] != url
+    # Out-of-range values are kept in range; an unknown cell type is no choice.
+    changed = _ok(client.post("/plugins/scimap/api/overlay/polar", json={"scale": 99, "to": "nope"}))["overlay"]
+    assert changed["polar"]["scale"] == 4.0 and changed["polar"]["to"] is None
+    _ok(client.delete("/plugins/scimap/api/overlay"))
+    assert client.post("/plugins/scimap/api/overlay/polar", json={"scale": 1}).status_code == 400

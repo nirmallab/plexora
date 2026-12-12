@@ -9464,6 +9464,29 @@ spans projects and needs the width.
   `category`/`categories` (values of the column a field's `of` names), and
   the `lines` view kind, which `figures.py` draws from SCIMAP Pro's stored
   table where no `pl` function exists, never recomputing it.
+- **Cell polarization** (`polarization`, a library tool) runs
+  `im.polarization` (image + mask per image value: `polar.masked_images`,
+  channel names passed as `channelNames`) and, when a cell-type column is
+  chosen, `sp.spatialPolarization`. Its tissue map reads one marker per
+  request from `cells/<id>/polar.bin` (`server/polar.py`: only the cells
+  with a vector, Morton-ordered, four bytes each -- angle, length after the
+  image median is removed, strength, toward cosine with 255 = no target)
+  and draws arrows with a second, instanced WebGL2 program in
+  `scimapScatterGL.js`; scale, opacity and minimum strength are uniforms.
+  The level of detail and the mean field are `scimapPolar.js`
+  (`place`/`bin`/`level`), pinned to SCIMAP Pro's `pl._vectors.binField` by
+  `test_polar_client.py`. The arrow colour is the cosine to the nearest
+  target (SCIMAP Pro's own rule, pinned to `pl.spatialPolarization(kind=
+  "vectors", returnData=True)`), never the tested effect. Shared to the
+  image viewer it is overlay `kind` "polar": Cell Explorer colours the
+  cells in eight classes of the colour shown and draws the `arrows` layer
+  (`/api/overlay/layer/arrows`: x, y, u, v, cos, strength float32) with
+  `cellExplorerAnnotationLayers.js`, whose `binArrows` is pinned to
+  `binField` too. The viewer bar (`scimapViewerReturn.js` `polarBar`)
+  posts `/api/overlay/polar`; its sliders restyle live through the window
+  event `plexora:annotation-layer-style` and are kept on release, and a
+  layer whose URL is unchanged keeps its data (the URL changes with
+  `data_at`, set only when the marker or pair changes).
 - **The working file's record is `uns["plexora_analysis"]`**
   (`working.RECORD_KEY`), because `uns["plexora"]` is the viewer's own -- the
   ROI panel writes regions there as a mapping, and a string under that key

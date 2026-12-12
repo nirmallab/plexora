@@ -1,0 +1,116 @@
+# How to read this: the Cell polarization views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and
+# `next` describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: polarization
+line: 'Could mean: a marker gathers on the side of one cell type that faces another, as at a synapse or a migrating front. Each image is tested on its own, over spatial blocks of it.'
+views:
+  matrix:
+    question: For the marker shown, which cell types point it toward (red) or away from (blue) which other type?
+    patterns:
+    - see: One red square, the rest pale.
+      may_mean: The marker gathers on the side of those cells that faces the target type.
+      or: The two types sit along one border, so the direction to the target is also the direction across the border.
+    - see: A whole row red.
+      may_mean: Those cells point the marker toward any neighbor.
+      or: A direction shared by the image (a mask shift or a stain gradient) that the correction did not remove.
+    - see: Hatched squares.
+      may_mean: That pair did not pass an adjusted p below 0.05 in the image.
+      or: Too few spatial blocks held the pair for the test to reach it.
+    cannot_conclude: A difference between conditions; with several images the squares are means and carry no p-value.
+    mistakes: Reading the effect as a share of cells; it is a mean projection, in units of polarization strength.
+    next: See in tissue on a square, or By image for each image's p-values.
+  markers:
+    question: Which markers point toward which cell types, side by side?
+    patterns:
+    - see: One marker red where the others are pale.
+      may_mean: That protein, not the cell's whole shape, is gathered toward the target.
+      or: That marker is brighter, so its direction is measured in more cells.
+    - see: Every marker red for the same pair.
+      may_mean: The cells are elongated or stretched toward the target, carrying every protein with them.
+      or: The cell mask is shifted against the image.
+    cannot_conclude: That two markers co-localise inside the cell; each is measured on its own.
+    mistakes: Comparing effects between markers as strengths; compare their directions.
+    next: Heatmap for one marker; Rose for one pair.
+  byimage:
+    question: In one image, which pairs point toward each other, and which pass the test?
+    patterns:
+    - see: A red square in one image and none in the others.
+      may_mean: That image holds the arrangement, such as a synapse-rich region.
+      or: Only that image has enough cells of both types within reach.
+    - see: The same pair red in every image.
+      may_mean: A consistent arrangement across the tissue.
+      or: A shared artifact, such as the same mask offset in every image.
+    cannot_conclude: A cohort finding; images from one patient are not independent.
+    mistakes: Counting blocks of one image as patients.
+    next: Compare groups on the per-image effects for a cohort question.
+  profile:
+    question: Does the effect fade as the target is further away?
+    patterns:
+    - see: The effect is largest at the shortest distance and falls to zero.
+      may_mean: The direction follows the target only when it is a near neighbor, as in contact.
+      or: Few cells at the far distances, so the far points are noisy.
+    - see: The effect is flat across distances.
+      may_mean: The cells point toward a region the target type fills, not toward single cells.
+      or: A direction shared by the tissue that the correction did not remove.
+    cannot_conclude: A mechanism; distance and contact are not tested apart from each other.
+    mistakes: Reading the widest band where few cells remain.
+    next: Tissue map for the pair at the shortest distance.
+  rose:
+    question: For one pair, at what angle to the nearest target does each cell point its marker?
+    patterns:
+    - see: Petals bunched around 0°.
+      may_mean: Most cells point the marker straight at the nearest target cell.
+      or: The target is always on one side, so 0° coincides with the tissue's own direction.
+    - see: Petals bunched around 180°.
+      may_mean: The marker gathers on the side away from the target.
+      or: A neighbor of another type sits opposite the target.
+    - see: Petals spread evenly.
+      may_mean: No preferred angle to the target.
+      or: The marker's direction is set by something other than the nearest target.
+    cannot_conclude: Significance; the rose draws every cell and tests nothing.
+    mistakes: Reading a petal's length as a share of cells when the bins are uneven.
+    next: Heatmap for the tested effect; Tissue map to see where the cells sit.
+  table:
+    question: The exact numbers behind the plot.
+    patterns:
+    - see: A pair with few blocks.
+      may_mean: Few parts of the image held both types within reach, so its p-value is weak.
+      or: One of the types is rare in that image.
+    - see: A large value under Removed as shared.
+      may_mean: Much of the raw direction was shared by every cell or set by the neighborhood's shape.
+      or: The mask and the image are offset.
+    cannot_conclude: A difference between conditions; that needs Compare groups on many images.
+    mistakes: Treating images from one patient as independent.
+    next: Check the cell counts of each type per image in Cell composition.
+  tissue:
+    question: Which way does each cell point the marker, and where are those cells?
+    patterns:
+    - see: Red arrows from the source cells toward a cluster of target cells.
+      may_mean: The marker gathers on the side facing the target.
+      or: The target cells line a border that the source cells face for another reason.
+    - see: Arrows all point the same way across the image.
+      may_mean: A shared direction, such as a mask-to-image shift or a stain gradient.
+      or: Cells migrating in one direction.
+    - see: Grey arrows.
+      may_mean: No target cell is within reach of those cells.
+      or: The reach is shorter than the distance to the nearest target.
+    cannot_conclude: The tested effect; arrow colour is the cosine to the nearest target, without the correction.
+    mistakes: Reading the arrow field when zoomed out as single cells; it is the mean of the cells in each square.
+    next: Zoom in to see one arrow per cell; Heatmap for the test.
+  overlay:
+    question: Do the arrows follow where the marker sits in each cell on the image?
+    note:
+      observed: The vectors over the image they were measured from. Outlines and fills are the segmentation mask,
+        drawn once cells are large enough on screen to read.
+      hypothesis: An arrow pointing at the bright side of a cell's staining supports the measurement; one pointing
+        elsewhere is a cell to check.
+    patterns:
+    - see: An arrow points to the side of the cell where the stain is bright.
+      may_mean: The measurement agrees with the image there.
+      or: A bright neighbor's signal spilled across the border.
+    - see: Outlines do not line up with the nuclei.
+      may_mean: The image and the mask are offset, which makes every cell point one way.
+      or: The mask is not the one the cells were measured on.
+    cannot_conclude: Statistics; this is one image, read by eye.
+    mistakes: Judging a dim cell at the wrong contrast; raise the channel's range before deciding.
+    next: Open a disagreeing cell in the viewer.
+look_next: 'Read the per-image p-values in By image; a mean over images describes, it does not test.'

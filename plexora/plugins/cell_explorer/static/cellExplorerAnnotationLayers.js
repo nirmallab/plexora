@@ -9,7 +9,12 @@
  * page (SCIMAP's pair bar over the viewer) turns it on and off, so the control is in one place.
  *
  * Cell Explorer names no plugin here: a layer is a URL that answers float32 in image pixels --
- * `lines`: x0, y0, x1, y1 per line; `density`: x, y, weight per point.
+ * `lines`: x0, y0, x1, y1 per line; `density`: x, y, weight per point; `arrows`: x, y, u, v, value, weight per
+ * point (u, v in any unit, `style.typical` of them spanning REACH of `style.spacing` pixels; value -1..1 or NaN for
+ * none, coloured along `style.stops`; weight 0..1, hidden under `style.min`). Arrows follow SCIMAP Pro's quiver:
+ * one per point while they are far enough apart on screen, else the mean of the points in squares that halve as
+ * the view zooms. The page that owns a layer restyles it live with the window event
+ * `plexora:annotation-layer-style` (`{id, style}`), and keeps the change on its server.
  *
  * Drawn through core's shared overlay (`ctx.layers.addOverlay`), whose context is already in full-resolution
  * image pixels: a stroke width is divided by the zoom to stay one screen pixel.
@@ -28,6 +33,16 @@ class CellExplorerAnnotationLayers {
     //: The density grid: bins across the longer side, and the blur in bins.
     static get BINS() { return 110; }
     static get SIGMA() { return 1.6; }
+    //: Arrows (SCIMAP Pro's pl quiver, scimapPolar.js): a typical one spans REACH of the step between arrows;
+    //: one per point when points are at least SPACING_PX apart on screen (give or take HYSTERESIS) and at most
+    //: CELLS_MOST in view; else squares, BINS_ALONG across the points at fit, halved per zoom octave, of at least
+    //: MIN_CELLS points.
+    static get REACH() { return 0.9; }
+    static get SPACING_PX() { return 14; }
+    static get HYSTERESIS() { return 2; }
+    static get CELLS_MOST() { return 30000; }
+    static get BINS_ALONG() { return 28; }
+    static get MIN_CELLS() { return 3; }
 
     constructor(controller) {
         this.controller = controller;
@@ -38,6 +53,14 @@ class CellExplorerAnnotationLayers {
         this.handle = null;
         this.shown = true;
         this.note = null;
+        this.onStyle = (event) => {
+            const detail = event && event.detail;
+            const layer = detail && this.layers.find((l) => l.spec.id === detail.id);
+            if (!layer || !detail.style) return;
+            layer.spec = Object.assign({}, layer.spec, { style: Object.assign({}, layer.spec.style || {}, detail.style) });
+            this.handle?.invalidate();
+        };
+        if (typeof window !== "undefined") window.addEventListener("plexora:annotation-layer-style", this.onStyle);
     }
 
     /** The column shown changed or was redrawn: the layers of `descriptor`, or none. */
@@ -46,8 +69,14 @@ class CellExplorerAnnotationLayers {
         const key = specs.length ? `${descriptor.name}|${descriptor.fingerprint || ""}` : null;
         if (key === this.key) return;
         this.key = key;
-        this.layers = specs.filter((s) => s && s.url && (s.kind === "lines" || s.kind === "density"))
-            .map((spec) => ({ spec, on: Boolean(spec.on), data: null, surface: null, loading: null }));
+        // A layer whose URL is unchanged keeps what it read: a restyle (the arrows' sliders) reads nothing again.
+        const kept = new Map(this.layers.filter((l) => l.data).map((l) => [l.spec.url, l]));
+        this.layers = specs.filter((s) => s && s.url && (s.kind === "lines" || s.kind === "density" || s.kind === "arrows"))
+            .map((spec) => {
+                const old = kept.get(spec.url);
+                return old ? Object.assign(old, { spec, on: Boolean(spec.on) })
+                    : { spec, on: Boolean(spec.on), data: null, surface: null, loading: null };
+            });
         this.paintSwitches();
         if (!this.layers.length) {
             this.handle?.remove();
@@ -74,6 +103,7 @@ class CellExplorerAnnotationLayers {
     }
 
     destroy() {
+        if (typeof window !== "undefined") window.removeEventListener("plexora:annotation-layer-style", this.onStyle);
         this.handle?.remove();
         this.handle = null;
         this.host?.remove();
@@ -93,6 +123,7 @@ class CellExplorerAnnotationLayers {
                 if (key !== this.key) return;
                 layer.data = data;
                 if (layer.spec.kind === "density") layer.surface = CellExplorerAnnotationLayers.surface(data);
+                if (layer.spec.kind === "arrows") layer.points = CellExplorerAnnotationLayers.extent(data, 6);
             } catch (error) {
                 console.error(`Cell Explorer: could not read the layer "${layer.spec.id}"`, error);
                 layer.failed = true;
@@ -183,6 +214,7 @@ class CellExplorerAnnotationLayers {
         for (const layer of this.layers) {
             if (!layer.on || !layer.data) continue;
             if (layer.spec.kind === "density") this.drawDensity(context, layer.surface);
+            else if (layer.spec.kind === "arrows") said = this.drawArrows(context, layer, zoom, view) || said;
             else said = this.drawLines(context, layer.data, zoom, view) || said;
         }
         this.paintNote(said);
@@ -243,6 +275,160 @@ class CellExplorerAnnotationLayers {
         }
         context.restore();
         return null;
+    }
+
+    // -- arrows --------------------------------------------------------------------------------------------------
+
+    /** One arrow per point, or the mean of squares, coloured by value: at most CELLS_MOST strokes a frame. */
+    drawArrows(context, layer, zoom, view) {
+        const C = CellExplorerAnnotationLayers;
+        const style = layer.spec.style || {};
+        const data = layer.data;
+        const n = Math.floor(data.length / 6);
+        if (!n || !layer.points) return null;
+        const spacing = Number(style.spacing) > 0 ? Number(style.spacing) : 1;
+        const x0 = view ? view.minX : -Infinity, x1 = view ? view.maxX : Infinity;
+        const y0 = view ? view.minY : -Infinity, y1 = view ? view.maxY : Infinity;
+        let inView = 0;
+        for (let o = 0; o < 6 * n; o += 6) {
+            const x = data[o], y = data[o + 1];
+            if (x >= x0 && x <= x1 && y >= y0 && y <= y1) inView += 1;
+        }
+        const px = spacing * zoom;
+        const was = layer.level || "field";
+        const far = was === "cells" ? px >= C.SPACING_PX - C.HYSTERESIS : px >= C.SPACING_PX + C.HYSTERESIS;
+        const level = far && inView <= C.CELLS_MOST ? "cells" : "field";
+        layer.level = level;
+        let pts = data, stride = 6, count = n, step = spacing, said;
+        if (level === "field") {
+            const e = layer.points;
+            const long = Math.max(e.maxX - e.minX, e.maxY - e.minY, 1);
+            const viewLong = view ? Math.max(view.maxX - view.minX, view.maxY - view.minY, 1) : long;
+            const octave = Math.max(0, Math.round(Math.log2(long / viewLong)));
+            layer.bins = layer.bins || new Map();
+            if (!layer.bins.has(octave)) {
+                if (layer.bins.size > 6) layer.bins.clear();
+                layer.bins.set(octave, C.binArrows(data, e, long / C.BINS_ALONG / 2 ** octave));
+            }
+            const binned = layer.bins.get(octave);
+            pts = binned.data; stride = 6; count = binned.count; step = binned.size;
+            said = `Mean of the cells in each ${Math.round(step).toLocaleString()} px square`;
+        } else {
+            said = "One arrow per cell";
+        }
+        const typical = Number(style.typical) > 0 ? Number(style.typical) : 1;
+        const k = (Number(style.scale) || 1) * C.REACH * step / typical;
+        const min = Number(style.min) || 0;
+        const lut = C.lut(style.stops || ["#440154", "#fde725"]);
+        const toward = style.color === "toward";
+        const BUCKETS = 32;
+        const paths = Array.from({ length: BUCKETS + 1 }, () => null);
+        const casing = new Path2D();
+        let drawn = 0;
+        for (let i = 0; i < count; i += 1) {
+            const o = i * stride;
+            const x = pts[o], y = pts[o + 1];
+            if (!(x >= x0 && x <= x1 && y >= y0 && y <= y1)) continue;
+            if (pts[o + 5] < min) continue;
+            const dx = pts[o + 2] * k, dy = pts[o + 3] * k;
+            const len = Math.hypot(dx, dy);
+            if (!(len * zoom >= 1.5)) continue;
+            const value = pts[o + 4];
+            const t = toward ? (value === value ? (value + 1) / 2 : -1) : Math.min(1, Math.max(0, pts[o + 5]));
+            const b = t < 0 ? BUCKETS : Math.min(BUCKETS - 1, Math.floor(t * BUCKETS));
+            const path = paths[b] || (paths[b] = new Path2D());
+            const tx = x + dx, ty = y + dy;
+            const h = Math.min(len * 0.38, 7 / zoom);
+            const ux = dx / len, uy = dy / len;
+            for (const p of [path, casing]) {
+                p.moveTo(x, y);
+                p.lineTo(tx, ty);
+                p.moveTo(tx - h * (ux * 0.87 - uy * 0.5), ty - h * (uy * 0.87 + ux * 0.5));
+                p.lineTo(tx, ty);
+                p.lineTo(tx - h * (ux * 0.87 + uy * 0.5), ty - h * (uy * 0.87 - ux * 0.5));
+            }
+            drawn += 1;
+        }
+        if (!drawn) return said;
+        const width = level === "field" ? 2.0 : 1.6;
+        context.save();
+        context.globalAlpha = Math.min(1, Math.max(0.1, Number(style.opacity) || 0.9));
+        context.lineCap = "round";
+        context.lineJoin = "round";
+        // A white casing under each arrow so it reads over a dark fluorescence image and over coloured cells.
+        context.lineWidth = (width + 2) / zoom;
+        context.strokeStyle = "rgba(255, 255, 255, 0.82)";
+        context.stroke(casing);
+        context.lineWidth = width / zoom;
+        paths.forEach((path, b) => {
+            if (!path) return;
+            if (b === BUCKETS) context.strokeStyle = style.none || "#d9d9d9";
+            else {
+                const i = Math.round(((b + 0.5) / BUCKETS) * 255) * 3;
+                context.strokeStyle = `rgb(${lut[i]}, ${lut[i + 1]}, ${lut[i + 2]})`;
+            }
+            context.stroke(path);
+        });
+        context.restore();
+        return said;
+    }
+
+    /** The points' bounding box (`stride` floats a point, x and y first). */
+    static extent(data, stride) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (let o = 0; o < data.length; o += stride) {
+            const x = data[o], y = data[o + 1];
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+        return { minX, minY, maxX, maxY };
+    }
+
+    /** Squares of `size` anchored at the points' corner: the mean position, vector, value (over points that
+     *  have one) and weight of each square with at least MIN_CELLS points, as SCIMAP Pro's binField. */
+    static binArrows(data, e, size) {
+        const n = Math.floor(data.length / 6);
+        const nx = Math.max(1, Math.floor((e.maxX - e.minX) / size) + 1);
+        const slot = new Map();
+        const acc = [];
+        for (let i = 0; i < n; i += 1) {
+            const o = i * 6;
+            const x = data[o], y = data[o + 1];
+            if (x !== x || y !== y) continue;
+            const id = Math.floor((y - e.minY) / size) * nx + Math.floor((x - e.minX) / size);
+            let a = slot.get(id);
+            if (a === undefined) { a = acc.length; slot.set(id, a); acc.push(new Float64Array(8)); }
+            const s = acc[a];
+            s[0] += x; s[1] += y; s[2] += data[o + 2]; s[3] += data[o + 3]; s[5] += data[o + 5]; s[6] += 1;
+            if (data[o + 4] === data[o + 4]) { s[4] += data[o + 4]; s[7] += 1; }
+        }
+        const kept = acc.filter((s) => s[6] >= CellExplorerAnnotationLayers.MIN_CELLS);
+        const out = new Float32Array(kept.length * 6);
+        kept.forEach((s, j) => {
+            const c = s[6];
+            out.set([s[0] / c, s[1] / c, s[2] / c, s[3] / c, s[7] ? s[4] / s[7] : NaN, s[5] / c], j * 6);
+        });
+        return { data: out, count: kept.length, size };
+    }
+
+    /** 256 colours along `stops` (hex), r, g, b each. */
+    static lut(stops) {
+        const key = stops.join(",");
+        CellExplorerAnnotationLayers.luts = CellExplorerAnnotationLayers.luts || new Map();
+        const hit = CellExplorerAnnotationLayers.luts.get(key);
+        if (hit) return hit;
+        const rgb = stops.map((h) => { const v = parseInt(String(h).slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; });
+        const out = new Uint8Array(768);
+        for (let i = 0; i < 256; i += 1) {
+            const at = (i / 255) * (rgb.length - 1);
+            const k = Math.min(Math.floor(at), rgb.length - 2);
+            const f = at - k;
+            for (let c = 0; c < 3; c += 1) out[i * 3 + c] = Math.round(rgb[k][c] + (rgb[k + 1][c] - rgb[k][c]) * f);
+        }
+        CellExplorerAnnotationLayers.luts.set(key, out);
+        return out;
     }
 
     drawDensity(context, surface) {

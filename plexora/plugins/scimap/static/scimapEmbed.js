@@ -394,6 +394,20 @@ window.ScimapEmbed = (function () {
             const path = this.nb + "/cells/" + encodeURIComponent(cell) + "/pair.bin?" + q;
             return this.cached(this.key + "|pair|" + cell + "|" + q, stamp, () => this.bin(path));
         }
+        /** One marker of a Cell polarization step on one image (server/polar.py): the rows that carry a vector
+         *  and four bytes each (scimapPolar.js), the target rows. */
+        polar(cell, image, spec, stamp) {
+            const q = "image=" + encodeURIComponent(image || "") + "&marker=" + encodeURIComponent(spec.marker || "")
+                + "&from=" + encodeURIComponent(spec.from || "") + "&to=" + encodeURIComponent(spec.to || "");
+            const path = this.nb + "/cells/" + encodeURIComponent(cell) + "/polar.bin?" + q;
+            return this.cached(this.key + "|polar|" + cell + "|" + q, stamp, () => this.bin(path));
+        }
+        /** One cell's exact polarization numbers, for the hover card. */
+        polarCell(cell, image, spec, row) {
+            const q = "image=" + encodeURIComponent(image || "") + "&marker=" + encodeURIComponent(spec.marker || "")
+                + "&from=" + encodeURIComponent(spec.from || "") + "&to=" + encodeURIComponent(spec.to || "") + "&row=" + row;
+            return this.json(this.nb + "/cells/" + encodeURIComponent(cell) + "/polar/cell?" + q);
+        }
         color(column, stamp, layer) {
             const q = "column=" + encodeURIComponent(column) + (layer ? "&layer=" + encodeURIComponent(layer) : "");
             return this.cached(this.key + "|c|" + q, stamp, () => this.bin(this.at("/embedding/color?" + q)));
@@ -906,6 +920,12 @@ window.ScimapEmbed = (function () {
                 onpointerdown: (e) => { if (this.heatKey.classList.contains("is-adjustable")) e.stopPropagation(); } },
                 h("span.sm-emb-heatkey-label", null, "Hotspot score"),
                 h("span.sm-emb-heatkey-row", null, h("span", null, "−3"), h("span.sm-emb-heatkey-bar"), h("span", null, "+3")));
+            // Cell polarization: what the arrows are, glass, a click opens their sliders (togglePolarPanel).
+            this.polarKey = h("div.sm-emb-heatkey.sm-emb-polarkey.sm-glass.is-adjustable", { hidden: true, role: "button", tabindex: "0",
+                "data-tip": "Vector scale, opacity and minimum strength",
+                onclick: () => this.togglePolarPanel(),
+                onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.togglePolarPanel(); } },
+                onpointerdown: (e) => e.stopPropagation() });
             // Under the selection's own ink, so a lasso is drawn over the ROIs.
             this.roiCanvas = this.o.outlines ? h("canvas.sm-emb-rois", { "aria-hidden": "true" }) : null;
             this.roiButton = this.o.outlines ? h("button.sm-emb-btn.sm-emb-roi-toggle", { type: "button", hidden: true,
@@ -926,7 +946,7 @@ window.ScimapEmbed = (function () {
             this.osdHost = this.glass ? null : h("div.sm-emb-osd", { "aria-hidden": "true" });
             this.plot = h("div.sm-emb-plot", { tabindex: "0", "aria-label": this.plotLabel() }, this.osdHost,
                 this.heatCanvas, this.canvas,
-                this.roiCanvas, this.overlay, this.heatKey, this.selectButton, this.rail, this.zoom, this.dock, this.glass ? this.legend : null, this.regionChip,
+                this.roiCanvas, this.overlay, this.heatKey, this.polarKey, this.selectButton, this.rail, this.zoom, this.dock, this.glass ? this.legend : null, this.regionChip,
                 this.card, this.message);
             this.tipNode = h("div.sm-emb-tip", { role: "tooltip", hidden: true });
             this.toast = h("div.sm-emb-toast", { hidden: true, role: "status" });
@@ -1590,6 +1610,39 @@ window.ScimapEmbed = (function () {
                     cats.forEach((c) => { if (c !== spec.from) swatch("Nearest: " + c, own(c), 1); });
                 }
                 swatch("Other cells", faint, 0.5);
+            } else if (this.polar) {
+                const q = this.polar, m = q.meta, P = window.ScimapPolar;
+                const color = q.spec.color === "toward" && m.tested ? "toward" : "strength";
+                title(m.tested ? m.marker + " in " + (q.spec.from || "every tested type") + ", toward the nearest " + (q.spec.to || "tested type")
+                    : "Where " + m.marker + " is gathered in each cell", "Cell polarization");
+                const stops = color === "toward" ? Array.from({ length: 11 }, (_, k) => {
+                    const j = Math.round((k / 10) * 255) * 4, l = P.lut("toward");
+                    return rgbHex([l[j], l[j + 1], l[j + 2]]);
+                }) : Array.from({ length: 10 }, (_, k) => {
+                    const j = Math.round((k / 9) * 255) * 4, l = P.lut("strength");
+                    return rgbHex([l[j], l[j + 1], l[j + 2]]);
+                });
+                const fig = (v) => String(Number(Number(v).toPrecision(2)));
+                if (color === "toward") {
+                    ramp("Cosine to the nearest " + (q.spec.to || "target"), stops, "−1 away", "+1 toward", [{ at: 0.5, text: "0" }]);
+                    swatch("No target within reach", P.NO_TARGET_RGB, 1);
+                } else {
+                    ramp(m.marker + " strength", stops, "0", fig(m.strength_max || 1), []);
+                }
+                if (this.polarLayers().vectors) {
+                    // The arrow key: a typical arrow, as drawn.
+                    const len = 22;
+                    items.push({ t: "lines", segs: [x0, y + 6, x0 + len, y + 6, x0 + len, y + 6, x0 + len - 5, y + 3,
+                                                    x0 + len, y + 6, x0 + len - 5, y + 9], color: ink, alpha: 1, width: 1.3 });
+                    text(q.level === "field" ? "Mean of the cells in each square" : "One arrow per cell, from the cell", 10, false, ink, x0 + len + 8);
+                    y += 16;
+                    text("Length: the vector after the shared direction is removed", 9, false, muted);
+                    y += 14;
+                }
+                const min = this.polarNum("min", 0);
+                if (min > 0) { text("Cells below strength " + fig(min * (m.strength_max || 1)) + " left out", 9, false, muted); y += 14; }
+                if (m.tested && q.spec.to) swatch(q.spec.to + " (targets)", own(q.spec.to), 0.5);
+                swatch("Other cells", faint, 0.5);
             } else if (byType) {
                 title(meta.column);
                 const hidden = this.hiddenSet();
@@ -1816,8 +1869,12 @@ window.ScimapEmbed = (function () {
                 // Outlines or Filled: the mask is each cell at every zoom, the dots never over it.
                 hide = ov.show === "image" || (ov.mask !== "centroids" && t.frame.mask && code >= 0);
             }
-            const value = hide ? "hidden" : "";
+            // Arrows are drawn in the same canvas: under outlines or fills only the dots step aside.
+            const arrows = Boolean(this.polar && this.polarLayers().vectors);
+            if (this.gl) this.gl.style.hideDots = arrows && hide;
+            const value = hide && !arrows ? "hidden" : "";
             if (this.canvas.style.visibility !== value) this.canvas.style.visibility = value;
+            if (arrows && this.gl) this.gl.redraw();
         }
 
         // -- a pair of cell types (Cell-cell interaction, Spatial distance: `scatter.pair`) ----------------------
@@ -1881,6 +1938,7 @@ window.ScimapEmbed = (function () {
         paintPairChip() {
             const chip = this.pairChip;
             if (!chip) return;
+            if (this.polarSpec()) { this.paintPolarChip(); return; }
             const on = this.hasPair();
             chip.hidden = !on;
             if (this.colorLabel) this.colorLabel.hidden = on;
@@ -1914,6 +1972,7 @@ window.ScimapEmbed = (function () {
         paintPairOpts() {
             const box = this.pairOpts;
             if (!box) return;
+            if (this.polarSpec()) { this.paintPolarOpts(); return; }
             box.textContent = "";
             const spec = this.pairSpec();
             const set = this.o.onPairOpt;
@@ -1935,6 +1994,7 @@ window.ScimapEmbed = (function () {
         paintPairImage() {
             if (!this.tissue || !this.tissue.setImageOpacity) return;
             const p = this.pair;
+            if (this.polar) { this.tissue.setImageOpacity(PAIR_IMAGE); return; }
             this.tissue.setImageOpacity(!p ? 1 : p.meta.tool === "distance" && p.spec.to ? PAIR_IMAGE_DISTANCE : PAIR_IMAGE);
         }
 
@@ -2171,6 +2231,366 @@ window.ScimapEmbed = (function () {
                 const total = (m.shares || []).reduce((x, y) => x + y, 0) || 1;
                 lines.push(h("b", null, "Each " + a + " colored by the cell type nearest to it"),
                     ": " + shares.map(([v, k]) => (m.categories || [])[k] + " " + Math.round((100 * v) / total) + "%").join(", ") + ". Its own type is left out.");
+            }
+            lines.forEach((x) => node.append(x));
+        }
+
+        // -- Cell polarization (`scatter.polar`, scimapPolar.js) ------------------------------------------------
+
+        polarSpec() { return (this.scatter && this.scatter.polar) || null; }
+
+        /** Which layers the view draws: the arrows, the cells coloured as a heatmap, or both. */
+        polarLayers() {
+            const l = (this.polarSpec() || {}).layers || "vectors";
+            return { vectors: l !== "heat", heat: l !== "vectors" };
+        }
+
+        /** Reads one marker of the step on the image shown (`polar.bin`), then paints it. */
+        async loadPolar() {
+            const spec = this.polarSpec();
+            const seq = (this.polarSeq = (this.polarSeq || 0) + 1);
+            this.togglePolarPanel(false);
+            if (!spec || !spec.marker || !this.state.info || !this.o.cell || !this.gl || !window.ScimapPolar) {
+                this.polar = null;
+                if (this.gl) this.gl.setArrows(null);
+                this.paintPolar();
+                return;
+            }
+            try {
+                const got = await this.data.polar(this.o.cell, this.state.image || "", spec, this.state.info.stamp);
+                if (seq !== this.polarSeq) return;
+                const P = window.ScimapPolar;
+                const a = got.arrays;
+                const placed = P.place(this.gl.xy, a.rows);
+                if (got.meta.spacing) placed.spacing = got.meta.spacing;
+                this.polar = { spec, meta: got.meta, rows: a.rows, pol: a.pol, targets: a.targets, placed,
+                               fields: new Map(), level: null, at: new Map() };
+                a.rows.forEach((row, k) => this.polar.at.set(row, k));
+                this.gl.setArrowSet("cells", placed.at, a.pol);
+            } catch (err) {
+                if (seq !== this.polarSeq) return;
+                this.polar = null;
+                this.gl.setArrows(null);
+                this.flash(err.message || "The vectors could not be read.");
+            }
+            this.paintPolar();
+        }
+
+        /** The arrows, the colours, the chip, the key and the note, from what was read and the view's settings. */
+        paintPolar() {
+            const p = this.polar;
+            const spec = this.polarSpec();
+            if (p && spec) p.spec = spec;
+            if (this.gl) {
+                if (p && this.polarLayers().vectors) {
+                    const P = window.ScimapPolar;
+                    const color = p.spec.color === "toward" && p.meta.tested ? "toward" : "strength";
+                    this.gl.setArrows({ color, lut: P.lut(color), none: P.NO_TARGET_RGB, scale: this.polarNum("scale", 1),
+                                        opacity: this.polarNum("opacity", 0.9), min: this.polarNum("min", 0),
+                                        casing: this.tissue ? [255, 255, 255, 0.82] : [20, 23, 33, 0.78],
+                                        plan: (u) => this.polarPlan(u) });
+                } else {
+                    this.gl.setArrows(null);
+                }
+            }
+            this.paintPairChip();
+            this.paintColors();
+            this.paintPairImage();
+            this.placeDots();
+            this.paintPolarKey();
+            this.paintPolarNote();
+            this.paintLegend();
+        }
+
+        /** A slider's value: set on the page (`polarLocal`), else the view's. */
+        polarNum(key, fallback) {
+            const local = (this.polarLocal || {})[key];
+            const v = local !== undefined ? local : (this.polarSpec() || {})[key];
+            return typeof v === "number" && v === v ? v : fallback;
+        }
+
+        /** A slider moved: a uniform, nothing re-read. `keep`: kept on the view (`o.onOverlay`, LOCAL). */
+        setPolarOpt(key, value, keep) {
+            const name = { polar_scale: "scale", polar_opacity: "opacity", polar_min: "min" }[key] || key;
+            this.polarLocal = Object.assign({}, this.polarLocal || {}, { [name]: value });
+            if (this.gl) this.gl.setArrowStyle({ [name]: value });
+            if (this.polarLayers().heat) this.polarColorsSoon();
+            this.paintPolarKey();
+            if (keep && this.o.onOverlay) this.o.onOverlay(key, value);
+        }
+
+        /** Heatmap colours follow the opacity and minimum strength; one repaint a frame while a slider moves. */
+        polarColorsSoon() {
+            if (this.polarFrame) return;
+            this.polarFrame = requestAnimationFrame(() => { this.polarFrame = 0; this.paintColors(); });
+        }
+
+        /** At a camera (`u`: data units per CSS pixel): one arrow per cell, or the mean field of the level's
+         *  squares, binned once per level and kept. Runs inside each draw. */
+        polarPlan(u) {
+            const p = this.polar;
+            if (!p) return null;
+            const P = window.ScimapPolar;
+            const e = p.placed.extent;
+            const w = (this.canvas.clientWidth || 1) * u, hgt = (this.canvas.clientHeight || 1) * u;
+            const area = Math.max((e[1] - e[0]) * (e[3] - e[2]), 1e-9);
+            const view = Math.min(1, (w * hgt) / area);
+            const level = P.level(p.placed, u, view, p.level);
+            if (level === "cells") {
+                p.level = "cells";
+                p.binned = null;
+                return { set: "cells", lengthPerUnit: P.lengthScale(p.meta, p.placed.spacing) };
+            }
+            const zoom = (this.gl.view && this.gl.view.zoom) || 1;
+            const size = P.binSize(e, zoom);
+            let field = p.fields.get(size.octave);
+            if (!field) {
+                field = P.bin(p.placed, p.pol, p.meta, size.size);
+                p.fields.set(size.octave, field);
+            }
+            if (p.fieldShown !== size.octave) {
+                this.gl.setArrowSet("field", field.at, field.pol);
+                p.fieldShown = size.octave;
+            }
+            p.level = "field";
+            p.binned = field;
+            return { set: "field", lengthPerUnit: P.lengthScale(p.meta, field.size) };
+        }
+
+        /** After a draw: the key says which level is shown, when it changed. */
+        polarViewChanged() {
+            const p = this.polar;
+            if (!p) return;
+            const shown = p.level === "field" ? "field:" + p.fieldShown : p.level;
+            if (shown !== this.polarShown) {
+                this.polarShown = shown;
+                this.paintPolarKey();
+            }
+        }
+
+        /** Each cell's colour: with the heatmap layer, a cell with a vector by its strength or toward its target,
+         *  the targets in their colour at half strength, the rest faint; arrows alone, every cell faint and the
+         *  targets at half strength, so the arrows read. Also the mask's colours (`pairMask`). */
+        polarColors(n, alpha) {
+            const p = this.polar;
+            if (!p) return null;
+            const P = window.ScimapPolar;
+            const heat = this.polarLayers().heat;
+            const color = p.spec.color === "toward" && p.meta.tested ? "toward" : "strength";
+            const lut = P.lut(color);
+            const rgba = new Uint8Array(n * 4);
+            const mask = new Uint8Array(n * 4);
+            const faint = this.tissue || this.glass ? [150, 158, 172] : [211, 217, 226];
+            const faintAlpha = Math.round(alpha * (heat ? 0.4 : 0.55));
+            for (let i = 0, o = 0; i < n; i += 1, o += 4) {
+                rgba[o] = faint[0]; rgba[o + 1] = faint[1]; rgba[o + 2] = faint[2]; rgba[o + 3] = faintAlpha;
+            }
+            const cats = p.meta.categories || [];
+            const own = (p.meta.colors || []).map(hex);
+            const meta = this.colorMeta;
+            const codes = meta && meta.kind === "category" && meta.column === p.meta.column ? this.colorValues : null;
+            const toAlpha = Math.round(alpha * 0.5);
+            const targets = p.targets || [];
+            for (let k = 0; k < targets.length; k += 1) {
+                const i = targets[k];
+                const c = (codes && own[codes[i]]) || (p.spec.to ? own[cats.indexOf(p.spec.to)] : null) || [43, 50, 75];
+                const o = i * 4;
+                rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = toAlpha;
+                mask[o] = c[0]; mask[o + 1] = c[1]; mask[o + 2] = c[2]; mask[o + 3] = toAlpha;
+            }
+            if (heat) {
+                const min = Math.round(this.polarNum("min", 0) * 255);
+                const a = Math.round(alpha * this.polarNum("opacity", 0.9));
+                const pol = p.pol;
+                for (let k = 0; k < p.rows.length; k += 1) {
+                    if (pol[k * 4 + 2] < min) continue;
+                    const i = p.rows[k];
+                    const o = i * 4;
+                    let c;
+                    if (color === "toward") {
+                        const t = pol[k * 4 + 3];
+                        c = t === P.NO_TARGET ? P.NO_TARGET_RGB : null;
+                        if (!c) { const j = Math.round((t * 255) / 254) * 4; c = [lut[j], lut[j + 1], lut[j + 2]]; }
+                    } else {
+                        const j = pol[k * 4 + 2] * 4;
+                        c = [lut[j], lut[j + 1], lut[j + 2]];
+                    }
+                    rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = a;
+                    mask[o] = c[0]; mask[o + 1] = c[1]; mask[o + 2] = c[2]; mask[o + 3] = a;
+                }
+            }
+            this.pairMask = mask;
+            return rgba;
+        }
+
+        /** The marker and the pair, named on the plot bar in place of Color by: the marker opens its list
+         *  (`onPolarPick`), each side its list of cell types (`onPairPick`). Before cell types, the marker alone. */
+        paintPolarChip() {
+            const chip = this.pairChip;
+            const spec = this.polarSpec();
+            chip.hidden = false;
+            if (this.colorLabel) this.colorLabel.hidden = true;
+            if (this.colorSelect) this.colorSelect.hidden = true;
+            chip.textContent = "";
+            this.paintPolarOpts();
+            const m = (this.polar && this.polar.meta) || {};
+            const cats = (m.categories || []).map(String);
+            const colors = m.colors || [];
+            const markerPick = this.o.onPolarPick;
+            const marker = markerPick
+                ? h("button.sm-emb-pairchip-side.sm-emb-polarchip-marker", { type: "button", "aria-haspopup": "dialog",
+                    "aria-label": "Marker: " + spec.marker + ". Change", "data-polar-marker": "1", "data-tip": "Change the marker",
+                    onclick: (e) => markerPick(e.currentTarget) }, h("span.sm-emb-pairchip-name", null, spec.marker), icon("chevD", 12))
+                : h("span.sm-emb-pairchip-side", null, h("span.sm-emb-pairchip-name", null, spec.marker));
+            chip.append(marker);
+            if (!spec.tested) return;
+            const pick = this.o.onPairPick;
+            const side = (key, name, every) => {
+                const k = name ? cats.indexOf(String(name)) : -1;
+                const dot = h("span.sm-emb-pairchip-dot" + (k < 0 ? ".is-every" : ""));
+                if (k >= 0 && colors[k]) dot.style.background = colors[k];
+                const label = (key === "from" ? "From: " : "Toward: ") + (name || every);
+                return pick
+                    ? h("button.sm-emb-pairchip-side", { type: "button", "aria-haspopup": "dialog", "aria-label": label + ". Change",
+                        "data-pair-side": key, "data-tip": key === "from" ? "Change the cells that point" : "Change what they point toward",
+                        onclick: (e) => pick(key, e.currentTarget) },
+                        dot, h("span.sm-emb-pairchip-name", null, name || every), icon("chevD", 12))
+                    : h("span.sm-emb-pairchip-side", { "aria-label": label }, dot, h("span.sm-emb-pairchip-name", null, name || every));
+            };
+            chip.append(h("span.sm-emb-pairchip-dotsep", { "aria-hidden": "true" }, "·"),
+                side("from", spec.from, "Every tested type"), h("span.sm-emb-pairchip-arrow", { "aria-hidden": "true" }, "→"),
+                side("to", spec.to, "Nearest tested type"));
+        }
+
+        /** Vectors | Heatmap | Both, and what colours them: Toward the target or Strength. */
+        paintPolarOpts() {
+            const box = this.pairOpts;
+            box.textContent = "";
+            const spec = this.polarSpec();
+            const set = this.o.onPairOpt;
+            box.hidden = !(spec && set && window.ScimapUi && window.ScimapUi.segmented);
+            if (box.hidden) return;
+            const layers = window.ScimapUi.segmented({ label: "What is drawn", value: spec.layers || "vectors",
+                choices: [{ value: "vectors", label: "Vectors", tip: "An arrow from each cell, where its marker gathers" },
+                          { value: "heat", label: "Heatmap", tip: "Each cell colored, no arrows" },
+                          { value: "both", label: "Both", tip: "Arrows over the colored cells" }],
+                onChange: (v) => set("polar_layers", v) });
+            box.append(layers.node);
+            if (spec.tested) {
+                const color = window.ScimapUi.segmented({ label: "Color by", value: spec.color || "toward",
+                    choices: [{ value: "toward", label: "Toward", tip: "Red toward the nearest target cell, blue away, grey with none in reach" },
+                              { value: "strength", label: "Strength", tip: "How strongly the marker is gathered to one side" }],
+                    onChange: (v) => set("polar_color", v) });
+                box.append(color.node);
+            }
+        }
+
+        /** The glass key: the colour ramp, the arrows' level ("One arrow per cell" or the square's size), and a
+         *  click for the sliders. */
+        paintPolarKey() {
+            const k = this.polarKey;
+            if (!k) return;
+            const p = this.polar;
+            k.hidden = !p;
+            if (!p) return;
+            const P = window.ScimapPolar;
+            const color = p.spec.color === "toward" && p.meta.tested ? "toward" : "strength";
+            k.textContent = "";
+            const bar = h("span.sm-emb-heatkey-bar");
+            bar.style.background = P.gradient(color);
+            const label = color === "toward" ? "Toward the nearest " + (p.spec.to || "target") : p.meta.marker + " strength";
+            const ends = color === "toward" ? ["away", "toward"] : ["weak", "strong"];
+            const fig = (v) => String(Number(Number(v).toPrecision(2)));
+            let level = "";
+            if (this.polarLayers().vectors) {
+                if (p.level === "field" && p.binned) {
+                    const um = p.meta.um_per_unit ? p.binned.size * p.meta.um_per_unit : null;
+                    level = "Mean of the cells in each " + (p.meta.unit === "µm" ? fig(p.binned.size) + " µm" : um ? fig(um) + " µm" : fig(p.binned.size) + " px") + " square";
+                } else {
+                    level = "One arrow per cell";
+                }
+            }
+            const min = this.polarNum("min", 0);
+            const rows = [h("span.sm-emb-heatkey-label", null, label),
+                h("span.sm-emb-heatkey-row", null, h("span", null, ends[0]), bar, h("span", null, ends[1]))];
+            if (color === "toward") rows.push(h("span.sm-emb-polarkey-none", null, h("span.sm-emb-polarkey-swatch"), "none in reach"));
+            if (level) rows.push(h("span.sm-emb-polarkey-level", null, level));
+            if (min > 0) rows.push(h("span.sm-emb-polarkey-level", null, "Strength ≥ " + fig(min * (p.meta.strength_max || 1))));
+            k.setAttribute("aria-label", label + ". " + level + ". Adjust the arrows");
+            k.append(...rows);
+        }
+
+        /** Over the key, glass: Vector scale, Opacity and Minimum strength. Each a uniform: dragging uploads
+         *  nothing. Open until a press outside or Escape. */
+        togglePolarPanel(force) {
+            const open = force === undefined ? !this.polarPanel : force;
+            if (!open || !this.polar || !window.PlexoraSlider) {
+                (this.polarSliders || []).forEach((sl) => { if (sl && sl.destroy) sl.destroy(); });
+                if (this.polarPanel) this.polarPanel.remove();
+                this.polarPanel = null;
+                this.polarSliders = [];
+                if (this.polarKey) this.polarKey.classList.remove("is-active");
+                document.removeEventListener("pointerdown", this.polarOutside, true);
+                document.removeEventListener("keydown", this.polarEscape, true);
+                return;
+            }
+            if (this.polarPanel) this.togglePolarPanel(false);
+            const smax = this.polar.meta.strength_max || 1;
+            const one = (key, label, min, max, step, value, decimals, show) => {
+                const slider = new window.PlexoraSlider(null, { mode: "single", min, max, step, value, decimals,
+                    ariaLabel: label, format: show,
+                    onInput: (v) => this.setPolarOpt(key, v, false),
+                    onChange: (v) => this.setPolarOpt(key, v, true) });
+                this.polarSliders.push(slider);
+                return h("div.sm-emb-polarpanel-row", null, h("span.sm-emb-polarpanel-label", null, label), slider.el);
+            };
+            this.polarSliders = [];
+            const rows = [one("polar_scale", "Vector scale", 0.25, 4, 0.05, this.polarNum("scale", 1), 2),
+                          one("polar_opacity", "Opacity", 0.1, 1, 0.05, this.polarNum("opacity", 0.9), 2),
+                          one("polar_min", "Minimum strength", 0, 1, 0.01, this.polarNum("min", 0), 2,
+                              (v) => String(Number((Number(v) * smax).toPrecision(2))))];
+            this.polarPanel = h("div.sm-emb-heatpanel.sm-emb-polarpanel.sm-glass.is-active", { role: "dialog", "aria-label": "Arrows" },
+                h("div.sm-emb-heatpanel-head", null, h("span", null, "Arrows")), ...rows,
+                h("div.sm-emb-heatpanel-hint", null, "Length is the vector after the image's shared direction is removed; zoomed out, each arrow is the mean of a square."));
+            ["pointerdown", "wheel", "dblclick", "keydown"].forEach((type) => this.polarPanel.addEventListener(type, (e) => e.stopPropagation()));
+            const keyBottom = parseFloat(getComputedStyle(this.polarKey).bottom) || 10;
+            this.polarPanel.style.bottom = keyBottom + this.polarKey.offsetHeight + 6 + "px";
+            this.plot.append(this.polarPanel);
+            this.polarKey.classList.add("is-active");
+            this.polarOutside = (e) => {
+                if (this.polarPanel && !this.polarPanel.contains(e.target) && !this.polarKey.contains(e.target)) this.togglePolarPanel(false);
+            };
+            this.polarEscape = (e) => { if (e.key === "Escape") { e.stopPropagation(); this.togglePolarPanel(false); } };
+            document.addEventListener("pointerdown", this.polarOutside, true);
+            document.addEventListener("keydown", this.polarEscape, true);
+        }
+
+        /** What the arrows are, in the result's own terms, under the legend. */
+        paintPolarNote() {
+            if (!this.pairNote) {
+                this.pairNote = h("div.sm-emb-pairnote", { hidden: true, role: "note" });
+                if (this.legendCol) this.legendCol.append(this.pairNote);
+                else if (this.plot) this.plot.append(this.pairNote);
+            }
+            const node = this.pairNote;
+            if (this.legendCol && node.parentNode === this.legendCol) this.legendCol.append(node);
+            const p = this.polar;
+            if (!p) { if (!this.pair) { node.textContent = ""; node.hidden = true; } return; }
+            node.textContent = "";
+            node.hidden = false;
+            const m = p.meta;
+            const num = (v) => Number(v || 0).toLocaleString();
+            const fig = (v) => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : String(Number(Number(v).toPrecision(3))));
+            const reach = m.reach ? (m.unit === "µm" ? fig(m.reach) + " µm" : fig(m.reach) + " px") : null;
+            const of = (name, every) => (name ? "cells of " + name : every);
+            const lines = [h("b", null, num(m.n_sources) + " " + of(m.from, m.tested ? "cells of the tested types" : "cells") + " carry a " + m.marker + " vector"),
+                " in " + (m.image || "this image") + " (of " + num(m.n_cells) + " cells)."];
+            if (m.tested) {
+                lines.push(h("br"), num(m.n_in_reach) + " have a cell of " + (m.to || "a tested type") + " within " + (reach || "reach") + "; "
+                    + num(m.n_toward) + " point toward it.");
+                lines.push(h("br"), "Color is the cosine to the nearest target, a description; the test also removes the shape of each neighborhood.");
+            } else {
+                lines.push(h("br"), "Measured only: add a cell type column to the step to see which way the cells point toward another type.");
             }
             lines.forEach((x) => node.append(x));
         }
@@ -2424,7 +2844,7 @@ window.ScimapEmbed = (function () {
                 }
                 if (!this.gl) {
                     this.gl = window.ScimapScatterGL.create(this.canvas);
-                    this.gl.onView = () => { this.paintHeat(); this.paintOverlay(); this.paintRois(); this.placeCard(); this.pairViewChanged(); };
+                    this.gl.onView = () => { this.paintHeat(); this.paintOverlay(); this.paintRois(); this.placeCard(); this.pairViewChanged(); this.polarViewChanged(); };
                     // What the cells are drawn in is what the image's mask is coloured from: every colour, opacity
                     // or selection the map draws reaches the mask too (one lookup a frame, only with an image).
                     const setColors = this.gl.setColors.bind(this.gl);
@@ -2447,6 +2867,7 @@ window.ScimapEmbed = (function () {
                 this.loadOutlines();
                 this.loadHeat();
                 this.loadPair();
+                this.loadPolar();
                 this.syncImage();
             } catch (err) {
                 this.state.error = err.message;
@@ -2572,6 +2993,10 @@ window.ScimapEmbed = (function () {
             }
             if (moved || JSON.stringify(spec.pair || null) !== JSON.stringify(before.pair || null)) this.loadPair();
             else if (this.pair && rescale) this.paintColors();
+            const pa = spec.polar || null, pb = before.polar || null;
+            const polarKey = (q) => (q ? [q.marker, q.from || "", q.to || ""].join("|") : "");
+            if (moved || polarKey(pa) !== polarKey(pb)) this.loadPolar();
+            else if (JSON.stringify(pa) !== JSON.stringify(pb)) this.paintPolar();
         }
 
         // -- the heat surface (a Hotspots map's `scatter.heat`) ------------------
@@ -2706,6 +3131,12 @@ window.ScimapEmbed = (function () {
             const nanAlpha = Math.round((90 * alpha) / base);
             const none = this.glass ? [120, 130, 146] : [201, 206, 216];
             let shown = null;
+            const polarRgba = this.polar ? this.polarColors(n, alpha) : null;
+            if (polarRgba) {
+                this.gl.setShown(null);
+                this.gl.setColors(polarRgba);
+                return;
+            }
             const paired = this.pair ? this.pairColors(n, alpha) : (this.pairMask = null);
             if (paired) {
                 this.gl.setShown(null);
@@ -3929,10 +4360,44 @@ window.ScimapEmbed = (function () {
                 idNode,
                 pinned && open ? h("button.sm-emb-inspect-open.sm-view-tissue", { type: "button", onclick: () => open(this.cellRef(i)) },
                     icon("image", 13), h("span", null, "View in tissue")) : null);
+            const polarNode = this.polar && this.polar.at.has(i) ? h("div.sm-emb-inspect-polar") : null;
+            if (polarNode) card.insertBefore(polarNode, idNode);
             card.classList.toggle("is-pinned", Boolean(pinned));
             card.hidden = false;
             this.placeCard();
             this.fillCellId(i, idNode);
+            if (polarNode) this.fillPolarCell(i, polarNode);
+        }
+
+        /** A cell's polarization on the card: at once from its four bytes, then the exact numbers the server
+         *  keeps (the bytes round the angle to 1.4°). */
+        fillPolarCell(i, node) {
+            const p = this.polar;
+            const P = window.ScimapPolar;
+            const fig = (v) => String(Number(Number(v).toPrecision(2)));
+            const put = (c) => {
+                if (this.inspect.hit !== i || !node.isConnected) return;
+                node.textContent = "";
+                const deg = Math.round(((Math.atan2(c.v, c.u) * 180) / Math.PI + 360) % 360);
+                const row = (k, v) => h("div.sm-emb-inspect-row", null, h("span.sm-emb-inspect-k", null, k), h("span.sm-emb-inspect-v", null, v));
+                node.append(row(p.meta.marker + " points", deg + "° (0° right, 90° down)"),
+                    row("Strength", c.strength === null || c.strength === undefined ? "–" : fig(c.strength)));
+                if (p.meta.tested) {
+                    const cos = c.cos !== undefined ? c.cos : c.toward;
+                    const way = cos === null || cos === undefined ? "none in reach"
+                        : Math.abs(cos) < 0.005 ? "0 (across)" : cos.toFixed(2) + (cos > 0 ? " (toward)" : " (away)");
+                    node.append(row("Toward nearest " + (p.spec.to || "target"), way));
+                }
+                this.placeCard();
+            };
+            put(P.decode(p.pol, p.at.get(i), p.meta));
+            clearTimeout(this.polarTimer);
+            this.polarTimer = setTimeout(async () => {
+                try {
+                    const c = await this.data.polarCell(this.o.cell, this.state.image || "", p.spec, i);
+                    if (c && c.measured) put(c);
+                } catch (err) { /* the bytes already said it */ }
+            }, 150);
         }
 
         /** Read-only, the card's View in tissue is `o.onOpenInViewer`; on a
@@ -4215,6 +4680,17 @@ window.ScimapEmbed = (function () {
                     density: Boolean(pair.density), scale: (this.scatter && this.scatter.scale) || "linear",
                     range: this.colorRange((meta && meta.kind === "number" && meta.range) || this.pair.meta.range || null),
                     stops: this.rampStops() };
+            }
+            const polar = this.polarSpec();
+            if (polar && polar.marker && !(this.rows && this.count1() > 0)) {
+                // Cell polarization as this map draws it: the viewer colours the same cells and draws the arrows
+                // with the same marker, pair, layers and sliders (overlay kind "polar").
+                delete body.column;
+                delete body.focus;
+                delete body.pair;
+                body.polar = { marker: polar.marker, from: polar.from || null, to: polar.to || null,
+                    layers: polar.layers || "vectors", color: polar.color || "strength",
+                    scale: this.polarNum("scale", 1), opacity: this.polarNum("opacity", 0.9), min: this.polarNum("min", 0) };
             }
             if (this.rows && this.count1() > 0) { body.cells = bitmaskBase64(this.rows); body.selection = true; }
             ws.openMapInViewer(this.o.cell || null, body, await this.viewNote());
@@ -4579,6 +5055,9 @@ window.ScimapEmbed = (function () {
             cancelAnimationFrame(this.inspect.frame || 0);
             cancelAnimationFrame(this.opacityFrame || 0);
             cancelAnimationFrame(this.imageCellsFrame || 0);
+            cancelAnimationFrame(this.polarFrame || 0);
+            clearTimeout(this.polarTimer);
+            this.togglePolarPanel(false);
             this.roi.seq += 1;
             if (this.sizes) this.sizes.disconnect();
             this.imageSeq = (this.imageSeq || 0) + 1;
@@ -4613,7 +5092,9 @@ window.ScimapEmbed = (function () {
                                      onPoints: options.onPoints, onAnnotate: options.onAnnotate || embed.o.onAnnotate,
                                      onOpacity: options.onOpacity, onCmap: options.onCmap, onOpenCell: options.onOpenCell,
                                      onSelection: options.onSelection || embed.o.onSelection,
-                                     onPairPick: options.onPairPick, onPairOpt: options.onPairOpt, onImageMode: options.onImageMode || embed.o.onImageMode });
+                                     onPairPick: options.onPairPick, onPairOpt: options.onPairOpt, onPolarPick: options.onPolarPick,
+                                     onOverlay: options.onOverlay || embed.o.onOverlay,
+                                     onImageMode: options.onImageMode || embed.o.onImageMode });
             if (options.scatter) embed.setScatter(options.scatter);
         }
         if (options.leading || options.trailing) embed.setBarExtras(options.leading, options.trailing);

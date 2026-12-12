@@ -1615,6 +1615,48 @@ def _proximity(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _polarization(tool_id, view_id, body, opts, entry, mode):
+    """Cell polarization: the pair with the largest effect and what it rests on; measured only, how many cells
+    carry a vector. The arrows' colour is said apart from the tested effect."""
+    w = _words(mode)
+    facts = []
+    if not body.get("tested"):
+        rows = [r for r in body.get("measured") or [] if r.get("measured")]
+        for r in sorted(rows, key=lambda r: -r["measured"])[:2]:
+            of = f" of {r['cells']:,}" if r.get("cells") else ""
+            facts.append(_fact(f"{r['measured']:,}{of} {w['units']} carry a {r['marker']} vector.",
+                               tip="Cells too dim, crowded by a bright neighbor or on the image edge are left out."))
+        caveat = _fact("Measured only: nothing is tested until a cell type column is chosen.")
+        return _fit(facts, [caveat], None)
+    contract = body.get("contract") or {}
+    name = _labels_namer(tool_id, body)
+    marker = opts.get("polar_marker") or contract.get("marker")
+    pairs = [p for p in body.get("pairs") or [] if p.get("marker") == marker and _finite(p.get("effect")) is not None
+             and p.get("source") != p.get("target")]
+    many = int(contract.get("n_images") or 1) > 1
+    if pairs:
+        hi = max(pairs, key=lambda p: p["effect"])
+        lo = min(pairs, key=lambda p: p["effect"])
+        mean = "a mean effect" if many else "effect"
+        if hi["effect"] > 0:
+            facts.append(_fact(f"{marker} in {name(hi['source'])} points most toward {name(hi['target'])} "
+                               f"({mean} {hi['effect']:+.2f}).",
+                               tip="The effect is the mean projection on the direction to the target, in units of "
+                                   "polarization strength, after removing the shared direction.",
+                               group=str(hi["source"])))
+        if lo["effect"] < 0 and lo is not hi:
+            facts.append(_fact(f"It points most away in {name(lo['source'])} from {name(lo['target'])} "
+                               f"({mean} {lo['effect']:+.2f}).", group=str(lo["source"])))
+    unit = _fact("Each image is tested on its own, over spatial blocks of it" +
+                 ("; across images the heatmap shows the mean and no p-value." if many else "."))
+    if view_id in ("tissue", "overlay"):
+        unit = _fact("Arrow colour is the cosine to the nearest target cell, a description, not the tested effect.")
+    could = _could(f"{marker} may gather on the side of the {name(hi['source'])} facing {name(hi['target'])}, as at "
+                   "a synapse; a stain gradient or a mask shift gives arrows that all point one way.",
+                   group=str(hi["source"])) if pairs and hi["effect"] > 0 else None
+    return _fit(facts, [unit], could)
+
+
 def _aggregates(tool_id, view_id, body, opts, entry, mode):
     """Cell aggregates: the share of cells in patches, the types that form most, and that nothing is tested."""
     w = _words(mode)
@@ -1845,6 +1887,7 @@ _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression
              "quality": _quality, "interaction": _interaction, "distance": _distance,
              "neighborhoods": _neighborhoods, "markers": _markers, "svg": _svg, "regions": _regions,
              "association": _association, "survival": _survival, "proximity": _proximity,
+             "polarization": _polarization,
              "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary,
              "mixed_model": _mixed_model, "fold_change": _fold_change, "batch": _batch}
 _TOOLS = {"region_expression": _regions}

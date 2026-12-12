@@ -121,6 +121,12 @@ window.ScimapIcons = (function () {
         pointer: '<path d="M6 3.5 18.5 12l-5.6 1.3 3.2 6.2-2.3 1.2-3.2-6.2L6.5 18z"/>',
         // The Advanced analysis library: a shelf of analyses, one of them picked.
         library: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><circle cx="17" cy="17" r="3.6"/>',
+        // Cell polarization: a cell with its marker gathered at one side, and the way it points.
+        polar: '<ellipse cx="10" cy="12" rx="7" ry="6.5"/><path d="M13.5 7.6a6.6 6.6 0 0 1 0 8.8"/><path d="M10 12h11M18 9l3 3-3 3"/>',
+        // A rose: sectors of a circle, longer where more cells point.
+        rose: '<circle cx="12" cy="12" r="9"/><path d="M12 12 18.4 5.6A9 9 0 0 1 21 12zM12 12 12 7.5a4.5 4.5 0 0 0-4.5 4.5z"/>',
+        // Lines across distance bins.
+        lines: '<path d="M3 21h18M3 3v18"/><path d="m6 9 4 3 4-1 5 5"/><path d="m6 15 4-2 4 2 5-6"/>',
     };
 
     function svg(name, extra) {

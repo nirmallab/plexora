@@ -21,7 +21,8 @@
 #
 # Conditions: all / any / not; prepared; valid; function (installed); supports (install feature); rna;
 # layer; obsm; obsp; uns; coords; role (a column of that role exists); markers; gates; images {min};
-# replicates (enough samples per group); fact {name: value}; mode. The `tool` kind is not allowed here.
+# replicates (enough samples per group); fact {name: value}; mode; masks (an image with its cell mask). The
+# `tool` kind is not allowed here.
 
 version: 1
 
@@ -731,6 +732,34 @@ tools:
     not_for: []
 
   # Advanced, beside Statistics: across samples, used less often.
+  polarization:
+    # Measured from the image's pixels and the cell mask (im.polarization), then, with cell labels, tested
+    # (sp.spatialPolarization). Without labels the step measures only, so labels are used, not needed.
+    calls: [im.polarization, sp.spatialPolarization, pp.micronCoordinates]
+    needs:
+      - id: masks
+        if: {masks: true}
+        reason: Requires an image with a cell mask
+        fix: {text: Link the image and its cell mask to the project}
+        link: null
+        covers: ["obs:CellID"]
+    uses:
+      - {role: labels}
+    gives:
+      - {slot: "uns:{label}", role: table}
+    waives:
+      "coords:X_centroid": the positions are passed from the working record
+      "coords:Y_centroid": the positions are passed from the working record
+      "obs:imageid": the image column is passed from the working record
+      "obs:phenotype": the cell labels are passed by name, and the test runs only when there are some
+      "result:polarization": im.polarization measures the vectors in the same step, under the name passed
+    next:
+      - {tool: interaction, why: Whether the two cell types are neighbors more often than chance at all.}
+    alternatives:
+      - {tool: distance, why: How far apart two cell types sit, rather than which way their proteins face.}
+    not_for:
+      - {when: {rna: true}, reason: Polarization is read from an image's pixels inside each cell, instead: svg}
+
   mixed_model:
     calls: [tl.mixedModel]
     needs:
@@ -800,6 +829,8 @@ functions:
     sp.boundaryAnalysis: boundary
     tl.mixedModel: mixed_model
     tl.foldChange: fold_change
+    im.polarization: polarization
+    sp.spatialPolarization: polarization
     pp.normalizeTotal: normalize
     pp.transform: normalize
     pp.pca: pca
@@ -837,24 +868,26 @@ functions:
     pp.micronCoordinates: spatial steps on images in pixels of different sizes (units.py, WP29)
     tl.addMetadata: Sample details (samples.py)
     tl.cellDensity: Cell composition's cells per mm² view, on an in-memory copy of four obs columns (results.py, WP33)
+    im.segment: Segment & Quantify segments an image (plugins/segquant/worker.py)
+    im.quantify: Segment & Quantify measures each cell from its mask (plugins/segquant/worker.py)
+    im.exportMask: Segment & Quantify writes the mask beside the image (plugins/segquant/worker.py)
+    im.models: Segment & Quantify lists, installs and registers segmentation models (plugins/segquant/worker.py)
+    im.recommendChannels: Segment & Quantify suggests the channels a model reads (plugins/segquant/worker.py)
   # Drawn by a step's views (views.py, figures.py).
   views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
           pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment,
           pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore, pl.boundary,
-          pl.foldChange]
+          pl.foldChange, pl.spatialPolarization]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,
       io.readVisium, io.stackObs, io.toSpatialData, io.toZarr, io.repackH5ad, io.checkIntegrity, io.describeColumns,
       io.exportCells, io.exportObs, io.exportResults]
     viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.toPlexora, hl.viewImage]
-    the tutorials' example data, which a notebook in Plexora does not need: [io.fetchExampleData]
-    segmentation and quantification from the image, not wired into the notebook yet: [im.editMask, im.exportMask,
-      im.importMask, im.models, im.polarization, im.quantify, im.recommendChannels, im.segment, im.segmentationQc,
+    image tools Segment & Quantify does not offer yet: [im.editMask, im.importMask, im.segmentationQc,
       im.suggestRegions, pl.segmentationPreview]
-    cell polarization, which follows im.polarization and is not offered yet: [pl.spatialPolarization,
-      sp.spatialPolarization]
+    the tutorials' example data, which a notebook in Plexora does not need: [io.fetchExampleData]
     plots of analyses the notebook does not offer: [pl.cohortDesign, pl.featureAssociation,
       pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]
     preprocessing the notebook does not offer: [pp.calculateQcThresholds, pp.detectDoublets,

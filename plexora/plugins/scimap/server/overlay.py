@@ -90,6 +90,9 @@ def public(record) -> dict | None:
         # The pair as the viewer's bar shows it, and the cell types its From and To offer.
         out["pair"] = {k: record["pair"].get(k) for k in ("tool", "from", "to", "links", "density", "scale", "choices",
                                                           "colors")}
+    if record.get("polar"):
+        # Cell polarization as the viewer's bar shows it (scimapViewerReturn.js polarBar).
+        out["polar"] = {k: record["polar"].get(k) for k in POLAR_PUBLIC}
     return out
 
 
@@ -120,6 +123,242 @@ def change_pair(changes) -> dict | None:
     side = lambda v: v or "every cell type"  # noqa: E731
     name = str(record.get("title") or "").split(":")[0] or "Pair"
     return put({**record, "pair": pair, "title": f"{name}: {side(pair.get('from'))} \u2192 {side(pair.get('to'))}"})
+
+
+# -- Cell polarization ("See in tissue" on its heatmap, then the share button) -------------------------------------
+
+#: What the page may know of a polarization record (no paths).
+POLAR_PUBLIC = ("marker", "markers", "from", "to", "layers", "color", "scale", "opacity", "min", "choices", "colors",
+                "tested")
+POLAR_LAYERS = ("vectors", "heat", "both")
+#: The page's colours (scimapPolar.js RDBU_R, VIRIDIS): red toward, blue away; strength light where strong.
+RDBU_R = ("#053061", "#2166ac", "#4393c3", "#92c5de", "#d1e5f0", "#f7f7f7", "#fddbc7", "#f4a582", "#d6604d",
+          "#b2182b", "#67001f")
+VIRIDIS = ("#440154", "#482878", "#3e4989", "#31688e", "#26828e", "#1f9e89", "#35b779", "#6ece58", "#b5de2b",
+           "#fde725")
+NO_TARGET_COLOR = "#d9d9d9"
+#: Cell Explorer colours by categories: the toward cosine or the strength in this many classes.
+POLAR_CLASSES = 8
+#: Slider ranges, as the notebook's (views.polar_spec).
+POLAR_NUMBERS = {"scale": (1.0, 0.25, 4.0), "opacity": (0.9, 0.1, 1.0), "min": (0.0, 0.0, 1.0)}
+
+
+def polar_number(key, value):
+    default, lo, hi = POLAR_NUMBERS[key]
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return min(hi, max(lo, v)) if v == v else default
+
+
+def polar_request(polar, markers, choices, tested) -> dict | None:
+    """The page's polarization state, checked against what the step measured and tested, or None."""
+    if not isinstance(polar, dict):
+        return None
+    markers = [str(m) for m in markers or []]
+    marker = str(polar.get("marker") or "")
+    if markers and marker not in markers:
+        marker = markers[0]
+    if not marker:
+        return None
+    side = lambda v: str(v) if tested and isinstance(v, str) and str(v) in choices else None  # noqa: E731
+    return {"marker": marker, "from": side(polar.get("from")), "to": side(polar.get("to")),
+            "layers": polar.get("layers") if polar.get("layers") in POLAR_LAYERS else "vectors",
+            "color": polar.get("color") if tested and polar.get("color") in ("toward", "strength") else
+            ("toward" if tested else "strength"),
+            **{k: polar_number(k, polar.get(k)) for k in POLAR_NUMBERS}}
+
+
+def polar_title(name, polar) -> str:
+    title = f"{name}: {polar.get('marker')}"
+    if polar.get("tested"):
+        side = lambda v: v or "every tested type"  # noqa: E731
+        title += f" · {side(polar.get('from'))} → {side(polar.get('to'))}"
+    return title
+
+
+def change_polar(changes) -> dict | None:
+    """Cell polarization changed from the viewer's own bar (`{marker, from, to, layers, color, scale, opacity,
+    min}`, any of them): the same record, redrawn. A new marker or pair is read again (`data_at`); the layers,
+    colour and sliders only restyle what is drawn. None when the overlay is no polarization."""
+    record = get()
+    if not record or record.get("kind") != "polar" or not isinstance(changes, dict):
+        return None
+    polar = dict(record["polar"])
+    merged = polar_request({**polar, **changes}, polar.get("markers"), [str(c) for c in polar.get("choices") or []],
+                           bool(polar.get("tested")))
+    if merged is None:
+        return None
+    if any(merged[k] != polar.get(k) for k in ("marker", "from", "to")):
+        merged["data_at"] = time.time()
+    polar.update(merged)
+    name = str(record.get("title") or "").split(":")[0] or "Cell polarization"
+    return put({**record, "polar": polar, "title": polar_title(name, polar)})
+
+
+def _hex(color):
+    v = int(color[1:], 16)
+    return np.array([(v >> 16) & 255, (v >> 8) & 255, v & 255], dtype=float)
+
+
+def ramp_color(stops, t) -> str:
+    """The colour at `t` in 0..1 along `stops`, as the page's lookup table interpolates them."""
+    t = min(1.0, max(0.0, float(t))) * (len(stops) - 1)
+    k = min(int(t), len(stops) - 2)
+    c = _hex(stops[k]) + (_hex(stops[k + 1]) - _hex(stops[k])) * (t - k)
+    return "#" + "".join(f"{int(round(x)):02x}" for x in c)
+
+
+def _polar_state(record, shown):
+    """`(meta, arrays)` of one marker over the image values this project shows (server/polar.py), or None:
+    `rows` (working-file rows that carry a vector), `u`, `v`, `strength`, `cos`, and the `targets` rows."""
+    from plexora.plugins.scimap.server import polar as _polar
+
+    spec = record.get("polar") or {}
+    work, eff = spec.get("work") or {}, spec.get("effective") or {}
+    meta, parts = None, []
+    for image in shown:
+        try:
+            m, got = _polar.compute(work, eff, image, spec.get("marker"), spec.get("from"), spec.get("to"))
+        except (KeyError, _polar.PolarError):
+            continue
+        meta = meta or m
+        parts.append(got)
+    if meta is None:
+        return None
+    arrays = {k: np.concatenate([p[k] for p in parts]) for k in ("rows", "u", "v", "strength", "cos", "targets")}
+    return meta, arrays
+
+
+def _polar_values(record, shown, mine):
+    """One label per working-file row: the cells that carry a vector in classes of the colour shown (heatmap), or
+    as one class (arrows only); the target cells; every other cell Other (left to the image)."""
+    state = _polar_state(record, shown)
+    if state is None:
+        return None
+    meta, arrays = state
+    spec = record["polar"]
+    n = mine.size
+    values = np.full(n, OTHER, dtype=object)
+    colors = {OTHER: OTHER_COLOR}
+    named = {str(k): str(v) for k, v in (spec.get("colors") or {}).items()}
+    rows = arrays["rows"]
+    strength = np.nan_to_num(arrays["strength"], nan=0.0) / float(meta.get("strength_max") or 1.0)
+    kept = strength >= float(spec.get("min") or 0.0)
+    order = []
+    if spec.get("layers") == "vectors":
+        name = f"{spec['from']} cells" if spec.get("from") else "Cells with a vector"
+        values[rows[kept]] = name
+        colors[name] = named.get(spec.get("from") or "", "#94a3b8")
+        order.append(name)
+    elif spec.get("color") == "toward":
+        edges = np.linspace(-1.0, 1.0, POLAR_CLASSES + 1)
+        cos = arrays["cos"]
+        for k in range(POLAR_CLASSES - 1, -1, -1):
+            lo, hi = edges[k], edges[k + 1]
+            word = " (toward)" if lo >= 0 else " (away)"
+            name = f"{_signed(lo)} to {_signed(hi)}{word}"
+            hit = kept & np.isfinite(cos) & (cos >= lo) & ((cos < hi) if k < POLAR_CLASSES - 1 else (cos <= hi))
+            values[rows[hit]] = name
+            colors[name] = ramp_color(RDBU_R, (lo + hi) / 4 + 0.5)
+            order.append(name)
+        none = "No target within reach"
+        values[rows[kept & ~np.isfinite(cos)]] = none
+        colors[none] = NO_TARGET_COLOR
+        order.append(none)
+    else:
+        top = float(meta.get("strength_max") or 1.0)
+        edges = np.linspace(0.0, 1.0, POLAR_CLASSES + 1)
+        for k in range(POLAR_CLASSES - 1, -1, -1):
+            lo, hi = edges[k], edges[k + 1]
+            name = (f"Strength ≥ {lo * top:.3g}" if k == POLAR_CLASSES - 1 else
+                    f"Strength {lo * top:.3g}–{hi * top:.3g}")
+            hit = kept & (strength >= lo) & ((strength < hi) if k < POLAR_CLASSES - 1 else True)
+            values[rows[hit]] = name
+            colors[name] = ramp_color(VIRIDIS, (lo + hi) / 2)
+            order.append(name)
+    if spec.get("tested") and arrays["targets"].size:
+        name = f"Target: {spec['to']}" if spec.get("to") else "Target cells"
+        values[arrays["targets"]] = name
+        colors[name] = named.get(spec.get("to") or "", "#334155")
+        order.append(name)
+    order.append(OTHER)
+    return values, order, colors
+
+
+def _signed(v):
+    return ("−" if v < 0 else "+") + f"{abs(v):.2f}" if abs(v) > 1e-9 else "0"
+
+
+def _polar_layers(record, ds, spec_meta) -> list:
+    """The arrows, drawn by Cell Explorer over the image, styled by the bar's sliders (`style`)."""
+    spec = record.get("polar") or {}
+    url = (f"/plugins/scimap/api/overlay/layer/arrows?project={_quote(ds.name)}"
+           f"&data_at={spec.get('data_at') or record.get('set_at')}")
+    tested_toward = spec.get("color") == "toward"
+    return [{"id": "arrows", "kind": "arrows", "url": url, "on": spec.get("layers") != "heat", "switch": False,
+             "label": "Polarization arrows",
+             "note": ("Each arrow points where the marker gathers inside the cell, with the image's typical "
+                      "direction removed. Its colour is the cosine to the nearest target cell, not the tested effect."
+                      if tested_toward else
+                      "Each arrow points where the marker gathers inside the cell, with the image's typical "
+                      "direction removed; its length is how strongly."),
+             "style": {"color": spec.get("color"), "stops": list(RDBU_R if tested_toward else VIRIDIS),
+                       "none": NO_TARGET_COLOR, "scale": spec.get("scale"), "opacity": spec.get("opacity"),
+                       "min": spec.get("min"), **spec_meta}}]
+
+
+def _polar_frame(ds, record):
+    """`(float32 [x, y, u, v, cos, strength] per cell with a vector on this project, image pixels; meta)`."""
+    from plexora.plugins.scimap.server import polar as _polar
+    from plexora.plugins.scimap.server import results, working
+
+    path = record["path"]
+    image_col = record.get("image_column") or "imageid"
+    with working.reading(path, timeout=10.0):
+        images = results.obs_column(path, image_col).astype(str)
+        shown = (record.get("images_by_project") or {}).get(ds.name) or [ds.name]
+        mine = np.isin(images, [str(v) for v in shown])
+        state = _polar_state(record, shown)
+        if state is None:
+            return None
+        rows = _rows(ds, path, record.get("cell_column"), mine)
+    xy = _table_xy(ds)
+    if rows is None or xy is None:
+        return None
+    meta, arrays = state
+    where = np.full(mine.size, -1, dtype=np.int64)
+    where[np.flatnonzero(mine)] = rows
+    t = where[arrays["rows"]]
+    ok = (t >= 0) & (t < len(xy))
+    s = np.nan_to_num(arrays["strength"][ok], nan=0.0) / float(meta.get("strength_max") or 1.0)
+    out = np.column_stack([xy[t[ok]], arrays["u"][ok], arrays["v"][ok], arrays["cos"][ok], s])
+    out = np.ascontiguousarray(out, dtype=np.float32)
+    return out, {"typical": float(meta.get("typical") or 1.0), "spacing": _polar.spacing(out[:, :2].astype(float))
+                 if len(out) > 1 else 1.0, "cells": int(len(out))}
+
+
+def _polar_cached(ds, record):
+    key = ("polar", ds.name, (record.get("polar") or {}).get("data_at") or record.get("set_at"), record.get("path"))
+    with _lock:
+        if key in _cache:
+            return _cache[key]
+    made = _polar_frame(ds, record)
+    with _lock:
+        _cache[key] = made
+    return made
+
+
+def polar_layer(ds) -> bytes:
+    """The arrows of the polarization on screen, float32 x, y, u, v, cos, strength per cell in the loaded image's
+    pixels (u, v in the measure's units; cos NaN without a target in reach; strength over the image's strong
+    end). Empty when the overlay is no polarization of this project."""
+    record = get()
+    if not record or record.get("kind") != "polar" or ds is None or ds.name not in (record.get("projects") or []):
+        return b""
+    made = _polar_cached(ds, record)
+    return b"" if made is None else made[0].tobytes()
 
 
 def colors_for(categories) -> dict:
@@ -184,6 +423,13 @@ def _build(ds, record, stamp):
             return {}
         values, categories, colors = drawn
         layers = _pair_layers(record, ds)
+    elif record.get("kind") == "polar":
+        drawn = _polar_values(record, shown, mine)
+        if drawn is None:
+            return {}
+        values, categories, colors = drawn
+        made = _polar_cached(ds, record)
+        layers = _polar_layers(record, ds, made[1] if made else {})
     elif record.get("kind") == "selection":
         chosen = selected_rows(record, path, image_col, cell_col, len(images))
         if chosen is None:
@@ -222,7 +468,7 @@ def _build(ds, record, stamp):
         "fingerprint": f"{record.get('set_at')}|{stamp}",
         "description": "the result of a SCIMAP notebook step",
         # A pair leaves every other cell to the image, as the notebook's map does (the legend can show them).
-        **({"hidden": [OTHER]} if record.get("kind") == "pair" and OTHER in present else {}),
+        **({"hidden": [OTHER]} if record.get("kind") in ("pair", "polar") and OTHER in present else {}),
         **({"layers": layers} if layers else {})}}
 
 
