@@ -44,6 +44,9 @@
  *   - Home fills whatever the shape: a long strip with tissue at both ends
  *     opened on its empty middle, the viewer black. The wrap fills only when
  *     that crops little of the image, and shows all of it otherwise.
+ *   - Home knows nothing of where the tissue is. Once services/tissueFrame.js
+ *     has found it (`setHomeBox`), home contains the tissue's box instead of
+ *     the image.
  *
  * Saved to `/view_transform/<datasource>` (the per-datasource database),
  * debounced, so a slider drag is one request. `adopt()` applies a saved state
@@ -221,7 +224,23 @@
             this._saveTimer = null;
             this._saveDelay = saveDelay;
             this._fetch = fetchImpl || ((...args) => global.fetch(...args));
+            this._homeBox = null;
             this._wrapGoHome();
+        }
+
+        /**
+         * What home frames, in viewport coordinates: the tissue's box
+         * (services/tissueFrame.js), contained, at any angle. Null goes back
+         * to the image's own home.
+         */
+        setHomeBox(rect) {
+            const usable = rect && rect.width > 0 && rect.height > 0
+                && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite);
+            this._homeBox = usable ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+        }
+
+        getHomeBox() {
+            return this._homeBox ? { ...this._homeBox } : null;
         }
 
         get() {
@@ -344,12 +363,14 @@
             }
             const original = viewport.goHome.bind(viewport);
             const viewer = this.viewer;
+            const service = this;
             viewport.goHome = function (immediately) {
                 const degrees = normalize(viewport.getRotation());
                 if (!viewer.world?.getItemCount?.()) {
                     return original(immediately);
                 }
-                if (degrees === 0) {
+                const tissue = service._homeBox;
+                if (degrees === 0 && !tissue) {
                     // OSD's own, told to contain for this call when fill would
                     // crop too much. OSD reads the flag once, synchronously,
                     // to work out the bounds it then animates to.
@@ -365,7 +386,8 @@
                     }
                 }
                 viewer.raiseEvent?.("home", { immediately });
-                const home = viewer.world.getHomeBounds();
+                const home = tissue ? { ...tissue, getCenter: () => point(
+                    tissue.x + tissue.width / 2, tissue.y + tissue.height / 2) } : viewer.world.getHomeBounds();
                 const radians = degrees * Math.PI / 180;
                 const cos = Math.abs(Math.cos(radians));
                 const sin = Math.abs(Math.sin(radians));
@@ -374,7 +396,9 @@
                 const aspect = viewport.getAspectRatio();
                 const rightAngle = degrees % 90 === 0;
                 const wider = boxWidth / boxHeight >= aspect;
-                const fill = rightAngle && homeFills(viewport.homeFillsViewer, boxWidth / boxHeight, aspect);
+                // The tissue's box is contained: filling it would crop tissue.
+                const fill = !tissue && rightAngle
+                    && homeFills(viewport.homeFillsViewer, boxWidth / boxHeight, aspect);
                 const viewWidth = (wider !== fill) ? boxWidth : boxHeight * aspect;
                 viewport.panTo(home.getCenter(), immediately);
                 viewport.zoomTo(1 / viewWidth, null, immediately);

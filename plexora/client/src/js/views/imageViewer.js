@@ -682,6 +682,18 @@ class ImageViewer {
         this.viewTransform = typeof PlexoraViewTransform === "function"
             ? new PlexoraViewTransform(this.viewer, { datasource: window.flaskVariables?.datasource || "" })
             : null;
+        // The first view on the tissue, not the glass: once the first channel
+        // lands, its overview says where the tissue is, home frames that, and
+        // the view glides there unless something moved it first. See
+        // services/tissueFrame.js.
+        window.PlexoraTissueFrame?.attach(this.viewer, {
+            viewTransform: this.viewTransform,
+            datasource: window.flaskVariables?.datasource || "",
+            imageKind: this.config?.image_kind || "",
+            channels: () => this.getActiveLegendChannels().map((slot) =>
+                this.dataLayer?.getFullChannelName ? this.dataLayer.getFullChannelName(slot.name) : slot.name),
+            channelName: (srcIdx) => this.config?.imageData?.[srcIdx]?.fullname || null,
+        });
         // OSD's own r / R (rotate) and f (flip) canvas keys. They turned the
         // view unsaved, behind the Rotate card's back, and collided with ROI's
         // R and F whenever the canvas had focus. The tools are the one writer.

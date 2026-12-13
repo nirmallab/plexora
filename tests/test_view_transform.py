@@ -109,9 +109,12 @@ def test_the_probe_passes_and_checks_something(probe, minimum):
     ("return 1 - Math.min(ratio, 1 / ratio) <= MAX_FILL_CROP + 1e-9;", "return true;"),
     ("if (fills || !viewport.homeFillsViewer) return original(immediately);",
      "return original(immediately);"),
-    ("const fill = rightAngle && homeFills(viewport.homeFillsViewer, boxWidth / boxHeight, aspect);",
-     "const fill = rightAngle && viewport.homeFillsViewer;"),
+    ("&& homeFills(viewport.homeFillsViewer, boxWidth / boxHeight, aspect);",
+     "&& viewport.homeFillsViewer;"),
     ("                        viewport.homeFillsViewer = true;\n", ""),
+    # The tissue's box ignored, or filled (cropping the tissue it frames).
+    ("const tissue = service._homeBox;", "const tissue = null;"),
+    ("const fill = !tissue && rightAngle", "const fill = rightAngle"),
 ])
 def test_the_service_probe_catches(tmp_path, old, new):
     assert _fails(SERVICE_PROBE, "--source", _mutate(tmp_path, SERVICE, old, new))

@@ -421,6 +421,49 @@ for (const degrees of [0, 90, 33]) {
 }
 
 {
+    // The tissue's box is home once it is known: contained, at any angle,
+    // whatever the viewer's fill. A 0.2 x 0.1 box at (0.7, 0.3) in a 2:1
+    // viewer upright: exactly its shape, the view is 0.2 wide.
+    const viewer = makeViewer({ W: 800, H: 400 });
+    const service = new VT(viewer, { datasource: "" });
+    service.setHomeBox({ x: 0.7, y: 0.3, width: 0.2, height: 0.1 });
+    viewer.viewport.goHome(true);
+    check("with a tissue box, upright home is not OSD's", viewer.calls.goHome === 0);
+    const [center] = viewer.calls.panTo.at(-1) || [];
+    const [zoom] = viewer.calls.zoomTo.at(-1) || [];
+    check("home centres on the tissue", center && near(center.x, 0.8, 1e-9) && near(center.y, 0.35, 1e-9), { center });
+    check("home frames the tissue", near(zoom, 1 / 0.2, 1e-9), { zoom });
+    check("home with a tissue box raises OSD's home event", viewer.calls.events.some(([n]) => n === "home"));
+
+    // A tall box, 0.1 x 0.4, in the same viewer: contained, not filled. The
+    // height 0.4 fits a view 0.8 wide; fill would be 0.1 wide.
+    service.setHomeBox({ x: 0.1, y: 0, width: 0.1, height: 0.4 });
+    viewer.viewport.goHome(true);
+    const [tall] = viewer.calls.zoomTo.at(-1) || [];
+    check("a tissue box is contained, never filled", near(tall, 1 / 0.8, 1e-9), { tall });
+    // ...even near the viewer's shape, where the image itself would fill:
+    // 0.2 x 0.11 in a 2:1 viewer; fill is 0.2 wide, contain 0.22.
+    service.setHomeBox({ x: 0.1, y: 0, width: 0.2, height: 0.11 });
+    viewer.viewport.goHome(true);
+    const [nearShape] = viewer.calls.zoomTo.at(-1) || [];
+    check("a tissue box near the viewer's shape is still contained", near(nearShape, 1 / 0.22, 1e-9), { nearShape });
+    service.setHomeBox({ x: 0.1, y: 0, width: 0.1, height: 0.4 });
+
+    // Turned 90: the box is 0.4 wide on screen, 0.1 tall: 0.4 wide view.
+    service.set({ degrees: 90 });
+    viewer.viewport.goHome(true);
+    const [turned] = viewer.calls.zoomTo.at(-1) || [];
+    check("a tissue box turned is fitted turned", near(turned, 1 / 0.4, 1e-9), { turned });
+
+    check("the box is read back as set", service.getHomeBox()?.height === 0.4);
+    service.setHomeBox({ x: 0, y: 0, width: 0, height: 1 });
+    check("an empty box is no box", service.getHomeBox() === null);
+    service.set({ degrees: 0 });
+    viewer.viewport.goHome(true);
+    check("without a tissue box, home is OSD's own again", viewer.calls.goHome === 1);
+}
+
+{
     const crop = VT.MAX_FILL_CROP;
     check("the fill limit is a small crop", crop > 0 && crop <= 0.25, { crop });
     check("fill at the limit", VT.homeFills(true, 1 / (1 - crop), 1) && VT.homeFills(true, 1 - crop, 1));
