@@ -243,6 +243,39 @@
             return this._homeBox ? { ...this._homeBox } : null;
         }
 
+        /** Where home goes with the tissue's box set ({center, zoom}), or null
+         *  without one. Lets tissueFrame.js skip a glide that changes nothing. */
+        homeTarget() {
+            return this._homeBox ? this._homeTarget(this._homeBox) : null;
+        }
+
+        /**
+         * The centre and zoom home frames `tissue` (or, without it, the
+         * image) at, at the viewport's angle: the rotated bounding box fitted
+         * -- filled at right angles when that crops little of an image,
+         * contained otherwise and always for the tissue's box.
+         */
+        _homeTarget(tissue) {
+            const viewer = this.viewer;
+            const viewport = viewer.viewport;
+            const degrees = normalize(viewport.getRotation());
+            const home = tissue ? { ...tissue, getCenter: () => point(
+                tissue.x + tissue.width / 2, tissue.y + tissue.height / 2) } : viewer.world.getHomeBounds();
+            const radians = degrees * Math.PI / 180;
+            const cos = Math.abs(Math.cos(radians));
+            const sin = Math.abs(Math.sin(radians));
+            const boxWidth = home.width * cos + home.height * sin;
+            const boxHeight = home.width * sin + home.height * cos;
+            const aspect = viewport.getAspectRatio();
+            const rightAngle = degrees % 90 === 0;
+            const wider = boxWidth / boxHeight >= aspect;
+            // The tissue's box is contained: filling it would crop tissue.
+            const fill = !tissue && rightAngle
+                && homeFills(viewport.homeFillsViewer, boxWidth / boxHeight, aspect);
+            const viewWidth = (wider !== fill) ? boxWidth : boxHeight * aspect;
+            return { center: home.getCenter(), zoom: 1 / viewWidth };
+        }
+
         get() {
             return { ...this.state };
         }
@@ -386,22 +419,9 @@
                     }
                 }
                 viewer.raiseEvent?.("home", { immediately });
-                const home = tissue ? { ...tissue, getCenter: () => point(
-                    tissue.x + tissue.width / 2, tissue.y + tissue.height / 2) } : viewer.world.getHomeBounds();
-                const radians = degrees * Math.PI / 180;
-                const cos = Math.abs(Math.cos(radians));
-                const sin = Math.abs(Math.sin(radians));
-                const boxWidth = home.width * cos + home.height * sin;
-                const boxHeight = home.width * sin + home.height * cos;
-                const aspect = viewport.getAspectRatio();
-                const rightAngle = degrees % 90 === 0;
-                const wider = boxWidth / boxHeight >= aspect;
-                // The tissue's box is contained: filling it would crop tissue.
-                const fill = !tissue && rightAngle
-                    && homeFills(viewport.homeFillsViewer, boxWidth / boxHeight, aspect);
-                const viewWidth = (wider !== fill) ? boxWidth : boxHeight * aspect;
-                viewport.panTo(home.getCenter(), immediately);
-                viewport.zoomTo(1 / viewWidth, null, immediately);
+                const target = service._homeTarget(tissue);
+                viewport.panTo(target.center, immediately);
+                viewport.zoomTo(target.zoom, null, immediately);
                 return viewport;
             };
             viewport.__plexoraHomeWrapped = true;

@@ -35,7 +35,7 @@ def _run(*extra):
 def test_the_probe_passes_and_checks_something():
     returncode, result = _run()
     assert returncode == 0, result["failures"]
-    assert result["checked"] >= 25
+    assert result["checked"] >= 40
 
 
 @pytest.mark.parametrize("old, new", [
@@ -50,10 +50,24 @@ def test_the_probe_passes_and_checks_something():
     # Tissue everywhere framed as if it were somewhere.
     ("if (area > MAX_COVER * width * height) return null;", ""),
     # A view someone moved, pulled back.
-    ("if (sameView(home, viewOf(viewer.viewport))) {", "if (true) {"),
+    ("if (worthGlide(current, target) && sameView(home, current)) {", "if (worthGlide(current, target)) {"),
     # A mask's tiles read as a channel.
     ("if (!source || source.tileFormat === 32 || !Number.isInteger(source.srcIdx)) return null;",
      "if (!source || !Number.isInteger(source.srcIdx)) return null;"),
+    # THE FIRST PICTURE FIRST: overviews asked before the first tiles are in.
+    ("if (!(await settled(item)) || left() <= 0) return null;", ""),
+    # ...or asked anyway when the picture is slow to settle.
+    ("if (!(await settled(item)) || left() <= 0) return null;", "await settled(item);"),
+    # A late overview still moving the view.
+    ("if (late || left() <= 0) return null;", ""),
+    # A late request left running.
+    ("                    abort?.abort();\n", ""),
+    # Every channel on screen asked for, not two.
+    ("names.slice(0, MAX_CHANNELS)", "names"),
+    # A glide that refetches a view's tiles to show the same picture.
+    ("if (worthGlide(current, target) && sameView(home, current)) {", "if (sameView(home, current)) {"),
+    # Overviews asked at the tiles' own priority.
+    ('{ priority: "low", ...(signal ? { signal } : {}) }', "{ ...(signal ? { signal } : {}) }"),
     # Brightfield's colour overview read as a stain.
     ('if (["brightfield", "rgb", "blank"].includes(imageKind)) return Promise.resolve(null);', ""),
 ])

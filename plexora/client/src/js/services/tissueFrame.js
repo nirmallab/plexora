@@ -11,6 +11,10 @@
  * (services/viewTransform.js `setHomeBox`). The first view glides there once
  * it is known, unless something has moved the view meanwhile.
  *
+ * Never at the first picture's expense: nothing is asked until the first
+ * channel has drawn its first view, the requests are low priority, and all of
+ * it gives up at a deadline (see `attach`).
+ *
  * Finding it: the brightest of the channels on screen, pixel by pixel,
  * smoothed over 3 x 3, cut at Otsu's threshold; pieces smaller than a
  * fiftieth of the largest are dust and dropped; the box of the rest, with a
@@ -33,7 +37,14 @@
 
     //: At most this many channels are read: the first is nearly always the
     //: nuclear stain, which is the tissue's outline on its own.
-    const MAX_CHANNELS = 4;
+    const MAX_CHANNELS = 2;
+    //: From the first channel landing, how long the first picture may take
+    //: to settle and the overviews to come. Past it nothing moves: a glide
+    //: that late reads as the viewer jumping, not as a first view.
+    const DEADLINE_MS = 6000;
+    //: The box is found on at most this many pixels; a larger overview is
+    //: sampled down first. The mini-map's are ~200-400 px a side already.
+    const MAX_GRID = 256 * 256;
     //: A piece smaller than this fraction of the largest piece is dust.
     const MIN_PIECE_OF_LARGEST = 0.02;
     //: ...and one smaller than this many overview pixels is noise.
@@ -47,9 +58,8 @@
     //: The margin around the box, a fraction of its larger side.
     const MARGIN = 0.06;
 
-    /** The per-pixel maximum of `planes`, sampled on the first one's grid. */
-    function brightest(planes) {
-        const { width, height } = planes[0];
+    /** The per-pixel maximum of `planes`, sampled on a `width` x `height` grid. */
+    function brightest(planes, width, height) {
         const out = new Uint8Array(width * height);
         for (const plane of planes) {
             const same = plane.width === width && plane.height === height;
@@ -165,8 +175,11 @@
         const usable = (planes || []).filter((plane) => plane && plane.width > 0 && plane.height > 0
             && plane.data && plane.data.length >= plane.width * plane.height);
         if (!usable.length) return null;
-        const { width, height } = usable[0];
-        const signal = smooth(brightest(usable), width, height);
+        const first = usable[0];
+        const stride = Math.max(1, Math.ceil(Math.sqrt(first.width * first.height / MAX_GRID)));
+        const width = Math.max(1, Math.floor(first.width / stride));
+        const height = Math.max(1, Math.floor(first.height / stride));
+        const signal = smooth(brightest(usable, width, height), width, height);
         const { threshold, contrast } = otsu(signal);
         if (contrast < MIN_CONTRAST) return null;
         const mask = new Uint8Array(signal.length);
@@ -208,8 +221,9 @@
      * (views/miniMap.js `_fetchOverview`): no colour profile, no premultiply,
      * because these bytes are measurements. Throws on a failed answer.
      */
-    async function loadPlane(url, fetchImpl = global.fetch) {
-        const response = await fetchImpl(url);
+    async function loadPlane(url, fetchImpl = global.fetch, signal = undefined) {
+        // Low: whatever tile is still on its way goes first.
+        const response = await (fetchImpl || global.fetch)(url, { priority: "low", ...(signal ? { signal } : {}) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const bitmap = await global.createImageBitmap(await response.blob(), {
             premultiplyAlpha: "none",
@@ -251,6 +265,19 @@
         return { center: viewport.getCenter(false), zoom: viewport.getZoom(false) };
     }
 
+    //: A glide smaller than this -- a tenth of the zoom, a twentieth of the
+    //: view's width -- is not worth the tiles it fetches.
+    const WORTH_ZOOM = 0.1;
+    const WORTH_PAN = 0.05;
+
+    /** Whether going from view `a` to view `b` changes what is seen enough. */
+    function worthGlide(a, b) {
+        if (!a || !b || !(a.zoom > 0) || !(b.zoom > 0)) return true;
+        const width = 1 / a.zoom;
+        return Math.abs(b.zoom / a.zoom - 1) > WORTH_ZOOM
+            || Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) > WORTH_PAN * width;
+    }
+
     /** Whether `b` is still the view `a` was: no pan, no zoom, no scene. */
     function sameView(a, b) {
         if (!a || !b || !(a.zoom > 0) || !(b.zoom > 0)) return false;
@@ -260,33 +287,56 @@
             && Math.abs(b.zoom / a.zoom - 1) <= STILL;
     }
 
+    /** Whether a world item has every tile its view needs on screen. */
+    function loaded(item) {
+        return typeof item?.getFullyLoaded === "function" ? Boolean(item.getFullyLoaded()) : true;
+    }
+
     /**
      * Frame the first view of `viewer` (OpenSeadragon) on the tissue.
      *
-     * When the world's first image channel lands -- OpenSeadragon has just
-     * gone home for it -- the overviews of the channels on screen are read,
-     * the tissue's box becomes home (`viewTransform.setHomeBox`), and the view
-     * glides there if it is still where home first put it: a saved scene, a
-     * bookmark or a person's own pan is never undone. Once per viewer.
+     * NEVER AT THE PICTURE'S EXPENSE. A black screen for a moment is fine; a
+     * slower first picture is not. So nothing here runs until the first
+     * channel has drawn every tile of its first view (OSD's fully loaded):
+     * the overview requests then compete with no tile, and the server's work
+     * for them (a channel's window, a data node's answer) is not in the first
+     * tiles' way. They are asked at low priority, at most MAX_CHANNELS of
+     * them, and the whole thing has DEADLINE_MS from the first channel
+     * landing: a picture that has not settled by then, or an overview that
+     * has not come, and it gives up -- home as before, nothing moved, no
+     * request left running. The box itself is worked out on at most
+     * MAX_GRID pixels.
+     *
+     * Then the tissue's box becomes home (`viewTransform.setHomeBox`), and
+     * the view glides there if it is still where home first put it -- a saved
+     * scene, a bookmark or a person's own pan is never undone -- and if the
+     * glide would change the view at all: a box that is the whole image
+     * (sections at both ends of a strip) refetches nothing. Once per viewer.
      *
      * opts:
-     *   viewTransform  the view's ViewTransform (setHomeBox)
+     *   viewTransform  the view's ViewTransform (setHomeBox, homeTarget)
      *   datasource     the project's datasource name
      *   imageKind      config.image_kind; only a channel stack is read
      *   channels()     full names of the channels on screen (may be empty)
      *   channelName(srcIdx) the full name of a world item's channel
-     *   loadPlane(url) overview loader (tests); loadPlane above by default
+     *   loadPlane(url, signal) overview loader (tests); loadPlane above by default
      *   defer(fn)      runs fn after OpenSeadragon's own home (setTimeout 0)
+     *   now()          milliseconds, for the deadline (tests)
+     *   timer(fn, ms)  setTimeout (tests)
      * Returns a promise of the box in viewport coordinates, or null.
      */
     function attach(viewer, {
         viewTransform, datasource, imageKind = "", channels = () => [], channelName = () => null,
-        loadPlane: load = loadPlane, defer = (fn) => global.setTimeout(fn, 0),
+        loadPlane: load = (url, signal) => loadPlane(url, undefined, signal),
+        defer = (fn) => global.setTimeout(fn, 0),
+        now = () => Date.now(),
+        timer = (fn, ms) => global.setTimeout(fn, ms),
     } = {}) {
         const world = viewer?.world;
         if (!world || !viewTransform?.setHomeBox || !datasource) return Promise.resolve(null);
         if (["brightfield", "rgb", "blank"].includes(imageKind)) return Promise.resolve(null);
         return new Promise((resolve) => {
+            let landedAt = 0;
             const firstChannel = () => {
                 for (let i = 0; i < world.getItemCount(); i += 1) {
                     const item = world.getItemAt(i);
@@ -294,33 +344,74 @@
                 }
                 return null;
             };
+            const left = () => DEADLINE_MS - (now() - landedAt);
+            /** Resolves true once `item` is fully loaded, false at the deadline. */
+            const settled = (item) => new Promise((done) => {
+                if (loaded(item)) {
+                    done(true);
+                    return;
+                }
+                if (typeof item.addHandler !== "function") {
+                    done(true);
+                    return;
+                }
+                let over = false;
+                const onChange = (event) => {
+                    if (over || !(event?.fullyLoaded ?? loaded(item))) return;
+                    over = true;
+                    item.removeHandler?.("fully-loaded-change", onChange);
+                    done(true);
+                };
+                item.addHandler("fully-loaded-change", onChange);
+                timer(() => {
+                    if (over) return;
+                    over = true;
+                    item.removeHandler?.("fully-loaded-change", onChange);
+                    done(false);
+                }, Math.max(0, left()));
+            });
             const run = async () => {
                 const item = firstChannel();
                 if (!item) return null;
                 // Where OpenSeadragon's home has just put the view (its
                 // target, not a frame of the way there).
                 const home = viewOf(viewer.viewport);
+                if (!(await settled(item)) || left() <= 0) return null;
                 const names = [];
-                for (const name of [...(channels() || []), channelName(item.source.srcIdx)]) {
+                // The channel that landed first (on screen for certain), then
+                // whatever else is on.
+                for (const name of [channelName(item.source.srcIdx), ...(channels() || [])]) {
                     if (name && !names.includes(name)) names.push(name);
                 }
+                const abort = typeof global.AbortController === "function" ? new global.AbortController() : null;
+                let late = false;
+                timer(() => {
+                    late = true;
+                    abort?.abort();
+                }, Math.max(0, left()));
                 const planes = await Promise.all(names.slice(0, MAX_CHANNELS).map(
-                    (name) => load(overviewUrl(datasource, name)).catch(() => null)));
+                    (name) => load(overviewUrl(datasource, name), abort?.signal).catch(() => null)));
+                if (late || left() <= 0) return null;
                 const found = box(planes.filter(Boolean));
                 if (!found) return null;
                 const size = item.source.dimensions;
                 const rect = item.imageToViewportRectangle(
                     found.x * size.x, found.y * size.y, found.width * size.x, found.height * size.y);
                 viewTransform.setHomeBox(rect);
-                if (sameView(home, viewOf(viewer.viewport))) {
+                const current = viewOf(viewer.viewport);
+                const target = viewTransform.homeTarget?.();
+                if (worthGlide(current, target) && sameView(home, current)) {
                     viewer.viewport.goHome(false);
                 }
                 return rect;
             };
-            const start = () => defer(() => run().then(resolve, (error) => {
-                console.warn("tissueFrame: the tissue could not be found", error);
-                resolve(null);
-            }));
+            const start = () => {
+                landedAt = now();
+                defer(() => run().then(resolve, (error) => {
+                    console.warn("tissueFrame: the tissue could not be found", error);
+                    resolve(null);
+                }));
+            };
             if (firstChannel()) {
                 start();
                 return;

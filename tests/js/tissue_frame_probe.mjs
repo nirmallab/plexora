@@ -37,7 +37,7 @@ function check(name, condition, detail) {
 const context = createContext({
     console: { ...console, warn() {} },
     Math, Number, Object, Promise, JSON, Set, Map, Array, Error, String, Boolean,
-    Uint8Array, Int32Array, Float64Array,
+    Uint8Array, Int32Array, Float64Array, AbortController,
     setTimeout: (fn) => fn(),
 });
 context.window = context;
@@ -91,10 +91,11 @@ const within = (box, x, y) => box && x >= box.x && x <= box.x + box.width && y >
 }
 
 {
-    // The same core, and a 2 x 2 speck of dust in the far corner.
-    const slide = paint(paint(plane(300, 300), 20, 30, 80, 90), 290, 290, 292, 292, 250);
+    // A larger core, and an 8 x 8 fleck of dust in the far corner: big
+    // enough to outlast the sampling and smoothing, small beside the tissue.
+    const slide = paint(paint(plane(300, 300), 20, 30, 140, 150), 284, 284, 292, 292, 250);
     const box = TF.box([slide]);
-    check("dust does not stretch the box", box && box.x + box.width < 0.5 && box.y + box.height < 0.5, { box });
+    check("dust does not stretch the box", box && box.x + box.width < 0.65 && box.y + box.height < 0.65, { box });
 }
 
 {
@@ -146,53 +147,192 @@ function makeViewer({ items = [] } = {}) {
     return viewer;
 }
 
-function channelItem(srcIdx, { tileFormat = 8 } = {}) {
-    // A 4000 x 800 image placed 1 wide in viewport coordinates.
-    return {
+/** A 4000 x 800 image placed 1 wide in viewport coordinates; `settled`
+ *  false until `settle()` raises OSD's fully-loaded-change. */
+function channelItem(srcIdx, { tileFormat = 8, settled = true } = {}) {
+    const handlers = {};
+    const item = {
         source: { srcIdx, tileFormat, dimensions: { x: 4000, y: 800 } },
+        fullyLoaded: settled,
+        getFullyLoaded() { return this.fullyLoaded; },
+        addHandler(name, fn) { (handlers[name] ||= []).push(fn); },
+        removeHandler(name, fn) { handlers[name] = (handlers[name] || []).filter((f) => f !== fn); },
+        settle() {
+            this.fullyLoaded = true;
+            (handlers["fully-loaded-change"] || []).slice().forEach((fn) => fn({ fullyLoaded: true }));
+        },
+        handlers,
         imageToViewportRectangle(x, y, w, h) { return { x: x / 4000, y: y / 4000, width: w / 4000, height: h / 4000 }; },
     };
+    return item;
 }
 
-const strip = paint(paint(plane(400, 80), 10, 15, 60, 65), 340, 20, 390, 60);
+/** A clock and timers the probe moves by hand. */
+function clock() {
+    const timers = [];
+    const c = {
+        t: 1000,
+        timers,
+        now: () => c.t,
+        timer: (fn, ms) => timers.push({ fn, at: c.t + ms, live: true }),
+        /** Move time on, firing what falls due. */
+        advance(ms) {
+            c.t += ms;
+            for (const timer of timers) {
+                if (timer.live && timer.at <= c.t) {
+                    timer.live = false;
+                    timer.fn();
+                }
+            }
+        },
+    };
+    return c;
+}
+
+const strip = paint(paint(plane(400, 80), 60, 25, 110, 55), 290, 30, 340, 50);
+const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 async function attachCases() {
     {
         const viewer = makeViewer();
         const boxes = [];
         const urls = [];
+        const c = clock();
         const done = TF.attach(viewer, {
             viewTransform: { setHomeBox: (rect) => boxes.push(rect) },
             datasource: "ds 1",
             channels: () => ["DNA", "CD3"],
             channelName: (i) => ["DNA", "CD3", "CD8"][i],
             loadPlane: async (url) => { urls.push(url); return strip; },
+            now: c.now, timer: c.timer,
         });
         check("nothing is read before a channel lands", urls.length === 0);
         viewer.world.add(channelItem(0, { tileFormat: 32 }));
         check("a mask is not a channel", urls.length === 0);
         viewer.world.add(channelItem(2));
         const rect = await done;
-        check("the channels on screen and the landed one are read, once each",
-            urls.length === 3 && urls.some((u) => u.endsWith("/CD8")) && new Set(urls).size === 3, urls);
-        check("from the overview route", urls[0] === "/generated/overview/ds%201/DNA", urls);
+        check("the landed channel is read first, and at most two",
+            urls.length === 2 && urls[0].endsWith("/CD8") && urls[1].endsWith("/DNA"), urls);
+        check("from the overview route", urls[1] === "/generated/overview/ds%201/DNA", urls);
         check("home is set to the tissue", boxes.length === 1 && boxes[0] === rect, { boxes });
-        check("in viewport coordinates", rect && rect.x < 10 / 400 && rect.x + rect.width > 390 / 400
+        check("in viewport coordinates", rect && rect.x < 60 / 400 && rect.x + rect.width > 340 / 400
             && rect.y + rect.height <= 0.2 + 1e-9, { rect });
         check("the unmoved first view glides there", viewer.calls.goHome.length === 1 && viewer.calls.goHome[0] === false,
             viewer.calls.goHome);
         check("the add-item handler is let go", (viewer.world.handlers["add-item"] || []).length === 0);
     }
     {
+        // NOT IN THE FIRST PICTURE'S WAY: nothing is asked until the first
+        // channel has drawn its first view.
+        const item = channelItem(0, { settled: false });
+        const viewer = makeViewer({ items: [item] });
+        const urls = [];
+        const c = clock();
+        const done = TF.attach(viewer, {
+            viewTransform: { setHomeBox() {} },
+            datasource: "ds",
+            channelName: () => "DNA",
+            loadPlane: async (url) => { urls.push(url); return strip; },
+            now: c.now, timer: c.timer,
+        });
+        await tick();
+        c.advance(2000);
+        await tick();
+        check("no overview is asked while the first tiles load", urls.length === 0, urls);
+        item.settle();
+        await done;
+        check("it is asked once they have", urls.length === 1, urls);
+        check("the fully-loaded handler is let go", (item.handlers["fully-loaded-change"] || []).length === 0);
+    }
+    {
+        // A picture that never settles in time: nothing asked, nothing moved.
+        const item = channelItem(0, { settled: false });
+        const viewer = makeViewer({ items: [item] });
+        const urls = [];
+        const boxes = [];
+        const c = clock();
+        const done = TF.attach(viewer, {
+            viewTransform: { setHomeBox: (rect) => boxes.push(rect) },
+            datasource: "ds",
+            channelName: () => "DNA",
+            loadPlane: async (url) => { urls.push(url); return strip; },
+            now: c.now, timer: c.timer,
+        });
+        await tick();
+        c.advance(60000);
+        const result = await done;
+        item.settle();
+        await tick();
+        check("a slow first picture gets no overview request", result === null && urls.length === 0 && boxes.length === 0,
+            { result, urls, boxes });
+        check("nor a glide", viewer.calls.goHome.length === 0);
+    }
+    {
+        // Overviews that come after the deadline: dropped, the request
+        // aborted, home as before.
+        const viewer = makeViewer({ items: [channelItem(0)] });
+        const boxes = [];
+        const c = clock();
+        let signal = null;
+        let answer;
+        const done = TF.attach(viewer, {
+            viewTransform: { setHomeBox: (rect) => boxes.push(rect) },
+            datasource: "ds",
+            channelName: () => "DNA",
+            loadPlane: (url, s) => { signal = s; return new Promise((r) => { answer = r; }); },
+            now: c.now, timer: c.timer,
+        });
+        await tick();
+        c.advance(60000);
+        answer(strip);
+        const result = await done;
+        check("a late overview moves nothing", result === null && boxes.length === 0 && viewer.calls.goHome.length === 0,
+            { result, boxes });
+        check("and its request is aborted", !!signal && signal.aborted === true);
+    }
+    {
+        // A box whose home is where the view already is: home set, no glide
+        // (it would refetch a view's tiles to show the same picture).
+        const viewer = makeViewer({ items: [channelItem(0)] });
+        const boxes = [];
+        const c = clock();
+        await TF.attach(viewer, {
+            viewTransform: {
+                setHomeBox: (rect) => boxes.push(rect),
+                homeTarget: () => ({ center: { x: 0.51, y: 0.1 }, zoom: 1.05 }),
+            },
+            datasource: "ds",
+            channelName: () => "DNA",
+            loadPlane: async () => strip,
+            now: c.now, timer: c.timer,
+        });
+        check("no glide that changes nothing", boxes.length === 1 && viewer.calls.goHome.length === 0,
+            { boxes, goHome: viewer.calls.goHome });
+    }
+    {
+        const viewer = makeViewer({ items: [channelItem(0)] });
+        const c = clock();
+        await TF.attach(viewer, {
+            viewTransform: { setHomeBox() {}, homeTarget: () => ({ center: { x: 0.2, y: 0.1 }, zoom: 3 }) },
+            datasource: "ds",
+            channelName: () => "DNA",
+            loadPlane: async () => strip,
+            now: c.now, timer: c.timer,
+        });
+        check("a glide that changes the view happens", viewer.calls.goHome.length === 1);
+    }
+    {
         // Moved while the overviews were on their way: home is set, the view
         // is left where it was put.
         const viewer = makeViewer({ items: [channelItem(0)] });
         const boxes = [];
+        const c = clock();
         await TF.attach(viewer, {
             viewTransform: { setHomeBox: (rect) => boxes.push(rect) },
             datasource: "ds",
             channelName: () => "DNA",
             loadPlane: async () => { viewer.state.zoom = 3; return strip; },
+            now: c.now, timer: c.timer,
         });
         check("a moved view keeps its place", boxes.length === 1 && viewer.calls.goHome.length === 0,
             { boxes, goHome: viewer.calls.goHome });
@@ -200,21 +340,25 @@ async function attachCases() {
     {
         const viewer = makeViewer({ items: [channelItem(0)] });
         const boxes = [];
+        const c = clock();
         const result = await TF.attach(viewer, {
             viewTransform: { setHomeBox: (rect) => boxes.push(rect) },
             datasource: "ds",
             channelName: () => "DNA",
             loadPlane: async () => plane(400, 80),
+            now: c.now, timer: c.timer,
         });
         check("glass alone leaves home alone", result === null && boxes.length === 0 && viewer.calls.goHome.length === 0);
     }
     {
         const viewer = makeViewer({ items: [channelItem(0)] });
+        const c = clock();
         const result = await TF.attach(viewer, {
             viewTransform: { setHomeBox() {} },
             datasource: "ds",
             channelName: () => "DNA",
             loadPlane: async () => { throw new Error("HTTP 404"); },
+            now: c.now, timer: c.timer,
         });
         check("an overview that will not load leaves home alone", result === null && viewer.calls.goHome.length === 0);
     }
@@ -230,6 +374,37 @@ async function attachCases() {
         });
         check("brightfield is not read", result === null && read === 0);
     }
+    {
+        // The overview is asked at low priority, abortable.
+        const asked = [];
+        context.createImageBitmap = async () => ({ width: 2, height: 1, close() {} });
+        context.document = {
+            createElement: () => ({
+                getContext: () => ({
+                    drawImage() {},
+                    getImageData: () => ({ data: Uint8Array.from([9, 9, 9, 255, 200, 200, 200, 255]) }),
+                }),
+            }),
+        };
+        const fetchImpl = async (url, init) => { asked.push({ url, init }); return { ok: true, blob: async () => ({}) }; };
+        const signal = { aborted: false };
+        const got = await TF.loadPlane("/x", fetchImpl, signal);
+        check("the overview is asked at low priority", asked[0]?.init?.priority === "low", asked);
+        check("with the deadline's signal", asked[0]?.init?.signal === signal);
+        check("and read one byte a pixel", got.width === 2 && got.data[0] === 9 && got.data[1] === 200, got);
+    }
+}
+
+{
+    // A big overview is sampled down, not walked pixel by pixel: the box of
+    // a corner core in 3000 x 1500 comes back right.
+    const big = paint(plane(3000, 1500), 300, 200, 900, 700);
+    const t0 = Date.now();
+    const box = TF.box([big]);
+    const ms = Date.now() - t0;
+    check("a big overview's box is right",
+        within(box, 300 / 3000, 200 / 1500) && within(box, 898 / 3000, 698 / 1500) && box.width < 0.4, { box });
+    check("and quick", ms < 1000, { ms });
 }
 
 attachCases().then(() => {
