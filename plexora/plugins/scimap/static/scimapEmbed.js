@@ -1612,20 +1612,28 @@ window.ScimapEmbed = (function () {
                 swatch("Other cells", faint, 0.5);
             } else if (this.polar) {
                 const q = this.polar, m = q.meta, P = window.ScimapPolar;
-                const color = q.spec.color === "toward" && m.tested ? "toward" : "strength";
-                title(m.tested ? m.marker + " in " + (q.spec.from || "every tested type") + ", toward the nearest " + (q.spec.to || "tested type")
+                const contacts = this.polarContacts();
+                const touch = m.direction === "contact";
+                const color = contacts ? "contact" : q.spec.color === "toward" && m.tested ? "toward" : "strength";
+                title(m.tested ? m.marker + " in " + (q.spec.from || "every tested type") + ", " + this.polarToward(q.spec.to || "a tested type")
                     : "Where " + m.marker + " is gathered in each cell", "Cell polarization");
-                const stops = color === "toward" ? Array.from({ length: 11 }, (_, k) => {
-                    const j = Math.round((k / 10) * 255) * 4, l = P.lut("toward");
+                const stops = color !== "strength" ? Array.from({ length: 11 }, (_, k) => {
+                    const j = Math.round((k / 10) * 255) * 4, l = P.lut(color);
                     return rgbHex([l[j], l[j + 1], l[j + 2]]);
                 }) : Array.from({ length: 10 }, (_, k) => {
                     const j = Math.round((k / 9) * 255) * 4, l = P.lut("strength");
                     return rgbHex([l[j], l[j + 1], l[j + 2]]);
                 });
                 const fig = (v) => String(Number(Number(v).toPrecision(2)));
-                if (color === "toward") {
-                    ramp("Cosine to the nearest " + (q.spec.to || "target"), stops, "−1 away", "+1 toward", [{ at: 0.5, text: "0" }]);
-                    swatch("No target within reach", P.NO_TARGET_RGB, 1);
+                if (color === "contact") {
+                    const span = m.arc_span || 1;
+                    ramp(m.marker + " at the border with " + (q.spec.to || "a target") + ", against the rest of the outline (log2)",
+                         stops, "−" + span + " dimmer", "+" + span + " brighter", [{ at: 0.5, text: "0" }]);
+                    swatch("Not measured on that side", P.NO_TARGET_RGB, 1);
+                } else if (color === "toward") {
+                    ramp(touch ? "Cosine toward where it touches " + (q.spec.to || "a target") : "Cosine to the nearest " + (q.spec.to || "target"),
+                         stops, "−1 away", "+1 toward", [{ at: 0.5, text: "0" }]);
+                    swatch(touch ? "Touches no " + (q.spec.to || "target") : "No target within reach", P.NO_TARGET_RGB, 1);
                 } else {
                     ramp(m.marker + " strength", stops, "0", fig(m.strength_max || 1), []);
                 }
@@ -2274,6 +2282,8 @@ window.ScimapEmbed = (function () {
                 });
                 a.rows.forEach((row, k) => this.polar.at.set(row, k));
                 this.gl.setArrowSet("cells", placed.at, a.pol);
+                // Point toward Where they touch: each stretch of outline shared with a target (server/polar.arcs).
+                this.gl.setArrowSet("contacts", a.arc_at || null, a.arc_pol || null);
             } catch (err) {
                 if (seq !== this.polarSeq) return;
                 if (this.polar && this.polar.fields) this.polar.fields.destroy();
@@ -2290,10 +2300,15 @@ window.ScimapEmbed = (function () {
             const spec = this.polarSpec();
             if (p && spec) p.spec = spec;
             if (this.gl) {
+                const P = window.ScimapPolar;
+                const contacts = this.polarContacts();
+                this.gl.setContacts(contacts ? { lut: P.lut("contact"), none: P.NO_TARGET_RGB, length: p.meta.arc_max || 1,
+                                                 casing: this.tissue ? [255, 255, 255, 0.82] : [20, 23, 33, 0.78] } : null);
                 if (p && this.polarLayers().vectors) {
-                    const P = window.ScimapPolar;
                     const color = p.spec.color === "toward" && p.meta.tested ? "toward" : "strength";
-                    this.gl.setArrows({ color, lut: P.lut(color), none: P.NO_TARGET_RGB, scale: this.polarNum("scale", 1),
+                    // With the Contacts layer on, the arrows are white: the colour is the bars'.
+                    this.gl.setArrows({ color, lut: P.lut(color), none: P.NO_TARGET_RGB, solid: contacts ? [255, 255, 255] : null,
+                                        scale: this.polarNum("scale", 1),
                                         opacity: this.polarNum("opacity", 0.9), min: this.polarNum("min", 0),
                                         casing: this.tissue ? [255, 255, 255, 0.82] : [20, 23, 33, 0.78],
                                         plan: (u) => this.polarPlan(u) });
@@ -2308,6 +2323,19 @@ window.ScimapEmbed = (function () {
             this.paintPolarKey();
             this.paintPolarNote();
             this.paintLegend();
+        }
+
+        /** Point toward Where they touch, with the Contacts layer on and stretches to draw. */
+        polarContacts() {
+            const p = this.polar;
+            return Boolean(p && p.spec && p.spec.contacts && p.meta.tested && p.meta.direction === "contact" && p.meta.n_arcs);
+        }
+
+        /** "toward the nearest X" or "toward where it touches X": what the cosine is measured to. */
+        polarToward(name) {
+            const p = this.polar;
+            const touch = p && p.meta.direction === "contact";
+            return touch ? "toward where it touches " + (name || "a target") : "toward the nearest " + (name || "target");
         }
 
         /** A slider's value: set on the page (`polarLocal`), else the view's. */
@@ -2489,11 +2517,21 @@ window.ScimapEmbed = (function () {
                 onChange: (v) => set("polar_layers", v) });
             box.append(layers.node);
             if (spec.tested) {
+                const touch = spec.direction === "contact";
+                const on = Boolean(spec.contacts && touch);
+                const off = on ? "The Contacts layer colors the borders; the arrows are white" : null;
                 const color = window.ScimapUi.segmented({ label: "Color by", value: spec.color || "toward",
-                    choices: [{ value: "toward", label: "Toward", tip: "Red toward the nearest target cell, blue away, grey with none in reach" },
-                              { value: "strength", label: "Strength", tip: "How strongly the marker is gathered to one side" }],
+                    choices: [{ value: "toward", label: "Toward", disabled: off,
+                                tip: touch ? "Red toward where the cell touches a target, blue away, grey when it touches none"
+                                           : "Red toward the nearest target cell, blue away, grey with none in reach" },
+                              { value: "strength", label: "Strength", disabled: off, tip: "How strongly the marker is gathered to one side" }],
                     onChange: (v) => set("polar_color", v) });
                 box.append(color.node);
+                if (touch) {
+                    const sw = window.ScimapUi.toggle({ on, label: "Contacts", onChange: (v) => set("polar_contacts", v) });
+                    box.append(h("label.sm-emb-pairopt", { "data-tip": "Each stretch of outline a cell shares with a target, colored by the marker there" },
+                        sw.node, h("span", null, "Contacts")));
+                }
             }
         }
 
@@ -2506,12 +2544,15 @@ window.ScimapEmbed = (function () {
             k.hidden = !p;
             if (!p) return;
             const P = window.ScimapPolar;
-            const color = p.spec.color === "toward" && p.meta.tested ? "toward" : "strength";
+            const contacts = this.polarContacts();
+            const color = contacts ? "contact" : p.spec.color === "toward" && p.meta.tested ? "toward" : "strength";
             k.textContent = "";
             const bar = h("span.sm-emb-heatkey-bar");
             bar.style.background = P.gradient(color);
-            const label = color === "toward" ? "Toward the nearest " + (p.spec.to || "target") : p.meta.marker + " strength";
-            const ends = color === "toward" ? ["away", "toward"] : ["weak", "strong"];
+            const toward = this.polarToward(p.spec.to);
+            const label = color === "contact" ? p.meta.marker + " at the border with " + (p.spec.to || "a target")
+                : color === "toward" ? toward.charAt(0).toUpperCase() + toward.slice(1) : p.meta.marker + " strength";
+            const ends = color === "contact" ? ["dimmer", "brighter"] : color === "toward" ? ["away", "toward"] : ["weak", "strong"];
             const fig = (v) => String(Number(Number(v).toPrecision(2)));
             let level = "";
             if (this.polarLayers().vectors) {
@@ -2525,7 +2566,10 @@ window.ScimapEmbed = (function () {
             const min = this.polarNum("min", 0);
             const rows = [h("span.sm-emb-heatkey-label", null, label),
                 h("span.sm-emb-heatkey-row", null, h("span", null, ends[0]), bar, h("span", null, ends[1]))];
-            if (color === "toward") rows.push(h("span.sm-emb-polarkey-none", null, h("span.sm-emb-polarkey-swatch"), "none in reach"));
+            if (color === "toward") rows.push(h("span.sm-emb-polarkey-none", null, h("span.sm-emb-polarkey-swatch"),
+                p.meta.direction === "contact" ? "touches none" : "none in reach"));
+            if (color === "contact") rows.push(h("span.sm-emb-polarkey-none", null, h("span.sm-emb-polarkey-swatch"), "not measured there"));
+            if (contacts) level = level ? level + "; arrows white" : "";
             if (level) rows.push(h("span.sm-emb-polarkey-level", null, level));
             if (min > 0) rows.push(h("span.sm-emb-polarkey-level", null, "Strength ≥ " + fig(min * (p.meta.strength_max || 1))));
             k.setAttribute("aria-label", label + ". " + level + ". Adjust the arrows");
@@ -2597,7 +2641,16 @@ window.ScimapEmbed = (function () {
             const of = (name, every) => (name ? "cells of " + name : every);
             const lines = [h("b", null, num(m.n_sources) + " " + of(m.from, m.tested ? "cells of the tested types" : "cells") + " carry a " + m.marker + " vector"),
                 " in " + (m.image || "this image") + " (of " + num(m.n_cells) + " cells)."];
-            if (m.tested) {
+            if (m.tested && m.direction === "contact") {
+                lines.push(h("br"), num(m.n_in_reach) + " touch a cell of " + (m.to || "a tested type") + "; "
+                    + num(m.n_toward) + " point toward where they touch.");
+                lines.push(h("br"), "Color is the cosine to the middle of the shared border, a description; the test also removes the shape of each neighborhood.");
+                if (this.polarContacts()) {
+                    lines.push(h("br"), num(m.n_arcs) + " stretches of shared border, each colored by " + m.marker
+                        + " there against the rest of its cell's outline (log2, ±" + (m.arc_span || 1) + " at the ends)"
+                        + (m.n_arcs_measured < m.n_arcs ? "; " + num(m.n_arcs - m.n_arcs_measured) + " not measured" : "") + ".");
+                }
+            } else if (m.tested) {
                 lines.push(h("br"), num(m.n_in_reach) + " have a cell of " + (m.to || "a tested type") + " within " + (reach || "reach") + "; "
                     + num(m.n_toward) + " point toward it.");
                 lines.push(h("br"), "Color is the cosine to the nearest target, a description; the test also removes the shape of each neighborhood.");
@@ -4396,9 +4449,11 @@ window.ScimapEmbed = (function () {
                     row("Strength", c.strength === null || c.strength === undefined ? "–" : fig(c.strength)));
                 if (p.meta.tested) {
                     const cos = c.cos !== undefined ? c.cos : c.toward;
-                    const way = cos === null || cos === undefined ? "none in reach"
+                    const touch = p.meta.direction === "contact";
+                    const way = cos === null || cos === undefined ? (touch ? "touches none" : "none in reach")
                         : Math.abs(cos) < 0.005 ? "0 (across)" : cos.toFixed(2) + (cos > 0 ? " (toward)" : " (away)");
-                    node.append(row("Toward nearest " + (p.spec.to || "target"), way));
+                    node.append(row(touch ? "Toward where it touches " + (p.spec.to || "a target") : "Toward nearest " + (p.spec.to || "target"), way));
+                    if (touch && c.border !== null && c.border !== undefined) node.append(row("Shared border", fig(c.border) + " px of outline"));
                 }
                 this.placeCard();
             };

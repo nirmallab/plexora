@@ -69,6 +69,48 @@ views:
     cannot_conclude: Significance; the rose draws every cell and tests nothing.
     mistakes: Reading a petal's length as a share of cells when the bins are uneven.
     next: Heatmap for the tested effect; Tissue map to see where the cells sit.
+  contact:
+    question: Is the marker brighter on the side of the outline that touches the target than on the sides that touch other cells?
+    patterns:
+    - see: One red square, the rest pale.
+      may_mean: The marker gathers at the contact with that type, as at a synapse.
+      or: The target type is bright in this marker and its signal spills across the border.
+    - see: Every square blue.
+      may_mean: The marker stays away from the contacts with those types.
+      or: The masks leave a gap between touching cells, so the membrane at every contact falls between them.
+    - see: Hatched squares.
+      may_mean: That pair did not pass an adjusted p below 0.05 in the image.
+      or: Few of those cells also touch a cell of another type to compare with.
+    cannot_conclude: A difference between conditions; with several images the squares are means and carry no p-value.
+    mistakes: Reading the value as brightness; it is log2 of the target side against the other contacts, so 1 is twice as bright.
+    next: See in tissue on a square, with the Contacts layer on.
+  each:
+    question: Do touching cells of the two types point their markers at each other?
+    patterns:
+    - see: Points gathered top right, a larger share than the note gives for chance.
+      may_mean: The two cells polarize toward each other at the contact, as at a synapse.
+      or: One marker is not confined to its own cell type, and its spill across the border reads as both pointing in.
+    - see: Points spread around the centre.
+      may_mean: Each cell's direction does not depend on its partner's.
+      or: Too few touching pairs for a pattern to show.
+    cannot_conclude: Which cell polarizes first; the pairs are a snapshot.
+    mistakes: Reading the share of pairs top right without the expected share beside it.
+    next: Around the cell for each side's signal around its outline.
+  around:
+    question: How does the signal run around the outline, with the contact turned to 0°?
+    patterns:
+    - see: A peak at 0° on the target line and none on the other line.
+      may_mean: The marker gathers where the cell touches the target, not at any contact.
+      or: The target cells are bright in this marker at the border.
+    - see: Both lines peak at 0°.
+      may_mean: The marker gathers at any contact with another cell.
+      or: The masks leave the membrane between touching cells, so every contact reads alike.
+    - see: A peak at 180°.
+      may_mean: The marker gathers on the side facing away from the contact, as at a uropod.
+      or: A neighbor of another type sits opposite the target.
+    cannot_conclude: Significance; the lines are means with their standard error, not a test.
+    mistakes: Comparing heights between markers; each is against its own cell's mean.
+    next: At the contact for the test of the same pair.
   table:
     question: The exact numbers behind the plot.
     patterns:

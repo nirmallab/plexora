@@ -127,6 +127,10 @@ window.ScimapIcons = (function () {
         rose: '<circle cx="12" cy="12" r="9"/><path d="M12 12 18.4 5.6A9 9 0 0 1 21 12zM12 12 12 7.5a4.5 4.5 0 0 0-4.5 4.5z"/>',
         // Lines across distance bins.
         lines: '<path d="M3 21h18M3 3v18"/><path d="m6 9 4 3 4-1 5 5"/><path d="m6 15 4-2 4 2 5-6"/>',
+        // Two cells that touch, the border they share drawn heavy (Cell polarization's At the contact).
+        contact: '<circle cx="8" cy="12" r="6"/><circle cx="17" cy="12" r="5"/><path d="M13.6 8.2v7.6" stroke-width="3"/>',
+        // A cell with its signal heavy on one stretch of its outline (Around the cell).
+        around: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 7 4" stroke-width="3"/><circle cx="12" cy="12" r="1.5"/>',
     };
 
     function svg(name, extra) {

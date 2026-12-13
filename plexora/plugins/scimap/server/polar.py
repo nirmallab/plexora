@@ -153,7 +153,7 @@ def step_params(work, eff) -> dict:
                                                                         or label or "polarization"),
            "markers": [str(m) for m in shown.get("markers") or kwargs.get("markers") or []],
            "group": str(work.get("image_column") or "imageid"), "column": None, "sources": [], "targets": [],
-           "reach": math.inf, "negative": True,
+           "reach": math.inf, "negative": True, "direction": "nearest",
            "coords": [work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"]}
     if not tested:
         return out
@@ -167,6 +167,8 @@ def step_params(work, eff) -> dict:
     reach = params.get("maxDistance", kwargs.get("maxDistance"))
     out["reach"] = float(reach) if reach not in (None, "") else math.inf
     out["negative"] = bool(params.get("targetNegative", kwargs.get("targetNegative", True)))
+    out["direction"] = "contact" if str(params.get("direction") or kwargs.get("direction") or "") == "contact" \
+        else "nearest"
     try:
         frame = results._uns_frame(work["path"], label)  # noqa: SLF001
         out["sources"] = [str(s) for s in dict.fromkeys(frame["source"].astype(str))]
@@ -235,6 +237,54 @@ def vectors(work, values, marker) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
             _frames.pop(next(iter(_frames)))
         _frames[key] = out
     return out
+
+
+#: The mask's contact graph `sm.im.polarization(contacts=True)` writes: border length, and the arc's centre from
+#: the row cell's centroid (image pixels).
+CONTACT_KEYS = ("spatial_contact", "spatial_contact_dx", "spatial_contact_dy")
+_contact_cache: dict = {}
+
+
+def contacts(work):
+    """`(length, dx, dy)` csr matrices of the working file's contact graph, kept for the last file read; a
+    `PolarError` when the step measured none (Point toward Nearest cell)."""
+    import h5py
+    from anndata.io import read_elem
+
+    key = (str(work["path"]), work.get("mtime"))
+    with _lock:
+        hit = _contact_cache.get(key)
+    if hit is not None:
+        return hit
+    with h5py.File(str(work["path"]), "r") as f:
+        obsp = f.get("obsp")
+        if obsp is None or any(k not in obsp for k in CONTACT_KEYS):
+            raise PolarError("The step measured no contacts: set Point toward to Where they touch and run it again.")
+        made = tuple(read_elem(obsp[k]).tocsr() for k in CONTACT_KEYS)
+    with _lock:
+        _contact_cache.clear()
+        _contact_cache[key] = made
+    return made
+
+
+def _toward_contact(mats, rows, is_target, src_local, u, v):
+    """SCIMAP Pro's contact rule (`sp._polarization.contactDirection`): each source cell's unit direction to its
+    border with target cells, weighted by length. `(cos, border)`: the cosine of the cell's vector to it (NaN
+    where the cell touches no target, or its target arcs surround it) and the border's length in pixels."""
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    scimappro()
+    from scimappro.sp import _polarization as core
+
+    n = int(mats[0].shape[0])
+    r, c, (length, dx, dy) = core.localPairs(list(mats), rows, n)
+    has, tdir = core.contactDirection(r, c, length, dx, dy, is_target, src_local, rows.size)
+    keep = is_target[c]
+    border = np.bincount(r[keep], length[keep], minlength=rows.size)[src_local]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        cos = (u * tdir[:, 0] + v * tdir[:, 1]) / np.hypot(u, v)
+    cos[~has] = np.nan
+    return cos, np.where(has, border, np.nan)
 
 
 # -- one marker on one image, as SCIMAP Pro draws it -----------------------------------------------------------
@@ -318,14 +368,20 @@ def _compute(work, eff, image, marker, source=None, target=None) -> tuple[dict, 
         is_target = rows_mask & np.isin(codes, tgt_codes) & ~is_source
         if params["negative"]:
             is_target &= ~measured_all
-        xy = pairs._coords(work, params["coords"], np.arange(n))  # noqa: SLF001
+        contact = params["direction"] == "contact"
+        mats = contacts(work) if contact else None
+        xy = None if contact else pairs._coords(work, params["coords"], np.arange(n))  # noqa: SLF001
         for rows in groups:
             src = rows[is_source[rows]]
             if not src.size:
                 continue
             local = np.full(n, -1, dtype=np.int64)
             local[rows] = np.arange(rows.size)
-            dist, cos = _nearest(xy[rows], is_target[rows], local[src], u[rows], v[rows], params["reach"])
+            if contact:
+                # Toward the border the cell shares with its targets, as the step tested (owner, 2026-12-13).
+                cos, dist = _toward_contact(mats, rows, is_target[rows], local[src], u[src], v[src])
+            else:
+                dist, cos = _nearest(xy[rows], is_target[rows], local[src], u[rows], v[rows], params["reach"])
             cos_all[src] = cos
             dist_all[src] = dist
     else:
@@ -344,7 +400,7 @@ def _compute(work, eff, image, marker, source=None, target=None) -> tuple[dict, 
             "to": target or None, "tested": params["tested"], "column": params["column"], "categories": cats,
             "markers": params["markers"], "typical": typical, "length_max": LENGTH_SPAN * typical,
             "strength_max": strong, "reach": None if math.isinf(params["reach"]) else params["reach"],
-            "negative": params["negative"], "coords": params["coords"],
+            "negative": params["negative"], "coords": params["coords"], "direction": params["direction"],
             **pairs.unit_words(work, {"coords": params["coords"]}),
             "n_sources": int(rows.size), "n_targets": int(is_target.sum()),
             "n_in_reach": int(np.isfinite(cos).sum()),
@@ -396,12 +452,103 @@ def _morton(xy) -> np.ndarray:
     return np.argsort(spread(q[:, 0]) | (spread(q[:, 1]) << np.uint64(1)), kind="stable")
 
 
-def polar(work, eff, image, marker, source=None, target=None) -> tuple[dict, list]:
-    """`(meta, named arrays)` for `polar.bin`."""
+def polar(work, eff, image, marker, source=None, target=None, px=1.0) -> tuple[dict, list]:  # noqa: PLR0913
+    """`(meta, named arrays)` for `polar.bin`; with Point toward Where they touch, also the contact arcs
+    (`arcs`). `px`: drawn units per image pixel (the pixel size when the page draws in µm)."""
     meta, arrays = compute(work, eff, image, marker, source, target)
     arrays["xy"] = pairs_drawn(work, arrays["rows"])
     meta = {**meta, "spacing": spacing(arrays["xy"])}
-    return pack(meta, arrays)
+    meta, packed = pack(meta, arrays)
+    if meta.get("tested") and meta.get("direction") == "contact":
+        arc_meta, arc_arrays = arcs(work, eff, image, marker, source, target, px)
+        meta = {**meta, **arc_meta}
+        packed += arc_arrays
+    return meta, packed
+
+
+def arc_chord(length, dx, dy):
+    """A stretch of outline as an arc of a circle about the cell's centroid: from its length `length` and the mean
+    of its pixels `(dx, dy)` (from the centroid), the arc's middle on the outline `(mx, my)` and its chord. For an
+    arc of radius R and half-angle t, the mean of its points lies at R sin(t) / t and its length is 2 R t, so the
+    ratio of the two, sin(t) / (2 t^2), gives t (it falls from infinity to 0 over 0 < t <= pi)."""
+    length = np.asarray(length, dtype=np.float64)
+    d = np.hypot(dx, dy)
+    ratio = np.divide(d, length, out=np.zeros_like(d), where=length > 0)
+    lo, hi = np.full(d.shape, 1e-6), np.full(d.shape, np.pi)
+    for _ in range(48):  # bisection, to well under a thousandth of a radian
+        t = (lo + hi) / 2
+        above = np.sin(t) / (2 * t * t) > ratio
+        lo, hi = np.where(above, t, lo), np.where(above, hi, t)
+    t = (lo + hi) / 2
+    radius = length / (2 * t)
+    unit_x = np.divide(dx, d, out=np.zeros_like(d), where=d > 0)
+    unit_y = np.divide(dy, d, out=np.zeros_like(d), where=d > 0)
+    return unit_x * radius, unit_y * radius, 2 * radius * np.sin(t)
+
+
+#: The border value at either end of the Contacts layer's colour scale (log2: brighter or dimmer on that side).
+ARC_SPAN = 1.0
+
+
+def arcs(work, eff, image, marker, source=None, target=None, px=1.0) -> tuple[dict, list]:
+    """The Contacts layer: for each source cell with a vector, each stretch of its outline that touches a target
+    cell, as SCIMAP Pro stored it (`obsp[values + "_interface::" + marker]`: log2 of the marker on that stretch
+    against the rest of the cell's outline band, spill removed). One bar per stretch: its centre (the arc's, from
+    the cell's centroid), its angle along the border, its length, and the value over -ARC_SPAN..ARC_SPAN (255:
+    not measured on that side). Positions in drawn units.
+
+    SCIMAP Pro keeps a stretch's length and the mean of its pixels, which lies inside the cell when the border
+    curves around it (`arc_chord`): the bar is the chord of that arc, at the arc's middle on the outline."""
+    import h5py
+    from anndata.io import read_elem
+
+    from plexora.plugins.scimap.server import pairs
+
+    meta, arrays = compute(work, eff, image, marker, source, target)
+    params = step_params(work, eff)
+    length, dx, dy = contacts(work)
+    key = f"{params['values']}_interface::{marker}"
+    with h5py.File(str(work["path"]), "r") as f:
+        if key not in f.get("obsp", {}):
+            raise PolarError(f"The step stored no contact values for {marker}; run it again.")
+        value = read_elem(f["obsp"][key]).tocsr()
+    rows = arrays["rows"]
+    n = int(length.shape[0])
+    is_target = np.zeros(n, dtype=bool)
+    is_target[arrays["targets"]] = True
+    is_source = np.zeros(n, dtype=bool)
+    is_source[rows] = True
+    # Read from the stored pattern, which the four matrices share (SCIMAP Pro writes them together): scipy's
+    # slicing may drop a stored 0, and a 0 here is a measured value (sp._polarization.localPairs).
+    for m in (dx, dy, value):
+        if m.nnz != length.nnz or not np.array_equal(m.indptr, length.indptr):
+            raise PolarError("The contact values do not line up with the contact graph; run the step again.")
+    r_all = np.repeat(np.arange(n), np.diff(length.indptr))
+    c_all = np.asarray(length.indices, dtype=np.int64)
+    keep = is_source[r_all] & is_target[c_all] & (np.asarray(length.data) > 0)
+    r, c = r_all[keep], c_all[keep]
+    w = np.asarray(length.data, dtype=np.float64)[keep]
+    ox = np.asarray(dx.data, dtype=np.float64)[keep]
+    oy = np.asarray(dy.data, dtype=np.float64)[keep]
+    v = np.asarray(value.data, dtype=np.float64)[keep]
+    drawn = pairs._drawn(work)[r]  # noqa: SLF001
+    mx, my, bar = arc_chord(w, ox, oy)
+    at = np.stack([drawn[:, 0] + mx * px, drawn[:, 1] + my * px], axis=1).astype(np.float32)
+    longest = float(bar.max()) if bar.size and bar.max() > 0 else 1.0
+    pol = np.zeros((r.size, 4), dtype=np.uint8)
+    if r.size:
+        along = np.mod(np.arctan2(oy, ox) + np.pi / 2, 2 * np.pi)
+        pol[:, ANGLE] = np.round(along / (2 * np.pi) * 256).astype(np.int64) & 255
+        pol[:, LENGTH] = np.clip(np.round(bar / longest * 255), 1, 255)
+        pol[:, STRENGTH] = 255
+        ok = np.isfinite(v)
+        val = np.full(r.size, NO_TARGET, dtype=np.uint8)
+        val[ok] = np.clip(np.round((np.clip(v[ok], -ARC_SPAN, ARC_SPAN) / ARC_SPAN + 1) / 2 * 254), 0, 254)
+        pol[:, TOWARD] = val
+    out = {"arc_max": longest * px, "arc_span": ARC_SPAN, "n_arcs": int(r.size),
+           "n_arcs_measured": int(np.isfinite(v).sum())}
+    return out, [("arc_at", at.reshape(-1)), ("arc_pol", pol.reshape(-1)), ("arc_rows", r.astype(np.uint32)),
+                 ("arc_to", c.astype(np.uint32))]
 
 
 #: At most this many cells ask for their nearest neighbor when the spacing is measured: the median settles long
@@ -443,7 +590,10 @@ def cell(work, eff, image, marker, row, source=None, target=None) -> dict:
     k = int(where[0])
     num = lambda a: (float(a[k]) if np.isfinite(a[k]) else None)  # noqa: E731
     u, v = float(arrays["u"][k]), float(arrays["v"][k])
+    contact = meta.get("direction") == "contact"
     return {"row": int(row), "measured": True, "marker": meta["marker"], "u": u, "v": v,
             "length": math.hypot(u, v), "angle": math.degrees(math.atan2(v, u)),
-            "strength": num(arrays["strength"]), "cos": num(arrays["cos"]), "distance": num(arrays["dist"]),
+            "strength": num(arrays["strength"]), "cos": num(arrays["cos"]),
+            "distance": None if contact else num(arrays["dist"]),
+            "border": num(arrays["dist"]) if contact else None, "direction": meta.get("direction"),
             "unit": meta.get("unit")}

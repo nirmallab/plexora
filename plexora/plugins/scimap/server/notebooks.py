@@ -1361,6 +1361,8 @@ def auto_values(tool_id, params, work) -> dict:
     """C9: what each field left automatic resolves to on this data, and where
     that comes from, said beside the field (`Automatic: log, from Prepare`)."""
     out = {}
+    if tool_id == "polarization":
+        out.update(_polar_auto(params, work))
     for f in tools.TOOLS[tool_id].get("fields") or ():
         if f["kind"] != "layer" or params.get(f["name"]):
             continue
@@ -1380,6 +1382,22 @@ def auto_values(tool_id, params, work) -> dict:
             out[f["name"]] = "Automatic: raw, logged for this step (no log layer)"
         else:
             out[f["name"]] = "Automatic: X" + (", logged for this step" if chosen.get("log") else "")
+    return out
+
+
+def _polar_auto(params, work) -> dict:
+    """Cell polarization's pickers left empty, said beside them: the reference is the DNA stain, Each other's
+    markers are the first two chosen."""
+    out = {}
+    if params.get("against") == "reference" and not params.get("reference"):
+        dna = tools.polar_dna(tools.polar_references(work))
+        out["reference"] = f"Automatic: {dna}, your DNA stain" if dna else "No DNA stain found: choose one"
+    if params.get("reciprocal"):
+        chosen = [str(m) for m in params.get("markers") or ()]
+        for name, k in (("rec_from_marker", 0), ("rec_to_marker", 1)):
+            if not params.get(name):
+                out[name] = (f"Automatic: {chosen[k]}" if len(chosen) > k
+                             else "Choose it, or choose two markers above")
     return out
 
 
@@ -6086,13 +6104,28 @@ def overlay_column(notebook_id, column, cell_id=None) -> dict:
     return {"overlay": overlay.public(record), "annotation": overlay.ANNOTATION}
 
 
-def _polar_step(notebook_id, cell_id):
+def _polar_step(notebook_id, cell_id, with_document=False):
     document, work = _embedding_work(notebook_id, cell_id)
     cell = _find(document, cell_id)
     eff = (cell.get("run") or {}).get("effective") or {}
     if not eff or cell.get("tool") != "polarization":
         raise RunError("invalid_input", "Run the Cell polarization step first.")
-    return work, eff
+    return (work, eff, document) if with_document else (work, eff)
+
+
+def _polar_px(document, work, image) -> float:
+    """Drawn units per image pixel: 1 when the page draws the cells in pixels, the image's pixel size when it
+    draws them in µm (the contact arcs are stored in image pixels)."""
+    from plexora.plugins.scimap.server import pairs, units
+
+    coords = [work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"]
+    if pairs.unit_words(work, {"coords": coords})["unit"] != "µm":
+        return 1.0
+    try:
+        size = units._image_sizes(document, work).get(str(image))  # noqa: SLF001
+    except Exception:  # noqa: BLE001 -- no size known: drawn as pixels
+        size = None
+    return float(size) if size else 1.0
 
 
 def embedding_polar(notebook_id, cell_id, image, marker, *, source=None, target=None) -> bytes:
@@ -6100,10 +6133,11 @@ def embedding_polar(notebook_id, cell_id, image, marker, *, source=None, target=
     four bytes each (angle, length, strength, toward the nearest target), and the target rows."""
     from plexora.plugins.scimap.server import embedding, polar
 
-    work, eff = _polar_step(notebook_id, cell_id)
+    work, eff, document = _polar_step(notebook_id, cell_id, with_document=True)
     try:
         with _reading(work["path"]):
-            meta, arrays = polar.polar(work, eff, image, marker, source or None, target or None)
+            meta, arrays = polar.polar(work, eff, image, marker, source or None, target or None,
+                                       px=_polar_px(document, work, image))
             if meta.get("column"):
                 meta["colors"] = embedding.category_colors(work, meta["column"], meta.get("categories") or [])
     except KeyError as exc:

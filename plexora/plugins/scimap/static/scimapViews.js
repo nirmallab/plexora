@@ -1070,6 +1070,8 @@ window.ScimapViews = (function () {
             Object.entries(a.set || {}).forEach(([opt, axis]) => {
                 const c = control(s, opt);
                 if (!axis) delete opts[opt];
+                // `{value}`: a setting the action always makes (At the contact opens the map with Contacts on).
+                else if (typeof axis === "object") opts[opt] = axis.value;
                 else opts[opt] = c && c.type === "multi" ? [String(vals[axis])] : String(vals[axis]);
             });
         }

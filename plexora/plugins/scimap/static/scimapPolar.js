@@ -41,6 +41,11 @@
     const VIRIDIS = ["#440154", "#482878", "#3e4989", "#31688e", "#26828e", "#1f9e89", "#35b779", "#6ece58",
                      "#b5de2b", "#fde725"];
 
+    // The Contacts layer: the marker on a stretch of outline that touches a target against the rest of the
+    // cell's outline (log2). Blue dimmer, grey even, red brighter; a grey centre, so an even border still shows
+    // over the image. Light grey (NO_TARGET_RGB): not measured on that side.
+    const CONTACT = ["#2166ac", "#4f84b8", "#8a9bb0", "#8f8f8f", "#bd8d7d", "#d6604d", "#b2182b"];
+
     function rgb(hex) {
         const v = parseInt(hex.slice(1), 16);
         return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
@@ -61,15 +66,15 @@
     }
 
     const LUTS = {};
-    /** The colour lookup of `color` ("toward" or "strength"). */
+    /** The colour lookup of `color` ("toward", "strength" or "contact"). */
     function lut(color) {
-        if (!LUTS[color]) LUTS[color] = ramp(color === "toward" ? RDBU_R : VIRIDIS);
+        if (!LUTS[color]) LUTS[color] = ramp(color === "toward" ? RDBU_R : color === "contact" ? CONTACT : VIRIDIS);
         return LUTS[color];
     }
 
     /** CSS gradient of a colour lookup, for the key and the legend. */
     function gradient(color) {
-        const stops = color === "toward" ? RDBU_R : VIRIDIS;
+        const stops = color === "toward" ? RDBU_R : color === "contact" ? CONTACT : VIRIDIS;
         return "linear-gradient(90deg, " + stops.join(", ") + ")";
     }
 

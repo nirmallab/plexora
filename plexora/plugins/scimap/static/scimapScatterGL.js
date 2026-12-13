@@ -81,7 +81,10 @@ void main() {
     // fragment shader with a dark casing so it reads over the image and over the plain map. An instance is twelve
     // bytes -- its position and its four bytes (angle, length, strength, toward) -- uploaded when the marker or
     // the pair changes; the vector scale, opacity and minimum strength are uniforms, so a slider uploads nothing.
-    // The arrow starts at the cell, as SCIMAP Pro's quiver draws it.
+    // The arrow starts at the cell, as SCIMAP Pro's quiver draws it. The same program draws the Contacts layer
+    // (Point toward Where they touch): a bar with no head (u_head 0) centred on its point (u_centered 1), one per
+    // stretch of outline a cell shares with a target, coloured by its own lookup. u_color: 0 by the fourth byte
+    // (255: u_none), 1 by the strength, 2 all u_none (the arrows white while the Contacts layer is on).
     const ARROW_VERT = `#version 300 es
 in vec2 a_at;
 in vec4 a_pol;
@@ -95,6 +98,7 @@ uniform float u_pad;
 uniform int u_color;
 uniform vec4 u_none;
 uniform sampler2D u_lut;
+uniform float u_centered;
 out vec2 v_local;
 flat out vec4 v_color;
 flat out float v_length;
@@ -113,11 +117,13 @@ void main() {
   float s = (corner == 2 || corner == 4 || corner == 5) ? 1.0 : -1.0;
   float across = 3.0 * u_hw + u_pad;
   float along = mix(-u_pad, lengthPx + u_pad, t);
-  vec2 world = a_at + (d * along + n * s * across) * u_upp;
+  vec2 world = a_at + (d * (along - u_centered * 0.5 * lengthPx) + n * s * across) * u_upp;
   gl_Position = vec4((world - u_center) * u_scale, 0.0, 1.0);
   v_local = vec2(along, s * across);
   v_length = lengthPx;
-  if (u_color == 0) {
+  if (u_color == 2) {
+    v_color = u_none;
+  } else if (u_color == 0) {
     v_color = a_pol.w > 254.5 ? u_none : texelFetch(u_lut, ivec2(int(a_pol.w * 255.0 / 254.0 + 0.5), 0), 0);
   } else {
     v_color = texelFetch(u_lut, ivec2(int(a_pol.z + 0.5), 0), 0);
@@ -133,12 +139,14 @@ uniform float u_hw;
 uniform float u_pad;
 uniform float u_opacity;
 uniform vec4 u_casing;
+uniform float u_head;
 out vec4 outColor;
 bool inside(vec2 p, float e) {
   float L = v_length;
   float head = min(6.4 * u_hw, 0.5 * L);
   float y = abs(p.y);
   if (p.x < -e || p.x > L + e) return false;
+  if (u_head < 0.5) return y <= u_hw + e;
   if (p.x <= L - head) return y <= u_hw + e;
   return y <= 3.0 * u_hw * (L - p.x) / head + e;
 }
@@ -221,13 +229,14 @@ void main() {
             const loc = {};
             ["a_at", "a_pol"].forEach((n) => { loc[n] = gl.getAttribLocation(program, n); });
             ["u_center", "u_scale", "u_upp", "u_len", "u_min", "u_hw", "u_pad", "u_color", "u_none", "u_lut",
-             "u_opacity", "u_casing"].forEach((n) => { loc[n] = gl.getUniformLocation(program, n); });
+             "u_opacity", "u_casing", "u_head", "u_centered"].forEach((n) => { loc[n] = gl.getUniformLocation(program, n); });
             const lut = gl.createTexture();
-            this.arrowGl = { program, loc, lut, sets: {}, lutColor: null };
+            const contactLut = gl.createTexture();
+            this.arrowGl = { program, loc, lut, contactLut, sets: {} };
             return this.arrowGl;
         }
 
-        /** One set of arrows (`name`: "cells" or "field"): `at` interleaved x, y (data) and `pol` four bytes each. */
+        /** One set of arrows (`name`: "cells", "field" or "contacts"): `at` interleaved x, y (data) and `pol` four bytes each. */
         setArrowSet(name, at, pol) {
             const gl = this.gl;
             const a = this.arrowProgram();
@@ -261,15 +270,35 @@ void main() {
             this.arrows = arrows || null;
             if (arrows) {
                 const a = this.arrowProgram();
-                if (a.lutColor !== arrows.color || a.lutData !== arrows.lut) {
-                    const gl = this.gl;
-                    gl.bindTexture(gl.TEXTURE_2D, a.lut);
-                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, arrows.lut);
-                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-                    gl.bindTexture(gl.TEXTURE_2D, null);
-                    a.lutColor = arrows.color;
+                if (a.lutData !== arrows.lut) {
+                    this.uploadLut(a.lut, arrows.lut);
                     a.lutData = arrows.lut;
+                }
+            }
+            this.redraw();
+        }
+
+        uploadLut(texture, data) {
+            const gl = this.gl;
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            gl.bindTexture(gl.TEXTURE_2D, null);
+        }
+
+        /**
+         * The Contacts layer, or null for none: `{lut (256 RGBA), none (RGB: not measured on that side), length
+         * (data units of a full bar), opacity, casing}`, its bars in the set "contacts". Drawn over the arrows, and
+         * only while they are one per cell: a bar is a stretch of one cell's outline.
+         */
+        setContacts(contacts) {
+            this.contacts = contacts || null;
+            if (contacts) {
+                const a = this.arrowProgram();
+                if (a.contactLutData !== contacts.lut) {
+                    this.uploadLut(a.contactLut, contacts.lut);
+                    a.contactLutData = contacts.lut;
                 }
             }
             this.redraw();
@@ -303,8 +332,10 @@ void main() {
             gl.uniform1f(loc.u_min, r.min || 0);
             gl.uniform1f(loc.u_hw, plan.set === "field" ? 1.4 : 1.1);
             gl.uniform1f(loc.u_pad, 0.9);
-            gl.uniform1i(loc.u_color, r.color === "toward" ? 0 : 1);
-            const none = r.none || [217, 217, 217];
+            gl.uniform1i(loc.u_color, r.solid ? 2 : r.color === "toward" ? 0 : 1);
+            gl.uniform1f(loc.u_head, 1);
+            gl.uniform1f(loc.u_centered, 0);
+            const none = r.solid || r.none || [217, 217, 217];
             gl.uniform4f(loc.u_none, none[0] / 255, none[1] / 255, none[2] / 255, 1);
             gl.uniform1f(loc.u_opacity, r.opacity === undefined ? 0.9 : r.opacity);
             // Light over an image (dark tissue), dark over the plain map: the ramp's dark ends read on both.
@@ -312,6 +343,40 @@ void main() {
             gl.uniform4f(loc.u_casing, casing[0] / 255, casing[1] / 255, casing[2] / 255, casing[3]);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, a.lut);
+            gl.uniform1i(loc.u_lut, 0);
+            gl.bindVertexArray(set.vao);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, set.n);
+            gl.bindVertexArray(null);
+        }
+
+        /** The Contacts layer's bars, in the arrow program. Not while the arrows are a mean field: a bar is a
+         *  stretch of one cell's outline (too short to see then, and culled as an arrow is below 1.5 px). */
+        drawContacts() {
+            const c = this.contacts;
+            const a = this.arrowGl;
+            const set = c && a && a.sets.contacts;
+            if (!set || !set.n || (this.arrows && this.arrowDrawn === "field")) return;
+            const gl = this.gl;
+            const loc = a.loc;
+            const u = this.unitsPerPixel();
+            gl.useProgram(a.program);
+            gl.uniform2f(loc.u_center, this.view.cx, this.view.cy);
+            gl.uniform2f(loc.u_scale, 2 / (u * this.canvas.clientWidth), 2 * this.ySign / (u * this.canvas.clientHeight));
+            gl.uniform1f(loc.u_upp, u);
+            gl.uniform1f(loc.u_len, c.length || 1);
+            gl.uniform1f(loc.u_min, 0);
+            gl.uniform1f(loc.u_hw, 1.6);
+            gl.uniform1f(loc.u_pad, 0.9);
+            gl.uniform1i(loc.u_color, 0);
+            gl.uniform1f(loc.u_head, 0);
+            gl.uniform1f(loc.u_centered, 1);
+            const none = c.none || [217, 217, 217];
+            gl.uniform4f(loc.u_none, none[0] / 255, none[1] / 255, none[2] / 255, 1);
+            gl.uniform1f(loc.u_opacity, c.opacity === undefined ? 0.95 : c.opacity);
+            const casing = c.casing || [20, 23, 33, 0.78];
+            gl.uniform4f(loc.u_casing, casing[0] / 255, casing[1] / 255, casing[2] / 255, casing[3]);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, a.contactLut);
             gl.uniform1i(loc.u_lut, 0);
             gl.bindVertexArray(set.vao);
             gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, set.n);
@@ -525,6 +590,7 @@ void main() {
             }
             gl.bindVertexArray(null);
             this.drawArrows();
+            this.drawContacts();
             if (this.onView) this.onView();
         }
 
@@ -611,6 +677,7 @@ void main() {
                     gl.deleteVertexArray(set.vao);
                 });
                 gl.deleteTexture(this.arrowGl.lut);
+                gl.deleteTexture(this.arrowGl.contactLut);
                 gl.deleteProgram(this.arrowGl.program);
             }
             gl.deleteVertexArray(this.vao);

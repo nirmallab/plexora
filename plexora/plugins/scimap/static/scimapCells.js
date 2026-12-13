@@ -745,7 +745,9 @@ window.ScimapCells = (function () {
         const set = (value, immediate) => {
             values[field.name] = value;
             ctx.setParams(cell.id, { [field.name]: value }, immediate);
-            if (field.kind === "segmented" || field.kind === "column" || field.kind === "representation") refresh();
+            // A choice other fields show or hide on (Cell polarization's Each other, Compare against) redraws the form.
+            const reveals = ((ctx.tools[cell.tool] || {}).fields || []).some((f) => f.show_if && field.name in f.show_if);
+            if (field.kind === "segmented" || field.kind === "column" || field.kind === "representation" || reveals) refresh();
         };
         const value = values[field.name] ?? field.default;
         switch (field.kind) {
