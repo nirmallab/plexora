@@ -2251,6 +2251,7 @@ window.ScimapEmbed = (function () {
             const seq = (this.polarSeq = (this.polarSeq || 0) + 1);
             this.togglePolarPanel(false);
             if (!spec || !spec.marker || !this.state.info || !this.o.cell || !this.gl || !window.ScimapPolar) {
+                if (this.polar && this.polar.fields) this.polar.fields.destroy();
                 this.polar = null;
                 if (this.gl) this.gl.setArrows(null);
                 this.paintPolar();
@@ -2263,12 +2264,19 @@ window.ScimapEmbed = (function () {
                 const a = got.arrays;
                 const placed = P.place(this.gl.xy, a.rows);
                 if (got.meta.spacing) placed.spacing = got.meta.spacing;
+                if (this.polar && this.polar.fields) this.polar.fields.destroy();
                 this.polar = { spec, meta: got.meta, rows: a.rows, pol: a.pol, targets: a.targets, placed,
-                               fields: new Map(), level: null, at: new Map() };
+                               level: null, at: new Map() };
+                // Each level's field, binned once; a large slide's on a Worker, the map redrawn when it comes.
+                const polar = this.polar;
+                polar.fields = P.binner(placed, a.pol, got.meta, () => {
+                    if (this.polar === polar && polar.level === "field" && this.gl) this.gl.redraw();
+                });
                 a.rows.forEach((row, k) => this.polar.at.set(row, k));
                 this.gl.setArrowSet("cells", placed.at, a.pol);
             } catch (err) {
                 if (seq !== this.polarSeq) return;
+                if (this.polar && this.polar.fields) this.polar.fields.destroy();
                 this.polar = null;
                 this.gl.setArrows(null);
                 this.flash(err.message || "The vectors could not be read.");
@@ -2326,7 +2334,9 @@ window.ScimapEmbed = (function () {
         }
 
         /** At a camera (`u`: data units per CSS pixel): one arrow per cell, or the mean field of the level's
-         *  squares, binned once per level and kept. Runs inside each draw. */
+         *  squares, binned once per level and kept. Runs inside each draw, so it never waits on a bin: while a
+         *  large slide's level is binned on the Worker, the nearest level binned stands in (none yet: no arrows)
+         *  and the map is redrawn when it comes. */
         polarPlan(u) {
             const p = this.polar;
             if (!p) return null;
@@ -2343,14 +2353,16 @@ window.ScimapEmbed = (function () {
             }
             const zoom = (this.gl.view && this.gl.view.zoom) || 1;
             const size = P.binSize(e, zoom);
-            let field = p.fields.get(size.octave);
+            const field = p.fields.get(size.octave, size.size) || p.fields.nearest(size.octave);
             if (!field) {
-                field = P.bin(p.placed, p.pol, p.meta, size.size);
-                p.fields.set(size.octave, field);
+                p.level = "field";
+                p.binned = null;
+                return null;
             }
-            if (p.fieldShown !== size.octave) {
+            // A level's square side names it (the key says which is shown).
+            if (p.fieldShown !== field.size) {
                 this.gl.setArrowSet("field", field.at, field.pol);
-                p.fieldShown = size.octave;
+                p.fieldShown = field.size;
             }
             p.level = "field";
             p.binned = field;
@@ -5058,6 +5070,8 @@ window.ScimapEmbed = (function () {
             cancelAnimationFrame(this.polarFrame || 0);
             clearTimeout(this.polarTimer);
             this.togglePolarPanel(false);
+            if (this.polar && this.polar.fields) this.polar.fields.destroy();
+            this.polar = null;
             this.roi.seq += 1;
             if (this.sizes) this.sizes.disconnect();
             this.imageSeq = (this.imageSeq || 0) + 1;

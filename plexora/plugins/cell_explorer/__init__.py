@@ -28,7 +28,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261212_arrows"
+VERSION = "20261212_arrowsworker"
 
 
 def _blueprint():

@@ -43,6 +43,11 @@ class CellExplorerAnnotationLayers {
     static get CELLS_MOST() { return 30000; }
     static get BINS_ALONG() { return 28; }
     static get MIN_CELLS() { return 3; }
+    //: Binning: a dense table up to DENSE_MOST squares; on a Worker from WORKER_FROM points, off the frame;
+    //: LEVELS_KEPT levels kept per layer.
+    static get DENSE_MOST() { return 1 << 22; }
+    static get WORKER_FROM() { return 100000; }
+    static get LEVELS_KEPT() { return 8; }
 
     constructor(controller) {
         this.controller = controller;
@@ -71,12 +76,15 @@ class CellExplorerAnnotationLayers {
         this.key = key;
         // A layer whose URL is unchanged keeps what it read: a restyle (the arrows' sliders) reads nothing again.
         const kept = new Map(this.layers.filter((l) => l.data).map((l) => [l.spec.url, l]));
+        const before = this.layers;
         this.layers = specs.filter((s) => s && s.url && (s.kind === "lines" || s.kind === "density" || s.kind === "arrows"))
             .map((spec) => {
                 const old = kept.get(spec.url);
                 return old ? Object.assign(old, { spec, on: Boolean(spec.on) })
                     : { spec, on: Boolean(spec.on), data: null, surface: null, loading: null };
             });
+        // A layer no longer shown lets its levels and its Worker go.
+        before.filter((l) => !this.layers.includes(l)).forEach((l) => { l.bins?.destroy(); l.bins = null; });
         this.paintSwitches();
         if (!this.layers.length) {
             this.handle?.remove();
@@ -108,6 +116,7 @@ class CellExplorerAnnotationLayers {
         this.handle = null;
         this.host?.remove();
         this.host = null;
+        this.layers.forEach((l) => { l.bins?.destroy(); l.bins = null; });
         this.layers = [];
         this.key = null;
     }
@@ -305,12 +314,13 @@ class CellExplorerAnnotationLayers {
             const long = Math.max(e.maxX - e.minX, e.maxY - e.minY, 1);
             const viewLong = view ? Math.max(view.maxX - view.minX, view.maxY - view.minY, 1) : long;
             const octave = Math.max(0, Math.round(Math.log2(long / viewLong)));
-            layer.bins = layer.bins || new Map();
-            if (!layer.bins.has(octave)) {
-                if (layer.bins.size > 6) layer.bins.clear();
-                layer.bins.set(octave, C.binArrows(data, e, long / C.BINS_ALONG / 2 ** octave));
+            if (!layer.bins) {
+                // A large slide's levels come from a Worker; the overlay redraws when one does.
+                layer.bins = C.binner(data, e, (k) => long / C.BINS_ALONG / 2 ** k, () => this.handle?.invalidate());
             }
-            const binned = layer.bins.get(octave);
+            // Never waits on a bin: while this level is binned the nearest one binned stands in.
+            const binned = layer.bins.get(octave) || layer.bins.nearest(octave);
+            if (!binned) return "Averaging the cells in each square\u2026";
             pts = binned.data; stride = 6; count = binned.count; step = binned.size;
             said = `Mean of the cells in each ${Math.round(step).toLocaleString()} px square`;
         } else {
@@ -387,30 +397,162 @@ class CellExplorerAnnotationLayers {
     }
 
     /** Squares of `size` anchored at the points' corner: the mean position, vector, value (over points that
-     *  have one) and weight of each square with at least MIN_CELLS points, as SCIMAP Pro's binField. */
+     *  have one) and weight of each square with at least MIN_CELLS points, as SCIMAP Pro's binField. O(n): a
+     *  dense table of the squares (a map past DENSE_MOST of them, deep zooms of a large slide). */
     static binArrows(data, e, size) {
         const n = Math.floor(data.length / 6);
         const nx = Math.max(1, Math.floor((e.maxX - e.minX) / size) + 1);
-        const slot = new Map();
-        const acc = [];
+        const ny = Math.max(1, Math.floor((e.maxY - e.minY) / size) + 1);
+        const dense = nx * ny <= CellExplorerAnnotationLayers.DENSE_MOST ? new Int32Array(nx * ny).fill(-1) : null;
+        const index = dense ? null : new Map();
+        const key = new Int32Array(n);
+        let count = 0;
         for (let i = 0; i < n; i += 1) {
             const o = i * 6;
             const x = data[o], y = data[o + 1];
-            if (x !== x || y !== y) continue;
-            const id = Math.floor((y - e.minY) / size) * nx + Math.floor((x - e.minX) / size);
-            let a = slot.get(id);
-            if (a === undefined) { a = acc.length; slot.set(id, a); acc.push(new Float64Array(8)); }
-            const s = acc[a];
-            s[0] += x; s[1] += y; s[2] += data[o + 2]; s[3] += data[o + 3]; s[5] += data[o + 5]; s[6] += 1;
-            if (data[o + 4] === data[o + 4]) { s[4] += data[o + 4]; s[7] += 1; }
+            if (x !== x || y !== y) { key[i] = -1; continue; }
+            const id = Math.min(ny - 1, Math.floor((y - e.minY) / size)) * nx + Math.min(nx - 1, Math.floor((x - e.minX) / size));
+            let a = dense ? dense[id] : index.get(id);
+            if (a === undefined || a < 0) {
+                a = count;
+                if (dense) dense[id] = a; else index.set(id, a);
+                count += 1;
+            }
+            key[i] = a;
         }
-        const kept = acc.filter((s) => s[6] >= CellExplorerAnnotationLayers.MIN_CELLS);
-        const out = new Float32Array(kept.length * 6);
-        kept.forEach((s, j) => {
-            const c = s[6];
-            out.set([s[0] / c, s[1] / c, s[2] / c, s[3] / c, s[7] ? s[4] / s[7] : NaN, s[5] / c], j * 6);
-        });
-        return { data: out, count: kept.length, size };
+        // Per square: x, y, u, v, value, weight, points, points with a value.
+        const s = new Float64Array(count * 8);
+        for (let i = 0; i < n; i += 1) {
+            const a = key[i];
+            if (a < 0) continue;
+            const o = i * 6, q = a * 8;
+            s[q] += data[o]; s[q + 1] += data[o + 1]; s[q + 2] += data[o + 2]; s[q + 3] += data[o + 3];
+            s[q + 5] += data[o + 5]; s[q + 6] += 1;
+            if (data[o + 4] === data[o + 4]) { s[q + 4] += data[o + 4]; s[q + 7] += 1; }
+        }
+        let kept = 0;
+        for (let a = 0; a < count; a += 1) if (s[a * 8 + 6] >= CellExplorerAnnotationLayers.MIN_CELLS) kept += 1;
+        const out = new Float32Array(kept * 6);
+        for (let a = 0, j = 0; a < count; a += 1) {
+            const q = a * 8, c = s[q + 6];
+            if (c < CellExplorerAnnotationLayers.MIN_CELLS) continue;
+            const w = j * 6;
+            out[w] = s[q] / c; out[w + 1] = s[q + 1] / c; out[w + 2] = s[q + 2] / c; out[w + 3] = s[q + 3] / c;
+            out[w + 4] = s[q + 7] ? s[q + 4] / s[q + 7] : NaN;
+            out[w + 5] = s[q + 5] / c;
+            j += 1;
+        }
+        return { data: out, count: kept, size };
+    }
+
+    /**
+     * Each level's squares, binned once and kept (LEVELS_KEPT of them). `get(octave, size)` answers a level at
+     * once when it is binned; else it asks a Worker (cellExplorerArrowsWorker.js, from WORKER_FROM points) and
+     * answers undefined, and `onReady()` runs when it comes, so a frame never waits on a bin. `nearest(octave)`
+     * is the closest level binned, to stand in meanwhile. The levels either side of the one asked for follow, so a
+     * zoom of one octave finds its level ready. Under WORKER_FROM points, or without a Worker, a level is binned in
+     * place. `make`: makes the Worker (tests; false: none).
+     */
+    static binner(data, e, sizeOf, onReady, make) {
+        const C = CellExplorerAnnotationLayers;
+        const fields = new Map();
+        const asked = new Set();
+        let wanted = 0;
+        let worker = null;
+        let closed = false;
+        const n = Math.floor(data.length / 6);
+        if (make !== false && n >= C.WORKER_FROM) {
+            try {
+                worker = typeof make === "function" ? make()
+                    : (typeof Worker === "function" && C.workerUrl() ? new Worker(C.workerUrl()) : null);
+            } catch (error) {
+                worker = null;
+            }
+        }
+        const keep = (octave, field) => {
+            fields.set(octave, field);
+            while (fields.size > C.LEVELS_KEPT) {
+                const old = Array.from(fields.keys()).find((k) => k !== wanted);
+                if (old === undefined) break;
+                fields.delete(old);
+            }
+        };
+        const ask = (octave) => {
+            if (octave < 0 || fields.has(octave) || asked.has(octave)) return;
+            asked.add(octave);
+            worker.postMessage({ type: "bin", octave, size: sizeOf(octave) });
+        };
+        // The Worker failed: bin in place from here on.
+        const fallBack = () => {
+            worker?.terminate();
+            worker = null;
+            asked.clear();
+            if (!closed && onReady) onReady();
+        };
+        if (worker) {
+            worker.onmessage = (event) => {
+                const d = event.data || {};
+                if (closed) return;
+                if (d.error) { fallBack(); return; }
+                asked.delete(d.octave);
+                keep(d.octave, { data: d.data, count: d.count, size: d.size });
+                if (d.octave === wanted) { ask(wanted + 1); ask(wanted - 1); }
+                if (onReady) onReady();
+            };
+            worker.onerror = (event) => { event?.preventDefault?.(); if (!closed) fallBack(); };
+            // A copy: the page keeps the points for one arrow per cell.
+            worker.postMessage({ type: "load", data, e });
+            ask(0);
+        }
+        return {
+            get worker() { return worker; },
+            get(octave) {
+                wanted = octave;
+                const hit = fields.get(octave);
+                if (hit) return hit;
+                if (!worker) {
+                    const field = C.binArrows(data, e, sizeOf(octave));
+                    keep(octave, field);
+                    return field;
+                }
+                ask(octave);
+                return undefined;
+            },
+            nearest(octave) {
+                let best, gap = Infinity;
+                fields.forEach((field, k) => { const g = Math.abs(k - octave); if (g < gap) { gap = g; best = field; } });
+                return best;
+            },
+            destroy() {
+                closed = true;
+                worker?.terminate();
+                worker = null;
+                fields.clear();
+                asked.clear();
+            },
+        };
+    }
+
+    /** Inside the Worker: keep what `load` sends and answer each `bin` with the level, its buffer handed over. */
+    static serve(scope) {
+        let held = null;
+        scope.onmessage = (event) => {
+            const d = event.data || {};
+            if (d.type === "load") { held = d; return; }
+            if (d.type !== "bin") return;
+            try {
+                const f = CellExplorerAnnotationLayers.binArrows(held.data, held.e, d.size);
+                scope.postMessage({ octave: d.octave, data: f.data, count: f.count, size: f.size }, [f.data.buffer]);
+            } catch (error) {
+                scope.postMessage({ octave: d.octave, error: String(error?.message || error) });
+            }
+        };
+    }
+
+    /** The Worker's URL: cellExplorerArrowsWorker.js beside this file, with its query (the version). */
+    static workerUrl() {
+        const own = CellExplorerAnnotationLayers.SCRIPT;
+        return own ? own.replace(/cellExplorerAnnotationLayers\.js/, "cellExplorerArrowsWorker.js") : "";
     }
 
     /** 256 colours along `stops` (hex), r, g, b each. */
@@ -514,6 +656,15 @@ class CellExplorerAnnotationLayers {
         return out;
     }
 }
+
+// This file's own URL, taken while it runs, for the Worker beside it (as videoEncoders.js does).
+CellExplorerAnnotationLayers.SCRIPT = (() => {
+    if (typeof document === "undefined") return "";
+    const current = document.currentScript?.src;
+    if (current) return current;
+    const found = [...document.querySelectorAll("script[src]")].find((s) => /\/cellExplorerAnnotationLayers\.js/.test(s.src));
+    return found?.src || "";
+})();
 
 if (typeof module !== "undefined" && module.exports) {
     module.exports = CellExplorerAnnotationLayers;

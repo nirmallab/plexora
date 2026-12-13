@@ -5,7 +5,9 @@
 2. The mean-direction field is SCIMAP Pro's `binField`: squares anchored at the lowest x and y, the mean position
    and vector of each, squares under three cells left out.
 3. One arrow per cell only while the arrows can be told apart (14 px, 30,000 in view), with hysteresis.
-4. The page and the views are wired: the script loads before the GL program, the sliders are kept on the page
+4. A large slide's levels are binned on a Worker: a draw never waits, the nearest level stands in, the Worker's
+   level is the page's own `bin`, and a failed Worker falls back to binning in place. Both maps.
+5. The page and the views are wired: the script loads before the GL program, the sliders are kept on the page
    (LOCAL), and the tissue map's spec carries the polar settings.
 """
 
@@ -130,6 +132,118 @@ def test_the_main_viewers_field_is_scimap_pros_bin_field_too():
     want = want.iloc[nearest].reset_index(drop=True)
     assert np.allclose(ours["u"], want["u"], atol=1e-5) and np.allclose(ours["v"], want["v"], atol=1e-5)
     assert ours["value"].isna().all() and np.allclose(ours["weight"], 0.5)
+
+
+# A Worker in the test's own thread: messages cross on the next turn, as a real one's do, and the Worker side runs
+# the file's own `serve`.
+FAKE_WORKER = """
+function fakeWorker(serve, log, fail) {
+    const w = { dead: false, postMessage(msg) {
+        log.push(msg.type + (msg.octave === undefined ? "" : ":" + msg.octave));
+        setTimeout(() => { if (!w.dead) scope.onmessage({ data: msg }); }, 0);
+    }, terminate() { w.dead = true; } };
+    const scope = { postMessage(msg) { setTimeout(() => {
+        if (w.dead) return;
+        if (fail) w.onerror({ preventDefault() {} }); else w.onmessage({ data: msg });
+    }, 0); } };
+    serve(scope);
+    return w;
+}
+const tick = () => new Promise((r) => setTimeout(r, 5));
+"""
+
+
+def test_a_large_slides_levels_are_binned_off_the_frame():
+    got = _run(FAKE_WORKER + """
+        (async () => {
+            const m = 120000;   // past WORKER_FROM
+            const xy = new Float32Array(m * 2), pol = new Uint8Array(m * 4);
+            let seed = 9; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+            for (let k = 0; k < m; k += 1) { xy[2 * k] = rnd() * 5000; xy[2 * k + 1] = rnd() * 3000;
+                                              for (let j = 0; j < 4; j += 1) pol[4 * k + j] = (rnd() * 255) | 0; }
+            const rows = Uint32Array.from({length: m}, (_, k) => k);
+            const meta = {length_max: 1, strength_max: 1};
+            const placed = P.place(xy, rows);
+            const log = [], ready = [];
+            const b = P.binner(placed, pol, meta, (o) => ready.push(o), {worker: () => fakeWorker(P.serve, log)});
+            const size = (o) => P.binSize(placed.extent, 2 ** o).size;
+            const first = b.get(2, size(2));               // not binned yet: no wait
+            const standIn = b.nearest(2);
+            await tick(); await tick(); await tick();
+            const fit = b.nearest(0);                       // octave 0 is asked for at load
+            const two = b.get(2, size(2));
+            await tick(); await tick(); await tick();
+            const same = P.bin(placed, pol, meta, size(2));
+            // A failing Worker: the asked level is binned in place on the next draw.
+            const log2 = [], ready2 = [];
+            const c = P.binner(placed, pol, meta, (o) => ready2.push(o), {worker: () => fakeWorker(P.serve, log2, true)});
+            await tick(); await tick();
+            const after = c.get(1, size(1));
+            // Small: in place, at once, no Worker made.
+            let made = false;
+            const d = P.binner(P.place(xy.subarray(0, 2000), rows.subarray(0, 1000)), pol, meta, null,
+                               {worker: () => { made = true; return fakeWorker(P.serve, []); }});
+            const small = d.get(0, 10);
+            b.destroy(); c.destroy();
+            console.log(JSON.stringify({
+                first: first === undefined, standIn: standIn === undefined, fit: Boolean(fit), ready,
+                log, two: two && Array.from(two.pol.slice(0, 400)).join(),
+                same: Array.from(same.pol.slice(0, 400)).join(), twoCells: two && two.cells.length,
+                sameCells: same.cells.length, pending: b.pending(),
+                fallBack: Boolean(after) && c.worker === null && ready2.length > 0, made, small: Boolean(small),
+            }));
+        })();
+    """)
+    assert got["first"] and got["standIn"], "a draw is answered at once: nothing binned yet, nothing to stand in"
+    assert got["fit"], "the fitted view's level is binned as soon as the sources arrive"
+    assert got["log"][:3] == ["load", "bin:0", "bin:2"]
+    assert "bin:3" in got["log"] and "bin:1" in got["log"], "the levels either side follow the one asked for"
+    assert 2 in got["ready"], "the page hears when a level comes, to redraw"
+    assert got["two"] == got["same"] and got["twoCells"] == got["sameCells"], "the Worker's level is the page's bin"
+    assert got["fallBack"], "a Worker that fails: binned in place from then on"
+    assert not got["made"] and got["small"], "a small slide bins in place, no Worker"
+
+
+def test_the_main_viewers_large_layers_are_binned_off_the_frame_too():
+    layers = STATIC.parent.parent / "cell_explorer" / "static" / "cellExplorerAnnotationLayers.js"
+    script = (f"const C = require({json.dumps(str(layers))});\n" + FAKE_WORKER + """
+        (async () => {
+            const n = 110000;
+            const d = new Float32Array(n * 6);
+            let seed = 4; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+            for (let i = 0; i < n; i += 1) { d[6 * i] = rnd() * 4000; d[6 * i + 1] = rnd() * 2000; d[6 * i + 2] = rnd() - 0.5;
+                                              d[6 * i + 3] = rnd() - 0.5; d[6 * i + 4] = i % 3 ? rnd() * 2 - 1 : NaN; d[6 * i + 5] = rnd(); }
+            const e = C.extent(d, 6);
+            const sizeOf = (k) => 4000 / 28 / 2 ** k;
+            const log = []; let ready = 0;
+            const b = C.binner(d, e, sizeOf, () => { ready += 1; }, () => fakeWorker(C.serve, log));
+            const first = b.get(1);
+            await tick(); await tick(); await tick();
+            const one = b.get(1);
+            const same = C.binArrows(d, e, sizeOf(1));
+            const eq = one && one.count === same.count && one.data.every((v, j) => v === same.data[j] || (v !== v && same.data[j] !== same.data[j]));
+            const small = C.binner(d.subarray(0, 600), e, sizeOf, null, () => { throw new Error("no Worker for this"); }).get(0);
+            b.destroy();
+            console.log(JSON.stringify({ first: first === undefined, ready, eq, log, small: Boolean(small) }));
+        })();
+    """)
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60, check=True)
+    got = json.loads(out.stdout)
+    assert got["first"] and got["ready"] >= 2
+    assert got["eq"], "the Worker's squares are the page's binArrows"
+    assert got["log"][:3] == ["load", "bin:0", "bin:1"] and "bin:2" in got["log"]
+    assert got["small"]
+
+
+def test_the_workers_load_the_pages_own_binning():
+    """Each Worker imports the script beside it with the page's query (its ?v=), so it runs that file's binning."""
+    polar = (STATIC / "scimapPolarWorker.js").read_text(encoding="utf-8")
+    assert 'importScripts("scimapPolar.js" + self.location.search);' in polar and "ScimapPolar.serve(self)" in polar
+    ce = (STATIC.parent.parent / "cell_explorer" / "static" / "cellExplorerArrowsWorker.js").read_text(encoding="utf-8")
+    assert 'importScripts("cellExplorerAnnotationLayers.js" + self.location.search);' in ce
+    assert "CellExplorerAnnotationLayers.serve(self)" in ce
+    got = _run('console.log(JSON.stringify(P.workerUrl()));')
+    assert got == "", "outside a page there is no script address and no Worker"
 
 
 def test_one_arrow_per_cell_only_where_they_can_be_told_apart():

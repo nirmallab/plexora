@@ -212,8 +212,147 @@
         return (REACH * step) / Math.max(meta.typical || 1, 1e-12);
     }
 
+    //: From this many sources a level is binned on a Worker (scimapPolarWorker.js), off the frame: binning is
+    //: O(m), about 4 ms at this size, 33 ms at two million (5M cells, 40% with a vector).
+    const WORKER_FROM = 100000;
+    //: Levels kept per binner; past it the one binned longest ago goes.
+    const LEVELS_KEPT = 8;
+
+    // This file's own URL, taken while it runs, for the Worker beside it (as videoEncoders.js does).
+    const SCRIPT = (function () {
+        if (typeof document === "undefined") return "";
+        const current = document.currentScript && document.currentScript.src;
+        if (current) return current;
+        const found = Array.prototype.find.call(document.querySelectorAll("script[src]"),
+                                                (s) => /\/scimapPolar\.js/.test(s.src));
+        return found ? found.src : "";
+    })();
+
+    /** The Worker's URL: scimapPolarWorker.js beside this file, with this file's query (the cache-busting version). */
+    function workerUrl() {
+        return SCRIPT ? SCRIPT.replace(/scimapPolar\.js/, "scimapPolarWorker.js") : "";
+    }
+
+    /**
+     * The mean-direction field of every level, binned once and kept. `get(octave, size)` answers a level at once
+     * when it is binned; else it asks for it and answers undefined, and `onReady(octave)` runs when it comes, so
+     * a draw never waits on a bin. Under WORKER_FROM sources, or without a Worker, a level is binned in place (a
+     * few ms) and answered at once. `nearest(octave)` is the closest level binned, to stand in while one is
+     * binned. After a level the draw asked for comes, the levels either side are binned too, so a zoom of one
+     * octave finds its level ready. `opts.worker`: false bins in place whatever the size (tests); a function
+     * makes the Worker (tests).
+     */
+    function binner(placed, pol, meta, onReady, opts) {
+        const o = opts || {};
+        const fields = new Map();
+        const asked = new Set();
+        let wanted = null;
+        let worker = null;
+        let closed = false;
+        const make = typeof o.worker === "function" ? o.worker
+            : () => (typeof Worker === "function" && workerUrl() ? new Worker(workerUrl()) : null);
+        if (o.worker !== false && placed.m >= WORKER_FROM) {
+            try { worker = make(); } catch (err) { worker = null; }
+        }
+
+        function keep(octave, field) {
+            fields.set(octave, field);
+            while (fields.size > LEVELS_KEPT) {
+                const old = Array.from(fields.keys()).find((k) => k !== wanted);
+                if (old === undefined) break;
+                fields.delete(old);
+            }
+        }
+
+        function ask(octave) {
+            if (octave < 0 || fields.has(octave) || asked.has(octave)) return;
+            asked.add(octave);
+            worker.postMessage({ type: "bin", octave, size: binSize(placed.extent, Math.pow(2, octave)).size });
+        }
+
+        // The Worker failed (no script, an error inside): bin in place from here on.
+        function fallBack() {
+            if (worker) worker.terminate();
+            worker = null;
+            const missed = Array.from(asked);
+            asked.clear();
+            missed.forEach((octave) => { if (!closed && onReady) onReady(octave); });
+        }
+
+        if (worker) {
+            worker.onmessage = (ev) => {
+                const d = ev.data || {};
+                if (closed) return;
+                if (d.error) { fallBack(); return; }
+                asked.delete(d.octave);
+                keep(d.octave, { at: d.at, pol: d.pol, cells: d.cells, size: d.size });
+                if (d.octave === wanted) { ask(wanted + 1); ask(wanted - 1); }
+                if (onReady) onReady(d.octave);
+            };
+            worker.onerror = (ev) => { if (ev && ev.preventDefault) ev.preventDefault(); if (!closed) fallBack(); };
+            // A copy: the page keeps the positions and bytes for the arrows of each cell and the hover.
+            worker.postMessage({ type: "load", at: placed.at, extent: placed.extent, m: placed.m, pol, meta });
+            // The fitted view's level, the one a whole slide opens at.
+            wanted = 0;
+            ask(0);
+        }
+
+        return {
+            get worker() { return worker; },
+            get(octave, size) {
+                wanted = octave;
+                const hit = fields.get(octave);
+                if (hit) return hit;
+                if (!worker) {
+                    const field = bin(placed, pol, meta, size);
+                    keep(octave, field);
+                    return field;
+                }
+                ask(octave);
+                return undefined;
+            },
+            nearest(octave) {
+                let best, gap = Infinity;
+                fields.forEach((field, k) => {
+                    const g = Math.abs(k - octave);
+                    if (g < gap) { gap = g; best = field; }
+                });
+                return best;
+            },
+            pending() { return asked.size; },
+            destroy() {
+                closed = true;
+                if (worker) worker.terminate();
+                worker = null;
+                fields.clear();
+                asked.clear();
+            },
+        };
+    }
+
+    /** Inside the Worker: keep what `load` sends and answer each `bin` with the level, its buffers handed over. */
+    function serve(scope) {
+        let held = null;
+        scope.onmessage = (ev) => {
+            const d = ev.data || {};
+            if (d.type === "load") {
+                held = { placed: { at: d.at, extent: d.extent, m: d.m }, pol: d.pol, meta: d.meta };
+                return;
+            }
+            if (d.type !== "bin") return;
+            try {
+                const f = bin(held.placed, held.pol, held.meta, d.size);
+                scope.postMessage({ octave: d.octave, at: f.at, pol: f.pol, cells: f.cells, size: f.size },
+                                  [f.at.buffer, f.pol.buffer, f.cells.buffer]);
+            } catch (err) {
+                scope.postMessage({ octave: d.octave, error: String((err && err.message) || err) });
+            }
+        };
+    }
+
     const api = { ANGLE, LENGTH, STRENGTH, TOWARD, NO_TARGET, REACH, BINS_ALONG, MIN_CELLS, SPACING_PX, CELLS_MOST,
-                  NO_TARGET_RGB, lut, gradient, decode, encode, place, binSize, bin, level, lengthScale };
+                  WORKER_FROM, NO_TARGET_RGB, lut, gradient, decode, encode, place, binSize, bin, binner, serve,
+                  level, lengthScale, workerUrl };
     if (typeof module === "object" && module.exports) module.exports = api;
     else root.ScimapPolar = api;
 })(typeof window !== "undefined" ? window : this);
