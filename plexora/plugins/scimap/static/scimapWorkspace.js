@@ -10,7 +10,6 @@ window.ScimapWorkspace = (function () {
     const { h, icon, button, iconButton, n, bytes, tildePath } = window.ScimapDom;
     const API = window.ScimapApi;
     const Cells = () => window.ScimapCells;
-    const STARTER_KEY = "plexora.scimap.starter";
     const SIDEBAR_KEY = "plexora.scimap.sidebar";
     const INSPECTOR_KEY = "plexora.scimap.inspector";
     const RETURN_KEY = "plexora:scimap-return";
@@ -192,8 +191,8 @@ window.ScimapWorkspace = (function () {
         }
 
         needsLicenceChoice() {
-            const lic = this.status.licence;
-            return !lic.licensed && store(STARTER_KEY) !== "1";
+            // Owner, 2026-12-13: Analyze runs SCIMAP Pro only under its own license (a trial counts).
+            return !this.status.licence.licensed;
         }
 
         /** `viewing`: the boot's request for the view, already under way. The
@@ -712,24 +711,18 @@ window.ScimapWorkspace = (function () {
         renderLicence() {
             this.clear();
             const lic = this.status.licence;
-            const limits = lic.limits || {};
             const card = h("div.sm-card", null,
                 h("div", { style: { display: "flex", alignItems: "center", gap: "12px" } }, window.ScimapIcons.mark(),
                     h("h1", null, "SCIMAP Pro")),
                 h("p", null, "Single-cell and spatial analysis of multiplexed imaging data."),
                 h("p.sm-lede", null, lic.tier === "expired" ? "Your SCIMAP Pro license has ended."
                     : lic.tier === "invalid" ? "The SCIMAP Pro license on this computer could not be verified."
-                        : "SCIMAP needs a SCIMAP Pro license."),
+                        : "Analyze runs SCIMAP Pro, a separate product with its own license."),
                 h("div.sm-card-actions", null,
                     button("Add license", { kind: "primary", icon: "key", onclick: () => this.licenceDialog() }),
+                    button("Start a 30-day trial", { onclick: () => this.startTrial() }),
                     h("a.sm-btn", { href: lic.purchase_url, target: "_blank", rel: "noopener" }, icon("external"), h("span", null, "Purchase license"))),
-                h("p.sm-muted", { style: { fontSize: "12px" } }, "Already licensed in SCIMAP Pro on this computer? Plexora finds that license on its own."),
-                h("div.sm-card-rule"),
-                h("div", { style: { display: "flex", alignItems: "center", gap: "12px" } },
-                    h("div", { style: { flex: "1", display: "flex", flexDirection: "column", gap: "2px" } },
-                        h("strong", { style: { fontSize: "13px", color: "var(--sm-ink)" } }, "Or continue with Starter"),
-                        h("span.sm-muted", { style: { fontSize: "12px" } }, "Free: up to " + n(limits.max_cells || 100000) + " cells, one worker, watermarked plots.")),
-                    button("Continue with Starter", { onclick: () => { store(STARTER_KEY, "1"); this.openNotebook(); } })));
+                h("p.sm-muted", { style: { fontSize: "12px" } }, "Already licensed in SCIMAP Pro on this computer? Plexora finds that license on its own."));
             this.root.append(this.header("project"), h("div.sm-state-page", null, card));
         }
 
@@ -766,16 +759,6 @@ window.ScimapWorkspace = (function () {
             const top = this.header("project", { notebook: true, actions: true });
             this.root.append(top);
             if (window.ScimapLoad) window.ScimapLoad.under(top);
-            const lic = this.status.licence;
-            if (!lic.licensed && store("plexora.scimap.starterBanner") !== "dismissed") {
-                const limits = lic.limits || {};
-                this.root.append(h("div.sm-banner", { role: "note" }, icon("info"),
-                    h("span.sm-banner-text", null, h("strong", null, "Starter: "),
-                        "up to " + n(limits.max_cells || 100000) + " cells, one worker, watermarked plots. A trial or a license lifts these limits."),
-                    button("Add license", { onclick: () => this.licenceDialog() }),
-                    button("Start a 30-day trial", { kind: "quiet", onclick: () => this.startTrial() }),
-                    iconButton("x", "Dismiss", () => { store("plexora.scimap.starterBanner", "dismissed"); this.renderShell(); })));
-            }
             this.sidebar = h("aside.sm-sidebar", { "aria-label": "Analysis tools" });
             this.main = h("main.sm-main");
             this.column = h("div.sm-column");
@@ -3162,9 +3145,9 @@ window.ScimapWorkspace = (function () {
             const succeed = (close, state) => {
                 close();
                 this.status.licence = state;
-                store(STARTER_KEY, null);
                 this.toast(state.licensed ? "SCIMAP Pro is licensed on this computer." : "License added.");
-                this.openNotebook();
+                if (state.licensed) this.openNotebook();
+                else this.renderLicence();
             };
             const file = h("input", { type: "file", accept: ".bioc,.txt", hidden: true });
             this.dialog((close) => {

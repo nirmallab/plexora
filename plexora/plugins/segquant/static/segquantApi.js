@@ -11,6 +11,23 @@
         const base = (path) => ctx.url(`plugins/segquant/${path}`);
         const ds = () => encodeURIComponent(ctx.datasource);
 
+        async function answer(response) {
+            let data = null;
+            try { data = await response.json(); } catch (_) { data = null; }
+            if (!response.ok || data?.success === false) {
+                const error = new Error(data?.message || data?.error || `${response.status} ${response.statusText}`);
+                error.status = response.status;
+                error.data = data;
+                throw error;
+            }
+            return data;
+        }
+
+        async function scimap(method, path, body) {
+            return answer(await fetch(ctx.url(`plugins/scimap/api/${path}`), {
+                method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }));
+        }
+
         async function send(method, path, body) {
             const init = { method, headers: {} };
             if (body !== undefined) {
@@ -45,6 +62,21 @@
             cancel: (id) => send("POST", `api/jobs/${encodeURIComponent(id)}/cancel`, {}),
             use: (id) => send("POST", `api/jobs/${encodeURIComponent(id)}/use`, {}),
             settings: () => send("GET", "api/settings"),
+            setup: () => send("GET", "api/setup"),
+            startSetup: () => send("POST", "api/setup", {}),
+            cancelSetup: () => send("POST", "api/setup/cancel", {}),
+            // SCIMAP Pro's licence is one for Analyze and Segment & Quantify:
+            // the Analyze plugin's routes add it (plugins/scimap/server/licence.py).
+            licence: {
+                activate: (credential) => scimap("POST", "licence/activate", { credential }),
+                connect: () => scimap("POST", "licence/connect", {}),
+                connectPoll: (code) => scimap("POST", "licence/connect/poll", { code }),
+                install: async (file) => {
+                    const form = new FormData();
+                    form.append("file", file);
+                    return answer(await fetch(ctx.url("plugins/scimap/api/licence/install"), { method: "POST", body: form }));
+                },
+            },
         };
     }
 

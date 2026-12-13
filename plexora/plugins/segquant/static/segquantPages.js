@@ -137,13 +137,75 @@
             foot ? h("footer", { class: "sq-page-foot" }, foot) : null);
     }
 
-    function notSetUp(c) {
-        const s = c.state.status || {};
+    // Owner, 2026-12-13: Segment & Quantify runs SCIMAP Pro only under a SCIMAP
+    // Pro license. Asked first, before a large download it would be useless without.
+    function needsLicence(st) {
+        const lic = st.status?.licence;
+        return Boolean(lic && lic.known && !lic.licensed);
+    }
+
+    function licenceGate(c) {
+        const lic = c.state.status?.licence || {};
+        const lede = lic.tier === "expired" ? "Your SCIMAP Pro license has ended."
+            : lic.tier === "invalid" ? "The SCIMAP Pro license on this computer could not be verified."
+                : "Segment & Quantify runs SCIMAP Pro, a separate product with its own license.";
         return [
-            h("p", { class: "sq-note", text: s.error || "Segmentation needs SCIMAP Pro and torch in the Python that segments." }),
-            h("code", { class: "sq-code", text: s.install || 'pip install "scimappro[segment]"' }),
-            h("p", { class: "sq-note", text: "Then choose that Python in Settings › Segment & Quantify, or start Plexora with PLEXORA_SEGMENT_PYTHON." }),
+            h("div", { class: "sq-caption" }, h("span", { class: "control-label", text: "SCIMAP Pro license" })),
+            h("p", { class: "sq-note sq-lede", text: lede }),
+            h("div", { class: "sq-gate-actions" },
+                h("button", { type: "button", class: "sq-button is-primary", onclick: () => c.licenceDialog() }, "Add license"),
+                h("button", { type: "button", class: "sq-button", onclick: () => c.startTrial() }, "Start a 30-day trial")),
+            h("div", { class: "sq-meta-row" },
+                lic.purchase_url ? h("a", { class: "sq-action", href: lic.purchase_url, target: "_blank", rel: "noopener" }, "Purchase license") : h("span"),
+                action("Check again", () => c.checkSetup())),
+            h("p", { class: "sq-note", text: "Already licensed in SCIMAP Pro on this computer? Plexora finds it on its own. The same license unlocks Analyze." }),
         ];
+    }
+
+    const STAGE_ICON = { done: "check", running: "spinner", failed: "xmark", cancelled: "xmark", waiting: "circle" };
+
+    function setupView(c) {
+        const st = c.state;
+        const s = st.status || {};
+        const job = s.setup;
+        const body = [h("div", { class: "sq-caption" }, h("span", { class: "control-label", text: "Set up segmentation" }))];
+        if (job && job.state === "running") {
+            body.push(h("ol", { class: "sq-stages" }, job.stages.map((stage) => h("li", { class: `sq-stage is-${stage.state}` },
+                icon(STAGE_ICON[stage.state] || "circle", stage.state === "running" ? "fa-spin" : ""),
+                h("span", { text: stage.label })))));
+            body.push(h("p", { class: "sq-note sq-setup-line", text: job.line || "Starting…" }));
+            body.push(h("div", { class: "sq-meta-row" },
+                h("span", { class: "sq-meta", text: `${fmtSeconds(job.seconds)} so far` }),
+                action("Cancel", () => c.cancelSetup())));
+            body.push(h("p", { class: "sq-note", text: "You can keep working in Plexora meanwhile." }));
+            return body;
+        }
+        if (!s.canSetUp) {
+            // A Python the person chose (Settings or PLEXORA_SEGMENT_PYTHON) that does not work.
+            body.push(h("p", { class: "sq-note", text: s.error || "The Python chosen for segmentation cannot run it." }));
+            body.push(h("p", { class: "sq-note", text: `It is ${s.python} (${s.origin === "settings" ? "Settings › Segment & Quantify" : s.origin}). Install SCIMAP Pro's segmentation there:` }));
+            body.push(h("code", { class: "sq-code", text: s.install || 'pip install "scimappro[segment]"' }));
+            body.push(h("p", { class: "sq-note", text: "Or clear that choice, and Plexora sets it up itself." }));
+            return body;
+        }
+        if (job && job.state === "failed") {
+            body.push(h("p", { class: "sq-note is-warn", text: `Setup stopped: ${job.error || "it failed"}` }));
+            body.push(fold("What pip said", Boolean(st.setupLogOpen), () => { st.setupLogOpen = !st.setupLogOpen; c.render(); }));
+            if (st.setupLogOpen) body.push(h("pre", { class: "sq-code sq-setup-log", text: (job.log || []).join("\n") }));
+        } else {
+            body.push(h("p", { class: "sq-note sq-lede", text: "Segmenting needs PyTorch and SCIMAP Pro's segmentation. Plexora installs them in a folder of its own, then downloads InstanSeg, the default model." }));
+            body.push(h("p", { class: "sq-meta", text: "About 1 GB to download (more on Linux with a GPU) · a few minutes" }));
+            if (job && job.state === "cancelled") body.push(h("p", { class: "sq-note", text: "Setup was cancelled; nothing was changed." }));
+        }
+        body.push(h("div", { class: "sq-gate-actions" },
+            h("button", { type: "button", class: "sq-button is-primary", onclick: () => c.startSetup() },
+                job && job.state === "failed" ? "Try again" : "Set up segmentation")));
+        body.push(fold("Use your own Python", Boolean(st.ownPythonOpen), () => { st.ownPythonOpen = !st.ownPythonOpen; c.render(); }));
+        if (st.ownPythonOpen) {
+            body.push(h("p", { class: "sq-note", text: "For a GPU environment of your own: install SCIMAP Pro's segmentation there, then choose that Python in Settings › Segment & Quantify, or start Plexora with PLEXORA_SEGMENT_PYTHON." }));
+            body.push(h("code", { class: "sq-code", text: s.install || 'pip install "scimappro[segment]"' }));
+        }
+        return body;
     }
 
     // A fold, as QC's sections fold: a chevron row, its count on the right.
@@ -157,10 +219,8 @@
 
     function modelPage(c) {
         const st = c.state;
-        if (!st.status?.ready) {
-            return frame(c, "model", notSetUp(c),
-                h("button", { type: "button", class: "sq-button", onclick: () => c.checkSetup() }, "Check again"));
-        }
+        if (needsLicence(st)) return frame(c, "model", licenceGate(c));
+        if (!st.status?.ready) return frame(c, "model", setupView(c));
         const model = c.model();
         const options = (st.models || []).slice().sort((a, b) => Number(Boolean(b.installed)) - Number(Boolean(a.installed)));
         const select = h("select", { class: "plx-panel-field sq-model-select", "aria-label": "Model",

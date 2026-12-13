@@ -509,10 +509,39 @@ def _isolated_license(tmp_path, monkeypatch):
     tokens.reset_for_tests()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _scimappro_gate_open():
+    """Plexora runs SCIMAP Pro only under a SCIMAP Pro licence (owner,
+    2026-12-13: Analyze and Segment & Quantify). Tests run SCIMAP Pro as they
+    always have, as Starter, past Plexora's own gate: installing a test licence
+    instead would move SCIMAP Pro onto its licensed paths (streaming, workers,
+    no watermark) under every test. Session-wide, so module fixtures that run
+    a notebook pass it too. A test of the gate is marked `scimappro_gate` and
+    meets it closed, as an unlicensed install does (`_scimappro_gate_closed`)."""
+    from plexora.plugins.scimap.server import licence
+
+    real = licence.gate_open
+    licence.gate_open = lambda: True
+    yield real
+    licence.gate_open = real
+
+
+@pytest.fixture(autouse=True)
+def _scimappro_gate_closed(request, monkeypatch, _scimappro_gate_open):
+    if request.node.get_closest_marker("scimappro_gate") is None:
+        return
+    from plexora.plugins.scimap.server import licence
+
+    monkeypatch.setattr(licence, "gate_open", _scimappro_gate_open)
+
+
 def pytest_configure(config):
     config.addinivalue_line(
         "markers", "pro: run with a valid Pro test licence installed (AI capabilities "
                    "unlocked). The default is Free, as it is for a real install.")
+    config.addinivalue_line(
+        "markers", "scimappro_gate: meet Plexora's SCIMAP Pro licence gate as an unlicensed "
+                   "install does (the default opens it; see _scimappro_gate_open).")
     config.addinivalue_line(
         "markers", "perf: a timing, skipped unless PLEXORA_PERF=1 (run with -m perf -s).")
     config.addinivalue_line(

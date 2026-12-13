@@ -1420,6 +1420,24 @@ def models_root() -> Path:
     return data_root() / MODELS_DIRNAME
 
 
+def runtimes_root() -> Path:
+    """Where Python packages installed from the page live (Segment & Quantify's
+    torch and SCIMAP Pro): the user's own root, never shared, outside any
+    environment Plexora runs in, which in the desktop app is read-only."""
+    return data_root() / ".runtimes"
+
+
+def segment_runtime_dir() -> Path:
+    """The package folder Set up segmentation installs into, one per Python
+    version and platform, so an app update to a newer Python never loads
+    packages built for the old one."""
+    import platform
+    import sys
+
+    tag = f"cp{sys.version_info.major}{sys.version_info.minor}-{sys.platform}-{platform.machine().lower()}"
+    return runtimes_root() / "segment" / tag
+
+
 def segment_model_dir() -> tuple[Path, str]:
     """Where magic select's weights are, and which rule said so.
 

@@ -4,10 +4,12 @@ The interpreter is resolved in this order:
 
 1. `PLEXORA_SEGMENT_PYTHON` -- a node, an HPC module, a CUDA conda env.
 2. The `python` saved under Settings (`segquant.python`).
-3. This interpreter, when it imports `scimappro.im` and torch.
+3. This interpreter with the folder Set up segmentation installed
+   (`setup.site_dir()`) first on the worker's path.
+4. This interpreter, when it imports `scimappro.im` and torch.
 
-None of them means "Set up segmentation": the page names the install line
-and nothing is attempted. Plexora's own process never imports torch.
+None of them means "Set up segmentation": the page offers the button that
+installs it (`setup`). Plexora's own process never imports torch.
 
 `PLEXORA_SEGMENT_PYTHONPATH`, when set, is put in front of the worker's
 PYTHONPATH (a SCIMAP Pro checkout that is not installed).
@@ -25,7 +27,7 @@ import time
 from pathlib import Path
 
 WORKER = Path(__file__).resolve().parent.parent / "worker.py"
-INSTALL_LINE = 'pip install "scimappro[segment]"'
+INSTALL_LINE = 'pip install "scimappro[segment]"'  # for a Python of the person's own
 IDLE_SECONDS = 600
 
 
@@ -49,6 +51,10 @@ def python() -> tuple[str | None, str]:
     saved = (_settings().get("python") or "").strip()
     if saved:
         return saved, "settings"
+    from plexora.plugins.segquant.server import setup
+
+    if setup.installed():
+        return sys.executable, "setup"
     if _imports_here():
         return sys.executable, "plexora"
     return None, "none"
@@ -56,9 +62,14 @@ def python() -> tuple[str | None, str]:
 
 def child_env() -> dict:
     env = dict(os.environ)
-    extra = os.environ.get("PLEXORA_SEGMENT_PYTHONPATH", "").strip()
-    if extra:
-        env["PYTHONPATH"] = os.pathsep.join(p for p in (extra, env.get("PYTHONPATH", "")) if p)
+    first = [os.environ.get("PLEXORA_SEGMENT_PYTHONPATH", "").strip()]
+    if python()[1] == "setup":
+        from plexora.plugins.segquant.server import setup
+
+        first.append(str(setup.site_dir()))
+    first = [p for p in first if p]
+    if first:
+        env["PYTHONPATH"] = os.pathsep.join([*first, *([env["PYTHONPATH"]] if env.get("PYTHONPATH") else [])])
     env.setdefault("PYTHONUNBUFFERED", "1")
     # The worker renders nothing; SCIMAP Pro must not try a notebook widget.
     env.setdefault("MPLBACKEND", "Agg")
@@ -102,7 +113,7 @@ class Worker:
     # -- lifecycle ----------------------------------------------------------
 
     def _start(self):
-        exe, _ = python()
+        exe, origin = python()
         if exe is None:
             raise WorkerError("Segmentation is not set up: no Python with SCIMAP Pro and torch.",
                               "NotSetUp")
@@ -110,7 +121,7 @@ class Worker:
             [exe, str(WORKER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL if not os.environ.get("PLEXORA_SEGMENT_DEBUG") else None,
             text=True, bufsize=1, env=child_env(), **popen_kwargs())
-        self._python = exe
+        self._python = (exe, origin)
         self._hello = None
 
     def alive(self) -> bool:
@@ -149,8 +160,7 @@ class Worker:
         with self._lock:
             if supersede and self._generation.get(supersede) is not token:
                 raise WorkerError("A newer request replaced this one.", "Superseded")
-            exe, _ = python()
-            if not self.alive() or exe != self._python:
+            if not self.alive() or python() != self._python:
                 self.stop()
                 self._start()
             ident = next(self._ids)
@@ -217,7 +227,7 @@ def status() -> dict:
 
 
 def models(refresh: bool = False) -> list[dict]:
-    exe, _ = python()
+    exe = python()
     if refresh or _models_cache.get("python") != exe:
         _models_cache.update(python=exe, models=_worker.call("models"))
     return _models_cache["models"]

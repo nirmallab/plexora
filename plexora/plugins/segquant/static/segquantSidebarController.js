@@ -76,6 +76,8 @@
         }
 
         teardown() {
+            if (this.setupTimer) clearTimeout(this.setupTimer);
+            this.setupTimer = null;
             document.removeEventListener("keydown", this.onKey);
             clearTimeout(this.timer);
             this.modelsWindow.close();
@@ -142,6 +144,7 @@
             }
             this.state.outputs = this.state.project?.outputs || null;
             this.render();
+            if (this.state.status?.setup?.state === "running") this.watchSetup();
             if (this.state.status?.ready) {
                 await this.loadModels(false);
                 this.refreshOutputs();
@@ -196,6 +199,7 @@
                     s.channels = (result.channels || []).flat();
                 }
             } catch (error) {
+                if (this.licenceRefused(error)) return;
                 if (error.kind !== "Superseded") s.previewError = error.message;
             } finally {
                 s.recommending = false;
@@ -333,6 +337,61 @@
 
         openModels(id = null) { this.modelsWindow.open(id); }
 
+        // -- SCIMAP Pro's license and Set up segmentation ----------------------------
+
+        licenceDialog() {
+            window.SegquantLicence.open(this, { onDone: () => this.checkSetup() });
+        }
+
+        startTrial() {
+            const url = this.state.status?.licence?.trial_url;
+            if (url) window.open(url, "_blank", "noopener");
+            this.licenceDialog();
+        }
+
+        /** A refusal for want of a license (402): show the license card. */
+        licenceRefused(error) {
+            if (error?.status !== 402) return false;
+            if (error.data?.licence && this.state.status) this.state.status.licence = error.data.licence;
+            this.state.step = "model";
+            this.render();
+            return true;
+        }
+
+        async startSetup() {
+            try {
+                const answer = await this.api.startSetup();
+                this.state.status = { ...(this.state.status || {}), setup: answer.setup };
+            } catch (error) {
+                if (this.licenceRefused(error)) return;
+                this.state.status = { ...(this.state.status || {}), error: error.message };
+            }
+            this.render();
+            this.watchSetup();
+        }
+
+        async cancelSetup() {
+            try { await this.api.cancelSetup(); } catch (_) { /* the next poll shows it */ }
+        }
+
+        watchSetup() {
+            if (this.setupTimer) return;
+            const tick = async () => {
+                this.setupTimer = null;
+                if (this.destroyed) return;
+                let job = null;
+                try { job = (await this.api.setup()).setup; } catch (_) { job = this.state.status?.setup || null; }
+                if (this.state.status) this.state.status.setup = job;
+                if (job && job.state === "running") {
+                    this.render();
+                    this.setupTimer = setTimeout(tick, 1000);
+                } else {
+                    await this.checkSetup();  // installed, licence readable, models listed
+                }
+            };
+            this.setupTimer = setTimeout(tick, 1000);
+        }
+
         toggleFeature(id, on) {
             const features = new Set(this.state.measure.features);
             if (on) features.add(id); else features.delete(id);
@@ -393,7 +452,11 @@
             this.panel.querySelectorAll("[data-step-move]").forEach((button) => {
                 button.addEventListener("click", () => this.move(Number(button.dataset.stepMove)));
             });
-            this.panel.querySelector("#sq_setup_retry")?.addEventListener("click", () => this.checkSetup());
+            this.panel.querySelector("#sq_setup_open")?.addEventListener("click", () => {
+                this.state.step = "model";
+                this.fold(false);
+                this.render();
+            });
         }
 
         renderPanel() {
@@ -426,11 +489,21 @@
             });
             const setup = this.panel.querySelector("#sq_setup");
             if (setup) {
-                const notReady = s.status && !s.status.ready;
-                setup.hidden = !notReady;
-                if (notReady) {
-                    this.panel.querySelector("#sq_setup_detail").textContent = s.status.error || "SCIMAP Pro and torch are needed in the Python that segments.";
-                    this.panel.querySelector("#sq_setup_line").textContent = s.status.install || 'pip install "scimappro[segment]"';
+                const lic = s.status?.licence;
+                const unlicensed = Boolean(lic && lic.known && !lic.licensed);
+                const notReady = Boolean(s.status && !s.status.ready);
+                const running = s.status?.setup?.state === "running";
+                setup.hidden = !(unlicensed || notReady);
+                const say = (id, text) => { const el = this.panel.querySelector(id); if (el) el.textContent = text; };
+                if (unlicensed) {
+                    say("#sq_setup_title", "Needs a SCIMAP Pro license");
+                    say("#sq_setup_detail", "Segment & Quantify runs SCIMAP Pro, which has its own license.");
+                    say("#sq_setup_open", "Add license");
+                } else if (notReady) {
+                    say("#sq_setup_title", running ? "Setting up segmentation" : "Set up segmentation");
+                    say("#sq_setup_detail", running ? (s.status.setup.stages.find((x) => x.state === "running")?.label || "Working…")
+                        : "PyTorch and SCIMAP Pro's segmentation, installed by Plexora.");
+                    say("#sq_setup_open", running ? "Show" : "Set up");
                 }
             }
             this.panel.querySelectorAll("[data-step-move]").forEach((button) => {
@@ -494,6 +567,7 @@
                 this.save();
                 this.loadImages();
             } catch (error) {
+                if (this.licenceRefused(error)) return;
                 if (error.kind !== "Superseded") s.previewError = error.message;
             } finally {
                 s.previewing = false;
@@ -590,6 +664,7 @@
                 this.save();
                 this.poll();
             } catch (error) {
+                if (this.licenceRefused(error)) return;
                 s.job = { state: "failed", error: error.message };
             } finally {
                 s.starting = false;

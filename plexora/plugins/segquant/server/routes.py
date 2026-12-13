@@ -18,7 +18,7 @@ from pathlib import Path
 from flask import Blueprint, Response, request
 
 from plexora.api import json_response
-from plexora.plugins.segquant.server import jobs, outlines, project, runtime
+from plexora.plugins.segquant.server import jobs, outlines, project, runtime, setup
 
 _log = logging.getLogger(__name__)
 
@@ -77,11 +77,90 @@ def _safe(name: str) -> str:
 # -- what is here -------------------------------------------------------------
 
 
+def _licence() -> dict:
+    """SCIMAP Pro's licence as the Analyze plugin reads it, plus `known`:
+    whether a SCIMAP Pro manifest was found to read it with (none before
+    setup in a Plexora without SCIMAP Pro)."""
+    from plexora.plugins.scimap.server import licence
+
+    out = licence.state()
+    out["known"] = licence._licensing() is not None  # noqa: SLF001
+    return out
+
+
+def _unlicensed():
+    """None when SCIMAP Pro is licensed here, else the 402 the page answers
+    with Add license (owner, 2026-12-13: Segment & Quantify needs a SCIMAP
+    Pro licence, whatever the image's size)."""
+    from plexora.plugins.scimap.server import licence
+
+    if licence.gate_open():
+        return None
+    state = _licence()
+    if not state["known"] and runtime.python()[0] is not None:
+        # This Plexora cannot read the licence; the SCIMAP Pro that segments can.
+        try:
+            if (runtime.worker().call("licence", timeout=60) or {}).get("licensed"):
+                return None
+        except runtime.WorkerError:
+            pass
+    return _error(licence.REQUIRED_MESSAGE.format(what="Segment & Quantify"), 402,
+                  kind="licence", licence=state)
+
+
+def _local_only():
+    """Installing packages is for this computer's person, or a token holder."""
+    import ipaddress
+
+    from flask import current_app
+
+    if current_app.config.get("PLEXORA_AUTH_TOKEN"):
+        return None
+    try:
+        if ipaddress.ip_address(request.remote_addr or "").is_loopback:
+            return None
+    except ValueError:
+        pass
+    return _error("Segmentation is set up from the computer Plexora runs on.", 403, kind="forbidden")
+
+
 @segquant_bp.route("/api/status")
 def status():
     out = runtime.status()
     out["settings"] = project.settings()
+    out["licence"] = _licence()
+    out["setup"] = setup.snapshot()
+    out["canSetUp"] = out["origin"] in ("none", "setup", "plexora")
     return json_response(out)
+
+
+# -- set up segmentation ------------------------------------------------------
+
+
+@segquant_bp.route("/api/setup", methods=["GET"])
+def setup_state():
+    return json_response({"setup": setup.snapshot()})
+
+
+@segquant_bp.route("/api/setup", methods=["POST"])
+def setup_start():
+    refused = _local_only()
+    if refused is not None:
+        return refused
+    if _licence()["known"]:
+        # Ask for the licence before a large download it would be useless without.
+        refused = _unlicensed()
+        if refused is not None:
+            return refused
+    return json_response({"setup": setup.start()})
+
+
+@segquant_bp.route("/api/setup/cancel", methods=["POST"])
+def setup_cancel():
+    refused = _local_only()
+    if refused is not None:
+        return refused
+    return json_response({"setup": setup.cancel()})
 
 
 @segquant_bp.route("/api/project")
@@ -118,6 +197,10 @@ def model_action(op):
     args = {k: body[k] for k in ("model", "termsId", "path") if body.get(k) is not None}
     if op == "acknowledge" and not args.get("termsId"):
         return _error("Acknowledging needs the terms' id, from the box the person ticked.")
+    if op in ("install", "register"):
+        refused = _unlicensed()
+        if refused is not None:
+            return refused
     try:
         result = runtime.worker().call(op, args, timeout=3600)
     except runtime.WorkerError as error:
@@ -129,6 +212,9 @@ def model_action(op):
 
 @segquant_bp.route("/api/recommend", methods=["POST"])
 def recommend():
+    refused = _unlicensed()
+    if refused is not None:
+        return refused
     body = _body()
     try:
         info = project.describe(_datasource(body))
@@ -211,6 +297,9 @@ def _stamp(path: str) -> str:
 
 @segquant_bp.route("/api/preview", methods=["POST"])
 def preview():
+    refused = _unlicensed()
+    if refused is not None:
+        return refused
     body = _body()
     try:
         info = project.describe(_datasource(body))
@@ -282,6 +371,9 @@ def planned_outputs():
 
 @segquant_bp.route("/api/run", methods=["POST"])
 def run():
+    refused = _unlicensed()
+    if refused is not None:
+        return refused
     body = _body()
     try:
         info = project.describe(_datasource(body))

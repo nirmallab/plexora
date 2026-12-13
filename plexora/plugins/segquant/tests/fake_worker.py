@@ -50,6 +50,8 @@ def handle(op, args):
                 "torch": "fake", "devices": {"cuda": False, "mps": False}}
     if op == "models":
         return MODELS
+    if op == "licence":
+        return {"licensed": os.environ.get("FAKE_LICENSED") == "1"}
     if op == "recommend":
         names = args.get("markers") or []
         return {"rows": [{"channel": n, "role": "nuclear" if i == 0 else "membrane", "compartment": "",
@@ -57,6 +59,9 @@ def handle(op, args):
                 "channels": names[:2], "groups": None}
     if op == "terms":
         return {"model": args["model"], "termsId": "t-1", "needsAcknowledgement": True, "acknowledged": False}
+    if op == "install" and os.environ.get("FAKE_INSTALL_LOG"):
+        with open(os.environ["FAKE_INSTALL_LOG"], "a") as log:
+            log.write(args["model"] + "\n")
     if op in ("acknowledge", "install", "register", "remove"):
         if op == "acknowledge" and args.get("termsId") != "t-1":
             raise PermissionError("wrong terms")

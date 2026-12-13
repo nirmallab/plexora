@@ -271,6 +271,7 @@
                 this.selected.installed = m.id;
                 this.message = { text: `${m.title || m.id} is installed.` };
             } catch (error) {
+                if (error.status === 402) { this.close(); this.c.licenceRefused(error); return; }
                 this.message = { error: true, text: error.message };
             } finally {
                 this.busy = null; this.draw();
@@ -294,6 +295,7 @@
                     this.message = { text: "Removed." };
                 }
             } catch (error) {
+                if (error.status === 402) { this.close(); this.c.licenceRefused(error); return; }
                 this.message = { error: true, text: error.message };
             } finally {
                 this.busy = null; this.draw();

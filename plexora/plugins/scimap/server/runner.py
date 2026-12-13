@@ -328,6 +328,11 @@ def submit(job: Job, front: bool = False) -> Job:
     waiting on (drawing a figure), never ahead of the one already running."""
     if _stopping.is_set():
         raise RunError("interrupted", "Plexora is closing.")
+    # Every SCIMAP Pro call in Plexora is a job, so this is the one gate
+    # (owner, 2026-12-13: a SCIMAP Pro licence, no Starter).
+    from plexora.plugins.scimap.server import licence
+
+    licence.require()
     _ensure_thread()
     with _cond:
         if job.key is not None:

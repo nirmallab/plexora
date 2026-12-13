@@ -601,13 +601,14 @@
           "tool_panel_slot": "segquant/panel.html"
         },
         "active_tool_scripts": [
-          "/plugins/segquant/static/segquantApi.js?v=20261212_segquant6",
-          "/plugins/segquant/static/segquantModels.js?v=20261212_segquant6",
-          "/plugins/segquant/static/segquantPages.js?v=20261212_segquant6",
-          "/plugins/segquant/static/segquantSidebarController.js?v=20261212_segquant6"
+          "/plugins/segquant/static/segquantApi.js?v=20261213_segquant7",
+          "/plugins/segquant/static/segquantModels.js?v=20261213_segquant7",
+          "/plugins/segquant/static/segquantPages.js?v=20261213_segquant7",
+          "/plugins/segquant/static/segquantLicence.js?v=20261213_segquant7",
+          "/plugins/segquant/static/segquantSidebarController.js?v=20261213_segquant7"
         ],
         "active_tool_styles": [
-          "/plugins/segquant/static/segquant.css?v=20261212_segquant6"
+          "/plugins/segquant/static/segquant.css?v=20261213_segquant7"
         ],
         "available_tools": [
           {
@@ -746,8 +747,8 @@
         "sq_panel",
         "sq_setup",
         "sq_setup_detail",
-        "sq_setup_line",
-        "sq_setup_retry",
+        "sq_setup_open",
+        "sq_setup_title",
         "sq_steps",
         "tile_progress",
         "title",
@@ -868,10 +869,11 @@
         "/client/src/js/views/toolLoader.js?v=20261205_tabs",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261204_openspeed",
-        "/plugins/segquant/static/segquantApi.js?v=20261212_segquant6",
-        "/plugins/segquant/static/segquantModels.js?v=20261212_segquant6",
-        "/plugins/segquant/static/segquantPages.js?v=20261212_segquant6",
-        "/plugins/segquant/static/segquantSidebarController.js?v=20261212_segquant6",
+        "/plugins/segquant/static/segquantApi.js?v=20261213_segquant7",
+        "/plugins/segquant/static/segquantModels.js?v=20261213_segquant7",
+        "/plugins/segquant/static/segquantPages.js?v=20261213_segquant7",
+        "/plugins/segquant/static/segquantLicence.js?v=20261213_segquant7",
+        "/plugins/segquant/static/segquantSidebarController.js?v=20261213_segquant7",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
         "/client/src/js/services/firstView.js?v=20261111_first_load",
         "/client/src/js/services/viewSnapshot.js?v=20261004_magic_select",
@@ -942,7 +944,7 @@
         "/client/src/css/quickView.css?v=20261211_recent",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
-        "/plugins/segquant/static/segquant.css?v=20261212_segquant6"
+        "/plugins/segquant/static/segquant.css?v=20261213_segquant7"
       ],
       "tool_mounts": [
         [
@@ -956,7 +958,7 @@
       ]
     }
   },
-  "route_count": 303,
+  "route_count": 306,
   "routes": [
     "DELETE /nodes/<name>/resources/<resource_id>",
     "DELETE /project/<string:name>/layers/<path:layer_id>",
@@ -1040,6 +1042,7 @@
     "GET /plugins/segquant/api/preview/<key>/outlines.png",
     "GET /plugins/segquant/api/project",
     "GET /plugins/segquant/api/settings",
+    "GET /plugins/segquant/api/setup",
     "GET /plugins/segquant/api/status",
     "GET /plugins/segquant/static/<path:filename>",
     "GET /project/<string:name>/bundle",
@@ -1172,6 +1175,8 @@
     "POST /plugins/segquant/api/preview",
     "POST /plugins/segquant/api/recommend",
     "POST /plugins/segquant/api/run",
+    "POST /plugins/segquant/api/setup",
+    "POST /plugins/segquant/api/setup/cancel",
     "POST /project/<string:name>",
     "POST /project/<string:name>/delete",
     "POST /project/<string:name>/files_here",

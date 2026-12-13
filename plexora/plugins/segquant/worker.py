@@ -95,6 +95,16 @@ def op_hello(args):
     return out
 
 
+def op_licence(args):
+    """Whether SCIMAP Pro is licensed, as the SCIMAP Pro this worker runs reads
+    it: for a Plexora whose own Python has no SCIMAP Pro to read it with."""
+    _sm()
+    from scimappro._license import LICENSING
+
+    current = LICENSING.current(network=False)
+    return {"licensed": bool(getattr(current, "licensed", False))}
+
+
 def op_models(args):
     """Every model SCIMAP Pro knows, each with its full description."""
     sm = _sm()

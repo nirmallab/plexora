@@ -303,3 +303,35 @@ select.sq-add, .plx-dd.sq-add {
 .sq-own-row { display: flex; gap: 8px; }
 .sq-own-row input { flex: 1; }
 .sq-own-row .sq-button { height: var(--panel-control-height); }
+
+/* -- SCIMAP Pro's license and Set up segmentation (2026-12-13) ------------- */
+
+.sq-lede { color: var(--text-secondary); }
+.sq-note.is-warn { color: #fbbf24; }
+.sq-gate-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sq-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sq-stage { display: grid; grid-template-columns: 16px 1fr; align-items: center; gap: 8px; min-height: 28px;
+    font-size: var(--panel-font-meta); color: var(--text-muted); }
+.sq-stage .fas { font-size: 11px; text-align: center; }
+.sq-stage .fa-circle { font-size: 5px; }
+.sq-stage.is-running { color: var(--text-primary); }
+.sq-stage.is-running .fas { color: var(--accent-channel); }
+.sq-stage.is-done { color: var(--text-secondary); }
+.sq-stage.is-done .fas { color: #34d399; }
+.sq-stage.is-failed .fas, .sq-stage.is-cancelled .fas { color: #f87171; }
+.sq-setup-line { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sq-setup-log { max-height: 180px; overflow: auto; white-space: pre-wrap; font-size: 11px; }
+
+.sq-licence { width: min(520px, calc(100vw - 48px)); }
+.sq-licence-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; }
+.sq-licence-way { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sq-licence-way.is-column { flex-direction: column; align-items: stretch; gap: 6px; }
+.sq-licence-way strong { font-size: var(--panel-font-body, 13px); color: var(--text-primary); font-weight: 600; }
+.sq-licence-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sq-licence-row { display: flex; gap: 8px; }
+.sq-licence-key { flex: 1; font-family: var(--font-mono, ui-monospace, monospace); }
+.sq-licence-code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 15px; letter-spacing: .08em;
+    color: var(--text-primary); padding: 6px 10px; border-radius: var(--radius-control); background: var(--surface-2); }
+.sq-licence-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 12px 20px; border-top: 1px solid var(--panel-rule); }

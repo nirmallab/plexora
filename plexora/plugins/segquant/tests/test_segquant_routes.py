@@ -7,6 +7,7 @@ the pixel fallback, previews, runs, cancel, and attaching the result.
 """
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -265,3 +266,171 @@ def test_an_unknown_job_is_404(client):
     c, _ = client
     assert c.get("/plugins/segquant/api/jobs/nope").status_code == 404
     assert c.get("/plugins/segquant/api/jobs/..%2Fx").status_code == 404
+
+
+# -- SCIMAP Pro's licence (owner, 2026-12-13) -----------------------------------
+
+
+@pytest.fixture
+def unlicensed(monkeypatch):
+    """SCIMAP Pro installed here and readable, but not licensed."""
+    from plexora.plugins.scimap.server import licence
+
+    monkeypatch.setattr(licence, "gate_open", lambda: False)
+    monkeypatch.setattr(licence, "_licensing", lambda: object())
+    monkeypatch.setattr(licence, "state", lambda: {
+        "tier": "starter", "licensed": False, "limits": {}, "features": [],
+        "purchase_url": "https://example.test/buy", "trial_url": "https://example.test/trial"})
+
+
+@pytest.mark.scimappro_gate
+@pytest.mark.parametrize("path", ["preview", "run", "recommend", "models/install"])
+def test_without_a_scimappro_licence_nothing_runs(client, unlicensed, path):
+    c, _ = client
+    reply = post(c, path, region=[0, 0, 64, 64], model="instanseg-fluorescence")
+    assert reply.status_code == 402
+    body = reply.get_json()
+    assert body["kind"] == "licence"
+    assert "Segment & Quantify runs SCIMAP Pro" in body["error"]
+    assert body["licence"]["licensed"] is False
+
+
+@pytest.mark.scimappro_gate
+def test_the_status_carries_the_licence(client, unlicensed):
+    c, _ = client
+    lic = c.get("/plugins/segquant/api/status").get_json()["licence"]
+    assert lic["licensed"] is False and lic["known"] is True
+
+
+@pytest.mark.scimappro_gate
+def test_setup_asks_for_the_licence_before_downloading(client, unlicensed, monkeypatch):
+    c, _ = client
+    monkeypatch.delenv("PLEXORA_SEGMENT_PYTHON")
+    reply = c.post("/plugins/segquant/api/setup", json={})
+    assert reply.status_code == 402 and reply.get_json()["kind"] == "licence"
+
+
+@pytest.mark.scimappro_gate
+def test_with_no_scimappro_here_the_segmenting_one_says_whether_it_is_licensed(client, monkeypatch):
+    """A pip-installed Plexora cannot read SCIMAP Pro's licence; the SCIMAP Pro
+    in the segmentation Python can."""
+    from plexora.plugins.scimap.server import licence
+
+    c, _ = client
+    monkeypatch.setattr(licence, "gate_open", lambda: False)
+    monkeypatch.setattr(licence, "_licensing", lambda: None)
+    monkeypatch.setenv("FAKE_LICENSED", "0")
+    runtime.worker().stop()
+    assert post(c, "recommend", model="instanseg-fluorescence").status_code == 402
+    monkeypatch.setenv("FAKE_LICENSED", "1")
+    runtime.worker().stop()
+    assert post(c, "recommend", model="instanseg-fluorescence").status_code != 402
+
+
+# -- Set up segmentation ----------------------------------------------------------
+
+FAKE_PIP = '''
+import sys, time, os
+from pathlib import Path
+target, specs = Path(sys.argv[1]), sys.argv[2:]
+print("Collecting " + specs[0], flush=True)
+if os.environ.get("FAKE_PIP") == "fail":
+    print("ERROR: No matching distribution found for " + specs[0], flush=True)
+    sys.exit(1)
+if os.environ.get("FAKE_PIP") == "slow":
+    time.sleep(30)
+target.mkdir(parents=True, exist_ok=True)
+(target / "fakepkg").mkdir()
+(target / "fakepkg" / "__init__.py").write_text("")
+print("Downloading torch-2.10.0-cp313-none-macosx_11_0_arm64.whl (75.2 MB)", flush=True)
+print("Successfully installed torch-2.10.0", flush=True)
+'''
+
+
+@pytest.fixture
+def setting_up(client, monkeypatch, tmp_path):
+    from plexora.plugins.segquant.server import setup
+
+    script = tmp_path / "fake_pip.py"
+    script.write_text(FAKE_PIP)
+    monkeypatch.delenv("PLEXORA_SEGMENT_PYTHON")
+    monkeypatch.setattr(runtime, "_imports_here", lambda: False)
+    monkeypatch.setattr(setup, "pip_command", lambda target, specs: [sys.executable, str(script), str(target), *specs])
+    log = tmp_path / "installs.txt"
+    monkeypatch.setenv("FAKE_INSTALL_LOG", str(log))
+    runtime.worker().stop()
+    setup.reset_for_tests()
+    yield client[0], setup, log
+    setup.reset_for_tests()
+
+
+def wait_setup(c, seconds=30):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        job = c.get("/plugins/segquant/api/setup").get_json()["setup"]
+        if job and job["state"] != "running":
+            return job
+        time.sleep(0.1)
+    raise AssertionError("setup still running")
+
+
+def test_set_up_installs_checks_and_downloads_instanseg(setting_up):
+    c, setup, log = setting_up
+    before = c.get("/plugins/segquant/api/status").get_json()
+    assert before["ready"] is False and before["canSetUp"] is True
+    started = c.post("/plugins/segquant/api/setup", json={}).get_json()["setup"]
+    assert [s["key"] for s in started["stages"]] == ["install", "check", "model"]
+    job = wait_setup(c)
+    assert job["state"] == "done", job
+    assert [s["state"] for s in job["stages"]] == ["done", "done", "done"]
+    assert job["line"].startswith("Successfully installed")
+    assert (setup.site_dir() / "fakepkg" / "__init__.py").is_file()
+    assert log.read_text().split() == ["instanseg-fluorescence"]
+    after = c.get("/plugins/segquant/api/status").get_json()
+    assert after["ready"] is True and after["origin"] == "setup"
+    assert str(setup.site_dir()) in runtime.child_env()["PYTHONPATH"].split(os.pathsep)
+    assert not [p for p in setup.runtime_dir().iterdir() if p.name != "site"]
+
+
+def test_a_failed_install_keeps_the_last_good_one(setting_up, monkeypatch):
+    c, setup, _ = setting_up
+    c.post("/plugins/segquant/api/setup", json={})
+    assert wait_setup(c)["state"] == "done"
+    monkeypatch.setenv("FAKE_PIP", "fail")
+    c.post("/plugins/segquant/api/setup", json={})
+    job = wait_setup(c)
+    assert job["state"] == "failed"
+    assert job["error"].startswith("ERROR: No matching distribution")
+    assert [s["state"] for s in job["stages"]] == ["failed", "waiting", "waiting"]
+    assert setup.installed() and (setup.site_dir() / "fakepkg").is_dir()
+    assert not [p for p in setup.runtime_dir().iterdir() if p.name != "site"]
+
+
+def test_a_cancelled_install_changes_nothing(setting_up, monkeypatch):
+    c, setup, _ = setting_up
+    monkeypatch.setenv("FAKE_PIP", "slow")
+    c.post("/plugins/segquant/api/setup", json={})
+    time.sleep(0.5)
+    c.post("/plugins/segquant/api/setup/cancel", json={})
+    job = wait_setup(c, seconds=15)
+    assert job["state"] == "cancelled"
+    assert not setup.installed()
+    assert not list(setup.runtime_dir().iterdir())
+
+
+def test_setup_is_refused_from_another_computer(setting_up):
+    c, _, _ = setting_up
+    reply = c.post("/plugins/segquant/api/setup", json={}, environ_base={"REMOTE_ADDR": "10.0.0.7"})
+    assert reply.status_code == 403
+
+
+def test_what_pip_is_asked_for(monkeypatch):
+    from plexora.plugins.segquant.server import setup
+
+    monkeypatch.setattr(setup, "_has_im_here", lambda: False)
+    assert setup.requirements() == [f"scimappro[segment]>={setup.MIN_SCIMAPPRO}"]
+    monkeypatch.setattr(setup, "_has_im_here", lambda: True)
+    monkeypatch.setattr(setup, "_segment_extra", lambda: ["torch>=2.10"])
+    assert setup.requirements() == ["torch>=2.10"]
+    argv = setup.pip_command(Path("/x/site.partial"), ["torch>=2.10"])
+    assert "--target" in argv and argv[-1] == "torch>=2.10"

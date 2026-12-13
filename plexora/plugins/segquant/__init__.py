@@ -17,7 +17,7 @@ telemetry) and not `segment` (core's magic select owns `/segment/v1`).
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261212_segquant6"
+VERSION = "20261213_segquant7"
 
 
 def _blueprint():
@@ -38,6 +38,7 @@ PLUGIN = Plugin(
         "segquantApi.js",
         "segquantModels.js",
         "segquantPages.js",
+        "segquantLicence.js",
         "segquantSidebarController.js",
     ),
     styles=("segquant.css",),

@@ -53,18 +53,33 @@ class LicenceError(ValueError):
         self.code = code
 
 
+def _manifest():
+    """SCIMAP Pro's licence manifest: the copy installed with Plexora, else the
+    one Set up segmentation installed in its own package folder (a pip-installed
+    Plexora has no SCIMAP Pro of its own)."""
+    root = install.package_dir()
+    if root is not None and (root / "_license" / "manifest.json").is_file():
+        return root / "_license" / "manifest.json"
+    from plexora import paths
+
+    candidate = paths.segment_runtime_dir() / "site" / "scimappro" / "_license" / "manifest.json"
+    return candidate if candidate.is_file() else None
+
+
 @functools.lru_cache(maxsize=1)
 def _licensing():
     """`biocognia.Licensing` for SCIMAP Pro, or None when it is not installed."""
-    root = install.package_dir()
-    if root is None:
-        return None
-    manifest = root / "_license" / "manifest.json"
-    if not manifest.is_file():
+    manifest = _manifest()
+    if manifest is None:
         return None
     from biocognia import Licensing, Product
 
     return Licensing(Product.from_manifest(manifest))
+
+
+def forget():
+    """Read the manifest again (after Set up segmentation installed SCIMAP Pro)."""
+    _licensing.cache_clear()
 
 
 def _tier(current) -> str:
@@ -114,6 +129,32 @@ def state() -> dict:
         "plan": getattr(current, "plan", None),
         "watermark": "nowatermark" not in features,
     }
+
+
+#: Owner, 2026-12-13: in Plexora, Analyze and Segment & Quantify run SCIMAP Pro
+#: only under a SCIMAP Pro licence -- no Starter. A trial or a grace period
+#: counts, as `state()["licensed"]` says.
+REQUIRED_MESSAGE = ("{what} runs SCIMAP Pro, a separate product with its own license. "
+                    "Add your SCIMAP Pro license, or start a 30-day trial.")
+
+
+def gate_open() -> bool:
+    """Whether Plexora runs SCIMAP Pro here: a licence, a trial or its grace."""
+    return bool(state()["licensed"])
+
+
+def require(what: str = "Analyze"):
+    """Refuse unless SCIMAP Pro is licensed here: a `RunError` the pages answer
+    with the Add license dialog."""
+    if gate_open():
+        return None
+    current = state()
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    raise RunError("license_required", REQUIRED_MESSAGE.format(what=what),
+                   {"tier": current["tier"], "reason": "license_required"},
+                   title="Needs a SCIMAP Pro license",
+                   action={"label": "Add license", "kind": "licence"})
 
 
 def max_cells():
