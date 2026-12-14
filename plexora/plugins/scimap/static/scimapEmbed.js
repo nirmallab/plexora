@@ -2640,15 +2640,23 @@ window.ScimapEmbed = (function () {
             const m = p.meta;
             const num = (v) => Number(v || 0).toLocaleString();
             const fig = (v) => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : String(Number(Number(v).toPrecision(3))));
-            const lines = [h("b", null, num(m.n_sources) + " " + (m.from ? "cells of " + m.from : "cells") + " carry a "
-                + m.marker + " vector"), " in " + (m.image || "this image") + " (of " + num(m.n_cells) + " cells)."];
+            const lines = [h("b", null, num(m.n_sources) + " " + (m.from ? "cells of " + m.from : "cells") + " carry "
+                + (/^[aeiou]/i.test(m.marker || "") ? "an " : "a ") + m.marker + " vector"), " in " + (m.image || "this image") + " (of " + num(m.n_cells) + " cells)."];
             if (m.tested) {
                 const near = m.direction === "contact" ? "touching cells" : "neighbors";
                 lines.push(h("br"), num(m.n_in_reach) + " have " + near + " carrying " + (m.to || "the other")
                     + " to one side and are scored; " + num(m.n_toward) + " point toward them"
                     + (m.mean_score != null ? " (mean score " + (m.mean_score >= 0 ? "+" : "") + fig(m.mean_score) + ")" : "") + ".");
-                lines.push(h("br"), "Color is each scored cell's cosine to those " + near + ", after the cleaning the test does; the test averages the score over spatial blocks.");
-                if (this.polarContacts()) {
+                const contacts = this.polarContacts();
+                if (contacts) {
+                    lines.push(h("br"), "The arrows are white so the borders read.");
+                } else if (p.spec && p.spec.color === "toward") {
+                    lines.push(h("br"), "Color is each scored cell's cosine to those " + near + ", after the cleaning the test does; the test averages the score over spatial blocks.");
+                } else {
+                    lines.push(h("br"), "Color is how strongly each cell gathers " + m.marker + " to one side, weak to strong, whichever way it points."
+                        + " The test does not use it: it averages each scored cell's cosine to those " + near + " over spatial blocks (Color: Toward).");
+                }
+                if (contacts) {
                     lines.push(h("br"), num(m.n_arcs) + " stretches of shared border, each colored by " + m.marker
                         + " there against the rest of its cell's outline (log2, ±" + (m.arc_span || 1) + " at the ends)"
                         + (m.n_arcs_measured < m.n_arcs ? "; " + num(m.n_arcs - m.n_arcs_measured) + " not measured" : "") + ".");
