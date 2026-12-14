@@ -29,6 +29,9 @@ from pathlib import Path
 WORKER = Path(__file__).resolve().parent.parent / "worker.py"
 INSTALL_LINE = 'pip install "scimappro[segment]"'  # for a Python of the person's own
 IDLE_SECONDS = 600
+#: How long a cancelled preview may take to stop at a tile boundary before
+#: its worker process is ended (one CPU tile of a large model takes longer).
+CANCEL_GRACE = 3.0
 
 
 def _settings() -> dict:
@@ -60,20 +63,44 @@ def python() -> tuple[str | None, str]:
     return None, "none"
 
 
-def child_env() -> dict:
+def child_env(model: str | None = None, *, holding: list[str] | None = None,
+              extra: list[str] | None = None) -> dict:
+    """The environment of a segmentation child: SCIMAP Pro's runtime first, then
+    the model packs Plexora installed (packs.py) -- the one `model` needs when two
+    conflict -- then `extra`."""
     env = dict(os.environ)
     first = [os.environ.get("PLEXORA_SEGMENT_PYTHONPATH", "").strip()]
     if python()[1] == "setup":
         from plexora.plugins.segquant.server import setup
 
         first.append(str(setup.site_dir()))
-    first = [p for p in first if p]
+    first.extend(pack_paths(model, holding))
+    first.extend(extra or [])
+    first = [p for p in dict.fromkeys(first) if p]
     if first:
         env["PYTHONPATH"] = os.pathsep.join([*first, *([env["PYTHONPATH"]] if env.get("PYTHONPATH") else [])])
     env.setdefault("PYTHONUNBUFFERED", "1")
     # The worker renders nothing; SCIMAP Pro must not try a notebook widget.
     env.setdefault("MPLBACKEND", "Agg")
     return env
+
+
+def pack_paths(model: str | None = None, holding: list[str] | None = None) -> list[str]:
+    try:
+        from plexora.plugins.segquant.server import packs
+
+        return packs.paths_for(model, holding)
+    except Exception:  # noqa: BLE001 - a broken pack folder must not stop InstanSeg
+        return []
+
+
+def _model_of(args: dict | None) -> str | None:
+    """The model a request runs, where it names one."""
+    args = args or {}
+    if args.get("model"):
+        return args["model"]
+    trials = args.get("trials") or []
+    return (trials[0] or {}).get("model") if trials and isinstance(trials[0], dict) else None
 
 
 def popen_kwargs() -> dict:
@@ -109,10 +136,13 @@ class Worker:
         self._python = None
         self._hello = None
         self._generation = {}
+        self._paths: list[str] = []
+        self._running: tuple[int, str | None] | None = None  # (request id, supersede key)
+        self._cancelled: int | None = None
 
     # -- lifecycle ----------------------------------------------------------
 
-    def _start(self):
+    def _start(self, model: str | None = None):
         exe, origin = python()
         if exe is None:
             raise WorkerError("Segmentation is not set up: no Python with SCIMAP Pro and torch.",
@@ -120,7 +150,8 @@ class Worker:
         self._proc = subprocess.Popen(
             [exe, str(WORKER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL if not os.environ.get("PLEXORA_SEGMENT_DEBUG") else None,
-            text=True, bufsize=1, env=child_env(), **popen_kwargs())
+            text=True, bufsize=1, env=child_env(model, holding=self._paths), **popen_kwargs())
+        self._paths = pack_paths(model, self._paths)
         self._python = (exe, origin)
         self._hello = None
 
@@ -160,37 +191,75 @@ class Worker:
         with self._lock:
             if supersede and self._generation.get(supersede) is not token:
                 raise WorkerError("A newer request replaced this one.", "Superseded")
-            if not self.alive() or python() != self._python:
+            model = _model_of(args)
+            # A model whose pack is not on this worker's path (newly installed,
+            # or Cellpose 3 while Cellpose 4 is loaded) needs a fresh worker.
+            swap = bool(model) and pack_paths(model, self._paths) != self._paths
+            if not self.alive() or python() != self._python or swap:
                 self.stop()
-                self._start()
+                self._start(model)
             ident = next(self._ids)
             self._used = time.monotonic()
+            self._running, self._cancelled = (ident, supersede), None
             try:
-                self._proc.stdin.write(json.dumps({"id": ident, "op": op, "args": args or {}}) + "\n")
-                self._proc.stdin.flush()
-            except (BrokenPipeError, OSError) as error:
-                self.stop()
-                raise WorkerError(f"The segmentation worker stopped: {error}", "WorkerDied") from error
-            deadline = time.monotonic() + timeout
-            while True:
-                line = self._proc.stdout.readline()
-                if not line:
-                    code = self._proc.poll()
-                    self.stop()
-                    raise WorkerError(f"The segmentation worker stopped (exit {code}).", "WorkerDied")
                 try:
-                    reply = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if reply.get("id") == ident:
-                    break
-                if time.monotonic() > deadline:  # pragma: no cover - a stuck worker
+                    self._proc.stdin.write(json.dumps({"id": ident, "op": op, "args": args or {}}) + "\n")
+                    self._proc.stdin.flush()
+                except (BrokenPipeError, OSError) as error:
                     self.stop()
-                    raise WorkerError("The segmentation worker did not answer.", "Timeout")
+                    raise WorkerError(f"The segmentation worker stopped: {error}", "WorkerDied") from error
+                deadline = time.monotonic() + timeout
+                while True:
+                    line = self._proc.stdout.readline()
+                    if not line:
+                        code = self._proc.poll()
+                        self.stop()
+                        if self._cancelled == ident:
+                            raise WorkerError("Cancelled.", "Cancelled")
+                        raise WorkerError(f"The segmentation worker stopped (exit {code}).", "WorkerDied")
+                    try:
+                        reply = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if reply.get("id") == ident:
+                        break
+                    if time.monotonic() > deadline:  # pragma: no cover - a stuck worker
+                        self.stop()
+                        raise WorkerError("The segmentation worker did not answer.", "Timeout")
+            finally:
+                self._running = None
             self._used = time.monotonic()
         if not reply.get("ok"):
+            if self._cancelled == ident or reply.get("type") == "Cancelled":
+                raise WorkerError("Cancelled.", "Cancelled")
             raise WorkerError(reply.get("error") or "failed", reply.get("type") or "RuntimeError")
         return reply.get("result")
+
+    def cancel(self, key: str, *, grace: float = CANCEL_GRACE) -> bool:
+        """Stop the request filed under `key`, and any still queued behind it.
+
+        A queued one gives up as `Superseded`. The running one is asked first
+        (the caller writes its cancel file; SCIMAP Pro stops at the next tile);
+        if it has not answered within `grace` seconds the worker process is
+        ended, and the next request starts a fresh one. Returns whether a
+        request under `key` was running."""
+        self._generation[key] = object()
+        running = self._running
+        if running is None or running[1] != key:
+            return False
+        ident = running[0]
+        self._cancelled = ident
+
+        def end():
+            if self._running and self._running[0] == ident:
+                proc = self._proc
+                if proc is not None and proc.poll() is None:
+                    proc.kill()
+
+        timer = threading.Timer(grace, end)
+        timer.daemon = True
+        timer.start()
+        return True
 
     def hello(self) -> dict:
         if self._hello is None or not self.alive():

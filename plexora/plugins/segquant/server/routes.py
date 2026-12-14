@@ -12,7 +12,9 @@ import json
 import logging
 import os
 import shutil
+import threading
 import time
+import uuid
 from pathlib import Path
 
 from flask import Blueprint, Response, request
@@ -183,10 +185,60 @@ def settings():
 
 @segquant_bp.route("/api/models")
 def models():
+    from plexora.plugins.segquant.server import packs
+
     try:
-        return json_response({"models": runtime.models(refresh=bool(request.args.get("refresh")))})
+        listed = runtime.models(refresh=bool(request.args.get("refresh")))
     except runtime.WorkerError as error:
         return _worker_error(error)
+    return json_response({"models": [{**m, "get": packs.describe(m)} for m in listed], "getting": packs.snapshot()})
+
+
+# One click for a listed model SCIMAP Pro does not download (packs.py). The tick
+# on the page ("I have a licence to use these weights") is required; a DeepCell
+# token, for CellSAM, lives only in the child that downloads with it.
+
+
+@segquant_bp.route("/api/models/get", methods=["GET"])
+def model_get_state():
+    from plexora.plugins.segquant.server import packs
+
+    return json_response({"getting": packs.snapshot()})
+
+
+@segquant_bp.route("/api/models/get", methods=["POST"])
+def model_get():
+    from plexora.plugins.segquant.server import packs
+
+    refused = _unlicensed()
+    if refused is not None:
+        return refused
+    body = _body()
+    if body.get("haveLicence") is not True:
+        return _error("Tick that you have a licence to use these weights first.")
+    try:
+        model = next(m for m in runtime.models() if m["id"] == body.get("model"))
+    except StopIteration:
+        return _error(f"no model {body.get('model')!r}", 404)
+    except runtime.WorkerError as error:
+        return _worker_error(error)
+    offer = packs.describe(model)
+    if not offer.get("oneClick"):
+        return _error(offer.get("manual") or "This model is installed by hand: follow the steps.")
+    token = (body.get("token") or "").strip() or None
+    if offer.get("token") and not token:
+        return _error(f"{offer['token']['name']} needed.")
+    try:
+        return json_response({"getting": packs.start(model, token)})
+    except RuntimeError as error:
+        return _error(str(error), 409)
+
+
+@segquant_bp.route("/api/models/get/cancel", methods=["POST"])
+def model_get_cancel():
+    from plexora.plugins.segquant.server import packs
+
+    return json_response({"getting": packs.cancel()})
 
 
 @segquant_bp.route("/api/models/<op>", methods=["POST"])
@@ -253,16 +305,34 @@ def _run_args(info: dict, body: dict) -> dict:
     }
     pixel = info.get("pixelSize")
     grow = body.get("cellExpansion")
-    if pixel:
+    growing = grow not in (None, "", 0) and args["target"] in ("nuclei", "auto")
+    # The model scale (Auto-optimise's scale check): the pixel size the model
+    # is told, so it resizes the image as if nuclei were that size. Only the
+    # model sees it: Grow is turned into pixels at the image's own size, and
+    # the run's measurements keep the image's own size (quantPixelSize).
+    model_scale = _positive(body.get("modelPixelSize"))
+    if model_scale:
+        args["pixelSize"] = model_scale
+        if growing:
+            args["cellExpansion"] = f"{float(grow) / pixel:g}px" if pixel else f"{float(grow):g}px"
+    elif pixel:
         args["pixelSize"] = pixel
-        if grow not in (None, "", 0) and args["target"] in ("nuclei", "auto"):
+        if growing:
             args["cellExpansion"] = float(grow)
     else:
-        if grow not in (None, "", 0) and args["target"] in ("nuclei", "auto"):
+        if growing:
             args["cellExpansion"] = f"{float(grow):g}px"
     if body.get("acknowledgeLicence"):
         args["acknowledgeLicence"] = body["acknowledgeLicence"]
     return args
+
+
+def _positive(value) -> float | None:
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
 
 
 def _clip_region(info: dict, region) -> list[int]:
@@ -313,29 +383,287 @@ def preview():
     except (ValueError, TypeError) as error:
         return _error(str(error) or "Give the area to preview as x0, y0, x1, y1.")
     args = _run_args(info, body)
-    key_source = {k: v for k, v in args.items() if k != "acknowledgeLicence"}
-    key_source.update(region=region, stamp=_stamp(info["image"]))
-    key = hashlib.sha1(json.dumps(key_source, sort_keys=True, default=str).encode()).hexdigest()[:16]
-    folder = _cache_root() / _safe(info["project"]) / key
+    key, key_source, folder = _preview_key(info, args, region)
     meta_path = folder / "preview.json"
     if meta_path.exists():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         return json_response({**meta, "cached": True})
-    worker_args = dict(args, region=region, out=str(folder))
+    # One cancel file per request (written only by a cancel), so a stop meant
+    # for this preview never lands on the next one.
+    cancel = _cache_root() / _safe(info["project"]) / "_cancel" / uuid.uuid4().hex
+    with _preview_lock:
+        _preview_cancels.setdefault(info["project"], set()).add(cancel)
+    worker_args = dict(args, region=region, out=str(folder), cancel=str(cancel))
     try:
         result = runtime.worker().call("preview", worker_args, supersede=f"preview:{info['project']}")
     except runtime.WorkerError as error:
         shutil.rmtree(folder, ignore_errors=True)
+        if error.kind == "Cancelled":
+            return json_response({"cancelled": True})
         return _worker_error(error)
-    pixel = result.get("pixel") or {"value": info.get("pixelSize"), "source": "image" if info.get("pixelSize") else "none",
-                                     "units": "um" if info.get("pixelSize") else "px"}
-    meta = {"key": key, "region": result.get("region") or region, "requested": body.get("region"),
+    finally:
+        with _preview_lock:
+            _preview_cancels.get(info["project"], set()).discard(cancel)
+        cancel.unlink(missing_ok=True)
+    return json_response(_preview_record(info, key, key_source, folder, region, result, body.get("region")))
+
+
+#: The cancel file of every preview still in flight, by project.
+_preview_cancels: dict[str, set[Path]] = {}
+_preview_lock = threading.Lock()
+
+
+@segquant_bp.route("/api/preview/cancel", methods=["POST"])
+def preview_cancel():
+    """Stop this project's preview: the running one at SCIMAP Pro's next tile
+    (or its worker after a few seconds), and any queued behind it."""
+    try:
+        info = project.describe(_datasource(_body()))
+    except KeyError as error:
+        return _error(f"unknown project: {error}", 404)
+    with _preview_lock:
+        pending = list(_preview_cancels.get(info["project"], ()))
+    for path in pending:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("cancel", encoding="utf-8")
+    running = runtime.worker().cancel(f"preview:{info['project']}")
+    return json_response({"ok": True, "running": running})
+
+
+def _preview_key(info: dict, args: dict, region: list[int]):
+    """A preview's key, what it was made from, and its folder in the cache."""
+    key_source = {k: v for k, v in args.items() if k != "acknowledgeLicence"}
+    key_source.update(region=region, stamp=_stamp(info["image"]))
+    key = hashlib.sha1(json.dumps(key_source, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    return key, key_source, _cache_root() / _safe(info["project"]) / key
+
+
+def _preview_record(info, key, key_source, folder, region, result, requested=None) -> dict:
+    """Write preview.json for a finished preview and return it."""
+    own = info.get("pixelSize")
+    pixel = result.get("pixel") or {"value": own, "source": "image" if own else "none",
+                                     "units": "um" if own else "px"}
+    # Sizes are in the image's own micrometres, also when the model was told
+    # another scale; an estimated size stands in only when the image has none.
+    size = own or (pixel.get("value") if pixel.get("units") != "px" else None)
+    meta = {"key": key, "region": result.get("region") or region, "requested": requested,
             "seconds": result.get("seconds"), "tilesComputed": result.get("tilesComputed"),
             "tilesReused": result.get("tilesReused"), "pixel": pixel, "pixelUnits": pixel.get("units") == "px",
-            "stats": outlines.stats(folder, pixel.get("value") if pixel.get("units") != "px" else None),
-            "settings": key_source, "at": time.time()}
-    meta_path.write_text(json.dumps(meta), encoding="utf-8")
-    return json_response(meta)
+            "stats": outlines.stats(folder, size), "settings": key_source, "at": time.time()}
+    (folder / "preview.json").write_text(json.dumps(meta), encoding="utf-8")
+    return meta
+
+
+# -- Auto-optimise ------------------------------------------------------------------
+#
+# A proposal under review (doc "Segment & Quantify: settings from your
+# clicks", section "Without marks: Auto-optimise"); the numbers below are
+# starting points from two images, not settled.
+
+#: The file's pixel size and the nuclei's estimate disagree when they differ
+#: by more than this share.
+SCALE_DISAGREE = 0.2
+#: Seed thresholds tried, highest first; 0.4 is the floor until a check for
+#: false objects exists.
+SEEDS = (0.7, 0.6, 0.5, 0.4)
+#: Coverage must rise by at least this much from one seed to the next for
+#: the lower seed to be worth it.
+PLATEAU = 0.01
+
+
+def _optimise_folder(info: dict) -> Path:
+    return _cache_root() / _safe(info["project"]) / "_optimise"
+
+
+def choose_seed(sweep: list[dict]) -> tuple[dict, bool]:
+    """The highest seed after which coverage stops rising.
+
+    `sweep` is ordered by seed, highest first, each with `coverage`. Returns
+    the chosen trial and whether coverage was still rising at the last one.
+    """
+    for here, lower in zip(sweep, sweep[1:]):
+        if lower["coverage"] - here["coverage"] < PLATEAU:
+            return here, False
+    return sweep[-1], True
+
+
+def scale_check(file_size: float | None, estimate: dict) -> dict:
+    """Whether the model should see the image at the nuclei's scale."""
+    value = estimate.get("value") if estimate.get("ok") else None
+    out = {"file": file_size, "estimate": estimate.get("value"), "ok": bool(estimate.get("ok")),
+           "reason": estimate.get("reason") or "", "channel": estimate.get("channel"), "differs": False}
+    if file_size and value:
+        out["differs"] = abs(value / file_size - 1) > SCALE_DISAGREE
+    return out
+
+
+def _model_seed(body: dict) -> tuple[float | None, float | None]:
+    """The seed threshold the page uses now, and the model's default."""
+    try:
+        model = _model(runtime.models(), body.get("model") or DEFAULT_MODEL) or {}
+    except runtime.WorkerError:
+        model = {}
+    param = next((p for p in model.get("params") or [] if p.get("name") == "seedThreshold"), None)
+    if param is None:
+        return None, None
+    default = param.get("default")
+    current = (body.get("modelParams") or {}).get("seedThreshold")
+    return float(current if current is not None else default), default
+
+
+@segquant_bp.route("/api/optimise", methods=["POST"])
+def optimise():
+    """Auto-optimise on one preview's area: the scale check, then a seed sweep.
+
+    Every trial is kept as an ordinary preview, so the page can compare and
+    apply without segmenting again. Nothing is applied here.
+    """
+    refused = _unlicensed()
+    if refused is not None:
+        return refused
+    body = _body()
+    try:
+        info = project.describe(_datasource(body))
+    except KeyError as error:
+        return _error(f"unknown project: {error}", 404)
+    blocking = [p for p in info.get("problems", []) if p["kind"] in ("no-image", "node", "multi")]
+    if blocking:
+        return _error(blocking[0]["text"])
+    try:
+        region = _clip_region(info, body.get("region") or [])
+    except (ValueError, TypeError) as error:
+        return _error(str(error) or "Preview an area first.")
+    current_seed, default_seed = _model_seed(body)
+    if current_seed is None:
+        return _error("Auto-optimize settings works with InstanSeg only, for now.", 422, kind="Unsupported")
+
+    work = _optimise_folder(info)
+    work.mkdir(parents=True, exist_ok=True)
+    cancel, progress = work / "CANCEL", work / "progress.json"
+    cancel.unlink(missing_ok=True)
+    progress.unlink(missing_ok=True)
+    common = {"image": info["image"], "markers": info["channels"], "channels": body.get("channels")}
+    worker = runtime.worker()
+
+    # 1. Scale: only when the image states a size; without one SCIMAP Pro
+    #    already works from the nuclei's estimate.
+    current_scale = _positive(body.get("modelPixelSize")) or info.get("pixelSize")
+    scale = {"file": info.get("pixelSize"), "estimate": None, "ok": False, "reason": "", "differs": False}
+    if info.get("pixelSize"):
+        try:
+            found = worker.call("scale", common)
+        except runtime.WorkerError as error:
+            return _worker_error(error)
+        scale = scale_check(info.get("pixelSize"), found.get("estimate") or {})
+    sweep_scale = scale["estimate"] if scale["differs"] else current_scale
+
+    # 2. The trials: the current settings, then the sweep at the chosen scale.
+    def trial(seed, model_scale, role):
+        params = dict(body.get("modelParams") or {}, seedThreshold=seed)
+        settings = dict(body, modelParams=params)
+        settings.pop("modelPixelSize", None)
+        if model_scale and model_scale != info.get("pixelSize"):
+            settings["modelPixelSize"] = model_scale
+        args = _run_args(info, settings)
+        key, key_source, folder = _preview_key(info, args, region)
+        return {"key": key, "keySource": key_source, "out": str(folder), "args": args, "role": role,
+                "seed": seed, "modelPixelSize": settings.get("modelPixelSize"), "settings": settings}
+
+    # The grid's rows: the sweep at the chosen scale; when the scale check
+    # disagrees, the same sweep at the scale used now as well, so the person
+    # sees what the scale does.
+    scales = [sweep_scale] if not scale["differs"] else [current_scale, sweep_scale]
+    plan = [trial(current_seed, current_scale, "current")]
+    rows = []
+    for row_scale in scales:
+        trials = [trial(seed, row_scale, "sweep") for seed in SEEDS]
+        rows.append({"scale": row_scale, "nuclei": row_scale == scale["estimate"] and scale["differs"],
+                     "keys": [t["key"] for t in trials]})
+        plan += trials
+    unique = {}
+    for t in plan:
+        unique.setdefault(t["key"], t)
+    try:
+        result = worker.call("trials", {
+            **common, "region": region, "cancel": str(cancel), "progress": str(progress),
+            "stainOut": str(work / "stain.npy"),
+            "trials": [{"key": t["key"], "out": t["out"], "args": t["args"]} for t in unique.values()],
+        })
+    except runtime.WorkerError as error:
+        return _worker_error(error)
+    scored = {row["key"]: row for row in result.get("trials") or []}
+    for t in unique.values():
+        row = scored.get(t["key"])
+        if row and row.get("result"):
+            _preview_record(info, t["key"], t["keySource"], Path(t["out"]), region, row["result"])
+    if result.get("cancelled"):
+        return json_response({"cancelled": True, "region": region})
+
+    def public(t):
+        row = scored.get(t["key"]) or {}
+        return {"key": t["key"], "role": t["role"], "seed": t["seed"], "modelPixelSize": t["modelPixelSize"],
+                "objects": row.get("objects"), "coverage": row.get("coverage"), "scoredOn": row.get("scoredOn")}
+
+    current = public(plan[0])
+    by_key = {t["key"]: t for t in plan}
+    grid = [{"scale": row["scale"], "nuclei": row["nuclei"],
+             "trials": [public(by_key[k]) for k in row["keys"]]} for row in rows]
+    sweep = grid[-1]["trials"]          # the row at the chosen scale
+    chosen, rising = choose_seed(sweep)
+    better = chosen["key"] != current["key"] and (chosen["coverage"] or 0) > (current["coverage"] or 0)
+    return json_response({
+        "cancelled": False, "region": region, "channel": result.get("channel"),
+        "scale": scale, "current": current, "sweep": sweep, "grid": grid, "defaultSeed": default_seed,
+        "suggestion": chosen if better else None, "stillRising": rising,
+        "stamp": int(time.time()),
+        "rules": {"scaleDisagree": SCALE_DISAGREE, "seeds": list(SEEDS), "plateau": PLATEAU},
+    })
+
+
+@segquant_bp.route("/api/optimise/stain.png")
+def optimise_stain():
+    """The nuclear stain of the last Auto-optimize area, as the grid shows it."""
+    from PIL import Image
+
+    try:
+        info = project.describe(_datasource())
+    except KeyError as error:
+        return _error(f"unknown project: {error}", 404)
+    path = _optimise_folder(info) / "stain.npy"
+    if not path.exists():
+        return _error("Run Auto-optimize settings first.", 404)
+    import io
+
+    import numpy as np
+
+    buffer = io.BytesIO()
+    Image.fromarray(np.load(path), "L").save(buffer, format="PNG", compress_level=3)
+    return Response(buffer.getvalue(), mimetype="image/png", headers={"Cache-Control": "no-store"})
+
+
+@segquant_bp.route("/api/optimise/progress")
+def optimise_progress():
+    try:
+        info = project.describe(_datasource())
+    except KeyError as error:
+        return _error(f"unknown project: {error}", 404)
+    path = _optimise_folder(info) / "progress.json"
+    try:
+        return json_response(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return json_response({"done": 0, "total": None, "state": "starting"})
+
+
+@segquant_bp.route("/api/optimise/cancel", methods=["POST"])
+def optimise_cancel():
+    try:
+        info = project.describe(_datasource(_body()))
+    except KeyError as error:
+        return _error(f"unknown project: {error}", 404)
+    folder = _optimise_folder(info)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "CANCEL").write_text("cancel", encoding="utf-8")
+    return json_response({"ok": True})
 
 
 @segquant_bp.route("/api/preview/<key>/outlines.png")
@@ -366,7 +694,11 @@ def planned_outputs():
         return _error(f"unknown project: {error}", 404)
     if not info.get("image"):
         return _error("This project has no image.")
-    return json_response(project.outputs(info["project"], info["image"], body.get("folder")))
+    try:
+        stem = project.clean_stem(body.get("name"))
+    except ValueError as error:
+        return _error(str(error))
+    return json_response(project.outputs(info["project"], info["image"], body.get("folder"), stem=stem))
 
 
 @segquant_bp.route("/api/run", methods=["POST"])
@@ -384,14 +716,26 @@ def run():
         return _error(blocking[0]["text"])
     if runtime.python()[0] is None:
         return _error("Segmentation is not set up.", 409, kind="NotSetUp", install=runtime.INSTALL_LINE)
-    planned = project.outputs(info["project"], info["image"], body.get("folder"))
+    if body.get("scope") == "dataset":
+        return _run_dataset(info, body)
+    try:
+        stem = project.clean_stem(body.get("name"))
+    except ValueError as error:
+        return _error(str(error))
+    job_id = jobs.submit(_run_spec(info, body, stem=stem))
+    return json_response(jobs.get(job_id))
+
+
+def _run_spec(info: dict, body: dict, stem: str | None = None) -> dict:
+    """One image's run, as the worker reads it from job.json."""
+    planned = project.outputs(info["project"], info["image"], body.get("folder"), stem=stem)
     args = _run_args(info, body)
     model_id = args["model"]
     label = f"{_safe(model_id)[:40]}-{time.strftime('%Y%m%d-%H%M%S')}"
     store_dir = (planned["folder"] if planned["maskFormat"] in ("zarr", "both")
                  else str(project.working_root(info["project"])))
     measure = body.get("measure") or {}
-    spec = {
+    return {
         **args,
         "project": info["project"],
         "label": label,
@@ -409,9 +753,72 @@ def run():
         "statistics": measure.get("statistics") or ["mean", "sum"],
         "percentiles": measure.get("percentiles") or None,
         "planned": planned,
+        "batch": body.get("batch"),
     }
-    job_id = jobs.submit(spec)
-    return json_response(jobs.get(job_id))
+
+
+def _channel_names(channels) -> list[str]:
+    if isinstance(channels, str):
+        return [] if channels == "auto" else [channels]
+    out = []
+    for item in channels or []:
+        out.extend(_channel_names(item))
+    return out
+
+
+def _run_dataset(info: dict, body: dict):
+    """The same settings on every image of the project's dataset, one run each,
+    one after another. Each image's files go beside it (or in the chosen
+    folder), named after it; each run attaches to its own project."""
+    dataset = info.get("dataset")
+    if not dataset:
+        return _error("This image is not in a dataset.")
+    batch_id = jobs.new_batch_id()
+    body = dict(body, batch=batch_id)
+    wanted = _channel_names(body.get("channels"))
+    job_ids, skipped = [], []
+    for name in dataset["projects"]:
+        try:
+            other = info if name == info["project"] else project.describe(name)
+        except KeyError:
+            skipped.append({"project": name, "reason": "The project is gone."})
+            continue
+        blocking = [p for p in other.get("problems", []) if p["kind"] in ("no-image", "node", "multi", "approx")]
+        if blocking:
+            skipped.append({"project": name, "reason": blocking[0]["text"]})
+            continue
+        missing = [c for c in wanted if c not in (other.get("channels") or [])]
+        if missing:
+            skipped.append({"project": name, "reason": f"It has no {', '.join(missing)} channel."})
+            continue
+        job_ids.append(jobs.submit(_run_spec(other, body)))
+    if not job_ids:
+        return _error("No image of this dataset can run with these settings.", skipped=skipped)
+    jobs.save_batch(batch_id, dataset, job_ids, skipped, started_from=info["project"])
+    return json_response(jobs.batch(batch_id))
+
+
+@segquant_bp.route("/api/batches")
+def batch_active():
+    """{batch}: the dataset run still going that holds ?datasource=, or null."""
+    name = request.args.get("datasource") or ""
+    return json_response({"batch": jobs.active_batch(name) if name else None})
+
+
+@segquant_bp.route("/api/batches/<batch_id>")
+def batch_state(batch_id):
+    try:
+        return json_response(jobs.batch(batch_id))
+    except KeyError:
+        return _error("unknown dataset run", 404)
+
+
+@segquant_bp.route("/api/batches/<batch_id>/cancel", methods=["POST"])
+def batch_cancel(batch_id):
+    try:
+        return json_response(jobs.cancel_batch(batch_id))
+    except KeyError:
+        return _error("unknown dataset run", 404)
 
 
 @segquant_bp.route("/api/jobs")
@@ -452,3 +859,7 @@ def job_use(job_id):
     except (KeyError, ValueError) as error:
         return _error(str(error), 422)
     return json_response({"ok": True, **record})
+
+
+from plexora.plugins.segquant.server import edit_routes  # noqa: E402,F401 - mask correction and Revert (edit_routes.py)
+from plexora.plugins.segquant.server import train_routes  # noqa: E402,F401 - Fine-tune model (train_routes.py)

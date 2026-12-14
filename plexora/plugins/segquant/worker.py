@@ -16,6 +16,8 @@ Two modes.
     python worker.py --run DIR  one run: reads DIR/job.json, writes
                                 DIR/status.json as it goes, stops when
                                 DIR/CANCEL appears, and leaves DIR/result.json.
+                                A job of kind "train" collects its boxes into
+                                a training set and fine-tunes a model on it.
 
 SCIMAP Pro prints its progress; the protocol owns stdout, so everything else
 is sent to stderr.
@@ -220,10 +222,24 @@ def _store_pixel(store: Path, label: str) -> dict:
 
 
 def op_preview(args):
-    """Segment one region and leave its labels in args["out"] as .npy files."""
+    """Segment one region and leave its labels in args["out"] as .npy files.
+
+    A file at args["cancel"] stops it at SCIMAP Pro's next tile (`Cancelled`)."""
+    sm = _sm()
+    if not args.get("cancel"):
+        return _preview_into(sm, args)
+    from scimappro._exec.cancel import Cancelled, cancelScope
+
+    cancel = Path(args["cancel"])
+    with cancelScope(sentinel=cancel):
+        if cancel.exists():
+            raise Cancelled("cancelled")
+        return _preview_into(sm, args)
+
+
+def _preview_into(sm, args):
     import numpy as np
 
-    sm = _sm()
     out = Path(args["out"])
     out.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
@@ -253,7 +269,365 @@ def op_preview(args):
     }
 
 
-OPS = {name[3:]: fn for name, fn in globals().items() if name.startswith("op_")}
+# -- Auto-optimise ------------------------------------------------------------------
+
+
+def _nuclear_index(source, channels=None):
+    """The nuclear stain's channel: the first channel the person put on the
+    model's first input (InstanSeg's is the nucleus), else SCIMAP Pro's guess."""
+    from scimappro._segment.scale import nuclearChannel
+
+    first = channels[0] if isinstance(channels, (list, tuple)) and channels else None
+    if isinstance(first, (list, tuple)):
+        first = first[0] if first else None
+    names = [str(n) for n in source.channelNames]
+    if isinstance(first, str) and first in names:
+        return names.index(first)
+    return nuclearChannel(source)
+
+
+def op_scale(args):
+    """The pixel size the nuclei imply, beside the one the file states."""
+    from scimappro._pixels import openPixels
+    from scimappro._segment.scale import estimatePixelSize
+
+    _sm()
+    source = openPixels(args["image"], markers=args.get("markers"))
+    index = _nuclear_index(source, args.get("channels"))
+    estimate = estimatePixelSize(source, channel=index)
+    return {"file": getattr(source, "pixelSize", None), "estimate": estimate}
+
+
+def _otsu(values):
+    """Otsu's threshold over a 256-bin histogram (numpy only)."""
+    import numpy as np
+
+    values = values[np.isfinite(values)]
+    if values.size == 0 or values.min() == values.max():
+        return float(values.max()) if values.size else 0.0
+    counts, edges = np.histogram(values, bins=256)
+    centres = (edges[:-1] + edges[1:]) / 2
+    weight1 = np.cumsum(counts)
+    weight2 = weight1[-1] - weight1
+    mean1 = np.cumsum(counts * centres) / np.maximum(weight1, 1)
+    total = (counts * centres).sum()
+    mean2 = (total - np.cumsum(counts * centres)) / np.maximum(weight2, 1)
+    between = weight1 * weight2 * (mean1 - mean2) ** 2
+    return float(centres[int(np.argmax(between[:-1]))])
+
+
+def op_trials(args):
+    """Segment the same region at several settings and score each one.
+
+    Each trial is written exactly as a preview is, into its own folder, so
+    the page can show it and a later preview of those settings is a cache
+    hit. The score is stain coverage: the share of the nuclear stain above
+    Otsu's threshold that falls inside a found nucleus. A folder that already
+    holds a preview is scored without segmenting again.
+
+    `progress` names a file rewritten after each trial; a file at `cancel`
+    stops the trials, between them and inside SCIMAP Pro's own stages.
+    """
+    import numpy as np
+    from scimappro._exec.cancel import Cancelled, cancelScope
+    from scimappro._pixels import openPixels
+
+    sm = _sm()
+    trials = args["trials"]
+    progress = Path(args["progress"]) if args.get("progress") else None
+    cancel = Path(args["cancel"])
+    x0, y0, x1, y1 = (int(v) for v in args["region"])
+    source = openPixels(args["image"], markers=args.get("markers"))
+    index = _nuclear_index(source, args.get("channels"))
+    if index is None:
+        raise ValueError("No nuclear stain recognised, so there is nothing to score the settings against.")
+    stain = np.asarray(source.read([index], y0, y1, x0, x1)[0], dtype=np.float64)
+    foreground = stain > _otsu(stain)
+    total = int(foreground.sum())
+    if total == 0:
+        raise ValueError("This area holds no nuclear stain above background.")
+    if args.get("stainOut"):
+        # The stain the trials are judged on, as the page's grid shows it:
+        # contrast stretched between the 1st and 99.8th percentiles.
+        low, high = np.percentile(stain, (1, 99.8))
+        picture = np.clip((stain - low) / max(high - low, 1e-9), 0, 1)
+        target = Path(args["stainOut"])
+        part = target.with_name(target.name + ".part")
+        with open(part, "wb") as handle:
+            np.save(handle, (picture * 255).astype(np.uint8))
+        os.replace(part, target)
+
+    def tell(done, state="running"):
+        if progress is None:
+            return
+        part = progress.with_suffix(".part")
+        part.write_text(json.dumps({"done": done, "total": len(trials), "state": state}), encoding="utf-8")
+        os.replace(part, progress)
+
+    out = []
+    tell(0)
+    try:
+        with cancelScope(sentinel=cancel):
+            for n, trial in enumerate(trials):
+                if cancel.exists():
+                    raise Cancelled("cancelled")
+                folder = Path(trial["out"])
+                result = None
+                if not (folder / "nuclei.npy").exists() and not (folder / "cells.npy").exists():
+                    result = _preview_into(sm, dict(trial["args"], region=[x0, y0, x1, y1], out=str(folder)))
+                name = "nuclei.npy" if (folder / "nuclei.npy").exists() else "cells.npy"
+                labels = np.load(folder / name, mmap_mode="r")
+                h, w = min(labels.shape[0], foreground.shape[0]), min(labels.shape[1], foreground.shape[1])
+                covered = int((foreground[:h, :w] & (labels[:h, :w] > 0)).sum())
+                ids = np.unique(labels)
+                out.append({"key": trial["key"], "result": result, "scoredOn": name[:-4],
+                            "objects": int(ids.size - (1 if ids.size and ids[0] == 0 else 0)),
+                            "coverage": round(covered / total, 4)})
+                tell(n + 1)
+    except Cancelled:
+        tell(len(out), "cancelled")
+        return {"cancelled": True, "trials": out, "channel": str(source.channelNames[index])}
+    tell(len(out), "done")
+    return {"cancelled": False, "trials": out, "channel": str(source.channelNames[index])}
+
+
+# -- mask correction ------------------------------------------------------------
+#
+# Review > Correct the masks (server/edit.py). One Apply is one op_edit: SCIMAP
+# Pro's editMask on the run's store, quantify again (update= when the earlier
+# table can be traced), the table file rewritten in its own format, and a TIFF
+# run's TIFFs exported again in place.
+
+
+def _edit_store(sm, args):
+    """(store, imported): the run's mask store; for a TIFF run, whose store
+    was deleted after the run, one imported from its TIFFs into args["work"]
+    the first time and reused after."""
+    import shutil
+
+    given = args.get("store")
+    if given and Path(given).exists():
+        return Path(given), False
+    work = Path(args["work"])
+    found = sorted(work.glob("*.masks.zarr"))
+    if found:
+        return found[0], False
+    label = args["label"]
+    staging = work / ".import"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    path = None
+    for target in ("cells", "nuclei"):
+        tiff = args.get(target)
+        if tiff and Path(tiff).exists():
+            path = sm.im.importMask(tiff, str(staging), image=args["image"], label=label, target=target,
+                                    verbose=False, progress=False)
+    if path is None:
+        raise ValueError("This run's masks are no longer on disk, so there is nothing to correct.")
+    if args.get("grownPx"):
+        # The import knows nothing of cellExpansion: say it, so a drawn nucleus
+        # regrows its cell and a drawn cell is refused, as on the run's own store.
+        from scimappro._segment.store import MaskStore
+
+        masks = MaskStore(str(path))
+        record = dict(masks.provenance(label) or {})
+        record["cellExpansion"] = {"um": None, "px": float(args["grownPx"]), "unit": "px", "from": "nuclei"}
+        masks.writeProvenance(label, record)
+    final = work / Path(path).name
+    shutil.move(str(path), str(final))
+    shutil.rmtree(staging, ignore_errors=True)
+    return final, True
+
+
+def op_edit(args):
+    sm = _sm()
+    store, imported = _edit_store(sm, args)
+    label = args["label"]
+    work = Path(args["work"])
+    started = time.time()
+    results, error = [], None
+    for n, call in enumerate(args.get("calls") or []):
+        try:
+            results.append(sm.im.editMask(str(store), label=label, verbose=False, progress=False, **call))
+        except ValueError as refused:
+            if n == 0:
+                raise          # nothing was written: the page shows SCIMAP Pro's reason
+            error = str(refused)
+            break
+    out = {"store": str(store), "imported": imported, "results": results, "error": error}
+    try:
+        out.update(_edit_measure(sm, args, store, label, work, started))
+    except Exception as failed:  # noqa: BLE001 - the edits are in; say what did not follow
+        traceback.print_exc(file=sys.stderr)
+        out["measureError"] = f"{type(failed).__name__}: {failed}"
+    return out
+
+
+def _edit_measure(sm, args, store, label, work, started):
+    q = dict(args.get("quantify") or {})
+    for key in ("features", "statistics", "percentiles"):
+        if q.get(key):
+            q[key] = tuple(q[key])
+    q.update(masks=str(store), maskLabel=label)
+    if _accepts(sm.im.quantify, "outputDir"):
+        q["outputDir"] = False
+    keep = work / "table.h5ad"
+    table = Path(args["table"]) if args.get("table") else None
+    prior = keep if keep.exists() else (table if table and table.suffix == ".h5ad" and table.exists() else None)
+    adata, how, note = None, "full", None
+    if prior is not None:
+        try:
+            adata = sm.im.quantify(args["image"], update=str(prior), verbose=False, progress=False, **q)
+            how = "update"
+        except ValueError as refused:
+            note = str(refused)
+    if adata is None:
+        adata = sm.im.quantify(args["image"], verbose=False, progress=False, **q)
+    if table is not None:
+        part = table.with_name(table.name + ".part")
+        if args.get("tableFormat") == "csv" or table.suffix == ".csv":
+            _table_csv(adata, part)
+        else:
+            adata.write_h5ad(part)
+        os.replace(part, table)
+    part = work / "table.h5ad.part"
+    adata.write_h5ad(part)
+    os.replace(part, keep)
+    exported = []
+    if args.get("maskFormat", "ome-tiff") in ("ome-tiff", "both"):
+        for target in ("cells", "nuclei"):
+            dest = Path(args[target]) if args.get(target) else None
+            if dest is None:
+                continue
+            # A "both" run's TIFFs sit beside its store, and editMask rewrote them itself.
+            if dest.exists() and dest.stat().st_mtime >= started and args.get("maskFormat") == "both":
+                continue
+            tmp = dest.with_name(f".{dest.name}.editing.ome.tif")
+            sm.im.exportMask(str(store), str(tmp), label=label, target=target, format="plexora",
+                             verbose=False, progress=False)
+            os.replace(tmp, dest)
+            exported.append(str(dest))
+    return {"quantified": how, "quantifyNote": note, "cells": int(adata.n_obs), "exported": exported}
+
+
+# -- fine-tuning ------------------------------------------------------------------
+#
+# Fine-tune model (server/training.py). A box drawn on the Preview page is
+# segmented into a working store of its own (sm.im.segment region= with an
+# outputDir writes the region there, under a label per settings), corrected
+# with editMask there, and collected into a training set by the training run
+# (`--run` with kind "train"), which then runs sm.im.fineTune.
+
+
+def op_trainbox(args):
+    """Segment one box into the training work folder's store; the model's own
+    objects, never grown (a grown cell is not what the model learns)."""
+    sm = _sm()
+    work = Path(args["work"])
+    work.mkdir(parents=True, exist_ok=True)
+    seg = _segment_args(args)
+    seg.pop("cellExpansion", None)
+    if _accepts(sm.im.segment, "maskFormat"):
+        seg["maskFormat"] = "zarr"
+    store = sm.im.segment(args["image"], region=tuple(int(v) for v in args["region"]), outputDir=str(work),
+                          label=args["label"], verbose=False, progress=False, **seg)
+    if isinstance(store, dict):
+        raise ValueError("This SCIMAP Pro returns a region instead of writing it; fine-tuning needs a newer one.")
+    return {"store": str(store)}
+
+
+def op_trainobjects(args):
+    """The objects of a training box's store around the box, as pixel runs per
+    target: {target: [{id, runs, inside}]}. `inside`: wholly in the box, so
+    taught; an object the box edge cuts is left out of training."""
+    import numpy as np
+
+    from scimappro._segment.store import resolveLabels
+
+    x0, y0, x1, y1 = (int(v) for v in args["read"])
+    bx0, by0, bx1, by1 = (int(v) for v in args["box"])
+    out = {}
+    for target in args.get("targets") or ["cells"]:
+        try:
+            source, _, _ = resolveLabels(args["store"], args["label"], target)
+        except ValueError:
+            continue
+        block = np.asarray(source.read([0], y0, y1, x0, x1)[0]).astype(np.int64)
+        objects = []
+        for ident in np.unique(block[block > 0]).tolist():
+            mine = block == ident
+            ys, xs = np.nonzero(mine)
+            runs = []
+            for y in np.unique(ys).tolist():
+                row = mine[y]
+                edges = np.flatnonzero(np.diff(np.concatenate(([0], row.view(np.int8), [0]))))
+                runs += [[y + y0, int(a) + x0, int(b) + x0] for a, b in zip(edges[::2], edges[1::2])]
+            inside = bool(xs.min() + x0 >= bx0 and ys.min() + y0 >= by0
+                          and xs.max() + x0 < bx1 and ys.max() + y0 < by1)
+            objects.append({"id": int(ident), "runs": runs, "inside": inside})
+        out[target] = objects
+    return out
+
+
+def op_trainedit(args):
+    """editMask on a training box's store: no measuring, nothing else rewritten."""
+    sm = _sm()
+    results = []
+    for call in args.get("calls") or []:
+        results.append(sm.im.editMask(args["store"], label=args["label"], verbose=False, progress=False, **call))
+    return {"results": results}
+
+
+def _relay_training(status: "Status", path: Path, stop: threading.Event):
+    """fineTune's own status.json (step, steps, loss) into the job's, about once a second."""
+    while not stop.wait(1.0):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        step, steps = data.get("step"), data.get("steps")
+        if data.get("stage") == "scoring":
+            status.update(stage="score", message="Scoring the held-out boxes")
+            continue
+        if steps:
+            status.update(stage="train", message="Training",
+                          progress={"label": "Training", "stage": "train", "count": step, "total": steps,
+                                    "fraction": (step or 0) / steps, "loss": data.get("loss")})
+
+
+def train(folder: Path, job: dict, status: "Status"):
+    """A training run: the boxes into a fresh training set, then sm.im.fineTune.
+    Returns fineTune's report."""
+    import shutil
+
+    sm = _sm()
+    target = Path(job["setPath"])
+    shutil.rmtree(target, ignore_errors=True)
+    boxes = job["boxes"]
+    for n, box in enumerate(boxes, start=1):
+        status.update(stage="set", message=f"Collecting box {n} of {len(boxes)}")
+        masks = box["masks"]
+        extra = {"pixelSize": box["pixelSize"]} if box.get("pixelSize") else {}
+        if box.get("channels") not in (None, "auto"):
+            extra["channels"] = box["channels"]
+        sm.im.trainingSet(box["image"], [tuple(int(v) for v in box["box"])], masks, label=box.get("label"),
+                          targets=box["targets"], store=str(target), heldOut=bool(box.get("heldOut")),
+                          verbose=False, progress=False, **extra)
+    status.update(stage="train", message="Training")
+    models = Path(job["modelsDir"])
+    models.mkdir(parents=True, exist_ok=True)
+    stop = threading.Event()
+    threading.Thread(target=_relay_training, args=(status, models / job["name"] / "status.json", stop),
+                     daemon=True).start()
+    try:
+        kwargs = {"steps": job["steps"]} if job.get("steps") else {}
+        return sm.im.fineTune(str(target), model=job["model"], name=job["name"], outputDir=str(models),
+                              verbose=False, progress=False, **kwargs)
+    finally:
+        stop.set()
+
+
+OPS ={name[3:]: fn for name, fn in globals().items() if name.startswith("op_")}
 
 
 def serve():
@@ -374,6 +748,24 @@ def run(folder: Path):
     from scimappro._exec.cancel import Cancelled, cancelScope
 
     files = {}
+    if job.get("kind") == "train":
+        try:
+            with cancelScope(sentinel=folder / "CANCEL"), sm.settings.override(progress=False):
+                report = train(folder, job, status)
+            result = {"state": "done", "files": {}, "report": _jsonable(report)}
+            status.update(state="done", stage="done", message="Done")
+        except Cancelled as error:
+            result = {"state": "cancelled", "files": {}, "error": str(error)}
+            status.update(state="cancelled", message="Cancelled")
+        except BaseException as error:  # noqa: BLE001 - the job folder is the report
+            traceback.print_exc(file=sys.stderr)
+            result = {"state": "failed", "files": {}, "error": str(error) or type(error).__name__,
+                      "type": type(error).__name__}
+            status.update(state="failed", message=result["error"], error=result["error"], errorType=result["type"])
+        finally:
+            stop.set()
+        (folder / "result.json").write_text(json.dumps(_jsonable(result)), encoding="utf-8")
+        return 0 if result["state"] == "done" else 1
     try:
         with cancelScope(sentinel=folder / "CANCEL"), \
                 sm.settings.override(progress=False, trackProgress=True):

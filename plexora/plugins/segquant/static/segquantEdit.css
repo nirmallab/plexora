@@ -1,0 +1,87 @@
+/* Segment & Quantify: correcting the masks, and Revert (segquantEdit.js).
+ *
+ * Built from segquant.css's parts (cards, items, notices, the modal); only
+ * what those do not say is here. Font Awesome runs as JS, so icons are
+ * `.svg-inline--fa`, never `.fas`. The colours of an edit's kind are the
+ * overlay's: cells cyan, nuclei amber, delete red, merge green, split violet.
+ */
+
+.sq-edit-entry .sq-gate-actions { margin-top: 2px; }
+
+/* Core's drawing bar, centred in the canvas left of the step page (400 px
+   wide, 12 px from the edge) rather than in the whole canvas, where it would
+   sit over the page's header. Core's own rule (viewer.css) is unchanged. */
+#sq_edit_bar {
+    left: calc(var(--plx-inset-left, 0px)
+               + (100% - var(--plx-inset-left, 0px) - var(--plx-inset-right, 0px) - 424px) / 2);
+}
+
+.sq-edit-tool { gap: 6px; }
+.sq-edit-tool-head { display: flex; align-items: center; gap: 8px; color: var(--text-primary); font-size: var(--panel-font-meta); }
+.sq-edit-tool-head .sq-prow-icon { width: 16px; color: var(--accent-channel); }
+.sq-edit-tool .sq-note { margin: 0; }
+.sq-edit-picking { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--panel-rule); }
+.sq-edit-picking > .sq-note { flex: 1; min-width: 0; }
+
+.sq-edit-item { cursor: default; }
+.sq-edit-item:hover { background: transparent; }
+.sq-edit-kind.is-cells .svg-inline--fa { color: rgb(56, 189, 248); }
+.sq-edit-kind.is-nuclei .svg-inline--fa { color: rgb(250, 204, 21); }
+.sq-edit-kind.is-delete .svg-inline--fa { color: rgb(248, 113, 113); }
+.sq-edit-kind.is-merge .svg-inline--fa { color: rgb(74, 222, 128); }
+.sq-edit-kind.is-split .svg-inline--fa { color: rgb(167, 139, 250); }
+
+.sq-edit-list { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
+.sq-edit-undo { gap: 10px; margin-top: 0; }
+.sq-edit-undo-buttons { display: inline-flex; gap: 12px; }
+.sq-edit-undo .sq-action:disabled { opacity: .4; cursor: default; }
+
+/* The hover card: one cell's id, place, size, nucleus and first markers, beside the pointer. */
+.sq-tip {
+    position: fixed; z-index: 9000; pointer-events: none; min-width: 170px; max-width: 260px; padding: 9px 11px;
+    border: 1px solid var(--border-subtle); border-radius: 10px; color: var(--text-secondary); font-size: 11px;
+    background: rgba(12, 16, 22, .82); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .45);
+}
+.sq-tip[hidden] { display: none; }
+.sq-tip-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.sq-tip-head strong { color: var(--text-primary); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sq-tip-tag { padding: 1px 6px; border-radius: 999px; background: var(--accent-channel-tint); color: var(--accent-channel); font-size: 10px; }
+.sq-tip-tag.is-warn { background: rgba(248, 113, 113, .16); color: #fca5a5; }
+.sq-tip-rows { display: flex; flex-direction: column; gap: 2px; }
+.sq-tip-row { display: flex; justify-content: space-between; gap: 12px; }
+.sq-tip-row strong, .sq-tip-marker strong { color: var(--text-primary); font-weight: 500; font-variant-numeric: tabular-nums; }
+.sq-tip-note { margin: 4px 0 0; color: var(--text-muted); }
+.sq-tip-markers { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border-subtle); }
+.sq-tip.is-all { max-width: 480px; }
+.sq-tip.is-all .sq-tip-markers { grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr) auto auto; column-gap: 8px; }
+.sq-tip-marker { display: contents; }
+.sq-tip-marker > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.sq-tip-marker > strong { text-align: right; }
+.sq-tip-marker > em { color: var(--text-muted); font-size: 10px; font-style: normal; font-variant-numeric: tabular-nums; align-self: center; }
+.sq-tip.is-all .sq-tip-marker:nth-child(2n+1) > span { padding-left: 0; }
+.sq-tip.is-all .sq-tip-marker:nth-child(2n) > span { padding-left: 10px; }
+
+/* -- Revert ---------------------------------------------------------------- */
+
+.sq-revert-row { gap: 12px; margin-top: 0; }
+.sq-revert-row > .sq-note { flex: 1; min-width: 0; margin: 0; }
+.sq-revert-action { display: inline-flex; align-items: center; gap: 6px; color: #fca5a5; }
+.sq-revert-action:hover { color: #fecaca; }
+.sq-revert-action .svg-inline--fa { font-size: 10px; }
+
+.sq-modal.sq-revert { width: min(640px, calc(100vw - 48px)); max-height: min(640px, calc(100vh - 64px)); }
+.sq-revert-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+.sq-revert-body .sq-notice { margin: 0; }
+.sq-revert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sq-revert-file {
+    display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 8px;
+    padding: 7px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-2);
+}
+.sq-revert-file > .svg-inline--fa { margin-top: 3px; font-size: 10px; color: #fca5a5; }
+.sq-revert-file.is-kept > .svg-inline--fa { color: var(--text-muted); }
+.sq-revert-path { color: var(--text-primary); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.sq-revert-kind { color: var(--text-muted); font-size: var(--panel-font-note); white-space: nowrap; }
+.sq-revert-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--panel-rule); }
+.sq-button.is-primary.is-danger { background: #f87171; color: #05070a; }
+.sq-button.is-primary.is-danger:hover:not(:disabled) { background: #fca5a5; color: #05070a; }

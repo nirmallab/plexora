@@ -82,7 +82,14 @@ def _segment_extra() -> list[str]:
 
 def requirements() -> list[str]:
     """What pip is asked for: torch when SCIMAP Pro's sm.im is already here,
-    else SCIMAP Pro itself with the segment extra."""
+    else SCIMAP Pro itself with the segment extra.
+
+    `PLEXORA_SEGMENT_REQUIREMENT` replaces both, for testing an unreleased
+    SCIMAP Pro: `scimappro[segment] @ git+file:///path/to/scimappro@main`
+    builds it from a clean copy of that branch."""
+    override = os.environ.get("PLEXORA_SEGMENT_REQUIREMENT", "").strip()
+    if override:
+        return [override]
     if _has_im_here():
         extra = _segment_extra()
         if extra:
@@ -102,6 +109,19 @@ def pip_command(target: Path, specs: list[str]) -> list[str]:
 
 #: pip's lines worth showing while it works.
 _SHOWN = re.compile(r"^(Collecting|Downloading|Installing|Successfully|Building|ERROR|error)", re.I)
+
+
+def _pip_failure(log: list[str], code: int, specs: list[str]) -> str:
+    """pip's failure as one sentence for the page; the whole output stays in the log."""
+    last = next((l.strip() for l in reversed(log) if l.strip().lower().startswith("error")), "")
+    if "no matching distribution" in last.lower() and any(s.startswith("scimappro") for s in specs):
+        return (f"No SCIMAP Pro with segmentation is published yet ({MIN_SCIMAPPRO} or newer is needed). "
+                "Use your own Python with SCIMAP Pro's segmentation meanwhile.")
+    if "no matching distribution" in last.lower():
+        return f"pip found no version of {', '.join(specs)} for this computer."
+    if last:
+        return last[6:].strip() if last.lower().startswith("error:") else last
+    return f"pip stopped with exit code {code}."
 
 
 class SetupJob:
@@ -147,8 +167,7 @@ class SetupJob:
             raise _Cancelled()
         if code != 0:
             shutil.rmtree(partial, ignore_errors=True)
-            last = next((l for l in reversed(self.log) if l.strip().lower().startswith("error")), None)
-            raise RuntimeError(last or f"pip stopped with exit code {code}.")
+            raise RuntimeError(_pip_failure(list(self.log), code, self.requirements))
         (partial / ".complete").write_text(" ".join(self.requirements) + "\n")
         final = site_dir()
         old = root / f"site.old-{int(time.time())}"

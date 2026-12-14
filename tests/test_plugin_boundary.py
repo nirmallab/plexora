@@ -698,7 +698,9 @@ def test_segquant_needs_nothing_of_the_project_but_an_image():
     from plexora.plugins.segquant import PLUGIN
 
     assert PLUGIN.requires.satisfied_by({"imageData": []})
-    assert PLUGIN.owns_cell_layer is False
+    # Review draws the run's cells through its own colour table (deleted ones
+    # vanish, picked ones light up before a save); the layer waits until asked.
+    assert PLUGIN.owns_cell_layer is True
 
 
 def test_segquant_route_inventory_matches_golden(segquant):

@@ -11,6 +11,11 @@
         <div class="layer-card-actions"><button type="button" class="layer-card-action" id="sq_setup_open">Set up</button></div>
     </div>
 
+    <div id="sq_nogpu" class="sq-nogpu" role="note" hidden>
+        <span>No GPU detected. Segmentation will run on the CPU and may be significantly slower.</span>
+        <button type="button" class="sq-nogpu-x" id="sq_nogpu_x" aria-label="Dismiss" title="Dismiss"><i class="fas fa-xmark"></i></button>
+    </div>
+
     <ol class="sq-steps" id="sq_steps" aria-label="Steps">
         <li><button type="button" class="sq-step" data-step="model"><span class="sq-dot">1</span><span class="sq-step-text"><span class="sq-step-name">Model</span><span class="sq-step-sub" data-sub="model">Choose a model</span></span></button></li>
         <li><button type="button" class="sq-step" data-step="preview"><span class="sq-dot">2</span><span class="sq-step-text"><span class="sq-step-name">Preview</span><span class="sq-step-sub" data-sub="preview">Not yet</span></span></button></li>

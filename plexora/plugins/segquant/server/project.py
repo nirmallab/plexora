@@ -111,13 +111,45 @@ def describe(name: str) -> dict:
     out["hasMask"] = bool(project.segmentation.requested)
     out["hasTable"] = bool(data.table.available)
     out["outputs"] = outputs(name, out["image"])
+    out["dataset"] = dataset_of(name)
     return out
 
 
-def outputs(project: str, image: str, folder: str | None = None, fmt: dict | None = None) -> dict:
-    """The files a run writes, before it runs."""
+def dataset_of(name: str) -> dict | None:
+    """The dataset holding this project, in its own order, or None."""
+    try:
+        from plexora.server.models import datasets as registry
+
+        found = registry.membership().get(name)
+    except Exception:  # noqa: BLE001 - no datasets file is no dataset
+        return None
+    if found is None:
+        return None
+    return {"id": found.id, "name": found.name, "projects": list(found.projects)}
+
+
+def clean_stem(name) -> str | None:
+    """A file name typed on the page, as the stem of every file a run writes.
+
+    None for nothing typed; ValueError for a name that is not one file name.
+    """
+    text = str(name or "").strip()
+    for suffix in (".ome.tif", ".ome.tiff", ".tif", ".tiff", ".h5ad", ".csv", ".masks.zarr", ".zarr"):
+        if text.lower().endswith(suffix):
+            text = text[: -len(suffix)]
+    if not text:
+        return None
+    if any(c in text for c in '/\\:*?"<>|') or text in (".", "..") or text.startswith("."):
+        raise ValueError("A file name cannot hold / \\ : * ? \" < > | or start with a dot.")
+    return text
+
+
+def outputs(project: str, image: str, folder: str | None = None, fmt: dict | None = None,
+            stem: str | None = None) -> dict:
+    """The files a run writes, before it runs. `stem` replaces the image's name."""
     fmt = fmt or settings()
-    stem = image_stem(image)
+    default = image_stem(image)
+    stem = stem or default
     chosen = Path(folder).expanduser() if folder else Path(image).parent
     fallback = None
     if not writable(chosen):
@@ -131,5 +163,6 @@ def outputs(project: str, image: str, folder: str | None = None, fmt: dict | Non
         files["masks"] = str(chosen / f"{stem}.masks.zarr")
     files["table"] = str(chosen / f"{stem}.{fmt['tableFormat']}")
     exists = [p for p in files.values() if Path(p).exists()]
-    return {"folder": str(chosen), "stem": stem, "files": files, "exists": exists,
+    return {"folder": str(chosen), "stem": stem, "defaultStem": default, "custom": stem != default,
+            "files": files, "exists": exists,
             "readOnly": fallback, "maskFormat": fmt["maskFormat"], "tableFormat": fmt["tableFormat"]}

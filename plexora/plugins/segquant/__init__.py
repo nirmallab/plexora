@@ -17,12 +17,17 @@ telemetry) and not `segment` (core's magic select owns `/segment/v1`).
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261213_segquant7"
+VERSION = "20261213_segquant22"
 
 
 def _blueprint():
+    from plexora.plugins.segquant.server import edit, jobs
     from plexora.plugins.segquant.server.routes import segquant_bp
 
+    # What the last server left: runs still going, finished unwatched, or queued.
+    jobs.adopt()
+    # Uncorrected masks kept for "Undo all corrections" go after a week (owner, 2026-12-13).
+    edit.start_sweeping()
     return segquant_bp
 
 
@@ -37,11 +42,15 @@ PLUGIN = Plugin(
     scripts=(
         "segquantApi.js",
         "segquantModels.js",
+        "segquantGrid.js",
         "segquantPages.js",
         "segquantLicence.js",
+        "segquantEdit.js",
+        "segquantTrain.js",
         "segquantSidebarController.js",
     ),
-    styles=("segquant.css",),
+    styles=("segquant.css", "segquantEdit.css"),
     requires=Requires(),
-    owns_cell_layer=False,
+    # Review draws the run's cells through its own colour table (segquantEdit.js).
+    owns_cell_layer=True,
 )

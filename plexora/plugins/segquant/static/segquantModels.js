@@ -5,12 +5,14 @@
  * listing the tab's models, and the chosen model on the right in captioned
  * sections. What a model takes and finds, its settings (installed models: the
  * same fields as the Model page, kept per model), and, for one SCIMAP Pro does
- * not distribute (Cellpose, StarDist, Mesmer, CellSAM), how to install it:
- * its pip line and where its weights come from (both from SCIMAP Pro's
- * describe()), the person's own weights file or folder, and a one-line box
- * saying they are responsible for the weights' licence -- nothing about
- * commercial use. A model of your own is a folder with an rdf.yaml (its
- * settings under config.scimappro) or a weights file.
+ * not distribute (Cellpose, StarDist, Mesmer, CellSAM), how to install it.
+ * Owner, 2026-12-13: one click (packs.py) after "I have a licence to use these
+ * weights", with the licence small above it (code, weights, training data,
+ * and whether commercial use is restricted, from SCIMAP Pro's review); CellSAM
+ * also asks for a DeepCell token, used once. Mesmer, and "Add them by hand",
+ * keep the three steps: pip line, the person's own weights, the same tick.
+ * A model of your own is a folder with an rdf.yaml (its settings under
+ * config.scimappro) or a weights file.
  */
 (function () {
     "use strict";
@@ -28,6 +30,10 @@
         if (!names) return { line: "", note };
         return { line: "pip install " + names.split(/\s+/).map((n) => (/[<>=!~]/.test(n) ? `"${n}"` : n)).join(" "), note };
     }
+    //: Families SCIMAP Pro's fineTune trains (sm.im.fineTune; generic ONNX/TorchScript are refused).
+    const TRAINABLE = new Set(["instanseg", "cellpose", "stardist", "mesmer", "cellsam"]);
+    /** A model fine-tuned here: it names its parent (rdf.yaml's training record). */
+    const fineTuned = (m) => Boolean(m.parent || m.training || m.config?.scimappro?.training || /-ft-\d{8}/.test(m.id || ""));
     const firstUrl = (text) => (String(text || "").match(/https?:\/\/[^\s)]+/) || [])[0] || null;
     const cap = (text) => (text ? text[0].toUpperCase() + text.slice(1) : text);
 
@@ -53,6 +59,9 @@
             this.ticked = {};
             this.ownPath = "";
             this.weights = {};
+            this.tokens = {};        // model id -> a DeepCell token typed here; sent once, never kept
+            this.byHand = {};        // model id -> the manual steps are open
+            this.getting = null;     // the one-click install's progress (packs.py)
             this.root = null;
         }
 
@@ -61,12 +70,17 @@
             const all = this.models();
             if (tab === "installed") return all.filter((m) => m.installed);
             if (tab === "get") return all.filter((m) => !m.installed);
-            return all.filter((m) => m.origin && m.origin !== "registry");
+            // A listed model run from registered weights (it keeps its package) is not "your own";
+            // one fine-tuned here is, whatever package runs it.
+            return all.filter((m) => m.origin && m.origin !== "registry" && (!m.source?.package || fineTuned(m)));
         }
 
-        open(modelId = null) {
+        /** `open()` the installed list, `open(id)` that model, `open(null, "get")` a tab. */
+        open(modelId = null, tab = null) {
             const target = modelId && this.models().find((m) => m.id === modelId);
-            if (target) {
+            if (tab) {
+                this.tab = tab;
+            } else if (target) {
                 this.tab = target.installed ? "installed" : "get";
                 this.selected[this.tab] = target.id;
             } else if (!this.root) {
@@ -74,6 +88,15 @@
                 this.selected.installed = this.c.state.modelId;
             }
             this.message = null;
+            if (!this.getting) {
+                this.c.api.getModelState().then(async (r) => {
+                    this.getting = r.getting;
+                    // Finished while this window was closed: the list does not know yet.
+                    const g = this.getting;
+                    if (g?.state === "done" && !this.models().find((m) => m.id === g.model)?.installed) await this.c.loadModels(true);
+                    this.draw(); this.watchGet();
+                }).catch(() => {});
+            }
             if (!this.root) {
                 this.root = h("div", { class: "sq-modal-backdrop", role: "presentation",
                     onclick: (e) => { if (e.target === this.root) this.close(); } });
@@ -85,6 +108,7 @@
         }
 
         close() {
+            clearTimeout(this.getTimer);
             if (!this.root) return;
             document.removeEventListener("keydown", this.onKey);
             this.root.remove();
@@ -156,7 +180,15 @@
                     this.primary(m, inUse)),
             ];
             if (m.error) out.push(h("div", { class: "sq-notice is-error", text: m.error }));
-            if (!m.installed && m.distribution !== "auto") out.push(this.install(m));
+            if (!m.installed && m.distribution !== "auto") {
+                if (m.get?.oneClick) {
+                    out.push(this.oneClick(m));
+                    if (this.byHand[m.id]) out.push(this.install(m));
+                } else {
+                    if (m.get?.manual) out.push(h("p", { class: "sq-note sq-mm-why", text: m.get.manual }));
+                    out.push(this.install(m));
+                }
+            }
 
             out.push(this.section("Inputs", null, h("dl", { class: "sq-facts" },
                 h("dt", { text: "Takes" }), h("dd", { text: inputsText(m) }),
@@ -165,6 +197,18 @@
                 (m.devices || []).length ? [h("dt", { text: "Runs on" }), h("dd", { text: m.devices.map((d) => ({ cuda: "NVIDIA GPU", mps: "Apple GPU", cpu: "CPU" })[d] || d).join(", ") })] : null)));
 
             if (m.installed && (m.params || []).length) out.push(this.settings(m, inUse));
+            // Owner, 2026-12-13: Fine-tune model here too (segquantTrain.js).
+            if (m.installed && TRAINABLE.has(m.family) && !m.error) {
+                out.push(this.section("Fine-tune", null,
+                    h("p", { class: "sq-mm-text", text: fineTuned(m)
+                        ? `Fine-tuned from ${m.parent || "another model"}. Training again starts from that model's own weights, with every box you keep.`
+                        : "Box a few hard places on your images, correct every cell in them, and train a copy of this model on your corrections. This model stays as it is." }),
+                    h("button", { type: "button", class: "sq-button", onclick: () => {
+                        if (!inUse) this.c.chooseModel(m.id);
+                        this.close();
+                        this.c.train.show();
+                    } }, icon("graduation-cap"), h("span", { text: "Fine-tune model" }))));
+            }
 
             const link = firstUrl(m.source?.weightsUrl) || firstUrl(m.licence?.weights?.evidence) || null;
             if (m.citation || link) {
@@ -197,6 +241,106 @@
                 ...children);
         }
 
+        /** "Code BSD-3-Clause · Weights BSD-3-Clause · Training data CC-BY-NC-4.0", from SCIMAP Pro's review. */
+        licenceLine(m) {
+            const l = m.licence || {};
+            const name = (part) => {
+                const spdx = l[part]?.spdx;
+                if (!spdx || spdx === "unknown") return "not stated";
+                if (spdx === "unclear") return "unclear";
+                return spdx.startsWith("LicenseRef-") ? "own terms" : spdx;
+            };
+            const parts = [["Code", "code"], ["Weights", "weights"], ["Training data", "trainingData"]]
+                .filter(([, key]) => l[key]).map(([label, key]) => `${label} ${name(key)}`);
+            const link = firstUrl(l.weights?.evidence) || firstUrl(l.code?.evidence);
+            return h("div", { class: "sq-mm-licence" },
+                h("span", { text: parts.join(" · ") }),
+                l.commercialUse === "restricted" ? h("span", { text: "Commercial use is restricted." }) : null,
+                link ? h("a", { href: link, target: "_blank", rel: "noopener" }, "Licence ", icon("arrow-up-right-from-square")) : null);
+        }
+
+        /** One click: the licence small, the tick, a token where the source asks for one, Install. */
+        oneClick(m) {
+            const g = this.getting && this.getting.model === m.id ? this.getting : null;
+            if (g && g.state === "running") return this.section("Install", null, this.progress(g));
+            const id = `sq_have_${m.id}`;
+            const token = m.get.token;
+            const other = this.getting && this.getting.state === "running" ? this.getting : null;
+            const ready = () => Boolean(this.ticked[m.id]) && (!token || Boolean((this.tokens[m.id] || "").trim())) && !other;
+            const go = h("button", { type: "button", class: "sq-button is-primary", disabled: !ready(), onclick: () => this.get(m) },
+                icon("download"), h("span", { text: "Install" }));
+            const what = m.get.packInstalled ? "Downloads the weights" : `Installs ${m.get.packTitle} and downloads the weights`;
+            return this.section("Install", null,
+                g && g.state === "failed" ? h("div", { class: "sq-notice is-error", text: g.error || "The install stopped." }) : null,
+                g && g.state === "cancelled" ? h("p", { class: "sq-note", text: "Cancelled. Nothing was added." }) : null,
+                this.licenceLine(m),
+                token ? h("div", { class: "sq-mm-token" },
+                    h("input", { class: "plx-panel-field", type: "password", autocomplete: "off", spellcheck: "false",
+                        placeholder: token.name, "aria-label": token.name, value: this.tokens[m.id] || "",
+                        oninput: (e) => { this.tokens[m.id] = e.target.value; go.disabled = !ready(); } }),
+                    h("p", { class: "sq-note" }, "Used once for this download, never saved. ",
+                        h("a", { href: token.where, target: "_blank", rel: "noopener" }, "Get one ", icon("arrow-up-right-from-square")))) : null,
+                h("label", { class: "sq-check", for: id },
+                    h("input", { type: "checkbox", id, checked: Boolean(this.ticked[m.id]),
+                        onchange: (e) => { this.ticked[m.id] = e.target.checked; go.disabled = !ready(); } }),
+                    h("span", {}, "I have a licence to use these weights.")),
+                h("div", { class: "sq-mm-go" }, go, h("span", { class: "sq-meta", text: other ? `${other.model} is installing` : what })),
+                h("button", { type: "button", class: "sq-action sq-mm-byhand", onclick: () => { this.byHand[m.id] = !this.byHand[m.id]; this.draw(); } },
+                    this.byHand[m.id] ? "Hide the manual steps" : "Have the weights already? Add them by hand"));
+        }
+
+        progress(g) {
+            const glyph = { done: "circle-check", running: "spinner", failed: "circle-exclamation", cancelled: "circle-xmark", waiting: "circle" };
+            return [
+                h("div", { class: "sq-list sq-mm-stages" }, (g.stages || []).map((s) => h("div", { class: `sq-stage is-${s.state}` },
+                    icon(glyph[s.state] || "circle", s.state === "running" ? "fa-spin" : ""), h("span", { text: s.label })))),
+                h("div", { class: "sq-progress" }, h("div", { class: `sq-progress-bar${typeof g.fraction === "number" ? "" : " is-indeterminate"}`,
+                    style: { width: typeof g.fraction === "number" ? `${Math.round(g.fraction * 100)}%` : "30%" } })),
+                g.line ? h("p", { class: "sq-note sq-mm-line", text: g.line }) : null,
+                h("div", { class: "sq-mm-go" }, h("button", { type: "button", class: "sq-button", onclick: () => this.cancelGet() }, icon("xmark"), h("span", { text: "Cancel" }))),
+            ];
+        }
+
+        async get(m) {
+            this.message = null;
+            try {
+                const reply = await this.c.api.getModel({ model: m.id, haveLicence: true, token: (this.tokens[m.id] || "").trim() || null });
+                this.getting = reply.getting;
+                delete this.tokens[m.id];
+                this.watchGet();
+            } catch (error) {
+                if (error.status === 402) { this.close(); this.c.licenceRefused(error); return; }
+                this.message = { error: true, text: error.message };
+            }
+            this.draw();
+        }
+
+        watchGet() {
+            clearTimeout(this.getTimer);
+            if (!this.getting || this.getting.state !== "running") return;
+            this.getTimer = setTimeout(async () => {
+                try {
+                    this.getting = (await this.c.api.getModelState()).getting;
+                } catch (_) { /* try again */ }
+                if (this.getting && this.getting.state === "done") {
+                    const id = this.getting.model;
+                    await this.c.loadModels(true);
+                    const m = this.models().find((x) => x.id === id);
+                    this.tab = "installed";
+                    this.selected.installed = id;
+                    this.message = { text: `${m?.title || id} is installed.${this.getting.note ? " " + this.getting.note : ""}` };
+                }
+                this.draw();
+                this.watchGet();
+            }, 800);
+        }
+
+        async cancelGet() {
+            try { this.getting = (await this.c.api.cancelGetModel()).getting; } catch (_) { /* shown on the next poll */ }
+            this.draw();
+            this.watchGet();
+        }
+
         // A model SCIMAP Pro does not distribute, in three steps.
         install(m) {
             const how = installLine(m.source?.package);
@@ -209,7 +353,7 @@
             const step = (n, title, ...body) => h("li", { class: "sq-mm-step" },
                 h("span", { class: "sq-mm-step-num", text: String(n) }),
                 h("div", { class: "sq-mm-step-body" }, h("span", { class: "sq-mm-step-title", text: title }), ...body));
-            return this.section("Install", null, h("ol", { class: "sq-mm-steps" },
+            return this.section(m.get?.oneClick ? "By hand" : "Install", null, m.get?.oneClick ? null : this.licenceLine(m), h("ol", { class: "sq-mm-steps" },
                 step(1, "Install it in the segmentation Python",
                     how.line ? h("code", { class: "sq-code", text: how.line }) : null,
                     how.note ? h("p", { class: "sq-note", text: cap(how.note) + "." }) : null),
@@ -222,7 +366,7 @@
                     h("label", { class: "sq-check", for: id },
                         h("input", { type: "checkbox", id, checked: Boolean(this.ticked[m.id]),
                             onchange: (e) => { this.ticked[m.id] = e.target.checked; add.disabled = !ready(); } }),
-                        h("span", {}, "I am responsible for checking these weights' licence.")),
+                        h("span", {}, "I have a licence to use these weights.")),
                     h("div", {}, add))));
         }
 

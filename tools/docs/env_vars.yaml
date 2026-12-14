@@ -262,6 +262,7 @@ internal:
   - PLEXORA_SAMPLES_URL
   - PLEXORA_SEGMENT_DEBUG             # Segment & Quantify: show the worker's stderr
   - PLEXORA_SEGMENT_PYTHONPATH        # Segment & Quantify: put a source checkout of SCIMAP Pro first
+  - PLEXORA_SEGMENT_REQUIREMENT       # Segment & Quantify: what Set up installs instead (testing)
   - PLEXORA_SERVER_IS_REMOTE
   - PLEXORA_SERVER_URL
   - PLEXORA_SITE_ORIGIN
