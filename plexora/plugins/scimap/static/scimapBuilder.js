@@ -37,6 +37,10 @@ const TISSUES = { common: ["Skin", "Lymph node", "Tonsil"], all: ["Skin", "Lymph
 const DISEASES = { Skin: ["Melanoma", "Basal cell carcinoma", "Squamous cell carcinoma", "Psoriasis", "Atopic dermatitis"],
   "Lymph node": ["Lymphoma", "Metastatic melanoma", "Reactive lymphadenitis"], Tonsil: ["Tonsillitis", "Squamous cell carcinoma"],
   other: ["Melanoma", "Lung adenocarcinoma", "Colorectal cancer", "Breast cancer", "Hepatocellular carcinoma", "Glioblastoma", "Crohn disease", "Ulcerative colitis"] };
+/* the species the tissue is from (biocognia_markers.graph.SPECIES): a mouse panel reads the knowledge base's mouse
+   variants of states (GL7 on germinal-centre B cells and Tfh); not set reads the general states, as for human */
+const SPECIES = ["Human", "Mouse"];
+const speciesName = (v) => { const s = String(v || "").trim().toLowerCase(); return SPECIES.find((x) => x.toLowerCase() === s) || null; };
 const STATE_IDEAS = [["Proliferating", ["KI67", "Ki67", "MKI67", "PCNA"]], ["Exhausted", ["PD1", "PD-1", "TIM3", "LAG3"]], ["Cytotoxic", ["GZMB", "Granzyme B"]], ["PD-L1 high", ["PDL1", "PD-L1"]]];
 /* marker ideas for names the knowledge base does not hold; only markers on the panel are offered */
 const NAME_HINTS = [[/exhaust/i, ["PD1+", "TIM3+", "LAG3+"]], [/prolif|cycling/i, ["Ki67+", "KI67+"]], [/tumou?r|melan|cancer/i, ["SOX10+", "MART1+", "CD45-"]],
@@ -312,7 +316,7 @@ function newState(p) {
   p = p || {};
   const saved = p.matches || {};
   return {
-    tissue: p.tissue || null, disease: p.disease || null,
+    tissue: p.tissue || null, disease: p.disease || null, species: speciesName(p.species),
     match: Object.fromEntries(MATCH_ROWS.map((r) => [r.ch, saved[r.ch] !== undefined ? (saved[r.ch] || "")
       : r.st === "matched" ? r.to : r.st === "check" ? r.opts[0][0] : r.st === "unmatched" ? "" : "not"])),
     matchOk: !!p.matches_ok || !MATCH_ROWS.some(toCheck), matchOpen: !p.matches_ok && MATCH_ROWS.some(toCheck),
@@ -472,7 +476,8 @@ function strip() {
   const title2 = { auto: "Automatic", custom: "Custom" }[S.route] || "Choose how";
   return `<div class="strip">
     <button class="pick" id="ctb-pT"><span class="k">Tissue</span><b>${esc(S.tissue || "—")}</b>${CHEV(true)}</button>
-    <button class="pick" id="ctb-pD"><span class="k">Disease</span><b>${esc(S.disease || "None")}</b>${CHEV(true)}</button></div>
+    <button class="pick" id="ctb-pD"><span class="k">Disease</span><b>${esc(S.disease || "None")}</b>${CHEV(true)}</button>
+    <button class="pick" id="ctb-pS"><span class="k">Species</span><b>${esc(S.species || "Not set")}</b>${CHEV(true)}</button></div>
   <section class="stp${done ? " done" : " cur"}"><button class="sh" id="ctb-s1h" aria-expanded="${S.matchOpen}"><span class="sn">${done ? CHECK : "1"}</span><b>Match markers</b>
     <span class="sstat">${t.check ? `<span class="dot"></span>${t.check} to check · ` : ""}${t.matched} of ${t.total} matched</span>${CHEV(!S.matchOpen)}</button>${S.matchOpen ? matchPanel() : ""}</section>
   <section class="stp two${done ? " cur" : " wait"}"><div class="sh"><span class="sn">2</span><b>${title2}</b>${done ? "" : '<span class="sstat">after step 1</span>'}</div>`;
@@ -498,7 +503,7 @@ function matchPanel() {
 function callText() {
   const mk = MATCH_ROWS.filter((r) => r.st !== "matched" || S.match[r.ch] !== r.to).map((r) => `"${r.ch}": ${isMatched(r.ch) ? `"${S.match[r.ch]}"` : "None"}`).join(", ");
   const args = [`workflow=text`, S.tissue ? `tissue="${S.tissue.toLowerCase()}"` : null, S.disease ? `disease="${S.disease.toLowerCase()}"` : null,
-    mk ? `markers={${mk}}` : null, `mode="${{ Careful: "conservative", Balanced: "balanced", Exploratory: "exploratory" }[S.settings.mode]}"`,
+    S.species ? `species="${S.species.toLowerCase()}"` : null, mk ? `markers={${mk}}` : null, `mode="${{ Careful: "conservative", Balanced: "balanced", Exploratory: "exploratory" }[S.settings.mode]}"`,
     S.settings.kbStates ? null : "states=False", S.settings.borderline ? "uncertainty={}" : null].filter(Boolean);
   return `sm.tl.autoPhenotype(adata,\n    ${args.join(",\n    ")})`;
 }
@@ -554,6 +559,7 @@ function renderStep() {
   }
   bind("pT", (e) => { const a = e.currentTarget; togglePop(a, () => ctxPop(a, "tissue")); });
   bind("pD", (e) => { const a = e.currentTarget; togglePop(a, () => ctxPop(a, "disease")); });
+  bind("pS", (e) => { const a = e.currentTarget; togglePop(a, () => ctxPop(a, "species")); });
   const mp = () => b.querySelector(".mp");
   bind("s1h", () => {
     if (S.matchOpen) concealH(mp(), () => { use(L); S.matchOpen = false; renderStep(); });
@@ -721,6 +727,14 @@ function openPop(anchor, html, wire) {
 /* a second click on the button that opened a menu closes it */
 function togglePop(anchor, open) { if (popEl && popAnchor === anchor) closePop(); else open(); }
 function ctxPop(anchor, which, after) {
+  if (which === "species") {
+    // two species and none: chosen from the list, never typed
+    const opts = ["Not set", ...SPECIES].map((y) => `<div class="opt${(S.species || "Not set") === y ? " on" : ""}" data-v="${esc(y)}">${esc(y)}${y === "Not set" ? '<span class="sub">general rules, as for human</span>' : ""}</div>`).join("");
+    openPop(anchor, `<h4>Species</h4><div class="optlist">${opts}</div>`, (d) => {
+      d.querySelector(".optlist").onclick = (e) => { const o = e.target.closest(".opt"); if (!o) return; setContext("species", o.dataset.v === "Not set" ? null : o.dataset.v); closePop(); after && after(); };
+    });
+    return;
+  }
   const draw = (q) => {
     let groups;
     const said = (CUR && CUR.data && CUR.data.sample) || {};   // what gating was told for these projects
@@ -737,11 +751,11 @@ function ctxPop(anchor, which, after) {
     L.onclick = (e) => { const o = e.target.closest(".opt"); if (!o) return; setContext(which, o.dataset.v === "None" ? null : o.dataset.v); closePop(); after && after(); };
   });
 }
-/* a new tissue or disease: SCIMAP Pro reads the knowledge base for it again, then the types it moves are named */
+/* a new tissue, disease or species: SCIMAP Pro reads the knowledge base for it again, then the types it moves are named */
 async function setContext(which, v) {
   const L = CUR;
   const before = new Set(); walk(S.model.types, (n) => { if (!n.rule && kbFor(n.name)) before.add(n.uid); });
-  if (which === "tissue") S.tissue = v; else S.disease = v;
+  if (which === "tissue") S.tissue = v; else if (which === "disease") S.disease = v; else S.species = v;
   save(); renderStep();
   await loadData(L);
   use(L);
@@ -914,12 +928,12 @@ async function loadFile(f) {
       const j = JSON.parse(text), conv = (x) => ({ name: String(x.name), rule: x.rule || null, children: (x.children || []).map(conv) });
       const types = (Array.isArray(j) ? j : j.types || []).map(conv), rows = [];
       walk(types, (n, p) => rows.push({ parent: p ? p.name : "all", name: n.name, rule: n.rule, kb: !n.rule }));
-      found = { rules: rows, states: (j.states || []).map((s) => ({ name: s.name, rule: s.rule, on: s.on || [] })), tissue: j.tissue, disease: j.disease };
+      found = { rules: rows, states: (j.states || []).map((s) => ({ name: s.name, rule: s.rule, on: s.on || [] })), tissue: j.tissue, disease: j.disease, species: j.species };
     } else {
       // workflow text or an sc.phenotype table: SCIMAP Pro reads it
       found = await call(L, "read", { text });
-      const t = text.match(/^@tissue\s+(.+)$/m), d = text.match(/^@disease\s+(.+)$/m);
-      if (t) found.tissue = cap(t[1]); if (d) found.disease = cap(d[1]);
+      const t = text.match(/@tissue\s+([^@\n]+)/), d = text.match(/@disease\s+([^@\n]+)/), sp = text.match(/@species\s+([^@\n]+)/);
+      if (t) found.tissue = cap(t[1].trim()); if (d) found.disease = cap(d[1].trim()); if (sp) found.species = sp[1];
     }
   } catch (err) { use(L); toast(`Couldn't read ${f.name}: ${err.message}`); return; }
   use(L); applyFound(found, f.name);
@@ -929,7 +943,7 @@ function applyFound(found, from) {
   const m = modelFrom({ rules: found.rules || [], states: found.states || [] });
   if (!m.types.length) { toast(`No cell types in ${from}`); return; }
   commit(); S.model = m; S.choose = false; S.sel = null; C.mode = "add"; C.target = null; C.draft = "";
-  if (found.tissue) S.tissue = found.tissue; if (found.disease) S.disease = found.disease;
+  if (found.tissue) S.tissue = found.tissue; if (found.disease) S.disease = found.disease; if (speciesName(found.species)) S.species = speciesName(found.species);
   refresh(); requestAnimationFrame(() => fit()); toast(`Loaded ${count(m.types)} cell types from ${from} · ⌘Z undoes`);
 }
 /* the cell types as a file: the workflow text, the tree, or a picture of the graph */
@@ -938,7 +952,7 @@ function downloadAs(kind) {
   if (kind === "txt") save("cell-types.txt", new Blob([textOf() + "\n"], { type: "text/plain" }));
   else if (kind === "json") {
     const strip = (list) => list.map((n) => ({ name: n.name, rule: n.rule, children: strip(n.children) }));
-    save("cell-types.json", new Blob([JSON.stringify({ tissue: S.tissue, disease: S.disease, types: strip(S.model.types), states: S.model.states }, null, 2) + "\n"], { type: "application/json" }));
+    save("cell-types.json", new Blob([JSON.stringify({ tissue: S.tissue, disease: S.disease, species: S.species ? S.species.toLowerCase() : null, types: strip(S.model.types), states: S.model.states }, null, 2) + "\n"], { type: "application/json" }));
   } else graphPicture().then((blob) => save("cell-types.png", blob), () => toast("Couldn't draw the picture"));
 }
 /* the tree as it is laid out on the canvas, drawn again as an image at twice the size */
@@ -966,7 +980,7 @@ function graphPicture() {
 function refresh(keepComposer) {
   const nT = count(S.model.types); if (TITLE) TITLE.setSub(S.choose ? "Custom" : `Custom · ${nT || "no"} cell type${nT === 1 ? "" : "s"}`);
   save();
-  $("bCtx").innerHTML = `${esc([S.tissue, S.disease].filter(Boolean).join(" · ") || "No context")}${CHEV(true)}`;
+  $("bCtx").innerHTML = `${esc([S.tissue, S.disease, S.species].filter(Boolean).join(" · ") || "No context")}${CHEV(true)}`;
   if (SHEET) SHEET.el.classList.toggle("choosing", !!S.choose); $("chooser").hidden = !S.choose;
   const probs = allProblems(), bad = probs.filter((p) => p.lvl === "bad");
   const ph = bad.length ? `<button class="probs" id="ctb-pp">${bad.length} to fix</button>` : "";
@@ -1490,7 +1504,7 @@ async function checkGate(ch) {
   WS.lastProject = project; WS.openViewer({ tool: "gating" });
 }
 function textOf() {
-  const lines = []; if (S.tissue) lines.push(`@tissue ${S.tissue.toLowerCase()}`); if (S.disease) lines.push(`@disease ${S.disease.toLowerCase()}`);
+  const lines = []; if (S.tissue) lines.push(`@tissue ${S.tissue.toLowerCase()}`); if (S.disease) lines.push(`@disease ${S.disease.toLowerCase()}`); if (S.species) lines.push(`@species ${S.species.toLowerCase()}`);
   if (!S.settings.kb) lines.push("@knowledge base none");
   walk(S.model.types, (n, p, d) => lines.push("    ".repeat(d) + n.name + (n.rule ? ": " + n.rule : "")));
   if (S.model.states.length) { lines.push("", "states:"); S.model.states.forEach((s) => lines.push(`    ${s.name}: ${s.rule} on ${s.on.length ? s.on.join(", ") : "any"}`)); }
@@ -1890,8 +1904,8 @@ function build() {
   $("fileIn").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadFile(f); };
   MAIN.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
   MAIN.addEventListener("drop", (e) => { if (e.dataTransfer.files.length) { e.preventDefault(); loadFile(e.dataTransfer.files[0]); } });
-  $("bCtx").onclick = (e) => { const a = e.currentTarget; if (popEl && popAnchor === a) { closePop(); return; } openPop(a, `<h4>Context</h4><div style="display:grid;gap:6px"><button class="pick" id="ctb-cT"><span class="k">Tissue</span><b>${esc(S.tissue || "—")}</b>${CHEV(true)}</button><button class="pick" id="ctb-cD"><span class="k">Disease</span><b>${esc(S.disease || "None")}</b>${CHEV(true)}</button></div>`,
-    (d) => { d.querySelector("#ctb-cT").onclick = () => ctxPop(a, "tissue"); d.querySelector("#ctb-cD").onclick = () => ctxPop(a, "disease"); }); };
+  $("bCtx").onclick = (e) => { const a = e.currentTarget; if (popEl && popAnchor === a) { closePop(); return; } openPop(a, `<h4>Context</h4><div style="display:grid;gap:6px"><button class="pick" id="ctb-cT"><span class="k">Tissue</span><b>${esc(S.tissue || "—")}</b>${CHEV(true)}</button><button class="pick" id="ctb-cD"><span class="k">Disease</span><b>${esc(S.disease || "None")}</b>${CHEV(true)}</button><button class="pick" id="ctb-cS"><span class="k">Species</span><b>${esc(S.species || "Not set")}</b>${CHEV(true)}</button></div>`,
+    (d) => { d.querySelector("#ctb-cT").onclick = () => ctxPop(a, "tissue"); d.querySelector("#ctb-cD").onclick = () => ctxPop(a, "disease"); d.querySelector("#ctb-cS").onclick = () => ctxPop(a, "species"); }); };
   $("bSide").onclick = () => { const open = $("side").classList.toggle("open"); $("bSide").classList.toggle("on", open); renderSide(); if (open) requestAnimationFrame(() => placeThumb($("sTabs"), true)); };
   $("sTabs").onclick = (e) => { const b = e.target.closest("button"); if (!b || b.dataset.t === S.sideTab) return; S.sideTab = b.dataset.t; [...$("sTabs").querySelectorAll("button")].forEach((x) => x.classList.toggle("on", x === b)); placeThumb($("sTabs"));
     renderSide(); anim($("sBody"), [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE_OUT }); };
@@ -1955,7 +1969,7 @@ async function loadData(L) {
   const matches = L.S ? L.S.match : (L.values && L.values.matches) || null;
   const fresh = !L.S && !("tissue" in (L.values || {})) && !("disease" in (L.values || {}));
   try {
-    const d = await call(L, "tree", { tissue: st.tissue || null, disease: st.disease || null, matches, fresh, cell: L.cell && L.cell.id });
+    const d = await call(L, "tree", { tissue: st.tissue || null, disease: st.disease || null, species: st.species || null, matches, fresh, cell: L.cell && L.cell.id });
     L.data = { panel: d.panel || [], kbText: d.text || "", kbStates: d.kbStates || [], match: d.match || [], unresolvable: d.unresolvable, unused: d.unused, reads: d.reads || [],
       kbMarkers: d.kbMarkers || [], sample: d.sample || {}, gates: d.gates || {}, fresh };
     L.error = null;
@@ -1966,7 +1980,7 @@ async function loadData(L) {
 function paramsOf() {
   const rows = rowsFrom(S.model);
   return { engine: "strict", route: S.route || null, ungated: S.ungated || null, tissue: S.tissue || null, disease: S.disease || null,
-    matches: S.match, matches_ok: !!S.matchOk,
+    species: S.species ? S.species.toLowerCase() : null, matches: S.match, matches_ok: !!S.matchOk,
     mode: { Careful: "conservative", Balanced: "balanced", Exploratory: "exploratory" }[S.settings.mode] || "balanced",
     kb_states: S.settings.kbStates !== false, uncertainty: !!S.settings.borderline, kb: S.settings.kb !== false,
     unknown: S.settings.unknown, conflict: S.settings.conflict, likely: S.settings.likely,

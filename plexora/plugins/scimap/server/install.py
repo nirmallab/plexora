@@ -152,6 +152,10 @@ NEEDS = {
     "workflow_tissue": (("hl.markerGraph.fromWorkflow", "tissue"),
                         "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.fromWorkflow with tissue)."),
     "match_markers": (("ai.matchMarkers", None), "Needs SCIMAP Pro 0.1.35 or newer (sm.ai.matchMarkers)."),
+    # The species the tissue is from (the Cell Type Builder's Context): a mouse panel reads the marker graph's
+    # mouse variants of states (GL7 on germinal-centre B cells and Tfh). Every species-aware call ships together.
+    "species": (("ai.markerCoverage", "species"),
+                "Choosing a species needs a newer SCIMAP Pro (sm.ai.markerCoverage with species)."),
     # Which automatic cell-type rules made a result (D17, BIOLOGIST-R5-08): a kept Cell types result is reused
     # only under the same rules (`engine_version`).
     "engine": (("hl.markerGraph.engine", None), "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.engine)."),

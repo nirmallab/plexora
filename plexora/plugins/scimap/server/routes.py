@@ -1811,13 +1811,15 @@ def celltypes_suggest(notebook_id):
 
     work = _phenowork(notebook_id)
     return _ok(rules=_phenocall(lambda: phenostep.suggest(work, tissue=request.args.get("tissue") or None,
-                                                          rules=request.args.get("rules") == "1"), "workflow"))
+                                                          rules=request.args.get("rules") == "1",
+                                                          species=phenostep.species_of(request.args)),
+                                "workflow"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/tree", methods=["POST"])
 @_guarded
 def celltypes_tree(notebook_id):
-    """POST `{tissue, disease, matches, fresh}`: what the Cell Type Builder reads for a step
+    """POST `{tissue, disease, species, matches, fresh}`: what the Cell Type Builder reads for a step
     (phenostep.builder_data): the panel's marker matches, the knowledge base's tree for this panel and context
     with the matches applied, the types the panel cannot call and the channels nothing reads; the panel itself;
     `sample`, the tissue and disease gating was given for these projects (gates.sample_context), a `fresh`
@@ -1832,7 +1834,9 @@ def celltypes_tree(notebook_id):
     if body.get("fresh") and not tissue and not disease:
         tissue, disease = sample.get("tissue"), sample.get("disease")
     matches = body.get("matches") if isinstance(body.get("matches"), dict) else None
-    found = _phenocall(lambda: phenostep.builder_data(work, tissue=tissue, disease=disease, matches=matches),
+    species = phenostep.species_of(body)
+    found = _phenocall(lambda: phenostep.builder_data(work, tissue=tissue, disease=disease, matches=matches,
+                                                      species=species),
                        "workflow", "match_markers")
     gate_step = any(c.get("tool") == "gate" and (c.get("run") or {}).get("status") == "done"
                     for c in document.get("cells") or [])

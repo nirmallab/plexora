@@ -344,6 +344,31 @@ def context_of(p):
     return p.get("disease") or p.get("tissue") or None
 
 
+#: The species SCIMAP Pro's marker graph knows (`biocognia_markers.graph.SPECIES`).
+SPECIES = ("human", "mouse")
+
+
+def species_of(p) -> str | None:
+    """The species the step's tissue is from (`"human"`, `"mouse"`), or None when none is chosen."""
+    s = str((p or {}).get("species") or "").strip().lower()
+    return s if s in SPECIES else None
+
+
+def species_kw(species, *, strict=False) -> dict:
+    """`{"species": ...}` for a SCIMAP Pro call, `{}` when none is chosen. A SCIMAP Pro without it reads the
+    general states: the builder's reads go on without it; a run (`strict`) is refused, so a mouse panel is
+    never called as if it were human without saying so."""
+    if not species:
+        return {}
+    from plexora.plugins.scimap.server import install
+
+    if install.supports("species"):
+        return {"species": species}
+    if strict:
+        raise ValueError(install.why_not("species"))
+    return {}
+
+
 def _given(work, matches) -> dict:
     """The person's matches as `sm.ai.markerCoverage(matches=)` takes them: "not" or "" sets a channel aside."""
     channels = [str(c) for c in work.get("markers") or []]
@@ -367,7 +392,8 @@ def auto_reads(work, p) -> list:
     if coverage is None:
         # A SCIMAP Pro without it: every channel not set aside counts as read, so none is gated by GMM unasked.
         return [c for c in channels if given.get(c) != "not_a_marker"]
-    cover = coverage(channels, tissue=context_of(p or {}), modality="protein", matches=given or None)
+    cover = coverage(channels, tissue=context_of(p or {}), modality="protein", matches=given or None,
+                     **species_kw(species_of(p)))
     return reads_of(cover, given)
 
 
@@ -395,7 +421,8 @@ def matched(p, work) -> dict:
 
 def plan_kwargs(p, work, rows, states, label, image, layer) -> dict:
     """The marker-graph engine's arguments (`sc.phenotype`, `tl.autoPhenotype` before 0.1.38): the table as a workflow, or none on the Automatic route (SCIMAP Pro's
-    automatic mode as it is); the context (the disease when set, else the tissue); the person's matches."""
+    automatic mode as it is); the context (the disease when set, else the tissue); the species; the person's
+    matches."""
     kwargs = {"layer": layer, "label": label, "imageId": image, "mode": p.get("mode") or "conservative",
               "recompute": True}
     if not auto(p):
@@ -403,6 +430,7 @@ def plan_kwargs(p, work, rows, states, label, image, layer) -> dict:
     context = context_of(p)
     if context:
         kwargs["tissue"] = str(context)
+    kwargs.update(species_kw(species_of(p), strict=True))
     for key, default in LABELS.items():
         if isinstance(p.get(key), str) and p[key] != default and (p[key].strip() or key == "likely"):
             kwargs[key] = p[key]
@@ -425,11 +453,11 @@ def _sm():
     return scimappro()
 
 
-def suggest(work, *, tissue=None, rules=False) -> list:
+def suggest(work, *, tissue=None, rules=False, species=None) -> list:
     """Rows of the knowledge base's cell types for this panel (`sm.hl.markerGraph.workflow`): one row per type,
     no markers (the knowledge base's own), or with `rules` each written out as its own markers."""
     found = _sm().hl.markerGraph.workflow(list(work.get("markers") or []), tissue=tissue, modality="protein",
-                                          form="tree", rules=rules, names="channel")
+                                          form="tree", rules=rules, names="channel", **species_kw(species))
     return rows_from_tree(found)
 
 
@@ -452,7 +480,7 @@ def _match_row(r) -> dict:
     return row
 
 
-def builder_data(work, *, tissue=None, disease=None, matches=None) -> dict:
+def builder_data(work, *, tissue=None, disease=None, matches=None, species=None) -> dict:
     """What the Cell Type Builder reads for one step, all from SCIMAP Pro.
 
     - `match`: `sm.ai.matchMarkers` on the panel, one row per channel;
@@ -463,10 +491,11 @@ def builder_data(work, *, tissue=None, disease=None, matches=None) -> dict:
     - `unused`: `{channel: why}` for the channels no type or state reads.
 
     `matches` is the person's `{channel: marker name}`; "not" or "" sets a channel aside. One context goes to
-    SCIMAP Pro: the disease when one is set, else the tissue."""
+    SCIMAP Pro: the disease when one is set, else the tissue; and the species, when one is chosen."""
     sm = _sm()
     channels = list(work.get("markers") or [])
     context = disease or tissue or None
+    picked = species_kw(species if species in SPECIES else None)
     rows = [_match_row(r) for r in (sm.ai.matchMarkers(channels).get("rows") or [])]
     if matches is None:
         # Before the person has chosen: SCIMAP Pro's closest marker for each channel to check, so the tree
@@ -474,9 +503,9 @@ def builder_data(work, *, tissue=None, disease=None, matches=None) -> dict:
         matches = {r["ch"]: r["opts"][0][0] for r in rows if r["st"] == "check" and r.get("opts")}
     given = {str(ch): ("not_a_marker" if v in (None, "", "not") else str(v)) for ch, v in matches.items()
              if str(ch) in channels}
-    cover = sm.ai.markerCoverage(channels, tissue=context, modality="protein", matches=given or None)
+    cover = sm.ai.markerCoverage(channels, tissue=context, modality="protein", matches=given or None, **picked)
     text = sm.hl.markerGraph.workflow(channels, tissue=context, modality="protein", form="text", rules=True,
-                                      names="channel", markers=cover.get("markers_given") or None)
+                                      names="channel", markers=cover.get("markers_given") or None, **picked)
     unresolvable = {u["name"]: (u.get("why") or {}).get("text") or "" for u in
                     ((cover.get("types") or {}).get("unresolvable") or []) if u.get("name")}
     unused = {x["channel"]: "; ".join(x.get("gaps") or []) or "no cell type reads it"
@@ -489,16 +518,17 @@ def builder_data(work, *, tissue=None, disease=None, matches=None) -> dict:
     # `reads`: the channels the Automatic route reads, each needing a gate (`auto_reads`, the run's own check).
     return {"match": rows, "text": text, "unresolvable": unresolvable, "unused": unused, "kbMarkers": kb_markers,
             "reads": reads_of(cover, given),
-            "kbStates": kb_states(channels, context, cover.get("markers_given") or None)}
+            "kbStates": kb_states(channels, context, cover.get("markers_given") or None, **picked)}
 
 
-def kb_states(channels, context, given=None) -> list:
+def kb_states(channels, context, given=None, species=None) -> list:
     """The knowledge base's states this panel measures (`hl.markerGraph.definitions`, status "measured"), each
     as `{name, rule, on}`: its markers on the panel written as a rule with channel names, and the cell types it
     sits on that the panel measures. The builder draws them under those types; a state on no type it shows
     is not drawn (owner 2026-12-11: show only what can be assigned)."""
     try:
-        found = _sm().hl.markerGraph.definitions(channels, tissue=context, modality="protein", markers=given)
+        found = _sm().hl.markerGraph.definitions(channels, tissue=context, modality="protein", markers=given,
+                                                 **({"species": species} if species else {}))
     except Exception:  # noqa: BLE001 -- the tree stands without its states
         return []
     panel = (found.get("panel") or {}).get("markers") or {}
@@ -592,7 +622,8 @@ def check(work, p, missing=None) -> dict:
                           gmm=p.get("ungated") == "gmm") \
         if missing is not None else []
     out = _sm().hl.markerGraph.checkWorkflow(tree(rows, states, kb=p.get("kb") is not False),
-                                             list(work.get("markers") or []), tissue=context_of(p), modality="protein")
+                                             list(work.get("markers") or []), tissue=context_of(p), modality="protein",
+                                             **species_kw(species_of(p)))
     index = {r["name"]: i for i, r in enumerate(rows)}
     byId = {t["id"]: t for t in out.get("types") or []}
 
@@ -615,7 +646,8 @@ def text(work, p) -> str:
     rows, states, _names = _read(work, p)
     sm = _sm()
     document = sm.hl.markerGraph.fromWorkflow(tree(rows, states, kb=p.get("kb") is not False),
-                                              list(work.get("markers") or []), tissue=context_of(p), modality="protein")
+                                              list(work.get("markers") or []), tissue=context_of(p), modality="protein",
+                                              **species_kw(species_of(p)))
     return sm.hl.markerGraph.toWorkflow(document, form="text", names="channel")
 
 

@@ -4652,7 +4652,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out += [f"{n} cell type" + ("" if n == 1 else "s"), "Gates from Plexora"]
         elif table is None:
             # The Cell Type Builder's Automatic route: SCIMAP Pro's automatic mode, no table.
-            out += ["Automatic" + (f" · {k['tissue']}" if k.get("tissue") else ""), "Gates from Plexora"]
+            out += ["Automatic" + "".join(f" · {k[x]}" for x in ("tissue", "species") if k.get(x)),
+                    "Gates from Plexora"]
         else:
             rows = ((table or {}).get("__frame__") or {}).get("rows") or []
             out += [f"{len(rows)} rule" + ("" if len(rows) == 1 else "s"), "Gates from Plexora"]
