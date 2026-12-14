@@ -6,11 +6,11 @@ point toward another (`sm.sp.spatialPolarization`). This module serves both ends
 
 * **Before the run**: which images can be measured (`masked_images`): each image value of the working file needs
   its project's image file and the cell mask whose labels are the table's `CellID`, aligned pixel for pixel.
-* **After the run**: one marker's vectors on one image, for the map (`polar`), in SCIMAP Pro's own terms, so the
-  map cannot contradict the downloaded figure or the statistic. An arrow is the cell's vector with the image's
-  median direction removed (`pl.spatialPolarization`'s `_imageCells`, the test's first step); its colour is the
-  cosine to the nearest target cell within reach (`_nearest`, SCIMAP Pro's nearest-target rule). That cosine is
-  not the tested effect, which also removes what the neighborhood's geometry explains; the page says so.
+* **After the run**: one marker pair on one image, for the map (`polar`), in SCIMAP Pro's own terms, so the map
+  cannot contradict the downloaded figure or the statistic. SCIMAP Pro's `sp.spatialPolarization.pairCells`
+  recomputes, for every cell, exactly what the test scored: an arrow is the cell's cleaned vector (its block's
+  mean and the fitted lean removed), its colour the cosine to its neighbors that carry the pair's second
+  feature. A run that only measured (an older notebook) draws each vector with the image's median removed.
 
 What travels to the page is compact: only the cells that carry a vector (often 5-40% of an image), one uint32 row
 each and four bytes of polarization (angle, length, strength, toward), about 3 MB per million cells.
@@ -141,8 +141,10 @@ def stored_layers(work, markers) -> bool:
 
 
 def step_params(work, eff) -> dict:
-    """What the step measured and tested with: the vectors' label, the markers, and (when it tested) the cell
-    type column, the tested sources and targets, the reach, the coordinates and the image grouping."""
+    """What the step measured and tested with: the vectors' label, the markers, what they were tested toward
+    (`features`: markers, or the cell types of `toward_column`), the cell-label column results were split by
+    (`group_column`, its values in `groups`), the ROI column, the neighbors, the coordinates and the image
+    column the run tested each image by (`group`)."""
     from plexora.plugins.scimap.server import results
 
     shown = eff.get("display") or {}
@@ -152,33 +154,51 @@ def step_params(work, eff) -> dict:
     out = {"tested": tested, "label": str(label or ""), "values": str(shown.get("vectors") or kwargs.get("values")
                                                                         or label or "polarization"),
            "markers": [str(m) for m in shown.get("markers") or kwargs.get("markers") or []],
-           "group": str(work.get("image_column") or "imageid"), "column": None, "sources": [], "targets": [],
-           "reach": math.inf, "negative": True, "direction": "nearest",
+           "group": str(work.get("image_column") or "imageid"), "column": None, "features": [],
+           "toward_column": None, "group_column": None, "groups": [], "roi": None, "direction": "nearest",
            "coords": [work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"]}
     if not tested:
         return out
     params = results._uns_dict(work["path"], f"{label}_params")  # noqa: SLF001
-    out["column"] = str(params.get("phenotype") or kwargs.get("phenotype") or (eff.get("inputs") or {}).get("source")
-                        or "")
+    if "toward" not in params and "phenotype" in params:
+        raise PolarError("This step ran with the earlier Cell polarization: run it again to draw it.")
     out["values"] = str(params.get("values") or kwargs.get("values") or out["values"])
     out["group"] = str(params.get("imageId") or kwargs.get("imageId") or out["group"])
     out["coords"] = [str(params.get("xCoordinate") or kwargs.get("xCoordinate") or out["coords"][0]),
                      str(params.get("yCoordinate") or kwargs.get("yCoordinate") or out["coords"][1])]
-    reach = params.get("maxDistance", kwargs.get("maxDistance"))
-    out["reach"] = float(reach) if reach not in (None, "") else math.inf
-    out["negative"] = bool(params.get("targetNegative", kwargs.get("targetNegative", True)))
-    out["direction"] = "contact" if str(params.get("direction") or kwargs.get("direction") or "") == "contact" \
-        else "nearest"
+    out["markers"] = [str(m) for m in np.atleast_1d(params.get("markers", out["markers"]))]
+    out["features"] = [str(f) for f in np.atleast_1d(params.get("toward", []))]
+    out["toward_column"] = str(params.get("towardColumn") or "") or None
+    out["group_column"] = str(params.get("groupBy") or "") or None
+    out["roi"] = str(params.get("roi") or "") or None
+    out["column"] = out["toward_column"] or out["group_column"]
+    out["direction"] = "contact" if str(params.get("graph") or "") == "contact" else "nearest"
+    if out["group_column"]:
+        # Every cell type of the labels, tested or not: the map recomputes any of them (pairCells).
+        from plexora.plugins.scimap.server import embedding
+
+        try:
+            cats, _codes = embedding.categorical_codes(work["path"], out["group_column"])
+            out["groups"] = [str(g) for g in cats]
+        except KeyError:
+            pass
+    return out
+
+
+def best_toward(work, eff, marker) -> str | None:
+    """The feature `marker` was tested toward with the smallest adjusted p-value (over every image and group),
+    else the first feature that is not the marker itself: what the map shows before a pair is chosen."""
+    from plexora.plugins.scimap.server import results
+
+    params = step_params(work, eff)
     try:
-        frame = results._uns_frame(work["path"], label)  # noqa: SLF001
-        out["sources"] = [str(s) for s in dict.fromkeys(frame["source"].astype(str))]
-        out["targets"] = [str(t) for t in dict.fromkeys(frame["target"].astype(str))]
-        out["markers"] = [str(m) for m in dict.fromkeys(frame["marker"].astype(str))] or out["markers"]
+        frame = results._uns_frame(work["path"], params["label"])  # noqa: SLF001
+        mine = frame[frame["marker"].astype(str) == str(marker)]
+        if len(mine):
+            return str(mine.sort_values(["pval_adj", "pval"]).iloc[0]["toward"])
     except (KeyError, AttributeError, TypeError):
         pass
-    if not out["column"]:
-        raise PolarError("This step does not say which column of cell types it tested.")
-    return out
+    return next((f for f in params["features"] if f != str(marker)), None)
 
 
 # -- one marker's vectors, read from the working file ----------------------------------------------------------
@@ -247,7 +267,7 @@ _contact_cache: dict = {}
 
 def contacts(work):
     """`(length, dx, dy)` csr matrices of the working file's contact graph, kept for the last file read; a
-    `PolarError` when the step measured none (Point toward Nearest cell)."""
+    `PolarError` when the step measured none (Neighbors Within radius)."""
     import h5py
     from anndata.io import read_elem
 
@@ -259,7 +279,7 @@ def contacts(work):
     with h5py.File(str(work["path"]), "r") as f:
         obsp = f.get("obsp")
         if obsp is None or any(k not in obsp for k in CONTACT_KEYS):
-            raise PolarError("The step measured no contacts: set Point toward to Where they touch and run it again.")
+            raise PolarError("The step measured no contacts: set Neighbors to Touching and run it again.")
         made = tuple(read_elem(obsp[k]).tocsr() for k in CONTACT_KEYS)
     with _lock:
         _contact_cache.clear()
@@ -267,39 +287,7 @@ def contacts(work):
     return made
 
 
-def _toward_contact(mats, rows, is_target, src_local, u, v):
-    """SCIMAP Pro's contact rule (`sp._polarization.contactDirection`): each source cell's unit direction to its
-    border with target cells, weighted by length. `(cos, border)`: the cosine of the cell's vector to it (NaN
-    where the cell touches no target, or its target arcs surround it) and the border's length in pixels."""
-    from plexora.plugins.scimap.server.adapter import scimappro
-
-    scimappro()
-    from scimappro.sp import _polarization as core
-
-    n = int(mats[0].shape[0])
-    r, c, (length, dx, dy) = core.localPairs(list(mats), rows, n)
-    has, tdir = core.contactDirection(r, c, length, dx, dy, is_target, src_local, rows.size)
-    keep = is_target[c]
-    border = np.bincount(r[keep], length[keep], minlength=rows.size)[src_local]
-    with np.errstate(invalid="ignore", divide="ignore"):
-        cos = (u * tdir[:, 0] + v * tdir[:, 1]) / np.hypot(u, v)
-    cos[~has] = np.nan
-    return cos, np.where(has, border, np.nan)
-
-
-# -- one marker on one image, as SCIMAP Pro draws it -----------------------------------------------------------
-
-
-def _nearest(coords, is_target, src, vx, vy, reach):
-    """SCIMAP Pro's rule: distance to the nearest target other than the cell itself, and the cosine of the
-    angle between the cell's vector and the direction to it; NaN out of reach (pl.spatialPolarization)."""
-    from plexora.plugins.scimap.server.adapter import scimappro
-
-    scimappro()
-    from scimappro.pl.spatialPolarization import _nearest as nearest
-
-    dist, _angle, cos, _in_reach = nearest(coords, is_target, src, vx, vy, reach)
-    return dist, cos
+# -- one pair on one image, as SCIMAP Pro scored it ------------------------------------------------------------
 
 
 def compute(work, eff, image, marker, source=None, target=None) -> tuple[dict, dict]:
@@ -318,11 +306,43 @@ def compute(work, eff, image, marker, source=None, target=None) -> tuple[dict, d
     return made
 
 
+def _scored(work, params, image, marker, toward, group):
+    """SCIMAP Pro's per-cell recomputation of one pair over the cells of the viewer's `image`: one
+    `pairCells` call per value of the column the run tested images by (the image, or its tissue pieces)."""
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import embedding, pairs
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    scimappro()
+    from scimappro._store import openTable
+    from scimappro.sp.spatialPolarization import pairCells
+
+    image_rows = pairs._image_rows(work, image)  # noqa: SLF001
+    if params["group"] == (work.get("image_column") or "imageid"):
+        names = [str(image)]
+    else:
+        cats, codes = embedding.categorical_codes(work["path"], params["group"])
+        names = [str(cats[k]) for k in np.unique(codes[image_rows]) if k >= 0]
+    table = openTable(str(work["path"]), path="", writable=False)
+    frames = []
+    for name in names:
+        try:
+            frames.append(pairCells(table, params["label"], marker, toward, name, group=group))
+        except ValueError as exc:
+            raise PolarError(str(exc)) from exc
+    if not frames:
+        raise PolarError(f"No cells of {image} were tested.")
+    return pd.concat(frames)
+
+
 def _compute(work, eff, image, marker, source=None, target=None) -> tuple[dict, dict]:
-    """`(meta, arrays)` of one marker on one image: the rows that carry a vector (`rows`), each one's vector with
-    its image's median removed (`u`, `v`), its strength, its cosine to the nearest target within reach (`cos`,
-    NaN without one) and the distance to it, and the target rows. `source` / `target` None: every type the step
-    tested (or, before cell types, every measured cell and no target)."""
+    """`(meta, arrays)` of one pair on one image: the rows that carry a cleaned vector (`rows`; in `source`,
+    a cell type of the run's cell labels, when given), each one's vector (`u`, `v`), its measured strength, its
+    cosine to the neighbors that carry `target` (`cos`, NaN where the cell was not scored) and the distance to
+    the nearest of them, and the rows that carry `target`. `target` None: the feature the marker was tested
+    toward with the smallest p-value. Before the test (an older step that only measured): every measured cell,
+    its vector with the image's median removed, and no target."""
     from plexora.plugins.scimap.server import embedding, pairs
 
     params = step_params(work, eff)
@@ -332,82 +352,73 @@ def _compute(work, eff, image, marker, source=None, target=None) -> tuple[dict, 
     n = int(x_all.size)
     image_rows = pairs._image_rows(work, image)  # noqa: SLF001
     measured_all = np.isfinite(x_all) & np.isfinite(y_all)
-    u = np.full(n, np.nan)
-    v = np.full(n, np.nan)
-    medians = []
-    groups = pairs._group_rows(work, params["group"], image_rows)  # noqa: SLF001
-    # The image's median direction removed, each image (or tissue piece) on its own, as the test does first.
-    for rows in groups:
-        m = rows[measured_all[rows]]
-        if not m.size:
-            continue
-        mx, my = float(np.median(x_all[m])), float(np.median(y_all[m]))
-        u[m] = x_all[m] - mx
-        v[m] = y_all[m] - my
-        medians.append([mx, my, int(m.size)])
-    cats, codes = ([], None)
-    cos_all = np.full(n, np.nan)
-    dist_all = np.full(n, np.nan)
-    is_source = np.zeros(n, dtype=bool)
-    is_target = np.zeros(n, dtype=bool)
+    cats = []
     if params["tested"]:
-        try:
-            cats, codes = embedding.categorical_codes(work["path"], params["column"])
-        except KeyError as exc:
-            raise PolarError(f"The working file has no column {params['column']}.") from exc
-        for side, name in (("From", source), ("To", target)):
-            if name not in (None, "") and str(name) not in cats:
-                raise PolarError(f"{name} is not one of the cell types this step tested ({side}).")
-        sources = [str(source)] if source else params["sources"]
-        targets = [str(target)] if target else params["targets"]
-        src_codes = [cats.index(s) for s in sources if s in cats]
-        tgt_codes = [cats.index(t) for t in targets if t in cats]
-        rows_mask = np.zeros(n, dtype=bool)
-        rows_mask[image_rows] = True
-        is_source = rows_mask & np.isin(codes, src_codes) & measured_all
-        is_target = rows_mask & np.isin(codes, tgt_codes) & ~is_source
-        if params["negative"]:
-            is_target &= ~measured_all
-        contact = params["direction"] == "contact"
-        mats = contacts(work) if contact else None
-        xy = None if contact else pairs._coords(work, params["coords"], np.arange(n))  # noqa: SLF001
-        for rows in groups:
-            src = rows[is_source[rows]]
-            if not src.size:
-                continue
-            local = np.full(n, -1, dtype=np.int64)
-            local[rows] = np.arange(rows.size)
-            if contact:
-                # Toward the border the cell shares with its targets, as the step tested (owner, 2026-12-13).
-                cos, dist = _toward_contact(mats, rows, is_target[rows], local[src], u[src], v[src])
-            else:
-                dist, cos = _nearest(xy[rows], is_target[rows], local[src], u[rows], v[rows], params["reach"])
-            cos_all[src] = cos
-            dist_all[src] = dist
+        if source not in (None, "") and str(source) not in params["groups"]:
+            raise PolarError(f"{source} is not one of the cell types this step tested.")
+        toward = str(target) if target else best_toward(work, eff, marker)
+        if toward is None or toward not in params["features"]:
+            raise PolarError(f"{target} is not something this step tested toward." if target else
+                             "This step tested nothing toward which to draw this marker.")
+        target = toward
+        frame = _scored(work, params, image, marker, toward, source or None)
+        frame_rows = frame["row"].to_numpy(np.int64)
+        drawn = np.isfinite(frame["u"].to_numpy()) & np.isfinite(frame["v"].to_numpy())
+        if source and "group" in frame.columns:
+            drawn &= frame["group"].to_numpy(str) == str(source)
+        rows = frame_rows[drawn]
+        u = frame["u"].to_numpy(np.float64)[drawn]
+        v = frame["v"].to_numpy(np.float64)[drawn]
+        score = frame["score"].to_numpy(np.float64)[drawn]
+        cos = np.where(np.isfinite(score), frame["cos"].to_numpy(np.float64)[drawn], np.nan)
+        dist = frame["distance"].to_numpy(np.float64)[drawn]
+        carries = frame["carriesY"].to_numpy(bool) & ~frame["carriesX"].to_numpy(bool)
+        targets = frame_rows[carries]
+        if params["column"]:
+            try:
+                cats, _codes = embedding.categorical_codes(work["path"], params["column"])
+            except KeyError:
+                cats = []
+        medians = []
     else:
-        is_source = np.zeros(n, dtype=bool)
-        is_source[image_rows] = measured_all[image_rows]
-    rows = np.flatnonzero(is_source)
-    lengths = np.hypot(u[rows], v[rows])
-    typical = float(np.nanpercentile(lengths, 90)) if rows.size else 1.0
+        u_all = np.full(n, np.nan)
+        v_all = np.full(n, np.nan)
+        medians = []
+        # The image's median direction removed, each image (or tissue piece) on its own.
+        for group_rows in pairs._group_rows(work, params["group"], image_rows):  # noqa: SLF001
+            m = group_rows[measured_all[group_rows]]
+            if not m.size:
+                continue
+            mx, my = float(np.median(x_all[m])), float(np.median(y_all[m]))
+            u_all[m] = x_all[m] - mx
+            v_all[m] = y_all[m] - my
+            medians.append([mx, my, int(m.size)])
+        rows = image_rows[measured_all[image_rows]]
+        u, v = u_all[rows], v_all[rows]
+        score = cos = dist = np.full(rows.size, np.nan)
+        targets = np.zeros(0, dtype=np.int64)
+    lengths = np.hypot(u, v)
+    typical = float(np.nanpercentile(lengths, 90)) if rows.size and np.isfinite(lengths).any() else 1.0
     typical = typical if typical > 0 else 1.0
     strength = s_all[rows]
     finite = strength[np.isfinite(strength)]
     strong = float(np.percentile(finite, 99)) if finite.size else 1.0
     strong = strong if strong > 0 else 1.0
-    cos = cos_all[rows]
+    scored = np.isfinite(score)
     meta = {"tool": "polarization", "marker": str(marker), "image": str(image), "from": source or None,
             "to": target or None, "tested": params["tested"], "column": params["column"], "categories": cats,
-            "markers": params["markers"], "typical": typical, "length_max": LENGTH_SPAN * typical,
-            "strength_max": strong, "reach": None if math.isinf(params["reach"]) else params["reach"],
-            "negative": params["negative"], "coords": params["coords"], "direction": params["direction"],
+            "markers": params["markers"], "features": params["features"], "groups": params["groups"],
+            "toward_column": params["toward_column"], "group_column": params["group_column"],
+            "typical": typical, "length_max": LENGTH_SPAN * typical, "strength_max": strong, "reach": None,
+            "coords": params["coords"], "direction": params["direction"],
             **pairs.unit_words(work, {"coords": params["coords"]}),
-            "n_sources": int(rows.size), "n_targets": int(is_target.sum()),
-            "n_in_reach": int(np.isfinite(cos).sum()),
-            "n_toward": int((cos > 0).sum()), "mean_cos": float(np.nanmean(cos)) if np.isfinite(cos).any() else None,
+            "n_sources": int(rows.size), "n_targets": int(targets.size), "n_in_reach": int(scored.sum()),
+            "n_toward": int((score[scored] > 0).sum()),
+            "mean_cos": float(np.nanmean(cos)) if np.isfinite(cos).any() else None,
+            "mean_score": float(score[scored].mean()) if scored.any() else None,
             "medians": medians, "n_measured": int(measured_all[image_rows].sum()), "n_cells": int(image_rows.size)}
-    return meta, {"rows": rows, "u": u[rows], "v": v[rows], "strength": strength, "cos": cos,
-                  "dist": dist_all[rows], "targets": np.flatnonzero(is_target)}
+    return meta, {"rows": rows, "u": u, "v": v, "strength": strength, "cos": cos, "score": score,
+                  "dist": dist, "targets": targets}
 
 
 def pack(meta, arrays) -> tuple[dict, list]:
@@ -581,8 +592,8 @@ def pairs_drawn(work, rows) -> np.ndarray:
 
 
 def cell(work, eff, image, marker, row, source=None, target=None) -> dict:
-    """One cell's exact numbers, for the hover card: its vector (median removed), strength, and the cosine
-    and distance to its nearest target (None when out of reach or no pair)."""
+    """One cell's exact numbers, for the hover card: its cleaned vector, strength, its score and cosine toward
+    the pair's carriers, and the distance to the nearest of them (None where the cell was not scored)."""
     meta, arrays = compute(work, eff, image, marker, source, target)
     where = np.flatnonzero(arrays["rows"] == int(row))
     if not where.size:
@@ -590,10 +601,8 @@ def cell(work, eff, image, marker, row, source=None, target=None) -> dict:
     k = int(where[0])
     num = lambda a: (float(a[k]) if np.isfinite(a[k]) else None)  # noqa: E731
     u, v = float(arrays["u"][k]), float(arrays["v"][k])
-    contact = meta.get("direction") == "contact"
     return {"row": int(row), "measured": True, "marker": meta["marker"], "u": u, "v": v,
             "length": math.hypot(u, v), "angle": math.degrees(math.atan2(v, u)),
-            "strength": num(arrays["strength"]), "cos": num(arrays["cos"]),
-            "distance": None if contact else num(arrays["dist"]),
-            "border": num(arrays["dist"]) if contact else None, "direction": meta.get("direction"),
+            "strength": num(arrays["strength"]), "cos": num(arrays["cos"]), "score": num(arrays["score"]),
+            "distance": num(arrays["dist"]), "direction": meta.get("direction"),
             "unit": meta.get("unit")}

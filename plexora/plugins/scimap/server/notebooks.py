@@ -1361,8 +1361,6 @@ def auto_values(tool_id, params, work) -> dict:
     """C9: what each field left automatic resolves to on this data, and where
     that comes from, said beside the field (`Automatic: log, from Prepare`)."""
     out = {}
-    if tool_id == "polarization":
-        out.update(_polar_auto(params, work))
     for f in tools.TOOLS[tool_id].get("fields") or ():
         if f["kind"] != "layer" or params.get(f["name"]):
             continue
@@ -1385,26 +1383,9 @@ def auto_values(tool_id, params, work) -> dict:
     return out
 
 
-def _polar_auto(params, work) -> dict:
-    """Cell polarization's pickers left empty, said beside them: the reference is the DNA stain, Each other's
-    markers are the first two chosen."""
-    out = {}
-    if params.get("against") == "reference" and not params.get("reference"):
-        dna = tools.polar_dna(tools.polar_references(work))
-        out["reference"] = f"Automatic: {dna}, your DNA stain" if dna else "No DNA stain found: choose one"
-    if params.get("reciprocal"):
-        chosen = [str(m) for m in params.get("markers") or ()]
-        for name, k in (("rec_from_marker", 0), ("rec_to_marker", 1)):
-            if not params.get(name):
-                out[name] = (f"Automatic: {chosen[k]}" if len(chosen) > k
-                             else "Choose it, or choose two markers above")
-    return out
-
-
 #: The calls whose run time grows with a repeat count, and the field that sets it.
 _REPEATS = {"distance": ("sp.spatialDistance", "shuffles", 0),
-            "interaction": ("sp.spatialCooccurrence", "permutations", 1000),
-            "polarization": ("sp.spatialPolarization", "permutations", 1000)}
+            "interaction": ("sp.spatialCooccurrence", "permutations", 1000)}
 #: Below this many seconds a run is not announced.
 COST_NOTICE_S = 20
 
@@ -1755,8 +1736,9 @@ def _apply(document, op):
         # Only a page's tool pick is staged; an agent's or a follow-up's step never is.
         if op.get("staged") and tool_id != "prepare":
             cell["staged"] = True
-        # A radius from the cells' own spacing, for new steps only (PR-6).
-        if "radius" in {f["name"] for f in tools.TOOLS[tool_id].get("fields", [])} \
+        # A radius from the cells' own spacing, for new steps only (PR-6). Polarization keeps its own 60 px:
+        # at one ring of neighbors most cells have too few carriers to score.
+        if tool_id != "polarization" and "radius" in {f["name"] for f in tools.TOOLS[tool_id].get("fields", [])} \
                 and "radius" not in (op.get("params") or {}):
             radius = tools.derived_radius(document.get("working") or {})
             if radius:
@@ -4891,6 +4873,10 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
                             "choices": _pair_choices(work, column), "colors": record.get("colors") or {},
                             "work": {k: work.get(k) for k in ("path", "image_column", "x_column", "y_column",
                                                                "coordinate_unit", "microns_per_unit", "mtime")}})
+    if tool_id == "polarization" and polar is None and not selection and run is not None:
+        # The step's own View in tissue sends no map state: open on the pair its headline names, so a step
+        # run without cell labels (no column to colour) still shows its arrows.
+        polar = _polar_default(work, effective)
     if tool_id == "polarization" and isinstance(polar, dict) and not selection:
         record = _polar_record(record, work, effective, column, polar)
         column = record["column"]
@@ -4935,6 +4921,21 @@ def _pair_choices(work, column) -> list:
         return []
 
 
+def _polar_default(work, effective) -> dict:
+    """A Cell polarization map's state when the page names none: the strongest pair of the result (marker and
+    what it points toward), else the first marker measured."""
+    top = None
+    if effective.get("label") and work.get("path"):
+        try:
+            from plexora.plugins.scimap.server import results
+
+            with _reading(work["path"]):
+                top = results.polarization_top(work["path"], effective.get("label"))
+        except Exception:  # noqa: BLE001 -- an old step or no result: the first marker stands
+            top = None
+    return {"marker": top[0], "to": top[1]} if top else {}
+
+
 def _polar_record(record, work, effective, column, polar) -> dict:
     """The overlay record of a Cell polarization map (overlay `kind` "polar"), or `record` unchanged when the
     page's state does not name a marker the step measured."""
@@ -4942,15 +4943,19 @@ def _polar_record(record, work, effective, column, polar) -> dict:
 
     params = _polar.step_params(work, effective)
     tested = bool(params.get("tested"))
-    choices = _pair_choices(work, column) if tested and column else []
-    state = overlay.polar_request(polar, params.get("markers") or [], choices, tested)
+    # Cells: the cell types results were split by; Toward: what the markers were tested toward.
+    choices = [str(g) for g in params.get("groups") or []] if tested else []
+    towards = [str(t) for t in params.get("features") or []] if tested else []
+    state = overlay.polar_request(polar, params.get("markers") or [], choices, tested, towards)
     if state is None:
         return record
     state.update(tested=tested, markers=[str(m) for m in params.get("markers") or []], choices=choices,
+                 towards=towards,
                  colors=record.get("colors") or {}, data_at=time.time(), tool="polarization", effective=effective,
                  work={k: work.get(k) for k in ("path", "image_column", "x_column", "y_column", "coordinate_unit",
                                                  "microns_per_unit", "mtime")})
-    return {**record, "kind": "polar", "focus": None, "column": column or effective.get("label") or "polarization",
+    return {**record, "kind": "polar", "focus": None,
+            "column": params.get("column") or column or effective.get("label") or "polarization",
             "title": overlay.polar_title(tools.TOOLS["polarization"]["name"], state), "polar": state}
 
 

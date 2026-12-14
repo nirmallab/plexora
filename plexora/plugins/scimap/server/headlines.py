@@ -699,135 +699,105 @@ def proximity(rows, kinds, *, reach="", sample_word="image", column=None) -> dic
 
 
 #: Cell polarization's unit, in words: SCIMAP Pro tests each image on its own, over spatial blocks of it.
-POLAR_UNIT = ("Tested within each image over spatial blocks of it, not across images or patients; "
-              "with several images the heatmap shows the mean effect and no significance.")
-#: What the arrows' colour is, beside the tested effect (which also removes neighborhood geometry).
-POLAR_COLOR_NOTE = ("An arrow's colour is the cosine to the nearest target cell, a description; the tested effect "
-                    "also removes the shared direction and the geometry of the neighborhood.")
-#: The same, with Point toward Where they touch.
-POLAR_COLOR_NOTE_CONTACT = ("An arrow's colour is the cosine to the middle of the border the cell shares with a "
-                            "target, a description; the tested effect also removes the shared direction and the "
-                            "geometry of the neighborhood.")
+POLAR_UNIT = ("Tested within each image over spatial blocks of it, against a small minimum effect, not across "
+              "images or patients; with several images the heatmap shows the mean and no significance. Compare "
+              "groups or Mixed model on this result compares images.")
+#: What the arrows' colour is: the per-cell number the test averages.
+POLAR_COLOR_NOTE = ("An arrow's colour is the cosine of the cell's cleaned vector to its neighbors that carry the "
+                    "pair's other marker or cell type: the per-cell number the test averages, not a test of one "
+                    "cell.")
 
 
-def polarization(rows, *, images=1, blocks=0, column=None, shared=(), touch=False) -> dict:
-    """Cell polarization (`sp.spatialPolarization`): the marker, source and target with the largest effect,
-    toward or away. On one image its adjusted p is read (blocks of the image are the unit); over several images
-    the mean effect is named and no p, as SCIMAP Pro's heatmap. `rows`: `[{marker, source, target, effect, padj,
-    cells}]` already averaged over images when there are several."""
-    usable = [r for r in rows if _finite(r.get("effect")) is not None and r.get("source") != r.get("target")]
+def _polar_pair(r, toward_column, group_column) -> str:
+    """`CD3e toward Epithelial cells` / `PD-1 in CD8 T cells toward PD-L1`, in words."""
+    toward = feature_name(r["toward"], toward_column) if toward_column else f"the cells carrying {r['toward']}"
+    group = r.get("group")
+    within = f" in {feature_name(group, group_column)}" if group and group != "all" else ""
+    return f"{r['marker']}{within}", toward
+
+
+def polarization(rows, *, images=1, blocks=0, toward_column=None, group_column=None, shared=(), tested=0,
+                 untested=None) -> dict:
+    """Cell polarization (`sp.spatialPolarization`): the marker, what it points toward and the cells read, with
+    the largest effect, toward or away. On one image its adjusted p is read (blocks of the image are the unit);
+    over several images the mean effect is named and no p, as SCIMAP Pro's heatmap. `rows`: `[{marker, toward,
+    group, effect, padj, cells}]` already averaged over images when there are several; `tested`: the rows SCIMAP
+    Pro tested; `untested`: why the others were not (its `_params` reasons)."""
+    usable = [r for r in rows if _finite(r.get("effect")) is not None]
     notes = [{"text": POLAR_UNIT, "kind": "caveat"}]
     if shared:
         notes.append({"text": "The cells of " + _and(list(shared)) + " share one direction (a mask-to-image "
-                      "shift or a stain gradient does this). The test removes a shared direction, but per-cell "
-                      "angles of these markers are suspect.", "kind": "warning"})
-    contract = {"n_images": int(images), "blocks": int(blocks), "p_read": images == 1, "test": "permutation"}
+                      "shift or a stain gradient does this). The test removes each spatial block's mean "
+                      "direction, but per-cell angles of these markers are suspect.", "kind": "warning"})
+    contract = {"n_images": int(images), "blocks": int(blocks), "p_read": images == 1,
+                "test": "spatial blocks against a minimum effect", "tested": int(tested)}
     if not usable:
-        if touch:
-            return {"headline": {"strong": "No source cell touched a target",
-                                 "rest": ". Check the cell types chosen, or set Point toward to Nearest cell."},
-                    "contract": contract, "notes": notes}
-        return {"headline": {"strong": "No source cell was within reach of a target",
-                             "rest": ". Raise the reach, or check the cell types chosen."},
+        words = {"fewCells": "too few scored cells", "fewBlocks": "too few spatial blocks",
+                 "self": "a marker toward itself"}
+        why = "; ".join(f"{v:,} with {words.get(k, k)}" for k, v in (untested or {}).items() if v)
+        return {"headline": {"strong": "No pair had enough scored cells to test",
+                             "rest": (f" ({why})." if why else ".") + " A pair needs 30 cells with neighbors "
+                                     "carrying the other, over 8 spatial blocks or more: choose more markers, a "
+                                     "larger radius, or larger images."},
                 "contract": contract, "notes": notes}
     hits = [r for r in usable if images == 1 and _finite(r.get("padj")) is not None and r["padj"] < ALPHA]
     lead = max(hits or usable, key=lambda r: abs(r["effect"]))
     way = "toward" if lead["effect"] > 0 else "away from"
-    src, tgt = feature_name(lead["source"], column), feature_name(lead["target"], column)
-    contract.update(marker=lead["marker"], source=lead["source"], target=lead["target"], effect=lead["effect"],
+    who, toward = _polar_pair(lead, toward_column, group_column)
+    contract.update(marker=lead["marker"], toward=lead["toward"], group=lead.get("group"), effect=lead["effect"],
                     significant=len(hits))
-    strong = (f"{lead['marker']} in {src} points {way} where it touches {tgt}" if touch
-              else f"{lead['marker']} in {src} points {way} {tgt}")
+    strong = f"{who} points {way} {toward}"
     if images == 1:
         p = _finite(lead.get("padj"))
-        rest = (f" (effect {lead['effect']:+.2f}, adjusted p {p_text(p)}, {blocks:,} spatial blocks)."
-                if p is not None else f" (effect {lead['effect']:+.2f}).")
-        rest += (f" {len(hits)} of {len(usable)} combinations pass an adjusted p below {ALPHA:g}." if hits else
-                 f" None of {len(usable)} combinations passes an adjusted p below {ALPHA:g}; that does not show "
+        # The lead pair's own blocks: summed over every row they would count each block once per pair.
+        blocks = int(lead.get("blocks") or blocks)
+        contract["blocks"] = blocks
+        rest = (f" (score {lead['effect']:+.3f}, adjusted p {p_text(p)}, {blocks:,} spatial blocks)."
+                if p is not None else f" (score {lead['effect']:+.3f}).")
+        rest += (f" {len(hits)} of {len(usable)} tested pairs pass an adjusted p below {ALPHA:g}." if hits else
+                 f" None of {len(usable)} tested pairs passes an adjusted p below {ALPHA:g}; that does not show "
                  "the cells point nowhere.")
     else:
-        rest = (f" (mean effect {lead['effect']:+.2f} over {images} images). Each image is tested on its own; "
-                "open By image for its p-values.")
+        rest = (f" (mean score {lead['effect']:+.3f} over {images} images). Each image is tested on its own; "
+                "open One image for its p-values.")
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
 
 
-#: The fewest source cells touching a target for a combination to lead the untested contact note.
+#: The fewest cells touching a carrier for a pair to lead the untested contact note.
 INTERFACE_LEAST = 10
 
 
-def polar_interface(rows, *, images=1, column=None) -> dict | None:
-    """At the contact (`uns[label_interface]`), one note: the marker brightest on the side of the outline that
-    touches the target against the sides that touch other cells. `rows`: `[{marker, source, target, difference,
-    padj, cells}]`, averaged over images when there are several (then no p). None without rows."""
+def polar_interface(rows, *, images=1, toward_column=None, group_column=None) -> dict | None:
+    """At the contact (the result's `interface` columns, Neighbors Touching), one note: the marker brightest on
+    the border a cell shares with the carriers against the rest of its outline. `rows`: `[{marker, toward, group,
+    difference, padj, cells}]`, averaged over images when there are several (then no p). None without rows."""
     usable = [r for r in rows if _finite(r.get("difference")) is not None]
     if not usable:
         return None
     hits = [r for r in usable if images == 1 and _finite(r.get("padj")) is not None and r["padj"] < ALPHA]
-    # Untested, the largest of a few cells is noise: lead with a combination of INTERFACE_LEAST cells or more.
     enough = [r for r in usable if (r.get("cells") or 0) >= INTERFACE_LEAST] or usable
     lead = max(hits or enough, key=lambda r: abs(r["difference"]))
     cells = int(lead.get("cells") or 0)
-    src, tgt = feature_name(lead["source"], column), feature_name(lead["target"], column)
+    who, toward = _polar_pair(lead, toward_column, group_column)
     way = "brighter" if lead["difference"] > 0 else "dimmer"
-    text = (f"At the contact: {lead['marker']} in {src} is {way} on the side that touches {tgt} than on the sides "
-            f"that touch other cells")
+    text = f"At the contact: {who} is {way} on the border it shares with {toward} than on the rest of its outline"
     if images > 1:
         text += f" (mean difference {lead['difference']:+.2f} log2 over {images} images; each image tested alone)."
     elif hits:
         text += (f" (difference {lead['difference']:+.2f} log2, adjusted p {p_text(lead['padj'])}); "
-                 f"{len(hits)} of {len(usable)} combinations pass an adjusted p below {ALPHA:g}.")
+                 f"{len(hits)} of {len(usable)} pairs pass an adjusted p below {ALPHA:g}.")
     else:
-        text = (f"At the contact: none of {len(usable)} combinations is brighter or dimmer where it touches the "
-                f"target than where it touches other cells (adjusted p below {ALPHA:g}); the largest is "
-                f"{lead['marker']} in {src} toward {tgt}, {lead['difference']:+.2f} log2 over {cells:,} "
-                f"{'cell' if cells == 1 else 'cells'}.")
+        text = (f"At the contact: none of {len(usable)} pairs is brighter or dimmer on the shared border than on "
+                f"the rest of the outline (adjusted p below {ALPHA:g}); the largest is {who} toward {toward}, "
+                f"{lead['difference']:+.2f} log2 over {cells:,} {'cell' if cells == 1 else 'cells'}.")
     return {"text": text, "kind": "finding"}
-
-
-#: Above this share of the other type's cells carrying the marker, spill can fake reciprocity (SCIMAP Pro's level).
-RECIPROCAL_SPILL = 0.2
-
-
-def polar_reciprocal(rows, *, pair, column=None) -> list:
-    """Each other (`uns[label_reciprocal]`): notes on whether touching pairs of two types point their markers at
-    each other more than their separate tendencies predict. `rows`: SCIMAP Pro's rows, one per image; `pair`:
-    (source, source marker, target, target marker) as the step asked. [] when no pair was asked."""
-    if not pair:
-        return []
-    a, ma, b, mb = pair
-    na, nb = feature_name(a, column), feature_name(b, column)
-    if not rows:
-        return [{"text": f"Each other: fewer than 3 touching pairs of {na} and {nb} had both {ma} and {mb} "
-                         "measured; nothing was tested.", "kind": "caveat"}]
-    notes = []
-    for r in rows:
-        excess, p = _finite(r.get("excess")), _finite(r.get("pval_adj"))
-        n = int(r.get("nPairs") or 0)
-        where = f" in {r['image']}" if len(rows) > 1 else ""
-        if excess is None:
-            continue
-        if p is not None and p < ALPHA and excess > 0:
-            text = (f"Each other{where}: {ma} in {na} and {mb} in {nb} point at each other in {n:,} touching pairs "
-                    f"more than their separate tendencies predict (excess {excess:+.2f}, adjusted p {p_text(p)}).")
-        else:
-            text = (f"Each other{where}: no excess of {na} and {nb} pointing {ma} and {mb} at each other over "
-                    f"{n:,} touching pairs (excess {excess:+.2f}"
-                    + (f", adjusted p {p_text(p)}" if p is not None else "") + ").")
-        notes.append({"text": text, "kind": "finding"})
-        spill = [f"{ma} on {nb}" for v in [_finite(r.get("sourceMarkerOnTarget"))] if v is not None and v > RECIPROCAL_SPILL]
-        spill += [f"{mb} on {na}" for v in [_finite(r.get("targetMarkerOnSource"))] if v is not None and v > RECIPROCAL_SPILL]
-        if spill:
-            notes.append({"text": f"Each other{where}: " + _and(spill) + " is measured in more than "
-                          f"{RECIPROCAL_SPILL:.0%} of those cells; the markers are not confined to their own side, and "
-                          "spill between touching cells can fake pointing at each other.", "kind": "warning"})
-    return notes
 
 
 def polarization_measured(rows, *, shared=()) -> dict:
     """Cell polarization without cell types (`im.polarization` only): how many cells carry a vector per marker.
     `rows`: `[{marker, measured, cells}]` summed over images."""
-    notes = [{"text": "Measured only: add a cell type column to test which way the cells point toward another "
-                      "type.", "kind": "caveat"}]
+    notes = [{"text": "Measured only: this step ran before Cell polarization tested marker pairs. Run it again "
+                      "to test which markers point toward which neighbors.", "kind": "caveat"}]
     if shared:
         notes.append({"text": "The cells of " + _and(list(shared)) + " share one direction (a mask-to-image shift "
                       "or a stain gradient does this); their per-cell angles are suspect.", "kind": "warning"})
@@ -2036,6 +2006,6 @@ __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "I
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
            "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "polarization", "polarization_measured", "POLAR_UNIT",
-           "POLAR_COLOR_NOTE", "aggregates",
+           "POLAR_COLOR_NOTE", "polar_interface", "aggregates",
            "hotspots", "gradient_rank", "gradients", "boundary", "mixed_model", "fold_change", "MIXED_FITTED",
            "DISTANCE_MIN_CELLS", "sparse_targets_note"]

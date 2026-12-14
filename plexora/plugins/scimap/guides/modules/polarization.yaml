@@ -1,22 +1,22 @@
 id: polarization
 tool: polarization
-title: Measure which way a protein points in each cell
-summary: Which way each chosen marker gathers inside each {unit}, and whether {units} of one type point it toward another.
+title: Find which proteins point toward which neighbors
+summary: Which way each chosen marker gathers inside each {unit}, and which markers point toward the neighbors that carry which others.
 done_when: {cell: {tool: polarization, is: result}}
 intro:
   what: >-
-    Measures, for each {unit} and marker, which way the protein is gathered to one side of the {unit} and how
-    strongly, from the image and its cell mask. With cell types it tests whether {units} of one type point the
-    marker toward the nearest {unit} of another.
+    Measures, for each {unit} and marker, which way the protein is gathered to one side of the {unit}, from the
+    image and its cell mask. Then, for every pair of markers, it tests whether {units} point the first toward
+    their neighbors that carry the second, more than chance. No cell types are needed.
   why: >-
-    A protein gathered on the side facing a neighbor, such as granzyme toward a tumor cell, is a sign of contact
-    that counts and distances do not show.
+    A protein gathered on the side facing a neighbor, such as granzyme toward a tumor cell or a receptor toward
+    the cell carrying its ligand, is a sign of contact that counts and distances do not show.
   how: >-
-    Choose the markers, and the cell types if you have them, then press Run. Read the heatmap and open a pair on
-    the tissue.
+    Choose the markers, and cell labels or ROIs if you want results for each, then press Run. Read the heatmap
+    and open a pair on the tissue.
 steps:
   - id: add
-    title: Which way does each marker point?
+    title: Which proteins point toward which neighbors?
     target: {anchor: tool, tool: polarization}
     text:
       why: >-
@@ -24,22 +24,23 @@ steps:
         be linked to the project.
       how: Open **Advanced analysis** at the end of the tool list, then press **Cell polarization** to add the step.
       more: >-
-        Without cell types the step only measures. With them it tests each image on its own, over spatial blocks
-        of it, against a shared direction and the shape of each neighborhood.
+        Each image is tested on its own, over spatial blocks of it, against a small minimum effect. Before the
+        test, each {unit}'s direction loses its block's mean direction and the lean every {unit} has toward its
+        neighbors, so a shifted mask or a crowded border is not read as polarization.
     complete: {when: {cell: {tool: polarization, is: present}}, on: click}
     bind: {cell: {tool: polarization, pick: new}}
     advance: auto
     docs:
       - {label: "sp.spatialPolarization reference", url: "https://pro.scimap.xyz/api/sp/spatialPolarization/"}
   - id: markers
-    title: The markers and the cell types
+    title: The markers, the cell labels and the ROIs
     target: {anchor: cell.field, cell: "@add", field: markers}
     text:
       how: |-
-        - **Markers**: the proteins whose direction is measured. Membrane and granule markers work best.
-        - **{Unit} labels**: the column the cell types are read from; leave it empty to measure only.
-        - **From** and **Toward**: the types whose cells point, and the types they may point toward. Empty is every type.
-        - **Reach**: how far the nearest target may be, in {coord_unit}.
+        - **Markers**: the proteins whose direction is measured; every pair of them is tested. Membrane and granule markers work best.
+        - **{Unit} labels**: optional; results for each cell type as well as for all {units}. In More settings, **Toward** **Cell types** points the markers toward each cell type instead of each marker.
+        - **Split by**: optional; an ROI column, for results in each ROI of each image.
+        - **Neighbors**: in More settings; **Touching** reads the {units} whose outlines meet, **Within radius** every {unit} within the radius, in {coord_unit}.
     advance: manual
   - id: run
     title: Measure and test
@@ -55,13 +56,14 @@ steps:
     target: {anchor: cell.figure, cell: "@add", panel: matrix}
     text:
       look: >-
-        Red: the marker points toward the target type; blue: away. Press a square and **See in tissue** to draw
-        the arrows of that pair on the image.
+        Each row is a marker, each column what it points toward. Red: toward; blue: away. Press a square and
+        **See in tissue** to draw that pair's arrows on the image.
     advance: manual
   - id: next
     title: What next
     target: {anchor: cell.next, cell: "@add"}
     text:
       next: >-
-        Cell–cell interaction says whether the same types are neighbors more often than chance.
+        Mixed model on this result asks whether a pair points more in one group of patients than another, each
+        image a repeated measurement of its patient.
     advance: manual

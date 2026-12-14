@@ -68,7 +68,7 @@ CARDS = {
     "boundary": {"diagram": "boundary", "group": "Spatial",
                  "line": "The cells on the interface between two regions."},
     "polarization": {"diagram": "polarization", "group": "Spatial",
-                     "line": "Which way a protein points inside each cell."},
+                     "line": "Which proteins point toward which neighbors, inside each cell."},
     "mixed_model": {"diagram": "mixed_model", "group": "Statistics",
                     "line": "Group differences, counting each patient once."},
     "fold_change": {"diagram": "fold_change", "group": "Statistics",
@@ -647,74 +647,43 @@ TOOLS = {
     },
     # Advanced, from Statistics' side: images kept as repeated measurements of their patient.
     # Read from the pixels: each cell's marker gathered to one side, measured from the image and the cell mask
-    # (sm.im.polarization), then, with cell types, tested for pointing toward another type (sp.spatialPolarization).
+    # (sm.im.polarization), then every marker pair tested (sp.spatialPolarization): does a cell point its X toward
+    # the neighbors that carry Y, more than chance. No cell types needed (2026-12-14).
     "polarization": {
         "name": "Cell polarization", "icon": "polar", "call": "sp.spatialPolarization", "produces": "table",
         "summary": "Which way each marker is gathered inside each cell, read from the image and its cell mask, and "
-                   "whether one cell type's points toward another (each image tested on its own).",
+                   "which markers point toward the neighbors that carry which others (each image tested on its "
+                   "own).",
         "fields": [_f("markers", "Markers", "markers", None,
                       help="The markers measured, each read from the image's pixels: choose the few you ask about. "
-                           "A cell is measured only where its own signal stands above the background."),
+                           "Every pair of them is tested: does a cell point one toward the neighbors that carry "
+                           "the other."),
                    _f("source", "Cell labels", "column", None, role="labels", optional=True,
-                      help="Tests whether one cell type's markers point toward another. Without cell labels the "
-                           "step measures only."),
-                   _f("from_types", "From", "categories", None, of="source", noun="cell types", optional=True,
-                      placeholder="Every cell type",
-                      help="The cell types whose markers are tested, such as CD8 T cells."),
-                   _f("to_types", "Toward", "categories", None, of="source", noun="cell types", optional=True,
-                      placeholder="Every cell type",
-                      help="The cell types they may point toward, such as tumor cells. Each From cell is tested "
-                           "against its nearest cell of each."),
-                   # Stage 5 (owner, 2026-12-13): only the four fields above sit on the card; every other one is
-                   # folded under More settings with a default that suits most data.
-                   _f("direction", "Point toward", "segmented", "nearest", group="advanced",
-                      choices=[["nearest", "Nearest cell"], ["contact", "Where they touch"]],
-                      help="Where they touch: toward the border each cell shares with the target, read from the "
-                           "cell mask; cells that touch no target are left out. Also tests whether the marker is "
-                           "brighter on that border, and keeps each cell's signal around its outline."),
-                   _f("reach", "Reach", "number", None, min=1, max=100000, step=1, unit="px", optional=True,
-                      placeholder="Twice the radius", naming=False, group="advanced",
-                      show_if={"direction": "nearest"},
-                      help="How near a target a cell must be to count. Cells that touch or nearly touch are the "
-                           "ones that can form a synapse."),
-                   _f("radius", "Radius", "number", 30, min=1, max=1000, step=1, unit="px", group="advanced",
-                      help="The neighborhood the test learns each cell's surroundings from: about one cell width. "
-                           "Spatial blocks are ten times it."),
+                      help="Results for each cell type as well as for all cells. With Toward set to Cell types, "
+                           "the markers are tested pointing toward each cell type."),
+                   _f("roi", "Split by", "column", None, role="regions", optional=True,
+                      help="Results for each ROI of each image, so regions can be compared."),
+                   # Only the three fields above sit on the card; the rest are folded under More settings with a
+                   # default that suits most data.
+                   _f("toward", "Toward", "segmented", "markers", group="advanced",
+                      choices=[["markers", "Markers"], ["types", "Cell types"]],
+                      help="Markers: toward the neighbors that carry each other marker. Cell types: toward the "
+                           "neighbors of each cell type of Cell labels."),
+                   _f("gates", "Use gates", "toggle", True, group="advanced",
+                      help="When you set gates (the Gate step), a neighbor carries a marker only when its gate "
+                           "agrees with the measurement, and a cell counts only when it is positive for its "
+                           "own marker."),
+                   _f("neighbors", "Neighbors", "segmented", "radius", group="advanced",
+                      choices=[["radius", "Within radius"], ["contact", "Touching"]],
+                      help="Touching: the cells whose outlines meet in the cell mask, each weighted by the border "
+                           "they share (measured with the vectors). Within radius: every cell this near."),
+                   _f("radius", "Radius", "number", 60, min=1, max=1000, step=1, unit="px", group="advanced",
+                      help="How near a neighbor is (Within radius): about two cell widths. The spatial blocks "
+                           "behind the p-values are five times it, with either choice of Neighbors."),
                    _f("method", "Measure", "segmented", "localized", group="advanced",
                       choices=[["localized", "Where it sits"], ["gradient", "How it rises"]],
                       help="Where it sits: the signal gathered at one side, a cap or a synapse (recommended). How it "
                            "rises: a smooth front-to-back gradient across the cell."),
-                   _f("against", "Compare against", "segmented", "neighbors", group="advanced",
-                      choices=[["neighbors", "Neighborhood"], ["reference", "Reference marker"],
-                               ["frame", "Cell shape"]],
-                      help="What a lean is measured against. Neighborhood: what the cells around explain. "
-                           "Reference marker: a stain with no reason to point anywhere, subtracted cell by cell. "
-                           "Cell shape: each cell's own long axis, so a lean that comes from its shape is not "
-                           "counted."),
-                   _f("reference", "Reference marker", "category", None, of="@markers", optional=True,
-                      placeholder="Your DNA stain", group="advanced", show_if={"against": "reference"},
-                      help="A stain with no reason to point anywhere, such as the DNA stain of the same cycle: its "
-                           "vector is subtracted cell by cell."),
-                   _f("profile", "By distance", "toggle", False, group="advanced", show_if={"direction": "nearest"},
-                      help="Also the effect at increasing distance from the target: does it fade?"),
-                   _f("target_negative", "Targets without the marker", "toggle", True, group="advanced",
-                      help="Count as targets only cells that do not express the marker: a target that does spills "
-                           "its signal into a touching cell, the classic false polarization."),
-                   _f("reciprocal", "Each other", "toggle", False, group="advanced",
-                      help="Do neighboring pairs of two cell types point their markers at each other, more than "
-                           "each type's own rate predicts? Each marker should be on its own type only."),
-                   _f("rec_from", "First type", "category", None, of="source", optional=True, group="advanced",
-                      show_if={"reciprocal": True}, placeholder="The first From type", naming=False,
-                      help="One side of the pair, such as CD8 T cells."),
-                   _f("rec_from_marker", "Its marker", "category", None, of="@markers", optional=True,
-                      group="advanced", show_if={"reciprocal": True}, placeholder="The first marker",
-                      naming=False, help="The marker read on the first type, such as PD-1."),
-                   _f("rec_to", "Second type", "category", None, of="source", optional=True, group="advanced",
-                      show_if={"reciprocal": True}, placeholder="The first Toward type", naming=False,
-                      help="The other side, such as tumor cells."),
-                   _f("rec_to_marker", "Its marker", "category", None, of="@markers", optional=True,
-                      group="advanced", show_if={"reciprocal": True}, placeholder="The second marker",
-                      naming=False, help="The marker read on the second type, such as PD-L1."),
                    _f("min_snr", "Signal above background", "number", 3, min=0, max=100, step=0.5, unit="x",
                       group="advanced",
                       help="A cell is measured only when its own signal is this many times the background noise "
@@ -722,11 +691,6 @@ TOOLS = {
                    _f("remeasure", "Measure again", "toggle", False, group="advanced",
                       help="When Segment & Quantify already measured polarization with the table, it is used as "
                            "it is. On: measured again with these settings."),
-                   _f("permutations", "Permutations", "number", 1000, min=10, max=100000, step=100,
-                      group="advanced",
-                      help="Sign flips of spatial blocks behind each p-value: the smallest p is about one over this."),
-                   _f("seed", "Seed", "number", 0, min=0, max=2**31 - 1, step=1, group="advanced",
-                      help="The same seed gives the same p-values."),
                    _f("label", "Result name", "label", None)],
     },
     "mixed_model": {
@@ -1415,7 +1379,7 @@ def column_roles(document, work) -> dict:
         produces = TOOLS.get(cell["tool"], {}).get("produces")
         eff = run.get("effective") or {}
         column = eff.get("label")
-        if cell["tool"] in ("distance", "interaction") and column and column in uns \
+        if cell["tool"] in ("distance", "interaction", "polarization") and column and column in uns \
                 and f"{column}_samples" in uns:
             # A per-image table Compare groups can test between conditions (BIOLOGIST-08).
             roles[column] = "result"
@@ -2712,8 +2676,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                          "model a spatial result.")
     elif tool_id == "fold_change" and not source and not columns_for("labels", roles, work):
         raise ValueError("Fold change needs cell labels first: run Clustering or Cell types.")
-    elif tool_id == "polarization" and not source and not columns_for("labels", roles, work):
-        # Before any cell labels the step measures: the vectors and their strength on the map, no test.
+    elif tool_id == "polarization" and not source and (str(p.get("toward") or "markers") != "types"
+                                                         or not columns_for("labels", roles, work)):
+        # Cell labels are optional: without them every marker pair is tested over all cells. Toward Cell types
+        # takes the latest labels (and says so when there are none).
         source, field = None, None
     mine = own_outputs(next((c for c in document.get("cells") or [] if c["id"] == cell_id), None))
     if field is not None and source:
@@ -3260,6 +3226,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "polarization":
         kwargs, made, display, call = _polarization(p, document, work, source, label, image, space, xy)
         before += made
+        if display.get("roi"):
+            # The ROI column it split by, as a column it reads (lineage, the stale-Regions check).
+            inputs["roi"] = display["roi"]
     elif tool_id == "normalize":
         source_layer = p.get("counts") or ("raw" if "raw" in (work.get("layers") or []) else "X")
         before = [{"key": "pp.normalizeTotal", "label": None, "writes": [f"layers:{NORMALIZED_LAYER}"],
@@ -4177,70 +4146,23 @@ def _survival(p, roles, work, document, source, label, image, inputs):
     return kwargs, inputs, {"what": what, "curves": f"{label}_km"}
 
 
-#: Cell polarization's distance profile: these multiples of the reach, as `distanceBins`.
-POLAR_BINS = (0, 0.5, 1, 2, 4)
-
-
-#: The slices around each cell's outline kept with the contacts, for the Around the cell view (owner, 2026-12-13:
-#: no field; they come with Where they touch).
+#: The slices around each cell's outline measured with the contacts (Neighbors Touching).
 POLAR_SECTORS = 16
-#: What Compare against sends as SCIMAP Pro's `null`.
-POLAR_NULLS = {"neighbors": "neighbors", "reference": "reference", "frame": "frame"}
-#: A marker that names a DNA stain: Compare against's Reference marker when none is chosen.
-_DNA = re.compile(r"^(dna|dapi|hoechst|nuc|nucle|draq|sytox|ir19[13]|h3)", re.IGNORECASE)
-
-
-def polar_dna(markers) -> str | None:
-    """The first marker that names a DNA stain (Hoechst, DAPI, DNA_1...), else None."""
-    return next((str(m) for m in markers or () if _DNA.match(str(m).strip())), None)
-
-
-def polar_references(work) -> list:
-    """What Compare against Reference marker can name: the markers, and the nuclear stains Prepare left out of
-    them or kept in obs. `im.polarization` reads a channel of the image by name, so a stain that is no marker of
-    the table is still measured."""
-    every = [str(m) for m in (work or {}).get("markers") or []]
-    return list(dict.fromkeys(every + nuclear_left_out(work) + stain_columns(work)))
-
-
-def polar_pair(p, work, source, chosen) -> dict | None:
-    """Each other's two types and markers, `{type: marker}` in order, or None when it is off. A side left empty
-    takes the step's first From (or Toward) type and the first (or second) marker chosen; refused when the two
-    types or the two markers end the same."""
-    if not p.get("reciprocal"):
-        return None
-    if not source:
-        raise ValueError("Each other compares two cell types: choose the cell labels first.")
-    sources = _values_of(source, p.get("from_types"), work, "a cell type")
-    targets = _values_of(source, p.get("to_types"), work, "a cell type")
-    every = list(_category_info(work).get(source) or [])
-    a = str(p.get("rec_from") or "").strip() or (sources[0] if sources else (every[0] if every else ""))
-    b = str(p.get("rec_to") or "").strip() or next((t for t in targets or every if t != a), "")
-    ma = str(p.get("rec_from_marker") or "").strip() or (chosen[0] if chosen else "")
-    mb = str(p.get("rec_to_marker") or "").strip() or (chosen[1] if len(chosen) > 1 else "")
-    _values_of(source, [a, b], work, "a cell type")
-    if not a or not b or a == b:
-        raise ValueError("Each other needs two different cell types: choose the first and the second type.")
-    if not ma or not mb:
-        raise ValueError("Each other reads one marker on each type: choose both markers (or two markers above).")
-    if ma == mb:
-        raise ValueError("Each other reads a different marker on each type, such as PD-1 on T cells and PD-L1 on "
-                         "tumor cells: choose two markers.")
-    return {a: ma, b: mb}
-
-
 def _polarization(p, document, work, source, label, image, space, xy) -> tuple:
-    """Cell polarization's calls: `sm.im.polarization` on every image with an image and a cell mask, then, with
-    cell labels, `sm.sp.spatialPolarization` on what it measured. Returns `(kwargs, before, display, call)`.
+    """Cell polarization's calls: `sm.im.polarization` on every image with an image and a cell mask, then
+    `sm.sp.spatialPolarization` on what it measured, every marker pair (or every marker toward every cell type).
+    Returns `(kwargs, before, display, call)`.
 
-    Point toward Where they touch (Stage 5) measures the mask's contact graph and 16 slices around each outline
-    with the vectors, points toward the shared border (`direction="contact"`) and tests the border's brightness
-    (`interface=True`)."""
+    Neighbors Touching measures the mask's contact graph with the vectors and scores over it
+    (`graphMethod="contact"`), which also adds the border's brightness (the interface columns)."""
     from plexora.plugins.scimap.server import polar
 
     every = [str(m) for m in work.get("markers") or []]
     if p.get("markers"):
-        chosen = list(dict.fromkeys(str(m) for m in p["markers"] if str(m) in every))
+        # A nuclear stain Prepare left out of the markers is still a channel of the image: chosen, it is measured
+        # (`im.polarization` reads a channel by name), and its row is the screen's negative control.
+        allowed = set(every) | set(nuclear_left_out(work)) | set(stain_columns(work))
+        chosen = list(dict.fromkeys(str(m) for m in p["markers"] if str(m) in allowed))
     else:
         # Untouched, the field shows every marker but the nuclear stains ("5 of 6 selected, DAPI left out"):
         # that is what is measured, as every step reads its markers field (_markers).
@@ -4248,38 +4170,33 @@ def _polarization(p, document, work, source, label, image, space, xy) -> tuple:
     if not chosen:
         raise ValueError("Choose the markers to measure: each one is read from the image's pixels, so choose the "
                          "few you ask about.")
-    against = str(p.get("against") or ("reference" if p.get("reference") else "neighbors"))
-    if against not in POLAR_NULLS:
-        raise ValueError("Compare against is Neighborhood, Reference marker or Cell shape.")
-    reference = None
-    if against == "reference":
-        references = polar_references(work)
-        reference = str(p.get("reference") or "").strip() or polar_dna(references)
-        if not reference:
-            raise ValueError("Compare against Reference marker needs a stain with no reason to point anywhere, such "
-                             "as a DNA stain: choose one.")
-        if reference not in references:
-            raise ValueError(f"{reference} is not a marker of this data.")
-    contact = str(p.get("direction") or "nearest") == "contact"
-    tested = bool(source)
-    pair = polar_pair(p, work, source, chosen) if tested else None
-    measured = list(dict.fromkeys(chosen + ([reference] if reference else []) + list((pair or {}).values())))
+    toward = str(p.get("toward") or "markers")
+    if toward not in ("markers", "types"):
+        raise ValueError("Toward is Markers or Cell types.")
+    if toward == "types" and not source:
+        raise ValueError("Toward Cell types points the markers toward each cell type: choose the cell labels.")
+    if toward == "markers" and len(chosen) < 2:
+        raise ValueError("Toward Markers tests one marker toward the neighbors that carry another: choose two "
+                         "markers or more, or point toward Cell types.")
+    roi = str(p.get("roi") or "").strip() or None
+    if roi and roi not in {str((c or {}).get("name")) for c in work.get("columns") or []}:
+        raise ValueError(f"{roi} is not a column of this data.")
+    contact = str(p.get("neighbors") or "radius") == "contact"
     found, missing = polar.masked_images(document, work)
     if not found:
         raise ValueError(polar.none_reason(missing))
     polar.cell_ids(work)
-    if against == "frame" and tested and "Orientation" not in {str((c or {}).get("name")) for c in work.get("columns") or []}:
-        raise ValueError("Compare against Cell shape reads each cell's long axis from an Orientation column, which "
-                         "this data does not have. MCQuant and Segment & Quantify write it; choose Neighborhood "
-                         "otherwise.")
-    # Segment & Quantify's layers hold no contact graph: Where they touch measures again.
-    stored = polar.stored_layers(work, measured) and not p.get("remeasure") and not contact
-    values = "polarization" if stored and tested else (f"{label}_vectors" if tested else label)
+    # Segment & Quantify's layers hold no contact graph: Touching measures again.
+    stored = polar.stored_layers(work, chosen) and not p.get("remeasure") and not contact
+    values = "polarization" if stored else f"{label}_vectors"
     method = str(p.get("method") or "localized")
     if method not in ("localized", "gradient"):
         raise ValueError("Measure is Where it sits or How it rises.")
+    radius = float(p.get("radius", 60))
+    if radius <= 0:
+        raise ValueError("Radius is a distance above 0.")
     measure = {"image": {v: found[v][0] for v in found}, "cells": {v: found[v][1] for v in found},
-               "markers": measured, "method": method, "minSnr": float(p.get("min_snr", 3)), "imageId": image,
+               "markers": chosen, "method": method, "minSnr": float(p.get("min_snr", 3)), "imageId": image,
                "subset": sorted(found) if missing else None, "label": values}
     if contact:
         measure.update(contacts=True, sectors=POLAR_SECTORS)
@@ -4287,36 +4204,20 @@ def _polarization(p, document, work, source, label, image, space, xy) -> tuple:
     if named:
         # An image file often names its channels Channel_0, Channel_1: the project's names say which is which.
         measure["channelNames"] = named
-    display = {"markers": chosen, "reference": reference, "vectors": values, "tested": tested,
-               "measured_images": sorted(found), "unmeasured": dict(missing), "stored": bool(stored and tested),
-               "direction": "contact" if contact else "nearest", "against": against,
-               "sectors": POLAR_SECTORS if contact else 0, "pair": pair}
+    display = {"markers": chosen, "vectors": values, "tested": True, "measured_images": sorted(found),
+               "unmeasured": dict(missing), "stored": bool(stored), "neighbors": "contact" if contact else "radius",
+               "toward": toward, "group": source, "roi": roi}
     made = []
-    writes = [f"uns:{values}", f"uns:{values}_params", f"obsm:{values}"]
-    if contact:
-        writes += ["obsp:spatial_contact", "obsp:spatial_contact_dx", "obsp:spatial_contact_dy",
-                   f"obsm:{values}_profile"] + [f"obsp:{values}_interface::{m}" for m in measured]
-    if not (stored and tested):
+    if not stored:
+        writes = [f"uns:{values}", f"uns:{values}_params", f"obsm:{values}"]
+        if contact:
+            writes += ["obsp:spatial_contact", "obsp:spatial_contact_dx", "obsp:spatial_contact_dy",
+                       f"obsm:{values}_profile"] + [f"obsp:{values}_interface::{m}" for m in chosen]
         made.append({"key": "im.polarization", "label": values, "kwargs": measure, "writes": writes})
-    if not tested:
-        # The measure is the step: its table is the result the map reads.
-        return made[0]["kwargs"], [], display, "im.polarization"
-    radius = float(p.get("radius", 30))
-    reach = p.get("reach")
-    reach = float(reach) if reach not in (None, "") and not contact else None
-    if reach is not None and reach <= 0:
-        raise ValueError("Reach is a distance above 0.")
-    sources = _values_of(source, p.get("from_types"), work, "a cell type")
-    targets = _values_of(source, p.get("to_types"), work, "a cell type")
-    kwargs = {"markers": chosen, "phenotype": source, "source": sources or None, "target": targets or None,
-              "values": values, "null": POLAR_NULLS[against], "reference": reference, "maxDistance": reach,
-              "direction": "contact" if contact else "nearest", "interface": contact, "reciprocal": pair,
-              "targetNegative": bool(p.get("target_negative", True)), "graphMethod": "radius", "radius": radius,
-              "nPerms": int(p.get("permutations", 1000)), "randomState": int(p.get("seed", 0)), "imageId": space,
+    kwargs = {"markers": chosen, "toward": source if toward == "types" else None, "groupBy": source or None,
+              "roi": roi, "gates": "auto" if p.get("gates", True) else False, "values": values,
+              "graphMethod": "contact" if contact else "radius", "radius": radius, "imageId": space,
               "label": label, **xy}
-    if p.get("profile") and not contact:
-        far = reach if reach is not None else 2 * radius
-        kwargs["distanceBins"] = [float(b * far) for b in POLAR_BINS]
     return kwargs, made, display, "sp.spatialPolarization"
 
 
@@ -4833,23 +4734,18 @@ def chips(tool_id, eff, work, ran=None) -> list:
         markers = list(k.get("markers") or ())
         out.append(marker_list(markers, 3) if markers else "No marker")
         if eff.get("key") == "sp.spatialPolarization":
-            src, tgt = k.get("source"), k.get("target")
-            out += [f"From {', '.join(src) if src else 'every type'} of {k.get('phenotype')}",
-                    f"Toward {', '.join(tgt) if tgt else 'every type'}"]
-            if k.get("direction") == "contact":
-                out.append("toward where they touch")
+            if k.get("toward"):
+                out.append(f"Toward each type of {k['toward']}")
             else:
-                out.append(f"Reach {float(k['maxDistance']):g} {_run_unit(k, work)}" if k.get("maxDistance")
-                           else "Reach: default")
-            if k.get("null") == "reference" and k.get("reference"):
-                out.append(f"Against {k['reference']}")
-            elif k.get("null") == "frame":
-                out.append("Against cell shape")
-            pair = k.get("reciprocal") or {}
-            if len(pair) == 2:
-                (ta, ma), (tb, mb) = pair.items()
-                out.append(f"Each other: {ta} {ma} ↔ {tb} {mb}")
-            out += [f"{k.get('nPerms')} permutations", "Per image"]
+                out.append("Toward each other")
+            if k.get("groupBy"):
+                out.append(f"By {k['groupBy']}")
+            if k.get("roi"):
+                out.append(f"Per {k['roi']}")
+            out.append("Touching" if k.get("graphMethod") == "contact" else _radius_chip(k, work))
+            if k.get("gates") is False:
+                out.append("Gates off")
+            out.append("Per image")
         else:
             out.append("Measured only")
     elif tool_id == "aggregates":

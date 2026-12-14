@@ -1994,8 +1994,8 @@ def tissue_labels(notebook_id, project, level, x, y):
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/polar.bin", methods=["GET"])
 @_guarded
 def embedding_polar(notebook_id, cell_id):
-    """One marker of a Cell polarization step on one image: `marker`, `from` and `to` (empty: every type it
-    tested)."""
+    """One pair of a Cell polarization step on one image: `marker`, `to` (what it points toward; empty: the one
+    the step found strongest) and `from` (the cell type read; empty: all cells)."""
     args = request.args
     return _binary(notebooks.embedding_polar(notebook_id, cell_id, args.get("image") or "", args.get("marker") or "",
                                              source=args.get("from") or None, target=args.get("to") or None))

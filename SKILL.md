@@ -9466,23 +9466,28 @@ spans projects and needs the width.
   table where no `pl` function exists, never recomputing it.
 - **Cell polarization** (`polarization`, a library tool) runs
   `im.polarization` (image + mask per image value: `polar.masked_images`,
-  channel names passed as `channelNames`) and, when a cell-type column is
-  chosen, `sp.spatialPolarization`. Its tissue map reads one marker per
-  request from `cells/<id>/polar.bin` (`server/polar.py`: only the cells
-  with a vector, Morton-ordered, four bytes each -- angle, length after the
-  image median is removed, strength, toward cosine with 255 = no target)
-  and draws arrows with a second, instanced WebGL2 program in
-  `scimapScatterGL.js`; scale, opacity and minimum strength are uniforms.
-  The level of detail and the mean field are `scimapPolar.js`
-  (`place`/`bin`/`level`), pinned to SCIMAP Pro's `pl._vectors.binField` by
-  `test_polar_client.py`. The arrow colour is the cosine to the nearest
-  target (SCIMAP Pro's own rule, pinned to `pl.spatialPolarization(kind=
-  "vectors", returnData=True)`), never the tested effect. Shared to the
+  channel names passed as `channelNames`) and then `sp.spatialPolarization`
+  on every marker pair (2026-12-14: no cell types needed; Cell labels become
+  `groupBy`, and `toward=` when More settings' Toward is Cell types; an ROI
+  column in Split by becomes `roi=`; Neighbors Touching measures the contact
+  graph and passes `graphMethod="contact"`). The result has the "result" role,
+  so Compare groups and Mixed model take its per-image table. Its tissue map
+  reads one pair per request from `cells/<id>/polar.bin` (`server/polar.py`:
+  SCIMAP Pro's `sp.spatialPolarization.pairCells` recomputes each cell's
+  cleaned vector and score exactly as the test did; only the cells with a
+  vector, Morton-ordered, four bytes each -- angle, length, strength, the
+  cosine toward the pair's carriers with 255 = not scored). `from` on the
+  page is the cell type read, `to` what the marker points toward. Arrows are
+  drawn with a second, instanced WebGL2 program in `scimapScatterGL.js`;
+  scale, opacity and minimum strength are uniforms. The level of detail and
+  the mean field are `scimapPolar.js` (`place`/`bin`/`level`), pinned to
+  SCIMAP Pro's `pl._vectors.binField` by `test_polar_client.py`. Shared to the
   image viewer it is overlay `kind` "polar": Cell Explorer colours the
   cells in eight classes of the colour shown and draws the `arrows` layer
   (`/api/overlay/layer/arrows`: x, y, u, v, cos, strength float32) with
   `cellExplorerAnnotationLayers.js`, whose `binArrows` is pinned to
-  `binField` too. The viewer bar (`scimapViewerReturn.js` `polarBar`)
+  `binField` too. The viewer bar (`scimapViewerReturn.js` `polarBar`: Marker
+  → Toward, and Cells when the step had cell labels)
   posts `/api/overlay/polar`; its sliders restyle live through the window
   event `plexora:annotation-layer-style` and are kept on release, and a
   layer whose URL is unchanged keeps its data (the URL changes with

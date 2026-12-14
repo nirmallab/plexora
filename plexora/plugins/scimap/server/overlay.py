@@ -128,8 +128,8 @@ def change_pair(changes) -> dict | None:
 # -- Cell polarization ("See in tissue" on its heatmap, then the share button) -------------------------------------
 
 #: What the page may know of a polarization record (no paths).
-POLAR_PUBLIC = ("marker", "markers", "from", "to", "layers", "color", "scale", "opacity", "min", "choices", "colors",
-                "tested")
+POLAR_PUBLIC = ("marker", "markers", "from", "to", "layers", "color", "scale", "opacity", "min", "choices", "towards",
+                "colors", "tested")
 POLAR_LAYERS = ("vectors", "heat", "both")
 #: The page's colours (scimapPolar.js RDBU_R, VIRIDIS): red toward, blue away; strength light where strong.
 RDBU_R = ("#053061", "#2166ac", "#4393c3", "#92c5de", "#d1e5f0", "#f7f7f7", "#fddbc7", "#f4a582", "#d6604d",
@@ -152,8 +152,10 @@ def polar_number(key, value):
     return min(hi, max(lo, v)) if v == v else default
 
 
-def polar_request(polar, markers, choices, tested) -> dict | None:
-    """The page's polarization state, checked against what the step measured and tested, or None."""
+def polar_request(polar, markers, choices, tested, towards=()) -> dict | None:
+    """The page's polarization state, checked against what the step measured and tested, or None. `from`: a cell
+    type of `choices` (the cell labels the step split by), else all cells; `to`: one of `towards` (what the markers
+    were tested toward), else the pair the step found strongest."""
     if not isinstance(polar, dict):
         return None
     markers = [str(m) for m in markers or []]
@@ -162,8 +164,9 @@ def polar_request(polar, markers, choices, tested) -> dict | None:
         marker = markers[0]
     if not marker:
         return None
-    side = lambda v: str(v) if tested and isinstance(v, str) and str(v) in choices else None  # noqa: E731
-    return {"marker": marker, "from": side(polar.get("from")), "to": side(polar.get("to")),
+    side = lambda v, among: str(v) if tested and isinstance(v, str) and str(v) in among else None  # noqa: E731
+    return {"marker": marker, "from": side(polar.get("from"), choices),
+            "to": side(polar.get("to"), [str(t) for t in towards or ()]),
             "layers": polar.get("layers") if polar.get("layers") in POLAR_LAYERS else "vectors",
             "color": polar.get("color") if tested and polar.get("color") in ("toward", "strength") else
             ("toward" if tested else "strength"),
@@ -173,8 +176,9 @@ def polar_request(polar, markers, choices, tested) -> dict | None:
 def polar_title(name, polar) -> str:
     title = f"{name}: {polar.get('marker')}"
     if polar.get("tested"):
-        side = lambda v: v or "every tested type"  # noqa: E731
-        title += f" · {side(polar.get('from'))} → {side(polar.get('to'))}"
+        title += f" → {polar.get('to') or 'its strongest pair'}"
+        if polar.get("from"):
+            title += f" · in {polar['from']}"
     return title
 
 
@@ -187,7 +191,7 @@ def change_polar(changes) -> dict | None:
         return None
     polar = dict(record["polar"])
     merged = polar_request({**polar, **changes}, polar.get("markers"), [str(c) for c in polar.get("choices") or []],
-                           bool(polar.get("tested")))
+                           bool(polar.get("tested")), polar.get("towards") or ())
     if merged is None:
         return None
     if any(merged[k] != polar.get(k) for k in ("marker", "from", "to")):

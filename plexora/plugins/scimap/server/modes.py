@@ -66,7 +66,8 @@ FIELD_ARGS = {
     "aggregates": {"radius": (None, "@maxDistance")},
     "hotspots": {"radius": (None, "@maxDistance")},
     "boundary": {"radius": (None, "@maxDistance")},
-    "polarization": {"radius": (None, "@maxDistance")},
+    # No "polarization" entry: its own 60 px (about two cell widths) holds; at one cell width most cells have two
+    # neighbors or fewer and few can be scored (SCIMAP Pro's benchmark, 2026-12-14).
 }
 #: The tools added for counts data. On other data they are listed only when a SCIMAP Pro roadmap says they fit
 #: (its catalogue lets spatially variable features apply to an image's markers); with no roadmap, not at all.
@@ -122,7 +123,7 @@ TEXT = {
     "pca": {"summary": "Reduces the {features} to their main axes of variation and links each {unit} to the "
                        "{units} most like it: the graph clustering and UMAP read."},
     # `line`: the tool's card in the Advanced analysis library (tools.CARDS).
-    "polarization": {"line": "Which way a protein points inside each {unit}.",
+    "polarization": {"line": "Which proteins point toward which neighbors, inside each {unit}.",
                      "fields": {"source": {"label": "{Unit} labels"}}},
     "proximity": {"line": "How much of each {sample} the chosen {identity}s share.",
                   "fields": {"source": {"label": "{Unit} labels"}}},

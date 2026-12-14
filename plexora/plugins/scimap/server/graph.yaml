@@ -733,8 +733,9 @@ tools:
 
   # Advanced, beside Statistics: across samples, used less often.
   polarization:
-    # Measured from the image's pixels and the cell mask (im.polarization), then, with cell labels, tested
-    # (sp.spatialPolarization). Without labels the step measures only, so labels are used, not needed.
+    # Measured from the image's pixels and the cell mask (im.polarization), then every marker pair tested
+    # (sp.spatialPolarization). Cell labels split the results (and can be what the markers point toward), so they
+    # are used, not needed.
     calls: [im.polarization, sp.spatialPolarization, pp.micronCoordinates]
     needs:
       - id: masks
@@ -751,10 +752,11 @@ tools:
       "coords:X_centroid": the positions are passed from the working record
       "coords:Y_centroid": the positions are passed from the working record
       "obs:imageid": the image column is passed from the working record
-      "obs:phenotype": the cell labels are passed by name, and the test runs only when there are some
+      "obs:phenotype": the cell labels are passed by name, and the test runs without them
       "result:polarization": im.polarization measures the vectors in the same step, under the name passed
     next:
-      - {tool: interaction, why: Whether the two cell types are neighbors more often than chance at all.}
+      - {tool: mixed_model, why: Whether a pair points more in one group of patients than another, each image a repeated measurement.}
+      - {tool: interaction, why: Whether two cell types are neighbors more often than chance at all.}
     alternatives:
       - {tool: distance, why: How far apart two cell types sit, rather than which way their proteins face.}
     not_for:

@@ -2,8 +2,8 @@
 //
 // Each cell that carries a vector comes as four bytes: its angle over the full turn in the image frame (x right,
 // y down, so a (0, +1) vector points down the screen), its length (the vector with the image's median removed)
-// over `length_max`, its strength over `strength_max`, and the cosine toward its nearest target cell over -1..1,
-// 255 when no target is within reach. Rows come in Morton order, so the cells of one part of the tissue sit
+// over `length_max`, its strength over `strength_max`, and the cosine toward its neighbors carrying the pair's other feature over -1..1,
+// 255 where the cell was not scored. Rows come in Morton order, so the cells of one part of the tissue sit
 // together.
 //
 // Arrows are drawn as SCIMAP Pro's `pl.spatialPolarization(kind="vectors")` draws them: from the cell, a typical

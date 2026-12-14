@@ -1,9 +1,11 @@
-"""Cell polarization, Point toward Where they touch, end to end on a scene of touching cells.
+"""Cell polarization, Neighbors Touching, end to end on a scene of touching cells.
 
-Square cells 62 px wide on a 64 px grid touch their neighbours across a 2 px gap (SCIMAP Pro counts cells within
-3 px as touching). Columns 0-2 are CD8 cells with CD8 painted on their right side; columns 3-5 are PD-1 cells with
-PD-1 painted on their left side. Only columns 2 and 3 touch the other type, across the vertical line x = 192, so a
-CD8 cell that touches a PD-1 cell does so on its right, and points toward it.
+Square cells 30 px wide on a 32 px grid touch their neighbours across a 2 px gap (SCIMAP Pro counts cells within
+3 px as touching). In even rows, columns 0-7 are CD8 cells and columns 8-15 PD-1 cells; odd rows are plain cells
+(DNA only), so every marked cell also touches cells that carry neither marker, which the contact contrast compares
+against. A margin of empty glass gives the background. Each cell's marker is painted on a random side, except along the line the border line where the two types meet:
+column 7's CD8 on its right, column 8's PD-1 on its left. The page must show what SCIMAP Pro computed: its per-cell scores (`pairCells`) on the map, its stored border
+values as the Contacts layer, its table in the views and the summary.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import plexora
 from plexora.plugins.scimap.tests.test_polarization_step import (
     API,
     _ok,
+    _pair_cells,
     _ran,
     _unpack,
     _wait,
@@ -31,9 +34,13 @@ pytest.importorskip("scimappro")
 pytest.importorskip("scimappro.im")
 
 CHANNELS = ("DNA", "CD8", "PD1")
-GRID, SPACING, SIDE = 6, 64, 62
-SIZE = GRID * SPACING
-BORDER = 3 * SPACING  # the line between the two types
+GRID, SPACING, SIDE = 16, 32, 30
+#: Empty glass around the cells: `im.polarization` reads the background 3 px or more from any cell.
+PAD = 24
+SIZE = GRID * SPACING + 2 * PAD
+BORDER = PAD + (GRID // 2) * SPACING  # the line between the two types
+#: Small enough blocks and rows for a scene of 256 cells to be tested (the defaults suit whole images).
+ADVANCED = {"sp.spatialPolarization": "blockSize = 64\nminCells = 5"}
 
 
 def _scene(folder: Path):
@@ -46,22 +53,25 @@ def _scene(folder: Path):
     for row in range(GRID):
         for column in range(GRID):
             cid = row * GRID + column + 1
-            cx, cy = (column + 0.5) * SPACING, (row + 0.5) * SPACING
+            cx, cy = PAD + (column + 0.5) * SPACING, PAD + (row + 0.5) * SPACING
             x0, x1 = round(cx - half), round(cx + half)
             y0, y1 = round(cy - half), round(cy + half)
             labels[y0:y1, x0:x1] = cid
-            xs = np.arange(x0, x1, dtype=np.float32)
-            ramp = (xs - cx) / half  # -1 left .. +1 right
-            image[0, y0:y1, x0:x1] = 3000.0
-            cd8 = column < 3
-            if cd8:
-                image[1, y0:y1, x0:x1] = 3000.0 * (1.0 + 0.8 * ramp)[None, :]
-                image[2, y0:y1, x0:x1] = 60.0
+            kind = "plain" if row % 2 else "cd8" if column < GRID // 2 else "pd1"
+            if column == GRID // 2 - 1:
+                angle = 0.0  # toward the PD-1 cells
+            elif column == GRID // 2:
+                angle = np.pi  # toward the CD8 cells
             else:
-                image[1, y0:y1, x0:x1] = 60.0
-                image[2, y0:y1, x0:x1] = 3000.0 * (1.0 - 0.8 * ramp)[None, :]
-            cells.append({"id": cid, "x": float(cx), "y": float(cy), "column": column, "cd8": cd8,
-                          "DNA": 3000.0, "CD8": 3000.0 if cd8 else 60.0, "PD1": 60.0 if cd8 else 3000.0})
+                angle = rng.uniform(0, 2 * np.pi)
+            yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+            ramp = (np.cos(angle) * (xx - cx) + np.sin(angle) * (yy - cy)) / half
+            image[0, y0:y1, x0:x1] = 3000.0
+            if kind != "plain":
+                image[1 if kind == "cd8" else 2, y0:y1, x0:x1] = 3000.0 * (1.0 + 0.8 * ramp)
+            cells.append({"id": cid, "x": float(cx), "y": float(cy), "column": column, "kind": kind,
+                          "DNA": 3000.0, "CD8": 3000.0 if kind == "cd8" else 40.0,
+                          "PD1": 3000.0 if kind == "pd1" else 40.0})
     image = np.clip(image, 0, 65535).astype(np.uint16)
     image_path = fx.write_image_pyramid(folder / "image.ome.tif", image)
     mask_path = fx.write_mask_pyramid(folder / "mask.tif", labels)
@@ -91,8 +101,8 @@ def _register(data_root: Path, name="touch"):
 
 @pytest.fixture
 def touched(tmp_path, monkeypatch):
-    """Load, cluster into the two types, then the step with Where they touch, Compare
-    against Reference marker (left empty: the DNA stain) and Each other on CD8 cells' CD8 and PD-1 cells' PD-1."""
+    """Load, cluster into the three kinds, then the step on CD8 and PD-1, toward each cell type, over the cells
+    that touch."""
     import time
 
     import h5py
@@ -117,103 +127,83 @@ def touched(tmp_path, monkeypatch):
     view, cell = _wait(client, nb, first)
     assert cell["state"] == "done"
     work = view["working"]
-    _cluster, cluster_cell, _view = _ran(client, nb, "cluster", {"method": "kmeans", "k": 2})
+    _cluster, cluster_cell, _view = _ran(client, nb, "cluster", {"method": "kmeans", "k": 3})
     label = cluster_cell["run"]["effective"]["label"]
     with h5py.File(work["path"], "r") as f:
         obs = read_elem(f["obs"])
     ids = obs["CellID"].astype(int).to_numpy()
     types = obs[label].astype(str).to_numpy()
     by_id = {c["id"]: c for c in cells}
-    cd8_types = {types[i] for i, cid in enumerate(ids) if by_id[int(cid)]["cd8"]}
-    pd1_types = {types[i] for i, cid in enumerate(ids) if not by_id[int(cid)]["cd8"]}
-    assert len(cd8_types) == len(pd1_types) == 1 and cd8_types != pd1_types, "k-means splits the two types"
+    kinds = {k: {types[i] for i, cid in enumerate(ids) if by_id[int(cid)]["kind"] == k} for k in ("cd8", "pd1")}
+    cd8_types, pd1_types = kinds["cd8"], kinds["pd1"]
+    assert len(cd8_types) == len(pd1_types) == 1 and cd8_types != pd1_types, "k-means splits the kinds"
     a, b = cd8_types.pop(), pd1_types.pop()
     cid, cell, view = _ran(client, nb, "polarization", {
-        "markers": ["CD8", "PD1"], "source": label, "direction": "contact", "against": "reference",
-        "reciprocal": True, "rec_from": a, "rec_from_marker": "CD8", "rec_to": b, "rec_to_marker": "PD1",
-        "permutations": 20, "target_negative": False})
+        "markers": ["CD8", "PD1"], "source": label, "toward": "types", "neighbors": "contact",
+        "advanced": ADVANCED})
     yield {"client": client, "nb": nb, "cid": cid, "cell": cell, "work": view["working"], "a": a, "b": b,
-           "ids": ids, "by_id": by_id}
+           "ids": ids, "by_id": by_id, "label": label}
     tissue.clear()
 
 
-def test_the_step_asks_scimap_pro_for_contacts_and_the_reference(touched):
-    """Where they touch measures contacts and 16 slices, tests at the contact, and takes no reach; the reference
-    left empty is the DNA stain; Each other passes the one pair."""
+def test_the_step_asks_scimap_pro_for_contacts(touched):
+    """Neighbors Touching measures the contacts and 16 slices with the vectors, and tests over the contact
+    graph; the cell labels are both what the markers point toward and the cells results are split by."""
     eff = touched["cell"]["run"]["effective"]
     kw = eff["kwargs"]
     assert eff["key"] == "sp.spatialPolarization"
-    assert kw["direction"] == "contact" and kw["interface"] is True
-    assert kw["null"] == "reference" and kw["reference"] == "DNA"
-    assert kw["reciprocal"] == {touched["a"]: "CD8", touched["b"]: "PD1"}
-    assert kw.get("maxDistance") is None and "distanceBins" not in kw
+    assert kw["graphMethod"] == "contact" and kw["toward"] == touched["label"] == kw["groupBy"]
     measure = next(b for b in eff["before"] if b["key"] == "im.polarization")
     assert measure["kwargs"]["contacts"] is True and measure["kwargs"]["sectors"] == 16
-    assert set(measure["kwargs"]["markers"]) >= {"CD8", "PD1", "DNA"}
+    assert set(measure["kwargs"]["markers"]) == {"CD8", "PD1"}
 
 
-def test_toward_is_where_they_touch_and_the_arcs_sit_on_the_border(touched):
-    """The toward byte of a CD8 cell that touches a PD-1 cell is the cosine to where they touch: close to +1,
-    since CD8 was painted on that side; a CD8 cell that touches none has no target. The Contacts layer's bars sit on
-    x = 192, one per touching pair, brighter on the CD8 cell's side (log2 > 0)."""
+def test_the_map_and_the_contacts_are_what_scimap_pro_computed(touched):
+    """The toward byte of each CD8 cell is SCIMAP Pro's cosine for it toward the PD-1 type (grey where it was
+    not scored); only cells of column 7 touch a PD-1 cell. The Contacts layer's bars sit on the border line, one per
+    touching pair, brighter on the CD8 cell's side (log2 > 0), where CD8 was painted."""
     client, nb, cid, work = touched["client"], touched["nb"], touched["cid"], touched["work"]
     image = work["images"][0]
+    label = touched["cell"]["run"]["effective"]["label"]
     meta, arrays = _unpack(client.get(f"{API}/{nb}/cells/{cid}/polar.bin", query_string={
         "image": image, "marker": "CD8", "from": touched["a"], "to": touched["b"]}).data)
     assert meta["tested"] is True and meta["direction"] == "contact"
+    truth = _pair_cells(work, label, "CD8", touched["b"], image, group=touched["a"]).set_index("row")
     ids, by_id = touched["ids"], touched["by_id"]
     toward = arrays["pol"].reshape(-1, 4)[:, 3]
-    border = [k for k, r in enumerate(arrays["rows"]) if by_id[int(ids[r])]["column"] == 2]
-    inner = [k for k, r in enumerate(arrays["rows"]) if by_id[int(ids[r])]["column"] < 2]
-    assert border and inner
-    cos = toward[border].astype(float) / 254 * 2 - 1
-    # The corner cells of the column also touch a PD-1 cell diagonally, which turns their contact off +x.
-    assert (toward[border] != 255).all() and cos.min() > 0 and np.median(cos) > 0.8, cos
-    assert (toward[inner] == 255).all(), "no contact with a PD-1 cell: no target"
-    assert meta["n_in_reach"] == len(border)
+    for row, byte in zip(arrays["rows"].tolist(), toward.tolist()):
+        cos = truth.loc[row, "cos"] if truth.loc[row, "scored"] else np.nan
+        if np.isfinite(cos):
+            assert byte != 255 and abs(byte / 254 * 2 - 1 - cos) <= 1 / 254 + 1e-9
+        else:
+            assert byte == 255
+    scored = [by_id[int(ids[r])]["column"] for r in truth.index[truth["scored"]]]
+    assert {by_id[int(ids[r])]["kind"] for r in truth.index[truth["scored"]]} == {"cd8"}
+    assert scored and set(scored) == {GRID // 2 - 1}, "only the cells along the border touch a PD-1 cell"
+    assert meta["n_in_reach"] == len(scored)
 
-    assert meta["n_arcs"] == len(border) == len(arrays["arc_rows"])
-    assert {by_id[int(ids[r])]["column"] for r in arrays["arc_rows"]} == {2}
-    assert {by_id[int(ids[r])]["column"] for r in arrays["arc_to"]} == {3}
+    assert meta["n_arcs"] == len(arrays["arc_rows"]) > 0
+    assert {by_id[int(ids[r])]["column"] for r in arrays["arc_rows"]} == {GRID // 2 - 1}
+    assert {by_id[int(ids[r])]["column"] for r in arrays["arc_to"]} == {GRID // 2}
     at = arrays["arc_at"].reshape(-1, 2)
     assert np.abs(at[:, 0] - BORDER).max() < 3, at[:, 0]
     value = arrays["arc_pol"].reshape(-1, 4)[:, 3]
-    assert (value != 255).all() and (value > 127).all(), "brighter on the side that touches"
+    measured = value[value != 255]
+    assert measured.size and (measured > 127).mean() > 0.8, "brighter on the side that touches"
 
-    # The hover card's exact numbers say the same, with the length of the shared border.
-    row = int(arrays["rows"][border[0]])
+    row = int(truth.index[truth["scored"]][0])
     got = client.get(f"{API}/{nb}/cells/{cid}/polar/cell", query_string={
         "image": image, "marker": "CD8", "from": touched["a"], "to": touched["b"], "row": row}).get_json()
-    assert got["direction"] == "contact" and got["border"] > 30 and got["distance"] is None
+    assert got["direction"] == "contact" and got["score"] == pytest.approx(float(truth.loc[row, "score"]))
 
 
-def test_each_other_reads_the_reciprocity_scimap_pro_stored(touched):
-    """The Each other scatter's points are the pairs SCIMAP Pro tested: the mean product of the two inward
-    projections is its `reciprocity`."""
-    import h5py
-    from anndata.io import read_elem
-
-    from plexora.plugins.scimap.server import polarviews
-
-    work, eff = touched["work"], touched["cell"]["run"]["effective"]
-    image = work["images"][0]
-    got = polarviews.reciprocal_pairs(work, eff, image)
-    with h5py.File(work["path"], "r") as f:
-        table = read_elem(f["uns"][eff["kwargs"]["label"] + "_reciprocal"])
-    row = table[table["image"].astype(str) == str(image)].iloc[0]
-    assert len(got["zi"]) == int(row["nPairs"]) > 0
-    assert float(np.mean(got["zi"] * got["zj"])) == pytest.approx(float(row["reciprocity"]), rel=1e-6, abs=1e-9)
-    assert (got["zi"] > 0).all() and (got["zj"] > 0).all(), "both painted toward the other"
-
-
-def test_the_new_views_draw_and_the_result_reads_them(touched):
-    """At the contact, Each other and Around the cell draw from what the run stored and download; the result's
-    headline says where it touches, and its notes read the contact test and Each other."""
+def test_the_views_draw_and_the_result_reads_them(touched):
+    """The heatmap, By cell type, the rose, the distance profile and the table draw from what the run stored
+    and download; the result's headline names a marker and what it points toward, and its notes read the
+    contact columns."""
     client, nb, cid = touched["client"], touched["nb"], touched["cid"]
-    # Six touching pairs are fewer than the ten cells the view's default pair needs: choose it.
-    pair = {"pair_from": touched["a"], "pair_to": touched["b"]}
-    for view in ("contact", "each", "around"):
-        opts = pair if view == "around" else {}
+    pair = {"polar_marker": "CD8", "polar_toward": touched["b"]}
+    for view, opts in (("matrix", {}), ("groups", pair), ("rose", pair), ("profile", pair)):
         response = client.post(f"{API}/{nb}/cells/{cid}/draw", json={"view": view, "opts": opts})
         body = _ok(response)["figure"]
         text = json.dumps(body, default=str)
@@ -222,9 +212,8 @@ def test_the_new_views_draw_and_the_result_reads_them(touched):
                          query_string={"view": view, "opts": json.dumps(opts)})
         assert svg.status_code == 200 and b"<svg" in svg.data[:2000], view
     result = _ok(client.get(f"{API}/{nb}/cells/{cid}/result"))["result"]
-    assert result["direction"] == "contact"
-    assert "where it touches" in result["headline"]["strong"]
+    assert result["direction"] == "contact" and result["tested"] is True
+    assert " points " in result["headline"]["strong"]
     texts = [n["text"] for n in result["notes"]]
-    assert any(t.startswith("At the contact:") for t in texts), texts
-    assert any(t.startswith("Each other") for t in texts), texts
-    assert any("middle of the border" in t for t in texts)
+    assert any(t.startswith("At the contact:") for t in texts), json.dumps(result.get("interface"))
+    assert result["table"]["rows"], "the tested rows, one per image, marker, cell type and type pointed toward"

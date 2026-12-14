@@ -1626,34 +1626,34 @@ def _polarization(tool_id, view_id, body, opts, entry, mode):
             of = f" of {r['cells']:,}" if r.get("cells") else ""
             facts.append(_fact(f"{r['measured']:,}{of} {w['units']} carry a {r['marker']} vector.",
                                tip="Cells too dim, crowded by a bright neighbor or on the image edge are left out."))
-        caveat = _fact("Measured only: nothing is tested until a cell type column is chosen.")
+        caveat = _fact("Measured only: this step ran before Cell polarization tested marker pairs; run it again.")
         return _fit(facts, [caveat], None)
     contract = body.get("contract") or {}
-    name = _labels_namer(tool_id, body)
     marker = opts.get("polar_marker") or contract.get("marker")
-    pairs = [p for p in body.get("pairs") or [] if p.get("marker") == marker and _finite(p.get("effect")) is not None
-             and p.get("source") != p.get("target")]
+    toward_column = body.get("toward_column")
+    toward = (lambda t: str(t)) if toward_column else (lambda t: f"the cells carrying {t}")
+    pairs = [p for p in body.get("pairs") or [] if p.get("marker") == marker and _finite(p.get("effect")) is not None]
     many = int(contract.get("n_images") or 1) > 1
+    hi = None
     if pairs:
         hi = max(pairs, key=lambda p: p["effect"])
         lo = min(pairs, key=lambda p: p["effect"])
-        mean = "a mean effect" if many else "effect"
+        mean = "a mean score" if many else "score"
         if hi["effect"] > 0:
-            facts.append(_fact(f"{marker} in {name(hi['source'])} points most toward {name(hi['target'])} "
-                               f"({mean} {hi['effect']:+.2f}).",
-                               tip="The effect is the mean projection on the direction to the target, in units of "
-                                   "polarization strength, after removing the shared direction.",
-                               group=str(hi["source"])))
+            facts.append(_fact(f"{marker} points most toward {toward(hi['toward'])} ({mean} {hi['effect']:+.3f}).",
+                               tip="The score is each cell's vector projected on the direction of its neighbors "
+                                   "that carry the other, in units of polarization strength, after removing its "
+                                   "block's mean direction and the lean every cell has toward its neighbors."))
         if lo["effect"] < 0 and lo is not hi:
-            facts.append(_fact(f"It points most away in {name(lo['source'])} from {name(lo['target'])} "
-                               f"({mean} {lo['effect']:+.2f}).", group=str(lo["source"])))
-    unit = _fact("Each image is tested on its own, over spatial blocks of it" +
+            facts.append(_fact(f"It points most away from {toward(lo['toward'])} ({mean} {lo['effect']:+.3f})."))
+    unit = _fact("Each image is tested on its own, over spatial blocks of it, against a small minimum effect" +
                  ("; across images the heatmap shows the mean and no p-value." if many else "."))
     if view_id in ("tissue", "overlay"):
-        unit = _fact("Arrow colour is the cosine to the nearest target cell, a description, not the tested effect.")
-    could = _could(f"{marker} may gather on the side of the {name(hi['source'])} facing {name(hi['target'])}, as at "
-                   "a synapse; a stain gradient or a mask shift gives arrows that all point one way.",
-                   group=str(hi["source"])) if pairs and hi["effect"] > 0 else None
+        unit = _fact("Arrow colour is the cosine to the neighbors carrying the other, the number the test averages "
+                     "per cell; one cell is not a test.")
+    could = _could(f"{marker} may gather on the side facing {toward(hi['toward'])}, as at a synapse; spill from a "
+                   "bright neighbor or a stain gradient can also make arrows point one way.") \
+        if hi is not None and hi["effect"] > 0 else None
     return _fit(facts, [unit], could)
 
 

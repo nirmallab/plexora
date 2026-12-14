@@ -285,17 +285,21 @@ def test_the_tissue_map_spec_carries_the_arrows_settings():
 
     from plexora.plugins.scimap.server import views
 
-    c = SimpleNamespace(features=["CD3", "GZMB"], top="GZMB", tested=True, unit="µm", top_pair=("T", "Tumor"),
-                        kinds=["T", "Tumor"], tool="polarization", contact=False)
-    spec = views.polar_spec(c, {"polar_marker": "CD3", "pair_from": "T", "pair_to": "Tumor", "polar_layers": "both",
-                                "polar_color": "strength", "polar_scale": 9, "polar_opacity": 0.4, "polar_min": -1})
+    c = SimpleNamespace(features=["CD3", "GZMB"], top="GZMB", tested=True, unit="µm", towards=["T", "Tumor"],
+                        top_toward="Tumor", polar_groups=["T", "Tumor"], tool="polarization", contact=False)
+    spec = views.polar_spec(c, {"polar_marker": "CD3", "polar_group": "T", "polar_toward": "Tumor",
+                                "polar_layers": "both", "polar_color": "strength", "polar_scale": 9,
+                                "polar_opacity": 0.4, "polar_min": -1})
+    # `from` is the cell type read, `to` what the marker points toward (the page's polar.bin query).
     assert spec["marker"] == "CD3" and spec["from"] == "T" and spec["to"] == "Tumor"
+    unset = views.polar_spec(c, {"polar_group": "all", "polar_toward": "nope"})
+    assert unset["from"] is None and unset["to"] == "Tumor", "all cells; the strongest pair"
     assert spec["layers"] == "both" and spec["color"] == "strength"
     assert spec["scale"] == 4.0 and spec["opacity"] == 0.4 and spec["min"] == 0.0, "clamped to the sliders' ranges"
-    measured = SimpleNamespace(features=["CD3"], top="CD3", tested=False, unit="px", top_pair=None, kinds=[], tool="polarization",
-                               contact=False)
+    measured = SimpleNamespace(features=["CD3"], top="CD3", tested=False, unit="px", towards=[], top_toward=None,
+                               polar_groups=[], tool="polarization", contact=False)
     assert views.polar_spec(measured, {"polar_color": "toward"})["color"] == "strength", "nothing to point toward"
-    # Contacts: only with Point toward Where they touch; the map is told which way the cosine is measured.
+    # Contacts: only with Neighbors Touching; the map is told which way the cosine is measured.
     assert spec["direction"] == "nearest" and spec["contacts"] is False
     assert views.polar_spec(c, {"polar_contacts": True})["contacts"] is False
     touch = SimpleNamespace(**{**vars(c), "contact": True})

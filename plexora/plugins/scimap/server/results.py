@@ -2282,19 +2282,22 @@ def _polar_shared(path, values) -> list:
 
 def _polar_frame(path, label):
     frame = _uns_frame(path, label)
-    if not hasattr(frame, "columns") or not {"marker", "source", "target", "effect"} <= set(frame.columns):
+    if not hasattr(frame, "columns") or not {"marker", "toward", "effect"} <= set(frame.columns):
         raise KeyError(label)
-    return frame.reset_index(drop=True)
+    frame = frame.reset_index(drop=True)
+    if "group" not in frame.columns:
+        frame["group"] = "all"
+    return frame
 
 
 def polarization_summary(path, label, work, eff):
-    """Cell polarization: with cell types, SCIMAP Pro's test table (`uns[label]`: image, marker, source, target,
-    nCells, nBlocks, effect, control, pval, pval_adj), the headline from the largest effect (the mean over images
-    when there are several, as its heatmap); without them, how many cells carry a vector per marker."""
+    """Cell polarization: SCIMAP Pro's test table (`uns[label]`: image, roi, marker, toward, group, nCells,
+    nBlocks, effect, excess, effectWithin, control, pval, pval_adj, with Neighbors Touching interface*), the
+    headline from the largest effect over all cells (the mean over images when there are several, as its
+    heatmap); for a step that only measured (before 2026-12-14), how many cells carry a vector per marker."""
     from plexora.plugins.scimap.server import headlines, polar
 
     display = (eff or {}).get("display") or {}
-    column = ((eff or {}).get("inputs") or {}).get("source")
     if (eff or {}).get("key") != "sp.spatialPolarization":
         markers = [str(m) for m in display.get("markers") or ((eff or {}).get("kwargs") or {}).get("markers") or []]
         values = display.get("vectors") or label
@@ -2318,75 +2321,69 @@ def polarization_summary(path, label, work, eff):
                 "unmeasured": dict(display.get("unmeasured") or {}),
                 "experimental_unit": {"unit": None, "nReplicates": None},
                 "table": {"columns": columns, "rows": rows}}
-    frame = _polar_frame(path, label)
     params = _uns_dict(path, f"{label}_params")
-    images = [str(i) for i in frame["image"].astype(str).unique()]
-    many = len(images) > 1
-    pval = frame["pval_adj"] if "pval_adj" in frame.columns else frame["effect"] * np.nan
-    grouped = (frame.assign(padj=pval).groupby(["marker", "source", "target"], sort=False)
-               .agg(effect=("effect", "mean"), padj=("padj", "min"), cells=("nCells", "sum")).reset_index())
-    lead_rows = [{"marker": str(r["marker"]), "source": str(r["source"]), "target": str(r["target"]),
-                  "effect": _finite_num(r["effect"]), "padj": None if many else _finite_num(r["padj"]),
-                  "cells": _count(r["cells"])} for r in grouped.to_dict("records")]
-    blocks = int(frame["nBlocks"].sum()) if "nBlocks" in frame.columns else 0
-    touch = display.get("direction") == "contact" or params.get("direction") == "contact"
-    made = headlines.polarization(lead_rows, images=len(images), blocks=blocks, column=column,
-                                  shared=_polar_shared(path, params.get("values")), touch=touch)
-    extra = _polar_stage5(path, label, display, column, len(images))
-    made["notes"] = made["notes"] + extra["notes"] + [
-        {"text": headlines.POLAR_COLOR_NOTE_CONTACT if touch else headlines.POLAR_COLOR_NOTE, "kind": "caveat"}]
-    rows = [[str(r["image"]), str(r["marker"]), str(r["source"]), str(r["target"]), _count(r.get("nCells")),
-             _count(r.get("nBlocks")), _num(r.get("effect")), _num(r.get("control")), _num(r.get("pval"), 4),
-             _num(r.get("pval_adj"), 4)] for r in frame.to_dict("records")]
-    columns = [{"key": "image", "label": "Image"}, {"key": "marker", "label": "Marker"},
-               {"key": "source", "label": "From"}, {"key": "target", "label": "Toward"},
-               {"key": "cells", "label": "Cells", "num": True}, {"key": "blocks", "label": "Blocks", "num": True},
-               {"key": "effect", "label": "Effect", "num": True},
-               {"key": "control", "label": "Removed as shared", "num": True},
-               {"key": "p", "label": "p", "num": True}, {"key": "padj", "label": "Adjusted p", "num": True}]
-    return {**made, "tested": True, "markers": [str(m) for m in pd_unique(frame["marker"])],
-            "pairs": lead_rows, "images": images, "direction": "contact" if touch else "nearest",
-            "interface": extra["interface"], "reciprocal": extra["reciprocal"],
-            "unmeasured": dict(display.get("unmeasured") or {}),
-            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
-            "table": {"columns": columns, "rows": rows}}
-
-
-def _polar_stage5(path, label, display, column, n_images) -> dict:
-    """With Point toward Where they touch, the contact test's note (`uns[label_interface]`), and with Each other
-    the reciprocity notes (`uns[label_reciprocal]`), as the step's display recorded the pair."""
-    from plexora.plugins.scimap.server import headlines
-
-    notes, interface, reciprocal = [], None, None
+    toward_column = str(params.get("towardColumn") or "") or None
+    group_column = str(params.get("groupBy") or "") or None
+    roi = str(params.get("roi") or "") or None
     try:
-        frame = _uns_frame(path, f"{label}_interface")
+        frame = _polar_frame(path, label)
     except KeyError:
         frame = None
-    if frame is not None and hasattr(frame, "columns") and len(frame):
-        p = frame["pval_adj"] if "pval_adj" in frame.columns else frame["pval"]
-        grouped = (frame.assign(padj=p.astype(float), difference=frame["difference"].astype(float))
-                   .groupby(["marker", "source", "target"], sort=False)
-                   .agg(difference=("difference", "mean"), padj=("padj", "min"), cells=("nCells", "sum"))
-                   .reset_index())
-        interface = [{"marker": str(r["marker"]), "source": str(r["source"]), "target": str(r["target"]),
-                      "difference": _finite_num(r["difference"]),
-                      "padj": _finite_num(r["padj"]) if n_images == 1 else None, "cells": _count(r["cells"])}
+    images = [str(i) for i in frame["image"].astype(str).unique()] if frame is not None else []
+    many = len(images) > 1
+    lead_rows, interface = [], None
+    if frame is not None and len(frame):
+        every = frame[frame["group"].astype(str) == "all"]
+        every = every if len(every) else frame
+        keys = ["marker", "toward", "group"]
+        grouped = (every.assign(padj=every["pval_adj"].astype(float))
+                   .groupby(keys, sort=False)
+                   .agg(effect=("effect", "mean"), padj=("padj", "min"), cells=("nCells", "sum"),
+                        blocks=("nBlocks", "sum")).reset_index())
+        lead_rows = [{"marker": str(r["marker"]), "toward": str(r["toward"]), "group": str(r["group"]),
+                      "effect": _finite_num(r["effect"]), "padj": None if many else _finite_num(r["padj"]),
+                      "cells": _count(r["cells"]), "blocks": _count(r["blocks"])}
                      for r in grouped.to_dict("records")]
-        note = headlines.polar_interface(interface, images=n_images, column=column)
-        if note:
-            notes.append(note)
-    pair = display.get("pair")
-    if isinstance(pair, dict) and len(pair) == 2:
-        try:
-            rec = _uns_frame(path, f"{label}_reciprocal")
-            reciprocal = rec.to_dict("records") if hasattr(rec, "to_dict") else []
-        except KeyError:
-            reciprocal = []
-        reciprocal = [{k: (v if isinstance(v, str) else _finite_num(v)) for k, v in r.items()} for r in reciprocal]
-        # The step stores the pair as SCIMAP Pro takes it: {source type: its marker, target type: its marker}.
-        (a, ma), (b, mb) = list(pair.items())[:2]
-        notes += headlines.polar_reciprocal(reciprocal, pair=(str(a), str(ma), str(b), str(mb)), column=column)
-    return {"notes": notes, "interface": interface, "reciprocal": reciprocal}
+        if "interface" in every.columns:
+            ip = every["interface_pval_adj"] if "interface_pval_adj" in every.columns else every["interface_pval"]
+            got = (every.assign(padj=ip.astype(float), difference=every["interface"].astype(float))
+                   .groupby(keys, sort=False)
+                   .agg(difference=("difference", "mean"), padj=("padj", "min"), cells=("nInterface", "sum"))
+                   .reset_index())
+            interface = [{"marker": str(r["marker"]), "toward": str(r["toward"]), "group": str(r["group"]),
+                          "difference": _finite_num(r["difference"]),
+                          "padj": None if many else _finite_num(r["padj"]), "cells": _count(r["cells"])}
+                         for r in got.to_dict("records")]
+    blocks = int(frame["nBlocks"].sum()) if frame is not None and "nBlocks" in frame.columns else 0
+    untested = params.get("untested") if isinstance(params.get("untested"), dict) else None
+    made = headlines.polarization(lead_rows, images=len(images), blocks=blocks, toward_column=toward_column,
+                                  group_column=group_column, shared=_polar_shared(path, params.get("values")),
+                                  tested=0 if frame is None else len(frame), untested=untested)
+    note = headlines.polar_interface(interface or [], images=len(images), toward_column=toward_column,
+                                     group_column=group_column)
+    made["notes"] = made["notes"] + ([note] if note else []) + [
+        {"text": headlines.POLAR_COLOR_NOTE, "kind": "caveat"}]
+    head = [{"key": "image", "label": "Image"}] + ([{"key": "roi", "label": "ROI"}] if roi else []) + [
+        {"key": "marker", "label": "Marker"}, {"key": "toward", "label": "Toward"}] + (
+        [{"key": "group", "label": "Cells"}] if group_column else []) + [
+        {"key": "cells", "label": "Cells scored", "num": True}, {"key": "blocks", "label": "Blocks", "num": True},
+        {"key": "effect", "label": "Mean score", "num": True}, {"key": "excess", "label": "Share toward", "num": True},
+        {"key": "control", "label": "Removed as shared", "num": True},
+        {"key": "p", "label": "p", "num": True}, {"key": "padj", "label": "Adjusted p", "num": True}]
+    rows = []
+    for r in (frame.to_dict("records") if frame is not None else []):
+        rows.append([str(r["image"])] + ([str(r.get("roi"))] if roi else []) + [str(r["marker"]), str(r["toward"])]
+                    + ([str(r.get("group"))] if group_column else [])
+                    + [_count(r.get("nCells")), _count(r.get("nBlocks")), _num(r.get("effect"), 4),
+                       _num(r.get("excess")), _num(r.get("control"), 4), _num(r.get("pval"), 4),
+                       _num(r.get("pval_adj"), 4)])
+    return {**made, "tested": True, "markers": [str(m) for m in np.atleast_1d(params.get("markers", []))],
+            "pairs": lead_rows, "images": images,
+            "direction": "contact" if str(params.get("graph") or "") == "contact" else "nearest",
+            "interface": interface, "toward_column": toward_column, "group_column": group_column, "roi": roi,
+            "unmeasured": dict(display.get("unmeasured") or {}),
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": head, "rows": rows}}
 
 
 def pd_unique(series) -> list:
@@ -2399,12 +2396,13 @@ def pd_unique(series) -> list:
     return out
 
 
-def polarization_top(path, label, *, least=10):
-    """`(marker, source, target)` the Cell polarization heatmap and tissue map open on: the largest |mean effect|
-    over the images among pairs of two different types with at least `least` source cells, a significant one
-    first when there is one image. None when nothing qualifies."""
+def polarization_top(path, label, *, least=30):
+    """`(marker, toward)` the Cell polarization views open on: over all cells, the largest |mean effect| over
+    the images among pairs with at least `least` scored cells, a significant one first when there is one image.
+    None when nothing qualifies."""
     frame = _polar_frame(path, label)
-    frame = frame[(frame["source"].astype(str) != frame["target"].astype(str))]
+    every = frame[frame["group"].astype(str) == "all"]
+    frame = every if len(every) else frame
     if "nCells" in frame.columns:
         frame = frame[frame["nCells"].astype(float) >= least]
     frame = frame[np.isfinite(frame["effect"].astype(float).to_numpy())]
@@ -2414,9 +2412,26 @@ def polarization_top(path, label, *, least=10):
     if single and "pval_adj" in frame.columns:
         hits = frame[frame["pval_adj"].astype(float) < 0.05]
         frame = hits if not hits.empty else frame
-    mean = frame.groupby(["marker", "source", "target"], sort=False)["effect"].mean()
+    mean = frame.groupby(["marker", "toward"], sort=False)["effect"].mean()
     best = mean.abs().idxmax()
-    return str(best[0]), str(best[1]), str(best[2])
+    return str(best[0]), str(best[1])
+
+
+def polarization_axes(path, label) -> dict:
+    """What a Cell polarization result's views pick among: the markers and what they were tested toward (in the
+    run's order), the cell types it was split by, the ROI column, and the pair it opens on (`top`)."""
+    params = _uns_dict(path, f"{label}_params")
+    groups = []
+    try:
+        frame = _polar_frame(path, label)
+        groups = [str(g) for g in pd_unique(frame["group"].astype(str)) if str(g) != "all"]
+        top = polarization_top(path, label)
+    except KeyError:
+        top = None
+    return {"markers": [str(m) for m in np.atleast_1d(params.get("markers", []))],
+            "towards": [str(t) for t in np.atleast_1d(params.get("toward", []))],
+            "groups": groups if params.get("groupBy") else [],
+            "roi": str(params.get("roi") or "") or None, "top": top}
 
 
 #: What `sp.spatialAggregate` stores for a cell below the purity threshold: its spelling, not a test result.

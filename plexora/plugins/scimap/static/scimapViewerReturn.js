@@ -495,7 +495,7 @@
 
     // -- Cell polarization: the notebook's controls for its arrows, on the viewer --------------------------------
     //
-    // The marker, From and To read the arrows again; Arrows | Heatmap | Both and the colour restyle; the sliders
+    // The marker, Toward and Cells read the arrows again; Arrows | Heatmap | Both and the colour restyle; the sliders
     // restyle the arrows at once (an event Cell Explorer's layer hears) and are kept on release
     // (`/api/overlay/polar`).
 
@@ -546,12 +546,20 @@
             b.addEventListener("click", () => pick(b, title, items, value, onPick));
             return b;
         };
+        // `to`: what the marker points toward (a marker, or a cell type); `from`: the cells it is read in (a cell
+        // type of the step's Cell labels), all cells when none.
+        const towards = (p.towards || []).slice();
         const side = (key) => {
             const value = p[key] || null;
-            const every = key === "from" ? "Every tested type" : "Nearest tested type";
+            if (key === "to") {
+                const items = towards.map((c) => ({ value: c, label: c, color: colors[c] }));
+                return chooser(value || "Strongest pair", value, value ? (colors[value] || false) : false, "Toward",
+                    "Toward", items, (v) => change({ to: v }));
+            }
+            const every = "All cells";
             const items = [{ value: null, label: every }].concat(choices.map((c) => ({ value: c, label: c, color: colors[c] })));
-            return chooser(value || every, value, value ? colors[value] : null, key === "from" ? "From" : "To",
-                key === "from" ? "From" : "To", items, (v) => change({ [key]: v }));
+            return chooser(value || every, value, value ? colors[value] : null, "Cells", "Cells", items,
+                (v) => change({ from: v }));
         };
         const segmented = (label, options, value, key) => {
             const seg = document.createElement("span");
@@ -577,13 +585,14 @@
             arrow.className = "sm-r-arrow";
             arrow.setAttribute("aria-hidden", "true");
             arrow.textContent = "\u2192";
-            bar.append(side("from"), arrow, side("to"));
+            bar.append(arrow, side("to"));
+            if (choices.length) bar.append(side("from"));
         }
         bar.append(sep(), segmented("Layers", [["vectors", "Vectors", "One arrow per cell, or the mean of a square when zoomed out"],
             ["heat", "Heatmap", "The cells coloured, without arrows"], ["both", "Both", "The cells coloured, with arrows"]],
         p.layers || "vectors", "layers"));
         if (p.tested) {
-            bar.append(segmented("Color", [["toward", "Toward", "The cosine to the nearest target cell within reach: red toward, blue away"],
+            bar.append(segmented("Color", [["toward", "Toward", "The cosine to the neighbors carrying the Toward choice: red toward, blue away"],
                 ["strength", "Strength", "How strongly the marker gathers to one side"]], p.color || "toward", "color"));
         }
         const tune = document.createElement("button");

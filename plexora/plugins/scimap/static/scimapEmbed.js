@@ -1615,7 +1615,8 @@ window.ScimapEmbed = (function () {
                 const contacts = this.polarContacts();
                 const touch = m.direction === "contact";
                 const color = contacts ? "contact" : q.spec.color === "toward" && m.tested ? "toward" : "strength";
-                title(m.tested ? m.marker + " in " + (q.spec.from || "every tested type") + ", " + this.polarToward(q.spec.to || "a tested type")
+                const to = m.to || q.spec.to;
+                title(m.tested ? m.marker + (q.spec.from ? " in " + q.spec.from : "") + ", " + this.polarToward(to)
                     : "Where " + m.marker + " is gathered in each cell", "Cell polarization");
                 const stops = color !== "strength" ? Array.from({ length: 11 }, (_, k) => {
                     const j = Math.round((k / 10) * 255) * 4, l = P.lut(color);
@@ -1627,13 +1628,12 @@ window.ScimapEmbed = (function () {
                 const fig = (v) => String(Number(Number(v).toPrecision(2)));
                 if (color === "contact") {
                     const span = m.arc_span || 1;
-                    ramp(m.marker + " at the border with " + (q.spec.to || "a target") + ", against the rest of the outline (log2)",
+                    ramp(m.marker + " at the border with " + (to || "the carriers") + ", against the rest of the outline (log2)",
                          stops, "−" + span + " dimmer", "+" + span + " brighter", [{ at: 0.5, text: "0" }]);
                     swatch("Not measured on that side", P.NO_TARGET_RGB, 1);
                 } else if (color === "toward") {
-                    ramp(touch ? "Cosine toward where it touches " + (q.spec.to || "a target") : "Cosine to the nearest " + (q.spec.to || "target"),
-                         stops, "−1 away", "+1 toward", [{ at: 0.5, text: "0" }]);
-                    swatch(touch ? "Touches no " + (q.spec.to || "target") : "No target within reach", P.NO_TARGET_RGB, 1);
+                    ramp("Cosine " + this.polarToward(to), stops, "−1 away", "+1 toward", [{ at: 0.5, text: "0" }]);
+                    swatch("Not scored: no " + (to || "carrier") + " " + (touch ? "touching" : "near") + " to one side", P.NO_TARGET_RGB, 1);
                 } else {
                     ramp(m.marker + " strength", stops, "0", fig(m.strength_max || 1), []);
                 }
@@ -1644,12 +1644,12 @@ window.ScimapEmbed = (function () {
                                                     x0 + len, y + 6, x0 + len - 5, y + 9], color: ink, alpha: 1, width: 1.3 });
                     text(q.level === "field" ? "Mean of the cells in each square" : "One arrow per cell, from the cell", 10, false, ink, x0 + len + 8);
                     y += 16;
-                    text("Length: the vector after the shared direction is removed", 9, false, muted);
+                    text("Length: the vector after the cleaning the test does", 9, false, muted);
                     y += 14;
                 }
                 const min = this.polarNum("min", 0);
                 if (min > 0) { text("Cells below strength " + fig(min * (m.strength_max || 1)) + " left out", 9, false, muted); y += 14; }
-                if (m.tested && q.spec.to) swatch(q.spec.to + " (targets)", own(q.spec.to), 0.5);
+                if (m.tested && to) swatch("Cells carrying " + to, own(to), 0.5);
                 swatch("Other cells", faint, 0.5);
             } else if (byType) {
                 title(meta.column);
@@ -2331,11 +2331,11 @@ window.ScimapEmbed = (function () {
             return Boolean(p && p.spec && p.spec.contacts && p.meta.tested && p.meta.direction === "contact" && p.meta.n_arcs);
         }
 
-        /** "toward the nearest X" or "toward where it touches X": what the cosine is measured to. */
+        /** "toward the neighbors carrying X" (or "the touching cells carrying X"): what the cosine is measured to. */
         polarToward(name) {
             const p = this.polar;
             const touch = p && p.meta.direction === "contact";
-            return touch ? "toward where it touches " + (name || "a target") : "toward the nearest " + (name || "target");
+            return "toward the " + (touch ? "touching cells" : "neighbors") + " carrying " + (name || (p && p.meta.to) || "the other");
         }
 
         /** A slider's value: set on the page (`polarLocal`), else the view's. */
@@ -2522,8 +2522,7 @@ window.ScimapEmbed = (function () {
                 const off = on ? "The Contacts layer colors the borders; the arrows are white" : null;
                 const color = window.ScimapUi.segmented({ label: "Color by", value: spec.color || "toward",
                     choices: [{ value: "toward", label: "Toward", disabled: off,
-                                tip: touch ? "Red toward where the cell touches a target, blue away, grey when it touches none"
-                                           : "Red toward the nearest target cell, blue away, grey with none in reach" },
+                                tip: "Red toward the " + (touch ? "touching cells" : "neighbors") + " carrying the Toward choice, blue away, grey where the cell was not scored" },
                               { value: "strength", label: "Strength", disabled: off, tip: "How strongly the marker is gathered to one side" }],
                     onChange: (v) => set("polar_color", v) });
                 box.append(color.node);
@@ -2549,8 +2548,8 @@ window.ScimapEmbed = (function () {
             k.textContent = "";
             const bar = h("span.sm-emb-heatkey-bar");
             bar.style.background = P.gradient(color);
-            const toward = this.polarToward(p.spec.to);
-            const label = color === "contact" ? p.meta.marker + " at the border with " + (p.spec.to || "a target")
+            const toward = this.polarToward(p.meta.to || p.spec.to);
+            const label = color === "contact" ? p.meta.marker + " at the border with " + (p.meta.to || p.spec.to || "the carriers")
                 : color === "toward" ? toward.charAt(0).toUpperCase() + toward.slice(1) : p.meta.marker + " strength";
             const ends = color === "contact" ? ["dimmer", "brighter"] : color === "toward" ? ["away", "toward"] : ["weak", "strong"];
             const fig = (v) => String(Number(Number(v).toPrecision(2)));
@@ -2565,7 +2564,7 @@ window.ScimapEmbed = (function () {
             }
             const min = this.polarNum("min", 0);
             // The grey swatch sits on the ramp's row: one word, the full meaning in the key's label for readers.
-            const none = color === "toward" ? (p.meta.direction === "contact" ? "touches none" : "none in reach")
+            const none = color === "toward" ? "not scored: no carrier to one side"
                 : color === "contact" ? "not measured there" : "";
             const ramp = h("span.sm-emb-heatkey-row", null, h("span", null, ends[0]), bar, h("span", null, ends[1]));
             if (none) ramp.append(h("span.sm-emb-polarkey-none", { title: none }, h("span.sm-emb-polarkey-swatch"), "none"));
@@ -2639,25 +2638,21 @@ window.ScimapEmbed = (function () {
             const m = p.meta;
             const num = (v) => Number(v || 0).toLocaleString();
             const fig = (v) => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : String(Number(Number(v).toPrecision(3))));
-            const reach = m.reach ? (m.unit === "µm" ? fig(m.reach) + " µm" : fig(m.reach) + " px") : null;
-            const of = (name, every) => (name ? "cells of " + name : every);
-            const lines = [h("b", null, num(m.n_sources) + " " + of(m.from, m.tested ? "cells of the tested types" : "cells") + " carry a " + m.marker + " vector"),
-                " in " + (m.image || "this image") + " (of " + num(m.n_cells) + " cells)."];
-            if (m.tested && m.direction === "contact") {
-                lines.push(h("br"), num(m.n_in_reach) + " touch a cell of " + (m.to || "a tested type") + "; "
-                    + num(m.n_toward) + " point toward where they touch.");
-                lines.push(h("br"), "Color is the cosine to the middle of the shared border, a description; the test also removes the shape of each neighborhood.");
+            const lines = [h("b", null, num(m.n_sources) + " " + (m.from ? "cells of " + m.from : "cells") + " carry a "
+                + m.marker + " vector"), " in " + (m.image || "this image") + " (of " + num(m.n_cells) + " cells)."];
+            if (m.tested) {
+                const near = m.direction === "contact" ? "touching cells" : "neighbors";
+                lines.push(h("br"), num(m.n_in_reach) + " have " + near + " carrying " + (m.to || "the other")
+                    + " to one side and are scored; " + num(m.n_toward) + " point toward them"
+                    + (m.mean_score != null ? " (mean score " + (m.mean_score >= 0 ? "+" : "") + fig(m.mean_score) + ")" : "") + ".");
+                lines.push(h("br"), "Color is each scored cell's cosine to those " + near + ", after the cleaning the test does; the test averages the score over spatial blocks.");
                 if (this.polarContacts()) {
                     lines.push(h("br"), num(m.n_arcs) + " stretches of shared border, each colored by " + m.marker
                         + " there against the rest of its cell's outline (log2, ±" + (m.arc_span || 1) + " at the ends)"
                         + (m.n_arcs_measured < m.n_arcs ? "; " + num(m.n_arcs - m.n_arcs_measured) + " not measured" : "") + ".");
                 }
-            } else if (m.tested) {
-                lines.push(h("br"), num(m.n_in_reach) + " have a cell of " + (m.to || "a tested type") + " within " + (reach || "reach") + "; "
-                    + num(m.n_toward) + " point toward it.");
-                lines.push(h("br"), "Color is the cosine to the nearest target, a description; the test also removes the shape of each neighborhood.");
             } else {
-                lines.push(h("br"), "Measured only: add a cell type column to the step to see which way the cells point toward another type.");
+                lines.push(h("br"), "Measured only: run the step again to test which markers point toward which neighbors.");
             }
             lines.forEach((x) => node.append(x));
         }

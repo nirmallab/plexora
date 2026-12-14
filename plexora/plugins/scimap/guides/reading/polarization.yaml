@@ -1,141 +1,120 @@
 # How to read this: the Cell polarization views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and
 # `next` describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
 family: polarization
-line: 'Could mean: a marker gathers on the side of one cell type that faces another, as at a synapse or a migrating front. Each image is tested on its own, over spatial blocks of it.'
+line: 'Could mean: a protein gathers on the side of a cell that faces neighbors carrying another, as at a synapse or between a receptor and its ligand. Each image is tested on its own, over spatial blocks of it.'
 views:
   matrix:
-    question: For the marker shown, which cell types point it toward (red) or away from (blue) which other type?
+    question: Which markers point toward (red) or away from (blue) the neighbors that carry which others?
     patterns:
     - see: One red square, the rest pale.
-      may_mean: The marker gathers on the side of those cells that faces the target type.
-      or: The two types sit along one border, so the direction to the target is also the direction across the border.
+      may_mean: Cells gather the row's marker on the side facing neighbors that carry the column's.
+      or: The column's marker spills into touching cells from a bright neighbor, which the cleaning did not fully remove.
     - see: A whole row red.
-      may_mean: Those cells point the marker toward any neighbor.
-      or: A direction shared by the image (a mask shift or a stain gradient) that the correction did not remove.
+      may_mean: Cells point that marker toward any neighbor.
+      or: The markers of the columns sit on cells crowded along one border, so every direction is the same.
     - see: Hatched squares.
       may_mean: That pair did not pass an adjusted p below 0.05 in the image.
-      or: Too few spatial blocks held the pair for the test to reach it.
+      or: Too few scored cells or spatial blocks held the pair for the test to reach it.
+    - see: A blank square on the diagonal.
+      may_mean: A marker toward itself is not tested; a neighbor that carries it spills into the cell.
+      or: The pair had fewer than 30 scored cells or 8 spatial blocks.
     cannot_conclude: A difference between conditions; with several images the squares are means and carry no p-value.
-    mistakes: Reading the effect as a share of cells; it is a mean projection, in units of polarization strength.
-    next: See in tissue on a square, or By image for each image's p-values.
-  markers:
-    question: Which markers point toward which cell types, side by side?
+    mistakes: Reading the mean score as a share of cells; Share toward is the share (toward minus away).
+    next: See in tissue on a square, or One image for each image's p-values.
+  groups:
+    question: For one marker, which cell types point it toward which neighbors?
     patterns:
-    - see: One marker red where the others are pale.
-      may_mean: That protein, not the cell's whole shape, is gathered toward the target.
-      or: That marker is brighter, so its direction is measured in more cells.
-    - see: Every marker red for the same pair.
-      may_mean: The cells are elongated or stretched toward the target, carrying every protein with them.
-      or: The cell mask is shifted against the image.
-    cannot_conclude: That two markers co-localise inside the cell; each is measured on its own.
-    mistakes: Comparing effects between markers as strengths; compare their directions.
-    next: Heatmap for one marker; Rose for one pair.
-  byimage:
-    question: In one image, which pairs point toward each other, and which pass the test?
+    - see: One cell type red where the others are pale.
+      may_mean: That cell type gathers the marker toward those neighbors, as T cells toward their targets.
+      or: That cell type is the one with enough of those neighbors to be scored.
+    - see: The all row red and no cell type alone.
+      may_mean: The effect is spread over several cell types, each too small to pass alone.
+      or: Cells without a label carry it.
+    cannot_conclude: That a cell type differs from another; each row is tested on its own.
+    mistakes: Comparing rows with very different numbers of cells; the table gives each row's count.
+    next: See in tissue on a square for that cell type.
+  regions:
+    question: For one marker, does a pair point more in one ROI than another?
     patterns:
-    - see: A red square in one image and none in the others.
-      may_mean: That image holds the arrangement, such as a synapse-rich region.
-      or: Only that image has enough cells of both types within reach.
+    - see: A pair red in one ROI and pale in the others.
+      may_mean: The arrangement is local, such as at the tumor margin.
+      or: Only that ROI holds enough of those neighbors.
+    cannot_conclude: That ROIs differ significantly; each ROI of each image is tested on its own.
+    mistakes: Treating ROIs of one image as independent samples.
+    next: Mixed model on this result, with ROIs nested in images and patients.
+  images:
+    question: For one marker, does a pair point the same way in every image?
+    patterns:
     - see: The same pair red in every image.
       may_mean: A consistent arrangement across the tissue.
       or: A shared artifact, such as the same mask offset in every image.
+    - see: A pair red in one image and none in the others.
+      may_mean: That image holds the arrangement.
+      or: Only that image has enough cells of the pair near each other.
     cannot_conclude: A cohort finding; images from one patient are not independent.
-    mistakes: Counting blocks of one image as patients.
-    next: Compare groups on the per-image effects for a cohort question.
-  profile:
-    question: Does the effect fade as the target is further away?
+    mistakes: Counting images of one patient as patients.
+    next: Mixed model or Compare groups on this result for a cohort question.
+  byimage:
+    question: In one image, which pairs point toward each other, and which pass the test?
     patterns:
-    - see: The effect is largest at the shortest distance and falls to zero.
-      may_mean: The direction follows the target only when it is a near neighbor, as in contact.
+    - see: A red square not hatched.
+      may_mean: The pair passes an adjusted p below 0.05 in that image.
+      or: A local artifact of that image, such as a stain gradient over part of it.
+    cannot_conclude: A cohort finding; one image is one sample.
+    mistakes: Counting spatial blocks of one image as patients.
+    next: See in tissue on the square.
+  profile:
+    question: Does the score fade as the nearest carrier is further away?
+    patterns:
+    - see: The score is largest at the shortest distance and falls to zero.
+      may_mean: The direction follows the carriers only when they touch, as in contact.
       or: Few cells at the far distances, so the far points are noisy.
-    - see: The effect is flat across distances.
-      may_mean: The cells point toward a region the target type fills, not toward single cells.
-      or: A direction shared by the tissue that the correction did not remove.
+    - see: The score is flat across distances.
+      may_mean: The cells point toward a region the carriers fill, not toward single cells.
+      or: A direction shared by the tissue that the cleaning did not remove.
     cannot_conclude: A mechanism; distance and contact are not tested apart from each other.
-    mistakes: Reading the widest band where few cells remain.
-    next: Tissue map for the pair at the shortest distance.
+    mistakes: Reading the widest band where few images remain.
+    next: Tissue map for the pair.
   rose:
-    question: For one pair, at what angle to the nearest target does each cell point its marker?
+    question: For one pair, at what angle to its neighbors carrying the other does each cell point its marker?
     patterns:
     - see: Petals bunched around 0°.
-      may_mean: Most cells point the marker straight at the nearest target cell.
-      or: The target is always on one side, so 0° coincides with the tissue's own direction.
+      may_mean: Most scored cells point the marker straight at those neighbors.
+      or: The neighbors are always on one side, so 0° coincides with the tissue's own direction.
     - see: Petals bunched around 180°.
-      may_mean: The marker gathers on the side away from the target.
-      or: A neighbor of another type sits opposite the target.
+      may_mean: The marker gathers on the side away from those neighbors.
+      or: Neighbors of another kind sit opposite.
     - see: Petals spread evenly.
-      may_mean: No preferred angle to the target.
-      or: The marker's direction is set by something other than the nearest target.
-    cannot_conclude: Significance; the rose draws every cell and tests nothing.
+      may_mean: No preferred angle.
+      or: The marker's direction is set by something other than those neighbors.
+    cannot_conclude: Significance; the rose draws every scored cell and tests nothing.
     mistakes: Reading a petal's length as a share of cells when the bins are uneven.
-    next: Heatmap for the tested effect; Tissue map to see where the cells sit.
-  contact:
-    question: Is the marker brighter on the side of the outline that touches the target than on the sides that touch other cells?
-    patterns:
-    - see: One red square, the rest pale.
-      may_mean: The marker gathers at the contact with that type, as at a synapse.
-      or: The target type is bright in this marker and its signal spills across the border.
-    - see: Every square blue.
-      may_mean: The marker stays away from the contacts with those types.
-      or: The masks leave a gap between touching cells, so the membrane at every contact falls between them.
-    - see: Hatched squares.
-      may_mean: That pair did not pass an adjusted p below 0.05 in the image.
-      or: Few of those cells also touch a cell of another type to compare with.
-    cannot_conclude: A difference between conditions; with several images the squares are means and carry no p-value.
-    mistakes: Reading the value as brightness; it is log2 of the target side against the other contacts, so 1 is twice as bright.
-    next: See in tissue on a square, with the Contacts layer on.
-  each:
-    question: Do touching cells of the two types point their markers at each other?
-    patterns:
-    - see: Points gathered top right, a larger share than the note gives for chance.
-      may_mean: The two cells polarize toward each other at the contact, as at a synapse.
-      or: One marker is not confined to its own cell type, and its spill across the border reads as both pointing in.
-    - see: Points spread around the centre.
-      may_mean: Each cell's direction does not depend on its partner's.
-      or: Too few touching pairs for a pattern to show.
-    cannot_conclude: Which cell polarizes first; the pairs are a snapshot.
-    mistakes: Reading the share of pairs top right without the expected share beside it.
-    next: Around the cell for each side's signal around its outline.
-  around:
-    question: How does the signal run around the outline, with the contact turned to 0°?
-    patterns:
-    - see: A peak at 0° on the target line and none on the other line.
-      may_mean: The marker gathers where the cell touches the target, not at any contact.
-      or: The target cells are bright in this marker at the border.
-    - see: Both lines peak at 0°.
-      may_mean: The marker gathers at any contact with another cell.
-      or: The masks leave the membrane between touching cells, so every contact reads alike.
-    - see: A peak at 180°.
-      may_mean: The marker gathers on the side facing away from the contact, as at a uropod.
-      or: A neighbor of another type sits opposite the target.
-    cannot_conclude: Significance; the lines are means with their standard error, not a test.
-    mistakes: Comparing heights between markers; each is against its own cell's mean.
-    next: At the contact for the test of the same pair.
+    next: Heatmap for the test; Tissue map to see where the cells sit.
   table:
     question: The exact numbers behind the plot.
     patterns:
     - see: A pair with few blocks.
-      may_mean: Few parts of the image held both types within reach, so its p-value is weak.
-      or: One of the types is rare in that image.
+      may_mean: Few parts of the image held scored cells of the pair, so its p-value is weak.
+      or: One of the markers is measured in few cells in that image.
     - see: A large value under Removed as shared.
-      may_mean: Much of the raw direction was shared by every cell or set by the neighborhood's shape.
+      may_mean: Much of the raw direction was shared by the block or set by the neighbors' layout.
       or: The mask and the image are offset.
-    cannot_conclude: A difference between conditions; that needs Compare groups on many images.
+    cannot_conclude: A difference between conditions; that needs Compare groups or Mixed model on many images.
     mistakes: Treating images from one patient as independent.
-    next: Check the cell counts of each type per image in Cell composition.
+    next: Mixed model on this result.
   tissue:
-    question: Which way does each cell point the marker, and where are those cells?
+    question: Which way does each cell point the marker, and where are its neighbors carrying the other?
     patterns:
-    - see: Red arrows from the source cells toward a cluster of target cells.
-      may_mean: The marker gathers on the side facing the target.
-      or: The target cells line a border that the source cells face for another reason.
+    - see: Red arrows from cells toward a cluster of carriers.
+      may_mean: The marker gathers on the side facing the carriers.
+      or: The carriers line a border the cells face for another reason.
     - see: Arrows all point the same way across the image.
-      may_mean: A shared direction, such as a mask-to-image shift or a stain gradient.
+      may_mean: A shared direction, such as a mask-to-image shift or a stain gradient, before cleaning.
       or: Cells migrating in one direction.
     - see: Grey arrows.
-      may_mean: No target cell is within reach of those cells.
-      or: The reach is shorter than the distance to the nearest target.
-    cannot_conclude: The tested effect; arrow colour is the cosine to the nearest target, without the correction.
+      may_mean: Those cells have no carriers to one side, so they were not scored.
+      or: The carriers sit all around them, so no side is preferred.
+    cannot_conclude: Significance; one cell is not a test.
     mistakes: Reading the arrow field when zoomed out as single cells; it is the mean of the cells in each square.
     next: Zoom in to see one arrow per cell; Heatmap for the test.
   overlay:
@@ -155,4 +134,4 @@ views:
     cannot_conclude: Statistics; this is one image, read by eye.
     mistakes: Judging a dim cell at the wrong contrast; raise the channel's range before deciding.
     next: Open a disagreeing cell in the viewer.
-look_next: 'Read the per-image p-values in By image; a mean over images describes, it does not test.'
+look_next: 'Read the per-image p-values in One image; a mean over images describes, it does not test.'
