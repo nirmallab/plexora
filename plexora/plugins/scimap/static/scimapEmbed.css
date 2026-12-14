@@ -3661,18 +3661,37 @@ button.sm-emb-pairchip-side > svg {
     width: 14px;
 }
 
+/* One line per slider: label, track, value. */
+.sm-emb-polarpanel {
+    gap: 0;
+    width: 230px;
+}
+
+.sm-emb-polarpanel .sm-emb-heatpanel-head {
+    margin-bottom: 2px;
+}
+
 .sm-emb-polarpanel-row {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    align-items: center;
+    display: grid;
+    gap: 6px;
+    grid-template-columns: 74px minmax(0, 1fr);
 }
 
 .sm-emb-polarpanel-row .plx-slider {
+    --plx-hit: 22px;
+    --plx-slider-gap: 6px;
+    --plx-number-width: 38px;
     width: 100%;
 }
 
 .sm-emb-polarpanel-label {
     font-weight: 500;
+    white-space: nowrap;
+}
+
+.sm-emb-polarkey .sm-emb-polarkey-none {
+    margin-left: 4px;
 }
 
 .sm-emb-pairchip-dotsep {

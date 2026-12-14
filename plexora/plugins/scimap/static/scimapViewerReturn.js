@@ -134,8 +134,8 @@
 #sm_viewer_return.is-busy .sm-r-pair{opacity:.6;pointer-events:none}
 #sm_viewer_return .sm-r-tune{width:30px;height:30px;border-radius:999px;border:0;background:transparent;color:var(--text-secondary,#c4cbd6)}
 #sm_viewer_return .sm-r-tune:hover,#sm_viewer_return .sm-r-tune[aria-expanded="true"]{background:rgba(255,255,255,.12);color:var(--text-primary,#eef1f6)}
-#sm_viewer_pick.sm-r-tunepop{min-width:260px;padding:6px 10px 10px}
-#sm_viewer_pick .sm-r-tunerow{display:grid;grid-template-columns:112px 1fr;align-items:center;gap:8px;min-height:30px;font-size:12.5px}
+#sm_viewer_pick.sm-r-tunepop{min-width:230px;padding:6px 10px 10px}
+#sm_viewer_pick .sm-r-tunerow{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:6px;min-height:24px;font-size:12px}
 #sm_viewer_pick .sm-r-tunerow input[type=range]{width:100%}
 #sm_viewer_pick .sm-r-tunehint{margin:6px 0 0;font-size:11.5px;line-height:1.35;color:var(--text-secondary,#aab3c2);max-width:260px}
 #sm_viewer_pick{position:fixed;z-index:960;min-width:200px;max-height:min(420px,60vh);overflow:auto;padding:5px;box-sizing:border-box;
@@ -613,6 +613,7 @@
         const head = document.createElement("div");
         head.className = "sm-r-pick-title";
         head.textContent = "Arrows";
+        head.title = "Min. strength is a share of the image's strong end. Zoomed out, an arrow is the mean of a square.";
         pop.append(head);
         const live = (key, value) => window.dispatchEvent(new CustomEvent("plexora:annotation-layer-style",
             { detail: { id: "arrows", style: { [key]: value } } }));
@@ -638,13 +639,9 @@
             }
             pop.append(line);
         };
-        row("scale", "Vector scale", 0.25, 4, 0.05, p.scale == null ? 1 : p.scale);
+        row("scale", "Length", 0.25, 4, 0.05, p.scale == null ? 1 : p.scale);
         row("opacity", "Opacity", 0.1, 1, 0.05, p.opacity == null ? 0.9 : p.opacity);
-        row("min", "Minimum strength", 0, 1, 0.01, p.min || 0);
-        const hint = document.createElement("p");
-        hint.className = "sm-r-tunehint";
-        hint.textContent = "Minimum strength is a share of the image's strong end. Zoomed out, each arrow is the mean of the cells in a square.";
-        pop.append(hint);
+        row("min", "Min. strength", 0, 1, 0.01, p.min || 0);
         document.body.append(pop);
         const r = anchor.getBoundingClientRect();
         pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.left + r.width / 2 - pop.offsetWidth / 2)) + "px";

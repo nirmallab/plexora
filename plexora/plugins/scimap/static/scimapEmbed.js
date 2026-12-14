@@ -2558,21 +2558,22 @@ window.ScimapEmbed = (function () {
             if (this.polarLayers().vectors) {
                 if (p.level === "field" && p.binned) {
                     const um = p.meta.um_per_unit ? p.binned.size * p.meta.um_per_unit : null;
-                    level = "Mean of the cells in each " + (p.meta.unit === "µm" ? fig(p.binned.size) + " µm" : um ? fig(um) + " µm" : fig(p.binned.size) + " px") + " square";
+                    level = "Mean per " + (p.meta.unit === "µm" ? fig(p.binned.size) + " µm" : um ? fig(um) + " µm" : fig(p.binned.size) + " px") + " square";
                 } else {
-                    level = "One arrow per cell";
+                    level = "One per cell";
                 }
             }
             const min = this.polarNum("min", 0);
-            const rows = [h("span.sm-emb-heatkey-label", null, label),
-                h("span.sm-emb-heatkey-row", null, h("span", null, ends[0]), bar, h("span", null, ends[1]))];
-            if (color === "toward") rows.push(h("span.sm-emb-polarkey-none", null, h("span.sm-emb-polarkey-swatch"),
-                p.meta.direction === "contact" ? "touches none" : "none in reach"));
-            if (color === "contact") rows.push(h("span.sm-emb-polarkey-none", null, h("span.sm-emb-polarkey-swatch"), "not measured there"));
+            // The grey swatch sits on the ramp's row: one word, the full meaning in the key's label for readers.
+            const none = color === "toward" ? (p.meta.direction === "contact" ? "touches none" : "none in reach")
+                : color === "contact" ? "not measured there" : "";
+            const ramp = h("span.sm-emb-heatkey-row", null, h("span", null, ends[0]), bar, h("span", null, ends[1]));
+            if (none) ramp.append(h("span.sm-emb-polarkey-none", { title: none }, h("span.sm-emb-polarkey-swatch"), "none"));
+            const rows = [h("span.sm-emb-heatkey-label", null, label), ramp];
             if (contacts) level = level ? level + "; arrows white" : "";
             if (level) rows.push(h("span.sm-emb-polarkey-level", null, level));
             if (min > 0) rows.push(h("span.sm-emb-polarkey-level", null, "Strength ≥ " + fig(min * (p.meta.strength_max || 1))));
-            k.setAttribute("aria-label", label + ". " + level + ". Adjust the arrows");
+            k.setAttribute("aria-label", label + ". " + (none ? "Grey: " + none + ". " : "") + level + ". Adjust the arrows");
             k.append(...rows);
         }
 
@@ -2601,13 +2602,14 @@ window.ScimapEmbed = (function () {
                 return h("div.sm-emb-polarpanel-row", null, h("span.sm-emb-polarpanel-label", null, label), slider.el);
             };
             this.polarSliders = [];
-            const rows = [one("polar_scale", "Vector scale", 0.25, 4, 0.05, this.polarNum("scale", 1), 2),
+            const rows = [one("polar_scale", "Length", 0.25, 4, 0.05, this.polarNum("scale", 1), 2),
                           one("polar_opacity", "Opacity", 0.1, 1, 0.05, this.polarNum("opacity", 0.9), 2),
-                          one("polar_min", "Minimum strength", 0, 1, 0.01, this.polarNum("min", 0), 2,
+                          one("polar_min", "Min. strength", 0, 1, 0.01, this.polarNum("min", 0), 2,
                               (v) => String(Number((Number(v) * smax).toPrecision(2))))];
+            // What the length means sits on the title's tip, not under the sliders.
             this.polarPanel = h("div.sm-emb-heatpanel.sm-emb-polarpanel.sm-glass.is-active", { role: "dialog", "aria-label": "Arrows" },
-                h("div.sm-emb-heatpanel-head", null, h("span", null, "Arrows")), ...rows,
-                h("div.sm-emb-heatpanel-hint", null, "Length is the vector after the image's shared direction is removed; zoomed out, each arrow is the mean of a square."));
+                h("div.sm-emb-heatpanel-head", { "data-tip": "Length: each cell's vector after the image's shared direction is removed. Zoomed out, an arrow is the mean of a square." },
+                    h("span", null, "Arrows")), ...rows);
             ["pointerdown", "wheel", "dblclick", "keydown"].forEach((type) => this.polarPanel.addEventListener(type, (e) => e.stopPropagation()));
             const keyBottom = parseFloat(getComputedStyle(this.polarKey).bottom) || 10;
             this.polarPanel.style.bottom = keyBottom + this.polarKey.offsetHeight + 6 + "px";
