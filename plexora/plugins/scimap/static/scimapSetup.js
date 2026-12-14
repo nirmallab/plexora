@@ -4,9 +4,10 @@
 // image of more than one piece (it lands there right after such a run).
 //
 // Until the data is prepared the notebook is this page; afterwards the
-// Prepare step's cog opens it again on Review. It opens on the first step
-// that needs an answer, and on Review when none does, so a project whose
-// columns were settled before is one press away from prepared.
+// Prepare step's cog opens it again on Review. It opens on Columns, the first
+// page after the data is chosen, even when every answer is already filled in
+// (owner, 2026-12-14: a notebook opened from Segment & Quantify went straight
+// to Review); on Data only when the data itself needs an answer.
 //
 // Nothing here is a copy: tables become Plexora projects, column answers are
 // saved to the project (`api.update_project`, which tells open viewers), the
@@ -443,7 +444,9 @@ window.ScimapSetup = (function () {
 
         firstStep() {
             const order = this.visible().map((s) => s.id);
-            return order.find((id) => id !== "review" && this.needs(id)) || "review";
+            if (this.needs("data") || !order.includes("columns")) return order.find((id) => id !== "review" && this.needs(id)) || "review";
+            // Walked from the first page after the data is chosen, never straight to Review (owner, 2026-12-14).
+            return "columns";
         }
 
         index(step) {
