@@ -2189,7 +2189,8 @@ window.ScimapRegionSheet = (function () {
             if (!drawBarLoad) {
                 drawBarLoad = new Promise((resolve) => {
                     const script = document.createElement("script");
-                    script.src = (window.PLEXORA_BASE_URL || "") + "/client/src/js/services/drawToolbar.js";
+                    // The version the viewer page loads (client/templates/index.html): a cached older bar has no Done.
+                    script.src = (window.PLEXORA_BASE_URL || "") + "/client/src/js/services/drawToolbar.js?v=20261213_done";
                     script.onload = () => resolve(window.PlexoraDrawBar || null);
                     script.onerror = () => resolve(null);
                     document.head.append(script);
@@ -2204,7 +2205,8 @@ window.ScimapRegionSheet = (function () {
             drawBarClass().then((Bar) => {
                 if (!Bar || drawBar || !sideCol.isConnected) return;
                 drawBar = new Bar({ id: "sm_rg_draw_bar", buttonId: "sm_rg_draw_tool", label: "Drawing tools", tools: TOOLS,
-                    host: drawHost, glyph: (name) => icon(FA_ICONS[name] || name, "sm"), onTool: (id) => setTool(id) });
+                    host: drawHost, glyph: (name) => icon(FA_ICONS[name] || name, "sm"), onTool: (id) => setTool(id),
+                    onDone: () => doneDrawing() });
                 drawBar.show();
                 renderDrawBar();
             });
@@ -2212,12 +2214,40 @@ window.ScimapRegionSheet = (function () {
         // The bar names its own buttons in Font Awesome (not on this page): the notebook's icons for them.
         const FA_ICONS = { "fas fa-circle-plus": "plusCircle", "fas fa-circle-minus": "minusCircle", "fas fa-expand": "fit",
             "fas fa-paintbrush": "brush", "fas fa-xmark": "x", "far fa-square-plus": "squarePlus", "fas fa-arrow-pointer": "pointer",
-            "fas fa-draw-polygon": "lasso", "fas fa-bezier-curve": "polygon" };
+            "fas fa-draw-polygon": "lasso", "fas fa-bezier-curve": "polygon", "fas fa-check": "check" };
         function renderDrawBar() {
             drawBar.render(S.tool, noMagic);
             showMagicBar(S.tool === "magic");
             const magic = drawBar.buttons && drawBar.buttons.magic;
             if (magic) magic.dataset.tooltip = magicReady() ? "Magic select  E" : magicWhy();
+        }
+
+        /**
+         * Done, after the tools: finished drawing. A shape still waiting for its name -- a polygon with three corners
+         * or more, a magic outline not yet an ROI -- opens the namer, as Enter does, and Done waits for it. Else
+         * back to Select, with a note under the bar that says where the ROIs are: saved, or kept on this sheet until
+         * Review writes them (nothing here is written before Save, and kept work is called kept, never "unsaved").
+         */
+        function doneDrawing() {
+            const poly = S.drawing && S.drawing.kind === "polygon" ? S.drawing : null;
+            if (poly && poly.path.length >= 3) {
+                polyDone(poly.path.slice());
+                if (drawBar) drawBar.confirm("Name it to keep it", { warn: true });
+                return;
+            }
+            if (S.magic && S.magic.geometry && !S.magic.roiKey) {
+                magicName(S.magic);
+                if (drawBar) drawBar.confirm("Name it to keep it", { warn: true });
+                return;
+            }
+            S.redraw = null;
+            setTool("select");
+            if (!drawBar) return;
+            if (S.setup && dirty(W, S.setup)) {
+                drawBar.confirm("ROIs kept \u00b7 " + (S.setup.step ? "Review changes" : "Review and use") + " saves them");
+            } else {
+                drawBar.confirm(rows().length ? "ROIs saved" : "Done");
+            }
         }
 
         function startRedraw(r) {

@@ -97,6 +97,28 @@ function createTileDrawing({
         // which is the opposite of what this image needs.
         if (tileFormat === RGB_TILE_FORMAT) return;
 
+        // A label tile past full resolution (viewerManager.labelTileSource's
+        // extra levels) draws its part of the full-resolution tile, larger:
+        // its canvas, which OSD made from that tile's PNG, takes the output's
+        // size. One without its crop yet draws nothing rather than the whole
+        // parent squeezed into its square.
+        if (tileFormat == 32 && source.toLabelCrop) {
+            const crop = e.tile._labelCrop;
+            if (crop) {
+                const cw = crop.width * crop.mag;
+                const ch = crop.height * crop.mag;
+                if (e.rendered.canvas.width !== cw || e.rendered.canvas.height !== ch) {
+                    e.rendered.canvas.width = cw;
+                    e.rendered.canvas.height = ch;
+                    e.rendered._plexoraSig = null;
+                }
+            } else if (source.toTileLevels(e.tile.level, e.tile.x, e.tile.y).relativeImageScale < 1) {
+                e.rendered.clearRect(0, 0, e.rendered.canvas.width, e.rendered.canvas.height);
+                e.rendered._plexoraSig = null;
+                return;
+            }
+        }
+
         const w = e.rendered.canvas.width;
         const h = e.rendered.canvas.height;
 

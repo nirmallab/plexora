@@ -37,9 +37,12 @@ CHECKS = (
     'disarming the tools folds the options',
     "a button's name shows under the bar while the pointer is on it, with no system tooltip",
     'options opened before the bar is on screen are out from its first frame',
-    'an owner with a category gets it before the tools, named and coloured, and × after',
-    'the category asks its owner, × closes, and a tool is picked',
-    "the ROI panel's bar has neither",
+    'an owner with a category gets it before the tools, named and coloured, and Done after',
+    'the category asks its owner, Done finishes, and a tool is picked',
+    "the ROI panel's bar has no category, and Done after the tools",
+    'Done is a word with a tick, and puts the pen down through its owner',
+    'its note shows under the bar with a tick, and goes by itself',
+    "Saving… has no tick and stays; a warning has no tick; a tool's name takes the note's place",
 )
 
 node = shutil.which("node")

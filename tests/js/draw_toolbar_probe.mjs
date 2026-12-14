@@ -1,7 +1,7 @@
 /**
  * The drawing tools' bar on the image: core's services/drawToolbar.js, driven
  * the way the ROI panel's controller drives it, with the REAL RoiInteraction
- * behind it -- and with the QC panel's extras, the category and ×.
+ * behind it -- and with the QC panel's extra, the category, and Done.
  *
  * What is pinned is what fails quietly -- a bar that renders and is wrong:
  *
@@ -24,7 +24,10 @@
  *   - each button's name under the bar, never a system tooltip;
  *   - options opened before the bar is on screen (a panel shown again with
  *     magic select in hand) out from the first frame;
- *   - the QC owner's category before the tools and × after the drawer.
+ *   - the QC owner's category before the tools and Done after the drawer;
+ *   - Done as a word, calling its owner; its note under the bar ("ROIs
+ *     saved") with a tick and gone by itself, "Saving…" with none that stays,
+ *     a warning with none, and a tool's name taking the note's place.
  *
  * A DOM no wider than what drawToolbar.js touches; layout is not measured here
  * (every rect is empty, so `anchor` stands down) -- that is the browser's.
@@ -125,6 +128,7 @@ class FakeElement {
 const wrapper = new FakeElement("div");
 wrapper.id = "openseadragon_wrapper";
 
+const timers = [];
 const window = {
     addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
     PlexoraToolLoader: null,
@@ -139,7 +143,8 @@ const document = {
 const ctx = createContext({
     Math, Object, Array, Number, String, Boolean, JSON, Set, Map, Date, Infinity,
     console, Promise, RegExp,
-    setTimeout: () => 1, clearTimeout: () => {},
+    // Recorded, never run by themselves: a check that wants one runs it (Done's note going).
+    setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
     requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
     document, window,
 });
@@ -172,6 +177,7 @@ function panel() {
                                   store, renderer);
     tools.armed = true;
     const picked = [];
+    let done = 0;
     const toolbar = new ctx.__Toolbar({
         id: "roi_toolbar", buttonId: "roi_tool", label: "ROI tools",
         tools: [{ id: "select", icon: "fas fa-hand", label: "Select" }, ...ctx.__Toolbar.TOOLS],
@@ -180,10 +186,11 @@ function panel() {
             if (tool === "magic") tools.toggleMagic();
             else tools.setTool(tool);
         },
+        onDone: () => { done += 1; tools.setTool("select"); },
     });
     tools.magicBars = toolbar.magicBars();
     tools.onBusy = (busy) => toolbar.setBusy(busy);
-    return { tools, toolbar, picked };
+    return { tools, toolbar, picked, done: () => done };
 }
 
 const button = (toolbar, tool) => toolbar.buttons[tool];
@@ -463,7 +470,7 @@ check("options opened before the bar is on screen are out from its first frame",
     toolbar.hide();
 });
 
-/** The QC panel's bar: the category in hand before the tools, × after. */
+/** The QC panel's bar: the category in hand before the tools, Done after. */
 function qcBar() {
     const picked = [];
     const asked = [];
@@ -473,20 +480,20 @@ function qcBar() {
         tools: [{ id: "pan", icon: "fas fa-hand", label: "Pan" }, ...ctx.__Toolbar.TOOLS],
         onTool: (tool) => picked.push(tool),
         onCategory: (anchor) => asked.push(anchor),
-        onClose: () => { closed += 1; },
+        onDone: () => { closed += 1; },
     });
     return { toolbar, picked, asked, closed: () => closed };
 }
 
-check("an owner with a category gets it before the tools, named and coloured, and × after", () => {
+check("an owner with a category gets it before the tools, named and coloured, and Done after", () => {
     const { toolbar } = qcBar();
     toolbar.setCategory({ words: "Tissue fold", color: "#f97316" });
     toolbar.show();
     const kids = toolbar.root.children;
     assert.equal(kids[0], toolbar.category);
     assert.equal(kids[1], toolbar.tools);
-    const close = kids.findIndex((n) => n.classList.contains("plx-draw-bar-close"));
-    assert.equal(close, kids.indexOf(toolbar.drawer) + 1, "× straight after the tools' drawer");
+    const close = kids.findIndex((n) => n.classList.contains("plx-draw-bar-done"));
+    assert.equal(close, kids.indexOf(toolbar.drawer) + 1, "Done straight after the tools' drawer");
     assert.equal(toolbar.categoryWords.textContent, "Tissue fold");
     assert.equal(toolbar.category.style["--plx-draw-bar-color"], "#f97316");
     assert.deepEqual(Object.keys(toolbar.buttons), ["pan", "polygon", "freehand", "rectangle", "magic"]);
@@ -496,24 +503,74 @@ check("an owner with a category gets it before the tools, named and coloured, an
     toolbar.hide();
 });
 
-check("the category asks its owner, × closes, and a tool is picked", () => {
+check("the category asks its owner, Done finishes, and a tool is picked", () => {
     const { toolbar, picked, asked, closed } = qcBar();
     toolbar.show();
     toolbar.category.click();
     assert.deepEqual(asked, [toolbar.category]);
     toolbar.buttons.rectangle.click();
     assert.deepEqual(picked, ["rectangle"]);
-    toolbar.root.find((n) => n.classList.contains("plx-draw-bar-close")).click();
+    toolbar.doneButton.click();
     assert.equal(closed(), 1);
     toolbar.hide();
 });
 
-check("the ROI panel's bar has neither", () => {
+check("the ROI panel's bar has no category, and Done after the tools", () => {
     const { toolbar } = panel();
     toolbar.show();
     assert.equal(toolbar.category, undefined);
-    assert.equal(toolbar.root.find((n) => n.classList.contains("plx-draw-bar-close")), null);
+    assert.equal(toolbar.root.children.indexOf(toolbar.doneButton), toolbar.root.children.indexOf(toolbar.drawer) + 1);
     toolbar.hide();
+});
+
+check("Done is a word with a tick, and puts the pen down through its owner", () => {
+    const { tools, toolbar, done } = panel();
+    toolbar.show();
+    const done_ = toolbar.doneButton;
+    assert.equal(done_.classList.contains("plx-draw-bar-done"), true);
+    assert.equal(done_.children[0].className, "fas fa-check");
+    assert.equal(done_.children[1].textContent, "Done");
+    toolbar.buttons.freehand.click();
+    assert.equal(tools.tool, "freehand");
+    done_.click();
+    assert.equal(done(), 1);
+    assert.equal(tools.tool, "select");
+    toolbar.hide();
+});
+
+check("its note shows under the bar with a tick, and goes by itself", () => {
+    const { toolbar } = panel();
+    toolbar.show();
+    assert.equal(toolbar.note.getAttribute("role"), "status", "a live region from the start");
+    assert.equal(toolbar.noting, false);
+    timers.length = 0;
+    toolbar.confirm("ROIs saved");
+    assert.equal(toolbar.noting, true);
+    assert.equal(toolbar.note.children[0].className, "fas fa-check");
+    assert.equal(toolbar.note.children[1].textContent, "ROIs saved");
+    assert.equal(timers.length, 1, "one clock, to take it away");
+    timers[0]();
+    assert.equal(toolbar.noting, false);
+    toolbar.hide();
+});
+
+check("Saving… has no tick and stays; a warning has no tick; a tool's name takes the note's place", () => {
+    const { toolbar } = panel();
+    toolbar.show();
+    timers.length = 0;
+    toolbar.confirm("Saving\u2026", { busy: true });
+    assert.equal(toolbar.note.children.length, 1);
+    assert.equal(toolbar.note.classList.contains("is-busy"), true);
+    assert.equal(timers.length, 0, "no clock: the next note replaces it");
+    toolbar.confirm("Not saved yet", { warn: true });
+    assert.equal(toolbar.note.children.length, 1);
+    assert.equal(toolbar.note.classList.contains("is-warn"), true);
+    assert.equal(toolbar.note.classList.contains("is-busy"), false);
+    toolbar.showName("Polygon");
+    assert.equal(toolbar.noting, false);
+    toolbar.confirm("ROIs saved");
+    toolbar.hide();
+    assert.equal(toolbar.noting, false, "hidden with the bar");
 });
 
 if (failures.length) {

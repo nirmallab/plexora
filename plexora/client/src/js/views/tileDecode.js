@@ -270,6 +270,24 @@ function createTileLoadedHandler({ decoderPool, renderTileLayers, forceRepaint }
             const responseArray = e.tileRequest?.response;
             if (tileFormat == 32) {
                 e.tile._isLabel = true;
+                // Past full resolution (viewerManager.labelTileSource's extra
+                // levels) a label tile addresses the full-resolution tile it
+                // sits in. Its ids are that tile's: borrowed when it is loaded,
+                // decoded from this request's bytes (the same url) only when not.
+                const magnified = source.toLabelCrop
+                    ? source.toTileLevels(e.tile.level, e.tile.x, e.tile.y) : null;
+                let borrowed = false;
+                if (magnified && magnified.relativeImageScale < 1 && !e.tile._array) {
+                    const parent = matchTile(e, magnified.outputTile);
+                    if (parent?._array && parent._labelWidth && parent._labelHeight) {
+                        e.tile._array = parent._array;
+                        e.tile._format = parent._format;
+                        e.tile._labelWidth = parent._labelWidth;
+                        e.tile._labelHeight = parent._labelHeight;
+                        borrowed = true;
+                    }
+                }
+                let decodedHere = false;
                 if (!e.tile?._array && responseArray) {
                     const started = performance.now();
                     const decoded = decodeLabelTile(responseArray);
@@ -281,6 +299,13 @@ function createTileLoadedHandler({ decoderPool, renderTileLayers, forceRepaint }
                     // canvas it no longer has.
                     e.tile._labelWidth = decoded.width;
                     e.tile._labelHeight = decoded.height;
+                    decodedHere = true;
+                }
+                if (magnified && magnified.relativeImageScale < 1 && e.tile._array) {
+                    e.tile._labelCrop = source.toLabelCrop(e.tile.level, e.tile.x, e.tile.y,
+                        e.tile._labelWidth, e.tile._labelHeight);
+                }
+                if (borrowed || decodedHere) {
                     renderTileLayers(e.tile);
                 }
                 // Decoded is done: with the CPU renderer the layer canvases

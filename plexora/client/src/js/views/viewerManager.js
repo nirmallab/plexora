@@ -2,7 +2,8 @@ import "regenerator-runtime/runtime.js";
 import {
     tileQuality, groundTileUrl, keyOf, toIdealTile, toRealTile, toTileBoundary,
     toMagnifiedBounds, toTileLevels, getTileUrl, maskScale, LABEL_TILE_REVISION,
-    getTileKey, getImagePixel,
+    getTileKey, getImagePixel, labelExtraLevels, toLabelCrop, installLabelLevelRules,
+    labelTileHashKey,
 } from "../services/tileSource.js";
 
 // The HD toggle's flag, which every tile address reads -- held with the
@@ -3292,16 +3293,28 @@ export class ViewerManager {
         // are readable.
         const scale = maskScale(this.imageViewer.config);
         const fine = Math.log2(scale);
+        // Levels of its own past the finest, so an outline stays one output
+        // pixel each side of a border however far in the view goes, instead of
+        // the finest tile stretched (labelTile.renderMagnifiedLabelTile). Their
+        // tiles borrow the finest tile's ids: nothing more is fetched or
+        // decoded. installLabelLevelRules keeps the zoom ceiling where the
+        // image puts it and the tile count no higher than at 1:1.
+        installLabelLevelRules(window.OpenSeadragon);
+        const extra = labelExtraLevels(this.imageViewer.config.tileWidth, this.imageViewer.config.tileHeight);
+        const labelMagnification = magnification * 2 ** extra;
         return {
-            height: this.imageViewer.config.height * magnification * scale,
-            width: this.imageViewer.config.width * magnification * scale,
-            maxLevel: extraZoomLevels + maxLevel - 1 + fine,
+            height: this.imageViewer.config.height * labelMagnification * scale,
+            width: this.imageViewer.config.width * labelMagnification * scale,
+            maxLevel: extraZoomLevels + extra + maxLevel - 1 + fine,
+            plexoraContentScale: 2 ** extra,
+            toLabelCrop: toLabelCrop,
+            getTileHashKey: labelTileHashKey,
             maxImageCacheCount: 50,
             compositeOperation: "source-over",
             tileWidth: this.imageViewer.config.tileWidth,
             tileHeight: this.imageViewer.config.tileHeight,
             toMagnifiedBounds: toMagnifiedBounds,
-            extraZoomLevels: extraZoomLevels,
+            extraZoomLevels: extraZoomLevels + extra,
             toTileBoundary: toTileBoundary,
             getImagePixel: getImagePixel,
             toTileLevels: toTileLevels,

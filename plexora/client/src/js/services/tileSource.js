@@ -251,7 +251,8 @@ const LABEL_TILE_REVISION = "3";
  */
 function getTileKey(level, x, y) {
     const { srcIdx, tileFormat } = this;
-    const s = this.toTileLevels(level, x, y).inputTile;
+    const levels = this.toTileLevels(level, x, y);
+    const s = levels.inputTile;
     // The view is part of the key (glInit.js caches GPU textures on it): plane
     // 13 of a channel must never bind plane 12's texture. Absent for a planar
     // image, so its keys are what they always were.
@@ -259,7 +260,130 @@ function getTileKey(level, x, y) {
     const view = token ? `-${token}` : "";
     const window = tileFormat !== 32 && token && this.windowStamp && !this.hd
         ? `-w${this.windowStamp}` : "";
-    return `${tileFormat}-${srcIdx}${view}${window}-${s.level}-${s.x}-${s.y}`;
+    // A label tile past full resolution draws ITS part of the decoded tile it
+    // addresses (toLabelCrop), so it needs a canvas of its own: OSD gives every
+    // tile with one key one cache record, and one canvas to draw in. Its ids
+    // are still the parent's -- tileDecode.js borrows them, nothing is decoded
+    // twice -- and the request is shared with the parent's (same url).
+    const magnified = tileFormat === 32 && levels.relativeImageScale < 1
+        ? `-m${level}-${x}-${y}` : "";
+    return `${tileFormat}-${srcIdx}${view}${window}-${s.level}-${s.x}-${s.y}${magnified}`;
+}
+
+//: Levels the label layer has past the image's own finest
+//: (viewerManager.labelTileSource): up to 16 output pixels a label pixel, which
+//: covers the viewer's zoom ceiling (maxZoomPixelRatio 15).
+const LABEL_EXTRA_LEVELS = 4;
+
+/** How many extra levels a label source with these tiles can have: each
+ *  magnified tile must start on a whole label pixel, so 2^n divides the tile. */
+function labelExtraLevels(tileWidth, tileHeight) {
+    // `?labelExtraLevels=0` (or a smaller number) for a side-by-side with the
+    // stretched tiles, as `?labelRenderer=cpu` is for the CPU path.
+    let most = LABEL_EXTRA_LEVELS;
+    try {
+        const asked = new URLSearchParams(window.location.search).get("labelExtraLevels");
+        if (asked !== null && Number.isInteger(Number(asked))) {
+            most = Math.max(0, Math.min(LABEL_EXTRA_LEVELS, Number(asked)));
+        }
+    } catch (e) { /* no window */ }
+    let n = 0;
+    while (n < most && tileWidth % 2 ** (n + 1) === 0 && tileHeight % 2 ** (n + 1) === 0) {
+        n += 1;
+    }
+    return n;
+}
+
+/**
+ * @function toLabelCrop -- the part of its decoded parent a label tile past
+ * full resolution shows, or null at full resolution and coarser.
+ * @param level, x, y - openseadragon tile address
+ * @param width, height - the decoded parent tile, in label pixels
+ * @returns {{x, y, width, height, mag}|null} label pixels of the parent, and
+ *   output pixels per label pixel (the output is width*mag x height*mag)
+ */
+function toLabelCrop(level, x, y, width, height) {
+    const tl = this.toTileLevels(level, x, y);
+    if (tl.relativeImageScale >= 1) return null;
+    const mag = Math.round(1 / tl.relativeImageScale);
+    const spanX = (this._tileWidth || this.tileWidth) / mag;
+    const spanY = (this._tileHeight || this.tileHeight) / mag;
+    const cropX = (x - tl.inputTile.x * mag) * spanX;
+    const cropY = (y - tl.inputTile.y * mag) * spanY;
+    const cropWidth = Math.min(spanX, width - cropX);
+    const cropHeight = Math.min(spanY, height - cropY);
+    if (!(cropWidth > 0 && cropHeight > 0)) return null;
+    return { x: cropX, y: cropY, width: cropWidth, height: cropHeight, mag };
+}
+
+/**
+ * @function labelTileHashKey -- OpenSeadragon's cache key for a label tile.
+ *
+ * OSD keys its tile cache on the url (TileSource.getTileHashKey), and every
+ * tile with one key shares one cache record -- and one canvas to draw in. A
+ * label tile past full resolution addresses the full-resolution tile it sits
+ * in, so without this all of them would draw into that tile's canvas, each over
+ * the last. The url is unchanged, so the fetch is still shared.
+ */
+function labelTileHashKey(level, x, y, url, ajaxHeaders, postData) {
+    const OSD = typeof window !== "undefined" ? window.OpenSeadragon : null;
+    const base = OSD?.TileSource?.prototype?.getTileHashKey
+        ? OSD.TileSource.prototype.getTileHashKey.call(this, level, x, y, url, ajaxHeaders, postData)
+        : String(url);
+    return this.toTileLevels(level, x, y).relativeImageScale < 1 ? `${base}#m${level}-${x}-${y}` : base;
+}
+
+/**
+ * Two rules OpenSeadragon needs for a label layer with levels past the image's
+ * (a source carrying `plexoraContentScale`, 2^extra levels). Installed once, on
+ * TiledImage's prototype; every other item is untouched.
+ *
+ * - Its content size is its pixels WITHOUT the extra levels. OSD sets the zoom
+ *   ceiling from the finest item, and extra levels must not let the view zoom
+ *   16 times further than the image allows.
+ * - A level past full resolution is drawn only where its pixels cover a whole
+ *   screen point (OSD's minPixelRatio is half a device pixel). With OSD's rule
+ *   the extra levels would be drawn already at 1:1 -- on a 2x display the 4x
+ *   level, sixteen times the tiles that view draws without them. With this one
+ *   a finer level comes in only once its tiles are at least as large on screen
+ *   as a full-resolution tile at 1:1, so the layer never has more tiles on
+ *   screen than it has at 1:1. Where full resolution is drawn smaller than a
+ *   point nothing changes.
+ */
+function installLabelLevelRules(OSD) {
+    const proto = OSD?.TiledImage?.prototype;
+    if (!proto || proto._plexoraLabelLevels) return;
+    proto._plexoraLabelLevels = true;
+    const contentSize = proto.getContentSize;
+    proto.getContentSize = function () {
+        const size = contentSize.call(this);
+        const scale = this.source?.plexoraContentScale || 1;
+        return scale === 1 ? size : new OSD.Point(size.x / scale, size.y / scale);
+    };
+    Object.defineProperty(proto, "minPixelRatio", {
+        configurable: true,
+        get() {
+            const base = this._plexoraMinPixelRatio;
+            const scale = this.source?.plexoraContentScale || 1;
+            if (scale === 1 || !this.viewport || !this._scaleSpring) return base;
+            // How large a full-resolution label pixel is on screen now, in
+            // OSD's own units (device pixels, as _updateLevelsForViewport
+            // measures every level).
+            const fullLevel = this.source.maxLevel - Math.round(Math.log2(scale));
+            const full = this.viewport.deltaPixelsFromPointsNoRotate(
+                this.source.getPixelRatio(fullLevel), true).x * this._scaleSpring.current.value;
+            if (!(full >= base)) return base;
+            // A level past full resolution only once its pixels are a whole
+            // screen point (one CSS pixel, devicePixelRatio device pixels), and
+            // never while full resolution is still smaller than that: then the
+            // finest level drawn is the full-resolution one, as before.
+            const point = OSD.pixelDensityRatio || 1;
+            return Math.max(base, Math.min(point, full * 0.999));
+        },
+        set(value) {
+            this._plexoraMinPixelRatio = value;
+        },
+    });
 }
 
 /**
@@ -284,5 +408,6 @@ function getImagePixel(tiledImage, position) {
 export {
     tileQuality, groundTileUrl, keyOf, toIdealTile, toRealTile, toTileBoundary,
     toMagnifiedBounds, toTileLevels, getTileUrl, maskScale, LABEL_TILE_REVISION,
-    getTileKey, getImagePixel,
+    getTileKey, getImagePixel, labelExtraLevels, toLabelCrop, installLabelLevelRules,
+    labelTileHashKey,
 };

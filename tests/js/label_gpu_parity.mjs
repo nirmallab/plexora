@@ -42,10 +42,13 @@ function findPlaywright() {
     if (process.env.PLAYWRIGHT_MODULE) return process.env.PLAYWRIGHT_MODULE;
     const local = path.join(REPO, "plexora", "client", "node_modules", "playwright", "index.mjs");
     if (fs.existsSync(local)) return pathToFileURL(local).href;
-    const cache = path.join(os.homedir(), "AppData", "Local", "npm-cache", "_npx");
-    for (const dir of fs.existsSync(cache) ? fs.readdirSync(cache) : []) {
-        const entry = path.join(cache, dir, "node_modules", "playwright", "index.mjs");
-        if (fs.existsSync(entry)) return pathToFileURL(entry).href;
+    // npx's cache: Windows, then macOS and Linux.
+    for (const cache of [path.join(os.homedir(), "AppData", "Local", "npm-cache", "_npx"),
+                         path.join(os.homedir(), ".npm", "_npx")]) {
+        for (const dir of fs.existsSync(cache) ? fs.readdirSync(cache) : []) {
+            const entry = path.join(cache, dir, "node_modules", "playwright", "index.mjs");
+            if (fs.existsSync(entry)) return pathToFileURL(entry).href;
+        }
     }
     return null;
 }
@@ -183,8 +186,13 @@ void main() { color = vec4(uv, 0.25, 1.0); }`;
     }
 
     function renderBoth(tile, layers, segmentationMode, background) {
-        const w = tile._labelWidth;
-        const h = tile._labelHeight;
+        // A crop is a tile past full resolution: its output is the crop, mag
+        // output pixels per label pixel (labelTile.renderMagnifiedLabelTile).
+        const crop = tile._labelCrop || null;
+        const lw = tile._labelWidth;
+        const lh = tile._labelHeight;
+        const w = crop ? crop.width * crop.mag : lw;
+        const h = crop ? crop.height * crop.mag : lh;
         const cpu = canvas2d(w, h);
         const gpuCtx = canvas2d(w, h);
         for (const ctx of [cpu, gpuCtx]) {
@@ -192,12 +200,12 @@ void main() { color = vec4(uv, 0.25, 1.0); }`;
         }
         const t0 = performance.now();
         for (const layer of layers) {
-            const ctx = T.renderLabelTile(tile._array, w, h, layer, segmentationMode);
+            const ctx = T.renderLabelTile(tile._array, lw, lh, layer, segmentationMode, crop);
             cpu.globalAlpha = layer.opacity;
             cpu.drawImage(ctx.canvas, 0, 0, w, h);
         }
         const cpuMs = performance.now() - t0;
-        tile._fillWeight = segmentationMode === "filled" ? T.fillWeightOf(tile._array, w, h) : undefined;
+        tile._fillWeight = segmentationMode === "filled" && !crop ? T.fillWeightOf(tile._array, lw, lh) : undefined;
         const t1 = performance.now();
         for (const layer of layers) {
             gpuCtx.globalAlpha = layer.opacity;
@@ -238,7 +246,8 @@ void main() { color = vec4(uv, 0.25, 1.0); }`;
             if (d > alphaMax) alphaMax = d;
             if (over.a[i]) drawn += 1;
         }
-        const notCalled = layers.length === 1 && layers[0].gateMask?.includes(2) ? layers[0].gateMask : null;
+        const notCalled = !tile._labelCrop && layers.length === 1 && layers[0].gateMask?.includes(2)
+            ? layers[0].gateMask : null;
         const grey = notCalled ? { cpu: greyOf(tile, notCalled, over.a), gpu: greyOf(tile, notCalled, over.b) } : null;
         const black = renderBoth(tile, layers, segmentationMode, true);
         let rgbDiff = 0; let rgbMax = 0;
@@ -249,16 +258,26 @@ void main() { color = vec4(uv, 0.25, 1.0); }`;
                 if (d > rgbMax) rgbMax = d;
             }
         }
-        return { alphaDiff, alphaMax, rgbDiff, rgbMax, drawn, pixels: tile._labelWidth * tile._labelHeight,
+        return { alphaDiff, alphaMax, rgbDiff, rgbMax, drawn, pixels: over.a.length / 4,
                  fill: tile._fillWeight ?? null, grey, cpuMs: over.cpuMs, gpuMs: over.gpuMs };
     }
 
     // --- the matrix ----------------------------------------------------------
+    // Past full resolution: a crop of the decoded tile, mag output pixels a
+    // label pixel. The last ends at the tile's edge, so a neighbour outside
+    // the tile is asked about (it counts as the same id, on both paths).
+    const magnified = (tile, crop, tag) => ({ ...tile, _labelCrop: crop, cacheKey: `${tile.cacheKey}-${tag}` });
     const geometries = [
         ["big cells 512x512", makeTile(512, 512, 40, 70000)],
         ["6 px cells 512x512", makeTile(512, 512, 6, 1)],
         ["16 px cells 256x256, partial fill", makeTile(256, 256, 16, 300)],
         ["3 px cells 300x200 edge tile", makeTile(300, 200, 3, 8000000)],
+        ["magnified x4, big cells", magnified(makeTile(512, 512, 40, 70000),
+            { x: 96, y: 160, width: 128, height: 96, mag: 4 }, "m4")],
+        ["magnified x2, 6 px cells", magnified(makeTile(512, 512, 6, 1),
+            { x: 256, y: 0, width: 256, height: 256, mag: 2 }, "m2")],
+        ["magnified x8, edge of a 300x200 tile", magnified(makeTile(300, 200, 3, 8000000),
+            { x: 256, y: 128, width: 44, height: 72, mag: 8 }, "m8")],
     ];
     const results = [];
     for (const [geometry, tile] of geometries) {
@@ -330,6 +349,25 @@ void main() { color = vec4(uv, 0.25, 1.0); }`;
         target.getImageData(0, 0, 1, 1);   // forces the GPU work to finish
         timing.gpu.push(performance.now() - t);
     }
+    // The same 1024 x 1024 output past full resolution (x4 of a 256 crop): a
+    // magnified tile must cost what a full-resolution tile costs.
+    const zoomed = { ...big, _labelCrop: { x: 384, y: 384, width: 256, height: 256, mag: 4 }, cacheKey: "big-m4" };
+    timing.gpuMagnified = [];
+    timing.cpuMagnified = [];
+    for (let i = 0; i < reps; i += 1) {
+        layer.gateMask = gateOf(big, (id) => (id + i) % 2 === 0);
+        let t = performance.now();
+        const ctx = T.renderLabelTile(big._array, 1024, 1024, layer, "filled", zoomed._labelCrop);
+        target.clearRect(0, 0, 1024, 1024);
+        target.drawImage(ctx.canvas, 0, 0);
+        target.getImageData(0, 0, 1, 1);
+        timing.cpuMagnified.push(performance.now() - t);
+        t = performance.now();
+        target.clearRect(0, 0, 1024, 1024);
+        gpu.drawTile(zoomed, layer, target, 1024, 1024, "filled");
+        target.getImageData(0, 0, 1, 1);
+        timing.gpuMagnified.push(performance.now() - t);
+    }
     return { rendererName, results, handedBack, timing, stats: gpu.stats };
 }
 
@@ -398,6 +436,8 @@ console.log(`${handed ? "PASS" : "FAIL"} the context is handed back to the chann
 const med = (xs) => xs.slice().sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 console.log(`TIMING 1024x1024 tile, one layer: cpu ${med(report.timing.cpu).toFixed(1)} ms, `
     + `gpu ${med(report.timing.gpu).toFixed(1)} ms (median of ${report.timing.cpu.length})`);
+console.log(`TIMING 1024x1024 tile past full resolution (x4): cpu ${med(report.timing.cpuMagnified).toFixed(1)} ms, `
+    + `gpu ${med(report.timing.gpuMagnified).toFixed(1)} ms`);
 if (report.errors.length) console.log(`page messages: ${report.errors.slice(0, 5).join(" | ")}`);
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

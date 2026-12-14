@@ -97,13 +97,13 @@ class QcSidebarController {
         this.freehand.onStroke = (points, shape) => this.saveStroke(points, shape);
         this.freehand.onModeChange = () => this.renderDrawbar();
         // The drawing bar on the image while a category is in hand: what is
-        // being marked (a click changes it), the tools, and × when done.
+        // being marked (a click changes it), the tools, and Done.
         this.drawBar = new PlexoraDrawBar({
             id: "qc_draw_bar", buttonId: "qc_draw_tool", label: "Add QC regions",
             tools: [{ id: "pan", icon: "fas fa-hand", label: "Pan" }, ...PlexoraDrawBar.TOOLS],
             onTool: (tool) => this.pickTool(tool),
             onCategory: (anchor) => this.openDrawMenu(anchor, { align: "left" }),
-            onClose: () => this.stopDrawing(),
+            onDone: () => this.stopDrawing(),
         });
         this.drawTarget = null;       // {target, label, words, color}: the category in hand
         this.lastTarget = null;       // the last category drawn in, for E with nothing in hand

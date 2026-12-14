@@ -469,7 +469,7 @@
 
 /* -- the drawing tools: the main viewer's bar (core services/drawToolbar.js), at the top of the side column --------
    viewer.css is not on the notebook page: the bar's rules are carried over, in the side column's light skin, as a
-   segmented row (the QC panel's category and Done are not used here). */
+   segmented row, with Done after it (the QC panel's category is not used here). */
 .sm-rg-side .sm-rg-sidebody { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .sm-rg-drawslot { align-items: center; display: flex; flex: none; gap: 10px; justify-content: center; }
 .sm-rg-drawslot[hidden] { display: none; }
@@ -501,6 +501,28 @@
     transform: translate(-50%, -2px); transition: opacity 0.12s ease, transform 0.12s ease; white-space: nowrap; z-index: 20;
 }
 .sm-rg-drawslot .plx-draw-bar-name.is-shown { opacity: 1; transform: translate(-50%, 0); transition: none; }
+/* Done, after the tools: the notebook's secondary button as a pill beside the segmented row. */
+.sm-rg-drawslot .plx-draw-bar-done {
+    align-items: center; background: var(--surface-1, #ffffff); border: 0; border-radius: 999px;
+    box-shadow: inset 0 0 0 1px var(--border-strong, #cbd5e1); color: var(--sm-ink, #1d2939); cursor: pointer; display: inline-flex;
+    flex: 0 0 auto; font: inherit; font-size: 12.5px; font-weight: 600; gap: 6px; height: 30px; margin-left: 8px; padding: 0 13px 0 11px;
+    transition: background-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease;
+}
+.sm-rg-drawslot .plx-draw-bar-done:hover { background: var(--sm-hover); }
+.sm-rg-drawslot .plx-draw-bar-done:active { transform: scale(0.96); }
+.sm-rg-drawslot .plx-draw-bar-done:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+/* Done's note (drawToolbar.js `confirm`): where a button's name shows, on the tooltip's dark ground, with a green tick;
+   in with a small drop, out with a fade. Amber when something still waits (a shape to name). */
+.sm-rg-drawslot .plx-draw-bar-note {
+    align-items: center; background: rgba(17, 24, 39, 0.92); border-radius: 999px; box-shadow: 0 6px 16px rgba(16, 24, 40, 0.18);
+    color: #ffffff; display: inline-flex; font-size: 11.5px; font-weight: 500; gap: 6px; left: 50%; line-height: 16px; opacity: 0;
+    padding: 4px 11px 4px 9px; pointer-events: none; position: absolute; top: calc(100% + 6px); transform: translate(-50%, -4px);
+    transition: opacity 0.2s ease, transform 0.2s ease; white-space: nowrap; z-index: 20;
+}
+.sm-rg-drawslot .plx-draw-bar-note svg { color: #4ade80; flex: none; }
+.sm-rg-drawslot .plx-draw-bar-note.is-warn { color: #fde68a; }
+.sm-rg-drawslot .plx-draw-bar-note.is-shown { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .sm-rg-drawslot .plx-draw-bar-note { transition: none; } }
 /* Magic select's tools (Click, Box, Lasso, Polygon, Paint): the viewer's drawer (viewer.css), sliding open beside the
    wand after a rule. Its modes are the strip of words on the map (below). */
 .sm-rg-drawslot .plx-draw-bar-drawer {

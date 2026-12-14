@@ -31,7 +31,7 @@ class RoiSidebarController {
         this.tools.onNotify = (message) => this.notify(message);
         // The tools on the image (core's services/drawToolbar.js). The wand
         // opens magic select, and a second click puts it away; every other
-        // tool is picked.
+        // tool is picked. Done puts the pen down and says the regions are kept.
         this.toolbar = new PlexoraDrawBar({
             id: "roi_toolbar", buttonId: "roi_tool", label: "ROI tools",
             tools: [{ id: "select", icon: "fas fa-hand", label: "Select" }, ...PlexoraDrawBar.TOOLS],
@@ -39,6 +39,7 @@ class RoiSidebarController {
                 if (tool === "magic") this.tools.toggleMagic();
                 else this.tools.setTool(tool);
             },
+            onDone: () => this.done(),
         });
         this.tools.magicBars = this.toolbar.magicBars();
         // The wand breathes while an outline is on its way, options open or shut.
@@ -159,6 +160,28 @@ class RoiSidebarController {
         };
         if (this.store.loaded) apply();
         else this.store.load().then(apply).catch(() => null);
+    }
+
+    /**
+     * Done, on the tools bar: finished drawing. A polygon still being placed
+     * is closed, as Enter closes it (three corners or more); anything else
+     * half-made is let go, as any change of tool lets it go. Then back to
+     * Select, and the regions are sent now rather than after the debounce, so
+     * the note under the bar -- "ROIs saved" -- is true when it shows. A save
+     * that cannot land says so there, and the panel's banner or message says
+     * why.
+     */
+    async done() {
+        const tools = this.tools;
+        if (tools.tool === "polygon" && tools.draftPoints.length >= 3) tools.finishPolygon();
+        tools.setTool("select");
+        this.renderToolbar();
+        const bar = this.toolbar;
+        if (!this.store.inStepWithServer) bar.confirm("Saving\u2026", { busy: true });
+        const saved = await this.store.settle();
+        if (!bar.shown) return;
+        if (!saved) bar.confirm("Not saved yet: see the ROI panel", { warn: true });
+        else bar.confirm(this.store.features.length ? "ROIs saved" : "Done");
     }
 
     /** The tools bar is on the image exactly while the tools are armed: a

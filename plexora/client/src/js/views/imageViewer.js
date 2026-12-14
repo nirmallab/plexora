@@ -810,7 +810,7 @@ class ImageViewer {
                 // Versioned with the gate mask's meaning (2 = not called,
                 // drawn grey): a cached older shader would draw those cells
                 // as positives.
-                fShaderUrl: plexoraUrl("client/src/shaders/label.frag.glsl?v=20261012_no_cell_model"),
+                fShaderUrl: plexoraUrl("client/src/shaders/label.frag.glsl?v=20261213_thin_outlines"),
                 labelTile: PlexoraLabelTile,
                 onChange: () => this.applyLabelRenderer(),
             })
@@ -847,9 +847,10 @@ class ImageViewer {
         // itself lives in views/labelTile.js; the only thing bound here is the
         // datasource's segmentationMode, which decides whether boundaries have to
         // be derived per tile or already are the stored pixels.
-        const renderLabelTile = (tileArray, width, height, layer) =>
+        // `crop`: a tile past full resolution (tileDecode.js sets it).
+        const renderLabelTile = (tileArray, width, height, layer, crop = null) =>
             PlexoraLabelTile.renderLabelTile(
-                tileArray, width, height, layer, this.config?.segmentationMode);
+                tileArray, width, height, layer, this.config?.segmentationMode, crop);
         this.renderLabelTile = renderLabelTile;
         // Decode workers. Capped at 4: decode is memory-bandwidth bound, and
         // more workers than that mostly adds ~3 MB of live intermediates each
@@ -3185,7 +3186,7 @@ class ImageViewer {
             wanted.add(layer.name);
             if (only && layer.name !== only && contexts.has(layer.name)) continue;
             contexts.set(layer.name,
-                this.renderLabelTile(tile._array, width, height, layer));
+                this.renderLabelTile(tile._array, width, height, layer, tile._labelCrop || null));
         }
         // A layer that has left the stack releases its canvas now rather than
         // waiting for the tile itself to be evicted.
@@ -3289,6 +3290,8 @@ class ImageViewer {
     prepareGpuTile(tile) {
         if (!tile?._array || tile._fillWeight !== undefined) return;
         if (this.config?.segmentationMode !== "filled") return;
+        // Past full resolution the cells are large on screen: no fill.
+        if (tile._labelCrop) { tile._fillWeight = 0; return; }
         const width = tile._labelWidth;
         const height = tile._labelHeight;
         if (!width || !height) return;

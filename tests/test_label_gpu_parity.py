@@ -3,7 +3,8 @@
 `tests/js/label_gpu_parity.mjs` loads the shipped labelTile.js, labelGpu.js and
 both shaders into Chromium and draws synthetic label tiles through each path:
 four cell sizes (so the small-cell fill weight is 0, partial, and 1), ids past 2^16 and
-2^23, a gate as a mask and as an id Set, dense and sparse colour tables with a
+2^23, tiles past full resolution (a crop of the decoded tile drawn 2, 4 and
+8 output pixels a label pixel, one of them at the tile's edge), a gate as a mask and as an id Set, dense and sparse colour tables with a
 hidden category, filled mode, a stored-outlines datasource, a layer at partial
 opacity, two layers stacked, and a gate mask with cells QC does not call (2:
 grey over any colour, a hidden category's included). Alpha must match exactly
@@ -54,9 +55,12 @@ def test_every_case_matches_the_cpu_path(parity):
 
 def test_the_matrix_actually_ran(parity):
     lines = [line for line in parity.stdout.splitlines() if line.startswith("PASS ")]
-    # 4 geometries x 2 segmentation modes x 11 cases, plus the hand-back check.
-    assert len(lines) == 4 * 2 * 11 + 1, parity.stdout
+    # 7 geometries (3 of them tiles past full resolution, magnified x2, x4 and
+    # x8) x 2 segmentation modes x 11 cases, plus the hand-back check.
+    assert len(lines) == 7 * 2 * 11 + 1, parity.stdout
     for needle in ("| filled | gate mask", "| outlines | sparse colours",
+                   "magnified x8, edge of a 300x200 tile | filled | white, no gate",
+                   "magnified x4, big cells | outlines | two layers stacked",
                    "3 px cells 300x200 edge tile | filled | two layers stacked",
                    "| filled | gate mask, not called grey",
                    "| outlines | not called over colours, alpha-0 category",

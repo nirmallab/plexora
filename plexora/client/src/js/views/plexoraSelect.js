@@ -168,7 +168,8 @@
             this.query = "";
 
             const list = global.document.createElement("div");
-            list.className = "plx-dd-list";
+            // data-list-class on the select styles its open list (it lives on <body>, outside the panel).
+            list.className = ["plx-dd-list", this.select.dataset.listClass || ""].join(" ").trim();
             list.setAttribute("role", "listbox");
             list.tabIndex = -1;
             const usePopover = typeof list.showPopover === "function";
@@ -179,7 +180,7 @@
                 const v = style.getPropertyValue(token);
                 if (v && v.trim()) list.style.setProperty(token, v.trim());
             }
-            const searchable = this.enabledIndexes().length >= SEARCH_AT;
+            const searchable = this.select.dataset.search === "always" || this.enabledIndexes().length >= SEARCH_AT;
             list.innerHTML = (searchable ? '<label class="plx-dd-search"><span class="plx-dd-glass" aria-hidden="true"></span>' +
                 '<input type="text" autocomplete="off" spellcheck="false" placeholder="Search…" aria-label="Search the choices"></label>' : "") +
                 '<div class="plx-dd-items"></div><div class="plx-dd-foot" hidden></div>';
@@ -238,13 +239,30 @@
         }
 
         paintItems() {
+            // An option's status dot: data-dot="on" filled, "off" a hollow ring;
+            // data-dot-title names it for a hover (Segment & Quantify: installed or not).
+            const dot = (option) => {
+                const state = option.dataset.dot;
+                if (state !== "on" && state !== "off") return "";
+                const title = option.dataset.dotTitle ? ` title="${escapeHtml(option.dataset.dotTitle)}"` : "";
+                return `<span class="plx-dd-dot is-${state}"${title} aria-hidden="true"></span>`;
+            };
             const tick = '<svg class="plx-dd-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
             const q = this.query;
             let html = "";
             let group = null;
             let shown = 0;
+            // An option marked data-action ("Add models…") is a command, not a
+            // value: drawn at the foot after a rule, whatever the search, and
+            // choosing it fires "plexora-select-action" instead of selecting it.
+            let actions = "";
             this.options().forEach((option, index) => {
                 if (option.hidden) return;
+                if (option.dataset.action !== undefined) {
+                    actions += `<div class="plx-dd-item is-action" role="option" data-index="${index}" aria-selected="false">` +
+                        `<span class="plx-dd-plus" aria-hidden="true">+</span><span class="plx-dd-text">${escapeHtml(option.textContent.trim())}</span></div>`;
+                    return;
+                }
                 const text = option.textContent.trim();
                 if (q && !text.toLowerCase().includes(q)) return;
                 const parent = option.parentElement;
@@ -255,6 +273,7 @@
                 const classes = ["plx-dd-item"];
                 if (index === this.select.selectedIndex) classes.push("is-selected");
                 if (option.disabled || (parent && parent.disabled)) classes.push("is-disabled");
+                if (option.dataset.muted !== undefined) classes.push("is-muted");
                 let label = escapeHtml(text);
                 if (q) {
                     const at = text.toLowerCase().indexOf(q);
@@ -263,11 +282,12 @@
                 }
                 const font = option.style.fontFamily ? ` style="font-family:${escapeHtml(option.style.fontFamily)}"` : "";
                 html += `<div class="${classes.join(" ")}" role="option" data-index="${index}" ` +
-                    `aria-selected="${index === this.select.selectedIndex}"${font}><span class="plx-dd-text">${label}</span>${tick}</div>`;
+                    `aria-selected="${index === this.select.selectedIndex}"${font}>${dot(option)}<span class="plx-dd-text">${label}</span>${tick}</div>`;
                 shown += 1;
             });
-            this.items.innerHTML = html || '<div class="plx-dd-empty">Nothing matches</div>';
-            const total = this.options().filter((o) => !o.hidden).length;
+            this.items.innerHTML = (html || '<div class="plx-dd-empty">Nothing matches</div>') +
+                (actions ? `<div class="plx-dd-rule" role="presentation"></div>${actions}` : "");
+            const total = this.options().filter((o) => !o.hidden && o.dataset.action === undefined).length;
             this.foot.hidden = !q;
             this.foot.textContent = q ? `${shown} of ${total}` : "";
         }
@@ -308,6 +328,13 @@
         }
 
         choose(index) {
+            const action = this.options()[index];
+            if (action && action.dataset.action !== undefined) {
+                this.close();
+                this.select.dispatchEvent(new CustomEvent("plexora-select-action",
+                    { bubbles: true, detail: { action: action.dataset.action || action.value } }));
+                return;
+            }
             const button = this.button;
             const changed = index !== this.select.selectedIndex;
             this.close();

@@ -16790,6 +16790,52 @@ button.plx-dd.is-open .plx-dd-chev {
     font-weight: 700;
 }
 
+.plx-dd-item.is-muted:not(.is-selected) {
+    color: var(--text-muted, #8b95a7);
+}
+
+.plx-dd-dot {
+    border-radius: 50%;
+    flex: 0 0 auto;
+    height: 7px;
+    width: 7px;
+}
+
+.plx-dd-dot.is-on {
+    background: #34d399;
+}
+
+.plx-dd-dot.is-off {
+    box-shadow: inset 0 0 0 1.5px var(--text-muted, #8b95a7);
+}
+
+.plx-dd-dot + .plx-dd-text {
+    flex: 1;
+}
+
+/* A command at the foot of the list (data-action): quieter than a choice. */
+.plx-dd-rule {
+    border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+    margin: 4px 2px;
+}
+
+.plx-dd-item.is-action {
+    color: var(--text-muted, #8b95a7);
+    justify-content: flex-start;
+}
+
+.plx-dd-item.is-action.is-active {
+    color: var(--text-primary, #e6edf5);
+}
+
+.plx-dd-plus {
+    flex: 0 0 auto;
+    font-size: 13px;
+    line-height: 1;
+    text-align: center;
+    width: 7px;
+}
+
 .plx-dd-tick {
     fill: none;
     flex: 0 0 auto;

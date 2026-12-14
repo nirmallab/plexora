@@ -251,7 +251,7 @@ function createLabelGpu({ renderer, vShaderUrl, fShaderUrl, labelTile, onChange 
             throw new Error(gl.getProgramInfoLog(program) || "program did not link");
         }
         const u = {};
-        for (const name of ["u_tile", "u_gate", "u_lut", "u_alpha", "u_size", "u_table_width",
+        for (const name of ["u_tile", "u_gate", "u_lut", "u_alpha", "u_size", "u_out", "u_origin", "u_mag", "u_table_width",
             "u_gate_present", "u_gate_max", "u_lut_present", "u_lut_max", "u_derive", "u_fill_on"]) {
             u[name] = gl.getUniformLocation(program, name);
         }
@@ -396,9 +396,15 @@ function createLabelGpu({ renderer, vShaderUrl, fShaderUrl, labelTile, onChange 
         const lh = tile._labelHeight;
         if (!tile._array || !lw || !lh || tile._array.length < lw * lh * 4) return false;
         if (gl.isContextLost()) { disable("the WebGL context was lost"); return false; }
-        if (lw > renderer.width || lh > renderer.height) {
+        // Past full resolution the tile shows part of its decoded parent, drawn
+        // larger (tileDecode.js sets the crop; labelTile.renderMagnifiedLabelTile
+        // is the reference). Otherwise the output is the label tile itself.
+        const crop = tile._labelCrop && tile._labelCrop.mag > 1 ? tile._labelCrop : null;
+        const ow = crop ? crop.width * crop.mag : lw;
+        const oh = crop ? crop.height * crop.mag : lh;
+        if (ow > renderer.width || oh > renderer.height) {
             // Grow only, as the channel path does (tileColorize.js).
-            renderer.updateShape(Math.max(lw, renderer.width), Math.max(lh, renderer.height));
+            renderer.updateShape(Math.max(ow, renderer.width), Math.max(oh, renderer.height));
         }
         const u = state.uniforms;
         try {
@@ -415,7 +421,8 @@ function createLabelGpu({ renderer, vShaderUrl, fShaderUrl, labelTile, onChange 
 
             const fillMode = layer.mode === "filled" && segmentationMode === "filled";
             const derive = segmentationMode === "filled" && !fillMode;
-            const fill = derive ? (tile._fillWeight || 0) : 0;
+            // No small-cell fill past full resolution: cells are large there.
+            const fill = derive && !crop ? (tile._fillWeight || 0) : 0;
             gl.activeTexture(gl.TEXTURE0 + LABEL_UNITS.alpha);
             gl.bindTexture(gl.TEXTURE_2D, state.alphaTexture);
             if (derive && fill && state.alphaFill !== fill) {
@@ -426,6 +433,9 @@ function createLabelGpu({ renderer, vShaderUrl, fShaderUrl, labelTile, onChange 
             tileTexture(tile, lw, lh);
 
             gl.uniform2i(u.u_size, lw, lh);
+            gl.uniform2i(u.u_out, ow, oh);
+            gl.uniform2i(u.u_origin, crop ? crop.x : 0, crop ? crop.y : 0);
+            gl.uniform1i(u.u_mag, crop ? crop.mag : 1);
             gl.uniform1i(u.u_table_width, state.tableWidth);
             gl.uniform1i(u.u_gate_present, tables.gateSrc ? 1 : 0);
             gl.uniform1ui(u.u_gate_max, tables.gateSrc ? tables.gateMax : 0);
@@ -434,15 +444,15 @@ function createLabelGpu({ renderer, vShaderUrl, fShaderUrl, labelTile, onChange 
             gl.uniform1i(u.u_derive, derive ? 1 : 0);
             gl.uniform1i(u.u_fill_on, fill ? 1 : 0);
 
-            gl.viewport(0, 0, lw, lh);
+            gl.viewport(0, 0, ow, oh);
             gl.bindBuffer(gl.ARRAY_BUFFER, renderer.buffer);
             gl.enableVertexAttribArray(0);
             gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 2 * Float32Array.BYTES_PER_ELEMENT, 0);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
             // The viewport is the canvas's bottom-left corner; in canvas
-            // coordinates that is the last lh rows. 1:1 when the tile's canvas
-            // is the label's size, which it is (no extra zoom levels).
-            rendered.drawImage(gl.canvas, 0, renderer.height - lh, lw, lh, 0, 0, w, h);
+            // coordinates that is the last oh rows. 1:1: the tile's canvas is
+            // the output's size (tileColorize.js sizes a magnified tile's).
+            rendered.drawImage(gl.canvas, 0, renderer.height - oh, ow, oh, 0, 0, w, h);
             state.stats.draws += 1;
             return true;
         } catch (e) {

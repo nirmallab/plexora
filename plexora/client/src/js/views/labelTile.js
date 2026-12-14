@@ -125,7 +125,10 @@ function alphaTables(fill) {
     return out;
 }
 
-function renderLabelTile(tileArray, width, height, layer, segmentationMode) {
+function renderLabelTile(tileArray, width, height, layer, segmentationMode, crop = null) {
+    if (crop && crop.mag > 1) {
+        return renderMagnifiedLabelTile(tileArray, width, height, layer, segmentationMode, crop);
+    }
     const allowedIds = layer.filterIds;
     // A gate evaluated in the browser (ImageViewer.updateSegmentationFilter):
     // one byte per cell id, 1 = passes, 2 = not called (QC), drawn grey. Ids
@@ -255,6 +258,98 @@ function renderLabelTile(tileArray, width, height, layer, segmentationMode) {
 }
 
 /**
+ * A label tile past full resolution: `crop` ({x, y, width, height, mag}) is the
+ * part of the decoded tile (`width` x `height` label pixels) this tile shows,
+ * drawn `mag` output pixels per label pixel.
+ *
+ * WHY. Past full resolution the viewer used to stretch the finest tile, so an
+ * outline -- one label pixel on each side of a border -- grew with the zoom: at
+ * 14 screen pixels per label pixel it was a 28-pixel bar. The label layer now
+ * has levels of its own past the image's (viewerManager.labelTileSource), each
+ * drawn at its own resolution, and the outline is the ONE output pixel on each
+ * side of a border: the same two pixels it is at full resolution, at any zoom.
+ *
+ * The same cells, colours, gate and modes as renderLabelTile, and the same
+ * eight-neighbour test, asked per output pixel: an output pixel is boundary when
+ * it touches its label pixel's side (or corner) and the label pixel across that
+ * side (or corner) is another id. At mag 1 every output pixel touches every
+ * side, which is renderLabelTile's test exactly. A neighbour outside the decoded
+ * tile counts as the same id, as it does there. No small-cell fill: a tile is
+ * magnified only where the cells are many screen pixels across.
+ *
+ * Cost: one pass over the crop's label pixels, each writing its mag x mag block;
+ * the output is never larger than a tile, so a magnified tile costs what a tile
+ * at full resolution does.
+ */
+function renderMagnifiedLabelTile(tileArray, width, height, layer, segmentationMode, crop) {
+    const { mag } = crop;
+    const outWidth = crop.width * mag;
+    const outHeight = crop.height * mag;
+    const canvas = document.createElement("canvas");
+    canvas.width = outWidth;
+    canvas.height = outHeight;
+    const context = canvas.getContext("2d");
+    const imageData = context.createImageData(outWidth, outHeight);
+    const output = imageData.data;
+    const fillMode = layer.mode === "filled" && segmentationMode === "filled";
+    const deriveOutlines = segmentationMode === "filled" && !fillMode;
+    const ids = labelIds(tileArray, width, height);
+    const last = mag - 1;
+    const same = (x, y, cellId) => x < 0 || y < 0 || x >= width || y >= height
+        || ids[y * width + x] === cellId;
+    // Neighbouring pixels are mostly one cell: its colour is looked up once a run.
+    let lastId = -1;
+    let colour = null;
+    for (let cy = 0; cy < crop.height; cy += 1) {
+        const y = crop.y + cy;
+        for (let cx = 0; cx < crop.width; cx += 1) {
+            const x = crop.x + cx;
+            const cellId = ids[y * width + x];
+            if (cellId !== lastId) {
+                lastId = cellId;
+                colour = cellColour(layer, cellId);
+            }
+            if (!colour) continue;
+            const [red, green, blue, alpha] = colour;
+            // Which sides and corners of this label pixel face another id.
+            let left = false, right = false, up = false, down = false;
+            let upLeft = false, upRight = false, downLeft = false, downRight = false;
+            if (deriveOutlines) {
+                left = !same(x - 1, y, cellId);
+                right = !same(x + 1, y, cellId);
+                up = !same(x, y - 1, cellId);
+                down = !same(x, y + 1, cellId);
+                upLeft = !same(x - 1, y - 1, cellId);
+                upRight = !same(x + 1, y - 1, cellId);
+                downLeft = !same(x - 1, y + 1, cellId);
+                downRight = !same(x + 1, y + 1, cellId);
+                if (!(left || right || up || down || upLeft || upRight || downLeft || downRight)) continue;
+            }
+            for (let sy = 0; sy < mag; sy += 1) {
+                const top = sy === 0;
+                const bottom = sy === last;
+                let o = ((cy * mag + sy) * outWidth + cx * mag) * 4;
+                for (let sx = 0; sx < mag; sx += 1, o += 4) {
+                    if (deriveOutlines) {
+                        const l = sx === 0;
+                        const r = sx === last;
+                        if (!((l && left) || (r && right) || (top && up) || (bottom && down)
+                            || (top && l && upLeft) || (top && r && upRight)
+                            || (bottom && l && downLeft) || (bottom && r && downRight))) continue;
+                    }
+                    output[o] = red;
+                    output[o + 1] = green;
+                    output[o + 2] = blue;
+                    output[o + 3] = alpha;
+                }
+            }
+        }
+    }
+    context.putImageData(imageData, 0, 0);
+    return context;
+}
+
+/**
  * One cell's colour under `layer`, by renderLabelTile's own rule -- `[r, g,
  * b, a]`, or null when the layer does not draw the cell (no id, filtered out,
  * outside the gate, no colour). For what draws a cell somewhere other than a
@@ -285,8 +380,8 @@ function cellColour(layer, cellId) {
 // the page. The module shape is for the node probes, which load this file into a
 // vm context and read the global back out.
 const PLEXORA_LABEL_TILE = {
-    renderLabelTile, isBoundary, smallCellWeight, fillWeightOf, alphaTables, labelIds,
-    cellColour,
+    renderLabelTile, renderMagnifiedLabelTile, isBoundary, smallCellWeight, fillWeightOf,
+    alphaTables, labelIds, cellColour,
     NOT_CALLED_RGB,
 };
 if (typeof window !== "undefined") {

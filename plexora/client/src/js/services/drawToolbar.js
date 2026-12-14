@@ -5,8 +5,14 @@
  * a hand (the ROI panel's Select, QC's Pan), Polygon, Freehand, Rectangle and
  * magic select. The ROI panel shows it while its tools are armed; the QC
  * panel while a category picked from Add ROIs is in hand, with that category
- * before the tools (a click changes it) and × after them (done). Core, so the
- * two panels draw with one bar, and each owner makes its own.
+ * before the tools (a click changes it). Core, so the panels (and the SCIMAP
+ * notebook's ROI map) draw with one bar, and each owner makes its own.
+ *
+ * DONE, after the tools, for an owner that passes `onDone`: a word, not a ×,
+ * so finishing is something the person can see to do. What it does is the
+ * owner's (the ROI panel and the notebook go back to Select, QC puts the bar
+ * away); the bar only offers `confirm(text)`, a short note under it that says
+ * the work is kept -- "ROIs saved" -- and goes by itself.
  *
  * Magic select's own choices are not a second bar. They open out of this
  * one, to the right of the wand, while magic select is the tool, in two
@@ -47,7 +53,7 @@ class PlexoraDrawBar {
      * @param {Array}  options.tools       [{id, icon, label}]; a tool `magic` opens the options
      * @param {Function} options.onTool    (toolId) => void
      * @param {Function} [options.onCategory]  (anchor) => void: a category before the tools
-     * @param {Function} [options.onClose]     () => void: × after them
+     * @param {Function} [options.onDone]      () => void: Done after them (`onClose`, its older name, still works)
      * @param {Element|Function} [options.host] where the bar sits (or a function giving it): the image viewer's
      *                                          canvas when not given. The SCIMAP notebook's ROI map passes its own.
      * @param {Function} [options.glyph]       (icon) => Element: a button's icon, for a page without
@@ -55,14 +61,15 @@ class PlexoraDrawBar {
      */
     constructor({ id = "plx_draw_bar", buttonId = "plx_draw_tool", label = "Drawing tools",
                   tools = PlexoraDrawBar.TOOLS, onTool = null, onCategory = null,
-                  onClose = null, host = null, glyph = null } = {}) {
+                  onDone = null, onClose = null, host = null, glyph = null } = {}) {
         this.id = id;
         this.buttonId = buttonId;
         this.label = label;
         this.toolList = tools;
         this.onTool = onTool;
         this.onCategory = onCategory;
-        this.onClose = onClose;
+        this.onDone = onDone || onClose;
+        this._noteTimer = null;
         this.hostGiven = host;
         this.glyph = glyph;
         this.root = null;
@@ -109,6 +116,9 @@ class PlexoraDrawBar {
             { id: "paint", icon: "fas fa-paintbrush", label: "Paint over it" },
         ];
     }
+
+    //: How long Done's note stays under the bar, in ms: read at a glance, then out of the way.
+    static get NOTE_MS() { return 2200; }
 
     //: Clearance from the canvas's edges, in px (canvasLayout's EDGE).
     static get EDGE() { return 12; }
@@ -213,14 +223,31 @@ class PlexoraDrawBar {
         drawer.appendChild(inner);
         root.appendChild(drawer);
 
-        if (this.onClose) {
-            const close = PlexoraDrawBar.button("plx-draw-bar-button plx-draw-bar-close", {
-                icon: "fas fa-xmark", label: "Done",
-            }, this.glyph);
-            close.addEventListener("click", () => this.onClose?.());
-            this.named(close, "Done");
-            root.appendChild(close);
+        // Done: its word on the button, so it needs no name under the bar.
+        if (this.onDone) {
+            const done = document.createElement("button");
+            done.type = "button";
+            done.className = "plx-draw-bar-done";
+            const glyph = (this.glyph && this.glyph("fas fa-check"))
+                || Object.assign(document.createElement("span"), { className: "fas fa-check" });
+            glyph.setAttribute("aria-hidden", "true");
+            const words = document.createElement("span");
+            words.textContent = "Done";
+            done.append(glyph, words);
+            done.addEventListener("click", () => this.onDone?.());
+            root.appendChild(done);
+            this.doneButton = done;
         }
+
+        // Done's note, under the bar. A live region from the start, empty until
+        // it has something to say: one that appears and fills in the same tick
+        // is the shape screen readers miss (services/toast.js).
+        const note = document.createElement("span");
+        note.className = "plx-draw-bar-note";
+        note.setAttribute("role", "status");
+        note.setAttribute("aria-live", "polite");
+        root.appendChild(note);
+        this.note = note;
 
         // The name of the button under the pointer, centred under the bar.
         // Its button's aria-label already says it to a screen reader.
@@ -270,6 +297,7 @@ class PlexoraDrawBar {
         this._sizes = null;
         if (!this.root) return;
         this.showName(null);
+        this.clearNote();
         if (this.modeStrip) this.modeStrip.hidden = true;
         this.root.hidden = true;
         this.root.remove();
@@ -333,8 +361,49 @@ class PlexoraDrawBar {
     /** Kept as the last name while it fades, so the text does not blank first. */
     showName(label) {
         if (!this.name) return;
+        if (label) this.clearNote();   // the pointer has moved on: the next tool's name, not the last note
         if (label) this.name.textContent = label;
         this.name.classList.toggle("is-shown", Boolean(label));
+    }
+
+    // -- Done's note -----------------------------------------------------
+
+    /**
+     * A short note under the bar: what Done left behind -- "ROIs saved". With
+     * a tick, and gone after NOTE_MS. `busy` ("Saving…") has no tick and stays
+     * until the next note replaces it; `warn` (a save that did not land) has
+     * no tick, is amber, and stays twice as long.
+     */
+    confirm(text, { busy = false, warn = false } = {}) {
+        if (!this.root) this.build();
+        clearTimeout(this._noteTimer);
+        this._noteTimer = null;
+        this.showName(null);
+        const note = this.note;
+        for (const child of [...note.children]) child.remove();
+        if (!busy && !warn) {
+            const tick = (this.glyph && this.glyph("fas fa-check"))
+                || Object.assign(document.createElement("span"), { className: "fas fa-check" });
+            tick.setAttribute("aria-hidden", "true");
+            note.appendChild(tick);
+        }
+        const words = document.createElement("span");
+        words.textContent = text;
+        note.appendChild(words);
+        note.classList.toggle("is-busy", Boolean(busy));
+        note.classList.toggle("is-warn", Boolean(warn));
+        note.classList.add("is-shown");
+        if (!busy) this._noteTimer = setTimeout(() => this.clearNote(), PlexoraDrawBar.NOTE_MS * (warn ? 2 : 1));
+    }
+
+    clearNote() {
+        clearTimeout(this._noteTimer);
+        this._noteTimer = null;
+        this.note?.classList.remove("is-shown");
+    }
+
+    get noting() {
+        return Boolean(this.note && this.note.classList.contains("is-shown"));
     }
 
     // -- state -----------------------------------------------------------

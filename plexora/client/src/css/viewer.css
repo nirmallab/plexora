@@ -4760,11 +4760,94 @@ body.sidebar-collapsed .viewer-shell,
 }
 
 /* Done: after everything, set apart, quieter than a tool. */
-.plx-draw-bar-close {
-    color: rgba(255, 255, 255, 0.62);
-    font-size: 14px;
-    margin-left: 4px;
+/* Done, after the tools (drawToolbar.js `onDone`): a word on the glass, not a
+   ×, so finishing reads as a step to take. A rule-less gap from the tools,
+   the same height as their buttons; lit on hover as they are. */
+.plx-draw-bar-done {
+    align-items: center;
+    background: rgba(255, 255, 255, 0.10);
+    border: 0;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    cursor: pointer;
+    display: inline-flex;
+    flex: 0 0 auto;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    gap: 7px;
+    height: 34px;
+    margin-left: 6px;
+    padding: 0 14px 0 12px;
+    transition: background var(--duration-fast) var(--ease-standard),
+                transform var(--duration-fast) var(--ease-standard);
 }
+
+.plx-draw-bar-done .fas {
+    font-size: 12px;
+}
+
+.plx-draw-bar-done:hover {
+    background: color-mix(in srgb, var(--accent-channel) 34%, transparent);
+}
+
+.plx-draw-bar-done:active {
+    transform: scale(0.96);
+}
+
+.plx-draw-bar-done:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--accent-channel), 0 0 0 2px var(--accent-channel-soft);
+    outline: none;
+}
+
+/* Done's note (drawToolbar.js `confirm`): where a button's name shows, on the
+   same dark glass, with a green tick -- "ROIs saved" -- in with a small drop
+   and out with a fade. "Saving…" has no tick. */
+.plx-draw-bar-note {
+    align-items: center;
+    background: rgba(12, 16, 22, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+    color: #ffffff;
+    display: inline-flex;
+    font-size: 12px;
+    font-weight: 500;
+    gap: 6px;
+    left: 50%;
+    line-height: 16px;
+    opacity: 0;
+    padding: 3px 11px 3px 9px;
+    pointer-events: none;
+    position: absolute;
+    top: calc(100% + 8px);
+    transform: translate(-50%, -4px);
+    transition: opacity var(--duration-base) var(--ease-standard),
+                transform var(--duration-base) var(--ease-standard);
+    white-space: nowrap;
+}
+
+.plx-draw-bar-note .fas {
+    color: #4ade80;
+    font-size: 11px;
+}
+
+.plx-draw-bar-note.is-busy {
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.plx-draw-bar-note.is-warn {
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+}
+
+.plx-draw-bar-note.is-shown {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+.plx-draw-bar.has-mode-strip .plx-draw-bar-note { top: calc(100% + 50px); }
 
 /* Back (views/backButton.js): the same glass as the drawing bar, at the top
    centre of the canvas while a derived view has somewhere to go back to. */
