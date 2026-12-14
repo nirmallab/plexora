@@ -4239,7 +4239,12 @@ def _polarization(p, document, work, source, label, image, space, xy) -> tuple:
     from plexora.plugins.scimap.server import polar
 
     every = [str(m) for m in work.get("markers") or []]
-    chosen = list(dict.fromkeys(str(m) for m in p.get("markers") or () if str(m) in every))
+    if p.get("markers"):
+        chosen = list(dict.fromkeys(str(m) for m in p["markers"] if str(m) in every))
+    else:
+        # Untouched, the field shows every marker but the nuclear stains ("5 of 6 selected, DAPI left out"):
+        # that is what is measured, as every step reads its markers field (_markers).
+        chosen = [m for m in every if not NUCLEAR.search(m)]
     if not chosen:
         raise ValueError("Choose the markers to measure: each one is read from the image's pixels, so choose the "
                          "few you ask about.")

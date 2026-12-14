@@ -169,6 +169,16 @@ def test_the_measured_arrows_point_where_the_signal_was_planted(prepared):
     assert result["tested"] is False and "carry a CD8 vector" in result["headline"]["strong"]
 
 
+def test_markers_left_as_shown_measure_every_marker_but_the_nuclear_stain(prepared):
+    """The field untouched reads "n of m selected, DNA left out": that is what is measured, not a refusal."""
+    client, nb, work, _cells, _side = prepared
+    _cid, cell, _view = _ran(client, nb, "polarization", {})
+    eff = cell["run"]["effective"]
+    assert eff["key"] == "im.polarization"
+    every = [str(m) for m in work["markers"]]
+    assert eff["kwargs"]["markers"] == [m for m in every if not m.upper().startswith("DNA")]
+
+
 def test_the_tissue_arrows_are_what_scimap_pro_draws(prepared):
     """With cell types the step tests them, and each arrow's colour on the page (the cosine to the nearest
     target) is the `toward` SCIMAP Pro's own vectors plot returns, cell by cell; the hover card says the same."""
