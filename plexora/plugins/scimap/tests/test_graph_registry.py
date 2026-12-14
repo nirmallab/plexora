@@ -433,8 +433,9 @@ def test_plan_4_2_the_matrix_lists_every_function_from_the_command_line(registry
 
 
 #: Added with sm.im (segment and quantify an image) and cellular polarization, 2026-12-12.
-IMAGE_FUNCTIONS = ("im.editMask", "im.exportMask", "im.importMask", "im.models", "im.polarization", "im.quantify",
-                   "im.recommendChannels", "im.segment", "im.segmentationQc", "im.suggestRegions",
+IMAGE_FUNCTIONS = ("im.editMask", "im.exportMask", "im.fineTune", "im.importMask", "im.models", "im.polarization",
+                   "im.quantify", "im.recommendChannels", "im.segment", "im.segmentationQc", "im.suggestRegions",
+                   "im.trainingSet",
                    "pl.segmentationPreview", "pl.spatialPolarization", "sp.spatialPolarization")
 
 

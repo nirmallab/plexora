@@ -873,6 +873,9 @@ functions:
     im.exportMask: Segment & Quantify writes the mask beside the image (plugins/segquant/worker.py)
     im.models: Segment & Quantify lists, installs and registers segmentation models (plugins/segquant/worker.py)
     im.recommendChannels: Segment & Quantify suggests the channels a model reads (plugins/segquant/worker.py)
+    im.editMask: Segment & Quantify corrects a run's masks and its training boxes (plugins/segquant/worker.py)
+    im.trainingSet: Segment & Quantify's Fine-tune model collects the corrected boxes (plugins/segquant/worker.py)
+    im.fineTune: Segment & Quantify's Fine-tune model trains a copy of the model on them (plugins/segquant/worker.py)
   # Drawn by a step's views (views.py, figures.py).
   views: [pl.barplot, pl.correlation, pl.densityPlot2D, pl.distPlot, pl.dotplot, pl.heatmap, pl.pie,
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
@@ -885,7 +888,7 @@ functions:
       io.readVisium, io.stackObs, io.toSpatialData, io.toZarr, io.repackH5ad, io.checkIntegrity, io.describeColumns,
       io.exportCells, io.exportObs, io.exportResults]
     viewer tools outside a step: [hl.addExternalROI, hl.autoGate, hl.toPlexora, hl.viewImage]
-    image tools Segment & Quantify does not offer yet: [im.editMask, im.importMask, im.segmentationQc,
+    image tools Segment & Quantify does not offer yet: [im.importMask, im.segmentationQc,
       im.suggestRegions, pl.segmentationPreview]
     the tutorials' example data, which a notebook in Plexora does not need: [io.fetchExampleData]
     plots of analyses the notebook does not offer: [pl.cohortDesign, pl.featureAssociation,
