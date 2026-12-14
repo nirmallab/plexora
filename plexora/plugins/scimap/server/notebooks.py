@@ -3113,14 +3113,20 @@ def _calls(work, effective, document, run_id, job, calls_made):
                 ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
                                       say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
                                       writes=step.get("writes") or ())
-        except Exception:  # noqa: BLE001 -- re-raised unless the call is an optional check
+        except Exception as exc:  # noqa: BLE001 -- re-raised unless the call is an optional check
             if not step.get("optional"):
                 raise
-            # A check beside the step (the slide effect): its failure is logged and the step's result stands.
+            # A check beside the step (the slide effect) or a reading of its result (Clustering's names): its
+            # failure is logged and the step's result stands; one with a `skip_note` says why on the card.
             import logging
 
             logging.getLogger(__name__).warning("optional call %s failed", step["key"], exc_info=True)
             outcome = {**outcome, "skipped_after": [*(outcome.get("skipped_after") or []), step.get("label")]}
+            if step.get("skip_note"):
+                from plexora.plugins.scimap.server import errors
+
+                said = errors.translate(exc, log=False).to_dict().get("message") or str(exc)
+                outcome["warnings"] = [*(outcome.get("warnings") or []), f"{step['skip_note']}: {said}"]
             continue
         calls_made.append((step, ran))
         unit = (ran or {}).get("experimental_unit") or {}

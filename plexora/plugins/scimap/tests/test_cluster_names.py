@@ -65,6 +65,33 @@ def test_clustering_ranks_markers_and_names_its_clusters_in_the_same_run(roles, 
     assert tools.names_label("km") == "km_names"
 
 
+def test_naming_that_fails_leaves_the_clusters_and_says_why(roles, engine, monkeypatch):
+    """A panel whose channels are dye names (a HALO export) has no marker to name clusters by: tl.nameClusters
+    fails, the clusters stand, and the card's warning says why."""
+    from plexora.plugins.scimap.server import adapter
+
+    eff = tools.effective("cluster", {"method": "kmeans", "k": 3, "label": "km"}, _work(), {"cells": []}, "c1")
+    named = _after(eff, "tl.nameClusters")[0]
+    assert named["optional"] is True and named["skip_note"]
+
+    def execute(path, key, kwargs, **kw):
+        if key == "tl.nameClusters":
+            raise ValueError("No channel of this panel (FITC, TRITC) is a marker the marker graph knows")
+        return {"outputs": [], "warnings": []}
+
+    class Job:
+        cancel_requested = False
+
+        def say(self, _text):
+            pass
+
+    monkeypatch.setattr(adapter, "execute", execute)
+    outcome, _ = notebooks._calls({"path": "x.h5ad"}, eff, {}, "r1", Job(), [])  # noqa: SLF001
+    assert outcome["skipped_after"] == ["km_names"]
+    (warning,) = outcome["warnings"]
+    assert warning.startswith("The clusters were not named: ") and "FITC" in warning
+
+
 def test_a_release_without_name_clusters_skips_it_silently(roles, monkeypatch):
     monkeypatch.setattr(install, "has_function", lambda key: key in {"sc.rankFeatures", "tl.groupDistinctness"})
     monkeypatch.setattr(install, "has_param", lambda key, name: False)

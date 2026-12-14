@@ -2299,7 +2299,10 @@ def cluster_name_calls(work, label, image, before=(), document=None) -> list:
         kwargs["imageId"] = image
     if install.has_param("tl.nameClusters", "layer") and "layer" in matrix:
         kwargs["layer"] = matrix["layer"]
-    calls.append({"key": "tl.nameClusters", "label": named, "role": "names",
+    # Optional: clusters stand without names (a panel whose channels are dye names, not markers, has none to
+    # name them by); the card says why in a warning (`skip_note`).
+    calls.append({"key": "tl.nameClusters", "label": named, "role": "names", "optional": True,
+                  "skip_note": "The clusters were not named",
                   "writes": [f"uns:{named}", f"uns:{named}_params", f"uns:{named}_markers"], "kwargs": kwargs})
     return calls
 
