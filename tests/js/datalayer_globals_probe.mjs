@@ -38,13 +38,16 @@ import { dirname, join } from "node:path";
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** Files that own plugin-route calls. Each must be a bare class declaration so
- *  it can be loaded in isolation. */
+ *  it can be loaded in isolation -- or, with `factory`, a file that sets
+ *  window[factory] to a function of ctx returning an object of request
+ *  methods (nested one level, as segquantApi.js's `licence`). */
 const SOURCES = [
   { file: "plexora/plugins/gating/static/gatingApi.js", className: "GatingApi" },
   { file: "plexora/plugins/qc/static/qcApi.js", className: "QcApi" },
   { file: "plexora/plugins/roi/static/roiApi.js", className: "RoiApi" },
   { file: "plexora/plugins/transcripts/static/transcriptsApi.js", className: "TranscriptsApi" },
   { file: "plexora/plugins/visium_hd/static/visiumHdApi.js", className: "VisiumHdApi" },
+  { file: "plexora/plugins/segquant/static/segquantApi.js", factory: "SegquantApi" },
 ];
 
 const outbound = [];   // every request the code under test managed to start
@@ -113,7 +116,8 @@ const anyArg = Object.assign([], { append() {} });
 const report = [];
 let failed = 0;
 
-for (const { file, className } of SOURCES) {
+for (const { file, className, factory } of SOURCES) {
+  if (factory) { await probeFactory(file, factory); continue; }
   const ctx = createContext(browserGlobals());
   runInContext(
     readFileSync(join(REPO, file), "utf8") + `\n;globalThis.__cls = ${className};`,
@@ -144,6 +148,43 @@ for (const { file, className } of SOURCES) {
   }
   failed += failures.length;
   report.push({ file, className, checked: methods.sort(), failures });
+}
+
+/** A factory's methods: every function on the object it returns (and on its
+ *  plain-object members). One that returns a promise must have started a
+ *  request; one that returns a value (a URL builder) is not a request. */
+async function probeFactory(file, factory) {
+  const ctx = createContext(browserGlobals());
+  runInContext(readFileSync(join(REPO, file), "utf8") + `\n;globalThis.__make = window.${factory};`, ctx);
+  const api = ctx.__make(fakeCtx);
+  const entries = [];
+  for (const [name, value] of Object.entries(api)) {
+    if (typeof value === "function") entries.push([name, value]);
+    else if (value && typeof value === "object") {
+      for (const [inner, fn] of Object.entries(value)) if (typeof fn === "function") entries.push([`${name}.${inner}`, fn]);
+    }
+  }
+  const failures = [];
+  const checked = [];
+  for (const [name, fn] of entries) {
+    outbound.length = 0;
+    swallowed.length = 0;
+    let out;
+    try {
+      out = fn(...Array.from({ length: fn.length }, () => anyArg));
+    } catch (e) {
+      swallowed.push(String(e));
+    }
+    if (!(out && typeof out.then === "function")) {
+      if (swallowed.length) failures.push({ method: name, sent_no_request_because: swallowed.slice() });
+      continue;
+    }
+    checked.push(name);
+    try { await out; } catch (e) { swallowed.push(String(e)); }
+    if (outbound.length === 0) failures.push({ method: name, sent_no_request_because: swallowed.slice() });
+  }
+  failed += failures.length;
+  report.push({ file, factory, checked: checked.sort(), failures });
 }
 
 console.error(JSON.stringify(report, null, 2));
