@@ -2485,12 +2485,14 @@ window.ScimapEmbed = (function () {
             chip.append(marker);
             if (!spec.tested) return;
             const pick = this.o.onPairPick;
+            // A cell type wears its notebook colour; a marker, or all cells, no dot. The cells read open their
+            // list only when the step was split by cell type.
             const side = (key, name, every) => {
                 const k = name ? cats.indexOf(String(name)) : -1;
-                const dot = h("span.sm-emb-pairchip-dot" + (k < 0 ? ".is-every" : ""));
-                if (k >= 0 && colors[k]) dot.style.background = colors[k];
-                const label = (key === "from" ? "From: " : "Toward: ") + (name || every);
-                return pick
+                const dot = k >= 0 ? h("span.sm-emb-pairchip-dot") : null;
+                if (dot && colors[k]) dot.style.background = colors[k];
+                const label = (key === "from" ? "Cells: " : "Toward: ") + (name || every);
+                return pick && (key !== "from" || spec.groups)
                     ? h("button.sm-emb-pairchip-side", { type: "button", "aria-haspopup": "dialog", "aria-label": label + ". Change",
                         "data-pair-side": key, "data-tip": key === "from" ? "Change the cells that point" : "Change what they point toward",
                         onclick: (e) => pick(key, e.currentTarget) },
@@ -2498,8 +2500,8 @@ window.ScimapEmbed = (function () {
                     : h("span.sm-emb-pairchip-side", { "aria-label": label }, dot, h("span.sm-emb-pairchip-name", null, name || every));
             };
             chip.append(h("span.sm-emb-pairchip-dotsep", { "aria-hidden": "true" }, "·"),
-                side("from", spec.from, "Every tested type"), h("span.sm-emb-pairchip-arrow", { "aria-hidden": "true" }, "→"),
-                side("to", spec.to, "Nearest tested type"));
+                side("from", spec.from, "All cells"), h("span.sm-emb-pairchip-arrow", { "aria-hidden": "true" }, "→"),
+                side("to", spec.to, "—"));
         }
 
         /** Vectors | Heatmap | Both, and what colours them: Toward the target or Strength. */

@@ -138,6 +138,8 @@ class Ctx:
     towards: list = field(default_factory=list)
     polar_groups: list = field(default_factory=list)
     polar_roi: str | None = None
+    #: The images a polarization result holds: the tissue pieces when the step ran per piece.
+    polar_images: list = field(default_factory=list)
     top_toward: str | None = None
     #: The confirmed condition column the images are grouped by, and the sample column naming each image
     #: ("P01"), stored with a Cell composition or a described Compare run (BIOLOGIST-R5-11, WP33).
@@ -379,6 +381,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
             if got:
                 c.features = got["markers"] or c.features
                 c.towards, c.polar_groups, c.polar_roi = got["towards"], got["groups"], got["roi"]
+                c.polar_images = got.get("images") or []
                 if got["top"]:
                     c.top, c.top_toward = got["top"]
         if not c.top and c.features:
@@ -716,6 +719,10 @@ def controls(c: Ctx) -> dict:
         "polar_toward": {"label": "Toward", "section": "data", "type": "one", "choices": c.towards},
         "polar_group": {"label": "Cells", "section": "data", "type": "one",
                         "choices": [POLAR_ALL] + list(c.polar_groups)},
+        # One image's heatmap: the images the result was tested in, which are the tissue pieces when the step ran
+        # per piece (the notebook's images otherwise).
+        "polar_image": {"label": "Image", "section": "data", "type": "one",
+                        "choices": list(c.polar_images) or list(c.images)},
         "polar_value": {"label": "Show", "section": "statistic", "type": "segment",
                         "choices": _seg(("effect", "Mean score"), ("excess", "Share toward"),
                                         *((("interface", "At the contact"),) if c.contact else ())),
@@ -1995,6 +2002,13 @@ def polar_group(c, o):
     return pick if pick in (c.polar_groups or []) else None
 
 
+def polar_image(c, o):
+    """The image One image shows: the one chosen among those the result holds, else the first."""
+    have = list(c.polar_images) or list(c.images)
+    pick = _clean(o, "polar_image")
+    return pick if pick in have else (have[0] if have else None)
+
+
 def polar_value(c, o):
     pick = _clean(o, "polar_value")
     return pick if pick in ("effect", "excess") or (pick == "interface" and c.contact) else "effect"
@@ -2016,7 +2030,7 @@ def _polar(kind, *, rows="marker", columns="toward", one_image=False):
         else:
             out.update(marker=polar_marker(c, o), toward=polar_toward(c, o))
         if one_image:
-            out["image"] = _one(c, o)
+            out["image"] = polar_image(c, o)
         return out
     return kw
 
@@ -2039,7 +2053,7 @@ def _polar_title(what):
             where = f"; the mean of {len(c.images)} images" if c.many else "; hatched: adjusted p 0.05 or more"
             return f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o)} ({said}{where})"
         if what == "byimage":
-            return (f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o)} in {_one(c, o)} "
+            return (f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o)} in {polar_image(c, o)} "
                     f"({said}; hatched: adjusted p 0.05 or more)")
         if what == "groups":
             return f"{marker} pointing toward {_toward_words(c)}, in each cell type ({said})"
@@ -2059,7 +2073,7 @@ def polar_spec(c, o) -> dict:
     (server/polar.py)."""
     color = o.get("polar_color") if o.get("polar_color") in ("toward", "strength") else None
     return {"tool": "polarization", "marker": polar_marker(c, o), "tested": c.tested,
-            "from": polar_group(c, o) if c.tested else None,
+            "from": polar_group(c, o) if c.tested else None, "groups": bool(c.tested and c.polar_groups),
             "to": polar_toward(c, o) if c.tested else None,
             "layers": o.get("polar_layers") if o.get("polar_layers") in ("vectors", "heat", "both") else "vectors",
             "color": color if c.tested else "strength", "unit": c.unit,
@@ -2122,8 +2136,8 @@ CATALOGUE["polarization"] = (
          defaults={"polar_marker": lambda c: c.top, "polar_group": POLAR_ALL, "polar_value": "effect"}),
     View("byimage", "One image", "One image's heatmap, with its p-values", "grid", "spatialPolarization",
          _polar("heatmap", one_image=True), _polar_title("byimage"),
-         controls=("image", "polar_group", "polar_value"), quick=("image",),
-         axes={"x": "toward", "y": "marker"}, when=lambda c: c.tested and c.many,
+         controls=("polar_image", "polar_group", "polar_value"), quick=("polar_image",),
+         axes={"x": "toward", "y": "marker"}, when=lambda c: c.tested and (c.many or len(c.polar_images) > 1),
          defaults={"polar_group": POLAR_ALL, "polar_value": "effect"}, actions=(POLAR_SEE_IN_TISSUE,)),
     View("profile", "By distance", "One pair: the score by distance to the nearest carrier", "lines",
          "spatialPolarization", _polar("distance"), _polar_title("profile"),
@@ -2190,8 +2204,9 @@ _with_overlay("aggregates", "Each patch on the image", defaults={"mask": "filled
 _with_overlay("hotspots", "Hot and cold cells on the image")
 _with_overlay("quality", "The flagged cells on the image: is it the staining, the segmentation or the tissue?")
 _with_overlay("boundary", "Interface and interior cells on the image")
+# Over the image the cells are colored by strength under their arrows (owner, 2026-12-14).
 _with_overlay("polarization", "The vectors on the image: which way each cell's marker points",
-              defaults={"mask": "centroids"})
+              defaults={"mask": "centroids", "polar_layers": "both", "polar_color": "strength"})
 _with_overlay("svg", "One gene's cells on the image")
 _with_overlay("nbh_labels", "Each neighborhood on the image", defaults={"mask": "filled"}, controls=("group",))
 
@@ -2377,7 +2392,7 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "pair_from", "pair_to", "pair_density",
          # Cell polarization's tissue map (`polar_spec`): the marker, what is drawn and how it is colored, and the
          # arrows' length, opacity and the weakest strength drawn, set on the plot's own panel.
-         "polar_marker", "polar_toward", "polar_group", "polar_value", "polar_layers", "polar_color", "polar_scale",
+         "polar_marker", "polar_toward", "polar_group", "polar_image", "polar_value", "polar_layers", "polar_color", "polar_scale",
          "polar_opacity", "polar_min", "polar_contacts",
          # The colour range a person set on a pair map (`range` above, a distance's) and on its density.
          "heat_range",

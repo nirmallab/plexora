@@ -2421,17 +2421,21 @@ def polarization_axes(path, label) -> dict:
     """What a Cell polarization result's views pick among: the markers and what they were tested toward (in the
     run's order), the cell types it was split by, the ROI column, and the pair it opens on (`top`)."""
     params = _uns_dict(path, f"{label}_params")
-    groups = []
+    groups, images = [], []
     try:
         frame = _polar_frame(path, label)
         groups = [str(g) for g in pd_unique(frame["group"].astype(str)) if str(g) != "all"]
+        if "image" in frame.columns:
+            images = [str(i) for i in pd_unique(frame["image"].astype(str))]
         top = polarization_top(path, label)
     except KeyError:
         top = None
     return {"markers": [str(m) for m in np.atleast_1d(params.get("markers", []))],
             "towards": [str(t) for t in np.atleast_1d(params.get("toward", []))],
             "groups": groups if params.get("groupBy") else [],
-            "roi": str(params.get("roi") or "") or None, "top": top}
+            "roi": str(params.get("roi") or "") or None, "top": top,
+            # The images it was tested in: each tissue piece when the step ran per piece (pieces.spatial_key).
+            "images": images}
 
 
 #: What `sp.spatialAggregate` stores for a cell below the purity threshold: its spelling, not a test result.

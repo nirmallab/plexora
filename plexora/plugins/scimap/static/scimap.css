@@ -11778,6 +11778,8 @@ body .color-swatch-popover { z-index: 1300; }
 .sm-pieces .sm-qr-pieces-img figcaption { gap: 6px; padding: 0 2px 2px; }
 .sm-pieces .sm-qr-pieces-img .sm-qr-select { height: 34px; margin: 0; }
 .sm-pieces .sm-qr-pieces-row { align-items: flex-start; font-size: 12px; line-height: 17px; }
+/* A piece's name has no spaces: it breaks anywhere rather than run past the card, and keeps its _s1 / _s2 end. */
+.sm-pieces .sm-qr-pieces-row > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .sm-pieces .sm-qr-pieces-swatch { margin-top: 3px; }
 
 /* -- the Advanced analysis library (scimapAnalysisLibrary.js, scimapDiagrams.js) ------------------------------

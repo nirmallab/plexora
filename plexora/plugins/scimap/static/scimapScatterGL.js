@@ -156,6 +156,25 @@ void main() {
   else discard;
 }`;
 
+    /** The area the cells cover, in data units: the extent cut into a 256 x 256 grid, the squares holding a
+     *  cell counted. Null when there is nothing to measure. */
+    function occupiedArea(xy, extent) {
+        const n = xy ? xy.length >> 1 : 0;
+        const [x0, x1, y0, y1] = extent || [0, 0, 0, 0];
+        const w = x1 - x0, hgt = y1 - y0;
+        if (!n || !(w > 0) || !(hgt > 0)) return null;
+        const G = 256;
+        const seen = new Uint8Array(G * G);
+        let count = 0;
+        for (let i = 0; i < n; i += 1) {
+            const gx = Math.min(G - 1, Math.max(0, Math.floor(((xy[2 * i] - x0) / w) * G)));
+            const gy = Math.min(G - 1, Math.max(0, Math.floor(((xy[2 * i + 1] - y0) / hgt) * G)));
+            const k = gy * G + gx;
+            if (!seen[k]) { seen[k] = 1; count += 1; }
+        }
+        return (count / (G * G)) * w * hgt;
+    }
+
     /** 0..n-1 shuffled (Fisher-Yates, a fixed seed): the same picture on every draw and every reload. */
     function drawOrder(n) {
         const order = new Uint32Array(n);
@@ -394,6 +413,7 @@ void main() {
             this.n = xy.length >> 1;
             this.extent = extent;
             this.bounds = frame || extent;
+            this.occupied = occupiedArea(xy, extent);
             gl.bindVertexArray(this.vao);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.pos);
             gl.bufferData(gl.ARRAY_BUFFER, xy, gl.STATIC_DRAW);
@@ -543,12 +563,18 @@ void main() {
             const scale = this.style.scale || 1;
             const density = Math.max(0.6, Math.min(this.style.base * 1.6, this.style.base * Math.sqrt(150000 / Math.max(1, this.n))));
             let size = Math.min(18, density * Math.sqrt(this.view.zoom) * scale);
+            let cap = Infinity;
             if (this.style.fill) {
+                // The spacing over the area the cells cover, not their bounding box: two tissue pieces far apart
+                // on a wide slide made the box mostly empty and every dot several cells wide (owner, 2026-12-14).
                 const [x0, x1, y0, y1] = this.extent;
-                const spacing = Math.sqrt(Math.abs((x1 - x0) * (y1 - y0)) / Math.max(1, this.n)) / this.unitsPerPixel();
+                const area = this.occupied || Math.abs((x1 - x0) * (y1 - y0));
+                const spacing = Math.sqrt(area / Math.max(1, this.n)) / this.unitsPerPixel();
                 size = Math.max(size, Math.min(18, this.style.fill * spacing * scale));
+                // Zoomed out, neighbors touch at most: the floor never grows a dot over the next cell's.
+                cap = Math.max(1, spacing * scale);
             }
-            return Math.max(size, (this.style.floor || 0) * scale) * dpr;
+            return Math.min(Math.max(size, (this.style.floor || 0) * scale), cap) * dpr;
         }
 
         redraw() {

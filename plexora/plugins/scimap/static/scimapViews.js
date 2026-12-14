@@ -813,7 +813,8 @@ window.ScimapViews = (function () {
         }
         // A pair's Image overlay with the image off (`imagemode`, kept on the page): the cells alone, the overlay
         // kept for when the image comes back (scimapEmbed.js `imageMode`).
-        const pair = Boolean(scatter.pair && (scatter.overlay || scatter.overlay_off));
+        // Cell polarization's vectors too: Tissue map | Image overlay on its plot bar (owner, 2026-12-14).
+        const pair = Boolean((scatter.pair || scatter.polar) && (scatter.overlay || scatter.overlay_off));
         if (pair && p.opts.imagemode === "map" && scatter.overlay) {
             scatter.overlay_off = scatter.overlay;
             scatter.overlay = null;
@@ -836,7 +837,9 @@ window.ScimapViews = (function () {
             // A pair map: From and To each open their list on the plot bar; Links and Density switch there too;
             // Tissue map | Image overlay moves between the step's two pair views, the way back kept.
             onPairPick: (side, anchor) => {
-                const key = side === "from" ? "pair_from" : "pair_to";
+                // Cell polarization's sides are the cell type read and what it points toward.
+                const key = scatter.polar ? (side === "from" ? "polar_group" : "polar_toward")
+                    : side === "from" ? "pair_from" : "pair_to";
                 if (!control(s, key)) return;
                 onePicker(anchor, s, p, key, () => {
                     const e = s.embeds && s.embeds[p.id];
