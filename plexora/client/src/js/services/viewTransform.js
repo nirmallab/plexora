@@ -41,6 +41,12 @@
  *   - Home is not rotation-aware: `getHomeZoom` fills from the UNROTATED
  *     content aspect, so a 90-degree view of a wide image went home with side
  *     margins and a cropped height. The constructor wraps `viewport.goHome`.
+ *   - Home fills whatever the shape: a long strip with tissue at both ends
+ *     opened on its empty middle, the viewer black. The wrap fills only when
+ *     that crops little of the image, and shows all of it otherwise.
+ *   - Home knows nothing of where the tissue is. Once services/tissueFrame.js
+ *     has found it (`setHomeBox`), home contains the tissue's box instead of
+ *     the image.
  *
  * Saved to `/view_transform/<datasource>` (the per-datasource database),
  * debounced, so a slider drag is one request. `adopt()` applies a saved state
@@ -54,6 +60,12 @@
     "use strict";
 
     const SAVE_DELAY_MS = 400;
+    //: The most of the image home may crop off to fill the viewer. Past it,
+    //: home shows the whole image: a strip with tissue at both ends must not
+    //: open on its empty middle. 15% keeps fill for an image near the viewer's
+    //: shape (black margins of a few percent are worse than a slight crop),
+    //: and leaves at most 7.5% off either end.
+    const MAX_FILL_CROP = 0.15;
     const IDENTITY = Object.freeze({ degrees: 0, flipH: false, flipV: false });
 
     /** Positive modulo 360; -0 and 360 both read as 0. */
@@ -188,6 +200,19 @@
         return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
     }
 
+    /**
+     * Whether home should fill a viewer of `viewerAspect` with a box of
+     * `boxAspect`: only if the viewer asks for fill and filling crops no more
+     * than MAX_FILL_CROP of the box (fill crops 1 - the smaller of the two
+     * aspects over the larger, along the box's long side).
+     */
+    function homeFills(fillRequested, boxAspect, viewerAspect) {
+        if (!fillRequested) return false;
+        if (!(boxAspect > 0) || !(viewerAspect > 0)) return true;
+        const ratio = boxAspect / viewerAspect;
+        return 1 - Math.min(ratio, 1 / ratio) <= MAX_FILL_CROP + 1e-9;
+    }
+
     // ---- The service ----------------------------------------------------------
 
     class ViewTransform {
@@ -199,7 +224,56 @@
             this._saveTimer = null;
             this._saveDelay = saveDelay;
             this._fetch = fetchImpl || ((...args) => global.fetch(...args));
+            this._homeBox = null;
             this._wrapGoHome();
+        }
+
+        /**
+         * What home frames, in viewport coordinates: the tissue's box
+         * (services/tissueFrame.js), contained, at any angle. Null goes back
+         * to the image's own home.
+         */
+        setHomeBox(rect) {
+            const usable = rect && rect.width > 0 && rect.height > 0
+                && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite);
+            this._homeBox = usable ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+        }
+
+        getHomeBox() {
+            return this._homeBox ? { ...this._homeBox } : null;
+        }
+
+        /** Where home goes with the tissue's box set ({center, zoom}), or null
+         *  without one. Lets tissueFrame.js skip a glide that changes nothing. */
+        homeTarget() {
+            return this._homeBox ? this._homeTarget(this._homeBox) : null;
+        }
+
+        /**
+         * The centre and zoom home frames `tissue` (or, without it, the
+         * image) at, at the viewport's angle: the rotated bounding box fitted
+         * -- filled at right angles when that crops little of an image,
+         * contained otherwise and always for the tissue's box.
+         */
+        _homeTarget(tissue) {
+            const viewer = this.viewer;
+            const viewport = viewer.viewport;
+            const degrees = normalize(viewport.getRotation());
+            const home = tissue ? { ...tissue, getCenter: () => point(
+                tissue.x + tissue.width / 2, tissue.y + tissue.height / 2) } : viewer.world.getHomeBounds();
+            const radians = degrees * Math.PI / 180;
+            const cos = Math.abs(Math.cos(radians));
+            const sin = Math.abs(Math.sin(radians));
+            const boxWidth = home.width * cos + home.height * sin;
+            const boxHeight = home.width * sin + home.height * cos;
+            const aspect = viewport.getAspectRatio();
+            const rightAngle = degrees % 90 === 0;
+            const wider = boxWidth / boxHeight >= aspect;
+            // The tissue's box is contained: filling it would crop tissue.
+            const fill = !tissue && rightAngle
+                && homeFills(viewport.homeFillsViewer, boxWidth / boxHeight, aspect);
+            const viewWidth = (wider !== fill) ? boxWidth : boxHeight * aspect;
+            return { center: home.getCenter(), zoom: 1 / viewWidth };
         }
 
         get() {
@@ -305,11 +379,15 @@
         }
 
         /**
-         * Home that knows about rotation. OSD's own fits the UNROTATED content
-         * aspect; here the rotated bounding box is fitted instead. At right
-         * angles `homeFillsViewer` still fills, as it does upright; at any
-         * other angle the fit is contain, because "fill" of a tilted image
-         * would crop a corner of it off whichever way it was chosen.
+         * Home that knows about rotation, and that never opens on a sliver.
+         * OSD's own fits the UNROTATED content aspect; here the rotated
+         * bounding box is fitted instead. At right angles `homeFillsViewer`
+         * still fills, as it does upright; at any other angle the fit is
+         * contain, because "fill" of a tilted image would crop a corner of it
+         * off whichever way it was chosen. At any angle, fill gives way to
+         * contain when it would crop more than MAX_FILL_CROP of the image
+         * (`homeFills`): a long image filled shows only its middle, and
+         * tissue at either end is off screen on the first view.
          */
         _wrapGoHome() {
             const viewport = this.viewer?.viewport;
@@ -318,25 +396,32 @@
             }
             const original = viewport.goHome.bind(viewport);
             const viewer = this.viewer;
+            const service = this;
             viewport.goHome = function (immediately) {
                 const degrees = normalize(viewport.getRotation());
-                if (degrees === 0 || !viewer.world?.getItemCount?.()) {
+                if (!viewer.world?.getItemCount?.()) {
                     return original(immediately);
                 }
+                const tissue = service._homeBox;
+                if (degrees === 0 && !tissue) {
+                    // OSD's own, told to contain for this call when fill would
+                    // crop too much. OSD reads the flag once, synchronously,
+                    // to work out the bounds it then animates to.
+                    const home = viewer.world.getHomeBounds();
+                    const fills = homeFills(viewport.homeFillsViewer,
+                        home.width / home.height, viewport.getAspectRatio());
+                    if (fills || !viewport.homeFillsViewer) return original(immediately);
+                    viewport.homeFillsViewer = false;
+                    try {
+                        return original(immediately);
+                    } finally {
+                        viewport.homeFillsViewer = true;
+                    }
+                }
                 viewer.raiseEvent?.("home", { immediately });
-                const home = viewer.world.getHomeBounds();
-                const radians = degrees * Math.PI / 180;
-                const cos = Math.abs(Math.cos(radians));
-                const sin = Math.abs(Math.sin(radians));
-                const boxWidth = home.width * cos + home.height * sin;
-                const boxHeight = home.width * sin + home.height * cos;
-                const aspect = viewport.getAspectRatio();
-                const rightAngle = degrees % 90 === 0;
-                const wider = boxWidth / boxHeight >= aspect;
-                const fill = viewport.homeFillsViewer && rightAngle;
-                const viewWidth = (wider !== fill) ? boxWidth : boxHeight * aspect;
-                viewport.panTo(home.getCenter(), immediately);
-                viewport.zoomTo(1 / viewWidth, null, immediately);
+                const target = service._homeTarget(tissue);
+                viewport.panTo(target.center, immediately);
+                viewport.zoomTo(target.zoom, null, immediately);
                 return viewport;
             };
             viewport.__plexoraHomeWrapped = true;
@@ -345,6 +430,8 @@
 
     ViewTransform.IDENTITY = IDENTITY;
     ViewTransform.normalize = normalize;
+    ViewTransform.homeFills = homeFills;
+    ViewTransform.MAX_FILL_CROP = MAX_FILL_CROP;
     ViewTransform.osdStateFor = osdStateFor;
     ViewTransform.isIdentity = isIdentity;
     ViewTransform.pointFromPixel = pointFromPixel;

@@ -64,8 +64,8 @@ class Rect {
 }
 
 /** A viewport of W x H css px showing viewport-space bounds `bounds`. */
-function makeViewer({ W = 800, H = 500, degrees = 0, flipped = false } = {}) {
-    const calls = { panTo: [], zoomTo: [], setRotation: [], setFlip: [], goHome: 0, events: [] };
+function makeViewer({ W = 800, H = 500, degrees = 0, flipped = false, homeW = 1, homeH = 0.5 } = {}) {
+    const calls = { panTo: [], zoomTo: [], setRotation: [], setFlip: [], goHome: 0, goHomeFill: [], events: [] };
     const bounds = new Rect(0.1, 0.05, 0.8, 0.5);
     const viewport = {
         rotation: degrees,
@@ -91,11 +91,11 @@ function makeViewer({ W = 800, H = 500, degrees = 0, flipped = false } = {}) {
         pointFromPixel(pixel) {
             return this.pointFromPixelNoRotate(pixel).rotate(-this.rotation, this.getCenter());
         },
-        goHome() { calls.goHome += 1; return this; },
+        goHome() { calls.goHome += 1; calls.goHomeFill.push(this.homeFillsViewer); return this; },
         panTo(center, immediately) { calls.panTo.push([center, !!immediately]); return this; },
         zoomTo(zoom, ref, immediately) { calls.zoomTo.push([zoom, !!immediately]); return this; },
     };
-    const home = new Rect(0, 0, 1, 0.5);
+    const home = new Rect(0, 0, homeW, homeH);
     const viewer = {
         viewport,
         calls,
@@ -336,15 +336,16 @@ for (const degrees of [0, 90, 33]) {
     viewer.viewport.goHome(true);
     check("turned, home is not OSD's", viewer.calls.goHome === 1);
     // Home bounds 1 x 0.5 turned 90 degrees is a 0.5 x 1 box; the viewer is
-    // 2:1, so the box is taller than the view. Fill matches the WIDTH: the
-    // view is 0.5 wide.
+    // 2:1. Fill would show a quarter of it, so home contains: the box's
+    // height 1 fits a view of height width/2, and the view is 2 wide.
     const [zoom] = viewer.calls.zoomTo.at(-1) || [];
-    check("turned by a right angle, home still fills", near(zoom, 1 / 0.5, 1e-9), { zoom });
+    check("turned by a right angle, a long box is shown whole", near(zoom, 1 / 2, 1e-9), { zoom });
     check("home raises OSD's home event", viewer.calls.events.some(([n]) => n === "home"));
 
     viewer.viewport.homeFillsViewer = false;
     viewer.viewport.goHome(true);
     const [contain] = viewer.calls.zoomTo.at(-1) || [];
+    check("home leaves the viewer's own fill setting as it found it", viewer.viewport.homeFillsViewer === false);
     // Contain: the box's height 1 must fit a view of height width/2, so the
     // view is 2 wide.
     check("and contains when the viewer asks for contain", near(contain, 1 / 2, 1e-9), { contain });
@@ -360,6 +361,114 @@ for (const degrees of [0, 90, 33]) {
 
     const twice = new VT(viewer, { datasource: "" });
     check("the home wrap is installed once per viewport", viewer.viewport.__plexoraHomeWrapped === true && !!twice);
+}
+
+// -- home: fill only when it crops little ---------------------------------
+
+{
+    // Turned a right angle, near the viewer's shape: still fills. The box is
+    // 0.5 x 1 (aspect 0.5), the viewer 450 x 800 (0.5625), so fill crops 11%.
+    // The box is taller than the view: fill matches the WIDTH, 0.5 wide;
+    // contain would be 1 * 0.5625 wide.
+    const viewer = makeViewer({ W: 450, H: 800 });
+    const service = new VT(viewer, { datasource: "" });
+    service.set({ degrees: 90 });
+    viewer.viewport.goHome(true);
+    const [zoom] = viewer.calls.zoomTo.at(-1) || [];
+    check("turned by a right angle, a box near the viewer's shape still fills", near(zoom, 1 / 0.5, 1e-9), { zoom });
+}
+
+{
+    // Upright, a 2:1 strip in a square viewer: fill would show its middle
+    // half and nothing of either end. OSD's own home, told to contain.
+    const viewer = makeViewer({ W: 400, H: 400 });
+    new VT(viewer, { datasource: "" });
+    viewer.viewport.goHome(true);
+    check("upright, a long image goes home through OSD's own",
+        viewer.calls.goHome === 1 && viewer.calls.zoomTo.length === 0);
+    check("upright, a long image is shown whole", viewer.calls.goHomeFill[0] === false, viewer.calls.goHomeFill);
+    check("upright, the viewer's fill setting is put back", viewer.viewport.homeFillsViewer === true);
+}
+
+{
+    // Upright, near the viewer's shape (2 vs 16:9, an 11% crop): fills.
+    const viewer = makeViewer({ W: 800, H: 450 });
+    new VT(viewer, { datasource: "" });
+    viewer.viewport.goHome(true);
+    check("upright, an image near the viewer's shape fills", viewer.calls.goHomeFill[0] === true, viewer.calls.goHomeFill);
+}
+
+{
+    // A tall strip, 1 x 4, in a wide viewer: contain.
+    const viewer = makeViewer({ W: 800, H: 500, homeW: 1, homeH: 4 });
+    new VT(viewer, { datasource: "" });
+    viewer.viewport.goHome(true);
+    check("upright, a tall strip is shown whole", viewer.calls.goHomeFill[0] === false, viewer.calls.goHomeFill);
+}
+
+{
+    // At 45 degrees the box is square however near the viewer it is; the
+    // viewer here is 500 x 450, a 10% crop, and still home contains: a
+    // tilted image filled loses a corner. Box side (1 + 0.5) / sqrt 2;
+    // contain fits its height, a view 1.111 times as wide.
+    const viewer = makeViewer({ W: 500, H: 450 });
+    const service = new VT(viewer, { datasource: "" });
+    service.set({ degrees: 45 });
+    viewer.viewport.goHome(true);
+    const [zoom] = viewer.calls.zoomTo.at(-1) || [];
+    const side = Math.SQRT1_2 * 1.5;
+    check("at an odd angle home contains even near the viewer's shape", near(zoom, 1 / (side * 500 / 450), 1e-9), { zoom });
+}
+
+{
+    // The tissue's box is home once it is known: contained, at any angle,
+    // whatever the viewer's fill. A 0.2 x 0.1 box at (0.7, 0.3) in a 2:1
+    // viewer upright: exactly its shape, the view is 0.2 wide.
+    const viewer = makeViewer({ W: 800, H: 400 });
+    const service = new VT(viewer, { datasource: "" });
+    service.setHomeBox({ x: 0.7, y: 0.3, width: 0.2, height: 0.1 });
+    viewer.viewport.goHome(true);
+    check("with a tissue box, upright home is not OSD's", viewer.calls.goHome === 0);
+    const [center] = viewer.calls.panTo.at(-1) || [];
+    const [zoom] = viewer.calls.zoomTo.at(-1) || [];
+    check("home centres on the tissue", center && near(center.x, 0.8, 1e-9) && near(center.y, 0.35, 1e-9), { center });
+    check("home frames the tissue", near(zoom, 1 / 0.2, 1e-9), { zoom });
+    check("home with a tissue box raises OSD's home event", viewer.calls.events.some(([n]) => n === "home"));
+
+    // A tall box, 0.1 x 0.4, in the same viewer: contained, not filled. The
+    // height 0.4 fits a view 0.8 wide; fill would be 0.1 wide.
+    service.setHomeBox({ x: 0.1, y: 0, width: 0.1, height: 0.4 });
+    viewer.viewport.goHome(true);
+    const [tall] = viewer.calls.zoomTo.at(-1) || [];
+    check("a tissue box is contained, never filled", near(tall, 1 / 0.8, 1e-9), { tall });
+    // ...even near the viewer's shape, where the image itself would fill:
+    // 0.2 x 0.11 in a 2:1 viewer; fill is 0.2 wide, contain 0.22.
+    service.setHomeBox({ x: 0.1, y: 0, width: 0.2, height: 0.11 });
+    viewer.viewport.goHome(true);
+    const [nearShape] = viewer.calls.zoomTo.at(-1) || [];
+    check("a tissue box near the viewer's shape is still contained", near(nearShape, 1 / 0.22, 1e-9), { nearShape });
+    service.setHomeBox({ x: 0.1, y: 0, width: 0.1, height: 0.4 });
+
+    // Turned 90: the box is 0.4 wide on screen, 0.1 tall: 0.4 wide view.
+    service.set({ degrees: 90 });
+    viewer.viewport.goHome(true);
+    const [turned] = viewer.calls.zoomTo.at(-1) || [];
+    check("a tissue box turned is fitted turned", near(turned, 1 / 0.4, 1e-9), { turned });
+
+    check("the box is read back as set", service.getHomeBox()?.height === 0.4);
+    service.setHomeBox({ x: 0, y: 0, width: 0, height: 1 });
+    check("an empty box is no box", service.getHomeBox() === null);
+    service.set({ degrees: 0 });
+    viewer.viewport.goHome(true);
+    check("without a tissue box, home is OSD's own again", viewer.calls.goHome === 1);
+}
+
+{
+    const crop = VT.MAX_FILL_CROP;
+    check("the fill limit is a small crop", crop > 0 && crop <= 0.25, { crop });
+    check("fill at the limit", VT.homeFills(true, 1 / (1 - crop), 1) && VT.homeFills(true, 1 - crop, 1));
+    check("contain past it", !VT.homeFills(true, 1 / (1 - crop - 0.01), 1) && !VT.homeFills(true, 1 - crop - 0.01, 1));
+    check("never fill when the viewer asks for contain", !VT.homeFills(false, 1, 1));
 }
 
 process.stderr.write(JSON.stringify({ checked, failures }, null, 2));

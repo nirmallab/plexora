@@ -104,6 +104,17 @@ def test_the_probe_passes_and_checks_something(probe, minimum):
     ("const viewWidth = (wider !== fill) ? boxWidth : boxHeight * aspect;",
      "const viewWidth = (wider === fill) ? boxWidth : boxHeight * aspect;"),
     ("const rightAngle = degrees % 90 === 0;", "const rightAngle = true;"),
+    # Home fills only when that crops little: a long image filled opens on
+    # its empty middle. Upright and turned, and the flag is put back.
+    ("return 1 - Math.min(ratio, 1 / ratio) <= MAX_FILL_CROP + 1e-9;", "return true;"),
+    ("if (fills || !viewport.homeFillsViewer) return original(immediately);",
+     "return original(immediately);"),
+    ("&& homeFills(viewport.homeFillsViewer, boxWidth / boxHeight, aspect);",
+     "&& viewport.homeFillsViewer;"),
+    ("                        viewport.homeFillsViewer = true;\n", ""),
+    # The tissue's box ignored, or filled (cropping the tissue it frames).
+    ("const tissue = service._homeBox;", "const tissue = null;"),
+    ("const fill = !tissue && rightAngle", "const fill = rightAngle"),
 ])
 def test_the_service_probe_catches(tmp_path, old, new):
     assert _fails(SERVICE_PROBE, "--source", _mutate(tmp_path, SERVICE, old, new))
