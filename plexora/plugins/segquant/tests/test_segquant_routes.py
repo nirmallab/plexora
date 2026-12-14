@@ -402,6 +402,9 @@ def setting_up(client, monkeypatch, tmp_path):
     script.write_text(FAKE_PIP)
     monkeypatch.delenv("PLEXORA_SEGMENT_PYTHON")
     monkeypatch.setattr(runtime, "_imports_here", lambda: False)
+    # pip is asked for SCIMAP Pro itself, as on a desktop without it: whatever this test Python has installed.
+    monkeypatch.delenv("PLEXORA_SEGMENT_REQUIREMENT", raising=False)
+    monkeypatch.setattr(setup, "_has_im_here", lambda: False)
     monkeypatch.setattr(setup, "pip_command", lambda target, specs: [sys.executable, str(script), str(target), *specs])
     log = tmp_path / "installs.txt"
     monkeypatch.setenv("FAKE_INSTALL_LOG", str(log))
