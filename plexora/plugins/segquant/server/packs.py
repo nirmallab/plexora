@@ -237,7 +237,10 @@ class GetJob:
         return exe
 
     def _has_pip(self, exe: str) -> bool:
-        return subprocess.run([exe, "-c", "import pip"], capture_output=True, env=self._pip_env()).returncode == 0
+        from plexora.plugins.segquant.server.runtime import popen_kwargs
+
+        return subprocess.run([exe, "-c", "import pip"], capture_output=True, env=self._pip_env(),
+                              **popen_kwargs()).returncode == 0
 
     def _plan(self, exe: str, specs: list[str], scratch: Path) -> list[str]:
         """Exact pins of what installing `specs` would add to this Python."""
