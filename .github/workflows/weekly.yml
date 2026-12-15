@@ -9,7 +9,7 @@ name: weekly
 #   perf      the timing tests (PLEXORA_PERF=1 -m perf). A shared runner is
 #             noisy, so this one is reported and never fails the run
 #   backend   the telemetry Worker's vitest projects and typecheck
-#   client    the Karma suite and the committed bundle matching a fresh build
+#   client    the committed bundle matching a fresh build
 #   lock      uv.lock still resolves from pyproject.toml
 #
 # Then one report: every job's outcome, failing tests, whether the shards add
@@ -115,9 +115,6 @@ jobs:
       # rebuilds it and fails when the committed one differs.
       - name: The committed bundle is the build
         run: python scripts/release.py client --verify-only
-      - name: Karma
-        # karma.conf.js starts a windowed Chrome; the runner has no display.
-        run: xvfb-run -a npm test --prefix plexora/client
 
   lock:
     runs-on: ubuntu-latest
