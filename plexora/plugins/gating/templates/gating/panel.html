@@ -38,7 +38,8 @@
             <span class="fas fa-file-arrow-down"></span>
             <span class="layer-card-action-text">Download Gates</span>
         </button>
-        {# Whole-tool actions used rarely enough to fold away: Clear all gates.
+        {# Whole-tool actions used rarely enough to fold away: Clear all gates,
+           and on an image in a dataset the Propagate gates switch.
            Behind one glyph, at the end of the line the other whole-tool
            actions sit on, rather than a third labelled button that would
            make a destructive action as easy to hit as Download. #}
@@ -253,16 +254,6 @@
             </button>
         </div>
     </div>
-    {# PROPAGATE GATES, on an image in a dataset only (shown by
-       gatingSidebarController#paintPropagate): the latest gate set for a
-       marker on any of the dataset's images is carried to the images that
-       have none of their own (server/propagate.py). On by default; the
-       switch is the dataset's. #}
-    <label id="gate_propagate_line" class="clf-raw-line gate-propagate-line" data-guide="gating.propagate" hidden
-           title="Carries the latest gate you set to images not gated yet. A gate you set on an image stays.">
-        <input id="gate_propagate_toggle" class="channel-toggle-switch" type="checkbox" checked>
-        <span>Propagate gates</span>
-    </label>
     {# A Z-STACK ONLY, while a plane is on screen: its cells -- the outlines
        drawn -- shaded under the line above and counted by the gate's calls:
        "z 12 . 41 of 312 positive". Painted by gatingPlanes.js. #}

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261215_propagate"
+VERSION = "20261215_propagate_menu"
 
 
 def _blueprint():

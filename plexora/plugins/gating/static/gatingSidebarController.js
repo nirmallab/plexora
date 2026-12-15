@@ -216,7 +216,14 @@ class GatingSidebarController {
                 label: "Clear all gates…",
                 title: "Every marker back to never gated: its full range, and no record of who set it",
                 onSelect: () => this.onClearAllClick(),
-            }]);
+            }, ...(this.propagation?.in_dataset ? [{ separator: true }, {
+                // Propagate gates (server/propagate.py), on an image in a dataset only.
+                label: "Propagate gates",
+                checkbox: true,
+                checked: Boolean(this.propagation.enabled),
+                title: "Carries the latest gate you set to images not gated yet. A gate you set on an image stays.",
+                onSelect: () => this.setPropagate(!this.propagation.enabled),
+            }] : [])]);
         });
 
         // The card's second mode, the Single Cell Classifier
@@ -530,22 +537,14 @@ class GatingSidebarController {
     // -- Propagate gates (server/propagate.py) ---------------------------------
 
     /**
-     * The switch under the graph, on an image in a dataset only, and a quiet
-     * word when gates were carried here: which markers, from which image.
-     * `state`: the propagate route's answer, or null when it failed.
+     * Propagate gates' state for the header menu's switch (shown on an image in
+     * a dataset only), and a quiet word when gates were carried here: which
+     * markers, from which image. `state`: the propagate route's answer, or
+     * null when it failed (the switch then stays out of the menu).
      */
     paintPropagate(state) {
-        const line = document.getElementById("gate_propagate_line");
-        const toggle = document.getElementById("gate_propagate_toggle");
-        if (!line || !toggle) return;
-        line.hidden = !(state && state.in_dataset);
-        if (!state) return;
-        toggle.checked = Boolean(state.enabled);
-        if (!toggle.dataset.bound) {
-            toggle.dataset.bound = "1";
-            toggle.addEventListener("change", () => this.setPropagate(toggle.checked));
-        }
-        const applied = Object.entries(state.applied || {});
+        this.propagation = state || null;
+        const applied = Object.entries(state?.applied || {});
         if (applied.length) {
             window.PlexoraToast?.show?.({
                 title: applied.length === 1 ? "Gate carried over" : `${applied.length} gates carried over`,
@@ -555,7 +554,7 @@ class GatingSidebarController {
         }
     }
 
-    /** The switch pressed: set for the dataset; turned on, this image takes its carried gates now. */
+    /** The menu's switch: set for the dataset; turned on, this image takes its carried gates now. */
     async setPropagate(enabled) {
         const state = await this.api.propagate(enabled);
         if (!state) return;
