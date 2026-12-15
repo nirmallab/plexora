@@ -276,6 +276,17 @@
 
     const STAGE_ICON = { done: "circle-check", running: "spinner", failed: "circle-xmark", cancelled: "circle-xmark", waiting: "circle" };
 
+    /** Before the first answer about this computer's SCIMAP Pro: a neutral
+     *  wait, never the setup page (it read as "not installed" for the few
+     *  seconds the worker takes to start). */
+    function checkingView() {
+        return [
+            caption("microchip", "This computer", pill("Checking…")),
+            card("sq-list", h("div", { class: "sq-stage is-running" }, icon("spinner", "fa-spin"),
+                h("span", { text: "Starting SCIMAP Pro" }))),
+        ];
+    }
+
     // The setup's body; its button sits in the page's footer, as every step's does.
     function setupView(c) {
         const st = c.state;
@@ -350,8 +361,9 @@
 
     function modelPage(c) {
         const st = c.state;
+        if (!st.status) return frame(c, "model", checkingView());
         if (needsLicence(st)) return frame(c, "model", licenceGate(c));
-        if (!st.status?.ready) return frame(c, "model", setupView(c), setupFoot(c));
+        if (!st.status.ready) return frame(c, "model", setupView(c), setupFoot(c));
         const model = c.model();
         // Only models that can run now, grouped by what each reads; "Add models…"
         // at the foot opens Manage models. A chosen model that is not installed
@@ -926,7 +938,7 @@
             return h("button", { type: "button", class: "sq-add-box", onclick: () => c.chooseMask(kind) },
                 icon("plus"), h("span", { text: kind === "cells" ? "Choose the cell mask…" : "Add a nuclei mask (optional)" }));
         }
-        return card("sq-list",
+        return card("sq-list sq-save",
             h("div", { class: "sq-prow sq-save-row" },
                 h("button", { type: "button", class: "sq-save-hit", onclick: () => c.chooseMask(kind), "data-tooltip": path },
                     icon(kind === "cells" ? "draw-polygon" : "circle-dot", "sq-prow-icon"),
@@ -941,8 +953,9 @@
 
     function measurePage(c) {
         const st = c.state;
+        if (!st.status) return frame(c, "measure", checkingView());
         if (needsLicence(st)) return frame(c, "measure", licenceGate(c));
-        if (!st.status?.ready) return frame(c, "measure", setupView(c), setupFoot(c));
+        if (!st.status.ready) return frame(c, "measure", setupView(c), setupFoot(c));
         const job = st.job;
         if (job?.kind === "measure" && !["done", "failed", "cancelled", "interrupted"].includes(job.state)) return runningPage(c, job, "measure");
         const body = [];

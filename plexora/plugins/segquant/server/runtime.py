@@ -269,6 +269,10 @@ class Worker:
 
 _worker = Worker()
 _models_cache: dict = {}
+#: The last hello each Python gave, for a page opened after the worker idled
+#: out (IDLE_SECONDS): answered at once, the worker started again behind it,
+#: instead of a page that says nothing for the seconds a start takes.
+_last_hello: dict = {}
 
 
 def worker() -> Worker:
@@ -281,11 +285,18 @@ def status() -> dict:
     out = {"python": exe, "origin": origin, "install": INSTALL_LINE, "ready": False}
     if exe is None:
         return out
-    try:
-        hello = _worker.hello()
-    except WorkerError as error:
-        out["error"] = str(error)
-        return out
+    known = _last_hello.get(exe)
+    if known is not None and not _worker.alive():
+        hello = known
+        threading.Thread(target=_warm, args=(exe,), name="segquant-warm", daemon=True).start()
+    else:
+        try:
+            hello = _worker.hello()
+        except WorkerError as error:
+            _last_hello.pop(exe, None)
+            out["error"] = str(error)
+            return out
+        _last_hello[exe] = hello
     out.update(hello=hello)
     out["ready"] = bool(hello.get("im")) and bool(hello.get("torch"))
     if not hello.get("im"):
@@ -302,5 +313,15 @@ def models(refresh: bool = False) -> list[dict]:
     return _models_cache["models"]
 
 
+def _warm(exe):
+    """Start the worker again for a page answered from `_last_hello`; a Python
+    that no longer starts is forgotten, so the next look says so."""
+    try:
+        _last_hello[exe] = _worker.hello()
+    except Exception:  # noqa: BLE001 - the page's next status asks it directly
+        _last_hello.pop(exe, None)
+
+
 def forget_models():
     _models_cache.clear()
+    _last_hello.clear()

@@ -62,6 +62,21 @@ def test_status_reports_the_worker(client):
     assert body["settings"] == {"maskFormat": "ome-tiff", "tableFormat": "h5ad"}
 
 
+def test_status_after_the_worker_idled_out_answers_at_once(client, monkeypatch):
+    """A page opened after the worker stopped (idle) is told what was known,
+    not kept waiting for a start; the worker starts again behind it."""
+    c, _ = client
+    assert c.get("/plugins/segquant/api/status").get_json()["ready"] is True
+    runtime.worker().stop()
+    assert not runtime.worker().alive()
+    started = []
+    monkeypatch.setattr(runtime, "_warm", lambda exe: started.append(exe))
+    body = c.get("/plugins/segquant/api/status").get_json()
+    assert body["ready"] is True and body["hello"]
+    assert not runtime.worker().alive()
+    assert started == [body["python"]]
+
+
 def test_not_set_up_names_the_install_line(client, monkeypatch):
     c, _ = client
     monkeypatch.delenv("PLEXORA_SEGMENT_PYTHON")

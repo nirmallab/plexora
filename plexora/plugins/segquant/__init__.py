@@ -17,7 +17,7 @@ telemetry) and not `segment` (core's magic select owns `/segment/v1`).
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261215_segquant24"
+VERSION = "20261215_segquant25"
 
 
 def _blueprint():
