@@ -453,6 +453,8 @@ class GatingSidebarController {
 
     // ViewerSidebar#init() restore-flow hooks (see registerModule()'s doc comment).
     async fetchSaved() {
+        // Propagate gates first, so what it carries here is read with the rest.
+        this.paintPropagate(await this.api.propagate());
         const rows = await this.api.getSavedGatingList();
         // undefined is a read that failed, not "nothing saved" (see
         // getSavedGatingList). The list this panel then holds is the default
@@ -523,6 +525,42 @@ class GatingSidebarController {
             enableSlot: false,
             syncSlot: !(Array.isArray(carried) && carried.length),
         });
+    }
+
+    // -- Propagate gates (server/propagate.py) ---------------------------------
+
+    /**
+     * The switch under the graph, on an image in a dataset only, and a quiet
+     * word when gates were carried here: which markers, from which image.
+     * `state`: the propagate route's answer, or null when it failed.
+     */
+    paintPropagate(state) {
+        const line = document.getElementById("gate_propagate_line");
+        const toggle = document.getElementById("gate_propagate_toggle");
+        if (!line || !toggle) return;
+        line.hidden = !(state && state.in_dataset);
+        if (!state) return;
+        toggle.checked = Boolean(state.enabled);
+        if (!toggle.dataset.bound) {
+            toggle.dataset.bound = "1";
+            toggle.addEventListener("change", () => this.setPropagate(toggle.checked));
+        }
+        const applied = Object.entries(state.applied || {});
+        if (applied.length) {
+            window.PlexoraToast?.show?.({
+                title: applied.length === 1 ? "Gate carried over" : `${applied.length} gates carried over`,
+                note: "The latest set in this dataset. Fine-tune here; it becomes this image's own.",
+                lines: applied.map(([marker, from]) => `${marker} from ${from}`),
+            });
+        }
+    }
+
+    /** The switch pressed: set for the dataset; turned on, this image takes its carried gates now. */
+    async setPropagate(enabled) {
+        const state = await this.api.propagate(enabled);
+        if (!state) return;
+        this.paintPropagate(state);
+        if (Object.keys(state.applied || {}).length) await this.reloadFromServer();
     }
 
     persistIfNeeded(hadSaved) {

@@ -204,13 +204,19 @@ def save_gating_list():
     # between them would be overwritten by the restore, or counted in a
     # revision the page never saw.
     with gating_model._lock_for(datasource):
+        before = gating_model.get_saved_gating_list(datasource)
         gating_model.save_gating_list(
             datasource, filter, channels, base=post_data.get('base'),
             defaults=lambda: gating_model.default_ranges(api.project_data(datasource)))
         # A locked gate is the user's word even against their own slider: the
         # list is saved whole, so a locked marker's row is put back after it.
         reverted = _restore_locked(datasource)
-        revision = gating_model.saved_gating_list_at(datasource)[1]
+        after, revision = gating_model.saved_gating_list_at(datasource)
+    # The gates a person changed are this image's own, and its dataset's latest
+    # (propagate.py). After the lock: propagation's record has a lock of its own.
+    from plexora.plugins.gating.server import propagate
+
+    propagate.note_saved(datasource, before, after)
 
     # Other tabs on the project and the Analyze notebook hear a slider save as
     # they hear an agent's: they reload the stored gates. The writing tab knows
@@ -239,7 +245,40 @@ def clear_gates():
     if cleared:
         api.notify_viewers(datasource, PLUGIN_NAME, "gating.cleared",
                            {"markers": cleared, "origin": post_data.get('origin')})
+        # Cleared by hand: this image's own answer, never filled by propagation.
+        from plexora.plugins.gating.server import propagate
+
+        try:
+            propagate.mark_own(datasource, list(cleared))
+        except Exception:  # noqa: BLE001 -- the clear stands
+            pass
     return api.json_response({"cleared": cleared, "kept": kept})
+
+
+@gating_bp.route('/propagate', methods=['GET', 'POST'])
+def propagate_gates():
+    """Propagate gates (propagate.py). GET: `{in_dataset, enabled}`. POST
+    `{datasource, enabled?}`: the switch set when `enabled` is given; then, the
+    switch on, the dataset's latest gates put on this image where it has none
+    of its own -- `applied` names each, with the image it was set on."""
+    from plexora.plugins.gating.server import propagate
+
+    if request.method == 'GET':
+        datasource = request.args.get('datasource')
+        if not datasource:
+            abort(400)
+        return api.json_response(propagate.settings(datasource))
+    post_data = json.loads(request.data or b"{}")
+    datasource = post_data.get('datasource')
+    if not datasource:
+        abort(400)
+    state = (propagate.set_enabled(datasource, post_data['enabled'])
+             if 'enabled' in post_data else propagate.settings(datasource))
+    applied = propagate.propagate(datasource) if state['enabled'] else {}
+    if applied:
+        api.notify_viewers(datasource, PLUGIN_NAME, "gating.saved",
+                           {"revision": gating_model.saved_gating_list_at(datasource)[1]})
+    return api.json_response({**state, "applied": applied})
 
 
 def _restore_locked(datasource):

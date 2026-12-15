@@ -147,6 +147,7 @@
   {"class": "python", "endpoint": "agent_v1.list_sessions", "methods": ["GET"], "pattern": "^\\/agent\\/v1\\/viewer\\/sessions$"},
   {"class": "python", "endpoint": "compute_display_contrast", "methods": ["POST"], "pattern": "^\\/display_contrast\\/compute$"},
   {"class": "js", "endpoint": "get_database_description", "methods": ["GET"], "pattern": "^\\/get_database_description$"},
+  {"class": "python", "endpoint": "gating.propagate_gates", "methods": ["GET", "POST"], "pattern": "^\\/plugins\\/gating\\/propagate$"},
   {"class": "python", "endpoint": "qc.artifacts_run", "methods": ["POST"], "pattern": "^\\/plugins\\/qc\\/artifacts\\/run$"},
   {"class": "python", "endpoint": "qc.artifacts_set", "methods": ["POST"], "pattern": "^\\/plugins\\/qc\\/artifacts\\/set$"},
   {"class": "python", "endpoint": "scimap.records_stamp", "methods": ["GET"], "pattern": "^\\/plugins\\/scimap\\/api\\/stamp$"},

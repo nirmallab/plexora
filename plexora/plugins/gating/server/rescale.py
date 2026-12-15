@@ -10,10 +10,13 @@ counts (say 999) is read as a log value after the switch, and every cell
 reads positive.
 
 So when the switch changes and the matrix does not, every number gating keeps
-on the table's scale is converted in one write: the gate list, the
+on a marker's scale is converted in one write: the gate list, the
 provenance thresholds (what an agent wrote, the locked value, a proposal),
-and the kept versions. A new matrix is a different set of numbers with no
-known relation to the old one; those gates are left as they are.
+and the kept versions. Only the markers': log1p is applied to the marker
+columns alone, so a gate on Area or another measured column stays in its own
+units (2026-12-14: Area's 0-65536 range read 0-11 after the switch). A new
+matrix is a different set of numbers with no known relation to the old one;
+those gates are left as they are.
 
 Each endpoint is rounded up, never down, between the float64 and the float32
 answers: the adapters log1p in float32 (AnnData) or float64 (CSV), and a
@@ -69,10 +72,10 @@ def move(value, to_log):
     return max(finite)
 
 
-def _moved_rows(rows, to_log):
+def _moved_rows(rows, to_log, logged):
     out = []
     for row in rows:
-        if not isinstance(row, dict):
+        if not isinstance(row, dict) or not logged(row.get("channel")):
             out.append(row)
             continue
         row = dict(row)
@@ -83,10 +86,13 @@ def _moved_rows(rows, to_log):
     return out
 
 
-def _moved_provenance(prov, to_log):
+def _moved_provenance(prov, to_log, logged):
     out = {}
     for marker, row in prov.items():
         row = dict(row)
+        if not logged(marker):
+            out[marker] = row
+            continue
         for key in PROVENANCE_VALUES:
             if row.get(key) is not None:
                 row[key] = move(row[key], to_log)
@@ -94,11 +100,12 @@ def _moved_provenance(prov, to_log):
     return out
 
 
-def _moved_versions(frame, to_log):
+def _moved_versions(frame, to_log, logged):
     if frame is None or frame.height == 0:
         return None
-    lows = [move(v, to_log) for v in frame["low"].to_list()]
-    highs = [move(v, to_log) for v in frame["high"].to_list()]
+    markers = frame["marker"].to_list() if "marker" in frame.columns else [None] * frame.height
+    lows = [move(v, to_log) if logged(m) else v for m, v in zip(markers, frame["low"].to_list())]
+    highs = [move(v, to_log) if logged(m) else v for m, v in zip(markers, frame["high"].to_list())]
     return frame.with_columns(pl.Series("low", lows, dtype=pl.Float64),
                               pl.Series("high", highs, dtype=pl.Float64))
 
@@ -121,10 +128,11 @@ def convert(name, to_log) -> dict:
         versions = store.get_table(model.VERSIONS_TABLE)
         if not rows and not prov and (versions is None or versions.height == 0):
             return {"converted": 0}
+        logged = _logged(name)
         try:
-            new_rows = _moved_rows(rows, to_log)
-            new_prov = _moved_provenance(prov, to_log)
-            new_versions = _moved_versions(versions, to_log)
+            new_rows = _moved_rows(rows, to_log, logged)
+            new_prov = _moved_provenance(prov, to_log, logged)
+            new_versions = _moved_versions(versions, to_log, logged)
         except NotConvertible as exc:
             return {"converted": 0, "reason": str(exc)}
         if rows:
@@ -134,9 +142,26 @@ def convert(name, to_log) -> dict:
         if new_versions is not None:
             store.put_table(model.VERSIONS_TABLE, new_versions)
         revision = model.remember(name, store.get_state())
-    return {"converted": sum(1 for r in new_rows if isinstance(r, dict)
+    return {"converted": sum(1 for r in new_rows if isinstance(r, dict) and logged(r.get("channel"))
                              and r.get("gate_start") is not None),
             "revision": revision}
+
+
+#: Measured columns the viewer gates beside the markers, never log1p'd: used
+#: when the project's marker list cannot be read.
+_NOT_MARKERS = frozenset({"Area"})
+
+
+def _logged(name):
+    """Whether the log1p switch moves a column of project `name`: its markers
+    (the feature columns the adapters log1p), never a measured column."""
+    from plexora.server.models.project import Project
+
+    project = Project.find(name)
+    markers = frozenset(project.columns.markers) if project is not None and project.columns else frozenset()
+    if markers:
+        return lambda column: column in markers
+    return lambda column: column not in _NOT_MARKERS
 
 
 def on_expression_change(project, before, after):

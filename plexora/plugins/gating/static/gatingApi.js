@@ -64,6 +64,30 @@ class GatingApi {
     }
 
     /**
+     * Propagate gates (server/propagate.py): the switch set when `enabled` is
+     * given, then the dataset's latest gates put on this image where it has
+     * none of its own. Answers `{in_dataset, enabled, applied}`, `applied`
+     * being `{marker: the image it was set on}`; null when the request fails
+     * (the panel then opens on what is stored, as before).
+     */
+    async propagate(enabled = undefined) {
+        try {
+            const body = { datasource: this.datasource };
+            if (enabled !== undefined) body.enabled = Boolean(enabled);
+            const response = await fetch(this.url('plugins/gating/propagate'), {
+                method: 'POST',
+                headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+            if (!response.ok) return null;
+            return await response.json();
+        } catch (e) {
+            console.log("Error propagating gates", e);
+            return null;
+        }
+    }
+
+    /**
      * Where each gate came from: {marker: {method, status, confidence, ...}}.
      * An empty object when there is no provenance (or the request fails --
      * provenance only ever adds to what the panel shows).

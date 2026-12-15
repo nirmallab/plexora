@@ -117,3 +117,17 @@ def test_an_endpoint_a_float32_step_from_the_edge_is_the_edge():
     assert model._at_edge(math.log1p(4000.0), edge)
     assert not model._at_edge(edge * 0.999, edge)
     assert not model._at_edge(1.0, None)
+
+
+def test_a_gate_on_area_stays_in_its_own_units(name):
+    """log1p is applied to the markers alone: Area's gate is not moved (2026-12-14: 0-65536 read 0-11)."""
+    ds = local_handles(name)
+    model.set_gate(ds, "CD8", GATE, model.get_gate(ds, "CD8")["default_high"])
+    state = pickle.loads(model._store(name).get_state())
+    state.append({"channel": "Area", "gate_start": 0.0, "gate_end": 65536.0, "gate_active": False})
+    model._store(name).put_state(pickle.dumps(state, protocol=4))
+
+    features.apply(name, "X", True)
+    rows = _rows(name)
+    assert rows["Area"]["gate_start"] == 0.0 and rows["Area"]["gate_end"] == 65536.0
+    assert rows["CD8"]["gate_start"] == pytest.approx(math.log1p(GATE))

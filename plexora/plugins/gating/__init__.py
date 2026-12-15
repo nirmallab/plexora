@@ -14,7 +14,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261128_int061"
+VERSION = "20261215_propagate"
 
 
 def _blueprint():

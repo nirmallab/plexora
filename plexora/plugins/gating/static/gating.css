@@ -1286,6 +1286,7 @@
 #gate_marker_section[data-gate-mode="classifier"] #gate_planes,
 #gate_marker_section[data-gate-mode="classifier"] > .slider-auto-row,
 #gate_marker_section[data-gate-mode="classifier"] #gate_distribution_plot,
+#gate_marker_section[data-gate-mode="classifier"] #gate_propagate_line,
 #gate_marker_section[data-gate-mode="classifier"] #gate_plane_readout,
 #gate_marker_section[data-gate-mode="classifier"] #gate_qc_note,
 #gate_marker_section[data-gate-mode="classifier"] #gate_provenance,
@@ -1654,4 +1655,9 @@
 #csv_gating_list.is-drop-over {
     outline: 2px dashed var(--accent-channel);
     outline-offset: -4px;
+}
+
+/* Propagate gates: the classifier's quiet switch line, under the graph. */
+.gate-propagate-line {
+    margin-top: 2px;
 }
