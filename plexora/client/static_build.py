@@ -124,10 +124,12 @@ RELAY_URL = "wss://relay.plexoraapp.com"
 #: over https, WebSockets over wss (the relay), and to the loopback (a relay
 #: under `wrangler dev` too); images also from the loopback (a node's tiles);
 #: inline styles allowed (the app sets them everywhere); no plugins; the site
-#: framed by nobody but itself.
+#: framed by nobody but itself. Cloudflare's Web Analytics beacon, which
+#: Cloudflare adds to viewer.plexoraapp.com's pages, is the one script from
+#: elsewhere (it reports over https, which connect-src already allows).
 CSP = "; ".join((
     "default-src 'self'",
-    "script-src 'self' 'wasm-unsafe-eval' https://assets.plexoraapp.com blob:",
+    "script-src 'self' 'wasm-unsafe-eval' https://assets.plexoraapp.com https://static.cloudflareinsights.com blob:",
     "worker-src 'self' blob:",
     f"connect-src 'self' https: wss: {_LOOPBACK} ws://127.0.0.1:* ws://localhost:* blob: data:",
     f"img-src 'self' data: blob: https: {_LOOPBACK}",

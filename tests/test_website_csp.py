@@ -26,6 +26,8 @@ def test_the_policy_runs_no_inline_or_evaluated_script():
     policy = _directives()
     assert "'unsafe-inline'" not in policy["script-src"] and "'unsafe-eval'" not in policy["script-src"]
     assert "'wasm-unsafe-eval'" in policy["script-src"]
+    # Cloudflare's Web Analytics beacon, added by Cloudflare to the live site.
+    assert "https://static.cloudflareinsights.com" in policy["script-src"].split()
     assert policy["object-src"] == "'none'" and policy["base-uri"] == "'self'"
     # The app is a frame of its own loader: framed by itself, by no one else.
     assert policy["frame-ancestors"] == "'self'"
