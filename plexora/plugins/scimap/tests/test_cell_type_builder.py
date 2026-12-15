@@ -121,6 +121,11 @@ def test_a_strict_steps_advanced_box_is_for_the_graph_engine(monkeypatch):
     from plexora.plugins.scimap.server import advanced, install
 
     monkeypatch.setattr(install, "feature_one_phenotype", lambda: True)   # 0.1.38+, as in _gated
+    # And 0.1.38's sc.phenotype in the catalogue (before it, sc.phenotype was the classic engine, without
+    # thresholds); CI's lock can trail the release.
+    real = advanced.signature
+    monkeypatch.setattr(advanced, "signature", lambda key: (
+        (sorted(set(real(key)[0]) | {"thresholds"}), real(key)[1]) if key == "sc.phenotype" else real(key)))
 
     assert advanced.functions("celltypes", {"engine": "strict"})[0]["key"] == "sc.phenotype"
     assert advanced.functions("celltypes")[0]["key"] == "sc.phenotype"

@@ -29,6 +29,7 @@ Desktop only: on the website the page renders the desktop-app notice and runs
 nothing (`browser/routes.py` FEATURES["scimap.workspace"]).
 """
 
+import os
 from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
@@ -168,8 +169,11 @@ PLUGIN = Plugin(
     # a window over the tissue, opened from Cell Explorer or a UMAP step.
     # And the guide's provider (scimapGuideStore.js), so a guided analysis
     # that sends the user to the tissue carries on there and back.
-    viewer_scripts=("scimapViewerReturn.js", "scimapColormaps.js", "scimapPicker.js", "scimapPolar.js", "scimapScatterGL.js",
-                    "scimapFigureFile.js", "scimapEmbed.js", "scimapEmbedWindow.js", "scimapGuideStore.js"),
+    # None on the website: the notebook is desktop-only there, and every route these call answers 409
+    # desktop_only (server/routes.py `_desktop_only`). PLEXORA_BACKEND is set before plugins import (browser/boot.py).
+    viewer_scripts=() if os.environ.get("PLEXORA_BACKEND") == "browser" else (
+        "scimapViewerReturn.js", "scimapColormaps.js", "scimapPicker.js", "scimapPolar.js", "scimapScatterGL.js",
+        "scimapFigureFile.js", "scimapEmbed.js", "scimapEmbedWindow.js", "scimapGuideStore.js"),
     requires=Requires(),
     icon="chart-simple",
     order=60,
