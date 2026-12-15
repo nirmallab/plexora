@@ -424,16 +424,16 @@ wheels = [
 
 [[package]]
 name = "biocognia-markers"
-version = "0.2.8"
+version = "0.2.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "platformdirs" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/15/89/57d507d9ca2b698a97fab373bc6e72f6279717ea3aedcb97becf9b440d01/biocognia_markers-0.2.8.tar.gz", hash = "sha256:77b4743b6ec2d649b33601d38495fe4dd5d7b92aa1bce5f688ba05c405f16194", size = 2659277, upload-time = "2026-12-10T18:25:34.493Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d1/19/1e515bbafda5445ae34f8e833031f7dd2cd401fe982bc1f288ca29c4e89c/biocognia_markers-0.2.9.tar.gz", hash = "sha256:7756970d01a5e049ccf377de2bc14996903b1ff55cdf124df495a86158212fe8", size = 2694921, upload-time = "2026-12-15T03:46:39.8Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/75/a9/b0883e33f961b998ca3681f6f5e2e648c222accf3ba216f58de96a6fd328/biocognia_markers-0.2.8-py3-none-any.whl", hash = "sha256:d8d736b4f5a210b79845f3f819420615a6645c1df4485d3ce5b238084952ee3d", size = 1451132, upload-time = "2026-12-10T18:25:32.385Z" },
+    { url = "https://files.pythonhosted.org/packages/ef/4e/429b5211d2f62b5968e958bd44ff302456465a10bc679a33910e05f968b1/biocognia_markers-0.2.9-py3-none-any.whl", hash = "sha256:065e164dba17f06d8b144bcf9fd4491e8a424094d6e8cb39df14a5faf4599e2a", size = 1469216, upload-time = "2026-12-15T03:46:38.06Z" },
 ]
 
 [[package]]
@@ -3294,7 +3294,7 @@ wheels = [
 
 [[package]]
 name = "plexora"
-version = "0.0.66"
+version = "0.0.67"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -3390,7 +3390,7 @@ requires-dist = [
     { name = "anndata", specifier = ">=0.10" },
     { name = "biocognia", specifier = ">=0.1.5,<0.2" },
     { name = "biocognia-intelligence", specifier = ">=0.3.7,<0.4" },
-    { name = "biocognia-markers", specifier = ">=0.2.8,<0.3" },
+    { name = "biocognia-markers", specifier = ">=0.2.9,<0.3" },
     { name = "czifile", specifier = ">=2026.11.8" },
     { name = "flask", specifier = ">=3.1" },
     { name = "fsspec", specifier = ">=2024.12" },
