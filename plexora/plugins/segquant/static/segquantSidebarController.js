@@ -35,6 +35,8 @@
                 measure: { features: [], percentiles: false },
                 folder: "", outputs: null, ifExists: "keep", scope: "image", fileName: "", nameError: null, batch: null,
                 job: null, starting: false, used: null, using: false, useError: null,
+                // Measure a mask: the masks chosen, and what is wrong with each.
+                maskPath: "", nucleiPath: "", maskProblem: null, nucleiProblem: null, checkingMask: false, measureError: null,
             };
             this.images = new Map();
             this.timer = null;
@@ -201,6 +203,7 @@
                 modelPixelSize: s.modelPixelSize,
                 folder: s.folder, ifExists: s.ifExists, jobId: s.job?.id || null, used: s.used,
                 scope: s.scope, fileName: s.fileName, batchId: s.batch?.id || null,
+                maskPath: s.maskPath, nucleiPath: s.nucleiPath,
             };
             try { localStorage.setItem(this.storageKey, JSON.stringify(draft)); } catch (_) { /* full or off */ }
         }
@@ -212,12 +215,12 @@
             const s = this.state;
             for (const key of ["step", "modelId", "channels", "groupsEdit", "channelsEdited", "target",
                 "cellExpansion", "params", "paramsByModel", "previews", "show", "measure", "folder", "ifExists", "used",
-                "modelPixelSize", "scope", "fileName"]) {
+                "modelPixelSize", "scope", "fileName", "maskPath", "nucleiPath"]) {
                 if (draft[key] !== undefined && draft[key] !== null) s[key] = draft[key];
             }
             s.restoredJobId = draft.jobId || null;
             s.restoredBatchId = draft.batchId || null;
-            if (!this.pages.STEPS.includes(s.step)) s.step = "model";
+            if (!this.pages.STEPS.includes(s.step) && s.step !== "measure") s.step = "model";
         }
 
         // -- loading -----------------------------------------------------------------
@@ -234,6 +237,9 @@
                 this.state.project = { problems: [{ kind: "no-image", text: error.message }], channels: [] };
             }
             this.state.outputs = this.state.project?.outputs || null;
+            if (!this.state.maskPath && this.state.project?.mask) this.state.maskPath = this.state.project.mask;
+            if (this.state.maskPath) this.checkMask("cells");
+            if (this.state.nucleiPath) this.checkMask("nuclei");
             this.render();
             if (this.state.status?.setup?.state === "running") this.watchSetup();
             if (this.state.status?.ready) {
@@ -300,8 +306,9 @@
 
         refreshOutputs() {
             const s = this.state;
-            const name = s.scope === "dataset" ? null : s.fileName || null;
-            this.api.outputs(s.folder, name).then((out) => { s.outputs = out; s.nameError = null; this.render(); })
+            const measuring = s.step === "measure";
+            const name = s.scope === "dataset" && !measuring ? null : s.fileName || null;
+            this.api.outputs(s.folder, name, measuring).then((out) => { s.outputs = out; s.nameError = null; this.render(); })
                 .catch((error) => {
                     if (name) { s.nameError = error.message; this.render(); return; }
                     s.outputs = null; s.previewError = error.message; this.render();
@@ -548,11 +555,13 @@
         // -- steps and the page ----------------------------------------------------------------
 
         go(step) {
-            if (!this.pages.STEPS.includes(step)) return;
+            if (!this.pages.STEPS.includes(step) && step !== "measure") return;
             if (this.train?.open) this.train.close();
+            const was = this.state.step;
             this.state.step = step;
             this.state.folded = false;
-            if (step === "run") this.refreshOutputs();
+            // The Run page lists masks and a table, the Measure page the table alone.
+            if (step === "run" || step === "measure" || was === "measure") this.refreshOutputs();
             this.save();
             this.render();
             // Corrections are on while Review shows (segquantEdit.js), off elsewhere.
@@ -1038,6 +1047,90 @@
             } catch (error) {
                 if (this.licenceRefused(error)) return;
                 s.job = { state: "failed", error: error.message };
+            } finally {
+                s.starting = false;
+                this.render();
+            }
+        }
+
+        // -- Measure a mask ---------------------------------------------------------------------
+
+        /** A mask file, from Plexora's own file explorer, starting beside the image. */
+        async chooseMask(kind) {
+            const picker = window.PlexoraPathPicker || window.PlexoraFileExplorer;
+            if (!picker || typeof picker.pick !== "function") return;
+            const s = this.state;
+            const current = kind === "cells" ? s.maskPath : s.nucleiPath;
+            const image = s.project?.image || "";
+            const chosen = await picker.pick({
+                title: kind === "cells" ? "Choose the cell mask" : "Choose the nuclei mask",
+                description: "A label image the size of this image: each cell's pixels hold its id, 0 is background.",
+                select: "one", windowId: "segquant-mask",
+                start: current ? current.replace(/[\\/][^\\/]*$/, "") : image.replace(/[\\/][^\\/]*$/, ""),
+                accept: { files: [".tif", ".tiff"], datasets: ["zarr"] },
+                primary: "Use this mask",
+            });
+            const path = chosen ? (typeof chosen === "string" ? chosen : chosen.path || chosen[0]) : null;
+            if (path) this.setMask(kind, typeof path === "string" ? path : path.path);
+        }
+
+        setMask(kind, path) {
+            const s = this.state;
+            if (kind === "cells") { s.maskPath = path || ""; s.maskProblem = null; } else { s.nucleiPath = path || ""; s.nucleiProblem = null; }
+            s.measureError = null;
+            this.save();
+            this.render();
+            if (path) this.checkMask(kind);
+        }
+
+        /** Whether the server can measure it as this image's mask: said at once, not at Measure. */
+        async checkMask(kind) {
+            const s = this.state;
+            const path = kind === "cells" ? s.maskPath : s.nucleiPath;
+            if (!path) return;
+            s.checkingMask = true;
+            this.render();
+            let problem = null;
+            try {
+                problem = (await this.api.maskCheck(path))?.problem || null;
+            } catch (error) {
+                problem = error.message;
+            }
+            // Only the answer for the path still chosen.
+            if ((kind === "cells" ? s.maskPath : s.nucleiPath) === path) {
+                if (kind === "cells") s.maskProblem = problem; else s.nucleiProblem = problem;
+            }
+            s.checkingMask = false;
+            this.render();
+        }
+
+        async startMeasure() {
+            const s = this.state;
+            s.starting = true;
+            s.used = null;
+            s.useError = null;
+            s.measureError = null;
+            this.render();
+            const percentiles = s.measure.percentiles;
+            try {
+                s.job = await this.api.measure({
+                    cells: s.maskPath,
+                    nuclei: s.nucleiPath || null,
+                    folder: s.folder || null,
+                    ifExists: s.ifExists,
+                    name: s.fileName || null,
+                    measure: {
+                        features: ["morphology", ...s.measure.features.filter((f) => f !== "compartments" || s.nucleiPath)],
+                        statistics: ["mean", "sum"].concat(percentiles ? ["median"] : []),
+                        percentiles: percentiles ? [95] : null,
+                    },
+                });
+                s.batch = null;
+                this.save();
+                this.poll();
+            } catch (error) {
+                if (this.licenceRefused(error)) return;
+                s.measureError = error.message;
             } finally {
                 s.starting = false;
                 this.render();

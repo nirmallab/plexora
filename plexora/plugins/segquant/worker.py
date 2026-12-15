@@ -841,6 +841,11 @@ def run(folder: Path):
                     q.update(masks=str(store), maskLabel=label)
                 else:
                     q.update(cells=job.get("cells"), nuclei=job.get("nuclei"))
+                    # The person's own masks: what the run measured, never its
+                    # output (Plexora attaches, but never deletes or rewrites them).
+                    files["inputCells"] = job.get("cells")
+                    if job.get("nuclei"):
+                        files["inputNuclei"] = job["nuclei"]
                 # SCIMAP Pro saves the table beside the image by default now;
                 # Plexora writes it itself (format, folder, keep both or replace).
                 if _accepts(sm.im.quantify, "outputDir"):

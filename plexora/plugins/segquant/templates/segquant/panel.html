@@ -23,6 +23,10 @@
         <li><button type="button" class="sq-step" data-step="review"><span class="sq-dot">4</span><span class="sq-step-text"><span class="sq-step-name">Review</span><span class="sq-step-sub" data-sub="review">After the run</span></span></button></li>
     </ol>
 
+    {# A mask made elsewhere (or the project's own): measure it, no segmentation. #}
+    <button type="button" class="sq-quiet-link" data-step="measure"
+            title="Skip segmentation: measure every cell of a mask you already have"><span class="fas fa-ruler-combined" aria-hidden="true"></span> Have a mask? Measure it</button>
+
     <footer id="sq_footer" class="plx-panel-footer" aria-label="Previous and next step">
         <button type="button" class="plx-panel-shortcut" data-step-move="-1"
                 title="Previous step ([)"><kbd class="plx-kbd">[</kbd> Back</button>

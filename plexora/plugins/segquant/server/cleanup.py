@@ -12,7 +12,8 @@ What is never removed:
 - a file another project still reads (a mask or table it was pointed at);
 - for a run that did not finish, a planned file that was already there
   before it started: that file is the person's, the run never replaced it;
-- fine-tuned models (`kind: train`), which belong to no one project.
+- fine-tuned models (`kind: train`), which belong to no one project;
+- a mask a run was given to measure (`kind: measure`): the person's file.
 """
 
 from __future__ import annotations
@@ -23,6 +24,10 @@ import shutil
 from pathlib import Path
 
 _log = logging.getLogger(__name__)
+
+
+#: What a run writes; anything else in its files record is a count, a note or an input.
+OUTPUT_KINDS = ("cells", "nuclei", "masks", "store", "table")
 
 
 def _real(path) -> str:
@@ -49,14 +54,16 @@ def run_files(job: dict, spec: dict) -> list[str]:
     planned and was not there before it started."""
     from plexora.plugins.segquant.server import attach
 
-    files = dict(job.get("files") or {})
+    # The run's own outputs only: a mask it was given to measure (inputCells,
+    # inputNuclei) is the person's, and stays.
+    files = {k: v for k, v in (job.get("files") or {}).items() if k in OUTPUT_KINDS}
     if job.get("state") != "done":
         planned = spec.get("planned") or {}
         before = {_real(p) for p in planned.get("exists") or ()}
         for key, path in (planned.get("files") or {}).items():
             if key not in files and _real(path) not in before:
                 files[key] = path
-    out = [str(p) for p in files.values() if p]
+    out = [str(p) for p in files.values() if isinstance(p, str) and p]
     mask, _ = attach.mask_and_table({**job, "files": files})
     masks = [str(p) for k, p in files.items() if p and k in ("cells", "nuclei")] + ([mask] if mask else [])
     from plexora.server.utils.segmentation_pyramid import MODE_FILLED, MODE_OUTLINES, derived_output_path

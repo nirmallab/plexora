@@ -194,6 +194,7 @@
 
     function frame(c, step, body, foot) {
         const index = STEPS.indexOf(step);
+        if (index < 0) return sideFrame(c, OTHER_TITLES[step] || step, body, foot);
         const dots = h("ol", { class: "sq-dots", "aria-label": "Steps" }, STEPS.map((s, i) => h("li", {},
             h("button", { type: "button", class: `sq-dot-step${i < index ? " is-done" : i === index ? " is-current" : ""}`,
                 title: TITLES[s], "aria-label": TITLES[s], "aria-current": i === index ? "step" : null,
@@ -209,6 +210,27 @@
             h("div", { class: "sq-page-body" }, body),
             foot ? h("footer", { class: "sq-page-foot" }, foot) : null);
     }
+
+    const OTHER_TITLES = { measure: "Measure a mask" };
+
+    /** A page beside the four steps: its title and a way back to them, no dots. */
+    function sideFrame(c, title, body, foot) {
+        return h("div", { class: "sq-page-inner" },
+            h("header", { class: "sq-page-head" },
+                h("div", {},
+                    h("div", { class: "sq-page-count" }, h("button", { type: "button", class: "sq-back-link",
+                        onclick: () => c.go("model") }, icon("chevron-left"), h("span", { text: "Segment & Quantify" }))),
+                    h("h2", { class: "sq-page-title", text: title })),
+                h("button", { type: "button", class: "sq-icon-button", title: "Fold the page", "aria-label": "Fold the page",
+                    onclick: () => c.fold(true) }, icon("chevron-right"))),
+            h("div", { class: "sq-page-body" }, body),
+            foot ? h("footer", { class: "sq-page-foot" }, foot) : null);
+    }
+
+    /** The quiet way in to Measure a mask, under the steps' own content. */
+    const measureLink = (c) => h("button", { type: "button", class: "sq-quiet-link", onclick: () => c.go("measure"),
+        title: "Skip segmentation: measure every cell of a mask you already have" },
+    icon("ruler-combined"), h("span", { text: c.state.project?.mask ? "Measure this project's mask instead" : "Have a mask already? Measure it instead" }));
 
     // -- before the model: the licence, then the setup --------------------------------------
 
@@ -405,6 +427,8 @@
             body.push(collapse("gear", "Settings", Boolean(st.settingsOpen), () => { st.settingsOpen = !st.settingsOpen; c.render(); },
                 rows, changed ? `${changed} changed` : null, { flat: true }));
         }
+
+        body.push(measureLink(c));
 
         const pixel = [pixelMeta(c), modelScaleMeta(c)];
         const ready = model && model.installed;
@@ -670,7 +694,8 @@
      *  is typed in place. A dataset run names each image's files after it. */
     function saveCard(c, out) {
         const st = c.state;
-        const dataset = st.scope === "dataset";
+        // Measure a mask is this image's alone.
+        const dataset = st.scope === "dataset" && st.step !== "measure";
         const folderRow = h("div", { class: "sq-prow sq-save-row" },
             h("button", { type: "button", class: "sq-save-hit", onclick: () => c.chooseFolder(),
                 "data-tooltip": out?.folder || "Choose a folder" },
@@ -849,11 +874,13 @@
     }
 
     const STAGES = { starting: "Starting", segment: "Finding cells", export: "Writing masks", quantify: "Measuring cells", write: "Writing the table" };
-    const STAGE_ORDER = ["segment", "export", "quantify", "write"];
+    const RUN_STAGES = ["segment", "export", "quantify", "write"];
+    const MEASURE_STAGES = ["quantify", "write"];
 
-    function runningPage(c, job) {
+    function runningPage(c, job, step = "run") {
         const p = job.progress || {};
         const fraction = typeof p.fraction === "number" ? p.fraction : null;
+        const STAGE_ORDER = job.kind === "measure" ? MEASURE_STAGES : RUN_STAGES;
         const at = STAGE_ORDER.indexOf(job.stage);
         const body = [
             caption("play", "Running", pill(job.state === "queued" ? "Queued" : fraction === null ? "Working" : `${Math.round(fraction * 100)}%`)),
@@ -866,10 +893,87 @@
             job.message && job.message !== STAGES[job.stage] ? h("p", { class: "sq-note", text: job.message }) : null,
             h("p", { class: "sq-note", text: "You can leave this page; the run goes on." }),
         ];
-        return frame(c, "run", body, [
+        return frame(c, step, body, [
             meta("clock", [p.count !== undefined && p.total ? `${fmtCount(p.count)} of ${fmtCount(p.total)}` : null,
                 p.elapsed ? `${fmtSeconds(p.elapsed)} elapsed` : null].filter(Boolean).join(" · ") || "Starting"),
             button(job.cancelling ? "Stopping…" : "Cancel", () => c.cancelRun(), { lead: "xmark", disabled: Boolean(job.cancelling) }),
+        ]);
+    }
+
+    // -- Measure a mask: no segmentation, the table alone ------------------------------------------
+
+    /** One mask to measure: the file, Change, and what is wrong with it. */
+    function maskCard(c, kind) {
+        const st = c.state;
+        const path = kind === "cells" ? st.maskPath : st.nucleiPath;
+        const problem = kind === "cells" ? st.maskProblem : st.nucleiProblem;
+        const own = kind === "cells" && path && path === st.project?.mask;
+        if (!path) {
+            return h("button", { type: "button", class: "sq-add-box", onclick: () => c.chooseMask(kind) },
+                icon("plus"), h("span", { text: kind === "cells" ? "Choose the cell mask…" : "Add a nuclei mask (optional)" }));
+        }
+        return card("sq-list",
+            h("div", { class: "sq-prow sq-save-row" },
+                h("button", { type: "button", class: "sq-save-hit", onclick: () => c.chooseMask(kind), "data-tooltip": path },
+                    icon(kind === "cells" ? "draw-polygon" : "circle-dot", "sq-prow-icon"),
+                    h("span", { class: "sq-prow-name" },
+                        h("span", { class: "sq-save-label", text: kind === "cells" ? (own ? "This project's mask" : "Cell mask") : "Nuclei mask" }),
+                        h("span", { class: "sq-save-value is-path", text: baseName(path) })),
+                    icon("ellipsis", "sq-save-more")),
+                h("button", { type: "button", class: "sq-save-reset", title: kind === "cells" ? "Clear" : "Leave out the nuclei mask",
+                    "aria-label": "Clear", onclick: () => c.setMask(kind, "") }, icon("xmark"))),
+            problem ? h("div", { class: "sq-save-error", text: problem }) : null);
+    }
+
+    function measurePage(c) {
+        const st = c.state;
+        if (needsLicence(st)) return frame(c, "measure", licenceGate(c));
+        if (!st.status?.ready) return frame(c, "measure", setupView(c), setupFoot(c));
+        const job = st.job;
+        if (job?.kind === "measure" && !["done", "failed", "cancelled", "interrupted"].includes(job.state)) return runningPage(c, job, "measure");
+        const body = [];
+        body.push(h("p", { class: "sq-note", text: "No segmentation: every cell of a mask you already have is measured on this image, "
+            + "and the mask and its table become this project's. Your mask is read, never changed." }));
+        body.push(caption("draw-polygon", "Mask", info("A label image the size of this image: each cell's pixels hold its id, 0 is background. A TIFF, an OME-TIFF or a Zarr label image.")));
+        body.push(maskCard(c, "cells"));
+        if (st.project?.maskProblem && !st.maskPath) body.push(notice("", `This project's mask cannot be measured: ${st.project.maskProblem}`));
+        body.push(maskCard(c, "nuclei"));
+
+        const hasNuclei = Boolean(st.nucleiPath && !st.nucleiProblem);
+        body.push(rule());
+        body.push(caption("ruler-combined", "Measure", pill("Every channel")));
+        body.push(card("sq-list",
+            h("div", { class: "sq-prow is-fixed" }, icon("circle-check", "sq-prow-icon"),
+                h("span", { class: "sq-prow-name" }, h("span", { text: "Intensity, position, size" }), info("Mean and sum of every marker, the centroid, area and shape axes: always measured")),
+                h("span", { class: "sq-pill", text: "Always" })),
+            MEASURE.map(([id, text, help, i]) => {
+                const off = id === "compartments" && !hasNuclei;
+                return switchRow(i, text, help, st.measure.features.includes(id), (on) => c.toggleFeature(id, on),
+                    { disabled: off, title: off ? "Needs a nuclei mask" : null });
+            }),
+            switchRow("chart-simple", "Median and 95th percentile", "Exact per-cell median and 95th percentile of every marker",
+                st.measure.percentiles, (on) => c.setMeasure({ percentiles: on }))));
+
+        const out = st.outputs;
+        body.push(rule());
+        body.push(caption("folder-open", "Save"));
+        body.push(saveCard(c, out));
+        if (out?.readOnly) body.push(notice("", `${shortPath(out.readOnly)} cannot be written to, so the table goes to Plexora's folder.`));
+        if (out?.exists?.length) {
+            body.push(h("div", { class: "sq-subcap", text: "If the table is already there" }));
+            body.push(segmented([["keep", "Keep both", "copy"], ["replace", "Replace", "arrow-right-arrow-left"]], st.ifExists, (v) => c.set({ ifExists: v })));
+        }
+        if (job?.kind === "measure" && (job.state === "failed" || job.state === "interrupted")) {
+            body.push(notice("error", job.state === "interrupted" ? "The last measurement stopped before it finished." : `The last measurement failed: ${job.error || "no reason given"}`));
+        }
+        if (st.measureError) body.push(notice("error", st.measureError));
+        const blocking = (st.project?.problems || []).find((p) => ["no-image", "node", "multi", "approx"].includes(p.kind));
+        if (blocking) body.push(notice("error", blocking.text));
+        const ready = st.maskPath && !st.maskProblem && !st.nucleiProblem && !st.checkingMask;
+        return frame(c, "measure", body, [
+            button("Segment instead", () => c.go("model"), { lead: "chevron-left" }),
+            button(st.starting ? "Starting…" : "Measure", () => c.startMeasure(), { primary: true, lead: "play", trail: "chevron-right",
+                disabled: Boolean(blocking) || !ready || st.starting }),
         ]);
     }
 
@@ -896,6 +1000,7 @@
             return frame(c, "review", body, [button("Run", () => c.go("run"), { lead: "chevron-left" })]);
         }
         const f = job.files || {};
+        const measured = job.kind === "measure";
         const edits = c.edit?.s?.info?.jobId === job.id ? c.edit.s.info : null;
         const cellsNow = edits?.cells ?? f.cells_count;
         const waiting = edits && c.edit.s.jobId === job.id ? c.edit.s.pending.length : 0;
@@ -904,7 +1009,7 @@
             h("span", { class: "sq-hero-text" },
                 h("strong", { class: "sq-big-num", text: fmtCount(cellsNow) }),
                 h("span", { text: waiting ? `cells saved · ${waiting} change${waiting === 1 ? "" : "s"} not saved yet`
-                    : edits?.applied?.length ? "cells, after corrections" : "cells segmented and measured" }))));
+                    : edits?.applied?.length ? "cells, after corrections" : measured ? "cells measured" : "cells segmented and measured" }))));
         const px = f.pixel || {};
         if (px.units === "px") body.push(notice("", "In pixels: the image has no pixel size, and the nuclei could not give one."));
         else if (px.source === "estimated") body.push(notice("", `Pixel size estimated from the nuclei: ${Number(px.value).toPrecision(2)} µm (about ±20%).`));
@@ -912,7 +1017,12 @@
         const attached = job.attached || {};
         const reverted = attached.state === "reverted" || Boolean(edits?.reverted);
         const inProject = !reverted && (st.used === job.id || attached.state === "attached");
-        if (inProject) {
+        if (inProject && measured) {
+            const same = attached.previous?.mask && attached.previous.mask === f.inputCells;
+            body.push(notice("ok", same ? "The new table is this project's cell table now, with the same mask."
+                : attached.replaced ? "This mask and its table replaced the project's own; the old files are still on disk."
+                    : "This mask and its table are in this project now."));
+        } else if (inProject) {
             body.push(notice("ok", (attached.replaced ? "These replaced this project's mask and cell table; the old files are still on disk. " : "Added to this project. ")
                 + "Show the cells with Outlines or Filled under Cells, at the bottom of the sidebar."));
         } else if (!job.attached) {
@@ -929,8 +1039,12 @@
             body.push(card("sq-list", ["cells", "nuclei", "masks", "table"].filter((kind) => f[kind]).map((kind) => h("div", { class: "sq-file", title: f[kind] },
                 icon(kind === "table" ? "table-cells" : "draw-polygon", "sq-prow-icon"), h("span", { class: "sq-file-name", text: baseName(f[kind]) }),
                 h("button", { type: "button", class: "sq-icon-button", title: "Copy the path", "aria-label": "Copy the path",
-                    onclick: () => navigator.clipboard?.writeText(f[kind]) }, ricon("copy"))))));
-            if (inProject) body.push(...(c.edit?.reviewSection(ui) || []));
+                    onclick: () => navigator.clipboard?.writeText(f[kind]) }, ricon("copy")))),
+                // The mask it measured: the person's own, shown but never Plexora's to delete.
+                ["inputCells", "inputNuclei"].filter((kind) => f[kind]).map((kind) => h("div", { class: "sq-file", title: f[kind] },
+                    icon(kind === "inputCells" ? "draw-polygon" : "circle-dot", "sq-prow-icon"), h("span", { class: "sq-file-name", text: baseName(f[kind]) }),
+                    h("span", { class: "sq-pill", text: "Your mask", title: "Measured, not changed; Revert and Delete leave it" })))));
+            if (inProject && !measured) body.push(...(c.edit?.reviewSection(ui) || []));
         }
 
         body.push(rule());
@@ -944,10 +1058,10 @@
                 class: "sq-next-card", href: c.ctx.url(`plugins/scimap/notebook?${analysis}`),
                 title: dataset ? `Opens ${dataset.name}: all ${dataset.projects.length} images` : null,
             }, icon("chart-simple"), h("span", { text: dataset ? "Single-cell analysis · whole dataset" : "Single-cell analysis" })),
-            h("button", { type: "button", class: "sq-next-card", onclick: () => { c.state.job = null; c.go("model"); } },
-                icon("rotate-right"), h("span", { text: "Run again" })),
+            h("button", { type: "button", class: "sq-next-card", onclick: () => { c.state.job = null; c.go(measured ? "measure" : "model"); } },
+                icon("rotate-right"), h("span", { text: measured ? "Measure again" : "Run again" })),
             // Owner, 2026-12-13: Fine-tune model on the Review page too.
-            reverted ? null : h("button", { type: "button", class: "sq-next-card", onclick: () => c.train.show(),
+            reverted || measured ? null : h("button", { type: "button", class: "sq-next-card", onclick: () => c.train.show(),
                 title: "Box the cells the model got wrong, correct them, and train a copy of the model on them" },
             icon("graduation-cap"), h("span", { text: "Fine-tune the model" }))));
         // Revert, at the end (owner, 2026-12-13): a confirmation lists every file first.
@@ -963,5 +1077,5 @@
     }
 
     window.SegquantPages = { STEPS, h, icon, segmented, button, paramField, shown, fmtSeconds, fmtCount, shortPath, fineTuneButton,
-        render: { model: modelPage, preview: previewPage, run: runPage, review: reviewPage } };
+        render: { model: modelPage, preview: previewPage, run: runPage, review: reviewPage, measure: measurePage } };
 })();

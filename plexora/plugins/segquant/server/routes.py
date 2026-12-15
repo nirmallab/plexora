@@ -698,7 +698,96 @@ def planned_outputs():
         stem = project.clean_stem(body.get("name"))
     except ValueError as error:
         return _error(str(error))
-    return json_response(project.outputs(info["project"], info["image"], body.get("folder"), stem=stem))
+    return json_response(project.outputs(info["project"], info["image"], body.get("folder"), stem=stem,
+                                         table_only=bool(body.get("tableOnly"))))
+
+
+# -- measure a mask the person already has -------------------------------------------
+#
+# No segmentation: SCIMAP Pro's sm.im.quantify on the image and a mask made
+# elsewhere (or the one the project shows). The mask is the person's file: the
+# run writes the table alone, attaches the pair to the project as any run
+# does, and never rewrites, corrects or deletes the mask (attach.py,
+# edit.py, cleanup.py read it as files["inputCells"], an input).
+
+
+@segquant_bp.route("/api/mask_check", methods=["POST"])
+def mask_check():
+    """{ok, problem}: whether a path can be measured as this image's mask,
+    asked as soon as it is chosen so the page says so before Measure."""
+    body = _body()
+    try:
+        info = project.describe(_datasource(body))
+    except KeyError as error:
+        return _error(f"unknown project: {error}", 404)
+    problem = project.mask_problem(body.get("path"), info.get("size"))
+    return json_response({"ok": problem is None, "problem": problem})
+
+
+@segquant_bp.route("/api/measure", methods=["POST"])
+def measure():
+    refused = _unlicensed()
+    if refused is not None:
+        return refused
+    body = _body()
+    try:
+        info = project.describe(_datasource(body))
+    except KeyError as error:
+        return _error(f"unknown project: {error}", 404)
+    blocking = [p for p in info.get("problems", []) if p["kind"] in ("no-image", "node", "multi", "approx")]
+    if blocking:
+        return _error(blocking[0]["text"])
+    if runtime.python()[0] is None:
+        return _error("Segmentation is not set up.", 409, kind="NotSetUp", install=runtime.INSTALL_LINE)
+    masks = {}
+    for key, what in (("cells", "cell"), ("nuclei", "nuclei")):
+        value = str(body.get(key) or "").strip()
+        if not value:
+            continue
+        problem = project.mask_problem(value, info.get("size"))
+        if problem:
+            return _error(f"The {what} mask: {problem}" if key == "nuclei" else problem)
+        masks[key] = str(Path(value).expanduser())
+    if not masks.get("cells"):
+        return _error("Choose the cell mask to measure.")
+    try:
+        stem = project.clean_stem(body.get("name"))
+    except ValueError as error:
+        return _error(str(error))
+    job_id = jobs.submit(_measure_spec(info, body, masks, stem))
+    return json_response(jobs.get(job_id))
+
+
+def _measure_spec(info: dict, body: dict, masks: dict, stem: str | None) -> dict:
+    """A run that measures a given mask: the table alone, beside the image by default."""
+    planned = project.outputs(info["project"], info["image"], body.get("folder"), stem=stem, table_only=True)
+    measure = body.get("measure") or {}
+    features = [f for f in (measure.get("features") or ["morphology"])
+                if f != "compartments" or masks.get("nuclei")]
+    return {
+        "kind": "measure",
+        "segment": False,
+        "quantify": True,
+        "image": info["image"],
+        "markers": info["channels"],
+        "cells": masks["cells"],
+        "nuclei": masks.get("nuclei"),
+        "model": None,
+        "project": info["project"],
+        "label": f"measure-{time.strftime('%Y%m%d-%H%M%S')}",
+        "outputDir": planned["folder"],
+        "storeDir": planned["folder"],
+        "maskFormat": None,
+        "tableFormat": planned["tableFormat"],
+        "tableStem": planned["stem"],
+        "imageId": info["project"],
+        "replace": body.get("ifExists") == "replace",
+        "quantPixelSize": info.get("pixelSize"),
+        "features": features or ["morphology"],
+        "statistics": measure.get("statistics") or ["mean", "sum"],
+        "percentiles": measure.get("percentiles") or None,
+        "planned": planned,
+    }
 
 
 @segquant_bp.route("/api/run", methods=["POST"])

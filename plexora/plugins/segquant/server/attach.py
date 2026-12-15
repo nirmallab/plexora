@@ -70,7 +70,8 @@ def mask_and_table(job: dict) -> tuple[str | None, str | None]:
     mask = files.get("cells") or files.get("masks")
     if files.get("masks") and not files.get("cells"):
         mask = str(Path(files["masks"]) / "labels" / f"{job['label']}_cells")
-    return mask, files.get("table")
+    # A run that measured a mask it was given: that mask goes with its table.
+    return mask or files.get("inputCells"), files.get("table")
 
 
 def _notify(project_name: str, hard: bool = True):

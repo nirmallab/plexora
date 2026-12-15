@@ -889,3 +889,24 @@ button.sq-foot-meta.is-editable:focus-visible { outline: 2px solid var(--accent-
 .sq-train-tools > .sq-note { margin: 0; }
 .sq-train-name { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-muted); }
 .sq-train-input { width: 100%; height: 30px; box-sizing: border-box; }
+
+/* Measure a mask: the quiet way in (under the steps and on the Model page),
+   the page's way back, and the dashed box that chooses a mask. */
+.sq-quiet-link {
+    display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: 4px; padding: 2px 0;
+    border: 0; background: none; color: var(--text-muted); font-size: var(--panel-font-note); cursor: pointer;
+}
+.sq-quiet-link:hover, .sq-quiet-link:focus-visible { color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; }
+.sq-quiet-link > .svg-inline--fa, .sq-quiet-link > .fas { font-size: 10px; opacity: .8; }
+.sq-panel > .sq-quiet-link { margin: 0 0 0 4px; }
+.sq-back-link {
+    display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer;
+    color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit;
+}
+.sq-back-link:hover, .sq-back-link:focus-visible { color: var(--text-primary); }
+.sq-add-box {
+    display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 12px 14px;
+    border: 1px dashed var(--border-strong); border-radius: 10px; background: transparent; cursor: pointer;
+    color: var(--text-muted); font-size: var(--panel-font-meta);
+}
+.sq-add-box:hover, .sq-add-box:focus-visible { color: var(--text-primary); border-color: var(--accent-channel); }

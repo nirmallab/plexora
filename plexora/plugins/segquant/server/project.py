@@ -109,10 +109,66 @@ def describe(name: str) -> dict:
     out["pixelSize"] = size["value"] if size else None
     out["pixelSizeSource"] = size["source"] if size else None
     out["hasMask"] = bool(project.segmentation.requested)
+    # The mask the project shows, as the person's own file: what "Measure this
+    # mask" measures. None when there is none, or when it is not a file
+    # SCIMAP Pro can measure (polygons, a mask on a data node).
+    own = project.segmentation.source if project.segmentation else None
+    out["mask"] = None
+    out["maskProblem"] = None
+    if own:
+        problem = mask_problem(own, out.get("size"))
+        out["mask"] = None if problem else str(own)
+        out["maskProblem"] = problem
     out["hasTable"] = bool(data.table.available)
     out["outputs"] = outputs(name, out["image"])
     out["dataset"] = dataset_of(name)
     return out
+
+
+MASK_SUFFIXES = (".ome.tif", ".ome.tiff", ".tif", ".tiff")
+
+
+def _zarr(path: Path) -> bool:
+    return path.is_dir() and any((path / name).exists() for name in (".zarray", ".zgroup", ".zattrs", "zarr.json"))
+
+
+def mask_size(path: Path) -> tuple[int, int] | None:
+    """(width, height) of a TIFF label mask, read from its header; None when
+    the header does not say (a Zarr, an unreadable file)."""
+    try:
+        import tifffile
+
+        with tifffile.TiffFile(str(path)) as tif:
+            shape = tif.series[0].shape
+    except Exception:  # noqa: BLE001 - SCIMAP Pro reads it, and says what is wrong
+        return None
+    return (int(shape[-1]), int(shape[-2])) if len(shape) >= 2 else None
+
+
+def mask_problem(path, image_size=None) -> str | None:
+    """Why this file cannot be measured as a label mask of this image, or None.
+
+    A TIFF (OME-TIFF) or a Zarr label array on this computer, the image's size
+    when its header says so. Read from the header only, never the pixels."""
+    text = str(path or "").strip()
+    if not text:
+        return "Choose a mask file."
+    target = Path(text).expanduser()
+    if not target.is_absolute():
+        return "Give the mask's full path."
+    if not target.exists():
+        return f"There is no file at {target}."
+    if target.is_dir():
+        if not _zarr(target):
+            return "That is a folder, not a mask. Choose a TIFF, or a Zarr label image."
+        return None
+    if not target.name.lower().endswith(MASK_SUFFIXES):
+        return "A mask to measure is a TIFF (or OME-TIFF) of cell labels, or a Zarr label image."
+    size = mask_size(target)
+    if size and image_size and tuple(size) != tuple(int(v) for v in image_size):
+        return (f"The mask is {size[0]:,} × {size[1]:,} pixels and the image {int(image_size[0]):,} × "
+                f"{int(image_size[1]):,}: a mask must match its image pixel for pixel.")
+    return None
 
 
 def dataset_of(name: str) -> dict | None:
@@ -145,8 +201,9 @@ def clean_stem(name) -> str | None:
 
 
 def outputs(project: str, image: str, folder: str | None = None, fmt: dict | None = None,
-            stem: str | None = None) -> dict:
-    """The files a run writes, before it runs. `stem` replaces the image's name."""
+            stem: str | None = None, table_only: bool = False) -> dict:
+    """The files a run writes, before it runs. `stem` replaces the image's name.
+    `table_only`: a run that measures a mask it was given writes the table alone."""
     fmt = fmt or settings()
     default = image_stem(image)
     stem = stem or default
@@ -156,10 +213,12 @@ def outputs(project: str, image: str, folder: str | None = None, fmt: dict | Non
         fallback = str(chosen)
         chosen = fallback_folder(project)
     files = {}
-    if fmt["maskFormat"] in ("ome-tiff", "both"):
+    if table_only:
+        pass
+    elif fmt["maskFormat"] in ("ome-tiff", "both"):
         files["cells"] = str(chosen / f"{stem}_cells.ome.tif")
         files["nuclei"] = str(chosen / f"{stem}_nuclei.ome.tif")
-    if fmt["maskFormat"] in ("zarr", "both"):
+    if fmt["maskFormat"] in ("zarr", "both") and not table_only:
         files["masks"] = str(chosen / f"{stem}.masks.zarr")
     files["table"] = str(chosen / f"{stem}.{fmt['tableFormat']}")
     exists = [p for p in files.values() if Path(p).exists()]

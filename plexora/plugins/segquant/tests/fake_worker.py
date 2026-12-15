@@ -315,10 +315,16 @@ def run(folder):
             n += 1
         return path.parent / f"{stem_}_{n}.{suffix}"
 
-    cells = free(out / f"{stem}_cells.ome.tif")
-    nuclei = free(out / f"{stem}_nuclei.ome.tif")
-    tifffile.imwrite(cells, lab)
-    tifffile.imwrite(nuclei, lab)
+    measuring = job.get("segment") is False
+    if measuring:
+        # A run given a mask: measure it, write the table alone.
+        lab = np.asarray(tifffile.imread(job["cells"]))
+        cells = nuclei = None
+    else:
+        cells = free(out / f"{stem}_cells.ome.tif")
+        nuclei = free(out / f"{stem}_nuclei.ome.tif")
+        tifffile.imwrite(cells, lab)
+        tifffile.imwrite(nuclei, lab)
     ids = np.unique(lab[lab > 0])
     ys, xs = [], []
     for i in ids:
@@ -332,6 +338,9 @@ def run(folder):
     (folder / "job.seen.json").write_text(json.dumps(job))
     files = {"cells": str(cells), "nuclei": str(nuclei), "table": str(table), "cells_count": int(ids.size),
              "markers": job["markers"], "pixel": fake_pixel(job)}
+    if measuring:
+        files = {"table": str(table), "cells_count": int(ids.size), "markers": job["markers"],
+                 "inputCells": job["cells"], **({"inputNuclei": job["nuclei"]} if job.get("nuclei") else {})}
     status.update(state="done", stage="done", files=files)
     (folder / "status.json").write_text(json.dumps(status))
     (folder / "result.json").write_text(json.dumps({"state": "done", "files": files}))

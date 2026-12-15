@@ -144,6 +144,9 @@ def describe(job_id: str) -> dict:
 def _not_editable(job: dict) -> str | None:
     if reverted(job["id"]):
         return "This run was reverted."
+    if job.get("kind") == "measure":
+        # Corrections rewrite the mask in place: Plexora corrects only masks it made.
+        return "This mask is your own file; corrections are for masks Segment & Quantify made."
     if job.get("state") != "done":
         return "The run has not finished."
     attached = job.get("attached") or {}
