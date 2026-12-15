@@ -168,6 +168,10 @@ def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
             roles = {k: v for k, v in (info.get("roles") or {}).items() if k in ("cell_id", "x", "y") and v}
             api.update_project(name, table_src=str(table), roles=roles or None,
                                markers=written, metadata=[image_column], single_image=True)
+            try:
+                match_scale(name, project)
+            except Exception:  # noqa: BLE001 -- the piece stands; the viewer asks how to read its values
+                log.warning("the scale of %s was not matched to %s", name, project, exc_info=True)
             out[piece] = name
             made.append(name)
         except Exception:  # noqa: BLE001 -- the split stands; the piece stays on its image's project
@@ -177,6 +181,70 @@ def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
             _dataset_for(document, made)
         except Exception:  # noqa: BLE001 -- the projects stand outside a dataset
             log.warning("the piece projects were not filed in a dataset", exc_info=True)
+    return out
+
+
+def _kind(project) -> str:
+    """`raw`, `logged`, `scaled` or `unclear`: what the matrix `project` reads holds as stored, from a sample."""
+    from plexora.api import features
+    from plexora.api.records import values_kind
+
+    try:
+        return values_kind(features.sample(project, project.feature_source, 2000))
+    except Exception:  # noqa: BLE001 -- unreadable: nothing is assumed
+        return "unclear"
+
+
+def match_scale(name, parent, *, copied=True) -> bool | None:
+    """Put piece project `name` on its image's scale: the numbers its image's project shows, so a gate or a
+    threshold said on one means the same on the other. A piece's table holds the working file's raw
+    intensities (`write_table`) while its image may show them logged (a `log` layer, or log1p on read): read
+    as they stood, a piece showed 2441 where its image showed 7.8 (2026-12-15). The piece reads its values
+    with log1p when its image shows logged values and its own are raw, and as they are otherwise; the choice
+    is confirmed when the image's was (a person chose it), else the viewer asks it.
+
+    `copied`: the piece's gates are its image's, copied with it and so already on the scale it is put on --
+    the plugins are not told (gating would convert them a second time). False for a piece whose gates were
+    set on it as it read before (`repair`): told, so they move with the change. Returns the piece's log1p
+    switch, or None when either matrix cannot be told (nothing changed: the viewer asks)."""
+    from plexora.api import features
+    from plexora.server.models.project import Project
+
+    mine, theirs = Project.find(name), Project.find(parent)
+    if mine is None or theirs is None or not mine.has_table or not theirs.has_table:
+        return None
+    own = _kind(mine)
+    if own not in ("raw", "logged"):
+        return None
+    shown = "logged" if theirs.log_transformed else _kind(theirs)
+    if shown not in ("raw", "logged"):
+        return None
+    log = shown == "logged" and own == "raw"
+    confirm = "features" in set(theirs.confirmed)
+    if not copied:
+        features.apply(name, features_log=log, confirm=confirm)
+        return log
+
+    def _set(record):
+        record = record.with_log_transform(log)
+        return record.with_confirmed(("features",)) if confirm else record
+
+    Project.mutate(name, _set)
+    features.reload_if_loaded(name)
+    return log
+
+
+def repair(pieces) -> dict:
+    """`{piece project: log1p switch}` for piece projects made before `match_scale` (`{piece project: its
+    image's project}`) whose matrix nobody confirmed: put on their image's scale, their gates moved with it."""
+    from plexora.server.models.project import Project
+
+    out = {}
+    for name, parent in (pieces or {}).items():
+        mine = Project.find(name)
+        if mine is None or "features" in set(mine.confirmed):
+            continue
+        out[name] = match_scale(name, parent, copied=False)
     return out
 
 

@@ -27,6 +27,7 @@
         "active_tool_panels": {},
         "active_tool_scripts": [],
         "active_tool_styles": [],
+        "ask_tool": "",
         "available_tools": [],
         "base_url": "",
         "client_node": "",
@@ -263,6 +264,7 @@
         "active_tool_panels": {},
         "active_tool_scripts": [],
         "active_tool_styles": [],
+        "ask_tool": "",
         "available_tools": [
           {
             "icon": "table-cells",
@@ -577,7 +579,7 @@
         "/client/src/js/views/chatPanel.js?v=20261123_chat_hidden",
         "/client/src/js/services/agentBridge.js?v=20261127_tutorials",
         "/client/src/js/services/launchContext.js?v=20261005_bridge",
-        "/client/src/js/main.js?v=20261115_timeline"
+        "/client/src/js/main.js?v=20261215_ask_tool"
       ],
       "status": 200,
       "styles": [
@@ -622,6 +624,7 @@
         "active_tool_styles": [
           "/plugins/cell_explorer/static/cell_explorer.css?v=20261212_arrowsworker"
         ],
+        "ask_tool": "",
         "available_tools": [
           {
             "icon": "table-cells",
@@ -977,7 +980,7 @@
         "/client/src/js/views/chatPanel.js?v=20261123_chat_hidden",
         "/client/src/js/services/agentBridge.js?v=20261127_tutorials",
         "/client/src/js/services/launchContext.js?v=20261005_bridge",
-        "/client/src/js/main.js?v=20261115_timeline"
+        "/client/src/js/main.js?v=20261215_ask_tool"
       ],
       "status": 200,
       "styles": [

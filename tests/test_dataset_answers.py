@@ -120,3 +120,99 @@ def test_the_panel_says_whose_answers_it_used(client, tmp_path):
     client.post("/A/requirements", json=ANSWER)
     body = client.get("/B/tools/gating/panel").get_json()
     assert body.get("answered_from") == "A"
+
+
+# -- answer by answer (2026-12-15) ---------------------------------------------
+#
+# One image of a dataset set up (its matrix, its log switch), the next one opened
+# from the dataset strip read its own values unlogged and was not asked: it had
+# confirmed its cell id, and a sample that had answered anything borrowed nothing.
+
+
+def test_a_sample_that_gave_some_answers_borrows_the_ones_it_never_gave(client, tmp_path):
+    _cohort(tmp_path)
+    client.post("/B/requirements", json={"roles": {"cell_id": "Area"}, "confirm": ["role:cell_id"]})
+    client.post("/A/requirements", json=ANSWER)
+
+    client.get("/B/requirements")
+    after = Project.load("B")
+    assert after.roles.cell_id == "Area"                      # its own, kept
+    assert after.roles.x == "X_centroid" and after.roles.y == "Y_centroid"
+    assert list(after.dataset.columns.markers) == ["CD3"]
+    assert {"role:x", "role:y", "markers"} <= set(after.confirmed)
+
+
+def test_the_matrix_and_its_log_switch_are_borrowed_together(client, tmp_path):
+    _cohort(tmp_path)
+    client.post("/A/requirements", json={**ANSWER, "features_log": True,
+                                         "confirm": [*ANSWER["confirm"], "features"]})
+    assert Project.load("A").log_transformed
+    assert not Project.load("B").log_transformed
+
+    client.get("/B/requirements")
+    after = Project.load("B")
+    assert after.log_transformed
+    assert "features" in after.confirmed
+
+
+def test_a_borrowed_log_switch_is_told_to_the_plugins(client, tmp_path, monkeypatch):
+    from plexora.api import features
+
+    told = []
+    monkeypatch.setattr(features, "tell_plugins", lambda name, before, after: told.append((name, before, after)))
+    _cohort(tmp_path)
+    client.post("/A/requirements", json={**ANSWER, "features_log": True,
+                                         "confirm": [*ANSWER["confirm"], "features"]})
+    told.clear()
+    client.get("/B/requirements")
+    assert told and told[-1][0] == "B"
+    assert told[-1][1]["features_log"] is False and told[-1][2]["features_log"] is True
+
+
+def test_the_position_answers_are_borrowed_together_or_not_at_all(client, tmp_path):
+    _cohort(tmp_path)
+    client.post("/B/requirements", json={"roles": {"x": "Y_centroid"}, "confirm": ["role:x"]})
+    client.post("/A/requirements", json=ANSWER)
+
+    client.get("/B/requirements")
+    after = Project.load("B")
+    assert after.roles.x == "Y_centroid"
+    assert "role:y" not in after.confirmed                     # never half of A's pair
+    assert "markers" in after.confirmed                        # the rest still borrowed
+
+
+def test_a_sample_that_gave_every_answer_borrows_nothing(client, tmp_path):
+    _cohort(tmp_path)
+    client.post("/B/requirements", json=ANSWER)
+    client.post("/A/requirements", json=ANSWER)
+    body = client.get("/B/tools/gating/panel").get_json()
+    assert body.get("answered_from") is None
+
+
+# -- a page opened on a tool asks first ----------------------------------------
+
+
+def _page_data(client, path):
+    import json
+    import re
+
+    html = client.get(path).get_data(as_text=True)
+    found = re.search(r"passVariablesToFrontend\((\{.*?\})\);", html, re.S)
+    assert found, "no page data"
+    return json.loads(found.group(1))
+
+
+def test_a_tool_in_the_address_with_a_guess_open_is_opened_by_the_page(client, tmp_path):
+    _cohort(tmp_path)
+    data = _page_data(client, "/A?tool=gating")
+    assert data["active_tool"] == ""
+    assert data["ask_tool"] == "gating"
+
+
+def test_a_tool_in_the_address_with_nothing_open_is_drawn_by_the_server(client, tmp_path):
+    _cohort(tmp_path)
+    confirm = [r["key"] for r in client.get("/A/tools/gating/requirements").get_json()["confirm"]]
+    client.post("/A/requirements", json={"confirm": confirm})
+    data = _page_data(client, "/A?tool=gating")
+    assert data["active_tool"] == "gating"
+    assert data["ask_tool"] == ""

@@ -204,6 +204,9 @@ def template_data(**values):
         # installed at once, and which of them apply depends on the
         # datasource, so neither can be a process-wide flag.
         'active_tool': '',
+        # A tool the address asked for that the page opens itself, so its open
+        # questions are asked first (image_viewer).
+        'ask_tool': '',
         'available_tools': [],
         # Tools whose rows belong to the View menu rather than Tools -- core's
         # Rotate and Flip (server/core_tools.py). Split server-side by
@@ -717,6 +720,17 @@ def image_viewer(datasource):
     active_tool = requested_tool if any(p.name == requested_tool for p in ready) else ''
 
     active = next((p for p in ready if p.name == active_tool), None)
+    # A requested tool with a question still open -- an answer the predictor
+    # guessed and nobody confirmed, which `ready` does not count -- is opened by
+    # the page as from the Tools menu (`ask_tool`, main.js), so the question is
+    # put before the panel. Drawn here, it opened on the guess: the dataset strip
+    # and the notebook's "Gate in the image viewer" carry `?tool=gating` to the
+    # next sample, which then read its matrix unlogged and nobody was asked
+    # (2026-12-15). The page's own borrowing from its dataset happens there too
+    # (tool_routes._with_dataset_answers).
+    ask_tool = ''
+    if active is not None and active.requires.unconfirmed_from(project):
+        ask_tool, active_tool, active = active.name, '', None
 
     # Layer sections are not tools and do not go through any of the above.
     # They are part of what the viewer is for this sample, so they are
@@ -767,6 +781,7 @@ def image_viewer(datasource):
             # HD only when it does not (main.js).
             image_streamed=image_streamed(project),
             active_tool=active_tool,
+            ask_tool=ask_tool,
             available_tools=[p.describe() for p in offered if p.menu == 'tools'],
             view_tools=[p.describe() for p in offered if p.menu == 'view'],
             active_tool_scripts=tool_scripts,

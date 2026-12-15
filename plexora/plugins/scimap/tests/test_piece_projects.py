@@ -257,3 +257,67 @@ def test_the_viewer_opens_on_the_pieces_own_projects(library, monkeypatch):
     assert held["name"] == "Run" + pieceprojects.DATASET_SUFFIX and len(held["projects"]) == 2
     # A piece asked for by name opens there.
     assert notebooks.show_in_viewer("nb_x", None, project=made["img_s2"])["project"] == made["img_s2"]
+
+
+def test_a_piece_is_read_on_its_images_scale(library):
+    """2026-12-15: the image showed its values logged; the piece, a table of raw intensities read as it stood,
+    showed 2441 where the image showed 7.8, and the gates copied from the image meant nothing there."""
+    from plexora.api import features
+    from plexora.plugins.gating.server import model
+    from plexora.server.models.project import Project
+
+    parent, frame = _parent(library)
+    features.apply(parent, features_log=True, confirm=True)
+    model.set_gate(api.project_data(parent), "CD3", 6.0, 20.0)
+    path = _working(library, frame)
+    renamed = {"img_s1": "img", "img_s2": "img"}
+    document = {"context": {"kind": "dataset", "name": "Run", "projects": [parent]}}
+    work = {"path": str(path), "images": ["img_s1", "img_s2"], "image_pieces": renamed, "image_column": "imageid",
+            "cell_column": "CellID", "x_column": "X_centroid", "y_column": "Y_centroid"}
+
+    made = pieceprojects.make(document, work, renamed)
+    for name in made.values():
+        piece = Project.load(name)
+        assert piece.log_transformed                                   # raw values, read with log1p as the image
+        assert "features" in piece.confirmed                           # the image's choice was a person's
+        # The copied gate is on the scale it is read on now: never converted a second time.
+        assert model.active_gates(api.project_data(name))["CD3"][0] == pytest.approx(6.0)
+
+
+def test_a_piece_of_an_image_shown_as_stored_is_read_as_stored(library):
+    from plexora.server.models.project import Project
+
+    parent, frame = _parent(library)
+    path = _working(library, frame)
+    renamed = {"img_s1": "img", "img_s2": "img"}
+    document = {"context": {"kind": "dataset", "name": "Run", "projects": [parent]}}
+    work = {"path": str(path), "images": ["img_s1", "img_s2"], "image_pieces": renamed, "image_column": "imageid",
+            "cell_column": "CellID", "x_column": "X_centroid", "y_column": "Y_centroid"}
+    made = pieceprojects.make(document, work, renamed)
+    for name in made.values():
+        piece = Project.load(name)
+        assert not piece.log_transformed
+        assert "features" not in piece.confirmed                       # nobody chose: the viewer asks
+
+
+def test_repair_moves_a_pieces_own_gates_with_its_scale(library):
+    from plexora.api import features
+    from plexora.plugins.gating.server import model
+    from plexora.server.models.project import Project
+
+    parent, frame = _parent(library)
+    path = _working(library, frame)
+    renamed = {"img_s1": "img", "img_s2": "img"}
+    document = {"context": {"kind": "dataset", "name": "Run", "projects": [parent]}}
+    work = {"path": str(path), "images": ["img_s1", "img_s2"], "image_pieces": renamed, "image_column": "imageid",
+            "cell_column": "CellID", "x_column": "X_centroid", "y_column": "Y_centroid"}
+    made = pieceprojects.make(document, work, renamed)
+    # As made before: the image then logged on read, the piece's gate set on its raw values.
+    features.apply(parent, features_log=True, confirm=True)
+    piece = made["img_s1"]
+    model.set_gate(api.project_data(piece), "CD3", 400.0, 1e9)
+
+    assert pieceprojects.repair({piece: parent}) == {piece: True}
+    assert Project.load(piece).log_transformed and "features" in Project.load(piece).confirmed
+    assert model.active_gates(api.project_data(piece))["CD3"][0] == pytest.approx(np.log1p(400.0), rel=1e-4)
+    assert pieceprojects.repair({piece: parent}) == {}                 # confirmed now: left alone

@@ -108,8 +108,11 @@ PROBE_CONFIG = {
             "columns": {"markers": ["DNA"], "metadata": ["CellID", "X", "Y"]},
             "singleImage": True,
         },
+        # `features` too: the matrix it reads is a guess until confirmed, and a
+        # page asked for a tool with a guess open opens it through the form
+        # (page_routes `ask_tool`).
         "confirmed": ["markers", "role:cell_id", "role:x", "role:y",
-                      "role:image_id"],
+                      "role:image_id", "features"],
         # One spatial layer, so a plugin that is a LAYER SECTION rather than a
         # tool has something to mount against. Without it the transcripts
         # section is correctly absent and this golden would record its absence

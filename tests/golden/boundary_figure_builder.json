@@ -27,6 +27,7 @@
         "active_tool_panels": {},
         "active_tool_scripts": [],
         "active_tool_styles": [],
+        "ask_tool": "",
         "available_tools": [],
         "base_url": "",
         "client_node": "",
@@ -413,6 +414,7 @@
           "/plugins/figure_builder/static/figureTutorials.js?v=20261208_plugin_css"
         ],
         "active_tool_styles": [],
+        "ask_tool": "",
         "available_tools": [
           {
             "icon": "images",
@@ -875,7 +877,7 @@
         "/client/src/js/views/chatPanel.js?v=20261123_chat_hidden",
         "/client/src/js/services/agentBridge.js?v=20261127_tutorials",
         "/client/src/js/services/launchContext.js?v=20261005_bridge",
-        "/client/src/js/main.js?v=20261115_timeline"
+        "/client/src/js/main.js?v=20261215_ask_tool"
       ],
       "status": 200,
       "styles": [
@@ -955,6 +957,7 @@
         "active_tool_styles": [
           "/plugins/figure_builder/static/figure_builder.css?v=20261208_plugin_css"
         ],
+        "ask_tool": "",
         "available_tools": [
           {
             "icon": "images",
@@ -1459,7 +1462,7 @@
         "/client/src/js/views/chatPanel.js?v=20261123_chat_hidden",
         "/client/src/js/services/agentBridge.js?v=20261127_tutorials",
         "/client/src/js/services/launchContext.js?v=20261005_bridge",
-        "/client/src/js/main.js?v=20261115_timeline"
+        "/client/src/js/main.js?v=20261215_ask_tool"
       ],
       "status": 200,
       "styles": [

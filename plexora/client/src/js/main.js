@@ -179,6 +179,22 @@ window.PlexoraLoadProgress?.watch(datasource, window.__plexoraReady);
  * open on this sample does not stop the layers being restored, and a layer
  * that no longer exists does not stop the cells being drawn the way they were.
  */
+/**
+ * The tool the address asked for (`?tool=`) while a question about this sample
+ * is still open (page_routes `ask_tool`): opened as from the Tools menu, so the
+ * requirements form comes first and the panel after it. Before the carry-over,
+ * whose quiet reopen of the same tool would skip it rather than ask.
+ */
+async function openAskedTool() {
+    const name = window.flaskVariables?.ask_tool;
+    if (!name || !window.PlexoraToolLoader?.openTool) return;
+    try {
+        await window.PlexoraToolLoader.openTool(name, null, { started: true });
+    } catch (error) {
+        console.error(`main: "${name}" could not be opened`, error);
+    }
+}
+
 async function restoreCarriedState() {
     const carried = window.PlexoraCarryOver?.current?.();
     if (!carried || !__plexora.viewerSidebar) return;
@@ -381,6 +397,7 @@ window.PlexoraCarryOver?.take?.(datasource);
 // `__plexoraReady`: a sample that arrives with nothing to restore must not
 // wait on this, and a restore that fails must not make the boot look failed.
 window.__plexoraReady
+    .then(() => openAskedTool())
     .then(() => restoreCarriedState())
     .catch((error) => console.error("main: carrying the previous sample over failed", error));
 
