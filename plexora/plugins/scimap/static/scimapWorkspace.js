@@ -2512,9 +2512,16 @@ window.ScimapWorkspace = (function () {
             this.toast("That column came with the data; open it in Cell Explorer from the viewer.");
         }
 
+        /** The projects the viewer opens on: those the cells are on, so after Separate samples each piece's own,
+         *  whose dataset the viewer walks (server: images.viewer_projects); the notebook's own before Prepare. */
+        viewerProjects() {
+            const own = (this.view.viewer_projects || []).filter(Boolean);
+            return own.length ? own : this.view.notebook.context.projects;
+        }
+
         openViewer(options) {
-            const context = this.view.notebook.context;
-            const project = context.kind === "dataset" ? (this.lastProject || context.projects[0]) : context.projects[0];
+            const projects = this.viewerProjects();
+            const project = projects.includes(this.lastProject) ? this.lastProject : projects[0];
             if (this.askImageFirst(project)) return;
             this.leaveReturn();
             this.go(this.viewerHref(project, options && options.tool ? "tool=" + options.tool : ""));
@@ -2533,7 +2540,7 @@ window.ScimapWorkspace = (function () {
             }
             if (context.kind === "dataset") {
                 items.push({ label: "Open a project in the viewer", heading: true });
-                context.projects.forEach((p) => items.push({ label: p, icon: "image", onSelect: () => {
+                this.viewerProjects().forEach((p) => items.push({ label: p, icon: "image", onSelect: () => {
                     this.lastProject = p;
                     this.leaveReturn();
                     this.go(this.viewerHref(p, ""));

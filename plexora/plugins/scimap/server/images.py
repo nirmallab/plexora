@@ -203,6 +203,21 @@ def shows(document, work, project) -> list:
     return list(info.get("shows") or ([info["primary"]] if info.get("primary") else []))
 
 
+def viewer_projects(document, work) -> list:
+    """The viewer projects the table's cells are on: each image's own project, and after Separate samples each
+    piece's own (pieceprojects.py), never the image it was cut from. What the viewer opens on and walks
+    (2026-12-15: gating in the viewer opened the parent image, whose dataset strip walked 2 images, not the 4
+    pieces gated). The notebook's own projects when the table maps to none (before Prepare)."""
+    context = [str(p) for p in ((document or {}).get("context") or {}).get("projects") or []]
+    if not (work or {}).get("exists", True):
+        return context
+    try:
+        mapped = list(dict.fromkeys(str(s["project"]) for s in image_scope(document, work) if s.get("project")))
+    except Exception:  # noqa: BLE001 -- a mapping that cannot be read: the notebook's own projects
+        return context
+    return mapped or context
+
+
 def table_scope(document, work) -> dict:
     """`{value: project}` for every value that has a project."""
     return {e["value"]: e["project"] for e in build(document, work)["entries"] if e["project"]}

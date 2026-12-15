@@ -228,3 +228,32 @@ def test_deleting_the_notebook_deletes_its_piece_projects(library):
     assert parent in api.list_projects()                                   # the image's own project stays
     assert sorted(r["name"] for r in out["library"]["removed"] if r["kind"] == "project") == sorted(made.values())
     assert not [d for d in api.list_datasets() if d["name"].endswith(pieceprojects.DATASET_SUFFIX)]
+
+
+def test_the_viewer_opens_on_the_pieces_own_projects(library, monkeypatch):
+    """2026-12-15: gating in the viewer after Separate samples opened the image the pieces were cut from, whose
+    dataset strip walked the 2 images, not the 4 pieces. The viewer opens on, and walks, the pieces' projects."""
+    parent, frame = _parent(library)
+    path = _working(library, frame)
+    renamed = {"img_s1": "img", "img_s2": "img"}
+    document = {"context": {"kind": "dataset", "id": "d", "name": "Run", "projects": [parent]}}
+    work = {"path": str(path), "images": ["img_s1", "img_s2"], "image_pieces": renamed, "image_column": "imageid",
+            "cell_column": "CellID", "x_column": "X_centroid", "y_column": "Y_centroid", "exists": True,
+            "image_counts": {"img_s1": 120, "img_s2": 180}}
+    # Before the split, or before Prepare: the notebook's own projects.
+    assert images.viewer_projects(document, {"exists": False}) == [parent]
+    made = pieceprojects.make(document, work, renamed)
+    work = {**work, "piece_projects": made}
+    assert images.viewer_projects(document, work) == [made["img_s1"], made["img_s2"]]
+
+    from plexora.plugins.scimap.server import notebooks
+
+    monkeypatch.setattr(notebooks.store, "load", lambda _id: {**document, "cells": [], "working": work})
+    monkeypatch.setattr(notebooks, "work_of", lambda _doc, _data: work)
+    opened = notebooks.show_in_viewer("nb_x", None)["project"]
+    assert opened in made.values()
+    # The project it opens is in the pieces' dataset, which the viewer's strip walks.
+    held = next(d for d in api.list_datasets() if opened in d["projects"])
+    assert held["name"] == "Run" + pieceprojects.DATASET_SUFFIX and len(held["projects"]) == 2
+    # A piece asked for by name opens there.
+    assert notebooks.show_in_viewer("nb_x", None, project=made["img_s2"])["project"] == made["img_s2"]

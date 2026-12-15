@@ -757,7 +757,11 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
                for d in document.get("deleted") or [] if d.get("cell", {}).get("tool") in tools.TOOLS]
     from plexora.plugins.scimap.server import subsets
 
+    from plexora.plugins.scimap.server import images as _images
+
     out = {"notebook": {**document, "cells": cells, "deleted": deleted}, "working": _public_work(work),
+           # The projects the viewer opens on: a piece's own after Separate samples (images.viewer_projects).
+           "viewer_projects": _images.viewer_projects(document, work),
            "data": _data_view(document),
            # Clustering's suggested names, per column: the one lookup every legend and table reads.
            "names": _names_view(notebook_id, document),
@@ -4845,7 +4849,10 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
                                    np.flatnonzero(chosen))
         selection = True
     context = document["context"]
-    projects = list(context["projects"])
+    # The projects the cells are on (a piece's own after Separate samples), which the viewer opens on and walks;
+    # the overlay is drawn on those and on the notebook's own.
+    viewer = _images.viewer_projects(document, work)
+    projects = list(dict.fromkeys([*viewer, *context["projects"]]))
     # Each project's cells are the rows whose image value its image shows
     # (the registry), not the rows whose value happens to equal its name.
     shown_by_project = {}
@@ -4895,14 +4902,15 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
     else:
         overlay.put(record)
     from_image = _images.project_of(document, work, image) if image is not None else None
+    candidates = viewer or projects
     if project and project in projects:
         target = project
     elif from_image in projects:
         target = from_image
     elif selection:
-        target = _project_with_most_selected(record, projects, _images.table_scope(document, work))
+        target = _project_with_most_selected(record, candidates, _images.table_scope(document, work))
     else:
-        target = ctx.last_viewed(projects) if context["kind"] == "dataset" else projects[0]
+        target = ctx.last_viewed(candidates) if context["kind"] == "dataset" or len(candidates) > 1 else candidates[0]
     if record is not None and target not in shown_by_project:
         info = _images.build(document, work)["projects"].get(target) or {}
         if info.get("status") == "unresolved":
@@ -6099,15 +6107,22 @@ def overlay_column(notebook_id, column, cell_id=None) -> dict:
     document, work = _embedding_work(notebook_id, cell_id)
     if not any(c["name"] == column and c.get("kind") == "category" for c in work.get("columns") or []):
         raise RunError("invalid_input", f"{column} is not a label column.")
+    from plexora.plugins.scimap.server import images as _images
+
     context = document["context"]
+    # Drawn on the projects the cells are on (a piece's own) and the notebook's own.
+    projects = list(dict.fromkeys([*_images.viewer_projects(document, work), *context["projects"]]))
+    shown_by_project = {}
+    for shown in _images.image_scope(document, work):
+        shown_by_project.setdefault(shown["project"], []).append(shown["name"])
     record = {"notebook_id": notebook_id, "cell_id": None, "path": work["path"],
-              "image_column": work.get("image_column") or "imageid",
-              "cell_column": work.get("cell_column"), "projects": list(context["projects"]),
+              "image_column": work.get("image_column") or "imageid", "images_by_project": shown_by_project,
+              "cell_column": work.get("cell_column"), "projects": projects,
               "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
               "title": column, "column": column, "focus": None, "kind": "labels",
               "data_id": MAIN, "workspace": _file_workspace(work["path"]), "colors": _column_colors(work, column)}
     overlay.put(record)
-    for project in context["projects"]:
+    for project in projects:
         try:
             from plexora import api
 
