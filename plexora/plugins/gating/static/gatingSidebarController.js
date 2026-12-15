@@ -331,7 +331,10 @@ class GatingSidebarController {
      * restores them before any module's gates), so this lands on top of them,
      * and a reopened panel keeps what the user did since. Not while an agent
      * holds the view: it set the view up itself, and its lease gives the
-     * user's back.
+     * user's back. Not on a sample walked onto with Prev/Next either
+     * (services/carryOver.js): the channels on screen are the ones the user
+     * had on the last sample, in the colours they gave them, the gated
+     * marker's among them -- the start would put the palette over them.
      */
     stageChannels() {
         if (!this._stagePending || !this._shown || !this.gateMarker) return;
@@ -339,6 +342,7 @@ class GatingSidebarController {
         if (!sidebar || !Array.isArray(sidebar.channelSlots) || !sidebar.channelSlots.length) return;
         this._stagePending = false;
         if (window.PlexoraAgentBridge?.hasLease?.()) return;
+        if (sidebar.channelsCarried) return;
         const isChannel = (name) => Boolean(name)
             && Boolean(this.ctx.dataset?.image?.has?.(this.dataLayer.getFullChannelName(name)));
         while (sidebar.channelSlots.length < 2) {

@@ -1006,6 +1006,26 @@ await check("a marker the restore selects after the start takes slot 2; after a 
     assert.equal(sidebar.channelSlots[1].name, "CD8", "the user's pick ended the staging");
 });
 
+await check("no start on a sample walked onto: the carried channels and colours stay", async () => {
+    const slots = [slot(0, "DNA", { enabled: true, colorHex: "#00ffff", userColorChanged: true }),
+                   slot(1, "CD3", { enabled: true, colorHex: "#00ff00", userColorChanged: true }),
+                   slot(2, "CD8", { enabled: true, colorHex: "#ff00ff", userColorChanged: true }),
+                   slot(3, "", { visible: false })];
+    const { self, sidebar } = panel({ slots, stage: true });
+    sidebar.channelsCarried = true;
+    // The user's rows; a review's supporting channels are its own (transient).
+    const mine = () => plain(sidebar.channelSlots.slice(0, 3));
+    const before = mine();
+    // The default marker, then the carried one (applyCarryState).
+    self.setGateMarker("CD4", { syncSlot: false });
+    self.setGateMarker("CD8", { force: true, syncSlot: false });
+    assert.deepEqual(mine(), before);
+    assert.equal(self._stagePending, false);
+    // A pick of the user's on this sample mirrors into slot 2 as always.
+    self.setGateMarker("Ki67");
+    assert.equal(sidebar.channelSlots[1].name, "Ki67");
+});
+
 await check("no start while an agent holds the view", async () => {
     const { self, sidebar } = panel({ stage: true });
     leased = true;

@@ -476,6 +476,10 @@ class ViewerSidebar {
         // Empty unless a Prev/Next click put one there -- see
         // services/carryOver.js.
         const carriedChannels = this.carriedChannels(savedChannels);
+        // Read by a tool that would set its own channels up on open
+        // (Thresholding's stageChannels): on a walk the ones on screen are the
+        // user's, carried with their colours, and stay.
+        this.channelsCarried = !launchChannels.length && carriedChannels.length > 0;
 
         // Suppressed while restoring: applySavedChannels/a module's own apply-from-saved
         // reuse the same setters live edits use, which otherwise schedule an autosave on

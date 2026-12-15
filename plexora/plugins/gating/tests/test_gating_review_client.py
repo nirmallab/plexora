@@ -61,6 +61,7 @@ CHECKS = [
     "over what was there",
     "the start waits for the panel to be shown and a marker chosen",
     "a marker the restore selects after the start takes slot 2; after a pick it does not",
+    "no start on a sample walked onto: the carried channels and colours stay",
     "no start while an agent holds the view",
 ]
 
