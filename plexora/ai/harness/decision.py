@@ -61,6 +61,7 @@ others start (`Scheduler.stagger_first`), so it is written once.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 import uuid
@@ -1022,7 +1023,10 @@ class DecisionRun:
         if not self._ping_affordable():
             return False
         with self._lock:
-            shared = time.monotonic() - self._task_called.get(request.task, 0.0)
+            # A task no lane has called yet has no warm entry to share. (Not 0.0: a
+            # runner booted minutes ago has a monotonic clock below KEEP_WARM_AFTER_S.)
+            called = self._task_called.get(request.task)
+            shared = math.inf if called is None else time.monotonic() - called
         if lane.last_final:
             if shared < KEEP_WARM_AFTER_S or self.prefix_tokens < KEEP_WARM_MIN_TOKENS:
                 return False

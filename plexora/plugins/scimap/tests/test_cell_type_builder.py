@@ -64,6 +64,8 @@ def _gated(monkeypatch, markers):
     from plexora.plugins.scimap.server import install
 
     monkeypatch.setattr(install, "supports", lambda feature: True)
+    # The SCIMAP Pro 0.1.38+ route, whatever version is installed (CI's lock can trail the release).
+    monkeypatch.setattr(install, "feature_one_phenotype", lambda: True)
     monkeypatch.setattr(gates, "_rows_of", lambda project: ([{"channel": m} for m in markers], True, "r"))
     return {"context": {"projects": ["a"]}, "cells": []}
 
@@ -115,8 +117,10 @@ def test_settings_reach_the_run_labels_and_the_knowledge_base_switch():
     assert phenostep.context_of(p) == "Lymphoma" and phenostep.context_of({"tissue": "Tonsil"}) == "Tonsil"
 
 
-def test_a_strict_steps_advanced_box_is_for_the_graph_engine():
-    from plexora.plugins.scimap.server import advanced
+def test_a_strict_steps_advanced_box_is_for_the_graph_engine(monkeypatch):
+    from plexora.plugins.scimap.server import advanced, install
+
+    monkeypatch.setattr(install, "feature_one_phenotype", lambda: True)   # 0.1.38+, as in _gated
 
     assert advanced.functions("celltypes", {"engine": "strict"})[0]["key"] == "sc.phenotype"
     assert advanced.functions("celltypes")[0]["key"] == "sc.phenotype"

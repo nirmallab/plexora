@@ -40,6 +40,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 import threading
 import time
 from pathlib import Path
@@ -1034,6 +1035,13 @@ def start_sweeping():
     """The sweep now and every SWEEP_EVERY_SECONDS, in one daemon thread per process."""
     global _sweeper
     if _sweeper is not None:
+        return
+    if sys.platform == "emscripten":
+        # The browser build has no threads: sweep once, at load.
+        try:
+            sweep()
+        except Exception:  # noqa: BLE001 - tried again at the next load
+            _log.exception("segquant: sweeping kept masks failed")
         return
 
     def loop():

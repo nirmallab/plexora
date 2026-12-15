@@ -16,6 +16,8 @@ module.exports = {
             assert: require.resolve('assert/'),
             fs: false,
             process: require.resolve('process/browser.js'),
+            // mockttp (Karma) requires it for form bodies, which no test sends; webpack 5 has no polyfill.
+            querystring: false,
             stream: require.resolve('stream-browserify'),
             util: require.resolve('util/'),
             zlib: require.resolve('browserify-zlib')

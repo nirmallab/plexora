@@ -1,6 +1,8 @@
 const webpackConfig = require('./webpack.config');
 delete webpackConfig.entry;
-delete webpackConfig.output;
+// The tests load the app's dist/vendor_bundle.js too: a chunk global of their own keeps the two webpack
+// runtimes apart (shared, the app's runtime takes the test bundle's chunks: "__webpack_require__.O is not a function").
+webpackConfig.output = { chunkLoadingGlobal: 'webpackChunkKarmaTests' };
 
 // Moccked test server of Mockttp
 const SERVER = "http://localhost:8765";
