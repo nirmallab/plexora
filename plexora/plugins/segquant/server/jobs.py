@@ -262,10 +262,11 @@ def _batch_path(batch_id: str) -> Path:
     return _batches() / f"{batch_id}.json"
 
 
-def save_batch(batch_id: str, dataset: dict, job_ids: list[str], skipped: list[dict], started_from: str):
+def save_batch(batch_id: str, dataset: dict, job_ids: list[str], skipped: list[dict], started_from: str,
+               kind: str = "segment"):
     _batches().mkdir(parents=True, exist_ok=True)
     record = {"id": batch_id, "dataset": dataset, "jobs": job_ids, "skipped": skipped,
-              "startedFrom": started_from, "createdAt": time.time()}
+              "startedFrom": started_from, "createdAt": time.time(), "kind": kind}
     _batch_path(batch_id).write_text(json.dumps(record, indent=1), encoding="utf-8")
 
 

@@ -739,6 +739,8 @@ def measure():
         return _error(blocking[0]["text"])
     if runtime.python()[0] is None:
         return _error("Segmentation is not set up.", 409, kind="NotSetUp", install=runtime.INSTALL_LINE)
+    if body.get("scope") == "dataset":
+        return _measure_dataset(info, body)
     masks = {}
     for key, what in (("cells", "cell"), ("nuclei", "nuclei")):
         value = str(body.get(key) or "").strip()
@@ -756,6 +758,55 @@ def measure():
         return _error(str(error))
     job_id = jobs.submit(_measure_spec(info, body, masks, stem))
     return json_response(jobs.get(job_id))
+
+
+def _dataset_masks(info: dict) -> list[dict]:
+    """Each image of the project's dataset with the mask a dataset Measure
+    reads: its own project's (`project.describe`'s `mask`), or why it has none."""
+    out = []
+    for name in (info.get("dataset") or {}).get("projects") or []:
+        try:
+            other = info if name == info["project"] else project.describe(name)
+        except KeyError:
+            out.append({"project": name, "mask": None, "problem": "The project is gone."})
+            continue
+        blocking = [p for p in other.get("problems", []) if p["kind"] in ("no-image", "node", "multi", "approx")]
+        problem = (blocking[0]["text"] if blocking else other.get("maskProblem")
+                   or (None if other.get("mask") else "It has no mask."))
+        out.append({"project": name, "mask": None if problem else other.get("mask"), "problem": problem,
+                    "info": other})
+    return out
+
+
+@segquant_bp.route("/api/dataset_masks")
+def dataset_masks():
+    """{images: [{project, mask, problem}]}: what Measure on the whole dataset would read."""
+    try:
+        info = project.describe(_datasource())
+    except KeyError as error:
+        return _error(f"unknown project: {error}", 404)
+    if not info.get("dataset"):
+        return _error("This image is not in a dataset.")
+    return json_response({"images": [{k: v for k, v in row.items() if k != "info"} for row in _dataset_masks(info)]})
+
+
+def _measure_dataset(info: dict, body: dict):
+    """Measure every image of the dataset with its own project's mask, one
+    after another, each table beside its image and attached to its project.
+    An image without a mask that can be measured is left out, with the reason.
+    A nuclei mask is one image's, so a dataset Measure takes none."""
+    batch_id = jobs.new_batch_id()
+    body = dict(body, batch=batch_id, name=None)
+    job_ids, skipped = [], []
+    for row in _dataset_masks(info):
+        if row["problem"]:
+            skipped.append({"project": row["project"], "reason": row["problem"]})
+            continue
+        job_ids.append(jobs.submit(_measure_spec(row["info"], body, {"cells": row["mask"]}, None)))
+    if not job_ids:
+        return _error("No image of this dataset has a mask to measure.", skipped=skipped)
+    jobs.save_batch(batch_id, info["dataset"], job_ids, skipped, started_from=info["project"], kind="measure")
+    return json_response(jobs.batch(batch_id))
 
 
 def _measure_spec(info: dict, body: dict, masks: dict, stem: str | None) -> dict:
@@ -787,6 +838,7 @@ def _measure_spec(info: dict, body: dict, masks: dict, stem: str | None) -> dict
         "statistics": measure.get("statistics") or ["mean", "sum"],
         "percentiles": measure.get("percentiles") or None,
         "planned": planned,
+        "batch": body.get("batch"),
     }
 
 

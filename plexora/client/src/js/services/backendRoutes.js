@@ -38,6 +38,7 @@
   {"class": "python", "endpoint": "qc.artifacts_regions_write", "methods": ["POST"], "pattern": "^\\/plugins\\/qc\\/artifacts\\/regions\\/write$"},
   {"class": "python", "endpoint": "scimap.licence_connect", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/licence\\/connect$"},
   {"class": "python", "endpoint": "scimap.licence_install", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/licence\\/install$"},
+  {"class": "python", "endpoint": "segquant.dataset_masks", "methods": ["GET"], "pattern": "^\\/plugins\\/segquant\\/api\\/dataset_masks$"},
   {"class": "python", "endpoint": "gating.classifier_cell_at", "methods": ["GET"], "pattern": "^\\/plugins\\/gating\\/classifier\\/cell_at$"},
   {"class": "python", "endpoint": "gating.classifier_discard", "methods": ["POST"], "pattern": "^\\/plugins\\/gating\\/classifier\\/discard$"},
   {"class": "python", "endpoint": "gating.get_gated_cell_ids", "methods": ["GET"], "pattern": "^\\/plugins\\/gating\\/get_gated_cell_ids$"},

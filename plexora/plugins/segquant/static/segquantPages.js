@@ -720,8 +720,7 @@
      *  is typed in place. A dataset run names each image's files after it. */
     function saveCard(c, out) {
         const st = c.state;
-        // Measure a mask is this image's alone.
-        const dataset = st.scope === "dataset" && st.step !== "measure";
+        const dataset = st.scope === "dataset" && Boolean(datasetOf(st));
         const folderRow = h("div", { class: "sq-prow sq-save-row" },
             h("button", { type: "button", class: "sq-save-hit", onclick: () => c.chooseFolder(),
                 "data-tooltip": out?.folder || "Choose a folder" },
@@ -738,7 +737,7 @@
             nameRow = h("div", { class: "sq-prow is-fixed sq-save-row" }, icon("signature", "sq-prow-icon"),
                 h("span", { class: "sq-prow-name" }, h("span", { class: "sq-save-label", text: "Name" }),
                     h("span", { class: "sq-save-value", text: "Each image's own" })),
-                info("Each image's masks and table are named after the image"));
+                info(st.step === "measure" ? "Each image's table is named after the image" : "Each image's masks and table are named after the image"));
         } else if (st.editName) {
             const input = h("input", { class: "sq-inline-input sq-save-input", type: "text", spellcheck: "false",
                 value: out?.stem || "", "aria-label": "File name",
@@ -848,19 +847,19 @@
             h("span", { class: "sq-batch-state", text: "Left out" }))));
     }
 
-    function batchPage(c, batch) {
+    function batchPage(c, batch, step = "run") {
         const runs = batch.runs || [];
         const done = runs.filter((r) => ["done", "failed", "cancelled", "interrupted"].includes(r.state)).length;
         const running = runs.find((r) => r.state === "running");
         const fraction = runs.length ? (done + (running?.progress?.fraction || 0)) / runs.length : 0;
         const body = [
-            caption("images", "Running on the dataset", pill(`${done} of ${runs.length}`)),
+            caption("images", batch.kind === "measure" ? "Measuring the dataset" : "Running on the dataset", pill(`${done} of ${runs.length}`)),
             h("div", { class: "sq-progress" }, h("div", { class: "sq-progress-bar", style: { width: `${Math.round(fraction * 100)}%` } })),
             batchRows(c, batch),
             (batch.skipped || []).length ? h("p", { class: "sq-note", text: `${batch.skipped.length} left out: hover one for the reason.` }) : null,
             h("p", { class: "sq-note", text: "One image at a time. You can leave this page; the runs go on." }),
         ];
-        return frame(c, "run", body, [
+        return frame(c, step, body, [
             meta("images", batch.dataset?.name || "Dataset"),
             button("Cancel all", () => c.cancelBatch(), { lead: "xmark" }),
         ]);
@@ -879,7 +878,8 @@
         const stage = now ? (STAGES[now.stage] || RUN_STATE[now.state] || "Running") : null;
         const title = now ? `Image ${at + 1} of ${runs.length} · ${stage.toLowerCase()}` : `${finished} of ${runs.length} done · starting the next`;
         const total = runs.length ? (finished + (fraction || 0)) / runs.length : 0;
-        return h("button", { type: "button", class: "sq-batch-strip", title: "See every image of this dataset run", onclick: () => c.go("run") },
+        return h("button", { type: "button", class: "sq-batch-strip", title: "See every image of this dataset run",
+            onclick: () => c.go(batch.kind === "measure" ? "measure" : "run") },
             icon("spinner", "fa-spin sq-batch-strip-icon"),
             h("span", { class: "sq-batch-strip-text" },
                 h("strong", { text: title + (fraction !== null ? ` · ${Math.round(fraction * 100)}%` : "") }),
@@ -957,16 +957,42 @@
         if (needsLicence(st)) return frame(c, "measure", licenceGate(c));
         if (!st.status.ready) return frame(c, "measure", setupView(c), setupFoot(c));
         const job = st.job;
+        if (st.batch && !st.batch.finished && st.batch.kind === "measure") return batchPage(c, st.batch, "measure");
         if (job?.kind === "measure" && !["done", "failed", "cancelled", "interrupted"].includes(job.state)) return runningPage(c, job, "measure");
+        const dataset = datasetOf(st);
+        const whole = Boolean(dataset) && st.scope === "dataset";
         const body = [];
-        body.push(h("p", { class: "sq-note", text: "No segmentation: every cell of a mask you already have is measured on this image, "
-            + "and the mask and its table become this project's. Your mask is read, never changed." }));
-        body.push(caption("draw-polygon", "Mask", info("A label image the size of this image: each cell's pixels hold its id, 0 is background. A TIFF, an OME-TIFF or a Zarr label image.")));
-        body.push(maskCard(c, "cells"));
-        if (st.project?.maskProblem && !st.maskPath) body.push(notice("", `This project's mask cannot be measured: ${st.project.maskProblem}`));
-        body.push(maskCard(c, "nuclei"));
+        body.push(h("p", { class: "sq-note", text: whole
+            ? "No segmentation: each image's own mask is measured on it, and each table becomes its image's. The masks are read, never changed."
+            : "No segmentation: every cell of a mask you already have is measured on this image, "
+                + "and the mask and its table become this project's. Your mask is read, never changed." }));
+        if (dataset) {
+            body.push(caption("images", "Measure", info(`${dataset.name}: every image with a mask of its own, one after another. Each table is added to its own image.`)));
+            body.push(segmented([["image", "This image", "image"], ["dataset", `Whole dataset · ${dataset.projects.length}`, "images"]],
+                whole ? "dataset" : "image", (v) => c.setScope(v)));
+            body.push(rule());
+        }
+        body.push(caption("draw-polygon", whole ? "Masks" : "Mask", info("A label image the size of its image: each cell's pixels hold its id, 0 is background. A TIFF, an OME-TIFF or a Zarr label image.")));
+        let measurable = 0;
+        if (whole) {
+            const images = st.datasetMasks;
+            measurable = (images || []).filter((x) => x.mask).length;
+            const out = (images || []).filter((x) => !x.mask);
+            body.push(card("sq-list sq-batch",
+                h("div", { class: "sq-prow is-fixed" }, icon("draw-polygon", "sq-prow-icon"),
+                    h("span", { class: "sq-prow-name" }, h("span", { text: "Each image's own mask" })),
+                    h("span", { class: "sq-pill", text: images ? `${measurable} of ${images.length}` : "Checking…" })),
+                out.map((x) => h("div", { class: "sq-batch-row is-skipped", title: x.problem },
+                    icon("ban", "sq-batch-icon"), h("span", { class: "sq-batch-name", text: x.project }),
+                    h("span", { class: "sq-batch-state", text: "Left out" })))));
+            if (out.length) body.push(h("p", { class: "sq-note", text: `${out.length} left out: hover one for the reason. Add a mask to an image to include it.` }));
+        } else {
+            body.push(maskCard(c, "cells"));
+            if (st.project?.maskProblem && !st.maskPath) body.push(notice("", `This project's mask cannot be measured: ${st.project.maskProblem}`));
+            body.push(maskCard(c, "nuclei"));
+        }
 
-        const hasNuclei = Boolean(st.nucleiPath && !st.nucleiProblem);
+        const hasNuclei = !whole && Boolean(st.nucleiPath && !st.nucleiProblem);
         body.push(rule());
         body.push(caption("ruler-combined", "Measure", pill("Every channel")));
         body.push(card("sq-list",
@@ -976,7 +1002,7 @@
             MEASURE.map(([id, text, help, i]) => {
                 const off = id === "compartments" && !hasNuclei;
                 return switchRow(i, text, help, st.measure.features.includes(id), (on) => c.toggleFeature(id, on),
-                    { disabled: off, title: off ? "Needs a nuclei mask" : null });
+                    { disabled: off, title: off ? (whole ? "Needs a nuclei mask: measure one image at a time" : "Needs a nuclei mask") : null });
             }),
             switchRow("chart-simple", "Median and 95th percentile", "Exact per-cell median and 95th percentile of every marker",
                 st.measure.percentiles, (on) => c.setMeasure({ percentiles: on }))));
@@ -986,20 +1012,21 @@
         body.push(caption("folder-open", "Save"));
         body.push(saveCard(c, out));
         if (out?.readOnly) body.push(notice("", `${shortPath(out.readOnly)} cannot be written to, so the table goes to Plexora's folder.`));
-        if (out?.exists?.length) {
-            body.push(h("div", { class: "sq-subcap", text: "If the table is already there" }));
+        if (out?.exists?.length || whole) {
+            body.push(h("div", { class: "sq-subcap", text: whole ? "If an image's table is already there" : "If the table is already there" }));
             body.push(segmented([["keep", "Keep both", "copy"], ["replace", "Replace", "arrow-right-arrow-left"]], st.ifExists, (v) => c.set({ ifExists: v })));
         }
-        if (job?.kind === "measure" && (job.state === "failed" || job.state === "interrupted")) {
+        if (st.batch?.finished && st.batch.kind === "measure") body.push(batchSummary(c, st.batch));
+        else if (job?.kind === "measure" && (job.state === "failed" || job.state === "interrupted")) {
             body.push(notice("error", job.state === "interrupted" ? "The last measurement stopped before it finished." : `The last measurement failed: ${job.error || "no reason given"}`));
         }
         if (st.measureError) body.push(notice("error", st.measureError));
         const blocking = (st.project?.problems || []).find((p) => ["no-image", "node", "multi", "approx"].includes(p.kind));
         if (blocking) body.push(notice("error", blocking.text));
-        const ready = st.maskPath && !st.maskProblem && !st.nucleiProblem && !st.checkingMask;
+        const ready = whole ? measurable > 0 : st.maskPath && !st.maskProblem && !st.nucleiProblem && !st.checkingMask;
         return frame(c, "measure", body, [
             button("Segment instead", () => c.go("model"), { lead: "chevron-left" }),
-            button(st.starting ? "Starting…" : "Measure", () => c.startMeasure(), { primary: true, lead: "play", trail: "chevron-right",
+            button(st.starting ? "Starting…" : whole ? `Measure ${measurable} image${measurable === 1 ? "" : "s"}` : "Measure", () => c.startMeasure(), { primary: true, lead: "play", trail: "chevron-right",
                 disabled: Boolean(blocking) || !ready || st.starting }),
         ]);
     }

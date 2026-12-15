@@ -172,3 +172,62 @@ def test_table_only_outputs_name_no_mask(tmp_path):
     out = project.outputs("p", str(tmp_path / "img.ome.tif"), fmt={"maskFormat": "both", "tableFormat": "h5ad"},
                           table_only=True)
     assert out["files"] == {"table": str(tmp_path / "img.h5ad")}
+
+
+def _dataset(root, mask_for_second=True):
+    from plexora.server.models import datasets as registry
+    from tests.agent_fixtures import make_synthetic_project
+
+    made = make_synthetic_project(root, "synth2", mask=False, table=False, size=SIZE, seed=1)
+    make_synthetic_project(root, "synth3", mask=False, table=False, size=SIZE, seed=2)
+    registry.create("trio", projects=["synth", "synth2", "synth3"])
+    return made
+
+
+def test_measure_on_the_dataset_reads_each_images_own_mask(client, tmp_path):  # noqa: F811
+    from plexora import paths
+
+    c, made = client
+    _dataset(paths.data_root())
+    # synth and synth2 get masks of their own (each by a Measure of one image); synth3 has none.
+    mine = write_mask(tmp_path / "a", "synth_cells.tif")
+    theirs = write_mask(tmp_path / "b", "synth2_cells.tif")
+    measured(c, mine)
+    reply = c.post("/plugins/segquant/api/measure", json={"datasource": "synth2", "cells": str(theirs)})
+    wait_attached(c, reply.get_json()["id"])
+    listing = c.get("/plugins/segquant/api/dataset_masks?datasource=synth").get_json()["images"]
+    assert [(x["project"], x["mask"]) for x in listing] == [("synth", str(mine)), ("synth2", str(theirs)), ("synth3", None)]
+    assert listing[2]["problem"] == "It has no mask."
+    before = digest(mine), digest(theirs)
+
+    batch = measure(c, scope="dataset", cells="ignored", nuclei="ignored",
+                    measure={"features": ["morphology", "compartments"]}).get_json()
+    assert batch["kind"] == "measure" and batch["dataset"]["name"] == "trio"
+    assert [r["project"] for r in batch["runs"]] == ["synth", "synth2"]
+    assert batch["skipped"] == [{"project": "synth3", "reason": "It has no mask."}]
+    for run in batch["runs"]:
+        done = wait_attached(c, run["id"], seconds=60)
+        assert done["state"] == "done" and done["kind"] == "measure", done
+    final = c.get(f"/plugins/segquant/api/batches/{batch['id']}").get_json()
+    assert final["finished"] and final["state"] == "done"
+    by_project = {r["project"]: r for r in final["runs"]}
+    assert by_project["synth"]["files"]["inputCells"] == str(mine)
+    assert by_project["synth2"]["files"]["inputCells"] == str(theirs)
+    for run in final["runs"]:
+        spec = jobs._read(jobs.root() / run["id"] / "job.json")  # noqa: SLF001
+        # Each image's own mask and name; no nuclei, so no compartments.
+        assert spec["nuclei"] is None and spec["features"] == ["morphology"] and spec["batch"] == batch["id"]
+        assert Path(run["files"]["table"]).name.startswith(Path(spec["image"]).name.split(".")[0])
+    assert (digest(mine), digest(theirs)) == before
+
+
+def test_a_dataset_with_no_masks_is_refused(client):  # noqa: F811
+    from plexora import paths
+
+    c, _ = client
+    _dataset(paths.data_root())
+    reply = measure(c, scope="dataset")
+    assert reply.status_code == 400
+    body = reply.get_json()
+    assert body["error"] == "No image of this dataset has a mask to measure."
+    assert [x["project"] for x in body["skipped"]] == ["synth", "synth2", "synth3"]

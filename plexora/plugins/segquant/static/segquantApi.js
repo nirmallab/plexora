@@ -70,6 +70,7 @@
             run: (body) => send("POST", "api/run", body),
             measure: (body) => send("POST", "api/measure", body),
             maskCheck: (path) => send("POST", "api/mask_check", { path }),
+            datasetMasks: () => send("GET", `api/dataset_masks?datasource=${ds()}`),
             jobs: () => send("GET", `api/jobs?datasource=${ds()}`),
             job: (id) => send("GET", `api/jobs/${encodeURIComponent(id)}`),
             cancel: (id) => send("POST", `api/jobs/${encodeURIComponent(id)}/cancel`, {}),

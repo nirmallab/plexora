@@ -603,18 +603,18 @@
           "tool_panel_slot": "segquant/panel.html"
         },
         "active_tool_scripts": [
-          "/plugins/segquant/static/segquantApi.js?v=20261215_segquant25",
-          "/plugins/segquant/static/segquantModels.js?v=20261215_segquant25",
-          "/plugins/segquant/static/segquantGrid.js?v=20261215_segquant25",
-          "/plugins/segquant/static/segquantPages.js?v=20261215_segquant25",
-          "/plugins/segquant/static/segquantLicence.js?v=20261215_segquant25",
-          "/plugins/segquant/static/segquantEdit.js?v=20261215_segquant25",
-          "/plugins/segquant/static/segquantTrain.js?v=20261215_segquant25",
-          "/plugins/segquant/static/segquantSidebarController.js?v=20261215_segquant25"
+          "/plugins/segquant/static/segquantApi.js?v=20261215_segquant26",
+          "/plugins/segquant/static/segquantModels.js?v=20261215_segquant26",
+          "/plugins/segquant/static/segquantGrid.js?v=20261215_segquant26",
+          "/plugins/segquant/static/segquantPages.js?v=20261215_segquant26",
+          "/plugins/segquant/static/segquantLicence.js?v=20261215_segquant26",
+          "/plugins/segquant/static/segquantEdit.js?v=20261215_segquant26",
+          "/plugins/segquant/static/segquantTrain.js?v=20261215_segquant26",
+          "/plugins/segquant/static/segquantSidebarController.js?v=20261215_segquant26"
         ],
         "active_tool_styles": [
-          "/plugins/segquant/static/segquant.css?v=20261215_segquant25",
-          "/plugins/segquant/static/segquantEdit.css?v=20261215_segquant25"
+          "/plugins/segquant/static/segquant.css?v=20261215_segquant26",
+          "/plugins/segquant/static/segquantEdit.css?v=20261215_segquant26"
         ],
         "available_tools": [
           {
@@ -878,14 +878,14 @@
         "/client/src/js/views/toolLoader.js?v=20261205_tabs",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261204_openspeed",
-        "/plugins/segquant/static/segquantApi.js?v=20261215_segquant25",
-        "/plugins/segquant/static/segquantModels.js?v=20261215_segquant25",
-        "/plugins/segquant/static/segquantGrid.js?v=20261215_segquant25",
-        "/plugins/segquant/static/segquantPages.js?v=20261215_segquant25",
-        "/plugins/segquant/static/segquantLicence.js?v=20261215_segquant25",
-        "/plugins/segquant/static/segquantEdit.js?v=20261215_segquant25",
-        "/plugins/segquant/static/segquantTrain.js?v=20261215_segquant25",
-        "/plugins/segquant/static/segquantSidebarController.js?v=20261215_segquant25",
+        "/plugins/segquant/static/segquantApi.js?v=20261215_segquant26",
+        "/plugins/segquant/static/segquantModels.js?v=20261215_segquant26",
+        "/plugins/segquant/static/segquantGrid.js?v=20261215_segquant26",
+        "/plugins/segquant/static/segquantPages.js?v=20261215_segquant26",
+        "/plugins/segquant/static/segquantLicence.js?v=20261215_segquant26",
+        "/plugins/segquant/static/segquantEdit.js?v=20261215_segquant26",
+        "/plugins/segquant/static/segquantTrain.js?v=20261215_segquant26",
+        "/plugins/segquant/static/segquantSidebarController.js?v=20261215_segquant26",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
         "/client/src/js/services/firstView.js?v=20261111_first_load",
         "/client/src/js/services/viewSnapshot.js?v=20261004_magic_select",
@@ -956,8 +956,8 @@
         "/client/src/css/quickView.css?v=20261211_recent",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
-        "/plugins/segquant/static/segquant.css?v=20261215_segquant25",
-        "/plugins/segquant/static/segquantEdit.css?v=20261215_segquant25"
+        "/plugins/segquant/static/segquant.css?v=20261215_segquant26",
+        "/plugins/segquant/static/segquantEdit.css?v=20261215_segquant26"
       ],
       "tool_mounts": [
         [
@@ -971,7 +971,7 @@
       ]
     }
   },
-  "route_count": 337,
+  "route_count": 338,
   "routes": [
     "DELETE /nodes/<name>/resources/<resource_id>",
     "DELETE /project/<string:name>/layers/<path:layer_id>",
@@ -1052,6 +1052,7 @@
     "GET /picker_prefs",
     "GET /plugins/segquant/api/batches",
     "GET /plugins/segquant/api/batches/<batch_id>",
+    "GET /plugins/segquant/api/dataset_masks",
     "GET /plugins/segquant/api/edit/<job_id>",
     "GET /plugins/segquant/api/edit/<job_id>/at",
     "GET /plugins/segquant/api/edit/<job_id>/cell",

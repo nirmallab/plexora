@@ -239,6 +239,7 @@
             this.state.outputs = this.state.project?.outputs || null;
             if (!this.state.maskPath && this.state.project?.mask) this.state.maskPath = this.state.project.mask;
             if (this.state.maskPath) this.checkMask("cells");
+            this.loadDatasetMasks();
             if (this.state.nucleiPath) this.checkMask("nuclei");
             this.render();
             if (this.state.status?.setup?.state === "running") this.watchSetup();
@@ -307,7 +308,7 @@
         refreshOutputs() {
             const s = this.state;
             const measuring = s.step === "measure";
-            const name = s.scope === "dataset" && !measuring ? null : s.fileName || null;
+            const name = s.scope === "dataset" ? null : s.fileName || null;
             this.api.outputs(s.folder, name, measuring).then((out) => { s.outputs = out; s.nameError = null; this.render(); })
                 .catch((error) => {
                     if (name) { s.nameError = error.message; this.render(); return; }
@@ -541,6 +542,21 @@
             this.state.scope = scope === "dataset" ? "dataset" : "image";
             this.save();
             this.refreshOutputs();
+            this.loadDatasetMasks();
+            this.render();
+        }
+
+        /** Measure on the whole dataset: which images have a mask of their own. */
+        async loadDatasetMasks() {
+            const s = this.state;
+            if (s.step !== "measure" || s.scope !== "dataset" || !s.project?.dataset) return;
+            s.datasetMasks = null;
+            try {
+                s.datasetMasks = (await this.api.datasetMasks())?.images || [];
+            } catch (error) {
+                s.datasetMasks = [];
+                s.measureError = error.message;
+            }
             this.render();
         }
 
@@ -562,6 +578,7 @@
             this.state.folded = false;
             // The Run page lists masks and a table, the Measure page the table alone.
             if (step === "run" || step === "measure" || was === "measure") this.refreshOutputs();
+            if (step === "measure") this.loadDatasetMasks();
             this.save();
             this.render();
             // Corrections are on while Review shows (segquantEdit.js), off elsewhere.
@@ -1119,20 +1136,29 @@
             s.measureError = null;
             this.render();
             const percentiles = s.measure.percentiles;
+            const whole = s.scope === "dataset" && Boolean(s.project?.dataset);
             try {
-                s.job = await this.api.measure({
-                    cells: s.maskPath,
-                    nuclei: s.nucleiPath || null,
+                const answer = await this.api.measure({
+                    scope: whole ? "dataset" : "image",
+                    cells: whole ? null : s.maskPath,
+                    nuclei: whole ? null : s.nucleiPath || null,
                     folder: s.folder || null,
                     ifExists: s.ifExists,
-                    name: s.fileName || null,
+                    name: whole ? null : s.fileName || null,
                     measure: {
                         features: ["morphology", ...s.measure.features.filter((f) => f !== "compartments" || s.nucleiPath)],
                         statistics: ["mean", "sum"].concat(percentiles ? ["median"] : []),
                         percentiles: percentiles ? [95] : null,
                     },
                 });
-                s.batch = null;
+                if (answer.runs) {
+                    s.batch = answer;
+                    s.job = this.ownRun(answer);
+                    this.pollBatch();
+                } else {
+                    s.batch = null;
+                    s.job = answer;
+                }
                 this.save();
                 this.poll();
             } catch (error) {
