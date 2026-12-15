@@ -31,6 +31,12 @@ def _blueprint():
     return segquant_bp
 
 
+def _project_deleted():
+    from plexora.plugins.segquant.server.cleanup import on_project_deleted
+
+    return on_project_deleted
+
+
 PLUGIN = Plugin(
     name="segquant",
     label="Segment & Quantify",
@@ -53,4 +59,6 @@ PLUGIN = Plugin(
     requires=Requires(),
     # Review draws the run's cells through its own colour table (segquantEdit.js).
     owns_cell_layer=True,
+    # Deleting a project removes the masks and tables its runs wrote (server/cleanup.py).
+    project_deleted_factory=_project_deleted,
 )

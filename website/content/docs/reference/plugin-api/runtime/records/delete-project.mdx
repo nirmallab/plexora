@@ -5,7 +5,7 @@ generated: true
 symbol: "plexora.api.delete_project"
 signature: "delete_project(name) -> dict"
 source:
-  end: 755
+  end: 764
   path: "plexora/api/records.py"
   start: 694
 ---
@@ -20,10 +20,12 @@ from plexora.api import delete_project
 delete_project(name) -> dict
 ```
 
-Only Plexora's own folder for the project goes -- a CSV copied in when it
-was registered goes with it. The person's files (the image, the mask, a
-table read where it is, the label pyramid beside a mask) are never
-touched, and neither are files at web addresses another project reads.
+Plexora's own folder for the project goes -- a CSV copied in when it was
+registered goes with it -- and so does what a plugin wrote for it
+elsewhere (`Plugin.project_deleted_factory`): the masks and tables
+Segment & Quantify made beside the image. The person's own files (the
+image, a mask or table they brought) are never touched, and neither are
+files another project still reads or files at web addresses.
 
 ## Parameters
 
@@ -41,9 +43,10 @@ The project's name.
 
 <Returns type={"dict"}>
 
-`{name, released, left_on_disk}`: what was released of its
-remote cache, and the folder's path when some of it could not be
-removed (None when it is gone).
+`{name, released, left_on_disk, removed, kept}`: what was
+released of its remote cache, the folder's path when some of it could
+not be removed (None when it is gone), and the files plugins removed
+and kept (`{path, why}`).
 
 </Returns>
 

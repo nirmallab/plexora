@@ -1185,9 +1185,10 @@ def delete_project(name):
         return jsonify(success=False, error="Unknown project"), 404
     except PermissionError as exc:
         return jsonify(success=False, error=str(exc)), 403
+    extra = {"removed": done["removed"], "kept": done["kept"]}
     if done["left_on_disk"]:
-        return jsonify(success=True, released=done["released"], left_on_disk=done["left_on_disk"])
-    return jsonify(success=True, released=done["released"])
+        return jsonify(success=True, released=done["released"], left_on_disk=done["left_on_disk"], **extra)
+    return jsonify(success=True, released=done["released"], **extra)
 
 
 # -- a project's files, as this app finds them ------------------------------

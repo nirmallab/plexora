@@ -944,6 +944,16 @@ class Plugin:
     #: `capabilities_factory` is one.
     markers_renamed_factory: Any = None
 
+    #: Zero-argument callable returning `hook(project) -> dict | None`: told
+    #: when a project was deleted (`plexora.api.records.delete_project`),
+    #: after its record and Plexora's folder for it are gone. For a plugin
+    #: that wrote files of its own for the project somewhere else -- Segment &
+    #: Quantify's masks and tables, beside the image -- and must remove them.
+    #: Answer `{removed: [paths], kept: [{path, why}]}`; an exception is
+    #: logged and never stops the delete. A factory for the same reason
+    #: `capabilities_factory` is one.
+    project_deleted_factory: Any = None
+
     #: Zero-argument callable returning `rows(limit) -> list[dict]`: this plugin's
     #: own entries for the home page's Recent list, newest first (a notebook, say),
     #: each `{title, meta, href, opened, tone?, icon?}` -- `href` relative to the

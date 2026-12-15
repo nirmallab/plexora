@@ -956,7 +956,8 @@
                 title: deletable.length === 1
                     ? `Delete “${shownName(deletable[0])}”?`
                     : `Delete ${countPhrase(deletable.length, "sample")}?`,
-                body: "This removes the data from disk and cannot be undone.",
+                body: "This removes the data from disk, including the masks and tables Segment & Quantify "
+                    + "made for it. Your own image and files are kept. This cannot be undone.",
                 confirm: "Delete",
             });
             if (!ok) return;

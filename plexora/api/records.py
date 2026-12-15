@@ -695,18 +695,21 @@ def delete_project(name) -> dict:
     """Delete a project: its record, its dataset membership and the folder
     Plexora keeps for it (what the Projects page's Delete does).
 
-    Only Plexora's own folder for the project goes -- a CSV copied in when it
-    was registered goes with it. The person's files (the image, the mask, a
-    table read where it is, the label pyramid beside a mask) are never
-    touched, and neither are files at web addresses another project reads.
+    Plexora's own folder for the project goes -- a CSV copied in when it was
+    registered goes with it -- and so does what a plugin wrote for it
+    elsewhere (`Plugin.project_deleted_factory`): the masks and tables
+    Segment & Quantify made beside the image. The person's own files (the
+    image, a mask or table they brought) are never touched, and neither are
+    files another project still reads or files at web addresses.
 
     Args:
         name (str): The project's name.
 
     Returns:
-        dict: `{name, released, left_on_disk}`: what was released of its
-        remote cache, and the folder's path when some of it could not be
-        removed (None when it is gone).
+        dict: `{name, released, left_on_disk, removed, kept}`: what was
+        released of its remote cache, the folder's path when some of it could
+        not be removed (None when it is gone), and the files plugins removed
+        and kept (`{path, why}`).
 
     Raises:
         KeyError: If no project is registered under `name`.
@@ -752,7 +755,13 @@ def delete_project(name) -> dict:
             time.sleep(0.2)
     left = str(directory) if directory.exists() else None
     released = remote_sources.release(project, all_projects())
-    return {"name": name, "released": released, "left_on_disk": left}
+    removed, kept = [], []
+    from plexora.api.features import _call_plugins
+
+    for _plugin, answer in _call_plugins(name, "project_deleted_factory", "delete"):
+        removed += list(answer.get("removed") or [])
+        kept += list(answer.get("kept") or [])
+    return {"name": name, "released": released, "left_on_disk": left, "removed": removed, "kept": kept}
 
 
 def records_stamp() -> str:
