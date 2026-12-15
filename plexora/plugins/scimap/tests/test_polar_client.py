@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 def _run(script: str):
     prelude = f"const P = require({json.dumps(str(STATIC / 'scimapPolar.js'))});\n"
-    out = subprocess.run([NODE, "-e", prelude + script], capture_output=True, text=True, timeout=60, check=True)
+    out = subprocess.run([NODE, "-"], input=prelude + script, capture_output=True, text=True, timeout=60, check=True)
     return json.loads(out.stdout)
 
 
@@ -122,7 +122,7 @@ def test_the_main_viewers_field_is_scimap_pros_bin_field_too():
               ".map((v) => v === null ? NaN : v));\n"
               "const e = C.extent(d, 6); const b = C.binArrows(d, e, 800 / 28);\n"
               "console.log(JSON.stringify(Array.from(b.data, (v) => v !== v ? null : v)));")
-    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60, check=True)
+    out = subprocess.run([NODE, "-"], input=script, capture_output=True, text=True, timeout=60, check=True)
     ours = pd.DataFrame(np.asarray(json.loads(out.stdout), dtype=float).reshape(-1, 6),
                         columns=["x", "y", "u", "v", "value", "weight"])
     want = binField(x, y, u, v, 800 / 28)
@@ -227,7 +227,7 @@ def test_the_main_viewers_large_layers_are_binned_off_the_frame_too():
             console.log(JSON.stringify({ first: first === undefined, ready, eq, log, small: Boolean(small) }));
         })();
     """)
-    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60, check=True)
+    out = subprocess.run([NODE, "-"], input=script, capture_output=True, text=True, timeout=60, check=True)
     got = json.loads(out.stdout)
     assert got["first"] and got["ready"] >= 2
     assert got["eq"], "the Worker's squares are the page's binArrows"
