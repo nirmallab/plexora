@@ -962,10 +962,6 @@
         const dataset = datasetOf(st);
         const whole = Boolean(dataset) && st.scope === "dataset";
         const body = [];
-        body.push(h("p", { class: "sq-note", text: whole
-            ? "No segmentation: each image's own mask is measured on it, and each table becomes its image's. The masks are read, never changed."
-            : "No segmentation: every cell of a mask you already have is measured on this image, "
-                + "and the mask and its table become this project's. Your mask is read, never changed." }));
         if (dataset) {
             body.push(caption("images", "Measure", info(`${dataset.name}: every image with a mask of its own, one after another. Each table is added to its own image.`)));
             body.push(segmented([["image", "This image", "image"], ["dataset", `Whole dataset · ${dataset.projects.length}`, "images"]],

@@ -62,6 +62,10 @@
 .sq-page-count { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }
 .sq-page-title { margin: 2px 0 0; font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .sq-page-body { padding: 6px 14px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+/* A long page scrolls; nothing on it is squeezed. A child with overflow
+   hidden (core's .cell-mode-options, the This image | Whole dataset switch)
+   has no minimum height and was pressed to a line. */
+.sq-page-body > * { flex-shrink: 0; }
 .sq-page-foot {
     display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px;
     border-top: 1px solid var(--panel-rule);
