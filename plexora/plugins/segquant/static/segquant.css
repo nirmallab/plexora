@@ -910,3 +910,28 @@ button.sq-foot-meta.is-editable:focus-visible { outline: 2px solid var(--accent-
     color: var(--text-muted); font-size: var(--panel-font-meta);
 }
 .sq-add-box:hover, .sq-add-box:focus-visible { color: var(--text-primary); border-color: var(--accent-channel); }
+
+/* The Model page's way in to Measure a mask (owner, 2026-12-15): a card
+   naming the project's mask, then "Or segment"; without a mask, an
+   underlined "Quantify from a mask". */
+.sq-measure-card {
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 13px; text-align: left; cursor: pointer;
+    border: 1px solid var(--accent-channel-soft); border-radius: 12px; background: var(--accent-channel-tint); color: var(--text-primary);
+}
+.sq-measure-card:hover, .sq-measure-card:focus-visible { border-color: var(--accent-channel); }
+.sq-measure-card-icon {
+    display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex-shrink: 0;
+    border-radius: 9px; background: rgba(56, 189, 248, .14); color: var(--accent-channel);
+}
+.sq-measure-card-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.sq-measure-card-text strong { font-size: var(--panel-font-meta); font-weight: 600; }
+.sq-measure-card-text span { font-size: var(--panel-font-note); color: var(--text-muted); line-height: 1.4; overflow-wrap: anywhere; }
+.sq-measure-card-chev { color: var(--accent-channel); }
+.sq-or { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 10px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; }
+.sq-or::before, .sq-or::after { content: ""; flex: 1; height: 1px; background: var(--border-subtle, rgba(255, 255, 255, .08)); }
+.sq-text-link {
+    align-self: flex-start; padding: 0; border: 0; background: none; cursor: pointer; color: var(--accent-channel);
+    font-size: var(--panel-font-meta); text-decoration: underline; text-underline-offset: 3px;
+}
+.sq-text-link:hover, .sq-text-link:focus-visible { color: var(--text-primary); }

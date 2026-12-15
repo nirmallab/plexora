@@ -1071,7 +1071,14 @@
                 primary: "Use this mask",
             });
             const path = chosen ? (typeof chosen === "string" ? chosen : chosen.path || chosen[0]) : null;
-            if (path) this.setMask(kind, typeof path === "string" ? path : path.path);
+            const chosenPath = path ? (typeof path === "string" ? path : path.path) : null;
+            if (chosenPath) this.setMask(kind, chosenPath);
+            return chosenPath;
+        }
+
+        /** "Quantify from a mask" (a project without one): choose it, then the Measure page. */
+        async measureFromFile() {
+            if (await this.chooseMask("cells")) this.go("measure");
         }
 
         setMask(kind, path) {

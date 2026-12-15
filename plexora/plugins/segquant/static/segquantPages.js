@@ -227,10 +227,25 @@
             foot ? h("footer", { class: "sq-page-foot" }, foot) : null);
     }
 
-    /** The quiet way in to Measure a mask, under the steps' own content. */
-    const measureLink = (c) => h("button", { type: "button", class: "sq-quiet-link", onclick: () => c.go("measure"),
-        title: "Skip segmentation: measure every cell of a mask you already have" },
-    icon("ruler-combined"), h("span", { text: c.state.project?.mask ? "Measure this project's mask instead" : "Have a mask already? Measure it instead" }));
+    /** The way in to Measure a mask, at the top of the Model page (owner, 2026-12-15).
+     *  The project has a mask: a card that names it. None: an underlined
+     *  "Quantify from a mask" that opens the file explorer to choose one. */
+    function measureEntry(c) {
+        const mask = c.state.project?.mask;
+        if (!mask) {
+            return h("button", { type: "button", class: "sq-text-link", onclick: () => c.measureFromFile(),
+                title: "Skip segmentation: choose a mask you already have and measure every cell in it" }, "Quantify from a mask");
+        }
+        return [
+            h("button", { type: "button", class: "sq-measure-card", onclick: () => c.go("measure") },
+                h("span", { class: "sq-measure-card-icon" }, icon("ruler-combined")),
+                h("span", { class: "sq-measure-card-text" },
+                    h("strong", { text: "Already have a mask? Measure it" }),
+                    h("span", { text: `This project's mask: ${baseName(mask)}. Skips segmentation.` })),
+                icon("chevron-right", "sq-measure-card-chev")),
+            h("div", { class: "sq-or", role: "presentation" }, h("span", { text: "Or segment" })),
+        ];
+    }
 
     // -- before the model: the licence, then the setup --------------------------------------
 
@@ -362,6 +377,7 @@
 
         const missing = model && !model.installed;
         const body = [
+            measureEntry(c),
             h("div", { class: "sq-model-row" },
                 h("div", { class: "sq-model-field" }, h("span", { class: "sq-model-icon", "aria-hidden": "true" }, icon("layer-group")), select),
                 h("button", { type: "button", class: "sq-square-button", title: "Manage models", "aria-label": "Manage models",
@@ -427,8 +443,6 @@
             body.push(collapse("gear", "Settings", Boolean(st.settingsOpen), () => { st.settingsOpen = !st.settingsOpen; c.render(); },
                 rows, changed ? `${changed} changed` : null, { flat: true }));
         }
-
-        body.push(measureLink(c));
 
         const pixel = [pixelMeta(c), modelScaleMeta(c)];
         const ready = model && model.installed;
