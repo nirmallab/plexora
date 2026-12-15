@@ -1872,6 +1872,25 @@ html.is-native-dragging.has-drop-target body::after {
     cursor: pointer;
 }
 
+/* The "?" beside the log switch: its explanation is a tooltip (tooltip.js),
+   so the row stays one line. */
+.requirement-help {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    cursor: help;
+}
+
+.requirement-help:hover,
+.requirement-help:focus-visible {
+    color: var(--text-primary);
+}
+
 /* The coordinate control (coordinateField.js): a source radio stacked over
    whichever picker that source needs. Two rows rather than one because the
    second depends on the first -- reading them side by side hides that the
@@ -2892,6 +2911,19 @@ html.is-native-dragging.has-drop-target body::after {
     margin: 0;
     color: var(--text-muted);
     font-size: 11px;
+}
+
+/* The table stage lists every marker that is renamed: a long panel scrolls
+   inside the box rather than pushing the buttons off the dialog. */
+.channel-names-table-wrap {
+    max-height: 40vh;
+    overflow-y: auto;
+}
+
+.channel-names-table-wrap thead th {
+    position: sticky;
+    top: 0;
+    background: var(--surface-2);
 }
 
 /* The count, and the whole reason the picker shows one: it is the number the

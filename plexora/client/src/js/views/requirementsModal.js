@@ -69,6 +69,12 @@ window.PlexoraRequirements = (function () {
      * rides on the label for the same reason -- as its own line under the
      * control it doubled the height of every field that had it.
      */
+    //: The guidance beside the log switch (here and on the project edit page).
+    const LOG_HELP = "Choose the raw intensities and turn this on (preferred): the values "
+        + "are log-transformed (log1p) as they are read, which spreads dim and bright cells "
+        + "apart so a gate is easier to place. Gating on raw values is not recommended. "
+        + "Leave it off only when the matrix you chose is already log-transformed.";
+
     function fieldRow(requirement) {
         const field = el("div", "requirement-field");
         const label = el("label", null, requirement.label);
@@ -324,16 +330,33 @@ window.PlexoraRequirements = (function () {
         const box = el("input");
         box.type = "checkbox";
         box.checked = Boolean(needs.featureLog);
-        box.title = "Apply log1p to the values as they are read.";
         state.features_log = box.checked;
         box.addEventListener("change", () => {
             state.features_log = box.checked;
         });
-        toggle.append(box, el("span", null, "log1p"));
+        toggle.append(box, el("span", null, "Apply log normalisation"));
         row.appendChild(toggle);
+        row.appendChild(logHelp());
 
         field.appendChild(row);
         return field;
+    }
+
+    /**
+     * What the log switch is for, behind a "?" beside it. The switch alone
+     * ("log1p") said nothing to someone who does not already know that a
+     * threshold is hard to place on raw intensities, which span orders of
+     * magnitude with the dim cells crushed against zero.
+     */
+    function logHelp() {
+        const help = el("button", "requirement-help");
+        help.type = "button";
+        help.setAttribute("aria-label", LOG_HELP);
+        help.setAttribute("data-tooltip", LOG_HELP);
+        const glyph = el("span", "fas fa-circle-question");
+        glyph.setAttribute("aria-hidden", "true");
+        help.appendChild(glyph);
+        return help;
     }
 
     /**

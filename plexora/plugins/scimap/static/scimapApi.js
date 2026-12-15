@@ -233,6 +233,9 @@ window.ScimapApi = (function () {
         piecesUrl: (id, image, size, stamp) => url(nb(id) + "/pieces.png?image=" + encodeURIComponent(image)
             + "&size=" + (size || 360) + "&v=" + encodeURIComponent(stamp || "")),
         data: (id) => request("GET", nb(id) + "/data"),
+        // Preprocess's Rename markers (server/data.py marker_rename_plan): `{text}`, `{path}` or `{mapping}`.
+        markerNames: (id, body) => request("POST", nb(id) + "/marker_names", body),
+        applyMarkerNames: (id, mapping) => request("POST", nb(id) + "/marker_names/apply", { mapping }),
         editData: (id, body) => request("POST", nb(id) + "/data", body),
         projectColumns: (id, name) => request("GET", nb(id) + "/data/projects/" + encodeURIComponent(name)),
         editProject: (id, name, edits) => request("POST", nb(id) + "/data/projects/" + encodeURIComponent(name), { edits }),

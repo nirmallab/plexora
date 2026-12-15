@@ -108,7 +108,7 @@ window.ScimapSetup = (function () {
     }
 
     // The Prepare settings an edit from Review can change on the cell itself.
-    const PARAM_KEYS = ["markers", "strip", "drop_dna", "log"];
+    const PARAM_KEYS = ["markers", "strip", "drop_dna", "log", "rename"];
 
     class Setup {
         constructor(ws) {
@@ -533,7 +533,7 @@ window.ScimapSetup = (function () {
                 if (d && d.dirty && !same(d, (s.drafts || {})[key])) { out.add("mapping"); out.add("metadata"); out.add("markers"); }
             });
             if (!same(params.markers, s.params.markers)) out.add("markers");
-            ["strip", "drop_dna", "log"].forEach((k) => { if (!same(params[k], s.params[k])) out.add("preprocessing"); });
+            ["strip", "drop_dna", "log", "rename"].forEach((k) => { if (!same(params[k], s.params[k])) out.add("preprocessing"); });
             if (!same(params.drop_dna, s.params.drop_dna)) out.add("markers");
             if ((this.nb.results_dir || "") !== s.resultsDir) out.add("output");
             if (sheetKey(this.liveSamples()) !== sheetKey(s.samples)) out.add("samples");
@@ -1551,7 +1551,9 @@ window.ScimapSetup = (function () {
             const list = h("div.sm-setup-settings");
             this.countNodes = [];
             if (tab.length && common.length && !counts) {
-                list.append(this.markersRow(), this.namesRow(common), this.nuclearRow());
+                list.append(this.markersRow(), this.namesRow(common), this.renameRow(common), this.nuclearRow());
+            } else if (common.length && !counts) {
+                list.append(this.renameRow(common));
             }
             if (counts) {
                 list.append(Kit.row({ icon: "info", title: "Counts stay as they are",
@@ -1660,6 +1662,207 @@ window.ScimapSetup = (function () {
                 control: field.node,
                 below: h("div.sm-setup-below", null, suggest ? h("div.sm-setup-inline", null, suggest) : null, preview,
                     h("p.sm-setup-small", null, icon("lock", "xs"), "Renamed in the working file only; the project keeps its names.")) });
+        }
+
+        /** [[table name, new name]] of the renames saved on Prepare that name a marker of these tables. */
+        renamed(common) {
+            const rename = ((this.prepare && this.prepare.params) || {}).rename || {};
+            return Object.entries(rename).filter(([old, now]) => common.includes(old) && now && now !== old);
+        }
+
+        // Marker names given by the scientist (server/models/marker_names.py):
+        // a pasted list or mapping, a markers file, or one name at a time.
+        // An .h5ad table is renamed in the file itself, the way the viewer's
+        // channel-names dialog does it, so the viewer and its gates (which the
+        // Gate step reads and writes) keep the same names as the notebook. A
+        // CSV cannot be: its names are kept on Prepare as `rename` and changed
+        // in the working file only (server/data.py apply_marker_rename).
+        renameRow(common) {
+            const params = (this.prepare && this.prepare.params) || {};
+            const strip = String(params.strip || "");
+            const pairs = this.renamed(common);
+            const preview = h("div.sm-setup-names");
+            pairs.slice(0, 6).forEach(([old, now]) => preview.append(h("span.sm-setup-name.is-changed", null,
+                h("s", null, stripped(old, strip)), h("span.sm-setup-arrow", null, icon("arrowR", "xs")), h("code", null, now))));
+            if (pairs.length > 6) preview.append(h("span.sm-setup-name-more", null, "+" + (pairs.length - 6) + " more"));
+            const open = button(pairs.length ? "Edit names…" : "Rename…", { class: "sm-btn-sm", icon: "rename",
+                onclick: () => this.renameDialog(common) });
+            return Kit.row({ icon: "rename", title: "Rename markers",
+                desc: pairs.length ? plural(pairs.length, "marker") + " renamed."
+                    : "Paste a list or a mapping, load a markers file, or type new names one by one.",
+                control: open,
+                below: h("div.sm-setup-below", null, pairs.length ? preview : null,
+                    h("p.sm-setup-small", null, icon("info", "xs"), this.tabular().length
+                        ? "A CSV table is renamed in the working file only; gates set in the viewer on these markers do not follow."
+                        : "Renamed in the .h5ad table itself, so the viewer and its gates use the new names too.")) });
+        }
+
+        renameDialog(common) {
+            const cell = this.prepare;
+            const ctx = this.ctx();
+            const params = cell.params || {};
+            const strip = String(params.strip || "");
+            const shown = (m) => stripped(m, strip);
+            const c = this.markerCounts();
+            // The markers Prepare analyses, for a list of only those names.
+            const analysed = c.dropped ? c.chosen.filter((m) => !c.named.has(m)) : c.chosen;
+            const draft = Object.assign({}, params.rename || {});
+            const boxes = {};
+
+            const text = h("textarea.sm-input.is-mono.sm-rename-paste", { rows: 4, spellcheck: "false",
+                placeholder: "CD3\nCD4\nCD8a\n…   one name per marker, in order\n\nor a mapping:\nCD3_570 -> CD3\nKi67_488: Ki67\n{\"CD3_570\": \"CD3\"}" });
+            const said = h("p.sm-rename-said", { hidden: true });
+            // Sent as an upload only where no picker can name a path (it takes CSV, TSV and TXT).
+            const fileInput = h("input", { type: "file", accept: ".csv,.tsv,.txt", hidden: true });
+
+            const rows = h("div.sm-rename-rows");
+            const count = h("span.sm-foot-note");
+            const warn = h("p.sm-rename-warn", { hidden: true });
+            // Where the names go, asked of the server as the dialog opens.
+            const where = h("p.sm-setup-small.sm-rename-where", null, icon("info", "xs"), h("span", null, "…"));
+            let targets = { files: [], working_only: [], shared: [] };
+            let done = null;
+            API.markerNames(this.nb.id, { text: "" }).then((answer) => {
+                targets = answer;
+                const said_ = [];
+                if (answer.files.length) {
+                    said_.push("Written into " + listWords(answer.files) + " itself, so the viewer and its gates use the new names. "
+                        + "Prepare runs again afterwards.");
+                }
+                if (answer.shared.length) said_.push("The same file is also read by " + some(answer.shared, 3) + "; renamed there too.");
+                if (answer.working_only.length) {
+                    said_.push(some(answer.working_only, 3) + (answer.working_only.length === 1 ? " is a CSV table:" : " are CSV tables:")
+                        + " renamed in the working file only; gates set in the viewer on these markers do not follow.");
+                }
+                where.lastChild.textContent = said_.join(" ");
+                if (done && answer.files.length) done.lastChild.textContent = "Rename in the table";
+            }).catch(() => { where.hidden = true; });
+
+            const finalNames = () => common.map((m) => (boxes[m].value.trim() || shown(m)));
+            const paintCount = () => {
+                const changed = common.filter((m) => { const v = boxes[m].value.trim(); return v && v !== shown(m); });
+                count.textContent = changed.length ? plural(changed.length, "marker") + " renamed" : "Nothing renamed yet";
+                const names = finalNames();
+                const twice = names.filter((x, i) => names.indexOf(x) !== i);
+                warn.hidden = !twice.length;
+                warn.textContent = twice.length ? "Two markers would be called " + Array.from(new Set(twice)).slice(0, 4).join(", ") + "." : "";
+                if (done) done.disabled = Boolean(twice.length);
+            };
+            common.forEach((m) => {
+                const box = h("input.sm-input.is-mono.sm-rename-box", { type: "text", spellcheck: "false",
+                    placeholder: shown(m), "aria-label": "New name for " + shown(m), value: draft[m] || "" });
+                box.addEventListener("input", () => {
+                    box.classList.toggle("is-changed", Boolean(box.value.trim()) && box.value.trim() !== shown(m));
+                    paintCount();
+                });
+                box.classList.toggle("is-changed", Boolean(box.value.trim()) && box.value.trim() !== shown(m));
+                boxes[m] = box;
+                rows.append(h("div.sm-rename-row", null, h("code.sm-rename-old", { title: m }, shown(m)),
+                    h("span.sm-setup-arrow", null, icon("arrowR", "xs")), box));
+            });
+
+            const fill = (answer) => {
+                const plan = answer.plan || {};
+                let filled = 0;
+                (plan.rows || []).forEach((row) => {
+                    if (!row.new || !boxes[row.marker]) return;
+                    boxes[row.marker].value = row.new === shown(row.marker) ? "" : row.new;
+                    boxes[row.marker].dispatchEvent(new Event("input"));
+                    filled += 1;
+                });
+                const how = answer.kind === "list" ? "a list of names" : answer.kind === "mapping" ? "a mapping" : "nothing";
+                const lines = ["Read as " + how + ": " + plural(filled, "marker") + " filled in."]
+                    .concat(plan.notes || []).concat(plan.problems || []);
+                said.textContent = lines.join(" ");
+                said.classList.toggle("is-problem", Boolean((plan.problems || []).length));
+                said.hidden = false;
+            };
+            const ask = async (body) => {
+                said.hidden = false;
+                said.classList.remove("is-problem");
+                said.textContent = "Reading…";
+                try {
+                    fill(await API.markerNames(this.nb.id, Object.assign({ analysed }, body)));
+                } catch (err) {
+                    said.textContent = err.message;
+                    said.classList.add("is-problem");
+                }
+            };
+            const loadFile = async () => {
+                let path = null;
+                const picker = window.PlexoraPathPicker || window.PlexoraFileExplorer;
+                if (picker && typeof picker.pick === "function") {
+                    const chosen = await picker.pick({ title: "Choose a markers file",
+                        accept: { files: [".csv", ".tsv", ".txt", ".xlsx", ".xlsm"] } });
+                    path = chosen ? (typeof chosen === "string" ? chosen : chosen.path || chosen[0]) : null;
+                    if (path) ask({ path });
+                } else fileInput.click();
+            };
+            fileInput.addEventListener("change", async () => {
+                const file = fileInput.files && fileInput.files[0];
+                if (!file) return;
+                try { ask({ path: await upload(this.ws, file) }); } catch (err) {
+                    said.hidden = false;
+                    said.textContent = err.message;
+                    said.classList.add("is-problem");
+                }
+            });
+
+            this.ws.dialog((close) => {
+                done = button("Done", { kind: "primary", onclick: async () => {
+                    const mapping = {};
+                    common.forEach((m) => {
+                        const v = boxes[m].value.trim();
+                        if (v && v !== shown(m) && v !== m) mapping[m] = v;
+                    });
+                    if (!targets.files.length) {
+                        ctx.setParams(cell.id, { rename: Object.keys(mapping).length ? mapping : null }, true);
+                        close();
+                        this.plan = null;
+                        setTimeout(() => { if (this.main) { this.paintStage(); this.paintRail(); } }, 0);
+                        return;
+                    }
+                    if (!Object.keys(mapping).length) { close(); return; }
+                    done.disabled = true;
+                    try {
+                        await this.ws.flush();
+                        const answer = await API.applyMarkerNames(this.nb.id, mapping);
+                        close();
+                        this.ws.apply(answer.view);
+                        this.plan = null;
+                        await this.load();
+                        this.paint();
+                        this.ws.toast(plural(answer.renamed, "marker") + " renamed"
+                            + (answer.written.length ? " in " + listWords(answer.written) : "") + ". Prepare again to use the new names.");
+                    } catch (err) {
+                        done.disabled = false;
+                        said.hidden = false;
+                        said.textContent = err.message;
+                        said.classList.add("is-problem");
+                    }
+                } });
+                paintCount();
+                return [
+                    h("div.sm-dialog-head", null,
+                        h("div", null, h("h1", null, "Rename markers"),
+                            h("p", null, "Paste names, load a markers file, or type a new name beside any marker. A list goes in table order; "
+                                + "a list as long as the full panel is matched through it, so markers left out are skipped.")),
+                        window.ScimapDom.iconButton("x", "Close", close)),
+                    h("div.sm-dialog-body", null,
+                        h("div.sm-rename-input", null, text,
+                            h("div.sm-rename-actions", null,
+                                button("Fill in the names", { icon: "wand", onclick: () => ask({ text: text.value }) }),
+                                button("Load a file…", { icon: "file", onclick: loadFile }), fileInput)),
+                        said,
+                        rows, warn, where),
+                    h("div.sm-dialog-foot", null, icon("lock", "sm"), count,
+                        button("Clear all", { onclick: () => {
+                            common.forEach((m) => { boxes[m].value = ""; boxes[m].classList.remove("is-changed"); });
+                            paintCount();
+                        } }),
+                        done),
+                ];
+            }, { width: 600 });
         }
 
         // DNA, autofluorescence and background channels: no cell type is
@@ -1893,6 +2096,8 @@ window.ScimapSetup = (function () {
                 if (params.strip) tags.append(h("span.sm-setup-tag", null, "“" + params.strip + "” removed from names"));
                 if (c.dropped && c.channels.length) tags.append(h("span.sm-setup-tag", null, "DNA, AF and background left out"));
             } else tags.append(h("span.sm-setup-tag", null, "Read as it is"));
+            const renamed = this.renamed(c.common);
+            if (renamed.length) tags.append(h("span.sm-setup-tag", null, plural(renamed.length, "marker") + " renamed"));
             if (this.state.sample && d.cap) tags.append(h("span.sm-setup-tag", null, "Sample of " + n(d.cap) + " cells"));
             line("sliders", "Preprocessing", tags, edit("preprocess"), "preprocessing");
 

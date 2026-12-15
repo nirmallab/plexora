@@ -139,8 +139,11 @@
                     <label class="config-check">
                         <input type="checkbox" class="form-check-input" id="edit_features_log"
                                {% if project.featureLog %}checked{% endif %}>
-                        <span class="form-check-label">Log-transform (log1p)</span>
-                        <span class="field-hint">Turn this on when the values above are raw counts.</span>
+                        <span class="form-check-label">Apply log normalisation</span>
+                        <span class="field-hint">Choose the raw intensities and turn this on (preferred):
+                            the values are log-transformed (log1p) as they are read, so dim and bright
+                            cells spread apart and a gate is easier to place. Gating on raw values is
+                            not recommended. Leave it off only when the matrix is already log-transformed.</span>
                     </label>
                 </div>
             </div>

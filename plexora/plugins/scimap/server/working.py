@@ -259,6 +259,10 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
                      "log_transformed": info["log_transformed"], "values": ctx.values_of(info),
                      "why": f"No {', '.join(missing)} column" if missing else ""})
     path, mode = target(context, folder, (options or {}).get("file"))
+    if (options or {}).get("rename") and mode == "in_place":
+        # Renamed markers are the notebook's names, not the file's: the
+        # project's own .h5ad is never rewritten for them, so it is copied.
+        path, mode = str(Path(folder) / f"{safe_name(context['name'])}.h5ad"), "copy"
     own = (options or {}).get("path")
     if own and path and os.path.realpath(own) != os.path.realpath(path):
         # The notebook's own copy (owner D1): Prepare remakes that file, never
@@ -470,6 +474,31 @@ def _read_project(sm, info, sample=None, say=None, options=None):
     cell = info.get("obs_id_field") or roles.get("cell_id")
     return adata, cell, {"function": "io.init", "file": info["file"],
                          "spacing": _named(spaced, info.get("image_name") or name)}
+
+
+def rename_markers(adata, info, options) -> dict:
+    """Preprocess's marker renames on one table just read: `options["rename"]`
+    is keyed by the table's own names, and a flat table's reader has already
+    removed `strip` from them, so each is looked up both ways. Returns
+    {name as read: new name} for what was renamed."""
+    from plexora.server.models import marker_names
+
+    rename = (options or {}).get("rename") or {}
+    if not rename:
+        return {}
+    strip = (options or {}).get("strip") if info.get("type") in ctx.TABULAR else None
+    names = {str(v) for v in adata.var_names}
+    applied = {}
+    for old, new in rename.items():
+        old, new = str(old), str(new).strip()
+        key = old if old in names else (old.replace(strip, "") if strip else None)
+        if key in names and new and key != new:
+            applied[key] = new
+    try:
+        marker_names.rename_anndata(adata, applied)
+    except marker_names.RenameError as exc:
+        raise RunError("invalid_input", f"The marker names could not be applied: {exc}") from exc
+    return applied
 
 
 def _read_xenium(sm, info, sample=None, say=None):
@@ -806,12 +835,14 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     try:
         per = []
         calls = []
+        renamed = {}
         each = None
         if sample and len(infos) > 1:
             each = max(1, int(sample) // len(infos))
         for info in infos:
             adata, cell_col, call = _read_project(sm, info, sample=each or sample, say=say,
                                                   options=options)
+            renamed.update(rename_markers(adata, info, options))
             per.append((info, adata, cell_col))
             calls.append(call)
     except LicenseError as exc:
@@ -864,6 +895,10 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     sharing.fresh_identity(str(tmp))
     record = _record(context, mode, path, infos, calls, cell_col, IMAGE_COLUMN, started,
                      dropped=dropped, sample=sample)
+    if renamed:
+        # As applied to the names the reader gave (after any text was removed):
+        # the exported script renames with exactly this.
+        record["renamed"] = renamed
     # Images named after their file: which project each is (images.build reads it).
     linked = {v: p for p, v in named.items() if v != p}
     if linked:

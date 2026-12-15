@@ -11995,3 +11995,17 @@ body .color-swatch-popover { z-index: 1300; }
     .sm-lib-card:hover:not([aria-disabled="true"]) .sm-lib-art .sm-dg { transform: none; }
     .sm-lib-art .sm-dg { transition: none; }
 }
+
+/* Rename markers (scimapSetup.js renameDialog): a paste box over one row per
+   marker, the old name beside a box for the new one. */
+.sm-rename-input { display: flex; flex-direction: column; gap: 8px; }
+.sm-rename-paste { height: auto; min-height: 84px; padding: 8px 10px; resize: vertical; width: 100%; }
+.sm-rename-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sm-rename-said { color: var(--text-muted); font-size: 12px; margin: 8px 0 0; }
+.sm-rename-said.is-problem, .sm-rename-warn { color: var(--sm-warn-ink); }
+.sm-rename-warn { font-size: 12px; margin: 8px 0 0; }
+.sm-rename-rows { border-top: 1px solid var(--border-subtle); display: flex; flex-direction: column; margin-top: 12px; max-height: 44vh; overflow-y: auto; padding-top: 6px; }
+.sm-rename-row { align-items: center; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); min-height: 32px; }
+.sm-rename-old { color: var(--sm-ink); font-family: var(--sm-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-rename-box { height: 28px; width: 100%; }
+.sm-rename-box.is-changed { border-color: var(--sm-primary); }

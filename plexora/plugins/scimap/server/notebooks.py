@@ -2595,7 +2595,7 @@ def prepare_plan(document, folder=None) -> dict:
     params = cell.get("params") or {}
     own = document.get("working") or {}
     return working.plan(document["context"], folder if folder is not None else document.get("results_dir"), {
-        "log": params.get("log"), "file": params.get("file"),
+        "log": params.get("log"), "file": params.get("file"), "rename": params.get("rename") or None,
         "path": own.get("path") if own.get("copied_from") else None})
 
 
@@ -2628,6 +2628,8 @@ def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on
                 "results_dir": folder, "sample": sample,
                 "options": {"markers": params.get("markers") or None, "log": params.get("log"),
                             "strip": str(params.get("strip") or "").strip() or None,
+                            # {table's own name: new name}, from Preprocess's Marker names.
+                            "rename": params.get("rename") or None,
                             # On unless switched off: DNA, AF and background are no markers.
                             "drop_dna": params.get("drop_dna") is not False,
                             "file": params.get("file"),

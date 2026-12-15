@@ -934,6 +934,16 @@ class Plugin:
     #: change. A factory for the same reason `capabilities_factory` is one.
     expression_change_factory: Any = None
 
+    #: Zero-argument callable returning `hook(project, renames) -> dict | None`:
+    #: told when the markers of a project's cell table were renamed in the
+    #: file (`plexora.server.models.marker_names`), after the write and before
+    #: the viewer re-reads the table. `renames` is `{old name: new name}`. For
+    #: a plugin that keeps anything by marker name -- gating's gates -- and
+    #: must move it with the rename. What it returns is logged; an exception
+    #: is logged and never undoes the rename. A factory for the same reason
+    #: `capabilities_factory` is one.
+    markers_renamed_factory: Any = None
+
     #: Zero-argument callable returning `rows(limit) -> list[dict]`: this plugin's
     #: own entries for the home page's Recent list, newest first (a notebook, say),
     #: each `{title, meta, href, opened, tone?, icon?}` -- `href` relative to the

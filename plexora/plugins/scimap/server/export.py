@@ -88,6 +88,9 @@ def _call_lines(cell, run, work, document=None):
         else:
             lines.append(f'adata = sm.io.init(str(DATA / {made.get("file", "working.h5ad")!r}), streamData=False)')
         lines.append(f'adata.obs["imageid"] = adata.obs["imageid"].astype(str).astype("category")')
+        if read and made.get("renamed"):
+            lines.append("# Marker names, as renamed under Preprocess")
+            lines.append(f"adata.var_names = [{made['renamed']!r}.get(m, m) for m in adata.var_names]")
         if read:
             lines += _cast_lines(made.get("dtype") or _file_dtype(work))
         if document is not None:

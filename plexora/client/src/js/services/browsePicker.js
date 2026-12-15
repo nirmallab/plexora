@@ -1173,13 +1173,15 @@ function refuseDrop(zone, reason) {
  * One button whatever the machine: the explorer takes a file or a folder in
  * mode "any" (see the file header), so there is no File | Folder pair to swap
  * in for it. `accept`, `primary` and `title` go to the explorer; one box
- * takes one path, so it never asks for several.
+ * takes one path, so it never asks for several. `onPicked(path)` runs after
+ * the box is filled, for a field that acts on a pick without a second press.
  */
 function attachBrowseButton(buttonEl, inputEl, {mode = "file", filter = "any",
                                                 node = null,
                                                 examples = null,
                                                 accept = null, primary = "",
-                                                title = "", drop = true} = {}) {
+                                                title = "", drop = true,
+                                                onPicked = null} = {}) {
     if (!buttonEl || !inputEl) return;
     const nodeNow = () => (typeof node === "function" ? node() : node);
 
@@ -1204,7 +1206,12 @@ function attachBrowseButton(buttonEl, inputEl, {mode = "file", filter = "any",
             // form then posted an empty locator and the import answered
             // "provide a valid path to the image file", about a path that was
             // plainly right there.
-            onPicked: (path) => fillPathInput(inputEl, path),
+            // Then the field's own `onPicked`, for a box where a picked file
+            // is the whole answer (channelNamesUpload.js loads it at once).
+            onPicked: (path) => {
+                fillPathInput(inputEl, path);
+                if (typeof onPicked === "function") onPicked(path);
+            },
             // A dialog that cannot be shown must say so. This used to swallow
             // the error, which turned a rejected filter name into a button
             // that looked ordinary and did nothing when clicked -- with the

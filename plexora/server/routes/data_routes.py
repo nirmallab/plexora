@@ -1131,7 +1131,76 @@ def _finish_reference_rename(datasource, before, names):
     # `names` goes back so the page can take the new names on in place --
     # main.js's adoptChannelNames. They are in imageData order, the one order
     # every index in the viewer is keyed on.
-    return jsonify(success=True, names=names, channel_count=len(before))
+    #
+    # `table`: what the same rename would do to the cell table's markers,
+    # when it would change any. The image's names are applied either way; the
+    # dialog shows this and writes the table only when asked
+    # (/rename_table_markers), because that write is to the user's own file.
+    table = _table_offer(datasource, [c['name'] for c in before], names)
+    return jsonify(success=True, names=names, channel_count=len(before),
+                   **({"table": table} if table else {}))
+
+
+def _table_offer(datasource, before, after):
+    """What renaming the cell table's markers to follow the image's new
+    channel names would do (`marker_names.plan_from_channels`), or None when
+    it would change nothing."""
+    from plexora.server.models import marker_names
+
+    project = Project.find(datasource)
+    if project is None or not project.has_table:
+        return None
+    path, why = marker_names.table_file(project)
+    try:
+        if path:
+            facts = marker_names.table_facts(path)
+        else:
+            facts = {"markers": list(project.columns.markers), "all_markers": None,
+                     "channel_index": None}
+        plan = marker_names.plan_from_channels(facts["markers"], before, after,
+                                               all_markers=facts["all_markers"],
+                                               channel_index=facts["channel_index"])
+    except Exception as exc:  # noqa: BLE001 -- the channel rename stands; the offer is extra
+        logging.getLogger(__name__).warning("no table rename offer for %s: %s", datasource, exc)
+        return None
+    if not plan["changed"]:
+        return None
+    shared = [name for name in marker_names.projects_on(path) if name != datasource] if path else []
+    return {**plan, "file": Path(str(project.dataset.src)).name, "writable": bool(path),
+            "why": why, "shared": shared}
+
+
+@app.route('/rename_table_markers', methods=['POST'])
+def rename_table_markers():
+    """Rename markers in a project's cell table, in the file.
+
+        {"datasource": "<name>", "mapping": {"<old>": "<new>", ...}}
+
+    The second half of the channel-names dialog: the mapping it showed, sent
+    back as shown, and held against the file as it is now
+    (`marker_names.check_mapping`). Every project reading the same file is
+    brought along -- its recorded marker list, its plugins' state (gating's
+    gates, `Plugin.markers_renamed_factory`) and its open tabs, which reload
+    (`core`/`dataset.changed`, section `var`).
+    """
+    from plexora.server.models import marker_names
+
+    body = request.get_json(silent=True) or {}
+    datasource = str(body.get('datasource') or '').strip()
+    if datasource not in get_config():
+        abort(422)
+    mapping = body.get('mapping')
+    if not isinstance(mapping, dict) or not mapping or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in mapping.items()):
+        return jsonify(success=False, error="mapping must name old and new marker names."), 400
+    path, why = marker_names.table_file(Project.find(datasource))
+    if path is None:
+        return jsonify(success=False, error=why), 400
+    try:
+        done = marker_names.rename_table(path, mapping)
+    except marker_names.RenameError as exc:
+        return jsonify(success=False, error=str(exc)), 400
+    return jsonify(success=True, **done)
 
 
 @app.route('/rename_channels', methods=['POST'])

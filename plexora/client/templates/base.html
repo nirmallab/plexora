@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="{{ data.base_url }}/client/src/img/apple-touch-icon.png">
     <!-- Styles -->
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/tokens.css?v=20261027_sidebar_radius">
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261204_swatch">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261214_table_rename">
     {# Here and not in a page block: the explorer opens from every page, and
        appRouter.adoptStyles turns page stylesheets off on navigation. #}
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/explorer.css?v=20261110_file_or_folder">
@@ -157,7 +157,7 @@
     <script src="{{ data.base_url }}/client/src/js/services/explorer/explorerCrumbs.js?v=20261020_file_explorer" defer></script>
     <script src="{{ data.base_url }}/client/src/js/services/explorer/explorerSidebar.js?v=20261110_file_or_folder" defer></script>
     <script src="{{ data.base_url }}/client/src/js/services/explorer/fileExplorer.js?v=20261110_file_or_folder" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/services/browsePicker.js?v=20261114_audit_leads2" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/browsePicker.js?v=20261214_on_picked" defer></script>
     {# What a file dropped on the window does where it lands (desktop app):
        right after browsePicker, whose drop registry it extends. #}
     <script src="{{ data.base_url }}/client/src/js/services/dropRouter.js?v=20261115_int1" defer></script>
@@ -225,7 +225,7 @@
          modal both draw through it, so it is listed before either. -->
     <script src="{{ data.base_url }}/client/src/js/views/jobProgress.js?v=20261014_import_progressive" defer></script>
     <script src="{{ data.base_url }}/client/src/js/views/tableProgress.js?v=20261014_import_progressive" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/views/requirementsModal.js?v=20261128_guide" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/requirementsModal.js?v=20261214_log_help" defer></script>
     {# Core's own short-question dialog (ask / tell / choose / prompt). In
        base.html and not on the one page that uses it today, because a modal
        that only existed on one page would be one more thing every other page

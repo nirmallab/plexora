@@ -220,7 +220,7 @@ def view(notebook_id) -> dict:
         available.append({"project": name, "has_table": bool(info.get("has_table")),
                           "type": info.get("type"), "dataset": in_dataset.get(name)})
     markers = [r.get("marker_names") or [] for r in rows if r.get("has_table")]
-    common = [m for m in markers[0] if all(m in other for other in markers[1:])] if markers else []
+    common = _common_markers(rows)
     extra = sorted({m for group in markers for m in group} - set(common))
     table = samples.get(context)
     from plexora.plugins.scimap.server import notebooks
@@ -251,6 +251,139 @@ def view(notebook_id) -> dict:
         "cap": _cap(),
         "stamp": api.records_stamp(),
     }
+
+
+def _common_markers(rows) -> list:
+    """The markers every table of the notebook has, in the first one's order."""
+    markers = [r.get("marker_names") or [] for r in rows if r.get("has_table")]
+    return [m for m in markers[0] if all(m in other for other in markers[1:])] if markers else []
+
+
+def _panel(projects) -> list | None:
+    """The full panel (`uns["all_markers"]`) the tables were made with, when
+    every one is a local .h5ad that keeps one and they agree; else None."""
+    from plexora.server.models import marker_names
+
+    panels = []
+    for name in projects:
+        info = ctx.table_of(name)
+        src = str(info.get("src") or "")
+        if info.get("type") != "anndata" or not src.endswith(".h5ad") or info.get("on_node"):
+            return None
+        try:
+            panel = marker_names.table_facts(src)["all_markers"]
+        except (OSError, KeyError, ValueError):
+            return None
+        if not panel:
+            return None
+        panels.append(panel)
+    return panels[0] if panels and all(p == panels[0] for p in panels) else None
+
+
+def marker_rename_plan(notebook_id, body) -> dict:
+    """What Preprocess's Marker names would rename, from what the scientist
+    gave: `text` (a pasted list or mapping, `marker_names.parse`), `path` (a
+    file: one column, two columns, or a panel file's `marker_name`) or
+    `mapping` (typed one by one). Markers are the table's own names; a name
+    with the removed text taken out also finds its marker."""
+    from plexora.server.models import marker_names
+    from plexora.server.utils import channel_file
+
+    document = store.load(notebook_id)
+    projects = document["context"]["projects"]
+    markers = _common_markers([_row(name) for name in projects])
+    strip = str(_prepare_params(document).get("strip") or "")
+    aliases = {m.replace(strip, ""): m for m in markers} if strip else {}
+    try:
+        if body.get("path"):
+            parsed = marker_names.from_grid(channel_file.read_grid(path=str(body["path"])))
+        elif isinstance(body.get("mapping"), dict):
+            parsed = {"kind": "mapping", "pairs": [[str(k), str(v)] for k, v in body["mapping"].items()]}
+        else:
+            parsed = marker_names.parse(body.get("text"))
+    except (marker_names.RenameError, channel_file.ChannelFileError) as exc:
+        raise RunError("invalid_input", str(exc)) from exc
+    panel = _panel(projects) if parsed.get("kind") == "list" else None
+    targets = _rename_targets(projects)
+    # The markers Prepare analyses (DNA left out, a subset chosen), as the page
+    # counts them: a list of that many names goes over those.
+    kept = [str(m) for m in (body.get("analysed") or []) if str(m) in markers]
+    plan = marker_names.plan_from_input(markers, parsed, all_markers=panel, aliases=aliases,
+                                        orders=[kept] if kept and len(kept) != len(markers) else [])
+    return {"kind": parsed.get("kind"), "plan": plan, "panel": len(panel) if panel else None,
+            "files": [Path(p).name for p in targets["files"]], "working_only": targets["working_only"],
+            "shared": targets["shared"]}
+
+
+def _rename_targets(projects) -> dict:
+    """Where a rename of these projects' markers goes: `files`, the local .h5ad
+    tables renamed in place (so the viewer and its gates follow); `working_only`,
+    the projects whose table cannot be (a CSV), renamed in the working file
+    only; `shared`, other projects reading one of those files, renamed too."""
+    from plexora.server.models import marker_names
+    from plexora.server.models.project import Project
+
+    files, working_only = [], []
+    for name in projects:
+        path, _ = marker_names.table_file(Project.find(name))
+        if path is None:
+            working_only.append(name)
+        elif path not in files:
+            files.append(path)
+    shared = sorted({other for path in files for other in marker_names.projects_on(path)} - set(projects))
+    return {"files": files, "working_only": working_only, "shared": shared}
+
+
+def apply_marker_rename(notebook_id, mapping) -> dict:
+    """Rename the notebook's markers: in each local .h5ad table itself
+    (`marker_names.rename_table`, the viewer's own path, which moves the
+    viewer's gates), and for a table that cannot be written (a CSV) in the
+    working file only, as Prepare's `rename`. Prepare is marked out of date:
+    the file it made still has the old names."""
+    from plexora.server.models import marker_names
+
+    document = store.load(notebook_id)
+    projects = document["context"]["projects"]
+    markers = _common_markers([_row(name) for name in projects])
+    mapping = {str(k): str(v).strip() for k, v in (mapping or {}).items()
+               if str(v).strip() and str(k) != str(v).strip()}
+    try:
+        marker_names.check_mapping(markers, mapping)
+    except marker_names.RenameError as exc:
+        raise RunError("invalid_input", str(exc)) from exc
+    targets = _rename_targets(projects)
+    written = []
+    for path in targets["files"]:
+        here = set(marker_names.table_facts(path)["markers"])
+        part = {k: v for k, v in mapping.items() if k in here}
+        if not part:
+            continue
+        try:
+            marker_names.rename_table(path, part)
+        except marker_names.RenameError as exc:
+            raise RunError("invalid_input", f"{Path(path).name}: {exc}") from exc
+        written.append(Path(path).name)
+    kept = None
+    if targets["working_only"]:
+        names = {m for name in targets["working_only"] for m in (ctx.table_of(name).get("markers") or [])}
+        kept = {k: v for k, v in mapping.items() if k in names} or None
+
+    def change(doc):
+        for cell in doc["cells"]:
+            if cell["tool"] != "prepare":
+                continue
+            params = dict(cell.get("params") or {})
+            if kept:
+                params["rename"] = kept
+            else:
+                params.pop("rename", None)
+            cell["params"] = params
+            if written:
+                lineage.mark_done([cell], "The marker names were changed in the table.")
+
+    store.mutate(notebook_id, change)
+    return {"written": written, "working_only": targets["working_only"], "kept": kept,
+            "shared": targets["shared"], "renamed": len(mapping)}
 
 
 def _prepare_params(document) -> dict:

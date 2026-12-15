@@ -392,7 +392,7 @@ window.PlexoraChannelNames = (function () {
                     mine.onApplied(result.names || []);
                     return;
                 }
-                return applied(result.names || []);
+                return applied(result.names || [], result.table);
             }
             if (session !== mine) {
                 task?.done?.();
@@ -434,10 +434,19 @@ window.PlexoraChannelNames = (function () {
         }
     }
 
-    function applied(names) {
+    /** The image's names are in. When the cell table still calls some of
+     *  its markers by the old names, the dialog stays open to offer the same
+     *  rename for the table (renderTable); otherwise it closes. */
+    function applied(names, table) {
         const onApplied = session.onApplied;
-        close();
+        if (!table) {
+            close();
+            onApplied(names);
+            return;
+        }
         onApplied(names);
+        ensureDialog();
+        renderTable(table);
     }
 
     // ------------------------------------------------------- stage: source
@@ -469,11 +478,17 @@ window.PlexoraChannelNames = (function () {
                 // The whole dialog is the drop target (listenForDrops), and a
                 // drop there loads the file rather than only filling this box.
                 drop: false,
+                // A file picked in the browser is a file chosen: it loads at
+                // once, as a drop does, with nothing more to press.
+                onPicked: () => { load.hidden = true; loadChosen(); },
             });
         }
+        // Only for a path typed into the box, where the user decides when
+        // it is complete. Hidden until there is one.
         const load = button("btn btn-primary channel-names-load", "Load",
                             () => loadChosen());
         load.disabled = true;
+        load.hidden = true;
 
         //: One line under the row, for the waits and the failures. The error
         //: region above the actions is for what the SERVER said about the
@@ -542,6 +557,7 @@ window.PlexoraChannelNames = (function () {
             input.value = "";
             input.classList.remove("is-invalid");
             load.disabled = true;
+            load.hidden = true;
             if (parts) clearError();
             paint();
         }
@@ -692,6 +708,7 @@ window.PlexoraChannelNames = (function () {
         if (session.path) {
             input.value = session.path;
             load.disabled = false;
+            load.hidden = false;
         }
 
         // Live existence check, exactly as the home page's path box does it --
@@ -703,6 +720,7 @@ window.PlexoraChannelNames = (function () {
             if (value) session.decided = true;
             input.classList.remove("is-invalid");
             load.disabled = true;
+            load.hidden = !value;
             if (!value) return;
             // Only this server's own filesystem can be checked from here. A
             // path on another machine is checked by the read that follows --
@@ -949,6 +967,121 @@ window.PlexoraChannelNames = (function () {
         });
     }
 
+    // -------------------------------------------------------- stage: table
+
+    /**
+     * The image is renamed; the cell table can follow.
+     *
+     * Gating matches markers to channels by name, so a renamed image beside
+     * a table still on the old names matches nothing. The server worked out
+     * what each table marker becomes (server/models/marker_names.py
+     * plan_from_channels) and how it knows: the marker's channel index, the
+     * same name, its place in the full panel (`uns["all_markers"]`, which is
+     * what keeps a table that left markers out from being renamed by
+     * position), or a name that differs only in case. That reasoning is shown
+     * row by row, and nothing is written to the file until it is accepted.
+     */
+    function renderTable(table) {
+        const changed = (table.rows || []).filter((row) => row.changed);
+        const body = [];
+
+        const wrap = el("div", "channel-names-preview-wrap channel-names-table-wrap");
+        const grid = el("table", "channel-names-preview");
+        const head = el("tr");
+        ["In the table", "Becomes", "Matched by"].forEach((text) => head.appendChild(el("th", null, text)));
+        const thead = el("thead");
+        thead.appendChild(head);
+        const tbody = el("tbody");
+        changed.forEach((row) => {
+            const tr = el("tr");
+            tr.append(el("td", null, row.marker), el("td", "is-selected", row.new),
+                      el("td", null, row.how));
+            tbody.appendChild(tr);
+        });
+        grid.append(thead, tbody);
+        wrap.appendChild(grid);
+        body.push(wrap);
+
+        const unmatched = table.unmatched || [];
+        const same = (table.rows || []).length - changed.length - unmatched.length;
+        const notes = [];
+        if (same > 0) notes.push(`${plural(same, "marker")} already ${same === 1 ? "has" : "have"} the new name.`);
+        if (unmatched.length) {
+            const list = unmatched.slice(0, 6).join(", ")
+                + (unmatched.length > 6 ? ` and ${unmatched.length - 6} more` : "");
+            notes.push(`${plural(unmatched.length, "marker")} matched no channel and keep `
+                + `${unmatched.length === 1 ? "its name" : "their names"}: ${list}.`);
+        }
+        if ((table.shared || []).length) {
+            notes.push(`${table.file} is also the table of ${listWords(table.shared)}; `
+                + "their markers are renamed too.");
+        }
+        if (table.writable) {
+            notes.push(`Written into ${table.file} itself. Gates set on these markers move with them.`);
+        }
+        notes.forEach((text) => body.push(el("p", "channel-names-note", text)));
+
+        const actions = [];
+        const problems = table.problems || [];
+        if (!table.writable) {
+            actions.push(button("btn btn-primary", "Done", close));
+        } else {
+            actions.push(button("btn btn-secondary", "Keep the table’s names", close));
+            const go = button("btn btn-primary", "Rename in the table", () => renameTable(table));
+            go.disabled = problems.length > 0;
+            actions.push(go);
+        }
+
+        stage({
+            name: "table",
+            title: "Rename the markers in the cell table too?",
+            subtitle: `The image’s channels are renamed. ${table.file} still calls `
+                + `${plural(changed.length, "marker")} by the old ${changed.length === 1 ? "name" : "names"}, `
+                + "so gating no longer matches them to the image.",
+            body,
+            actions,
+        });
+        // Why it cannot be written, in the dialog's own error line.
+        if (!table.writable && table.why) showError(table.why);
+        else if (problems.length) showError(problems.join(" "));
+    }
+
+    function listWords(items) {
+        if (items.length <= 1) return items.join("");
+        if (items.length > 4) return `${items.slice(0, 3).join(", ")} and ${items.length - 3} more`;
+        return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+    }
+
+    async function renameTable(table) {
+        if (busy) return;
+        busy = true;
+        setBusy(true);
+        clearError();
+        const mine = session;
+        const task = window.PlexoraStatus?.begin?.("Marker names");
+        try {
+            const response = await fetch(plexoraUrl("rename_table_markers"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ datasource: mine.datasource, mapping: table.mapping }),
+            });
+            const result = await response.json();
+            if (!result.success) throw new Error(result.error || "The table could not be renamed.");
+            task?.done?.();
+            const onTableRenamed = mine.onTableRenamed;
+            close();
+            onTableRenamed(result);
+        } catch (error) {
+            task?.fail?.("Marker names");
+            if (session === mine) showError(error.message || "The table could not be renamed.");
+        } finally {
+            if (session === mine) {
+                busy = false;
+                setBusy(false);
+            }
+        }
+    }
+
     // ----------------------------------------------------------------- open
 
     /**
@@ -966,6 +1099,9 @@ window.PlexoraChannelNames = (function () {
      *                           now showing the old ones
      * @param options.path       a file to load at once, as a drop on the
      *                           dialog does
+     * @param options.onTableRenamed called after the cell table's markers were
+     *                           renamed to follow (the table stage); reloads
+     *                           the page when absent
      */
     function open(options) {
         startSession(options);
@@ -1021,6 +1157,10 @@ window.PlexoraChannelNames = (function () {
             layer: options.layer || "",
             label: options.label || "",
             onApplied: options.onApplied || function () {},
+            //: After the cell table's markers were renamed in the file. The
+            //: table's columns are what the page was built from, so the
+            //: default is to load the page again (the server has re-read it).
+            onTableRenamed: options.onTableRenamed || function () { window.location.reload(); },
             path: "",
             //: A file staged from this computer, when the server is on
             //: another one. Held across stages for the same reason `path` is:
@@ -1040,7 +1180,7 @@ window.PlexoraChannelNames = (function () {
             //: Set by renderSource: move an untouched box to a connected
             //: machine.
             adopt: null,
-            //: Which stage is on screen ("source", "choose", "mismatch") and
+            //: Which stage is on screen ("source", "choose", "mismatch", "table") and
             //: its subtitle, for the drop zone to refuse and restore by.
             stage: "",
             subtitle: SUBTITLE,

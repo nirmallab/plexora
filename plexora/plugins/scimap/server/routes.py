@@ -580,6 +580,29 @@ def notebook_data(notebook_id):
     return _ok(data=data.view(notebook_id))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/marker_names", methods=["POST"])
+@_guarded
+def notebook_marker_names(notebook_id):
+    """What Preprocess's Marker names would rename (`data.marker_rename_plan`):
+    `{text}`, `{path}` or `{mapping}`. Nothing is saved here; the step's
+    `rename` param is, by the page, once the scientist is done."""
+    from plexora.plugins.scimap.server import data
+
+    return _ok(**data.marker_rename_plan(notebook_id, _body()))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/marker_names/apply", methods=["POST"])
+@_guarded
+def notebook_marker_names_apply(notebook_id):
+    """Rename the notebook's markers (`data.apply_marker_rename`): `{mapping}`,
+    {table name: new name}. Written into each local .h5ad table; a CSV's
+    names change in the working file only."""
+    from plexora.plugins.scimap.server import data
+
+    out = data.apply_marker_rename(notebook_id, _body().get("mapping") or {})
+    return _ok(**out, view=notebooks.view(notebook_id))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/data", methods=["POST"])
 @_guarded
 def notebook_data_edit(notebook_id):

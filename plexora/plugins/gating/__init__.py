@@ -36,6 +36,12 @@ def _expression_change():
     return on_expression_change
 
 
+def _markers_renamed():
+    from plexora.plugins.gating.server.renames import on_markers_renamed
+
+    return on_markers_renamed
+
+
 PLUGIN = Plugin(
     name="gating",
     label="Thresholding",
@@ -107,6 +113,8 @@ PLUGIN = Plugin(
     capabilities_factory=_capabilities,
     # The log1p switch moves every gate with it (server/rescale.py).
     expression_change_factory=_expression_change,
+    # A rename of the table's markers moves every gate with it (server/renames.py).
+    markers_renamed_factory=_markers_renamed,
     # Guided Tutorials: Thresholding, and the Single Cell Classifier.
     tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

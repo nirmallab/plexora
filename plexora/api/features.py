@@ -59,36 +59,50 @@ def tell_plugins(name, before, after) -> list:
     gating converts its thresholds, so a gate keeps the cells it had. Returns
     [(plugin, answer)]; a plugin that fails is logged and skipped -- the
     change itself stands either way."""
+    if before == after:
+        return []
+    return _call_plugins(name, "expression_change_factory", "expression change",
+                         dict(before), dict(after))
+
+
+def tell_markers_renamed(name, renames) -> list:
+    """Hand a rename of the table's markers to every plugin that keeps
+    anything by marker name (`Plugin.markers_renamed_factory`): gating moves
+    its gates to the new names. Same answer and failure rule as
+    `tell_plugins`."""
+    if not renames:
+        return []
+    return _call_plugins(name, "markers_renamed_factory", "marker rename", dict(renames))
+
+
+def _call_plugins(name, factory_name, what, *args) -> list:
     import logging
 
     from plexora.server import plugins as plugin_registry
 
     log = logging.getLogger(__name__)
-    if before == after:
-        return []
     out = []
     try:
         available = plugin_registry.available_names()
         names = plugin_registry.requested()
     except Exception as exc:  # noqa: BLE001 -- no registry, no plugin to tell
-        log.warning("could not list plugins for %s's expression change: %s", name, exc)
+        log.warning("could not list plugins for %s's %s: %s", name, what, exc)
         return []
     for plugin_name in (available if names is None else names):
         if plugin_name not in available:
             continue
         try:
             plugin = plugin_registry.load(plugin_name)
-            factory = getattr(plugin, "expression_change_factory", None) if plugin else None
+            factory = getattr(plugin, factory_name, None) if plugin else None
             if factory is None:
                 continue
             hook = factory()
-            answer = hook(name, dict(before), dict(after)) if hook is not None else None
+            answer = hook(name, *args) if hook is not None else None
         except Exception as exc:  # noqa: BLE001 -- a plugin's failure never undoes the change
-            log.warning("plugin %r could not follow %s's expression change: %s",
-                        plugin_name, name, exc)
+            log.warning("plugin %r could not follow %s's %s: %s", plugin_name, name, what, exc)
             continue
         if answer:
-            log.info("plugin %r on %s's expression change: %s", plugin_name, name, answer)
+            log.info("plugin %r on %s's %s: %s", plugin_name, name, what, answer)
             out.append((plugin_name, answer))
     return out
 
