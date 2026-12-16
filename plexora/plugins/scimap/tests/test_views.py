@@ -97,7 +97,8 @@ def test_a_view_maps_its_settings_onto_one_scimappro_call():
     assert matrix["kwargs"]["subsetCol"] == "imageid" and matrix["kwargs"]["subsetValue"] == ["b"]
     assert matrix["kwargs"]["unit"] == "cell" and matrix["title"].startswith("Mean")
     # The copyable line is the call a script would make.
-    assert figures.call_text(matrix).startswith("sm.pl.spatialDistance(adata, kind='heatmap'")
+    # (after the two lines that make the near-to-far map it colours with)
+    assert figures.call_text(matrix).split("\n")[-1].startswith("sm.pl.spatialDistance(adata, kind='heatmap'")
 
 
 def test_a_view_says_what_it_draws_by_default_when_that_is_not_the_first_choice():

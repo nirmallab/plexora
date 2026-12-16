@@ -2122,7 +2122,33 @@ window.ScimapWorkspace = (function () {
         // `opts.stage`: a tool picked from the list. Picked in place of an
         // unused pick, it takes that step's place instead of adding another,
         // so only steps in use stay in the column.
-        async addTool(toolId, params, after, opts) {
+        //
+        // A pick already on its way is the same pick: clicking UMAP again while
+        // the server adds it returns that request instead of adding a second
+        // step (2026-12-16: a slow answer and three clicks made two UMAP steps).
+        // Every row naming the tool says it is being added until the answer.
+        addTool(toolId, params, after, opts) {
+            const key = JSON.stringify([toolId, params || {}, after || null, (opts && opts.views) || null]);
+            this.adding = this.adding || new Map();
+            if (this.adding.has(key)) return this.adding.get(key);
+            // The rail's row and the analysis library's card (a sheet, outside the workspace's root).
+            const rows = () => [...document.querySelectorAll("[data-tool]")]
+                .filter((node) => node.getAttribute("data-tool") === toolId);
+            const mark = (on) => rows().forEach((node) => {
+                node.classList.toggle("is-adding", on);
+                if (on) node.setAttribute("aria-busy", "true");
+                else node.removeAttribute("aria-busy");
+            });
+            mark(true);
+            const done = this.addToolNow(toolId, params, after, opts).finally(() => {
+                this.adding.delete(key);
+                mark(false);
+            });
+            this.adding.set(key, done);
+            return done;
+        }
+
+        async addToolNow(toolId, params, after, opts) {
             this.followDataCurrent();
             const op = { op: "add_cell", tool: toolId, params: params || {}, after: after || null };
             // A shortcut row (Cell density): the step opens on that view.

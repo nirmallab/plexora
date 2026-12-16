@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 
 
@@ -62,6 +63,35 @@ def _projects(document, work=None) -> list:
 #: The last reading of each project's gates (`_gates_of`), answered while a step writes its table.
 _seen: dict = {}
 _seen_lock = threading.Lock()
+#: `(project, path) -> (signature, reading)`: a reading reused while nothing it came from changed on disk.
+_kept: dict = {}
+
+
+def _signature(project, path):
+    """What a reading of `project`'s gates depends on, as file stamps: its table, its state database (where
+    the gating store keeps the rows) and the project registry (the `log_transformed` flag). None when one
+    cannot be stamped, and the reading is then not kept.
+
+    One notebook view asks `_gates_of` for each project dozens of times (every guide check, the Cell types
+    and Gate steps, the stage marks), and each fresh reading loads the whole table to know the markers'
+    ranges: 2026-12-16, a 4-image notebook took 11 s to open and every edit waited as long."""
+    if not path:
+        return None
+    from plexora import paths
+    from plexora.server.models import database_model
+
+    try:
+        stamps = []
+        for file in (path, database_model._db_path_for_datasource(project), paths.config_path()):
+            try:
+                st = os.stat(file)
+            except FileNotFoundError:
+                stamps.append(None)
+                continue
+            stamps.append((st.st_mtime_ns, st.st_size))
+        return tuple(stamps)
+    except Exception:  # noqa: BLE001 -- no stamp, no reuse
+        return None
 
 
 def _table_of(project) -> str | None:
@@ -93,6 +123,12 @@ def _gates_of(project) -> dict:
     from plexora.plugins.scimap.server import working
 
     path = _table_of(project)
+    signature = _signature(project, path)
+    if signature is not None:
+        with _seen_lock:
+            kept = _kept.get((project, path))
+        if kept is not None and kept[0] == signature:
+            return kept[1]
     held = working.read_lock(path) if path else None
     if path and held is None:
         with _seen_lock:
@@ -124,6 +160,12 @@ def _gates_of(project) -> dict:
         if len(_seen) > 64:
             _seen.clear()
         _seen[(project, path)] = found
+        # A reading with a part that failed is asked again next time. The stamp is the one taken before the
+        # read, so a file changed while it was read makes the next call read it again.
+        if signature is not None and not any(key.endswith("_error") for key in found):
+            if len(_kept) > 256:
+                _kept.clear()
+            _kept[(project, path)] = (signature, found)
     return found
 
 

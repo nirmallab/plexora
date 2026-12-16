@@ -45,6 +45,7 @@ def test_no_stored_gates_answers_without_loading_the_table(monkeypatch):
 
     monkeypatch.setattr(model, "active_gates", loads)
     gates._seen.clear()
+    gates._kept.clear()
     found = gates._gates_of("p1")
     assert found["active"] == {} and found["markers"] == ["CD3", "CD8"]
     assert gates.any_set({"context": {"projects": ["p1"]}}) is False

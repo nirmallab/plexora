@@ -709,12 +709,14 @@ window.ScimapViews = (function () {
                 host.textContent = "";
                 host.style.minHeight = "";
                 if (!entry || entry.error || !entry.related || !s.hooks.related) {
-                    host.append(h("p.sm-figure-error", null, (entry && entry.error) || "Related clusters cannot be drawn for this step."));
+                    host.append(h("p.sm-figure-error", null, (entry && entry.error) || (view.name || "This view") + " cannot be drawn for this step."));
                     return;
                 }
                 // The default markers are known once read: the sidebar's Markers shows them as the default.
-                view.defaults = Object.assign({}, view.defaults || {}, { related_markers: entry.related.default });
-                caption(reg, entry.title || view.name, entry.related.reads ? "Means of " + entry.related.reads : "");
+                view.defaults = Object.assign({}, view.defaults || {}, { [entry.related.control || "related_markers"]: entry.related.default });
+                caption(reg, entry.title || view.name, entry.related.reads
+                    ? (entry.related.compare === "kinds" ? entry.related.reads.charAt(0).toUpperCase() + entry.related.reads.slice(1)
+                        : "Means of " + entry.related.reads) : "");
                 host.append(s.hooks.related({ payload: entry.related, opts: p.opts,
                     keep: (patch) => keep(s.cell.id, p.id, patch) }));
                 notify();
@@ -793,8 +795,9 @@ window.ScimapViews = (function () {
         const view = viewOf(s, p.view);
         const owns = (k) => (view.controls || []).includes(k);
         // The colour map is the page's setting (LOCAL): a drawn spec kept from
-        // before it changed must not put the old one back.
-        const scatter = Object.assign({}, entry.scatter, { cmap: p.opts.cmap || null });
+        // before it changed must not put the old one back. With none chosen, the
+        // view's own default stands (a distance's near-to-far map, 2026-12-16).
+        const scatter = Object.assign({}, entry.scatter, { cmap: p.opts.cmap || entry.scatter.cmap || null });
         // An Image overlay's mask and layers are kept on the page (LOCAL): a spec drawn before they changed keeps
         // the ones chosen since.
         if (scatter.overlay) {
@@ -811,15 +814,18 @@ window.ScimapViews = (function () {
                 if (typeof p.opts[k] === "number") scatter.polar[name] = p.opts[k];
             });
         }
-        // A pair's Image overlay with the image off (`imagemode`, kept on the page): the cells alone, the overlay
-        // kept for when the image comes back (scimapEmbed.js `imageMode`).
-        // Cell polarization's vectors too: Tissue map | Image overlay on its plot bar (owner, 2026-12-14).
-        const pair = Boolean((scatter.pair || scatter.polar) && (scatter.overlay || scatter.overlay_off));
+        // Every Image overlay has Tissue map | Image overlay on its plot bar (owner, 2026-12-16; pairs and Cell
+        // polarization's vectors first): with the image off (`imagemode`, kept on the page) the cells show alone,
+        // the overlay kept for when the image comes back (scimapEmbed.js `imageMode`). A Tissue map whose step
+        // also has the Image overlay shows the same switch, which moves the panel to it.
+        const pair = Boolean(scatter.overlay || scatter.overlay_off);
+        const twin = !pair && p.view === "tissue" && (s.catalogue.views || []).some((v) => v.id === "overlay");
         if (pair && p.opts.imagemode === "map" && scatter.overlay) {
             scatter.overlay_off = scatter.overlay;
             scatter.overlay = null;
         }
-        const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id, {
+        // The switch is built with the map: a map without it is not reused for one that has it.
+        const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id + (pair || twin ? ":img" : ""), {
             notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter,
             // Cell polarization: a cell's direction, strength and angle to its target on hover.
             inspect: Boolean(scatter.polar),
@@ -855,8 +861,14 @@ window.ScimapViews = (function () {
                     return e && e.root ? e.root.querySelector("[data-polar-marker]") : null;
                 });
             },
-            imageToggle: pair,
+            imageToggle: pair || twin,
             onImageMode: pair ? (v) => setOpt(s.cell.id, p.id, "imagemode", v === "map" ? "map" : null) : null,
+            onImageSwitch: twin ? (v) => {
+                if (v !== "overlay") return;
+                const opts = Object.assign({}, p.opts);
+                delete opts.imagemode;
+                update(s.cell.id, p.id, { view: "overlay", opts });
+            } : null,
             onOverlay: (key, value) => setOpt(s.cell.id, p.id, key, value),
             onViewInTissue: () => s.ctx.viewInViewer && s.ctx.viewInViewer(s.cell.id, {}),
             onLabeled: () => s.ctx.refreshView && s.ctx.refreshView(),

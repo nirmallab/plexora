@@ -6542,6 +6542,27 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
     width: 12px;
 }
 @keyframes sm-spin { to { transform: rotate(360deg); } }
+
+/* A tool being added (scimapWorkspace.js addTool): its row or card waits with a spinner until the step is
+   on the page, and a second click joins that request instead of adding another step. */
+.sm-tool.is-adding,
+.sm-lib-card.is-adding { cursor: progress; position: relative; }
+.sm-tool.is-adding > *,
+.sm-lib-card.is-adding > * { opacity: 0.55; }
+.sm-tool.is-adding::after,
+.sm-lib-card.is-adding::after {
+    animation: sm-spin 700ms linear infinite;
+    border: 1.5px solid rgba(43, 50, 75, 0.18);
+    border-radius: 50%;
+    border-top-color: var(--sm-primary);
+    content: "";
+    height: 12px;
+    margin-top: -6px;
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    width: 12px;
+}
 .sm-btn-link.is-quiet { color: var(--text-muted); font-weight: 500; }
 /* Links here are ink, underlined on hover: the notebook's primary, never the app's blue. */
 .sm-setup .sm-btn-link { color: var(--sm-ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
@@ -11702,14 +11723,13 @@ body .color-swatch-popover { z-index: 1300; }
 /* -- Clustering: the Stable column, Related clusters and the groups to merge (scimapRelated.js) ------------------ */
 .sm-names-table td.sm-stable-cell { white-space: nowrap; }
 .sm-names-table td.sm-stable-cell.is-warn { color: var(--sm-warn-ink); }
-.sm-related { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sm-related { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 0 10px; }  /* in line with the card's title */
 .sm-related-cut {
     align-items: center; border-bottom: 1px solid var(--sm-rule); display: flex; flex-wrap: wrap; gap: 6px 12px;
     padding-bottom: 8px;
 }
 .sm-related-slider { flex: 0 1 260px; min-width: 160px; }
 .sm-related-slider .sm-range { width: 100%; }
-.sm-related-cut-said { color: var(--text-primary); font-size: 12px; font-weight: 600; margin-left: auto; }
 .sm-related-plot { max-width: 100%; overflow-x: auto; }
 .sm-related-svg { display: block; height: auto; max-width: 100%; }
 .sm-related-svg text { font-family: inherit; font-size: 11px; }
@@ -11732,21 +11752,51 @@ body .color-swatch-popover { z-index: 1300; }
 }
 .sm-related-groups { border-top: 1px solid var(--sm-rule); gap: 10px; padding-top: 12px; }
 .sm-related-groups .sm-stack-head { align-items: baseline; flex-wrap: wrap; justify-content: flex-start; }
-.sm-related-how { margin-left: auto; }
-.sm-related-table td { vertical-align: middle; }
-.sm-related-table td.is-warn { color: var(--sm-warn-ink); font-size: 12px; }
-.sm-related-table td.is-ok { color: var(--sm-ok-ink); font-size: 12px; }
-.sm-related-table tr.is-focus td { background: var(--sm-hover); }
-.sm-related-gname { align-items: center; display: flex; gap: 8px; }
-.sm-related-strip { border-radius: 2px; display: inline-block; flex: none; height: 24px; width: 4px; }
-.sm-related-table .sm-related-name-input { font-weight: 600; height: 26px; width: 150px; }
+.sm-related-how { margin: -4px 0 0; }
+/* Rows moved by hand: group cards, New group and the Not in a group tray take a dragged row (owner, 2026-12-16). */
+.sm-related-ghead-all { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+/* Under the plot, the group cards fill the width in columns (owner, 2026-12-16). */
+.sm-related-gcards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.sm-related-gcard {
+    background: var(--sm-surface, #fff); border: 1px solid var(--sm-rule); border-left: 3px solid var(--g-ink, #98A2B3);
+    border-radius: 8px; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
+    transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+.sm-related-gcard.is-new { background: transparent; border-style: dashed; border-left-style: solid; }
+.sm-related-gcard.is-focus { box-shadow: 0 0 0 2px rgba(47, 109, 181, 0.18); }
+.sm-related-ghead { align-items: center; display: flex; gap: 8px; min-width: 0; }
+.sm-related-ghead .sm-related-name-input { flex: 1 1 auto; font-weight: 600; height: 28px; min-width: 0; width: auto; }
+.sm-related-gcells { color: var(--text-muted); flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sm-related-break {
+    align-items: center; background: transparent; border: 0; border-radius: 6px; color: var(--text-muted); cursor: pointer;
+    display: inline-flex; flex: none; height: 26px; justify-content: center; width: 26px;
+}
+.sm-related-break:hover { background: var(--sm-hover); color: var(--sm-warn-ink, #B42318); }
+.sm-related-gnote { font-size: 12px; line-height: 1.4; }
+.sm-related-gnote.is-warn { color: var(--sm-warn-ink); }
+.sm-related-gnote.is-ok { color: var(--sm-ok-ink); }
+.sm-related-gnote.is-muted { color: var(--text-muted); }
+.sm-related-tag.sm-vfocus { height: 24px; }
+.sm-related-tag .sm-vfocus-body { font-size: 12px; padding: 0 3px 0 5px; }
+.sm-related-tag[draggable="true"] { cursor: grab; }
+.sm-related-tag[draggable="true"]:active { cursor: grabbing; }
+.sm-related-tag.is-loose { padding-right: 6px; }
+.sm-related-sw { border-radius: 2px; display: inline-block; flex: none; height: 8px; margin-left: 7px; width: 8px; }
+.sm-related-tray, .sm-related-new {
+    align-items: center; border: 1px dashed var(--sm-rule); border-radius: 8px; display: flex; flex-wrap: wrap;
+    gap: 6px 10px; padding: 8px 10px; transition: background-color 120ms ease;
+}
+.sm-related-tray { background: var(--sm-hover); }
+.sm-related-tray .sm-related-tags { flex-basis: 100%; }
+.sm-related-drop.is-drop { background: rgba(47, 109, 181, 0.08); outline: 1.5px dashed #2F6DB5; outline-offset: -2px; }
 .sm-related-tags { align-items: center; display: flex; flex-wrap: wrap; gap: 4px; }
 .sm-related-tag.is-added { background: var(--sm-warn-fill); }
 .sm-related-renamed { color: var(--sm-warn-ink); display: block; font-size: 11px; margin-top: 2px; }
 .sm-related-line { align-items: center; border-top: 1px solid var(--sm-rule); display: flex; flex-wrap: wrap; font-size: 12px; gap: 6px 14px; padding-top: 10px; }
 .sm-related-actions { align-items: center; border-top: 1px solid var(--sm-rule); display: flex; gap: 10px; padding-top: 10px; }
 .sm-related-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-
+.sm-related-left { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sm-related-left { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 /* Prepare's setup: Tissue pieces as a step (scimapSetup.js stepPieces), the data card's panel in a card of its own. */
 .sm-kit-card.is-pieces .sm-dc-more.sm-pieces { background: none; border-bottom: 0; padding: 16px 18px 18px; }
 /* Pixel size on the Columns form; read from the image when there is one. */

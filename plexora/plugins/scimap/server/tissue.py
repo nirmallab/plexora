@@ -223,12 +223,13 @@ def frame(notebook_id, image, *, cell_id=None, data_id=None) -> dict:
         return {"none": f"{project} cannot be opened ({exc}).", "link": True, "project": project}
     key = (notebook_id, work.get("path"), work.get("mtime"), image, stamp)
     with _FRAMES_LOCK:
-        if key in _FRAMES:
+        if key in _FRAMES and "cells_project" in _FRAMES[key]:
             return _FRAMES[key]
     disk = _cache_file(notebook_id, image, f"{work.get('path')}|{work.get('mtime')}|{stamp}")
     try:
         found = json.loads(disk.read_text(encoding="utf-8"))
-        if found.get("key") == [str(k) for k in key[1:]]:
+        # A frame kept before it named its cells' project (2026-12-16) is made again.
+        if found.get("key") == [str(k) for k in key[1:]] and "cells_project" in (found.get("frame") or {}):
             out = found["frame"]
             with _FRAMES_LOCK:
                 _FRAMES[key] = out
@@ -261,9 +262,17 @@ def _fit(document, work, image, project, projects, cache, embedding, notebooks) 
     xs, ys = np.asarray(xy[0::2], dtype=np.float64), np.asarray(xy[1::2], dtype=np.float64)
     mine = np.isfinite(xs) & np.isfinite(ys)
     codes, labels = np.asarray(codes), np.asarray(labels)
-    if project not in known:
+    # A piece's own viewer project (Separate samples) shows the image, but its cells were read from the project
+    # of the image it was cut from: they are found under that one (2026-12-16: every piece's Image overlay said
+    # "…_s1 is not one of this notebook's projects" and stayed off).
+    source = project
+    if source not in known:
+        from plexora.plugins.scimap.server import images
+
+        source = images.source_of(document, work, project)
+    if source not in known:
         return {"none": f"{project} is not one of this notebook's projects."}
-    here = np.flatnonzero(mine & (labels > 0) & (codes == known.index(project)))
+    here = np.flatnonzero(mine & (labels > 0) & (codes == known.index(source)))
     try:
         record = session.project(project)
     except Exception as exc:  # noqa: BLE001
@@ -306,6 +315,9 @@ def _fit(document, work, image, project, projects, cache, embedding, notebooks) 
     bright = any(source_image.channel_key(c) == brightfield.RGB_CHANNEL_KEY for c in record.image.real_channels)
     kind = "brightfield" if bright else "fluorescence"
     out = {"project": project, "width": int(record.image.width), "height": int(record.image.height),
+           # The project the cells are listed under in `embedding.identity`: a piece's own project shows the image,
+           # its cells were read from the image it was cut from, and the page colours the mask's labels by it.
+           "cells_project": source,
            "transform": [float(ax), float(bx), float(ay), float(by)], "error_px": error, "matched": len(pairs),
            "channels": names, "nuclear": nuclear_channel(names), "mask": bool(record.segmentation.available),
            "kind": kind, "remote": bool(remote), "um_per_px": _microns(record), "tile": TILE, "beyond": BEYOND}
@@ -397,6 +409,15 @@ def tile(project, name, level, x, y) -> tuple[bytes, str]:
         raise RunError("invalid_input", "That tile is outside the image.")
     box, (ow, oh), scale = where
     data = session.image_data(project)
+    from plexora.server.utils import brightfield
+
+    bright = any(source_image.channel_key(c) == brightfield.RGB_CHANNEL_KEY for c in record.image.real_channels)
+    if not bright:
+        # The channel's window before this tile takes a reader: `window` takes one of its own, and a tile holding
+        # one while it waits for another deadlocked once the page asked for as many tiles at once as the shelf
+        # keeps readers per image (2026-12-16, the first Image overlay after a restart never drew).
+        index, _ckey, _found = _channel(project, name)
+        win = window(project, name)
     with source_image.SHELF.reader(data) as source:
         if source.is_brightfield:
             lv = source_image.choose_view_level(source, box[2] - box[0], ow)
@@ -405,8 +426,9 @@ def tile(project, name, level, x, y) -> tuple[bytes, str]:
             plane = _fit_to(np.asarray(plane), ow, oh, rgb=True)
             out = encode_tile_array(np.ascontiguousarray(plane[..., :3]), False, "webp")
         else:
-            index, _ckey, _found = _channel(project, name)
-            win = window(project, name)
+            if bright:  # the record said RGB and the file does not: read the window here, as before
+                index, _ckey, _found = _channel(project, name)
+                win = window(project, name)
             lv = source_image.choose_view_level(source, box[2] - box[0], ow)
             div = 2 ** lv
             plane, _clipped = source.read(index, lv, (box[0] / div, box[1] / div, box[2] / div, box[3] / div))

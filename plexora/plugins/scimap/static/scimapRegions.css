@@ -476,7 +476,14 @@
 .sm-rg-drawhost { display: inline-flex; flex: none; }
 /* The tools as the side column's segmented row, in the notebook's own colours: the page's dark ink on its light
    track, the tool in hand filled in its primary (the "Start drawing" button's), so it is found at a glance. */
-.sm-rg-drawslot .plx-draw-bar { align-items: center; display: flex; position: relative; }
+/* Flat in the map's top bar. viewer.css (on the page once the image viewer has opened) floats the same bar over the
+   viewer's canvas as dark glass: every one of its properties is set back here, so the bar never hovers over this one
+   (owner, 2026-12-16). */
+.sm-rg-drawslot .plx-draw-bar {
+    -webkit-backdrop-filter: none; align-items: center; animation: none; backdrop-filter: none; background: none;
+    border: 0; border-radius: 0; box-shadow: none; color: inherit; display: flex; left: auto; padding: 0;
+    position: relative; top: auto; transition: none; translate: none; width: auto; z-index: auto;
+}
 .sm-rg-drawslot .plx-draw-bar[hidden] { display: none; }
 .sm-rg-drawslot .plx-draw-bar-group {
     background: var(--surface-2, #f1f3f6); border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border-subtle);

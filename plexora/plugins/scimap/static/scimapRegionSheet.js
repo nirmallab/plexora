@@ -403,7 +403,7 @@ window.ScimapRegionSheet = (function () {
             let masked = false;
             if (tissue && hasMask && mode !== "centroids") {
                 if (!identity) loadIdentity();
-                const code = identity ? identity.projects.indexOf(tissue.frame.project) : -1;
+                const code = identity ? identity.projects.indexOf(tissue.frame.cells_project || tissue.frame.project) : -1;
                 if (code >= 0 && identity.labels.length === (colors.length >> 2)) {
                     tissue.setCells(window.ScimapTissue.lookup(identity, code, colors, null, null));
                     tissue.setMask({ mode });

@@ -77,6 +77,9 @@ def _call(spec, data, **switches):
 
     sm = scimappro()
     fn = getattr(sm.pl, spec["fn"])
+    from plexora.plugins.scimap.server.views import register_cmaps
+
+    register_cmaps()
     kw = {k: v for k, v in spec["kwargs"].items() if v is not None and not k.startswith("_")}
     if spec["kwargs"].get("_log"):
         data = _logged(sm, data, kw.get("layer"))
@@ -525,12 +528,25 @@ def related_entry(spec, data, c) -> dict:
     else:
         values, n = np.unique(np.asarray(data.obs[column]).astype(str), return_counts=True)
         counts = {str(v): int(k) for v, k in zip(values, n)}
+    if kw.get("compare") == "kinds":
+        # Related neighborhoods by make-up: each neighborhood's share of each cell type (SCIMAP Pro's barplot).
+        source = kw["source"]
+        body = related.kinds_payload(data, column, source, shown=kw.get("shown"),
+                                     tree_from=kw.get("tree_from") or "default", counts=counts)
+        body["reads"] = f"each neighborhood's share of each cell type ({source})"
+        call = (f"shares = sm.pl.barplot(adata, xAxis={column!r}, yAxis={source!r}, method='percent', "
+                f"returnData=True)  # each neighborhood's share of each cell type\n"
+                f"# the tree: z-score per cell type over {len(body['tree']['markers'])} cell types, correlation "
+                f"distance, scipy average linkage")
+        return {"related": body, "call": call}
     body = related.payload(data, column, list(c.markers), layer=layer, log=log, logged=logged, image=c.image,
                            shown=kw.get("shown"), tree_from=kw.get("tree_from") or "default", counts=counts)
+    if c.tool == "neighborhoods":
+        body["words"] = related.WORDS["neighborhoods"]
     body["reads"] = views.reads_text(c, layer or "X", log)
     layer_arg = "" if layer in (None, "X") else f", layer={layer!r}"
     call = (f"means = sm.pl.dotplot(adata, markers=markers, groupBy={column!r}{layer_arg}, log={log!r}, "
-            f"returnData=True)  # each cluster's mean of each marker\n"
+            f"returnData=True)  # each {body['words']['group']}'s mean of each marker\n"
             f"# the tree: z-score per marker over {len(body['tree']['markers'])} markers, correlation distance, "
             f"scipy average linkage")
     return {"related": body, "call": call}
@@ -1120,6 +1136,13 @@ def call_text(spec) -> str:
                          if (v is not None or k == "layer") and not k.startswith("_"))
         return table_text(table) + "\n" + f"sm.pl.correlation(ad.AnnData(table), {args})  # its columns, across its rows"
     line = f"sm.pl.{spec['fn']}(adata{', ' + args if args else ''})"
+    if spec["kwargs"].get("cmap") == "plexora_nearness":
+        # Plexora's own near-to-far map is registered in this process only: a script makes it itself.
+        from plexora.plugins.scimap.server.views import NEARNESS_STOPS
+
+        line = ("from matplotlib.colors import LinearSegmentedColormap\n"
+                f"near_far = LinearSegmentedColormap.from_list('near_far', {list(NEARNESS_STOPS)!r})  # red near, blue far\n"
+                + line.replace("cmap='plexora_nearness'", "cmap=near_far"))
     if spec["kwargs"].get("_log"):
         line += "  # on log1p of the layer's values, made in memory"
     if spec["kwargs"].get("_scale") == "log":

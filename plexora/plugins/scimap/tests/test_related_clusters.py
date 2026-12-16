@@ -282,7 +282,7 @@ async function scenario(cells) {
     nameOf: (id) => ({ name: sug[id] }), colorOf: () => "#000", stable: null,
     keep: (patch) => Object.assign(kept, patch) });
   const go = find(node, (n) => n.tag === "button" && /sm-related-merge/.test(n.attrs.class || ""));
-  const said = { button: text(go), table: text(find(node, (n) => n.tag === "table.sm-table.sm-related-table")) };
+  const said = { button: text(go), table: text(find(node, (n) => /^div\.sm-related-gcards/.test(n.tag || ""))) };
   await go.attrs.onclick();
   return { calls, kept, said, names: cells.length ? (cells.find((c) => c.tool === "name_groups") || {}).params : null };
 }

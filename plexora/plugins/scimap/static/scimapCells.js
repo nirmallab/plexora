@@ -1925,6 +1925,27 @@ window.ScimapCells = (function () {
                 ? Object.fromEntries((body.names || []).map((r) => [String(r.cluster), r.stable || null])) : null;
             hooks.related = (args) => window.ScimapRelated.render(Object.assign({ cell, ctx, colorOf, nameOf, stable }, args));
         }
+        if (tool === "neighborhoods" && window.ScimapRelated) {
+            // Related neighborhoods (owner, 2026-12-16): the same tree and merge-by-naming, in the plot's colours,
+            // each neighborhood's suggested name (its defining cell types) and its stability call once checked.
+            const column = body.column || body.label;
+            const lookup = ctx.colorOf(column);
+            const stored = body.colors || {};
+            const cats = (body.groups || []).map((g) => String(g.id));
+            const colorOf = (id, i) => stored[String(id)] || lookup(id, cats.includes(String(id)) ? cats.indexOf(String(id)) : i);
+            const typed = ctx.nameOf(column, cell.data_id || "main");
+            const rows = (body.niches && body.niches.rows) || [];
+            const suggested = new Map(rows.map((r) => [String(r.id), r.name]));
+            const nameOf = (id) => {
+                const rec = typed(id);
+                if (rec && rec.name) return rec;
+                const name = suggested.get(String(id));
+                return name ? { name } : null;
+            };
+            const stable = body.niches && body.niches.checked
+                ? Object.fromEntries(rows.map((r) => [String(r.id), r.stability ? { call: r.stability } : null])) : null;
+            hooks.related = (args) => window.ScimapRelated.render(Object.assign({ cell, ctx, colorOf, nameOf, stable }, args));
+        }
         if (tool === "composition") hooks.table = () => compositionTable(cell, ctx, body);
         else if (body.table) hooks.table = () => plainTable(cell, ctx, body.table);
         const out = [window.ScimapViews.grid(cell, ctx, run, figs, hooks)];

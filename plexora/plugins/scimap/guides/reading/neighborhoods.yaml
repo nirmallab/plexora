@@ -106,5 +106,28 @@ views:
     cannot_conclude: Area or density statistics.
     mistakes: Reading tile area as cell size.
     next: Draw the band as an ROI; Cell composition split by it.
+  related:
+    question: Which neighborhoods look alike, and which could be one compartment?
+    note:
+      observed: The neighborhoods ordered by a tree of their cell-type make-up (each cell type's share scaled
+        across the neighborhoods, correlation, average linkage), or of their mean {features} when Compare by says
+        Markers. The cut makes groups; merging names them in Name the neighborhoods and recomputes nothing.
+      hypothesis: Neighborhoods joined low in the tree with the same leading cell types may be one compartment the
+        run split in two.
+    patterns:
+    - see: Two neighborhoods join low in the tree and share their leading cell types.
+      may_mean: One compartment split in two by asking for too many neighborhoods, a candidate to merge.
+      or: The same mix in different places (a margin and a core); check both on the tissue before merging.
+    - see: A group whose suggestions differ ("2 different").
+      may_mean: Neighborhoods close in make-up that still hold a different leading cell type.
+      or: A small shift in one cell type's share; read Most different inside.
+    - see: The tree by Markers disagrees with the tree by Cell types.
+      may_mean: Neighborhoods with the same cell types in different states (a {feature} shared across types).
+      or: Mean {features} follow make-up; the Markers tree may only restate it.
+    cannot_conclude: 'That two neighborhoods are one niche: the tree reads shares of the whole run, not whether the
+      neighborhoods sit together on the tissue or hold up image after image.'
+    mistakes: Cutting the tree high and merging everything; merging neighborhoods whose shares are alike but that
+      sit in different parts of the tissue.
+    next: Look at a group on the tissue (Tissue map or Image overlay), then merge; Undo puts the names back.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'Open each neighborhood on the tissue and name the compartment it matches.'

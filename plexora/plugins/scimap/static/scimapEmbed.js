@@ -996,6 +996,8 @@ window.ScimapEmbed = (function () {
                 this.imageMode = this.o.imageToggle && window.ScimapUi && window.ScimapTissue && window.ScimapTissue.imageChoice
                     ? window.ScimapTissue.imageChoice({ value: this.scatter && this.scatter.overlay ? "overlay" : "map",
                         onChange: (v) => {
+                            // A Tissue map whose step has an Image overlay view: the panel moves to that view.
+                            if (this.o.onImageSwitch) { this.o.onImageSwitch(v); return; }
                             const sc = this.scatter || {};
                             const kept = Object.assign({}, sc.overlay || sc.overlay_off || {}, this.overlayLocal || {});
                             const local = this.overlayLocal;
@@ -1853,7 +1855,8 @@ window.ScimapEmbed = (function () {
             const cells = ov.show !== "image";
             t.setShowImage(ov.show !== "overlay");
             const masked = cells && ov.mask !== "centroids" && t.frame.mask;
-            const code = this.identity.projects.indexOf(t.frame.project);
+            // A piece's own project shows the image; its cells are listed under the image it was cut from.
+            const code = this.identity.projects.indexOf(t.frame.cells_project || t.frame.project);
             if (masked && code >= 0 && this.lastRgba) {
                 const selected = this.count1() > 0;
                 t.setCells(window.ScimapTissue.lookup(this.identity, code, this.pairMask || this.lastRgba, selected ? this.rows : null,
@@ -1873,7 +1876,7 @@ window.ScimapEmbed = (function () {
             let hide = false;
             if (t) {
                 const ov = this.overlaySpec();
-                const code = this.identity ? this.identity.projects.indexOf(t.frame.project) : -1;
+                const code = this.identity ? this.identity.projects.indexOf(t.frame.cells_project || t.frame.project) : -1;
                 // Outlines or Filled: the mask is each cell at every zoom, the dots never over it.
                 hide = ov.show === "image" || (ov.mask !== "centroids" && t.frame.mask && code >= 0);
             }
@@ -5170,7 +5173,8 @@ window.ScimapEmbed = (function () {
                                      onSelection: options.onSelection || embed.o.onSelection,
                                      onPairPick: options.onPairPick, onPairOpt: options.onPairOpt, onPolarPick: options.onPolarPick,
                                      onOverlay: options.onOverlay || embed.o.onOverlay,
-                                     onImageMode: options.onImageMode || embed.o.onImageMode });
+                                     onImageMode: options.onImageMode || embed.o.onImageMode,
+                                     onImageSwitch: options.onImageSwitch || null });
             if (options.scatter) embed.setScatter(options.scatter);
         }
         if (options.leading || options.trailing) embed.setBarExtras(options.leading, options.trailing);

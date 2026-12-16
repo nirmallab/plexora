@@ -21,7 +21,7 @@ from plexora.plugins.scimap import PLUGIN
 from plexora.plugins.scimap.server import figures, views
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
-NAMES = ["viridis", "magma", "inferno", "plasma", "cividis", "turbo", "greys"]
+NAMES = ["viridis", "magma", "inferno", "plasma", "cividis", "turbo", "greys", "nearness"]
 
 
 def _js(name):
@@ -39,7 +39,7 @@ def _maps():
 # -- one set of maps -----------------------------------------------------------------------------------------
 
 
-def test_the_seven_maps_viridis_first_and_default():
+def test_the_maps_viridis_first_and_default():
     maps = _maps()
     assert list(maps) == NAMES
     assert all(len(stops) == 17 for stops in maps.values())
@@ -52,6 +52,7 @@ def test_the_page_stops_are_matplotlibs_so_page_and_download_agree():
     matplotlib = pytest.importorskip("matplotlib")
     from matplotlib.colors import to_hex
 
+    views.register_cmaps()  # Plexora's own near-to-far map
     for name, stops in _maps().items():
         cmap = matplotlib.colormaps[views.CMAPS[name]]
         assert stops == [to_hex(cmap(i / 16)) for i in range(17)], name
@@ -108,7 +109,7 @@ def test_the_choice_is_remembered_where_the_point_size_is():
     views_js = _js("scimapViews.js")
     assert 'new Set(["points", "cmap", "mask", "show", "range", "heat_range", "imagemode"])' in views_js
     assert 'onCmap: (name) => setOpt(s.cell.id, p.id, "cmap", name)' in views_js
-    assert "cmap: p.opts.cmap || null" in views_js
+    assert "cmap: p.opts.cmap || entry.scatter.cmap || null" in views_js  # else the view's own default
     assert "onCmap: (cmap) => save({ cmap })" in _js("scimapDataSpatial.js") and "scatter.cmap = kept.cmap" in _js(
         "scimapDataSpatial.js")
     assert 'CMAP_KEY = "plexora:scimap-regions:cmap"' in _js("scimapRegionSheet.js")

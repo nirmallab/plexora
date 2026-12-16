@@ -79,7 +79,25 @@ SCATTER_FNS = ("spatialScatterPlot", "umap", "pca")
 #: the first, is SCIMAP Pro's own default and the page's. A category keeps its
 #: own colours: SCIMAP Pro reads `cmap` for numbers only.
 CMAPS = {"viridis": "viridis", "magma": "magma", "inferno": "inferno", "plasma": "plasma",
-         "cividis": "cividis", "turbo": "turbo", "greys": "Greys"}
+         "cividis": "cividis", "turbo": "turbo", "greys": "Greys", "nearness": "plexora_nearness"}
+
+#: Near to far, for every distance (owner, 2026-12-16): red near, blue far, through purple rather than RdBu's
+#: white, so a cell at a middle distance stays visible on the light tissue map. Even OKLab steps at one
+#: lightness. The page's `nearness` (static/scimapColormaps.js) has the same stops.
+NEARNESS_STOPS = ("#b2182b", "#ab233b", "#a42a49", "#9d3055", "#963461", "#90376c", "#893977", "#823a82",
+                  "#7b3a8c", "#744190", "#6d4894", "#654d98", "#5c539c", "#5258a0", "#465da4", "#3762a8", "#2166ac")
+
+
+def register_cmaps() -> None:
+    """Give matplotlib the maps that are Plexora's own (`plexora_nearness`), once, so SCIMAP Pro's `cmap` reads
+    them by name in a download as the page draws them."""
+    import matplotlib
+    from matplotlib.colors import LinearSegmentedColormap
+
+    if "plexora_nearness" not in matplotlib.colormaps:
+        # N = 16 * 16 + 1: sampled at i / 16, as the page's stops are read, it gives each stop exactly.
+        matplotlib.colormaps.register(LinearSegmentedColormap.from_list("plexora_nearness", list(NEARNESS_STOPS),
+                                                                        N=257))
 
 
 def chosen_cmap(o) -> str | None:
@@ -601,6 +619,16 @@ def controls(c: Ctx) -> dict:
                             "noun": "markers", "defaulted": True,
                             "note": "Default: each cluster's top marker against the rest, then the second markers "
                                     "they share."},
+        # Related neighborhoods (`RELATED_NEIGHBORHOODS`, owner 2026-12-16): compared by cell-type make-up or by
+        # marker means; the cell types its matrix shows when by make-up.
+        "compare_by": {"label": "Compare by", "section": "data", "type": "segment",
+                       "choices": _seg(("kinds", "Cell types"), ("markers", "Markers")),
+                       "note": "Cell types: each neighborhood's share of each cell type, what neighborhoods are "
+                               "found from. Markers: each neighborhood's mean of each marker."},
+        "related_kinds": {"label": "Cell types", "section": "data", "type": "multi", "choices": c.kinds,
+                          "noun": "cell types", "defaulted": True,
+                          "note": "Compare by Cell types only. Default: each neighborhood's leading cell type "
+                                  "against the rest, then the second ones they share."},
         "tree_from": {"label": "Tree from", "section": "data", "type": "segment",
                       "choices": _seg(("default", "Default markers"), ("shown", "Markers shown")),
                       "note": "Default markers: the groups do not move while you add markers to look at. Markers "
@@ -1158,9 +1186,9 @@ def _similarity_title(c, o):
     return f"{who} by where they occur" if compare == "kinds" else f"{who} by composition"
 
 
-#: A distance has no midpoint: the page's sequential map, on the page and in the download alike
-#: (INTERPRETATION-R5-05). Against chance is signed and diverges at 0 (SCIMAP Pro's default).
-DISTANCE_CMAP = "viridis"
+#: A distance has no midpoint: one map from near to far, red near and blue far (owner, 2026-12-16), on the
+#: page and in the download alike (INTERPRETATION-R5-05), as Distance against chance draws closer in red.
+DISTANCE_CMAP = CMAPS["nearness"]
 #: The fewest cells of the target kind an image needs for a pair to be read (SCIMAP Pro's `minCells` default;
 #: the headline's too, `headlines.DISTANCE_MIN_CELLS`).
 DISTANCE_MIN_CELLS = 20
@@ -1337,11 +1365,16 @@ TABLE = View("table", "Table", "The numbers, sortable", "table", None, kind="tab
 
 def _related_kw(c, o):
     """What Related clusters reads: the clusters, the heatmap's reading, the markers shown and the tree's source
-    (related.payload). Not a SCIMAP Pro plot: the page draws it."""
+    (related.payload). Not a SCIMAP Pro plot: the page draws it. Related neighborhoods compares by cell types
+    (`compare`, related.kinds_payload over `source`) unless Compare by says Markers."""
     r = resolve(c, o)
-    shown = [m for m in (_clean(o, "related_markers") or []) if m in c.markers]
     tree_from = o.get("tree_from") if o.get("tree_from") in ("default", "shown") else "default"
-    return dict(column=c.group, layer=r["layer"], log=r["log"], shown=shown or None, tree_from=tree_from)
+    if c.tool == "neighborhoods" and o.get("compare_by") != "markers" and c.source:
+        shown = [k for k in (_clean(o, "related_kinds") or []) if k in c.kinds]
+        return dict(column=c.group, compare="kinds", source=c.source, shown=shown or None, tree_from=tree_from)
+    shown = [m for m in (_clean(o, "related_markers") or []) if m in c.markers]
+    return dict(column=c.group, layer=r["layer"], log=r["log"], shown=shown or None, tree_from=tree_from,
+                compare="markers")
 
 
 #: Clustering's clusters ordered by a tree of their mean expression, a small heatmap of the markers that set them
@@ -1352,6 +1385,15 @@ RELATED = View("related", "Related clusters", "Which clusters look alike, and wh
                _related_kw, "Related clusters", controls=("related_markers", "tree_from"),
                defaults={"tree_from": "default"}, kind="related",
                when=lambda c: c.tool == "cluster" and bool(c.group) and len(c.groups) > 1 and bool(c.markers))
+
+#: Neighborhoods' tree (owner, 2026-12-16): the same view as Related clusters, the neighborhoods compared by their
+#: cell-type make-up (default) or their marker means, merged by naming them in Name the neighborhoods.
+RELATED_NEIGHBORHOODS = View("related", "Related neighborhoods", "Which neighborhoods look alike, and which to merge",
+                             "tree", None, _related_kw, "Related neighborhoods",
+                             controls=("compare_by", "related_kinds", "related_markers", "tree_from"),
+                             defaults={"tree_from": "default", "compare_by": "kinds"}, kind="related",
+                             when=lambda c: c.tool == "neighborhoods" and bool(c.group) and len(c.groups) > 1
+                             and (bool(c.source) or bool(c.markers)))
 
 #: Marker views of the values themselves, not of the groups: offered by Marker expression and by every
 #: labelling step (Cell types from gates, Clustering), so the guided gates route needs no Marker expression step
@@ -1516,7 +1558,7 @@ CATALOGUE = {
              quick=("pair_from", "pair_to", "image", "scale"), on_plot=("pair_from", "pair_to", "scale", "links"),
              # Nearest links on (owner, 2026-12-11): drawn once they can be told apart, as interaction's are.
              defaults={"points": 1.0, "pair_from": ALL_KINDS, "pair_to": lambda c: c.kinds[0] if c.kinds else ALL_KINDS,
-                       "links": True, "scale": "log"},
+                       "links": True, "scale": "log", "cmap": "nearness"},
              kind="embedding", when=lambda c: bool(c.images) and bool(c.source)),
     ),
     "interaction": (
@@ -1569,6 +1611,7 @@ CATALOGUE = {
              axes={"x": "marker", "y": "group"}, defaults={"order": "cluster", "layer": "X", "log": False}),
         View(SIZES.id, "Sizes by image", SIZES.hint, SIZES.icon, SIZES.fn, SIZES.kw, SIZES.title,
              controls=SIZES.controls, axes=SIZES.axes, defaults=SIZES.defaults),
+        RELATED_NEIGHBORHOODS,
         View("voronoi", "Voronoi tiles", "Each cell's tile, colored by neighborhood", "voronoi", "voronoi",
              lambda c, o: dict(colorBy=c.group, subset=[_one(c, o)], xCoordinate=c.x, yCoordinate=c.y,
                                imageId=c.image, colors=_custom_colors(c, c.group)),
@@ -2385,7 +2428,8 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          # Related clusters (`RELATED`): its markers and tree, and what the page keeps of its cut -- where the tree
          # is cut (0 to 100), the clusters kept apart, those added to another's group, the names typed for groups,
          # and the names a merge replaced (for its undo).
-         "related_markers", "tree_from", "cut", "apart", "joined", "group_names", "prior",
+         "related_markers", "related_kinds", "compare_by", "tree_from", "cut", "apart", "joined", "group_names",
+         "prior", "made",
          # An Image overlay's (`_overlay`).
          "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines",
          # A pair on the tissue (`pair_spec`).

@@ -42,7 +42,7 @@ window.ScimapInspector = (function () {
 
     // Card names short enough for a card; the tooltip holds the full one.
     const SHORT = { grouped: "By sample column", where: "Where each is", binary: "More or less", similarity: "Similarity",
-        correlation: "Correlation", holds: "Composition", radii: "Across radii", voronoi: "Voronoi", related: "Related clusters" };
+        correlation: "Correlation", holds: "Composition", radii: "Across radii", voronoi: "Voronoi" };
 
     function readWidth() {
         try {

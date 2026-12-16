@@ -324,7 +324,7 @@ window.ScimapSubsetMap = (function () {
             let masked = false;
             if (tissue && hasMask && mode !== "centroids") {
                 if (!identity) loadIdentity();
-                const code = identity ? identity.projects.indexOf(tissue.frame.project) : -1;
+                const code = identity ? identity.projects.indexOf(tissue.frame.cells_project || tissue.frame.project) : -1;
                 if (code >= 0) {
                     tissue.setCells(window.ScimapTissue.lookup(identity, code, rgba, null, null));
                     tissue.setMask({ mode });

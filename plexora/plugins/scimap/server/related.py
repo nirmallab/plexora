@@ -16,8 +16,11 @@ written to the data, and nothing is reclustered.
   (1 - Pearson between two clusters' profiles), average linkage (scipy). The tree's markers are the default ones
   ("Default markers", the default), or the markers shown ("Markers shown").
 
-The module reads clusters from a column and markers as features, so a neighborhoods variant (composition profiles
-in place of means) can reuse `default_markers` and `tree` later; only the cluster step offers the view now.
+The module reads groups from a column and features from a table, so Neighborhoods reuses it (owner, 2026-12-16):
+"Related neighborhoods" compares each neighborhood by its cell-type make-up (`kinds_payload`: the share of each
+cell type among its cells, SCIMAP Pro's `pl.barplot(method="percent")`, the step's own "What each holds"), or by
+its marker means (`payload`, as clusters are), switched by the view's Compare by. Shares are not logged, and a
+cell type under `topmarkers.PREVALENCE` of a neighborhood never leads it.
 """
 
 from __future__ import annotations
@@ -197,7 +200,77 @@ def payload(path, column, markers, *, layer=None, log=False, logged=True, image=
         "means": np.round(means[sent].to_numpy(float), 4).tolist(),
         "z": np.round(z_all[:, [index[m] for m in sent]], 3).tolist() if sent else [[] for _ in clusters],
         "logged": bool(logged), "tree_from": "shown" if from_shown else "default",
-        "tree": built,
+        "tree": built, "compare": "markers", "control": "related_markers", "words": WORDS["clusters"],
+    }
+
+
+#: The words the page writes for each kind of tree (scimapRelated.js `words`).
+#: What the tree views send, versioned on its own (notebooks._view_key). 2: neighborhoods by cell type or marker,
+#: the words of each (2026-12-16).
+VERSION = 2
+
+WORDS = {
+    "clusters": {"group": "cluster", "groups": "clusters", "feature": "marker", "features": "markers",
+                 "step": "Name the clusters", "scale": "Mean expression, scaled per marker"},
+    "neighborhoods": {"group": "neighborhood", "groups": "neighborhoods", "feature": "marker", "features": "markers",
+                      "step": "Name the neighborhoods", "scale": "Mean expression, scaled per marker"},
+    "kinds": {"group": "neighborhood", "groups": "neighborhoods", "feature": "cell type", "features": "cell types",
+              "step": "Name the neighborhoods", "scale": "Share of the neighborhood, scaled per cell type"},
+}
+
+
+def kind_shares(path, column, source):
+    """Each group's share of each cell type of `source` (groups x cell types, natural order), from SCIMAP Pro's
+    `pl.barplot(method="percent")`. Kept per file and columns while the file is unchanged."""
+    from plexora.plugins.scimap.server.results import natural, scimappro_data
+
+    stamp = _stamp(path) if isinstance(path, (str, Path)) else None
+    key = (stamp, "kinds", column, source)
+    with _LOCK:
+        if stamp is not None and key in _MEANS:
+            return _MEANS[key]
+    if stamp is not None:
+        table = scimappro_data("barplot", path, xAxis=column, yAxis=source, method="percent")
+    else:
+        from plexora.plugins.scimap.server.adapter import scimappro
+
+        out = scimappro().pl.barplot(path, xAxis=column, yAxis=source, method="percent", returnData=True,
+                                     show=False, verbose=False)
+        table = out[0] if isinstance(out, tuple) else out
+    table.index = [str(i) for i in table.index]
+    table.columns = [str(c) for c in table.columns]
+    shares = table.reindex(index=natural(list(table.index)), columns=natural(list(table.columns))).fillna(0.0)
+    if stamp is not None:
+        with _LOCK:
+            if len(_MEANS) > 8:
+                _MEANS.clear()
+            _MEANS[key] = shares
+    return shares
+
+
+def kinds_payload(path, column, source, *, shown=None, tree_from="default", counts=None) -> dict:
+    """`payload` for groups compared by their cell-type make-up: the shares stand for the means, the default
+    features are each group's leading cell type against the rest (never one under PREVALENCE of it), and the
+    tree is built from their profiles as a clustering's from its markers."""
+    shares = kind_shares(path, column, source)
+    from plexora.plugins.scimap.server import topmarkers
+
+    floor = (shares >= topmarkers.PREVALENCE).astype(float)
+    defaults = default_markers(shares, floor, logged=False)
+    picked = [k for k in (shown or []) if k in set(shares.columns)]
+    shown = picked or list(defaults)
+    from_shown = tree_from == "shown" and bool(picked)
+    built = tree(shares, shown if from_shown else defaults)
+    every = list(shares.columns)
+    groups = list(shares.index)
+    return {
+        "column": column, "clusters": groups,
+        "cells": [int((counts or {}).get(g, 0)) for g in groups],
+        "markers": every, "shown": shown, "default": defaults, "all": len(every),
+        "means": np.round(shares.to_numpy(float), 4).tolist(),
+        "z": np.round(zscores(shares), 3).tolist(),
+        "logged": False, "tree_from": "shown" if from_shown else "default", "tree": built,
+        "compare": "kinds", "control": "related_kinds", "words": WORDS["kinds"],
     }
 
 

@@ -76,7 +76,39 @@ def list_projects() -> list:
     """
     from plexora.server.models.project import Project
 
-    return sorted(Project.load_all())
+    stamp = _registry_stamp()
+    if stamp is not None and _listed.get("stamp") == stamp:
+        return list(_listed["names"])
+    names = sorted(Project.load_all())
+    if stamp is not None:
+        _listed.update(stamp=stamp, names=tuple(names))
+    return names
+
+
+#: The last `list_projects` answer and the registry files it was read from (`_registry_stamp`).
+_listed: dict = {}
+
+
+def _registry_stamp():
+    """Every root's config.json as `(path, inode, mtime_ns, size)`, or None when one cannot be read.
+
+    A notebook view lists the projects some 150 times (every image a step names, every guide check), and each
+    listing parsed every root's registry: 2026-12-16, a 1.6 MB config.json cost half a second a view."""
+    from plexora import paths
+
+    try:
+        out = []
+        for root in paths.roots():
+            file = paths.config_path(root)
+            try:
+                st = os.stat(file)
+            except FileNotFoundError:
+                out.append((str(file), None))
+                continue
+            out.append((str(file), st.st_ino, st.st_mtime_ns, st.st_size))
+        return tuple(out)
+    except Exception:  # noqa: BLE001 -- no stamp: read the registry
+        return None
 
 
 def project_info(name) -> dict:

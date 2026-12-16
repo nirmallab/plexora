@@ -1940,13 +1940,33 @@ def celltypes_library(notebook_id):
 # -- the tissue viewer: the image under a map's cells (server/tissue.py) ------------------------------------------
 
 
+#: `(notebook, project)` pairs a tile route has found to be a piece's own viewer project of that notebook.
+_PIECE_PROJECTS: set = set()
+
+
 def _tissue_project(notebook_id, project):
-    """The project, when it is one of this notebook's: a tile URL never reads another project's pixels."""
+    """The project, when it is one of this notebook's: a tile URL never reads another project's pixels. A piece's
+    own viewer project (Separate samples) is the notebook's too, through the image it was cut from (2026-12-16:
+    every image and mask tile of a piece was refused, so the Image overlay showed neither picture nor outlines)."""
+    project = str(project)
+    if (notebook_id, project) in _PIECE_PROJECTS:
+        return project
     document = store.load(notebook_id)
     projects = [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
-    if str(project) not in projects:
+    if project in projects:
+        return project
+    from plexora.plugins.scimap.server import images
+
+    try:
+        source = images.source_of(document, notebooks.work_of(document), project)
+    except Exception:  # noqa: BLE001 -- no mapping: not one of the notebook's
+        source = None
+    if source is None or source not in projects:
         raise RunError("invalid_input", "That image is not one of this notebook's.")
-    return str(project)
+    if len(_PIECE_PROJECTS) > 1024:
+        _PIECE_PROJECTS.clear()
+    _PIECE_PROJECTS.add((notebook_id, project))
+    return project
 
 
 def _tile_response(data, mimetype, version):

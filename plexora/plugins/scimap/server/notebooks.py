@@ -4412,8 +4412,13 @@ def _set_key(run, cell, display):
 def _view_key(run, view, opts, display):
     # The stamps the run wrote are part of the key (PRINCIPLES-04): a result
     # rewritten under the same run never serves the figure drawn before.
+    from plexora.plugins.scimap.server import related
+
+    # The tree views (Related clusters, Related neighborhoods) carry their own version: a change to what they send
+    # redraws them alone, never every figure (FIGURE_VERSION).
+    tree = {"tree": related.VERSION} if view == "related" else {}
     return figures.key(run["run_id"], {"display": display, "view": view, "opts": opts or {},
-                                       "stamps": lineage.writes_digest(run)})
+                                       "stamps": lineage.writes_digest(run), **tree})
 
 
 def _catalogue(cell, effective, work, display):
@@ -4485,7 +4490,7 @@ def figures_for(notebook_id, cell_id, timeout=180) -> dict:
     key = _set_key(run, cell, display)
     cached = store.get_result(notebook_id, key)
     if cached is not None:
-        return _with_reading(cached, cell, work)
+        return _with_reading(_fresh_catalogue(cached, cell, effective, work, display), cell, work)
     # A new set of panels whose views were each drawn before (a panel taken
     # out, the order changed, a view switched back) is put together from the
     # run's stored figures, with no file read and never behind a running
@@ -4505,6 +4510,26 @@ def figures_for(notebook_id, cell_id, timeout=180) -> dict:
     _redraw_ok(store.load(notebook_id), cell)
     return _with_reading(_on_runner("figures",lambda job: _build_figures(notebook_id, cell_id),
                                     notebook_id, cell_id, timeout, key=f"{notebook_id}:{key}"), cell, work)
+
+
+def _fresh_catalogue(body, cell, effective, work, display) -> dict:
+    """A kept set of figures with today's views (2026-12-16): the catalogue a set was drawn with is kept with it,
+    so a view added since (Related neighborhoods) never showed on a step drawn before. Some steps' views read
+    the working file (an interaction's top pairs), so it is built under the file's lock; while a step writes the
+    file the kept one is served, never waiting behind the run (A10). The figures are untouched."""
+    if not isinstance(body, dict) or not isinstance(body.get("catalogue"), dict):
+        return body
+    path = (work or {}).get("path")
+    lock = working.read_lock(path, wait=2.0) if path else None
+    if path and lock is None:
+        return body
+    try:
+        return {**body, "catalogue": _catalogue(cell, effective, work, display)[0]}
+    except Exception:  # noqa: BLE001 -- the kept one still draws
+        return body
+    finally:
+        if lock is not None:
+            lock.release()
 
 
 def _with_reading(body, cell, work) -> dict:

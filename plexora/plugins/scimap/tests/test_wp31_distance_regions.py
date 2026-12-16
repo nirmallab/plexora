@@ -72,7 +72,8 @@ def test_interpretation_r5_05_beginner_r5_10_distance_matrix_names_its_unit_on_a
     c = views.context("distance", _distance_eff(20), _work(coordinate_unit="um"))
     for view_id in ("matrix", "byimage"):
         kw = views.spec("distance", views.find("distance", view_id, c), c, {})["kwargs"]
-        assert kw["cmap"] == "viridis" and kw["distanceUnit"] == "µm", view_id
+        # Red near, blue far (owner, 2026-12-16): Plexora's own map, registered for the download.
+        assert kw["cmap"] == "plexora_nearness" and kw["distanceUnit"] == "µm", view_id
     kw = views.spec("distance", views.find("distance", "chance", c), c, {})["kwargs"]
     # Signed and diverging at 0, reversed so closer than chance is red, as on neighbors against chance.
     assert kw["cmap"] == "RdBu"
@@ -135,10 +136,11 @@ def test_interpretation_r5_05_download_in_natural_order_on_the_pages_map(spaced,
     table = sm.pl.spatialDistance(spaced, show=False, verbose=False, returnData=True, **kw)
     assert [str(v) for v in table.index] == ["0", "1", "2", "10"]
     assert [str(v) for v in table.columns] == ["0", "1", "2", "10"]
+    views.register_cmaps()  # as figures._call does before every download
     made = sm.pl.spatialDistance(spaced, show=False, verbose=False, returnFig=True, **kw)
     fig = made[0] if isinstance(made, tuple) else made
     image = fig.axes[0].images[0]
-    assert image.cmap.name.startswith("viridis")
+    assert image.cmap.name.startswith("plexora_nearness")
     assert any("distance" in ax.get_ylabel() and "(px)" in ax.get_ylabel() for ax in fig.axes)
 
 

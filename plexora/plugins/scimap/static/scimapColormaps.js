@@ -31,11 +31,15 @@ window.ScimapColormaps = (function () {
             "#cdec34", "#eecf3a", "#fdac34", "#fb7e21", "#eb500e", "#d02f05", "#a91601", "#7a0403"],
         greys: ["#ffffff", "#f7f7f7", "#f0f0f0", "#e4e4e4", "#d9d9d9", "#cbcbcb", "#bdbdbd", "#a9a9a9", "#959595",
             "#848484", "#727272", "#626262", "#515151", "#3a3a3a", "#242424", "#111111", "#000000"],
+        // Near to far, every distance's map (owner, 2026-12-16): red near, blue far, through purple and not
+        // RdBu's white, so a middle distance stays visible on the light map. server/views.py NEARNESS_STOPS.
+        nearness: ["#b2182b", "#ab233b", "#a42a49", "#9d3055", "#963461", "#90376c", "#893977", "#823a82", "#7b3a8c",
+            "#744190", "#6d4894", "#654d98", "#5c539c", "#5258a0", "#465da4", "#3762a8", "#2166ac"],
     };
     const NAMES = Object.keys(MAPS);
     const DEFAULT = "viridis";
     const LABELS = { viridis: "Viridis", magma: "Magma", inferno: "Inferno", plasma: "Plasma", cividis: "Cividis",
-        turbo: "Turbo", greys: "Greys" };
+        turbo: "Turbo", greys: "Greys", nearness: "Near to far" };
     const luts = new Map();
 
     /** `name` when it is one of the maps, else null. */
