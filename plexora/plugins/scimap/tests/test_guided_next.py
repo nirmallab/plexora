@@ -332,3 +332,62 @@ def test_d6_view_in_tissue_on_a_table_only_project_asks_for_the_image():
     assert '"Link an image and mask"' in flow and "PlexoraPathPicker" in flow and "API().linkImage(" in flow
     assert 'kind === "link_image"' in _js("scimapError.js")
     assert '"/api/notebooks/<notebook_id>/data/image"' in (PLUGIN / "server" / "routes.py").read_text(encoding="utf-8")
+
+
+# -- Gate in the image viewer: Done (owner, 2026-12-15) ---------------------------------------------------
+
+
+def _some_gates(monkeypatch):
+    from plexora.plugins.scimap.server import gates
+
+    status = {"CD3": {"gated": ["a"], "missing": [], "low": 1.0, "by": "user", "status": None},
+              "CD8": {"gated": [], "missing": ["a"], "low": None, "by": None, "status": None}}
+    monkeypatch.setattr(gates, "marker_status", lambda doc, work=None: status)
+    monkeypatch.setattr(gates, "state", lambda doc: {"CD3": ["a"]})
+    monkeypatch.setattr(context, "has_image", lambda name: True)
+
+
+def _statuses(doc):
+    return {s["id"]: s["status"] for s in workflow.stages(doc, WORK, _bits(doc))}
+
+
+def test_gating_in_the_viewer_is_done_when_the_person_says_so(monkeypatch):
+    """The route has no step of the notebook to run: with one marker of two gated it stayed the current step,
+    and opening it only went back to the viewer. Done (the viewer's card, the Next block's Done gating) ends
+    it, and Cell types comes next, where ungated markers can take GMM gates."""
+    _some_gates(monkeypatch)
+    doc = _doc([_cell("p", "prepare")])
+    workflow.apply(doc, {"op": "skip", "stage": "quality"})
+    workflow.apply(doc, {"op": "choose", "stage": "identity", "option": "viewer"})
+    shown = _statuses(doc)
+    assert shown["identity"] == "current" and shown["celltypes"] == "locked"
+    workflow.apply(doc, {"op": "done", "stage": "identity"})
+    shown = _statuses(doc)
+    assert shown["identity"] == "done" and shown["celltypes"] == "current"
+    # Undone, and another route, put it back.
+    workflow.apply(doc, {"op": "undone", "stage": "identity"})
+    assert _statuses(doc)["identity"] == "current"
+    workflow.apply(doc, {"op": "done", "stage": "identity"})
+    workflow.apply(doc, {"op": "choose", "stage": "identity", "option": "clustering"})
+    assert doc["workflow"]["done"] == [] and _statuses(doc)["identity"] == "current"
+    # A route with a step of its own is never done by saying so: its step's run is.
+    workflow.apply(doc, {"op": "done", "stage": "identity"})
+    assert _statuses(doc)["identity"] == "current"
+    with pytest.raises(RunError):
+        workflow.apply(doc, {"op": "done"})
+
+
+def test_gating_in_the_viewer_has_a_way_back_and_a_way_on():
+    flow = _js("scimapWorkflow.js")
+    block = flow[flow.index("function gatingBlock("):flow.index("/** Under the last step to do")]
+    assert 'button("Done gating"' in block and '{ op: "done", stage: next.id }' in block
+    assert 'ws.pickTool("gating")' in block and "made.text" in block
+    assert "if (gatingRoute(next)) return" in flow
+    work = _js("scimapWorkspace.js")
+    assert 'if (options && options.tool === "gating") this.noteGating(projects);' in work
+    leave = work[work.index("leaveReturn() {"):work.index("restoreReturn() {")]
+    assert "removeItem(GATING_KEY)" in leave
+    back = _js("scimapViewerReturn.js")
+    assert 'kind: "gating"' in back and '"<span>Done</span>"' in back
+    done = back[back.index("async function gatingDone("):]
+    assert '"/workflow"' in done and 'op: "done"' in done and "removeItem(GATING_KEY)" in done

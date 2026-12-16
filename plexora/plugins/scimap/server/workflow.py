@@ -91,6 +91,9 @@ ROUTES = {
                    "what": "Group cells with similar markers, then name the groups.",
                    "next": "Next: find markers, then name the groups", "image": False},
 }
+#: Tools a route opens in the viewer rather than as a step of the notebook: nothing runs here to finish them, so
+#: the person's Done does (the `done` op).
+VIEWER_TOOLS = frozenset({"gating"})
 #: Why a gating route is locked on a table-only project (D6, QA-DATA-21).
 NEEDS_IMAGE = "Needs an image"
 NEEDS_IMAGE_WHY = ("Gating in the viewer looks at the stained cells, and this project has only a cell table. "
@@ -262,6 +265,7 @@ def stored(document) -> dict:
         return {"mode": CUSTOM, "status": None, "legacy": True}
     return {"mode": wf.get("mode"), "guide": wf.get("guide"), "status": wf.get("status"),
             "choices": dict(wf.get("choices") or {}), "skipped": list(wf.get("skipped") or []),
+            "done": list(wf.get("done") or []),
             "reached": int(wf.get("reached") or 0), "reached_stage": wf.get("reached_stage"),
             "started_at": wf.get("started_at"),
             "completed_at": wf.get("completed_at"), "exited_at": wf.get("exited_at")}
@@ -485,6 +489,10 @@ def stages(document, work, bits, wf=None) -> list:
                     o["recommended"] = o["id"] == target
             choose_done = bool(chosen) and (chosen in ran or any(o["id"] == chosen and o["done"] for o in options))
             tool = next((o["tool"] for o in options if o["id"] == chosen), None)
+            if chosen and not choose_done and tool in VIEWER_TOOLS and sid in (wf.get("done") or []):
+                # Gating in the viewer has no step here to run: the person says when it is done (the viewer's
+                # Done, the Next block's Done gating). Markers left ungated get GMM gates at Cell types.
+                choose_done = True
             stage = {"id": sid, "title": item["title"], "summary": item["summary"], "optional": item["optional"],
                      "requires": item["requires"], "choose": {"prompt": item["choose"]["prompt"],
                                                               "options": options, "chosen": chosen},
@@ -963,6 +971,15 @@ def apply(document, op, work=None, bits=None) -> None:
         if kind == "skip":
             skipped.append(stage)
         wf["skipped"] = skipped
+    elif kind in ("done", "undone"):
+        # Done gating in the viewer (VIEWER_TOOLS): the stage counts as done from now on.
+        stage = str(op.get("stage") or "")
+        if not stage:
+            raise RunError("invalid_input", "Name the step that is done.")
+        done = [s for s in wf.get("done") or [] if s != stage]
+        if kind == "done":
+            done.append(stage)
+        wf["done"] = done
     elif kind == "finish":
         # Finish analysis: the person ends the guided analysis (`notebooks.workflow_ops` checks it is ready).
         if wf.get("mode") != GUIDED or not wf.get("guide"):
@@ -979,6 +996,9 @@ def apply(document, op, work=None, bits=None) -> None:
                                {"projects": missing, "option": option},
                                action={"label": "Link an image", "kind": "link_image", "target": missing[0]})
         choices = dict(wf.get("choices") or {})
+        if choices.get(stage) != (str(option) if option else None):
+            # Another route is another piece of work: a Done said on the last one does not carry.
+            wf["done"] = [s for s in wf.get("done") or [] if s != stage]
         if option:
             choices[stage] = str(option)
         else:

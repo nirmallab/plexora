@@ -907,7 +907,7 @@ def _workflow_into(out, notebook_id, document, work):
 
 
 def workflow_ops(notebook_id, ops) -> dict:
-    """Guided/Custom, skip, unskip, choose, finish: applied in one write."""
+    """Guided/Custom, skip, unskip, choose, done, undone, finish: applied in one write."""
     from plexora.plugins.scimap.server import workflow
 
     document = store.load(notebook_id)

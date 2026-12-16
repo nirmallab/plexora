@@ -13,6 +13,8 @@ window.ScimapWorkspace = (function () {
     const SIDEBAR_KEY = "plexora.scimap.sidebar";
     const INSPECTOR_KEY = "plexora.scimap.inspector";
     const RETURN_KEY = "plexora:scimap-return";
+    // Gating in the viewer (scimapViewerReturn.js): the card there names this notebook and offers Done.
+    const GATING_KEY = "plexora:scimap-gating";
     //: The data tools in the top bar's middle: not in the tool list as well.
     const HELPER_TOOLS = new Set(["regions", "subset"]);
     //: A row of the tool list: not a top-bar tool, and not Gate in the viewer,
@@ -2421,6 +2423,8 @@ window.ScimapWorkspace = (function () {
         leaveReturn() {
             // The ROI sheet, when open, opens again on the way back.
             if (window.ScimapRegions) window.ScimapRegions.keepSheet(this);
+            // Any trip but gating's own (openViewer sets it again after this): its card is not this trip's.
+            try { window.sessionStorage.removeItem(GATING_KEY); } catch (err) { /* nothing was kept */ }
             try {
                 window.sessionStorage.setItem(RETURN_KEY, JSON.stringify({
                     notebook_id: this.notebookId, href: window.location.pathname,
@@ -2524,7 +2528,22 @@ window.ScimapWorkspace = (function () {
             const project = projects.includes(this.lastProject) ? this.lastProject : projects[0];
             if (this.askImageFirst(project)) return;
             this.leaveReturn();
+            if (options && options.tool === "gating") this.noteGating(projects);
             this.go(this.viewerHref(project, options && options.tool ? "tool=" + options.tool : ""));
+        }
+
+        /** Off to gate in the viewer (the Cell types route Gate in the image viewer, a marker's Set gate): the
+         *  viewer's card names this notebook, on every image of `projects`, and its Done comes back here -- and,
+         *  for a guided step of gating still open, marks it done (scimapViewerReturn.js, workflow op `done`). */
+        noteGating(projects) {
+            const stages = ((this.view && this.view.workflow) || {}).stages || [];
+            const st = stages.find((s) => s.tool === "gating" && s.status !== "done") || null;
+            try {
+                window.sessionStorage.setItem(GATING_KEY, JSON.stringify({
+                    notebook_id: this.notebookId, title: this.view.notebook.title, projects: projects || [],
+                    stage: st ? st.id : null, step: st ? st.index : null, at: Date.now(),
+                }));
+            } catch (err) { /* the viewer opens without its card */ }
         }
 
         // C10 (BEGINNER-05): the project chip is a switcher. A dataset lists its

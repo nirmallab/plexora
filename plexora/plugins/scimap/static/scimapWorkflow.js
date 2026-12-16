@@ -734,6 +734,7 @@ window.ScimapWorkflow = (function () {
                 check.node);
             return h("div.sm-wf-stepfoot.is-next", null, first);
         }
+        if (gatingRoute(next)) return h("div.sm-wf-stepfoot.is-next", null, gatingBlock(ws, next, check));
         const choosing = next.choose && !next.choose.chosen && next.choose.options.some((o) => o.route) &&
             !["locked", "blocked"].includes(next.status);
         const go = choosing ? null : button(next.status === "blocked" ? "Why not" : "Open next step", {
@@ -759,6 +760,42 @@ window.ScimapWorkflow = (function () {
                 h("dl", null, about.map(([k, text]) => [h("dt", null, k), h("dd", null, text)]))) : null,
             choosing ? routeCards(ws, next, (opt, card) => open(ws, next.id, { option: opt.id, from: card })) : null);
         return h("div.sm-wf-stepfoot.is-next", null, block);
+    }
+
+    /** A stage on a route that gates in the viewer (Gate in the image viewer): no step of this notebook runs it,
+     *  so opening it only goes to the viewer. Its Next says how far the gates are and offers Done gating. */
+    function gatingRoute(next) {
+        return Boolean(next && next.tool === "gating" && next.choose && next.choose.chosen) &&
+            !["locked", "blocked", "done"].includes(next.status);
+    }
+
+    function gatingBlock(ws, next, check) {
+        const opt = (next.choose.options || []).find((o) => o.id === next.choose.chosen) || {};
+        const made = opt.progress || null;
+        const started = Boolean(made && made.gated);
+        const gate = button(started ? "Back to the viewer" : "Gate in the viewer", {
+            kind: started ? null : "primary", icon: "image", onclick: () => ws.pickTool("gating") });
+        const done = button("Done gating", {
+            kind: started ? "primary" : "quiet", onclick: async (e) => {
+                const b = e.currentTarget;
+                b.disabled = true;
+                try {
+                    await send(ws, [{ op: "done", stage: next.id }]);
+                } catch (err) {
+                    ws.refusal(err);
+                } finally {
+                    if (b.isConnected) b.disabled = false;
+                }
+            } });
+        const said = (made && made.text ? made.text + ". " : "") +
+            "Set the gates you need in the viewer, then press Done gating. Markers left without a gate can take " +
+            "GMM gates at the next step.";
+        return h("div.sm-wf-nextblock", { "data-next": next.id, "data-gating": "" },
+            h("span.sm-wf-nextblock-lab", null, "Next · step " + next.index + " of " + stages(ws).length),
+            h("span.sm-wf-nextblock-ttl", null, opt.title || next.title),
+            h("span.sm-wf-nextblock-go", null, done, gate),
+            h("span.sm-wf-nextblock-why", null, said),
+            check.node);
     }
 
     /** Under the last step to do, once every required step is resolved: Finish analysis, in place of Next. */

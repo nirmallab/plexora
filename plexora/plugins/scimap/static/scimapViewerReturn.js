@@ -19,6 +19,8 @@
     const RETURN_KEY = "plexora:scimap-return";
     // Left by the notebook's "Draw in the viewer" (scimapRegions.js).
     const DRAW_KEY = "plexora:scimap-draw";
+    // Left by the notebook on its way to gate here (scimapWorkspace.noteGating): Done goes back.
+    const GATING_KEY = "plexora:scimap-gating";
     const ANNOTATION = "scimap";
 
     function url(path) {
@@ -195,11 +197,17 @@
             : (coloured ? "" : " · open Cell Explorer and color by SCIMAP") + where;
         text.append(strong, rest);
 
+        const gating = overlay.kind === "gating";
         const back = document.createElement("button");
         back.type = "button";
         back.className = "sm-r-back";
-        back.innerHTML = BACK + "<span>Back to analysis</span>";
-        back.addEventListener("click", () => {
+        back.innerHTML = gating ? "<span>Done</span>" : BACK + "<span>Back to analysis</span>";
+        if (gating) back.title = "Back to the notebook" + (overlay.stage ? ", gating done" : "");
+        back.addEventListener("click", async () => {
+            if (gating) {
+                back.disabled = true;
+                await gatingDone(overlay);
+            }
             const href = backHref(overlay);
             // Gone at once: the viewer stays alive behind the notebook page,
             // and this card is the viewer's, not the notebook's.
@@ -211,7 +219,8 @@
         const close = document.createElement("button");
         close.type = "button";
         close.className = "sm-r-close";
-        const drawing = overlay.kind === "draw";
+        // Drawing and gating only hide: the trip goes on (the next image shows the card again).
+        const drawing = overlay.kind === "draw" || gating;
         close.setAttribute("aria-label", drawing ? "Hide" : "Stop showing the SCIMAP result");
         close.title = drawing ? "Hide" : "Stop showing the SCIMAP result";
         close.innerHTML = CLOSE;
@@ -677,6 +686,15 @@
                 rest: " · for " + (drawing.title || "the notebook") + ". They join when you go back." }, true);
             return;
         }
+        // Sent here from the notebook to gate: Done goes back, on every image of the notebook's data.
+        let gating = null;
+        try { gating = JSON.parse(window.sessionStorage.getItem(GATING_KEY) || "null"); } catch (err) { gating = null; }
+        if (gating && (gating.projects || []).indexOf(here) >= 0 && Date.now() - (gating.at || 0) < 6 * 60 * 60 * 1000) {
+            card({ kind: "gating", notebook_id: gating.notebook_id, stage: gating.stage, title: "Gating",
+                rest: " · for " + (gating.title || "the notebook") + (gating.step ? ", step " + gating.step : "") +
+                    ". Your gates go back with you." }, true);
+            return;
+        }
         let overlay = null;
         try {
             const response = await fetch(url("/plugins/scimap/api/overlay"));
@@ -690,6 +708,19 @@
         const coloured = ready && overlay.column !== null ? await colour(8) : false;
         card(overlay, coloured || overlay.kind === "selection" ? coloured : false);
         return coloured ? overlay : null;
+    }
+
+    /** The gating card's Done: the notebook's guided step of gating marked done (workflow op `done`), so its
+     *  Next moves on. The way back works whatever the server says; the step's own Done gating is there too. */
+    async function gatingDone(overlay) {
+        try { window.sessionStorage.removeItem(GATING_KEY); } catch (err) { /* it expires */ }
+        if (!overlay.stage || !overlay.notebook_id) return;
+        try {
+            await fetch(url("/plugins/scimap/api/notebooks/" + encodeURIComponent(overlay.notebook_id) + "/workflow"), {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ops: [{ op: "done", stage: overlay.stage }] }),
+            });
+        } catch (err) { /* the notebook's Next still offers Done gating */ }
     }
 
     /** Cell Explorer may put back the project's own column once it has finished loading, after the first ask: a
