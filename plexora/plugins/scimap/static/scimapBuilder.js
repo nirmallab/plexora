@@ -173,7 +173,11 @@ function lex(text) {
   }
   return out;
 }
-function checkRule(text) {
+/* `state`: a state's rule (`Cycling: Ki67+ on T cell`), which a positive marker always names. A cell type's rule may
+   be negatives only (`Ly6G−`): a bin, where cells go that meet it and nothing more specific names (SCIMAP Pro's
+   engine, biocognia-markers 0.2.10) -- with at least one negative always checked (not `?`). */
+function checkRule(text, opts) {
+  const state = Boolean(opts && opts.state);
   const toks = lex(text), probs = []; if (!toks.length) return { toks, probs };
   let depth = 0; const levels = [{ or: false, comma: false }];
   for (const t of toks) {
@@ -190,7 +194,10 @@ function checkRule(text) {
   }
   if (depth > 0) probs.push("Unclosed (");
   const ms = toks.filter((t) => t.k === "m");
-  if (ms.length && !ms.some((t) => t.role === "pos")) probs.push("Needs one positive marker");
+  if (ms.length && !ms.some((t) => t.role === "pos")) {
+    if (state) probs.push("Needs one positive marker");
+    else if (!ms.some((t) => t.role === "neg")) probs.push("Needs a positive marker, or a negative without ?");
+  }
   // `or` takes plain positives only
   toks.forEach((t, i) => { if (t.k === "or") [toks[i - 1], toks[i + 1]].forEach((x) => { if (x && x.k === "m" && x.role && x.role !== "pos") probs.push("“or” joins positive markers only"); }); });
   return { toks, probs: [...new Set(probs)] };
@@ -1697,7 +1704,7 @@ function preview() {
   }
   if (C.mode === "confirmDelete") { p.innerHTML = '<span class="msg n">Keep subtypes moves them up a level</span>'; $("cField").classList.remove("err"); return; }
   if (C.mode === "state" && v.trim() && !v.includes("\n")) {
-    const st = splitState(v), pr = st.rule ? checkRule(st.rule).probs.filter((m) => C.tried || m !== "Needs one positive marker") : [];
+    const st = splitState(v), pr = st.rule ? checkRule(st.rule, { state: true }).probs.filter((m) => C.tried || m !== "Needs one positive marker") : [];
     const on = onList(st.on), done = on.unknown.filter((x) => C.tried || !v.trimEnd().endsWith(x));   // a name still being typed is not wrong yet
     const bad = [...pr, ...done.map((x) => `No cell type called “${x}”`)];
     p.innerHTML = bad.length ? bad.map((m) => `<span class="msg">${esc(m)}</span>`).join("")
@@ -1709,7 +1716,7 @@ function preview() {
   else if (v.trim()) {
     let name, rule;
     if (C.mode === "markers") rule = v; else if (C.mode === "name") name = v; else { [name, rule] = splitLine(v); if (rule === null && looksLikeRule(name) && C.mode !== "edit") { rule = name; name = null; } }
-    if (rule) { const r = checkRule(rule), probs = r.probs.filter((m) => C.tried || m !== "Needs one positive marker");
+    if (rule) { const r = checkRule(rule), probs = r.probs.filter((m) => C.tried || m !== "Needs a positive marker, or a negative without ?");
       if (probs.length) { err = true; h += probs.map((m) => `<span class="msg">${esc(m)}</span>`).join(""); }
       else if (!r.probs.length) h += `<span class="reading">${readRule(rule)}</span>`;
       if (!name && C.mode !== "markers" && !probs.length) { const nf = namesFor(rule); h += `<span class="msg n">↵ then name it${nf.length ? " · " + esc(nf[0]) + "?" : ""}</span>`; } }
@@ -1754,7 +1761,7 @@ function submit(text) {
   if (C.mode === "state") {   // `Name: markers on Type, Type`; no "on" is any cell type
     const st = splitState(v); if (!st.name || !st.rule) { toast("Write it as Name: markers on a cell type"); nudge(); return; }
     const on = onList(st.on);
-    if (checkRule(st.rule).probs.length || on.unknown.length) { C.tried = true; preview(); nudge(); return; }
+    if (checkRule(st.rule, { state: true }).probs.length || on.unknown.length) { C.tried = true; preview(); nudge(); return; }
     C.stateDraft = { name: st.name, rule: st.rule }; C.picked = on.names; finishState(); return; }
 }
 function askDelete() { const n = find(C.target).n; if (n.children.length) { C.mode = "confirmDelete"; renderComposer(); } else doDelete(true); }
