@@ -251,9 +251,10 @@ def test_the_marker_search_holds_the_text_and_the_panel_gets_its_classes(tmp_pat
 
 
 def test_a_cell_type_may_be_negative_markers_only_a_state_may_not():
-    """`Ly6G−` as its own cell type (a bin to subtype further): the builder's rule check lets it through when one
-    negative is always checked; `Ly6G-?` alone checks nothing; a state still needs a positive marker. The real
-    `lex` and `checkRule`, run in node with every marker on the panel."""
+    """`Ly6G−` as its own cell type (a bin to subtype further): the builder's rule check lets it through, `Ly6G-?`
+    too (a written rule is the user's, owner 2026-12-15); `or` joins a negative as its own alternative, never a ±;
+    a state still needs a positive marker. The real `lex` and `checkRule`, run in node with every marker on the
+    panel."""
     import json
     import shutil
     import subprocess
@@ -265,10 +266,10 @@ def test_a_cell_type_may_be_negative_markers_only_a_state_may_not():
     code = src[src.index("function lex("):src.index("function tokensHTML(")]
     script = ("const resolveMarker = () => ({ ok: true });\n" + code +
               "\nconst cases = [['Ly6G-', {}], ['Ly6G-, CD11b-', {}], ['Ly6G-?', {}], ['Ly6G-', { state: true }],"
-              " ['CD3+, Ly6G-', {}]];\n"
+              " ['CD3+, Ly6G-', {}], ['CD3+ or Ly6G-', {}], ['CD3+ or CD4±', {}]];\n"
               "console.log(JSON.stringify(cases.map(([t, o]) => checkRule(t, o).probs)));")
     out = subprocess.run([node, "-"], input=script, capture_output=True, text=True, timeout=60, check=True)
     probs = json.loads(out.stdout)
-    assert probs[0] == [] and probs[1] == [] and probs[4] == []
-    assert probs[2] == ["Needs a positive marker, or a negative without ?"]
+    assert probs[0] == [] and probs[1] == [] and probs[2] == [] and probs[4] == [] and probs[5] == []
     assert probs[3] == ["Needs one positive marker"]
+    assert probs[6] == ["“or” cannot join a ± marker"]

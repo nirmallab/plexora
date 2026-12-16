@@ -194,12 +194,10 @@ function checkRule(text, opts) {
   }
   if (depth > 0) probs.push("Unclosed (");
   const ms = toks.filter((t) => t.k === "m");
-  if (ms.length && !ms.some((t) => t.role === "pos")) {
-    if (state) probs.push("Needs one positive marker");
-    else if (!ms.some((t) => t.role === "neg")) probs.push("Needs a positive marker, or a negative without ?");
-  }
-  // `or` takes plain positives only
-  toks.forEach((t, i) => { if (t.k === "or") [toks[i - 1], toks[i + 1]].forEach((x) => { if (x && x.k === "m" && x.role && x.role !== "pos") probs.push("“or” joins positive markers only"); }); });
+  // a cell type may be negative markers only (a bin); a state needs a positive marker
+  if (state && ms.length && !ms.some((t) => t.role === "pos")) probs.push("Needs one positive marker");
+  // `or` joins positives and negatives (`CD3+ or Ly6G−`: two alternatives); ± allows a marker, so it is no alternative
+  toks.forEach((t, i) => { if (t.k === "or") [toks[i - 1], toks[i + 1]].forEach((x) => { if (x && x.k === "m" && x.role === "eit") probs.push("“or” cannot join a ± marker"); }); });
   return { toks, probs: [...new Set(probs)] };
 }
 function tokensHTML(text) {
@@ -1716,7 +1714,7 @@ function preview() {
   else if (v.trim()) {
     let name, rule;
     if (C.mode === "markers") rule = v; else if (C.mode === "name") name = v; else { [name, rule] = splitLine(v); if (rule === null && looksLikeRule(name) && C.mode !== "edit") { rule = name; name = null; } }
-    if (rule) { const r = checkRule(rule), probs = r.probs.filter((m) => C.tried || m !== "Needs a positive marker, or a negative without ?");
+    if (rule) { const r = checkRule(rule), probs = r.probs.filter((m) => C.tried || m !== "Needs one positive marker");
       if (probs.length) { err = true; h += probs.map((m) => `<span class="msg">${esc(m)}</span>`).join(""); }
       else if (!r.probs.length) h += `<span class="reading">${readRule(rule)}</span>`;
       if (!name && C.mode !== "markers" && !probs.length) { const nf = namesFor(rule); h += `<span class="msg n">↵ then name it${nf.length ? " · " + esc(nf[0]) + "?" : ""}</span>`; } }
