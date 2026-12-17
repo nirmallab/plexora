@@ -232,6 +232,9 @@ window.ScimapSheet = (function () {
                 el.remove();
                 scrim.remove();
                 if (body) body.inert = false;
+                // The page may have been drawn again under the sheet (it is kept over the new one): that body too.
+                const now = root.querySelector(".sm-body");
+                if (now && now !== body) now.inert = false;
                 if (current === s) current = null;
                 const back = opener && opener.isConnected && !el.contains(opener) ? opener : (o.returnFocus && o.returnFocus());
                 if (back && back.focus) back.focus({ preventScroll: true });

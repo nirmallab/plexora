@@ -225,6 +225,8 @@ def make(document, work, renamed, *, say=None) -> dict:
     have = set(api.list_projects())
     out = {p: known[p] for p in renamed if known.get(p) in have}
     todo = [p for p in renamed if p not in out]
+    if out:
+        _tidy(document, work, renamed, out)
     if not todo:
         return out
     parents = parents_of(document, work, {renamed[p] for p in todo})
@@ -240,6 +242,183 @@ def make(document, work, renamed, *, say=None) -> dict:
                 del _MAKING[key]
 
 
+def settle_copied_gates(name, project) -> list:
+    """Clear on piece project `name` the gate rows copied from its image's project `project` that were no gate
+    there: a marker never gated on the image keeps a row at the image's own min and max, which sits inside
+    the piece's narrower range and so read as a gate on the piece (owner, 2026-12-17: gating done in the
+    viewer before the pieces were found must reach them as it was). Gates set on the image stay. Returns the
+    markers cleared. Never raises."""
+    from plexora import api
+    from plexora.plugins.gating.server import model
+
+    try:
+        image = api.project_data(project)
+        gated = set(model.active_gates(image))
+        rows = {r.get("channel"): (r.get("gate_start"), r.get("gate_end")) for r in model.gate_rows(image)}
+        piece = api.project_data(name)
+        markers = set(piece.table.markers)
+        active = set(model.active_gates(piece))
+        stale = [r["channel"] for r in model.gate_rows(piece)
+                 if r.get("channel") in markers and r["channel"] in active and r["channel"] not in gated
+                 and rows.get(r["channel"]) == (r.get("gate_start"), r.get("gate_end"))]
+        if stale:
+            model.clear_gates(piece, stale)
+        return stale
+    except Exception:  # noqa: BLE001 -- the piece keeps its copied rows; said in the log
+        log.warning("the gates copied to %s were not settled", name, exc_info=True)
+        return []
+
+
+def _pixel_scale(work, project):
+    """`(sx, sy)` from the working file's coordinates to `project`'s image pixels, or None when unknown."""
+    from plexora.plugins.scimap.server import regions
+
+    if (work or {}).get("coordinates") == "um":
+        pixel = (work or {}).get("pixel_size") or {}
+        try:
+            size = float(pixel.get(project)) if isinstance(pixel, dict) else 0.0
+        except (TypeError, ValueError):
+            size = 0.0
+        return (1.0 / size, 1.0 / size) if size > 0 else None
+    scales = regions._correction_scales(project)
+    return float(scales.get("x", 1.0)), float(scales.get("y", 1.0))
+
+
+def _hull(table, x, y, scale):
+    """The convex hull of a piece's cells in its image's pixels, or None."""
+    import polars as pl
+    import shapely
+
+    try:
+        frame = pl.read_csv(str(table), columns=[x, y])
+        if not frame.height:
+            return None
+        xs = frame[x].to_numpy().astype("float64") * scale[0]
+        ys = frame[y].to_numpy().astype("float64") * scale[1]
+        return shapely.convex_hull(shapely.multipoints(list(zip(xs, ys))))
+    except Exception:  # noqa: BLE001 -- no hull: the piece keeps every region
+        return None
+
+
+def share_regions(made, work, x, y) -> dict:
+    """Leave each region copied from an image on the pieces it lies on (owner, 2026-12-17: regions drawn in
+    the viewer before the pieces were found must reach them, once each). Every piece project is a copy of its
+    image's, so each held every region of the image and the Regions sheet listed each one once per piece.
+    `made`: `{image project: [(piece project, its table)]}`. A region over several pieces stays on each; one
+    over none (a background region off the tissue) stays on the nearest. Pieces whose cells cannot be placed
+    on the image keep everything. Returns `{piece project: [region ids taken off]}`. Never raises."""
+    from plexora import api
+    from plexora.plugins.roi.server import mapping, schema, service
+    from plexora.plugins.roi.server.repository import ROIRepository
+    from shapely import geometry as sgeom
+
+    out = {}
+    for parent, pieces in (made or {}).items():
+        if len(pieces) < 2:
+            continue
+        try:
+            scale = _pixel_scale(work, parent)
+            hulls = {name: _hull(table, x, y, scale) for name, table in pieces} if scale else {}
+            if not hulls or any(h is None for h in hulls.values()):
+                continue
+            keep = {name: set() for name in hulls}
+            states = {name: ROIRepository(name).load() for name in hulls}
+            # Only the copies: a region every piece holds under one id. One drawn on a piece is its own.
+            held = [{f["id"]: f["geometry"] for f in schema.image_entry(state, schema.DEFAULT_IMAGE)["features"]}
+                    for state in states.values()]
+            shapes = {i: g for i, g in held[0].items() if all(h.get(i) == g for h in held[1:])}
+            for roi_id, geometry in shapes.items():
+                try:
+                    shape = mapping._shapely(geometry, sgeom)
+                except Exception:  # noqa: BLE001 -- a shape that cannot be read stays everywhere
+                    for name in keep:
+                        keep[name].add(roi_id)
+                    continue
+                on = [name for name, hull in hulls.items() if hull.intersects(shape)]
+                if not on:
+                    on = [min(hulls, key=lambda name: hulls[name].distance(shape))]
+                for name in on:
+                    keep[name].add(roi_id)
+            for name, state in states.items():
+                away = [f["id"] for f in schema.image_entry(state, schema.DEFAULT_IMAGE)["features"]
+                        if f["id"] in shapes and f["id"] not in keep[name]]
+                if away:
+                    _b, _a, gone = service.delete_rois(api.project_data(name), away)
+                    out[name] = list(gone)
+        except Exception:  # noqa: BLE001 -- the pieces keep every region; said in the log
+            log.warning("the regions of %s were not shared between its pieces", parent, exc_info=True)
+    return out
+
+
+def carry_regions(name, parent) -> list:
+    """Put the regions drawn or reshaped on piece project `name` on its image's project `parent` before the
+    piece goes (its image is one sample again, or split another way): they would go with it. A region the
+    image has under the same id takes the piece's shape. Returns the ids written. Never raises."""
+    from plexora.plugins.roi.server import schema, service
+    from plexora.plugins.roi.server.repository import ROIRepository
+
+    try:
+        piece = ROIRepository(name).load()
+        image = ROIRepository(parent).load()
+        theirs = {f["id"]: f for f in schema.image_entry(image, schema.DEFAULT_IMAGE)["features"]}
+        shapes = [f["geometry"] for f in theirs.values()]   # one carried before comes back under a new id
+        labels = {c["id"]: c for c in piece["categories"]}
+        create, change, done = [], [], []
+        for feature in schema.image_entry(piece, schema.DEFAULT_IMAGE)["features"]:
+            if feature.get("solid"):
+                continue  # a shape through the planes is the piece's mask's: not carried
+            category = labels.get(feature["category_id"]) or {}
+            there = theirs.get(feature["id"])
+            if there is None:
+                if feature["geometry"] in shapes:
+                    continue
+                create.append({"category": category.get("label") or "Region", "color": category.get("color"),
+                               "name": feature.get("name") or "", "geometry": feature["geometry"],
+                               "method": (feature.get("flags") or {}).get("method"),
+                               "origin": feature.get("origin")})
+                done.append(feature["id"])
+            elif there["geometry"] != feature["geometry"] and not there.get("locked"):
+                change.append({"id": feature["id"], "geometry": feature["geometry"]})
+                done.append(feature["id"])
+        if create or change:
+            service.save_regions(parent, create=create, change=change)
+        return done
+    except Exception:  # noqa: BLE001 -- the piece's regions go with it; said in the log
+        log.warning("the regions of %s were not carried to %s", name, parent, exc_info=True)
+        return []
+
+
+#: Piece projects tidied in this process (`_tidy`).
+_TIDIED: set = set()
+
+
+def _tidy(document, work, renamed, out) -> None:
+    """Settle the copied gates and share the copied regions of piece projects made before either was done
+    (2026-12-17), once a process: both are no-ops on a project already tidy."""
+    fresh = {p: n for p, n in out.items() if n not in _TIDIED}
+    if not fresh:
+        return
+    _TIDIED.update(fresh.values())
+    try:
+        from plexora import api
+
+        parents = parents_of(document, work, {renamed[p] for p in fresh})
+        x, y = work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"
+        by_parent = {}
+        for piece, name in fresh.items():
+            project = parents.get(renamed[piece])
+            if not project:
+                continue
+            settle_copied_gates(name, project)
+            info = api.project_info(name)
+            table = info.get("table") or info.get("src")
+            if table:
+                by_parent.setdefault(project, []).append((name, table))
+        share_regions(by_parent, work, x, y)
+    except Exception:  # noqa: BLE001 -- left as they were; said in the log
+        log.warning("the piece projects were not tidied", exc_info=True)
+
+
 def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
     from plexora import api, paths
     from plexora.server.models import bundles
@@ -248,6 +427,7 @@ def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
     cell_column = work.get("cell_column")
     x_column, y_column = work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"
     made = []
+    by_parent = {}
     for piece in todo:
         project = parents.get(renamed[piece])
         if not project or project not in have:
@@ -277,6 +457,10 @@ def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
                 match_scale(name, project)
             except Exception:  # noqa: BLE001 -- the piece stands; the viewer asks how to read its values
                 log.warning("the scale of %s was not matched to %s", name, project, exc_info=True)
+            # On the image's scale now, so a row copied from it reads as it did there.
+            settle_copied_gates(name, project)
+            by_parent.setdefault(project, []).append((name, table))
+            _TIDIED.add(name)
             # The gates set on this piece before its project was deleted (a notebook deleted and made again).
             back = restore_gates(name, table, x_column, y_column)
             if back:
@@ -285,6 +469,7 @@ def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
             made.append(name)
         except Exception:  # noqa: BLE001 -- the split stands; the piece stays on its image's project
             log.warning("no viewer project made for %s", piece, exc_info=True)
+    share_regions(by_parent, work, x_column, y_column)
     if made:
         try:
             _dataset_for(document, made)

@@ -147,6 +147,13 @@ def carried_layers(work):
     return named or None
 
 
+def _pieces(where, work, document):
+    """`subsets.across_pieces`: an image split into tissue pieces since the conditions were written."""
+    from plexora.plugins.scimap.server import subsets
+
+    return subsets.across_pieces(where, work, document)
+
+
 def plan(document, work, p, cell_id) -> dict:
     from plexora.plugins.scimap.server import install
 
@@ -171,7 +178,7 @@ def plan(document, work, p, cell_id) -> dict:
         if not where:
             raise ValueError("Add a condition: a column and what to keep from it.")
         conditions = describe(where)
-        where = with_leave_out(document, work, where)
+        where = with_leave_out(document, work, _pieces(where, work, document))
     name = str(p.get("name") or "").strip()[:60] or "Subset"
     path = target(document, cell_id, name)
     kwargs = {"where": where, "label": _slug(name), "outputDir": path,
@@ -214,6 +221,8 @@ def _node_plan(document, work, p, cell_id) -> dict:
     where = subsets.effective(document, nodes, node["id"])
     if not where:
         raise ValueError(f"{node['name']} keeps every cell of its parent: give it a filter first.")
+    # Images split into tissue pieces since the filter was written: read as their pieces.
+    where = subsets.across_pieces(where, work, document)
     if subsets.is_expression(where):
         if not install.supports("subset_tree"):
             raise RunError("not_available", install.why_not("subset_tree"))
@@ -244,7 +253,10 @@ def count(document, work, where) -> int:
     """How many cells the conditions keep, without making anything."""
     from plexora.plugins.scimap.server.adapter import scimappro
 
-    where = with_leave_out(document, work, clean_where(where, work))
+    from plexora.plugins.scimap.server import subsets
+
+    where = _pieces(where, work, document)
+    where = with_leave_out(document, work, where if subsets.is_expression(where) else clean_where(where, work))
     if not where:
         return int(work.get("n_cells") or 0)
     from plexora.plugins.scimap.server.adapter import stream_mode
@@ -263,7 +275,7 @@ def preview(document, work, where, *, image=None, by=None, sample=20000) -> dict
 
     where = clean_where(where, work)
     conditions = describe(where)
-    where = with_leave_out(document, work, where)
+    where = with_leave_out(document, work, _pieces(where, work, document))
     column = work.get("image_column") or "imageid"
     categories = {c["name"] for c in work.get("columns") or [] if c.get("kind") == "category"}
     options = {"imageId": column, "sampleSize": int(sample),

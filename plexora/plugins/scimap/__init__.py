@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261216_cards_ink"
+VERSION = "20261217_scimap_ux_fixes"
 
 
 def _blueprint():

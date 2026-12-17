@@ -230,7 +230,15 @@ def view(notebook_id) -> dict:
     # project joins or leaves, the projects are what the next one will hold.
     made_from = {s.get("project") for s in work.get("sources") or ()}
     current = work.get("exists") and made_from == set(context["projects"])
-    images = work.get("images") if current else list(context["projects"])
+    if current:
+        images = work.get("images")
+        aliases = {p: v for v, p in (work.get("image_projects") or {}).items()}
+    else:
+        # As Prepare will name them: after their file, for a project that is one image (working.image_names).
+        aliases = samples.image_aliases(context["projects"])
+        images = [aliases.get(p, p) for p in context["projects"]]
+    # A sheet filled in under the projects' names shows, and is saved, under the images' own.
+    table = samples.rekey(table, aliases)
     return {
         "context": context,
         "rows": rows,

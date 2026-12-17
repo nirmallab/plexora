@@ -967,6 +967,10 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                                  for c, i in reads)
     metadata = (options or {}).get("metadata")
     if metadata and metadata.get("columns"):
+        # Rows the sheet keeps under a project's name go to the image Prepare named after its file.
+        from plexora.plugins.scimap.server import samples as _samples
+
+        metadata = _samples.rekey(metadata, {p: v for v, p in (record.get("image_projects") or {}).items()})
         record.update(_add_metadata(str(tmp), metadata, IMAGE_COLUMN, say))
     record.update(_pieces(str(tmp), previous, record, say, metadata, pieces_draft))
     write_record(str(tmp), record)

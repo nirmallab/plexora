@@ -169,6 +169,15 @@ window.ScimapSubsetSheet = (function () {
             const sameExpr = view.id && JSON.stringify(view.expr || null) === JSON.stringify(node.expr || null);
             return { status, view, cell, users: view.users || 0, dataId: view.data_id || null, saved: sameExpr };
         }
+        /** Whether a node is the data in use for analysis (the top bar's, new steps'), made or being made. */
+        function inUse(id) {
+            const current = ws.dataCurrent || (ws.view.notebook || {}).data_current || "main";
+            if (id === ROOT) return current === "main";
+            const node = find(id) || {};
+            const dataId = facts(id).dataId || (node.cell ? "d_" + node.cell : null) || (node.system ? node.data : null);
+            return Boolean(dataId) && dataId === current;
+        }
+        const inUseTag = () => h("span.sb-inuse", { "data-tooltip": "The data in use for analysis: new steps start on it" }, "In use");
         const STATUS = {
             lazy: ["Lazy", "A definition: counted on demand, nothing is copied until it is used."],
             unsaved: ["Not saved", "Built in the notebook's folder for the steps on it; Save to keep it among your files."],
@@ -183,7 +192,7 @@ window.ScimapSubsetSheet = (function () {
             if (d.data.id === ROOT) {
                 el.className = "sb-node is-root" + (!S.sel ? " is-sel" : " is-onpath");
                 const images = (ws.view.working || {}).images || [];
-                el.append(h("div.sb-nm", null, icon("database", "xs"), h("span.sb-name", null, "All cells")),
+                el.append(h("div.sb-nm", null, icon("database", "xs"), h("span.sb-name", null, "All cells"), inUse(ROOT) ? inUseTag() : null),
                     h("div.sb-count", null, h("b", null, fmt(S.counts.total)), h("span", null, images.length > 1 ? images.length + " images" : "")),
                     h("div.sb-bar"),
                     h("div.sb-rule.is-muted", null, childrenOf(ROOT).length ? childrenOf(ROOT).length + " subset" + (childrenOf(ROOT).length === 1 ? "" : "s") + " below" : "Add a subset below"),
@@ -200,7 +209,7 @@ window.ScimapSubsetSheet = (function () {
                 + (err ? " is-error" : "") + (n.system ? " is-system" : "");
             const [word, tip] = STATUS[f.status] || STATUS.lazy;
             put(el,
-                h("div.sb-nm", null, h("span.sb-name", null, n.name),
+                h("div.sb-nm", null, h("span.sb-name", null, n.name), inUse(n.id) ? inUseTag() : null,
                     f.users ? h("span.sb-users", { "data-tooltip": f.users + " step" + (f.users === 1 ? "" : "s") + " work on it" }, icon("play", "xs"), String(f.users)) : null,
                     h("span.sb-mark", { "data-tooltip": word + ": " + tip, "aria-label": word })),
                 h("div.sb-count", null, h("b", null, err ? "–" : fmt(c.kept)), h("span", null, err ? "" : pct(c.share))),
@@ -509,7 +518,8 @@ window.ScimapSubsetSheet = (function () {
             card.append(resultNode);
             paintResult();
             card.append(h("div.sb-card-foot", null,
-                h("button.sb-btn.is-primary.sb-use", { type: "button", onclick: () => use(n.id) }, icon("play", "xs"), h("span", null, "Use for analysis")),
+                inUse(n.id) ? h("button.sb-btn.sb-use.is-inuse", { type: "button", disabled: true }, icon("check", "xs"), h("span", null, "In use for analysis"))
+                    : h("button.sb-btn.is-primary.sb-use", { type: "button", onclick: () => use(n.id) }, icon("play", "xs"), h("span", null, "Use for analysis")),
                 h("button.sb-btn.sb-save", { type: "button", disabled: n.system ? true : null, onclick: () => saveNode(n.id) }, icon("save", "xs"), h("span", null, "Save…"))));
         }
 
@@ -654,6 +664,8 @@ window.ScimapSubsetSheet = (function () {
                         // A subset made here and left with nothing of its own is not made at all.
                         const x = find(id);
                         if (add && x && !x.expr && !Array.isArray(x.markers) && !S.closed) discard(id);
+                        // One made and given a filter is used for analysis as it is made: no second confirmation.
+                        else if (add && x && x.expr && !x.cell) use(id, { stay: true });
                         if (!S.closed) remember(null);
                     },
                 });
@@ -873,25 +885,62 @@ window.ScimapSubsetSheet = (function () {
             ].filter(Boolean));
         }
 
-        async function use(id) {
+        /** POST subsets/use: `{view, cell?, data_id?, job_id?}`. */
+        async function postUse(id, steps) {
+            const response = await fetch(window.ScimapApi.url("/api/notebooks/" + encodeURIComponent(nbId) + "/subsets/use"),
+                { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(steps ? { node: id, steps } : { node: id }) });
+            const body = await response.json();
+            if (!response.ok || body.success === false) throw new Error(body.message || "It could not be used.");
+            return body;
+        }
+
+        /** The steps that worked on the data in use until now and can follow the subset: those with a result,
+         *  that make no data themselves and made nothing the subset's own filter reads. */
+        function followers(id, before) {
+            const view = ws.view || {};
+            const makers = new Set((view.data || []).map((d) => d.cell_id).filter(Boolean));
+            const reads = JSON.stringify(pathOf(id).map((x) => x.expr || null));
+            return ((view.notebook || {}).cells || []).filter((c) => (c.data_id || "main") === before
+                && !["prepare", "subset", "regions"].includes(c.tool) && !makers.has(c.id) && c.run
+                && !(((c.run.effective || {}).label) && reads.includes(JSON.stringify(String(c.run.effective.label)))));
+        }
+
+        /** Use a subset for analysis: it is the data in use at once (the top bar, new steps, the guided
+         *  analysis), and is made if it is not yet. `o.stay` keeps the sheet open (a subset just made
+         *  is used as it is made, owner 2026-12-17). Steps already run keep their cells; the note offers
+         *  to move them. */
+        async function use(id, o) {
+            const opts = o || {};
             const n = find(id);
             if (!n) return;
             if (!n.system && !n.expr && !pathOf(id).some((x) => x.expr)) {
-                ws.toast(n.name + " keeps every cell: give it a filter first.");
+                if (!opts.stay) ws.toast(n.name + " keeps every cell: give it a filter first.");
                 return;
             }
             await flush();
+            const before = ws.dataCurrent || (ws.view.notebook || {}).data_current || "main";
             try {
-                const response = await fetch(window.ScimapApi.url("/api/notebooks/" + encodeURIComponent(nbId) + "/subsets/use"),
-                    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ node: id }) });
-                const body = await response.json();
-                if (!response.ok || body.success === false) throw new Error(body.message || "It could not be used.");
+                const body = await postUse(id);
+                const target = body.data_id || (body.cell ? "d_" + body.cell : null);
+                ws.quietDataSwitch = target;
                 ws.apply(body.view);
+                // The top bar names the data in use: the step that makes it, else no step.
+                if (typeof ws.select === "function") ws.select(body.cell || null);
                 S.nodes.forEach((x) => { const f = (body.view.subsets.nodes || []).find((y) => y.id === x.id); if (f) x.cell = f.cell || null; });
-                draw(); paintCard(false);
-                // Chosen: the window closes, and a short note says which subset the steps now work on.
-                api.close();
-                ws.toast(n.name + " is selected for analysis" + (body.job_id ? "; it is being built." : "."));
+                if (!S.closed) { draw(); paintCard(); }
+                if (!opts.stay) api.close();
+                const moving = target && target !== before ? followers(id, before) : [];
+                const building = Boolean(body.job_id) || !(body.view.data || []).some((d) => d.id === target);
+                ws.toast(n.name + " is now used for analysis" + (building ? "; it is being made." : "."),
+                    moving.length ? { label: "Move " + moving.length + " step" + (moving.length === 1 ? "" : "s") + " to it",
+                        run: async () => {
+                            try {
+                                const again = await postUse(id, moving.map((c) => c.id));
+                                ws.apply(again.view);
+                                ws.toast(moving.length === 1 ? "That step now works on " + n.name + "; run it again."
+                                    : "Those steps now work on " + n.name + "; run them again.");
+                            } catch (err) { ws.toast(err.message); }
+                        } } : null);
             } catch (err) {
                 ws.toast(err.message);
             }
@@ -956,7 +1005,8 @@ window.ScimapSubsetSheet = (function () {
             items.push({ label: "New subset of " + (S.sel ? find(S.sel).name : "All cells"), icon: "filter", onSelect: () => {
                 const node = { id: newId(), parent: S.sel || null, name: nameFor(S.sel), expr: leaf, cell: null };
                 change(() => { S.nodes.push(node); S.sel = node.id; });
-                map.clearShape(); } });
+                map.clearShape();
+                use(node.id, { stay: true }); } });
             items.push({ label: "Discard the shape", icon: "x", onSelect: () => map.clearShape() });
             floatMenu(anchor, items);
         }

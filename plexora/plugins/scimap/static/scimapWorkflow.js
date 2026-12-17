@@ -229,12 +229,39 @@ window.ScimapWorkflow = (function () {
             if (!option) return;
             const fresh = stage(ws, st.id);
             const tool = (fresh && fresh.tool) || option.tool;
+            if (fresh && fresh.status === "done" && ["gating", "gate"].includes(tool)) {
+                // Gates were already set (the server counts the gating done, workflow.py _gates_already_set):
+                // on to the step that names cell types from them, not back to gating (owner, 2026-12-17).
+                gatedAlready(ws, fresh);
+                return;
+            }
             if (tool) addFrom(ws, tool, from);
+            return;
+        }
+        // A gating route already done with the gates in Plexora (chosen from the step list's Choose how, or
+        // its row pressed again): on to Cell types, never back to gating (owner, 2026-12-17).
+        if (st.choose && st.status === "done" && ["gating", "gate"].includes(st.tool)) {
+            gatedAlready(ws, st);
             return;
         }
         // A stage that reads one kind of column (Name the neighborhoods, Neighborhoods by image) adds its own
         // step on that column, never the step of another stage of the same tool.
         if (st.tool) addFrom(ws, st.tool, from, st.prefill);
+    }
+
+    /** The gating route of `st` is done with the gates already set: say so, with the viewer a click away,
+     *  and open the stage that comes next (Cell types from gates). */
+    function gatedAlready(ws, st) {
+        const viewer = ((st.choose && st.choose.options) || []).find((o) => o.id === "viewer" && o.progress);
+        const said = (viewer && viewer.progress && viewer.progress.text) || (st.found && st.found.text) || "";
+        const counted = said ? " (" + said.replace(/^Gates set\s*·\s*/i, "") + ")" : "";
+        const next = stages(ws).find((s) => s.index > st.index && (s.requires || []).includes(st.id)
+            && !["locked", "blocked", "skipped", "done"].includes(s.status))
+            || stages(ws).find((s) => s.index > st.index && !["locked", "blocked", "skipped", "done"].includes(s.status));
+        const canView = ws.view && ws.view.notebook && typeof ws.openViewer === "function";
+        ws.toast("Using the gates already set" + counted + ".",
+            canView ? { label: "Gate more in the viewer", run: () => ws.openViewer({ tool: "gating" }) } : null);
+        if (next) open(ws, next.id);
     }
 
     /** Add the step of `tool`, with `params` when the stage names them; it grows from `from` (the clicked

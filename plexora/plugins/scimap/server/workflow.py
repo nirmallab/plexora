@@ -1009,9 +1009,35 @@ def apply(document, op, work=None, bits=None) -> None:
         else:
             choices.pop(stage, None)
         wf["choices"] = choices
+        if option and _gates_already_set(document, stage, str(option)):
+            # Gating chosen with gates already in Plexora's store (set in the viewer, or before): the gating
+            # is done, so the stage is, as if Done gating had been pressed; the page goes on to Cell types
+            # instead of sending the person back to gate (owner, 2026-12-17). Markers left ungated get GMM
+            # gates at Cell types; the viewer is still a click away to gate more.
+            done = [s for s in wf.get("done") or [] if s != stage]
+            done.append(stage)
+            wf["done"] = done
     else:
         raise RunError("invalid_input", f"unknown workflow op {kind!r}")
     document["workflow"] = wf
+
+
+#: The choose options that are gating: in the viewer (`ROUTES["viewer"]`, module gating) and on the data
+#: (`ROUTES["gating"]`, module gate). Option ids are the routes' ids in every guide.
+GATING_OPTIONS = frozenset({"viewer", "gating"})
+
+
+def _gates_already_set(document, stage_id, option_id) -> bool:
+    """Whether `option_id` is a gating route and the notebook's projects already hold gates in Plexora's
+    store (the one record of a gate, `gates.py`)."""
+    if option_id not in GATING_OPTIONS:
+        return False
+    from plexora.plugins.scimap.server import gates
+
+    try:
+        return gates.any_set(document)
+    except Exception:  # noqa: BLE001 -- no gating store, no gates
+        return False
 
 
 def skip_effects(document, work, bits, stage_id) -> list:

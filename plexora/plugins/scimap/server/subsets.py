@@ -204,6 +204,64 @@ def leaf_kind(node) -> str | None:
     return None
 
 
+def across_pieces(where, work, document=None):
+    """`where` with every image Separate samples split into pieces read as the image and its pieces (owner,
+    2026-12-17: tissue pieces must reach subsets made before they were found). An `imageid` rule names the
+    pieces too, and a shape drawn on the whole image becomes one shape per piece (a piece keeps the image's
+    positions). Either form; what the person wrote is stored as written, and read this way when it runs."""
+    split = {}
+    # A subset's own file keeps no record of the split; the notebook's working record does.
+    pieces = (work or {}).get("image_pieces") or ((document or {}).get("working") or {}).get("image_pieces") or {}
+    for piece, parent in pieces.items():
+        split.setdefault(str(parent), []).append(str(piece))
+    if not split or not where or not isinstance(where, dict):
+        return where
+    column = (work or {}).get("image_column") or "imageid"
+
+    def names(values):
+        out = []
+        for value in values if isinstance(values, (list, tuple)) else [values]:
+            for name in [value, *sorted(split.get(str(value), ()))]:
+                if name not in out:
+                    out.append(name)
+        return out
+
+    def read(node):
+        if not isinstance(node, dict):
+            return node
+        kind = leaf_kind(node)
+        if kind == "polygon":
+            image = node.get("image")
+            if image is not None and str(image) in split:
+                return {"any": [{**node, "image": piece} for piece in sorted(split[str(image)])]}
+            return node
+        if kind == "obs":
+            if node.get("obs") != column:
+                return node
+            return {**node, **{k: names(node[k]) for k in ("in", "not") if node.get(k) is not None}}
+        if kind == "marker":
+            return node
+        out = dict(node)
+        for key in ("all", "any"):
+            if isinstance(out.get(key), (list, tuple)):
+                out[key] = [read(x) for x in out[key]]
+        if isinstance(out.get("not"), dict):
+            out["not"] = read(out["not"])
+        return out
+
+    if is_expression(where):
+        return read(where)
+    out = dict(where)
+    rule = out.get(column)
+    if isinstance(rule, (list, tuple)):
+        out[column] = names(rule)
+    elif isinstance(rule, dict):
+        out[column] = {**rule, **{k: names(rule[k]) for k in ("in", "not") if rule.get(k)}}
+    elif rule not in (None, ""):
+        out[column] = names([rule])
+    return out
+
+
 def as_expression(expr) -> dict | None:
     """Either form as an expression (the `{column: rule}` form as an `all` of
     `obs` leaves); None for no filter."""
@@ -615,7 +673,7 @@ def evaluate(notebook_id, given, *, selected=None, describe=None) -> tuple:
         work = main if base == notebooks.MAIN else notebooks.work_of(document, base)
         ids = {n["id"] for n in members}
         tree = [{"id": n["id"], "parent": n.get("parent") if n.get("parent") in ids else None,
-                 "where": n.get("expr") or None} for n in members]
+                 "where": across_pieces(n.get("expr"), work, document) or None} for n in members]
         tree = _ordered(tree)
         wanted = [selected] if selected in ids else []
         items = [(i, spec) for i, (b, spec) in enumerate(asked) if b == base]

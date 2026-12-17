@@ -294,6 +294,10 @@
 .sm-ctb .node:hover { border-color: var(--edge-strong); box-shadow: var(--sh-2); }
 .sm-ctb .node.onpath { border-color: var(--primary); }
 .sm-ctb .node.sel { border-color: var(--primary); box-shadow: var(--ring), 0 6px 18px rgba(15,23,42,.10); }
+/* several selected (Shift-click, a Shift-drag box): marked alike, no motion (owner 2026-12-17) */
+.sm-ctb .node.msel { border-color: var(--primary); box-shadow: var(--ring); }
+.sm-ctb #ctb-canvas:focus { outline: none; }
+.sm-ctb .ctb-band { position: absolute; z-index: 4; pointer-events: none; border: 1px solid var(--primary); background: rgba(59,91,219,.08); border-radius: 3px; }
 .sm-ctb .node.bad { border-color: #e7b4b0; }
 .sm-ctb .node.warn { border-color: var(--warn-edge); }
 .sm-ctb .node.sel.bad, .sm-ctb .node.sel.warn { border-color: var(--primary); }

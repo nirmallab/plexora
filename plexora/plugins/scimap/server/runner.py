@@ -545,12 +545,20 @@ class _settings:
 def warm():
     """Pay SCIMAP Pro's import and numba compilation once, early, in the
     background. Idempotent; a no-op when SCIMAP Pro is not installed."""
-    from plexora.plugins.scimap.server import install
+    from plexora.plugins.scimap.server import install, licence
 
     if _warmed.is_set() or _warm_queued[0] or not install.probe()["compatible"]:
         return
+    # Unlicensed, nothing runs (`submit` refuses): the page that called this still opens, on its
+    # Add license card, and the next call after an activation warms it.
+    if not licence.gate_open():
+        return
     _warm_queued[0] = True
-    submit(Job("warm", _warm_work, label="Getting SCIMAP Pro ready"))
+    try:
+        submit(Job("warm", _warm_work, label="Getting SCIMAP Pro ready"))
+    except Exception:
+        _warm_queued[0] = False
+        raise
 
 
 def _warm_work(job):

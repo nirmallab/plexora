@@ -180,18 +180,28 @@ window.ScimapWorkspace = (function () {
                 this.renderMissing();
                 return;
             }
+            // The license comes first, before the start page too: a new user is asked for it before they
+            // choose any data, not refused after (owner, 2026-12-17).
+            if (this.needsLicenceChoice()) {
+                this.view = this.notebookId ? await this.fresh.catch(() => null) : null;
+                if (Load) Load.stop();
+                this.renderLicence();
+                return;
+            }
             if (!this.notebookId) {
                 if (Load) Load.stop();
                 this.renderNoContext();
                 return;
             }
-            if (this.needsLicenceChoice()) {
-                this.view = await this.fresh.catch(() => null);
-                if (Load) Load.stop();
-                this.renderLicence();
-                return;
-            }
             await this.openNotebook(viewing);
+        }
+
+        /** Licensed now (the Add license dialog, or Settings in another tab): on to where the page was going. */
+        afterLicensed() {
+            this.stopLicenceWatch();
+            API.warm().catch(() => null);
+            if (this.notebookId) this.openNotebook();
+            else { this.clear(); this.renderNoContext(); }
         }
 
         needsLicenceChoice() {
@@ -265,7 +275,7 @@ window.ScimapWorkspace = (function () {
             const Load = window.ScimapLoad;
             this.view = view;
             if (Load) Load.phase("view", "Drawing the steps…");
-            this.dataCurrent = this.view.notebook.data_current || "main";
+            this.dataCurrent = (this.view.notebook.data_pending || {}).id || this.view.notebook.data_current || "main";
             this.serverCurrent = this.dataCurrent;
             this.setupOpen = this.wantsSetup();
             this.renderShell();
@@ -301,7 +311,7 @@ window.ScimapWorkspace = (function () {
             this._view = view;
             const setup = this.wantsSetup();
             this._view = was;
-            return !setup && (view.notebook.data_current || "main") === this.dataCurrent;
+            return !setup && ((view.notebook.data_pending || {}).id || view.notebook.data_current || "main") === this.dataCurrent;
         }
 
         /** The remembered view has been replaced: writes go out again. */
@@ -362,6 +372,11 @@ window.ScimapWorkspace = (function () {
             if (this.onResize) window.removeEventListener("resize", this.onResize);
             if (this.inspector) this.inspector.destroy();
             if (this.follow) this.follow.destroy();
+            // A sheet open as the page goes is closed as a sheet (its own close hooks run: the builder keeps its
+            // tree and forgets an unanswered choice), not left behind for the next visit.
+            if (window.ScimapSheet && window.ScimapSheet.current) {
+                try { window.ScimapSheet.current.close({ leaving: true, instant: true }); } catch (err) { /* already gone */ }
+            }
             this.closeFloating();
         }
 
@@ -370,7 +385,21 @@ window.ScimapWorkspace = (function () {
         clear() {
             // The sidebar's step tracking watches the column being torn down.
             if (this.follow) { this.follow.destroy(); this.follow = null; }
+            // An open sheet (the Cell Type Builder, Subsets, View data) outlives the page drawn again under it
+            // (the boot's fresh view after the remembered one): torn down with the page, it was gone without
+            // being closed, and the builder's next open drew into it, a blank page (owner 2026-12-17).
+            const sheets = [...this.root.children].filter((n) => n.matches(".sm-sheet, .sm-sheet-scrim"));
+            sheets.forEach((n) => n.remove());
             this.root.innerHTML = "";
+            if (sheets.length) {
+                // Put back over the page once it is drawn (draw and render* append synchronously after clear).
+                queueMicrotask(() => {
+                    if (this.destroyed) return;
+                    sheets.forEach((n) => this.root.append(n));
+                    const body = this.root.querySelector(".sm-body");
+                    if (body && window.ScimapSheet && window.ScimapSheet.current) body.inert = true;
+                });
+            }
             this.cellNodes.clear();
             this.signatures.clear();
             // The loader stays on screen until the boot's last phase.
@@ -472,7 +501,7 @@ window.ScimapWorkspace = (function () {
                         "data-tooltip-placement": "bottom", disabled: x.disabled || null,
                         "aria-haspopup": x.menu ? "dialog" : null, onclick },
                     icon(glyph, "sm"), h("span.sm-tbtn-label", null, label), x.menu ? h("span.sm-tbtn-chev", null, icon("chevD", "xs")) : null);
-                    if (x.className) b.classList.add(x.className);
+                    if (x.className) b.classList.add(...x.className.split("."));
                     if (x.guide) b.setAttribute("data-guide", x.guide);
                     return b;
                 };
@@ -480,8 +509,10 @@ window.ScimapWorkspace = (function () {
                 middle.append(
                     tbtn(shown ? shown.name : "All cells", shown && shown.kind !== "main" ? "filter" : "database",
                         (e) => this.pickData(e.currentTarget),
-                        { menu: true, disabled: !ready, className: "is-data", aria: "Data: " + (shown ? shown.name : "All cells"),
-                            tip: this.selectedStepForData() ? "The data the selected step works on" : "The data new steps start on" }),
+                        { menu: true, disabled: !ready, className: shown && shown.building ? "is-data.is-building" : "is-data",
+                            aria: "Data: " + (shown ? shown.name : "All cells") + (shown && shown.building ? ", being made" : ""),
+                            tip: shown && shown.building ? shown.name + " is being made; it is the data in use"
+                                : this.selectedStepForData() ? "The data the selected step works on" : "The data new steps start on" }),
                     h("span.sm-tbar-rule", { "aria-hidden": "true" }),
                     tbtn("View data", "fileTable", (e) => this.openDataView(e.currentTarget), { disabled: !ready, guide: "tool:dataview",
                         tip: "Look through the data's tables" }),
@@ -545,11 +576,26 @@ window.ScimapWorkspace = (function () {
         dataEntry() {
             const data = this.view.data || [];
             const cell = this.selectedStepForData();
-            // A finished Subset reports the data it made, so the top bar switches to it.
-            const made = cell && cell.tool === "subset" && cell.run && cell.run.status === "done"
-                ? ((cell.run.effective || {}).data || {}).id : null;
+            const pending = this.view.notebook.data_pending;
+            // A finished Subset reports the data it made, so the top bar switches to it; one chosen for
+            // analysis and still being made reports it already.
+            let made = null;
+            if (cell && cell.tool === "subset") {
+                if (cell.run && cell.run.status === "done") made = ((cell.run.effective || {}).data || {}).id;
+                else if (pending && pending.cell_id === cell.id) made = pending.id;
+            }
             const id = made || (cell ? (cell.data_id || "main") : (this.dataCurrent || this.view.notebook.data_current || "main"));
-            return data.find((d) => d.id === id) || data.find((d) => d.id === "main") || null;
+            return this.dataById(id) || data.find((d) => d.id === "main") || null;
+        }
+
+        /** A data object of the view by id; the subset chosen for analysis and still being made
+         *  (`notebook.data_pending`) is one too, marked `building`. */
+        dataById(id) {
+            const found = (this.view.data || []).find((d) => d.id === id);
+            if (found) return found;
+            const pending = this.view.notebook.data_pending;
+            return pending && pending.id === id
+                ? { id: pending.id, name: pending.name, kind: "subset", building: true, cell_id: pending.cell_id } : null;
         }
 
         /** Short: "4 images · 352K cells" of the data in use (its name is in the data picker); the rest on hover. */
@@ -567,6 +613,12 @@ window.ScimapWorkspace = (function () {
             const entry = this.dataEntry();
             if (!entry || entry.kind === "main") {
                 out.append(F.countNode(images, "image"), " · ", F.countNode(total, "cell"));
+                return out;
+            }
+            if (entry.building) {
+                out.append("being made…");
+                out.setAttribute("data-tooltip", entry.name + " is being made: new steps start on it once it is ready");
+                out.setAttribute("data-tooltip-placement", "bottom");
                 return out;
             }
             const some = entry.images ? entry.images.length : (entry.n_images !== undefined ? entry.n_images : images);
@@ -728,8 +780,36 @@ window.ScimapWorkspace = (function () {
                     button("Add license", { kind: "primary", icon: "key", onclick: () => this.licenceDialog() }),
                     button("Start a 30-day trial", { onclick: () => this.startTrial() }),
                     h("a.sm-btn", { href: lic.purchase_url, target: "_blank", rel: "noopener" }, icon("external"), h("span", null, "Purchase license"))),
-                h("p.sm-muted", { style: { fontSize: "12px" } }, "Already licensed in SCIMAP Pro on this computer? Plexora finds that license on its own."));
+                h("p.sm-muted", { style: { fontSize: "12px" } }, "Already licensed in SCIMAP Pro on this computer? Plexora finds that license on its own. "
+                    + "It can also be added under Settings, Account."));
             this.root.append(this.header("project"), h("div.sm-state-page", null, card));
+            this.watchLicence();
+        }
+
+        /** While the license card shows, coming back to the tab reads the license again: one added on
+         *  Settings, in a notebook, or by Plexora's Connect opens the page with no reload. */
+        watchLicence() {
+            if (this.licenceWatch) return;
+            const check = async () => {
+                if (document.visibilityState === "hidden" || !this.needsLicenceChoice()) return;
+                try {
+                    const state = (await API.licence()).licence;
+                    if (!state || !state.licensed || !this.needsLicenceChoice()) return;
+                    this.status.licence = state;
+                    this.stopLicenceWatch();
+                    this.afterLicensed();
+                } catch (_) { /* the card stays */ }
+            };
+            this.licenceWatch = check;
+            window.addEventListener("focus", check);
+            document.addEventListener("visibilitychange", check);
+        }
+
+        stopLicenceWatch() {
+            if (!this.licenceWatch) return;
+            window.removeEventListener("focus", this.licenceWatch);
+            document.removeEventListener("visibilitychange", this.licenceWatch);
+            this.licenceWatch = null;
         }
 
         // -- the notebook ------------------------------------------------------
@@ -1589,7 +1669,7 @@ window.ScimapWorkspace = (function () {
                 viewInViewer: (id, body) => this.viewInViewer(id, body),
                 viewColumn: (column, focus) => this.viewColumn(column, focus),
                 menu: (anchor, items) => this.menu(anchor, items),
-                toast: (text) => this.toast(text),
+                toast: (text, action) => this.toast(text, action),
                 refusal: (err, where) => this.refusal(err, where),
                 colorOf: (column) => this.colorOf(column),
                 nameOf: (column, data) => this.nameOf(column, data),
@@ -2122,14 +2202,19 @@ window.ScimapWorkspace = (function () {
         /** The server moved the data new steps start on (Prepare left cells
          *  out, a Subset was made): follow it. A pick in the top bar holds until then. */
         followDataCurrent() {
-            const server = (this.view && this.view.notebook && this.view.notebook.data_current) || "main";
+            const nb = (this.view && this.view.notebook) || {};
+            // A subset chosen for analysis counts from the moment it is chosen, not once it is made.
+            const server = (nb.data_pending && nb.data_pending.id) || nb.data_current || "main";
             if (server !== this.serverCurrent) {
                 const first = this.serverCurrent === undefined;
                 this.serverCurrent = server;
                 this.dataCurrent = server;
                 // Said, not only switched: the top bar's data changes under the person's eyes.
-                const entry = (this.view.data || []).find((d) => d.id === server);
-                if (!first && entry && server !== "main") {
+                const entry = this.dataById(server);
+                const quiet = this.quietDataSwitch === server;
+                this.quietDataSwitch = null;
+                if (!first && entry && server !== "main") this.flashDataPicker = true;
+                if (!first && entry && server !== "main" && !quiet) {
                     this.toast("New steps now use " + entry.name + (entry.n_cells ? " · " + n(entry.n_cells) + " cells" : ""));
                     this.flashDataPicker = true;
                 }
@@ -3252,7 +3337,7 @@ window.ScimapWorkspace = (function () {
                 close();
                 this.status.licence = state;
                 this.toast(state.licensed ? "SCIMAP Pro is licensed on this computer." : "License added.");
-                if (state.licensed) this.openNotebook();
+                if (state.licensed) this.afterLicensed();
                 else this.renderLicence();
             };
             const file = h("input", { type: "file", accept: ".bioc,.txt", hidden: true });

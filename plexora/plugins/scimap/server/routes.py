@@ -1688,6 +1688,24 @@ def licence_connect_poll():
     return _ok(**licence.connect_poll(_body().get("code")))
 
 
+@scimap_bp.route("/api/licence/check", methods=["POST"])
+@_guarded
+def licence_check():
+    refused = _local_or_token()
+    if refused:
+        return refused
+    return _ok(licence=licence.check())
+
+
+@scimap_bp.route("/api/licence/remove", methods=["POST"])
+@_guarded
+def licence_remove():
+    refused = _local_or_token()
+    if refused:
+        return refused
+    return _ok(licence=licence.remove())
+
+
 # -- pages ----------------------------------------------------------------
 
 

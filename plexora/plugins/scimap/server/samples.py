@@ -120,6 +120,43 @@ def _read_text_table(pd, io, payload):
     return pd.read_csv(io.StringIO(text), dtype=str, sep=sep)
 
 
+def image_aliases(projects) -> dict:
+    """`{project: image}` for the projects Prepare names after their file rather than after the project
+    (`working.image_names`, owner 2026-12-10): before the first Prepare, the names it will give."""
+    from plexora.plugins.scimap.server import context as ctx
+    from plexora.plugins.scimap.server import working
+
+    infos = []
+    for name in projects or ():
+        try:
+            info = ctx.table_of(name)
+        except Exception:  # noqa: BLE001 -- a project that cannot be read keeps its name
+            continue
+        if info.get("has_table"):
+            infos.append(info)
+    return {p: v for p, v in working.image_names(infos).items() if v and v != p}
+
+
+def rekey(table, aliases) -> dict:
+    """The table keyed by the images as the data names them. A row keyed by a project whose one image has
+    another name (a sheet filled in before Prepare named the images after their files, owner 2026-12-17:
+    "sample groups were not saved to the prepared .h5ad") moves to that image, unless the image already has
+    values of its own. Nothing else changes."""
+    table = _clean(table)
+    aliases = {str(k): str(v) for k, v in (aliases or {}).items() if k and v and str(k) != str(v)}
+    if not aliases:
+        return table
+    rows = dict(table["rows"])
+    for project, image in aliases.items():
+        if project not in rows:
+            continue
+        mine = rows.get(image) or {}
+        if any(str(v or "").strip() for v in mine.values()):
+            continue
+        rows[image] = rows.pop(project)
+    return {**table, "rows": rows}
+
+
 def matched(table, images) -> dict:
     images = [str(i) for i in images or []]
     have = set(table.get("rows") or {})
@@ -132,10 +169,13 @@ def write_into(path, table, image_column=KEY, previous=(), run_id=None) -> list:
     `tl.addMetadata` (one row per image, joined on `image_column`), replacing
     the columns it already holds. On a SCIMAP Pro without it nothing is
     written (the table stays with the dataset; the page says why). A column
-    taken out of the table stays in the file until the data is prepared again."""
+    taken out of the table (`previous` held it) is taken out of the file too."""
     from plexora.plugins.scimap.server import install
 
     table = _clean(table)
+    removed = [c for c in previous or () if c and c != KEY and c != image_column and c not in table["columns"]]
+    if removed:
+        _drop_columns(path, removed)
     if not table["columns"]:
         return []
     if not install.supports("metadata"):
@@ -149,6 +189,17 @@ def write_into(path, table, image_column=KEY, previous=(), run_id=None) -> list:
                     label="plexora_samples", run_id=run_id,
                     writes=[f"obs:{c}" for c in table["columns"]] + ["uns:plexora_samples_params"])
     return table["columns"]
+
+
+def _drop_columns(path, columns):
+    """Delete sample columns from an .h5ad working file in place, through the bridge so every stamp sees
+    it. A .zarr store keeps them until the data is prepared again."""
+    if not str(path).lower().endswith(".h5ad"):
+        return []
+    from plexora.plugins.scimap.server import adapter, commit
+
+    with commit.committed(str(path), (), what="drop"):
+        return adapter.drop_elements(str(path), [f"obs:{c}" for c in columns])
 
 
 def call_kwargs(table, image_column=KEY) -> dict:

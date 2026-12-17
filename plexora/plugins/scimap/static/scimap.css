@@ -2858,6 +2858,22 @@ input[type="checkbox"].sm-check {
 .sm-meta-match.is-ok { color: var(--sm-ok-ink); }
 .sm-meta-match.is-warn { color: var(--sm-warn-ink); }
 .sm-meta-empty { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted, #6b7689); padding-top: 6px; }
+.sm-meta-empty[hidden], .sm-meta[hidden], .sm-adv-note[hidden] { display: none; }
+/* A column's head: its name, and a remove button that shows on hover or focus (owner, 2026-12-17). */
+.sm-meta-colhead { align-items: center; border-left: 1px solid var(--sm-rule); display: flex; height: 100%; min-width: 0; position: relative; }
+.sm-meta-colhead .sm-meta-col { border-left: 0; flex: 1 1 auto; min-width: 0; padding-right: 28px; }
+.sm-meta-remove {
+    align-items: center; background: transparent; border: 0; border-radius: 5px; color: var(--sm-icon-ink); cursor: pointer;
+    display: flex; height: 22px; justify-content: center; opacity: 0; position: absolute; right: 4px; width: 22px;
+    transition: opacity var(--sm-fast) var(--sm-ease), background-color var(--sm-fast) var(--sm-ease);
+}
+.sm-meta-colhead:hover .sm-meta-remove, .sm-meta-colhead:focus-within .sm-meta-remove, .sm-meta-remove:focus-visible { opacity: 1; }
+.sm-meta-remove:hover { background: var(--sm-fail-fill); color: var(--sm-fail-ink); }
+@media (hover: none) { .sm-meta-remove { opacity: 1; } }
+.sm-meta-addcell { border-left: 1px solid var(--sm-rule); display: flex; height: 100%; }
+.sm-meta-addcell .sm-meta-add { border-left: 0; font-size: 12px; font-weight: 600; gap: 4px; padding: 0 12px; width: 100%; }
+.sm-meta-key span { font-weight: 600; }
+.sm-meta-key code { color: var(--text-muted, #6b7689); font-size: 11px; font-weight: 500; }
 
 /* Prepare: done, and how SCIMAP Pro reads the data */
 .sm-prep-done { padding: 14px 16px 16px 44px; display: flex; flex-direction: column; gap: 14px; }
@@ -6838,6 +6854,9 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
 .sm-setup-dataset strong { color: var(--sm-ink); }
 .sm-setup-dataset .sm-kit-input { height: 30px; width: 260px; }
 .sm-setup-picked { color: var(--sm-ink); font-size: 12.5px; font-weight: 600; }
+.sm-setup-headbox { align-items: center; display: flex; justify-content: flex-end; min-height: 30px; }
+.sm-setup-pickbar { align-items: center; display: flex; gap: 8px; }
+.sm-setup-pickbar[hidden], .sm-setup-addbtn[hidden] { display: none; }
 .sm-btn.is-danger { color: var(--sm-fail-ink); }
 .sm-btn.is-danger:hover:not(:disabled) { background: var(--sm-fail-fill); border-color: var(--sm-fail-edge); }
 .sm-setup-plist { border-top: 1px solid var(--sm-rule); max-height: 452px; overflow: auto; }
@@ -6855,7 +6874,9 @@ button.sm-gate-box:hover { border-color: var(--sm-ui-edge-strong); }
     background: var(--surface-1); color: var(--text-muted); font-size: 11.5px; font-weight: 600; min-height: 36px;
     position: sticky; top: 0; z-index: 1;
 }
-.sm-setup-prow:not(.is-head) { animation: sm-cell-in 200ms var(--sm-ease); cursor: default; }
+/* No entrance: the list is drawn again after a removal or a record change, and every row replaying a slide-in
+   read as the page jumping (owner, 2026-12-17). Selection only toggles .is-selected (syncPicked). */
+.sm-setup-prow:not(.is-head) { cursor: default; }
 .sm-setup-prow:not(.is-head):hover { background: var(--su-hover); }
 .sm-setup-prow.is-selected, .sm-setup-prow.is-selected:hover { background: var(--su-shade); }
 .sm-setup-prow .is-num { font-variant-numeric: tabular-nums; text-align: right; }

@@ -373,7 +373,7 @@ function rowsFrom(model) {
 }
 function snapshot() { return JSON.stringify({ m: S.model, sel: S.sel }); }
 function commit() { S.undo.push(snapshot()); if (S.undo.length > 200) S.undo.shift(); S.redo = []; }
-function restore(s) { const o = JSON.parse(s); S.model = o.m; S.sel = o.sel; }
+function restore(s) { const o = JSON.parse(s); S.model = o.m; S.sel = o.sel; S.multi = new Set(); }
 function undo() { if (!S.undo.length) return; S.redo.push(snapshot()); restore(S.undo.pop()); C.mode = S.sel ? "edit" : "add"; C.target = S.sel; refresh(true); }
 function redo() { if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); C.mode = S.sel ? "edit" : "add"; C.target = S.sel; refresh(true); }
 
@@ -534,7 +534,7 @@ function renderStep() {
       <button class="route" id="ctb-rCustom">${GO_ICON}<h3>Custom</h3><p>Start from the knowledge base, or empty</p>
         <div class="mini">Write your own cell types and markers</div></button></div>`;
     bind("rAuto", () => { S.route = "auto"; save(); renderStep(); });
-    bind("rCustom", (e) => { S.choose = true; openBuilder(fromKB(KB_TREE), e.currentTarget); });
+    bind("rCustom", (e) => { S.chooseFrom = S.route || null; S.choose = true; openBuilder(fromKB(KB_TREE), e.currentTarget); });
   } else if (S.route === "auto") {
     const types = fromKB(KB_TREE);
     const open = ungatedReads();
@@ -849,6 +849,12 @@ let MAIN = null, HEAD = [], TITLE = null;   // the builder's own nodes: made onc
 /* origin: the element that was clicked; the sheet grows out of it. sel: a cell type to open on (a node of the step's graph). */
 function openBuilder(types, origin, sel) {
   const L = CUR; if (!L || !L.data) return;
+  if (SHEET && (!SHEET.el.isConnected || SHEET.closing || SHEET.closed)) {
+    // A sheet that went without closing (the page torn down under it): gone. Its unanswered choice goes with it,
+    // so the step offers Custom and Start empty again (owner 2026-12-17).
+    SHEET = null; BL = null;
+    if (S.choose && !types) { S.choose = false; S.route = S.chooseFrom || null; }
+  }
   const open = !!SHEET;   // already open (Start empty in the chooser): only the tree is replaced
   if (types) { S.model = { types, states: S.model.states && S.model.states.length ? S.model.states : [] }; S.undo = []; S.redo = []; S.collapsed = new Set(); }
   S.route = "custom"; S.sel = sel || null; C.target = S.sel; C.mode = sel ? "edit" : "add"; C.draft = "";
@@ -865,7 +871,7 @@ function openBuilder(types, origin, sel) {
       onEscape: escapeInside,
       onClose: () => {
         closePop(); if (tipEl) tipEl.hidden = true; use(BL);
-        if (S.choose) { S.choose = false; S.route = null; }
+        if (S.choose) { S.choose = false; S.route = S.chooseFrom || null; }
         save(false); renderStep();   // the step under the sheet already shows the edited tree
       },
       onClosed: () => { SHEET = null; BL = null; },
@@ -910,6 +916,7 @@ function escapeInside() {
   if (TD || popEl) return true;
   const ae = document.activeElement, inField = ae === $("cIn");
   if ($("syn") && !$("syn").hidden) { setSyn(false); return true; }
+  if (multiSize()) { clearMulti(); return true; }
   if (S.sel || C.target || C.mode !== "add") { if (!inField) { C.stateEdit = null; select(null); } return true; }
   if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.value) return true;   // the field's own Escape clears it
   return false;
@@ -1077,7 +1084,7 @@ function insertSyntax(sym) {
 
 /* ---- tree ---- */
 const NODE_W = 196, NODE_H = 50, COL = 212, ROW = 96;   // top down: COL = sibling spacing, ROW = level spacing
-const zoom = d3.zoom().scaleExtent([0.3, 2]).filter((e) => !e.target.closest(".node") || e.type === "wheel")
+const zoom = d3.zoom().scaleExtent([0.3, 2]).filter((e) => e.type === "wheel" || (!e.target.closest(".node") && !e.shiftKey))
   .on("zoom", (e) => { const t = e.transform; $("world").style.transform = `translate(${t.x}px,${t.y}px) scale(${t.k})`; gridTo($("canvas"), t, 20); });
 let lastPos = {};
 function layoutData() {
@@ -1118,7 +1125,7 @@ function drawTree() {
     if (ent) requestAnimationFrame(() => { if (!el.isConnected) return; const to = getComputedStyle(el).opacity;   // to what it will rest at (a traced-off node rests dimmed)
       anim(el, [{ opacity: 0, transform: "scale(.92)" }, { opacity: to, transform: "none" }], { duration: 280, delay: el._delay || 0, easing: EASE_OUT, fill: "backwards" }); });
     if (D.uid === "root") {
-      el.className = "node root" + (!S.sel ? " sel" : " onpath") + enterCls; el.title = "All cells";
+      el.className = "node root" + (!S.sel && !multiSize() ? " sel" : " onpath") + enterCls; el.title = "All cells";
       el.innerHTML = `<div class="nm">${OLI.layers}<span>All cells</span></div><div class="rl"><span class="kbrule">${count(S.model.types) || "No"} cell type${count(S.model.types) === 1 ? "" : "s"}</span></div>${stateTags(null)}`;
       el.onclick = (e) => { e.stopPropagation(); const st = e.target.closest(".stag"); if (st) { startState(+st.dataset.si); return; } select(null); };
       el.onpointerdown = null; el.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); addMenu(pointAnchor(e.clientX, e.clientY)); };
@@ -1132,15 +1139,18 @@ function drawTree() {
     }
     const n = D.n, pr = probsBy[n.uid] || [], bad = pr.some((p) => p.lvl === "bad"), warn = !bad && pr.length;
     const k = kbFor(n.name), r = n.rule || (k && k.rule) || "", shut = S.collapsed.has(n.uid);
-    el.className = "node" + (S.sel === n.uid ? " sel" : "") + (onPath.has(n.uid) ? " onpath" : "") + (bad ? " bad" : warn ? " warn" : "") + enterCls;
+    el.className = "node" + (S.sel === n.uid ? " sel" : "") + (S.multi && S.multi.has(n.uid) ? " msel" : "") + (onPath.has(n.uid) ? " onpath" : "") + (bad ? " bad" : warn ? " warn" : "") + enterCls;
     el.title = pr.map((p) => p.m).join("\n") || (r ? `${n.name}: ${r}` : n.name);
     el.innerHTML = `<div class="nm"><span>${esc(n.name)}</span></div>
       <div class="rl${n.rule ? "" : " muted-rule"}">${r ? tokensHTML(r) : `<span class="kbrule">${n.children.length ? "through subtypes" : "no markers"}</span>`}</div>
       ${n.children.length ? `<span class="fold${shut ? " shut" : ""}" title="${shut ? "Expand" : "Collapse"}">${shut ? "+" + count(n.children) : MINUS_ICON}</span>` : ""}${pr.length ? '<span class="flag"></span>' : ""}${stateTags(n.name)}`;
     el.onclick = (e) => { e.stopPropagation(); const st = e.target.closest(".stag"); if (st) { startState(+st.dataset.si); return; }
-      if (e.target.closest(".fold")) { S.collapsed.has(n.uid) ? S.collapsed.delete(n.uid) : S.collapsed.add(n.uid); refresh(true); return; } select(n.uid); };
-    el.onpointerdown = (e) => treeDragStart(e, n.uid, el);
-    el.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); rowMenu(pointAnchor(e.clientX, e.clientY), n.uid); };
+      if (e.target.closest(".fold")) { S.collapsed.has(n.uid) ? S.collapsed.delete(n.uid) : S.collapsed.add(n.uid); refresh(true); return; }
+      if (e.shiftKey || e.metaKey || e.ctrlKey) { toggleMulti(n.uid); return; }
+      select(n.uid); };
+    el.onpointerdown = (e) => { if (e.shiftKey || e.metaKey || e.ctrlKey) return; treeDragStart(e, n.uid, el); };
+    el.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); const a = pointAnchor(e.clientX, e.clientY);
+      if (multiSize() > 1 && S.multi.has(n.uid)) multiMenu(a); else rowMenu(a, n.uid); };
   });
   void $("world").offsetWidth;   // arriving nodes are laid out where they start, so the move to their place below is animated
   sel.style("left", (d) => pos[d.data.uid].x + "px").style("top", (d) => pos[d.data.uid].y + "px");
@@ -1205,6 +1215,80 @@ function treeDragStart(e, u, el) {
   };
   const up = () => end(false), kd = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(true); } };
   document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up); document.addEventListener("keydown", kd, true);
+}
+
+/* ---- several cell types at once (owner 2026-12-17): Shift-, Ctrl- or Cmd-click adds a node to the selection or takes it out,
+   Shift-drag on the canvas draws a box around nodes; Delete or Backspace, or the right-click menu, deletes them. A node whose
+   ancestor is selected goes with it; subtypes not selected are asked about (deleted too, or kept and moved up). ---- */
+function multiSize() { return S.multi ? S.multi.size : 0; }
+function toggleMulti(u) {
+  const m = new Set(S.multi || []);
+  if (!m.size && S.sel && S.sel !== u) m.add(S.sel);
+  m.has(u) ? m.delete(u) : m.add(u);
+  setMulti(m);
+}
+function setMulti(set) {
+  const m = new Set([...set].filter((u) => u && u !== "root" && find(u)));
+  if (m.size === 1) { const u = [...m][0]; S.multi = new Set(); select(u); return; }   // one left: simply the selected node
+  const was = multiSize();
+  S.multi = m; S.sel = null; C.target = null; C.mode = "add"; C.draft = "";
+  if (m.size > 1 && was < 2) toast(`${m.size} cell types selected · Delete removes them, Esc clears`);
+  refresh(true); renderComposer();
+  const c = $("canvas"); if (c && c.focus) c.focus({ preventScroll: true });   // Delete reaches the selection, not the composer
+}
+function clearMulti() { if (!multiSize()) return false; S.multi = new Set(); refresh(true); return true; }
+/* the selected nodes no selected ancestor covers, and the subtypes under them not selected themselves */
+function multiParts() {
+  const m = S.multi || new Set(), roots = [];
+  walk(S.model.types, (n) => { if (m.has(n.uid) && !pathOf(n.uid).slice(0, -1).some((a) => m.has(a.uid))) roots.push(n); });
+  let below = 0; walk(roots.flatMap((n) => n.children), (n) => { if (!m.has(n.uid)) below += 1; });
+  return { roots, below, all: m.size };
+}
+function multiMenu(a) {
+  const k = multiSize();
+  menuPop(a, [["mdel", `Delete ${k} cell types`, 1, "del"], null, ["mclear", "Clear the selection", 0, "x"]], (x) => (x === "mdel" ? askDeleteMany(a) : clearMulti()));
+}
+function askDeleteMany(a) {
+  const { roots, below, all } = multiParts(); if (!roots.length) return;
+  if (!below) { doDeleteMany(false); return; }
+  const anchor = a || nodeAnchor(roots[0].uid);
+  menuPop(anchor, [["all", `Delete ${all} cell types and their ${below} other subtype${below === 1 ? "" : "s"}`, 1, "del"],
+    ["keep", `Delete ${all} cell types; their other subtypes move up`, 0, "fold"]], (x) => doDeleteMany(x === "keep"));
+}
+function doDeleteMany(keep) {
+  const m = new Set(S.multi || []); if (!m.size) return;
+  commit();
+  const before = count(S.model.types);
+  // a node selected goes; its children go with it, or (keep) take its place, each pruned the same way
+  const prune = (list) => list.flatMap((n) => { if (m.has(n.uid)) return keep ? prune(n.children) : []; n.children = prune(n.children); return [n]; });
+  const next = prune(S.model.types); S.model.types.splice(0, S.model.types.length, ...next);
+  const gone = before - count(S.model.types);
+  S.multi = new Set(); toast(`Deleted ${gone} cell type${gone === 1 ? "" : "s"} · ⌘Z undoes`); select(null);
+}
+function nodeAnchor(u) { const el = document.querySelector(`#ctb-world .node[data-u="${CSS.escape(u)}"]`); if (!el) return pointAnchor(innerWidth / 2, innerHeight / 2); const r = el.getBoundingClientRect(); return pointAnchor(r.left + r.width / 2, r.bottom); }
+/* Shift-drag on the canvas: a box; the nodes it touches join the selection */
+function bandStart(e) {
+  if (!e.shiftKey || e.button !== 0 || S.view !== "tree" || e.target.closest(".node, button, .keyb, .zoombar, #ctb-states, #ctb-key")) return;
+  e.preventDefault(); e.stopPropagation(); closePop();
+  const c = $("canvas"), r0 = c.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+  const band = document.createElement("div"); band.className = "ctb-band"; c.appendChild(band);
+  const base = new Set(S.multi && S.multi.size ? S.multi : S.sel ? [S.sel] : []);
+  let hits = new Set(), moved = false;
+  const nodes = [...document.querySelectorAll("#ctb-world .node:not(.ghost):not(.leaving):not(.root)")];
+  const mv = (ev) => {
+    const x1 = Math.min(x0, ev.clientX), y1 = Math.min(y0, ev.clientY), x2 = Math.max(x0, ev.clientX), y2 = Math.max(y0, ev.clientY);
+    if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return; moved = true;
+    Object.assign(band.style, { left: x1 - r0.left + "px", top: y1 - r0.top + "px", width: x2 - x1 + "px", height: y2 - y1 + "px" });
+    hits = new Set();
+    nodes.forEach((el) => { const r = el.getBoundingClientRect(); const on = r.right > x1 && r.left < x2 && r.bottom > y1 && r.top < y2;
+      if (on) hits.add(el.dataset.u); el.classList.toggle("msel", on || base.has(el.dataset.u)); });
+  };
+  const up = () => {
+    document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up); band.remove();
+    if (!moved) return; suppressClick();
+    setMulti(new Set([...base, ...hits]));
+  };
+  document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up);
 }
 
 /* ---- outline ---- */
@@ -1519,6 +1603,7 @@ function textOf() {
 /* ================= composer ================= */
 const C = { mode: "add", target: null, draft: "", picked: [], pendingRule: null, stateDraft: null };
 function select(u) {
+  S.multi = new Set();
   S.sel = u; C.target = u; C.mode = u ? "edit" : "add"; C.draft = "";
   if (u) { const n = find(u).n, r = effRule(n); C.draft = `${n.name}: ${r || ""}`; }   // its conditions, ready to edit or add to
   refresh(true); renderComposer(); const t = $("cIn"); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
@@ -1802,7 +1887,7 @@ const BUILDER_HTML = `<div id="ctb-builder" role="dialog" aria-modal="true" aria
   </div>
   <div class="main">
     <div class="stage">
-      <div id="ctb-canvas"><div class="grid"></div><div id="ctb-world"><svg id="ctb-edges"></svg></div></div>
+      <div id="ctb-canvas" tabindex="-1"><div class="grid"></div><div id="ctb-world"><svg id="ctb-edges"></svg></div></div>
       <div id="ctb-outline" hidden></div>
       <div class="states" id="ctb-states"></div>
       <div class="zoombar" id="ctb-zoombar">
@@ -1871,6 +1956,12 @@ function init() {
   document.addEventListener("keydown", (e) => {
     if (!SHEET) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    // Delete or Backspace deletes the selected cell types, unless the keys are typing in a field
+    const t = e.target, typing = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+    if ((e.key === "Delete" || e.key === "Backspace") && !typing && !popEl && !S.choose && !e.metaKey && !e.ctrlKey) {
+      if (multiSize() > 1) { e.preventDefault(); askDeleteMany(null); }
+      else if (S.sel && find(S.sel)) { e.preventDefault(); rowAct(S.sel, "del"); }
+    }
   });
 }
 
@@ -1921,7 +2012,11 @@ function build() {
   $("cSyn").onmousedown = (e) => e.preventDefault();
   $("cSyn").onclick = () => setSyn(!synOpen);
   canvasSel = d3.select($("canvas")).call(zoom).on("dblclick.zoom", null);
-  $("canvas").addEventListener("click", (e) => { if (e.target === $("canvas") || e.target === $("world")) select(null); });
+  $("canvas").addEventListener("click", (e) => { if ((e.target === $("canvas") || e.target === $("world")) && !e.shiftKey) select(null); });
+  $("canvas").addEventListener("pointerdown", bandStart);
+  // right-click on the canvas: the selection's menu, else what can be added
+  $("canvas").addEventListener("contextmenu", (e) => { if (e.target.closest(".node")) return; e.preventDefault();
+    const a = pointAnchor(e.clientX, e.clientY); if (multiSize() > 1) multiMenu(a); else addMenu(a); });
   $("zIn").onclick = () => canvasSel.transition().duration(dur(200)).ease(easeStd).call(zoom.scaleBy, 1.25);
   $("zOut").onclick = () => canvasSel.transition().duration(dur(200)).ease(easeStd).call(zoom.scaleBy, 0.8);
   $("zFit").onclick = () => fit();
@@ -1984,7 +2079,9 @@ async function loadData(L) {
 /** What the step stores: everything a rerun and a reload need. */
 function paramsOf() {
   const rows = rowsFrom(S.model);
-  return { engine: "strict", route: S.route || null, ungated: S.ungated || null, tissue: S.tissue || null, disease: S.disease || null,
+  // While the chooser asks (Customize this graph, or Start empty) nothing is chosen yet: the step keeps the route
+  // it had, so a reload or a page drawn again offers Custom and Start empty again (owner 2026-12-17).
+  return { engine: "strict", route: S.choose ? S.chooseFrom || null : S.route || null, ungated: S.ungated || null, tissue: S.tissue || null, disease: S.disease || null,
     species: S.species ? S.species.toLowerCase() : null, matches: S.match, matches_ok: !!S.matchOk,
     mode: { Careful: "conservative", Balanced: "balanced", Exploratory: "exploratory" }[S.settings.mode] || "balanced",
     kb_states: S.settings.kbStates !== false, uncertainty: !!S.settings.borderline, kb: S.settings.kb !== false,
@@ -2073,7 +2170,7 @@ function openOnArrival(L) {
   want.done = true;
   use(L);
   if (S.route === "custom") openBuilder(null, null);
-  else { S.choose = true; openBuilder(fromKB(KB_TREE), null); }
+  else { S.chooseFrom = S.route || null; S.choose = true; openBuilder(fromKB(KB_TREE), null); }
 }
 
 /** Open the builder on a step from outside its body (the step's menu): no origin, so the sheet rises. */

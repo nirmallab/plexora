@@ -113,6 +113,12 @@ def state() -> dict:
                 "features": [], "expires_at": None, "plan": None, "watermark": True}
     try:
         current = lic.current(network=False)
+        if not getattr(current, "licensed", False):
+            # Not licensed as last read: read the store again, which costs a file read and no network.
+            # A licence can arrive from outside this object -- Plexora's own Connect on Settings saves
+            # one certificate per product the account holds, and SCIMAP Pro in a notebook writes the
+            # same file -- and a cached free state would otherwise hide it until a restart.
+            current = lic.reload(network=False)
     except Exception:  # noqa: BLE001 -- licensing never breaks a page
         current = None
     tier = _tier(current)
@@ -265,3 +271,16 @@ def connect_poll(code: str) -> dict:
         lic.reload(network=False)
 
     return {"pending": False, "license": _wrap(save)}
+
+
+def check() -> dict:
+    """Read the licence again from this computer's store (Settings' Check Now)."""
+    lic = _required()
+    return _wrap(lambda: lic.reload(network=False))
+
+
+def remove() -> dict:
+    """Forget SCIMAP Pro's certificate on this computer, without telling the platform (the seat stays
+    yours; it can be added again). Plexora's own licence is a different file and is untouched."""
+    lic = _required()
+    return _wrap(lambda: lic.remove())

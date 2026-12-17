@@ -74,17 +74,30 @@ window.ScimapPrepare = (function () {
 
     // -- samples and the results folder (drawn by the setup) ----------------------
 
-    function samplesBlock(cell, ctx, data, reload) {
+    /**
+     * The sample sheet: one row per image, the columns the person adds.
+     *
+     * Owner, 2026-12-17: Enter moves down a row (Shift+Enter up), as in a spreadsheet; a column has its own
+     * remove button; nothing a save or a record change brings redraws the sheet under the cell being edited.
+     * So every edit redraws only the sheet (`paint`), in place, and puts the focus back where it was; the
+     * setup's own repaint waits while a field here has the focus (Setup.refresh).
+     */
+    function samplesBlock(cell, ctx, data, reload, onSheet) {
         const local = ctx.local(cell.id);
         const waits = (ctx.status && ctx.status.needs && ctx.status.needs.metadata) || "";
-        const table = local.samples && local.samplesStamp === data.stamp ? local.samples
+        // Keep what is being typed: a fresh copy from the server only when nothing here is waiting to be saved.
+        const pending = local.samplesTimer || local.samplesSaving;
+        const table = local.samples && (local.samplesStamp === data.stamp || pending) ? local.samples
             : (local.samples = JSON.parse(JSON.stringify(data.samples || { columns: [], rows: {} })));
         local.samplesStamp = data.stamp;
+        table.columns = table.columns || [];
+        table.rows = table.rows || {};
         const images = data.images || [];
-        let timer = null;
-        const save = () => {
-            clearTimeout(timer);
-            timer = setTimeout(async () => {
+        const save = (now) => {
+            clearTimeout(local.samplesTimer);
+            const go = async () => {
+                local.samplesTimer = null;
+                local.samplesSaving = true;
                 try {
                     const a = await API.saveSamples(ctx.nb.id, table);
                     local.data.samples = a.samples;
@@ -92,66 +105,145 @@ window.ScimapPrepare = (function () {
                     ctx.adopt(a.view);
                     paintMatch(a.match);
                 } catch (err) { ctx.toast(err.message); }
-            }, 500);
+                finally { local.samplesSaving = false; }
+            };
+            if (now) go(); else local.samplesTimer = setTimeout(go, 500);
         };
-        const cols = table.columns || [];
-        const template = "minmax(0, 1.3fr) " + cols.map(() => "minmax(0, 1fr)").join(" ") + " 36px";
-        const sheet = h("div.sm-meta");
-        const headRow = h("div.sm-meta-row.is-head", { style: { gridTemplateColumns: template } },
-            h("span.sm-meta-key", null, h("code", null, "imageid"), icon("key2", "xs")));
-        cols.forEach((c, i) => {
-            const name = h("input.sm-meta-col", { value: c, "aria-label": "Column name", spellcheck: "false" });
-            name.addEventListener("change", () => {
-                const next = name.value.trim();
-                if (!next) {
-                    // An emptied name removes the column.
-                    table.columns.splice(i, 1);
-                    Object.values(table.rows).forEach((v) => { delete v[c]; });
-                } else if (next !== c && !table.columns.includes(next)) {
-                    table.columns[i] = next;
-                    Object.values(table.rows).forEach((v) => { v[next] = v[c]; delete v[c]; });
-                }
-                save();
-                reload(local.data);
-            });
-            headRow.append(name);
-        });
-        headRow.append(h("button.sm-meta-add", { type: "button", "aria-label": "Add a column", title: "Add a column",
-            onclick: () => {
-                let i = (table.columns || []).length + 1;
-                while ((table.columns || []).includes("column_" + i)) i += 1;
-                table.columns = (table.columns || []).concat(["column_" + i]);
-                reload(local.data);
-                setTimeout(() => { const all = document.querySelectorAll(".sm-meta-col"); if (all.length) { all[all.length - 1].focus(); all[all.length - 1].select(); } }, 0);
-            } }, icon("plus", "xs")));
-        sheet.append(headRow);
-        images.forEach((image) => {
-            const r = h("div.sm-meta-row", { style: { gridTemplateColumns: template } }, h("span.sm-meta-image", null, image));
-            cols.forEach((c) => {
-                const value = ((table.rows || {})[image] || {})[c] || "";
-                const input = h("input.sm-meta-cell", { value, placeholder: "—", "aria-label": c + " for " + image });
-                input.addEventListener("input", () => {
-                    table.rows = table.rows || {};
-                    table.rows[image] = table.rows[image] || {};
-                    table.rows[image][c] = input.value;
-                    save();
+        const sheet = h("div.sm-meta", { role: "grid", "aria-label": "Sample details" });
+        const where = () => {
+            const a = document.activeElement;
+            if (!a || !sheet.contains(a)) return null;
+            return { r: a.dataset.r, c: a.dataset.c, head: a.classList.contains("sm-meta-col"),
+                start: a.selectionStart, end: a.selectionEnd };
+        };
+        const focusAt = (r, c, select) => {
+            const node = sheet.querySelector(r === "head" ? '.sm-meta-col[data-c="' + c + '"]'
+                : '.sm-meta-cell[data-r="' + r + '"][data-c="' + c + '"]');
+            if (!node) return false;
+            node.focus();
+            if (select) node.select();
+            return true;
+        };
+        const renameColumn = (i, value) => {
+            const c = table.columns[i];
+            const next = String(value || "").trim();
+            if (!next) { removeColumn(i, true); return; }
+            if (next === c || table.columns.includes(next)) { paint(); return; }
+            table.columns[i] = next;
+            Object.values(table.rows).forEach((v) => { if (v && c in v) { v[next] = v[c]; delete v[c]; } });
+            save(true);
+            paint();
+        };
+        const removeColumn = (i, quiet) => {
+            const c = table.columns[i];
+            if (c === undefined) return;
+            const kept = {};
+            Object.entries(table.rows).forEach(([image, v]) => { if (v && c in v) { kept[image] = v[c]; delete v[c]; } });
+            table.columns.splice(i, 1);
+            save(true);
+            paint();
+            if (!quiet) {
+                ctx.toast("Removed the column " + c + ".", { label: "Undo", run: () => {
+                    table.columns.splice(Math.min(i, table.columns.length), 0, c);
+                    Object.entries(kept).forEach(([image, value]) => { (table.rows[image] = table.rows[image] || {})[c] = value; });
+                    save(true);
+                    paint();
+                } });
+            }
+        };
+        const addColumn = () => {
+            let i = table.columns.length + 1;
+            while (table.columns.includes("column_" + i)) i += 1;
+            table.columns.push("column_" + i);
+            save(true);
+            paint();
+            focusAt("head", table.columns.length - 1, true);
+        };
+        const move = (input, step) => {
+            const r = Number(input.dataset.r) + step;
+            if (r < 0 || r >= images.length) { input.select(); return; }
+            focusAt(r, input.dataset.c, true);
+        };
+        function paint() {
+            const at = where();
+            const cols = table.columns;
+            const template = "minmax(0, 1.3fr) " + cols.map(() => "minmax(120px, 1fr)").join(" ") + " 96px";
+            const headRow = h("div.sm-meta-row.is-head", { role: "row", style: { gridTemplateColumns: template } },
+                h("span.sm-meta-key", { role: "columnheader" }, h("span", null, "Image"), h("code", null, "imageid")));
+            cols.forEach((c, i) => {
+                const name = h("input.sm-meta-col", { value: c, "aria-label": "Column name", spellcheck: "false", "data-c": String(i) });
+                name.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter") { e.preventDefault(); renameColumn(i, name.value); focusAt(0, i, true); }
+                    else if (e.key === "Escape") { e.preventDefault(); name.value = c; name.blur(); }
+                    else if (e.key === "ArrowDown") { e.preventDefault(); renameColumn(i, name.value); focusAt(0, i, true); }
                 });
-                r.append(input);
+                name.addEventListener("change", () => renameColumn(i, name.value));
+                headRow.append(h("span.sm-meta-colhead", { role: "columnheader" }, name,
+                    h("button.sm-meta-remove", { type: "button", "aria-label": "Remove the column " + c, title: "Remove the column",
+                        onclick: () => removeColumn(i) }, icon("x", "xs"))));
             });
-            r.append(h("span.sm-meta-end"));
-            sheet.append(r);
-        });
+            headRow.append(h("span.sm-meta-addcell", null, h("button.sm-meta-add", { type: "button", "aria-label": "Add a column",
+                title: "Add a column", onclick: addColumn }, icon("plus", "xs"), h("span", null, "Column"))));
+            const body = images.map((image, r) => {
+                const row = h("div.sm-meta-row", { role: "row", style: { gridTemplateColumns: template } },
+                    h("span.sm-meta-image", { role: "rowheader", title: image }, image));
+                cols.forEach((c, i) => {
+                    const value = ((table.rows || {})[image] || {})[c] || "";
+                    const input = h("input.sm-meta-cell", { value, placeholder: "—", "aria-label": c + " for " + image,
+                        spellcheck: "false", "data-r": String(r), "data-c": String(i) });
+                    input.addEventListener("focus", () => { input.dataset.was = input.value; });
+                    input.addEventListener("input", () => {
+                        table.rows[image] = table.rows[image] || {};
+                        table.rows[image][c] = input.value;
+                        save();
+                    });
+                    input.addEventListener("keydown", (e) => {
+                        if (e.altKey || e.metaKey || e.ctrlKey) return;
+                        if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
+                            // Never the setup's Enter (Next): in the sheet it moves between rows.
+                            e.preventDefault();
+                            e.stopPropagation();
+                            move(input, e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey) ? -1 : 1);
+                        } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (input.value !== input.dataset.was) {
+                                input.value = input.dataset.was || "";
+                                input.dispatchEvent(new Event("input"));
+                            } else input.blur();
+                        }
+                    });
+                    row.append(input);
+                });
+                row.append(h("span.sm-meta-end"));
+                return row;
+            });
+            sheet.replaceChildren(headRow, ...body);
+            empty.hidden = cols.length > 0;
+            sheet.hidden = cols.length === 0;
+            note.hidden = cols.length === 0;
+            if (at) {
+                if (at.head) focusAt("head", at.c);
+                else focusAt(at.r, at.c);
+                const now = document.activeElement;
+                if (now && sheet.contains(now) && at.start !== null && at.start !== undefined) {
+                    try { now.setSelectionRange(at.start, at.end); } catch (_) { /* not a text field */ }
+                }
+            }
+            paintMatch(local.data && local.data.match);
+        }
         const match = h("span.sm-meta-match");
         const paintMatch = (m) => {
+            if (onSheet) onSheet(table, m || null);
             match.innerHTML = "";
+            match.className = "sm-meta-match";
             const filled = Object.values(table.rows || {}).some((v) => Object.values(v || {}).some((x) => String(x || "").trim()));
-            if (!cols.length || !filled) return;
+            if (!table.columns.length || !filled) return;
             const ok = m && m.matched === m.images;
             match.className = "sm-meta-match" + (ok ? " is-ok" : " is-warn");
             match.append(icon(ok ? "check" : "warning", "xs"), (m ? m.matched : 0) + " of " + (m ? m.images : images.length) + " images matched");
             if (m && m.unknown && m.unknown.length) match.append(h("span.sm-muted", null, " · " + m.unknown.length + " not in the data"));
         };
-        paintMatch(data.match);
         const file = h("input", { type: "file", accept: ".csv,.tsv,.txt,.xlsx,.xls", hidden: true });
         file.addEventListener("change", async () => {
             const chosen = file.files && file.files[0];
@@ -168,13 +260,22 @@ window.ScimapPrepare = (function () {
                 ctx.toast("Read " + a.samples.columns.length + (a.samples.columns.length === 1 ? " column" : " columns") + " from " + chosen.name + ".");
             } catch (err) { ctx.toast(err.message); }
         });
+        const empty = h("div.sm-meta-empty", null,
+            h("span", null, "No sample details yet."),
+            h("button.sm-btn-link", { type: "button", onclick: () => {
+                table.columns = ["patient"];
+                save(true);
+                paint();
+                focusAt("head", 0, true);
+            } }, "Add a column"));
+        const note = h("span.sm-adv-note", null, "Enter moves down a row. An empty cell stays empty in the data.");
+        paint();
+        paintMatch(data.match);
         return h("div.sm-prep-stack", null,
-            cols.length ? sheet : h("div.sm-meta-empty", null,
-                h("span", null, "No sample metadata yet."),
-                h("button.sm-btn-link", { type: "button", onclick: () => { table.columns = ["patient"]; reload(local.data); } }, "Add a column")),
+            empty, sheet,
             h("div.sm-prep-inline", null,
                 button("Import CSV or Excel…", { icon: "upload", class: "sm-btn-sm", onclick: () => file.click() }), file,
-                match, cols.length ? h("span.sm-adv-note", null, "An empty cell stays empty in the data.") : null),
+                match, note),
             h("span.sm-adv-note", null, "Matched to the cells by ", h("code", null, "imageid"), ". Kept once, with the " +
                 (data.context.kind === "dataset" ? "dataset" : "project") + " in Plexora; each column is written to every cell of its image when the data is prepared."),
             waits ? h("span.sm-adv-note.is-warn", null, icon("warning", "xs"), " Saved with the " +

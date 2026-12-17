@@ -581,6 +581,14 @@ def _projects_for(notebook_id, document, work, renamed, *, say=None) -> dict:
 
     path = work["path"]
     before = dict(work.get("piece_projects") or {})
+    # The regions drawn on a piece that goes are put on its image first, so the pieces made now take them.
+    going = {piece: p for piece, p in before.items() if piece not in renamed}
+    if going:
+        old = {str(k): str(v) for k, v in (work.get("image_pieces") or {}).items()}
+        image_of = pieceprojects.parents_of(document, work, {old[p] for p in going if p in old})
+        for piece, project in going.items():
+            if image_of.get(old.get(piece)):
+                pieceprojects.carry_regions(project, image_of[old[piece]])
     with working.reading(path):
         projects = pieceprojects.make(document, {**work, "image_pieces": dict(renamed)}, dict(renamed), say=say)
     pieceprojects.remove([p for piece, p in before.items() if piece not in renamed and p not in projects.values()])

@@ -82,6 +82,10 @@
   padding: 0 4px; margin: 0 -4px; min-width: 0; flex: 1; box-shadow: var(--sb-focus); }
 .sm-workspace .sb-users { display: inline-flex; align-items: center; gap: 2px; font-size: 10px; font-weight: 600; color: var(--sb-muted); margin-left: auto; }
 .sm-workspace .sb-users .sm-ic { width: 9px; height: 9px; }
+/* The data in use for analysis (owner 2026-12-17): one quiet tag on its node, and on the card's button. */
+.sm-workspace .sb-inuse { flex: none; font-size: 9.5px; font-weight: 600; letter-spacing: .02em; padding: 1px 5px; border-radius: 999px; background: var(--sb-ink); color: #fff; margin-left: 6px; }
+.sm-workspace .sb-inuse + .sb-mark, .sm-workspace .sb-inuse + .sb-users { margin-left: auto; }
+.sm-workspace .sb-btn.sb-use.is-inuse { opacity: 1; cursor: default; color: var(--sb-ink); }
 .sm-workspace .sb-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; margin-left: auto; border: 1.5px solid var(--sb-faint); }
 .sm-workspace .sb-users + .sb-mark { margin-left: 4px; }
 .sm-workspace .sb-st-unsaved .sb-mark { background: var(--sb-faint); border-color: var(--sb-faint); }

@@ -764,7 +764,8 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
 
     from plexora.plugins.scimap.server import images as _images
 
-    out = {"notebook": {**document, "cells": cells, "deleted": deleted}, "working": _public_work(work),
+    out = {"notebook": {**document, "cells": cells, "deleted": deleted, "data_pending": pending_data(document)},
+           "working": _public_work(work),
            # The projects the viewer opens on: a piece's own after Separate samples (images.viewer_projects).
            "viewer_projects": _images.viewer_projects(document, work),
            "data": _data_view(document),
@@ -1759,6 +1760,7 @@ def _apply(document, op):
         # Regions from the viewer labels the data itself: it starts on all cells.
         if tool_id not in ("prepare", "regions") and wanted and data_object(document, wanted) is not None:
             cell["data_id"] = wanted
+        _wait_for_pending(document, cell, op)
         if tool_id not in ("prepare", "regions", "subset"):
             _follow_producer(document, cell, cell["params"])
         if tool_id == "subset" and op.get("switch"):
@@ -1929,6 +1931,7 @@ def _apply(document, op):
         before = data_id_of(document, cell)
         cell["data_id"] = wanted
         document["data_current"] = wanted
+        document.pop("data_pending", None)
         if before != wanted:
             lineage.mark_done([cell], f"Now on {target['name']}; this result was made on other data.")
     elif kind == "set_subsets":
@@ -3323,8 +3326,14 @@ def _register_subset(document, cell, run, previous):
              "n_images": len(info["images"]) if isinstance(info.get("images"), list) else None,
              "made_at": run.get("finished_at")}
     document["data"] = [entry if d.get("id") == made["id"] else d for d in entries] if old else [*entries, entry]
-    if old is None:
+    pending = document.get("data_pending")
+    if pending == made["id"]:
+        # "Use for analysis" chose it before it was made.
         document["data_current"] = made["id"]
+        document.pop("data_pending", None)
+    if old is None:
+        if pending in (None, made["id"]):
+            document["data_current"] = made["id"]
         waiting = set(cell.pop("switch_after", None) or [])
         moved = [c for c in document["cells"] if c["id"] in waiting and c["id"] != cell["id"]]
         for other in moved:
@@ -3835,9 +3844,13 @@ def use_subset(notebook_id, node_id, steps=None) -> dict:
             raise RunError("invalid_input", "That subset is no longer in the tree.")
         known = {c["id"] for c in doc["cells"]}
         wanted = [str(s) for s in steps or [] if str(s) in known][:50]
+        # Steps not run yet on the data in use until now follow the choice: they have no result to lose.
+        before = {doc.get("data_pending"), doc.get("data_current") or MAIN} - {None}
+        wanted += [c["id"] for c in doc["cells"] if c["id"] not in wanted and _follows_data(c, before)]
         if node.get("system"):
             data_id = node["data"]
             found["data_id"] = data_id
+            _unwait(doc, wanted)
         else:
             cell = next((c for c in doc["cells"] if c["id"] == node.get("cell")), None)
             if cell is None:
@@ -3847,6 +3860,8 @@ def use_subset(notebook_id, node_id, steps=None) -> dict:
                 node["cell"] = cell["id"]
             found["cell"] = cell["id"]
             data_id = subsetstep_data_id(cell["id"])
+            found["data_id"] = data_id
+            _unwait(doc, wanted)
             if data_object(doc, data_id) is None:
                 cell["switch_after"] = sorted(set(cell.get("switch_after") or []) | set(wanted))
                 wanted = []
@@ -3857,6 +3872,12 @@ def use_subset(notebook_id, node_id, steps=None) -> dict:
                 lineage.mark_done([other], "Now on this subset; this result was made on other data.")
         if data_object(doc, data_id) is not None:
             doc["data_current"] = data_id
+            doc.pop("data_pending", None)
+        else:
+            # Chosen now, made in a moment: the page shows it as the data in use at once, new steps
+            # wait for it, and it becomes `data_current` when it is made (`_register_subset`), unless
+            # another is chosen first.
+            doc["data_pending"] = data_id
         subsets.save(doc, nodes)
 
     store.mutate(notebook_id, change)
@@ -3872,6 +3893,55 @@ def use_subset(notebook_id, node_id, steps=None) -> dict:
             if not runner.find(notebook_id, cell["id"]):
                 out.update(run_cell(notebook_id, cell["id"]))
     return out
+
+
+def _follows_data(cell, data_ids) -> bool:
+    """Whether a step moves with the data in use: on one of `data_ids`, never
+    run and not running, and one that works on data (not Prepare, Regions or a Subset)."""
+    return ((cell.get("data_id") or MAIN) in data_ids and not cell.get("run") and not cell.get("job_id")
+            and cell.get("tool") not in ("prepare", "regions", "subset"))
+
+
+def _unwait(document, ids) -> None:
+    """Steps chosen for other data no longer wait for a Subset step being made."""
+    gone = set(ids)
+    if not gone:
+        return
+    for cell in document["cells"]:
+        if cell.get("switch_after"):
+            cell["switch_after"] = [i for i in cell["switch_after"] if i not in gone]
+
+
+def pending_data(document) -> dict | None:
+    """The subset chosen for analysis that is still being made: `{id, name,
+    cell_id}`, or None (none chosen, or its step is gone, failed or was
+    cancelled: the data in use is then `data_current` as it was)."""
+    pending = document.get("data_pending")
+    if not pending or data_object(document, pending) is not None:
+        return None
+    maker = next((c for c in document.get("cells") or [] if subsetstep_data_id(c["id"]) == pending), None)
+    if maker is None or (maker.get("run") or {}).get("status") in ("failed", "cancelled"):
+        return None
+    name = (maker.get("params") or {}).get("name") or "Subset"
+    try:
+        from plexora.plugins.scimap.server import subsets
+
+        node = next((n for n in subsets.nodes_of(document) if n.get("cell") == maker["id"]), None)
+        name = (node or {}).get("name") or name
+    except Exception:  # noqa: BLE001 -- the step's own name
+        pass
+    return {"id": pending, "name": name, "cell_id": maker["id"]}
+
+
+def _wait_for_pending(document, cell, op) -> None:
+    """A step added while the subset chosen for analysis is still being made
+    starts on it once it is made (the Subset step's `switch_after`), as the
+    page already shows it in use. A page that named the data says which."""
+    pending = pending_data(document)
+    if not pending or op.get("data_id") or cell.get("tool") in ("prepare", "regions", "subset"):
+        return
+    maker = _find(document, pending["cell_id"])
+    maker["switch_after"] = sorted(set(maker.get("switch_after") or []) | {cell["id"]})
 
 
 def subsetstep_data_id(cell_id) -> str:
@@ -5770,9 +5840,13 @@ def _changed_columns(before, after) -> set:
 
 
 def _images_before(document) -> list:
-    """The images a not-yet-prepared notebook will have: one per project (its
-    name), as Prepare names them."""
-    return list(document["context"].get("projects") or [])
+    """The images a not-yet-prepared notebook will have, as Prepare names them: one per project, after its
+    file when it is one image (working.image_names), else the project's name."""
+    from plexora.plugins.scimap.server import samples
+
+    projects = list(document["context"].get("projects") or [])
+    aliases = samples.image_aliases(projects)
+    return [aliases.get(p, p) for p in projects]
 
 
 # -- the embedding: every cell, its identity in the viewer, labels ----------

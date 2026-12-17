@@ -78,11 +78,13 @@ def _pieces(document, work) -> dict:
 
 
 def digest(document) -> str:
-    """One digest of every project's stored regions (store bytes only)."""
+    """One digest of every project's stored regions (store bytes only): the notebook's projects and the
+    viewer projects of its tissue pieces (pieceprojects.py), where regions drawn after the split are kept."""
     from plexora.plugins.roi.server import service
 
+    pieces = ((document or {}).get("working") or {}).get("piece_projects") or {}
     parts = []
-    for project in _projects(document):
+    for project in dict.fromkeys(_projects(document) + sorted(str(p) for p in pieces.values())):
         try:
             parts.append(f"{project}:{service.digest(project)}")
         except Exception:  # noqa: BLE001 -- a project that cannot be read has none

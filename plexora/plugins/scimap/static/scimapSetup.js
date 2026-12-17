@@ -152,6 +152,11 @@ window.ScimapSetup = (function () {
             this.col.addEventListener("input", nudge);
             this.col.addEventListener("change", nudge);
             this.col.addEventListener("click", (e) => { if (!e.target.closest(".sm-setup-foot")) setTimeout(nudge, 0); });
+            // A refresh that waited for the typing to end (refresh) runs when the focus leaves the fields.
+            this.col.addEventListener("focusout", () => {
+                if (!this.refreshWaiting) return;
+                setTimeout(() => { if (this.refreshWaiting && this.main && !this.typing()) this.refresh(); }, 0);
+            });
             this.wanted = step === "samples" ? "data" : step || null;
             if (step === "samples") this.state.samplesOpen = true;
             if (this.data) this.start();
@@ -242,8 +247,21 @@ window.ScimapSetup = (function () {
             this.state.picked.forEach((p) => { if (!names.has(p)) this.state.picked.delete(p); });
         }
 
-        // A record changed somewhere else in Plexora.
+        /** A field of the setup has the focus: the person is typing in it. */
+        typing() {
+            const a = document.activeElement;
+            if (!this.col || !a || !this.col.contains(a)) return false;
+            return /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || Boolean(a.isContentEditable);
+        }
+
+        // A record changed somewhere else in Plexora. Not while a field here has the focus: the repaint would
+        // take the cell being edited away (owner, 2026-12-17); it runs once the focus leaves the fields.
         async refresh() {
+            if (this.typing()) {
+                this.refreshWaiting = true;
+                return;
+            }
+            this.refreshWaiting = false;
             const dirty = Object.values(this.state.drafts).some((d) => d && d.dirty);
             try {
                 const answer = await API.data(this.nb.id);
@@ -466,7 +484,11 @@ window.ScimapSetup = (function () {
             const dropped = params.drop_dna === undefined || params.drop_dna === null
                 ? (this.data.markers || {}).drop_default !== false : params.drop_dna !== false;
             const kept = dropped ? chosen.length - channels.length : chosen.length;
-            return { common, chosen, channels, named, kept, dropped };
+            // What the Markers picker offers: with DNA, AF and background left out they are not markers to
+            // choose (owner, 2026-12-17: DNA was listed, and ticked, on Preprocess); the Left out chips say so.
+            const offered = dropped ? common.filter((m) => !named.has(m)) : common;
+            const picked = dropped ? chosen.filter((m) => !named.has(m)) : chosen;
+            return { common, chosen, channels, named, kept, dropped, offered, picked };
         }
 
         // -- moving ----------------------------------------------------------------
@@ -1069,20 +1091,21 @@ window.ScimapSetup = (function () {
             const picked = this.state.picked;
             const dataset = d.context.kind === "dataset";
             const removable = dataset && rows.length > 1;
+            // Selecting is drawn in place (syncPicked): no row is rebuilt, nothing replays its entrance, the
+            // list keeps its scroll, and the head swaps its buttons in a box of fixed size (owner, 2026-12-17:
+            // "selecting samples for deletion triggers disruptive animations and layout shifts").
             const allBox = Kit.checkbox({ label: "Select every project", checked: picked.size === rows.length && rows.length > 0,
                 mixed: picked.size > 0 && picked.size < rows.length,
-                onChange: (on) => { if (on) rows.forEach((r) => picked.add(r.project)); else picked.clear(); this.paintStage(); } });
-            let actions;
-            if (picked.size) {
-                const tooMany = picked.size >= rows.length;
-                actions = [
-                    h("span.sm-setup-picked", null, plural(picked.size, "project") + " selected"),
-                    h("button.sm-btn.sm-btn-sm.sm-btn-quiet", { type: "button", onclick: () => { picked.clear(); this.paintStage(); } }, h("span", null, "Clear")),
-                    h("button.sm-btn.sm-btn-sm.is-danger", { type: "button", disabled: !removable || tooMany || null,
-                        "data-tooltip": !removable ? "A notebook of one project keeps it" : tooMany ? "Keep at least one project" : "Remove from this analysis; the projects stay in Plexora",
-                        onclick: () => this.removeMany(Array.from(picked)) }, icon("trash", "xs"), h("span", null, "Remove")),
-                ];
-            }
+                onChange: (on) => { if (on) rows.forEach((r) => picked.add(r.project)); else picked.clear(); this.syncPicked(); } });
+            const count = h("span.sm-setup-picked");
+            const remove = h("button.sm-btn.sm-btn-sm.is-danger", { type: "button",
+                onclick: () => { if (picked.size) this.removeMany(Array.from(picked)); } }, icon("trash", "xs"), h("span", null, "Remove"));
+            const selection = h("div.sm-setup-pickbar", { role: "group", "aria-label": "Selected projects" },
+                count,
+                h("button.sm-btn.sm-btn-sm.sm-btn-quiet", { type: "button", onclick: () => { picked.clear(); this.syncPicked(); } }, h("span", null, "Clear")),
+                remove);
+            const add = h("button.sm-btn.sm-btn-sm.sm-setup-addbtn", { type: "button", "aria-haspopup": "dialog", onclick: (e) => this.addExisting(e.currentTarget) },
+                icon("plus", "xs"), h("span", null, "Add projects"));
             const ready = rows.filter((r) => r.has_table && r.supported && !(r.missing || []).length).length;
             const desc = plural(d.cells || 0, "cell") + " · " + (ready === rows.length ? "all ready" : ready + " of " + rows.length + " ready");
             const list = h("div.sm-setup-plist", { role: "table", "aria-label": "Projects" },
@@ -1094,11 +1117,36 @@ window.ScimapSetup = (function () {
                     h("span.is-num", { role: "columnheader" }, "Markers"),
                     h("span", { role: "columnheader" }, "Status"),
                     h("span", { role: "columnheader" })));
+            this.pickRows = new Map();
             rows.forEach((r) => list.append(this.projectRow(r, rows.length > 1)));
-            return Kit.card({ title: rows.length === 1 ? "Project" : "Projects", count: rows.length > 1 ? rows.length : null, desc,
-                actions: actions || [h("button.sm-btn.sm-btn-sm", { type: "button", "aria-haspopup": "dialog", onclick: (e) => this.addExisting(e.currentTarget) },
-                    icon("plus", "xs"), h("span", null, "Add projects"))], className: "is-projects" },
+            this.pickView = { allBox, count, remove, selection, add, rows, removable };
+            const card = Kit.card({ title: rows.length === 1 ? "Project" : "Projects", count: rows.length > 1 ? rows.length : null, desc,
+                actions: [h("div.sm-setup-headbox", null, add, selection)], className: "is-projects" },
             dataset && rows.length > 1 ? this.datasetLine() : null, list);
+            this.syncPicked();
+            return card;
+        }
+
+        /** The selection, drawn onto the rows and the head that are already on the page. */
+        syncPicked() {
+            const v = this.pickView;
+            if (!v) return;
+            const picked = this.state.picked;
+            const total = v.rows.length;
+            v.allBox.set(picked.size === total && total > 0 ? true : picked.size ? "mixed" : false);
+            this.pickRows.forEach((entry, project) => {
+                const on = picked.has(project);
+                entry.row.classList.toggle("is-selected", on);
+                if (entry.box) entry.box.set(on);
+            });
+            const any = picked.size > 0;
+            v.selection.hidden = !any;
+            v.add.hidden = any;
+            v.count.textContent = plural(picked.size, "project") + " selected";
+            const tooMany = picked.size >= total;
+            v.remove.disabled = !v.removable || tooMany;
+            v.remove.setAttribute("data-tooltip", !v.removable ? "A notebook of one project keeps it"
+                : tooMany ? "Keep at least one project" : "Remove from this analysis; the projects stay in Plexora");
         }
 
         projectRow(r, selectable) {
@@ -1118,10 +1166,11 @@ window.ScimapSetup = (function () {
                     { sep: true },
                     { label: "Remove from this analysis", icon: "trash", disabled: !dataset, onSelect: () => this.removeMany([r.project]) },
                 ].filter(Boolean)); } }, icon("dots"));
-            const box = selectable ? Kit.checkbox({ checked: on, label: "Select " + r.project, onChange: (v) => {
+            const check = selectable ? Kit.checkbox({ checked: on, label: "Select " + r.project, onChange: (v) => {
                 if (v) this.state.picked.add(r.project); else this.state.picked.delete(r.project);
-                this.paintStage();
-            } }).node : h("span");
+                this.syncPicked();
+            } }) : null;
+            const box = check ? check.node : h("span");
             const kind = r.type === "xenium" ? "grid" : ANNDATA.includes(r.type) ? "database" : "fileTable";
             const row = h("div.sm-setup-prow" + (on ? ".is-selected" : ""), { role: "row", "data-project": r.project },
                 box,
@@ -1137,9 +1186,10 @@ window.ScimapSetup = (function () {
                 row.addEventListener("click", (e) => {
                     if (e.target.closest("button, a")) return;
                     if (this.state.picked.has(r.project)) this.state.picked.delete(r.project); else this.state.picked.add(r.project);
-                    this.paintStage();
+                    this.syncPicked();
                 });
             }
+            if (this.pickRows) this.pickRows.set(r.project, { row, box: check });
             return row;
         }
 
@@ -1154,8 +1204,11 @@ window.ScimapSetup = (function () {
             const cols = sheet.columns || [];
             const m = this.data.match || {};
             const open = this.state.samplesOpen === null ? false : this.state.samplesOpen;
-            const hint = cols.length ? plural(cols.length, "column") + (m.images ? " · " + m.matched + " of " + plural(m.images, "image") + " matched" : "")
+            const hintOf = (columns, match) => columns.length ? plural(columns.length, "column")
+                + (match && match.images ? " · " + match.matched + " of " + plural(match.images, "image") + " matched" : "")
                 : "Optional · patient, condition or any detail per image";
+            const hint = hintOf(cols, m);
+            let foldNode = null;   // set once the fold exists: its content may be drawn while it is made
             const fold = Kit.fold({ label: "Sample details", hint, open, attrs: { "data-guide": "setup.samples" },
                 onToggle: (v) => { this.state.samplesOpen = v; },
                 content: () => {
@@ -1170,8 +1223,13 @@ window.ScimapSetup = (function () {
                             this.data = fresh;
                             this.paintStage();
                             return Promise.resolve();
+                        }, (table, match) => {
+                            // The sheet draws itself in place: the fold's line follows it.
+                            const line = foldNode && foldNode.querySelector(".sm-kit-fold-hint");
+                            if (line) line.textContent = hintOf(table.columns || [], match || this.data.match);
                         }));
                 } });
+            foldNode = fold.node;
             // The guide's "Describe the samples" points here.
             return h("section.sm-kit-card.is-fold", { "data-guide": "setup.step:samples" }, fold.node);
         }
@@ -1595,13 +1653,14 @@ window.ScimapSetup = (function () {
             const desc = h("span");
             const paint = () => {
                 const now = this.markerCounts();
-                text.textContent = now.chosen.length === now.common.length ? "All " + plural(now.common.length, "marker") : now.chosen.length + " of " + plural(now.common.length, "marker");
+                text.textContent = now.picked.length === now.offered.length ? "All " + plural(now.offered.length, "marker")
+                    : now.picked.length + " of " + plural(now.offered.length, "marker");
                 desc.textContent = (now.dropped && now.channels.length ? n(now.kept) + " analyzed after leaving out DNA, AF and background" : n(now.kept) + " analyzed") +
                     (out.length ? " · " + plural(out.length, "marker") + " not in every table " + (out.length === 1 ? "is" : "are") + " left out" : "");
             };
             const pick = h("button.sm-kit-select", { type: "button", "aria-haspopup": "listbox", "aria-label": "Markers to analyze",
                 onclick: () => window.ScimapUi.pickList(pick, {
-                    title: "Markers", noun: "markers", multiple: true, items: c.common, value: this.markerCounts().chosen,
+                    title: "Markers", noun: "markers", multiple: true, items: this.markerCounts().offered, value: this.markerCounts().picked,
                     onChange: (values, every) => {
                         ctx.setParams(cell.id, { markers: every || !values.length ? null : values }, true);
                         this.plan = null;

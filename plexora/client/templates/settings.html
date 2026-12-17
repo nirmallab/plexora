@@ -1,6 +1,6 @@
 {% extends layout|default('base.html', true) %}
 {% block style %}
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/settings.css?v=20261110_onboarding_bundles">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/settings.css?v=20261217_scimap_ux_fixes">
 {% endblock %}
 {% block content %}
 <title>Plexora - Settings</title>
@@ -1024,6 +1024,61 @@
                     </p>
                 </div>
 
+                {# SCIMAP Pro's own licence: a separate product with its own seat,
+                   which Single-cell analysis needs (owner, 2026-12-17: manage it
+                   beside Plexora's, not only inside the notebook). Drawn by
+                   settingsPage.js ScimapLicenceSection from the plugin's
+                   /plugins/scimap/api/status; stays hidden when SCIMAP Pro is not
+                   installed. Desktop and terminal only: the website runs no
+                   SCIMAP Pro. #}
+                {% if not website %}
+                <div class="license-plan license-product" id="settings_scimap_card" data-tone="free" hidden>
+                    <div class="license-plan-head">
+                        <span class="license-seal" aria-hidden="true">
+                            <span class="fas fa-chart-simple"></span>
+                        </span>
+                        <div class="license-plan-name">
+                            <span class="license-plan-caption">SCIMAP Pro (Single-cell analysis)</span>
+                            <span class="license-plan-title">
+                                <span id="settings_scimap_plan">Not licensed</span>
+                                <span class="license-status" id="settings_scimap_status" hidden></span>
+                            </span>
+                        </div>
+                        <div class="license-plan-actions">
+                            <button type="button" class="license-quiet-button"
+                                    id="settings_scimap_check">
+                                <span class="fas fa-rotate" aria-hidden="true"></span>Check Now
+                            </button>
+                            <button type="button" class="license-quiet-button is-danger"
+                                    id="settings_scimap_remove" hidden>Remove Licence</button>
+                        </div>
+                    </div>
+                    <dl class="license-facts" id="settings_scimap_facts" hidden></dl>
+                    <p class="license-notes" id="settings_scimap_notes">
+                        A separate product with its own licence. Connecting this device
+                        above also adds a SCIMAP Pro seat your account holds.
+                    </p>
+                    <div class="license-product-add" id="settings_scimap_add">
+                        <div class="license-key-field">
+                            <span class="fas fa-key" aria-hidden="true"></span>
+                            <input type="text" id="settings_scimap_key" class="license-input license-input-key"
+                                   placeholder="BIOC-XXXX-XXXX-XXXX-XXXX" autocomplete="off"
+                                   spellcheck="false" aria-label="SCIMAP Pro licence key">
+                        </div>
+                        <button type="button" class="btn btn-primary license-go"
+                                id="settings_scimap_activate">Activate</button>
+                        <label class="license-quiet-button license-product-file" for="settings_scimap_file">
+                            <span class="fas fa-file-arrow-up" aria-hidden="true"></span>Licence file
+                            <input type="file" id="settings_scimap_file" accept=".bioc,.txt" hidden>
+                        </label>
+                        <a class="license-quiet-button" id="settings_scimap_trial"
+                           href="https://account.biocognia.com/start?product=scimappro"
+                           target="_blank" rel="noopener">Start a 30-day trial</a>
+                    </div>
+                    <p class="license-error" id="settings_scimap_error" role="alert" hidden></p>
+                </div>
+                {% endif %}
+
                 {# The organisation's Plexora AI credits, on a licence with AI:
                    GET /ai/v1/balance, asked again when the window comes back
                    (credits bought in the browser meanwhile). #}
@@ -1225,5 +1280,5 @@
    before this file runs -- the Remote servers section is one of its
    subscribers rather than a poller of its own. #}
 <script src="{{ data.base_url }}/client/src/js/services/viewerPrefs.js?v=20261211_cells" defer></script>
-<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261212_segquant" defer></script>
+<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261217_scimap_ux_fixes" defer></script>
 {% endblock %}

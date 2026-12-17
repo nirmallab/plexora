@@ -1209,6 +1209,11 @@
     outline-offset: 1px;
 }
 
+a.license-quiet-button,
+a.license-quiet-button:hover {
+    text-decoration: none;
+}
+
 .license-quiet-button[hidden] {
     display: none;
 }
@@ -1696,6 +1701,44 @@
     opacity: 0;
     position: absolute;
     width: 100%;
+}
+
+/* SCIMAP Pro's licence, a second plan card (settings.html #settings_scimap_card):
+   the same card, with its own Add row in place of the shared Add a licence box,
+   which adds Plexora's. Hidden once SCIMAP Pro is licensed. */
+.license-plan.license-product[hidden] {
+    display: none;
+}
+
+.license-product-add {
+    align-items: center;
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+}
+
+.license-product-add[hidden] {
+    display: none;
+}
+
+.license-product-add .license-key-field {
+    flex: 1 1 260px;
+    margin-top: 0;
+}
+
+.license-product-add .license-key-field .license-input {
+    font-size: 0.9rem;
+    height: 38px;
+}
+
+.license-product-file {
+    margin: 0;
+}
+
+.license-product .license-error {
+    margin: 0 var(--space-5) var(--space-4);
 }
 
 .license-error {
