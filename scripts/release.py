@@ -1561,6 +1561,78 @@ def _smoke(executable: Path, env=None, cwd=None) -> None:
     say(f"  {output.splitlines()[-1] if output else 'ok'}  ({time.time() - started:.1f}s)")
 
 
+#: What the per-user NSIS installer registers. The validation install goes to a
+#: temporary folder but takes every one of these over from the owner's real
+#: install: until 0.0.70 the Start Menu, the desktop shortcut, the Apps list and
+#: plexora:// links were left pointing at a leftover %TEMP% copy (2026-12-17).
+_WINDOWS_INSTALL_KEYS = (
+    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Plexora",
+    r"HKCU\Software\BioCognia\Plexora",
+    r"HKCU\Software\Classes\plexora",
+)
+
+
+def _windows_shortcuts() -> list[Path]:
+    """The Start Menu and desktop shortcuts the installer makes, wherever those
+    folders are (a desktop may be redirected to OneDrive)."""
+    import ctypes
+
+    links = []
+    for csidl in (0x02, 0x10):  # CSIDL_PROGRAMS, CSIDL_DESKTOPDIRECTORY
+        buffer = ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buffer) == 0:
+            links.append(Path(buffer.value) / f"{PRODUCT}.lnk")
+    return links
+
+
+def _save_windows_install(folder: Path) -> dict:
+    """Copy the owner's registration and shortcuts aside before the test install."""
+    saved = {"keys": {}, "links": {}}
+    for index, key in enumerate(_WINDOWS_INSTALL_KEYS):
+        file = folder / f"key{index}.reg"
+        done = subprocess.run(["reg", "export", key, str(file), "/y"], capture_output=True)
+        saved["keys"][key] = file if done.returncode == 0 else None
+    for index, link in enumerate(_windows_shortcuts()):
+        copy = folder / f"link{index}.lnk"
+        if link.exists():
+            shutil.copy2(link, copy)
+            saved["links"][link] = copy
+        else:
+            saved["links"][link] = None
+    return saved
+
+
+def _restore_windows_install(saved: dict) -> None:
+    """Put back exactly what `_save_windows_install` found, absent ones included."""
+    for key, file in saved["keys"].items():
+        subprocess.run(["reg", "delete", key, "/f"], capture_output=True)
+        if file is not None:
+            subprocess.run(["reg", "import", str(file)], capture_output=True, check=True)
+    for link, copy in saved["links"].items():
+        if copy is None:
+            link.unlink(missing_ok=True)
+        else:
+            shutil.copy2(copy, link)
+    say("  restored this machine's own Plexora registration and shortcuts")
+
+
+def _uninstall_windows_test(target: Path) -> list[str]:
+    """Uninstall the test install and delete its folder. Returns what the
+    uninstaller itself left behind (empty when it did its job).
+
+    `_?=` makes an NSIS uninstaller run in place and wait. Without it, it copies
+    itself to %TEMP%, starts the copy and returns at once, and nothing waited
+    for the copy: the 0.0.64-0.0.70 test installs all stayed on disk."""
+    uninstaller = target / "uninstall.exe"
+    if uninstaller.exists():
+        run([uninstaller, "/S", f"_?={target}"], check=False, timeout=600)
+    left = []
+    if target.exists():
+        left = sorted(p.name for p in target.iterdir() if p.name != "uninstall.exe")
+        shutil.rmtree(target, ignore_errors=True)
+    return left
+
+
 def validate_launch(ctx, artifact: Path | None, bundle_only=False, debug=False):
     if bundle_only or artifact is None:
         exe_dir = ctx.cargo_target_dir / ctx.target / ("debug" if debug else "release")
@@ -1582,16 +1654,24 @@ def validate_launch(ctx, artifact: Path | None, bundle_only=False, debug=False):
                                 "into a temporary folder and uninstalls it again.",
                                 "Pass --yes to allow it.")
             target = temp / "Plexora"
+            saved_dir = temp / "owner-install"
+            saved_dir.mkdir()
+            saved = _save_windows_install(saved_dir)
             run([artifact, "/S", f"/D={target}"], timeout=900)
             exe = target / f"{BINARY}.exe"
+            smoked = False
             try:
                 if not exe.exists():
                     raise StepError(f"The installer did not create {exe}.")
                 _smoke(exe)
+                smoked = True
             finally:
-                uninstaller = target / "uninstall.exe"
-                if uninstaller.exists():
-                    run([uninstaller, "/S"], check=False, timeout=600)
+                left = _uninstall_windows_test(target)
+                _restore_windows_install(saved)
+            if smoked and left:
+                raise StepError(f"The test install's uninstaller left {target} behind "
+                                f"({', '.join(left[:5])}); it was removed by hand.",
+                                "Check the NSIS uninstaller before releasing.")
         elif name.endswith(".dmg"):
             mount = temp / "mnt"
             mount.mkdir()
