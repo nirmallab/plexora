@@ -394,7 +394,7 @@ def _spawn_server(data_dir, base_url, port, plugins, host="127.0.0.1", token=Non
     # Nothing the child does is relative to its working directory any more.
     from plexora._subprocess import popen_kwargs
 
-    process = subprocess.Popen(cmd, env=env, **popen_kwargs())
+    process = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, **popen_kwargs())
     try:
         _wait_until_ready(port, process=process, token=token)
     except ServerStartError:

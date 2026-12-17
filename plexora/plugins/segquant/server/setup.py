@@ -151,8 +151,11 @@ class SetupJob:
         env = dict(os.environ, PIP_NO_INPUT="1", PYTHONUNBUFFERED="1")
         from plexora.plugins.segquant.server.runtime import popen_kwargs
 
-        self._proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                      text=True, bufsize=1, env=env, **popen_kwargs())
+        # stdin=DEVNULL: in the desktop app this process's stdin is the shell's
+        # lifeline pipe, and a pip that inherited it hung at start (_lifetime).
+        self._proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, bufsize=1, env=env,
+                                      **popen_kwargs())
         for raw in self._proc.stdout:
             line = raw.rstrip()
             if not line:

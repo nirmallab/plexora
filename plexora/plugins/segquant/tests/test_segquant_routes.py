@@ -501,6 +501,27 @@ def test_what_pip_is_asked_for(monkeypatch):
     assert "--target" in argv and argv[-1] == "torch>=2.10"
 
 
+def test_pip_does_not_inherit_the_lifeline_stdin(monkeypatch, tmp_path):
+    """In the desktop app stdin is the shell's lifeline pipe; a pip that
+    inherited it hung at start on Windows (2026-12-17, 0.0.70)."""
+    import subprocess
+
+    from plexora.plugins.segquant.server import setup
+
+    seen = {}
+
+    def fake_popen(argv, **kwargs):
+        seen.update(kwargs)
+        raise OSError("stop here")
+
+    monkeypatch.setattr(setup, "runtime_dir", lambda: tmp_path)
+    monkeypatch.setattr(setup.subprocess, "Popen", fake_popen)
+    job = setup.SetupJob()
+    with pytest.raises(OSError):
+        job._install()
+    assert seen["stdin"] is subprocess.DEVNULL
+
+
 # -- Auto-optimise ---------------------------------------------------------------------
 
 from plexora.plugins.segquant.server import routes as sq_routes  # noqa: E402

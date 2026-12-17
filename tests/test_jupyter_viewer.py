@@ -9,6 +9,7 @@ one explanation that was not true.
 
 import json
 import os
+import subprocess
 import types
 import urllib.parse
 
@@ -53,14 +54,16 @@ def clean_registry():
 @pytest.fixture
 def recorder(monkeypatch):
     """Records what would have been spawned; nothing actually is."""
-    calls = types.SimpleNamespace(commands=[], envs=[], probes=[], verified=[])
+    calls = types.SimpleNamespace(commands=[], envs=[], probes=[], verified=[], stdins=[])
 
     def popen(cmd, env=None, **kwargs):
         calls.commands.append(cmd)
         calls.envs.append(env or {})
+        calls.stdins.append(kwargs.get("stdin"))
         return FakeProcess()
 
-    monkeypatch.setattr(jupyter, "subprocess", types.SimpleNamespace(Popen=popen))
+    monkeypatch.setattr(jupyter, "subprocess",
+                        types.SimpleNamespace(Popen=popen, DEVNULL=subprocess.DEVNULL))
     monkeypatch.setattr(jupyter, "_wait_until_ready",
                         lambda port, timeout=30, process=None, token=None:
                             calls.probes.append((port, token)))

@@ -112,3 +112,43 @@ def test_the_node_uses_the_shared_stdin_tie(monkeypatch):
                         lambda log=print: called.append(log) or "thread")
     assert node_app._exit_when_stdin_closes(log=print) == "thread"
     assert called == [print]
+
+
+_DESKTOP_SERVER = r'''
+import subprocess, sys, threading
+from plexora import _lifetime
+eof = threading.Event()
+_lifetime.watch_stdin(eof.set)
+# A child started the way the server starts pip: no stdin given, output piped.
+child = subprocess.run([sys.executable, "-c", "print('child ran')"],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+print(child.stdout.strip(), flush=True)
+print("eof seen" if eof.wait(30) else "eof missed", flush=True)
+'''
+
+
+def test_a_child_of_a_stdin_tied_server_starts_and_the_tie_still_works(tmp_path):
+    """The desktop shell holds the server's stdin open as its lifeline, and a
+    thread sits in a blocking read on it. On Windows a child that inherited that
+    pipe hung forever while Python started (lseek on stdin waits behind the
+    pending read): the segmentation setup's pip never ran. Children must start,
+    and closing stdin must still stop the server."""
+    import os
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ, PYTHONPATH=str(root) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    server = subprocess.Popen([sys.executable, "-c", _DESKTOP_SERVER], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                              env=env, cwd=tmp_path)
+    try:
+        first = server.stdout.readline().strip()
+        server.stdin.close()  # the shell saying "quit"
+        second = server.stdout.readline().strip()
+        server.wait(30)
+    finally:
+        if server.poll() is None:
+            server.kill()
+    assert first == "child ran", first + server.stdout.read()
+    assert second == "eof seen"

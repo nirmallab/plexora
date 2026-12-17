@@ -93,6 +93,7 @@ def watch_stdin(on_eof, *, stream=None, name="plexora-stdin-watch"):
     channel is a lifeline, not a command stream. Returns None when there is no
     stdin to watch.
     """
+    own_stdin = stream is None
     stream = sys.stdin if stream is None else stream
     if stream is None:
         return None
@@ -107,7 +108,45 @@ def watch_stdin(on_eof, *, stream=None, name="plexora-stdin-watch"):
 
     thread = threading.Thread(target=watch, name=name, daemon=True)
     thread.start()
+    if own_stdin:
+        hand_children_nul_stdin()
     return thread
+
+
+def hand_children_nul_stdin():
+    """Make children started without a `stdin=` get NUL, not the lifeline. Windows only.
+
+    `subprocess` gives a child whose stdin is not set the handle
+    `GetStdHandle(STD_INPUT_HANDLE)`: here, the lifeline pipe, with
+    `watch_stdin`'s thread in a blocking read on it. Windows serialises
+    synchronous I/O on a pipe handle, so the child's first query of its stdin
+    (Python's startup does an lseek) waits behind that read for ever: the
+    segmentation setup's pip, Jupyter, any library's helper, all hung at start
+    in the desktop app and nowhere else. Pointing the standard input handle at
+    NUL changes only what children inherit; `sys.stdin` reads through the C
+    runtime's own copy of the pipe handle, so the lifeline keeps working.
+    Returns whether it changed anything.
+    """
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        import msvcrt
+
+        global _nul_stdin_fd
+        if _nul_stdin_fd is None:
+            _nul_stdin_fd = os.open(os.devnull, os.O_RDONLY)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetStdHandle.argtypes = (ctypes.c_uint32, ctypes.c_void_p)
+        return bool(kernel32.SetStdHandle(ctypes.c_uint32(-10 & 0xFFFFFFFF),
+                                          ctypes.c_void_p(msvcrt.get_osfhandle(_nul_stdin_fd))))
+    except Exception:
+        return False
+
+
+#: The NUL descriptor `hand_children_nul_stdin` installed, kept open for the
+#: process's life: the standard handle points at it.
+_nul_stdin_fd = None
 
 
 def request_shutdown(reason="", *, grace=DEFAULT_GRACE,
