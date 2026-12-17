@@ -192,7 +192,11 @@ def test_a_run_started_over_http_qcs_the_image_and_the_tab_hears_it(client, gate
     assert "started" in names and "issued" in names and "finished" in names       # the session's own
     assert "ai_run" in names and "ai_usage" in names and "ai_finished" in names    # the harness's
     usage = [e["payload"] for e in events if e["payload"]["event"] == "ai_usage"]
-    assert usage[-1]["usage"]["packets"] == run["summary"]["packets"]
+    # Packets answered together are told in either order: the count is the
+    # highest one heard, and the finished event carries it.
+    assert max(u["usage"]["packets"] for u in usage) == run["summary"]["packets"]
+    finished = [e["payload"] for e in events if e["payload"]["event"] == "ai_finished"]
+    assert finished[-1]["usage"]["packets"] == run["summary"]["packets"]
     assert all(e["kind"] == "qc.session" and e["payload"]["control"]["url"].endswith("/control")
                for e in events)
     quoted = next(e["payload"] for e in events if e["payload"]["event"] == "ai_run")
