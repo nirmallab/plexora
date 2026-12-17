@@ -678,8 +678,13 @@ TOOLS = {
                       help="Touching: the cells whose outlines meet in the cell mask, each weighted by the border "
                            "they share (measured with the vectors). Within radius: every cell this near."),
                    _f("radius", "Radius", "number", 60, min=1, max=1000, step=1, unit="px", group="advanced",
-                      help="How near a neighbor is (Within radius): about two cell widths. The spatial blocks "
-                           "behind the p-values are five times it, with either choice of Neighbors."),
+                      show_if={"neighbors": "radius"},
+                      help="How near a neighbor is: about two cell widths. The spatial blocks behind the p-values "
+                           "are five times it."),
+                   _f("min_cells", "Fewest cells", "number", 30, min=2, max=10000, step=1, group="advanced",
+                      help="A pair is tested in an image only when this many cells of the marker have neighbors "
+                           "carrying the other, spread over 8 spatial blocks or more. Lower it to test rare cell "
+                           "types; a pair resting on fewer cells is less sure."),
                    _f("method", "Measure", "segmented", "localized", group="advanced",
                       choices=[["localized", "Where it sits"], ["gradient", "How it rises"]],
                       help="Where it sits: the signal gathered at one side, a cap or a synapse (recommended). How it "
@@ -765,6 +770,71 @@ TOOLS = {
                    _f("label", "Result name", "label", None)],
     },
 }
+
+#: Each choice's own help, shown beside a segmented field for the choice made (owner 2026-12-16: "toggling
+#: Toward, Neighbors or Measure changes nothing in the explanation"). The field's `help` stays its whole text,
+#: for hover and for the assistant.
+CHOICE_HELP = {
+    ("cluster", "method"): {"leiden": "Leiden finds the number of clusters itself; Resolution sets how fine.",
+                            "kmeans": "k-means makes exactly as many clusters as asked (Clusters)."},
+    ("cluster", "fit"): {"auto": "A large table is fit on a sample of 200,000 cells, chosen per image, then every "
+                                 "cell is assigned.",
+                         "all": "Fit on every cell: slower on a large table, the same cells each run."},
+    ("umap", "fit"): {"auto": "A large table is fit on a sample of cells, chosen per image, then every cell is "
+                              "placed on the map.",
+                      "all": "Fit on every cell: slower on a large table."},
+    ("markers", "method"): {"ttest": "t-test: compares the group means. Cells are the unit, so it describes the "
+                                     "groups and tests nothing.",
+                            "wilcoxon": "Wilcoxon: compares the groups by rank, less swayed by a few very bright "
+                                        "cells. Cells are the unit, so it describes the groups and tests nothing."},
+    ("distance", "statistic"): {"median": "Median: the typical distance, not pulled by a few far cells.",
+                                "mean": "Mean: the average distance, pulled by a few far cells."},
+    ("interaction", "graph"): {"radius": "Within a radius: every cell this near is a neighbor.",
+                               "knn": "Nearest cells: each cell's few nearest, however far."},
+    ("neighborhoods", "graph"): {"radius": "Within a radius: every cell this near is a neighbor.",
+                                 "knn": "Nearest cells: each cell's few nearest, however far."},
+    ("compare", "what"): {"composition": "Composition: each label's share per sample.",
+                          "expression": "Marker expression: each marker's mean per sample.",
+                          "measure": "Numeric measure: a number column's mean per sample.",
+                          "result": "A spatial result: a spatial step's value per sample."},
+    ("association", "what"): {"composition": "Composition: each label's share per sample.",
+                              "measure": "Numeric measure: a number column's mean per sample."},
+    ("survival", "what"): {"composition": "Composition: each label's share per sample.",
+                           "measure": "Numeric measure: a number column's mean per sample."},
+    ("batch", "method"): {"harmony": "Harmony adjusts the principal components.",
+                          "combat": "ComBat adjusts each marker's values in a layer of their own, then reduces "
+                                    "them."},
+    ("svg", "method"): {"moran": "Moran's I: whether near cells hold similar values.",
+                        "geary": "Geary's C: the same question, more sensitive to differences between close "
+                                 "neighbors."},
+    ("svg", "graph"): {"knn": "Nearest: each cell's few nearest, however far.",
+                       "radius": "Within a radius: every cell this near is a neighbor."},
+    ("region_enrichment", "by_name"): {"category": "Category: the ROIs of one category (Imported) pooled.",
+                                       "name": "ROI name: each named ROI (Zone A, Zone B) compared on its own."},
+    ("region_expression", "by_name"): {"category": "Category: the ROIs of one category (Imported) pooled.",
+                                       "name": "ROI name: each named ROI (Zone A, Zone B) compared on its own."},
+    ("hotspots", "what"): {"celltype": "A cell type: where it is more common than in the rest of its image.",
+                           "marker": "A marker: where it is brighter than in the rest of its image."},
+    ("polarization", "toward"): {"markers": "Markers: toward the neighbors that carry each other marker.",
+                                 "types": "Cell types: toward the neighbors of each cell type of Cell labels."},
+    ("polarization", "neighbors"): {"radius": "Within radius: every cell within Radius is a neighbor.",
+                                    "contact": "Touching: the cells whose outlines meet in the cell mask, each "
+                                               "weighted by the border they share."},
+    ("polarization", "method"): {"localized": "Where it sits: the signal gathered at one side, a cap or a "
+                                              "synapse (recommended).",
+                                 "gradient": "How it rises: a smooth front-to-back gradient across the cell."},
+    ("mixed_model", "what"): {"composition": "Composition: each label's share per image.",
+                              "result": "A spatial result: each image's Spatial distance or Cell–cell interaction "
+                                        "result."},
+    ("quality", "strict"): {"lenient": "Lenient: only cells far from their image's usual crowding, size and stain "
+                                       "are flagged.",
+                            "standard": "Standard: cells clearly off their image's usual crowding, size and stain "
+                                        "are flagged.",
+                            "strict": "Strict: cells a little off their image's usual crowding, size and stain "
+                                      "are flagged too."},
+}
+for (_tool, _name), _said in CHOICE_HELP.items():
+    next(f for f in TOOLS[_tool]["fields"] if f["name"] == _name)["choice_help"] = _said
 
 #: Which tool's result a "Requires …" reason names.
 ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels": "cell labels",
@@ -925,26 +995,61 @@ def derived_radius(work):
     return int(max(1, round(2 * median))) if median > 0 else None
 
 
-def field_notes(tool_id, params, work) -> dict:
-    """One line under the Radius and Nearest fields saying what the value means in this data (PR-6)."""
-    import math
+def _named_neighborhoods(document, work, source, label) -> list:
+    """Neighborhoods named (or merged in Related neighborhoods): the step's per-image tables (`sp.domainEnrichment`)
+    again on the named column, so the Neighborhoods step's edited version (v1-edit, edits.py) shows its table on the
+    merged groups. The same call as the Neighborhoods run's, on `label`; [] when the column is no Neighborhoods
+    step's or its run made no such tables."""
+    from plexora.plugins.scimap.server import lineage
 
+    try:
+        cell, run = lineage.producer(document or {"cells": []}, source, (work or {}).get("data_id") or "main")
+    except Exception:  # noqa: BLE001 -- no producer known: naming alone
+        return []
+    if not cell or cell.get("tool") != "neighborhoods":
+        return []
+    for step in (run.get("effective") or {}).get("after") or ():
+        if step.get("key") == "sp.domainEnrichment":
+            enriched = f"{label}_enrichment"
+            old = str(step.get("label") or "")
+            writes = [enriched + str(w)[len("uns:" + old):] for w in step.get("writes") or ()
+                      if str(w).startswith("uns:" + old)]
+            return [{"key": "sp.domainEnrichment", "label": enriched, "writes": [f"uns:{w}" for w in writes],
+                     "kwargs": {**(step.get("kwargs") or {}), "domains": label, "label": enriched}}]
+    return []
+
+
+def field_basis(work) -> dict | None:
+    """`{median, unit}`: what the Radius and Nearest notes are worked out from, so the page rewrites them as the
+    value is typed (owner 2026-12-16); None without a measured spacing."""
     from plexora.plugins.scimap.server.views import unit_of
 
-    names = {f["name"]: f for f in TOOLS.get(tool_id, {}).get("fields", [])}
     median = ((work or {}).get("spacing") or {}).get("median")
-    if not median or not ({"radius", "knn"} & set(names)):
-        return {}
-    median, unit, out = float(median), unit_of(work), {}
+    if not median:
+        return None
     scale = (work or {}).get("spatial_scale") or {}
     if scale.get("convert") and scale.get("spacing"):
         # Images in pixels of different sizes are converted per image: the radius is in µm (WP29).
-        median = float(scale["spacing"])
+        median = scale["spacing"]
+    return {"median": float(median), "unit": unit_of(work)}
+
+
+def field_notes(tool_id, params, work) -> dict:
+    """One line under the Radius and Nearest fields saying what the value means in this data (PR-6). The page
+    words the same lines from `field_basis` as the value changes (scimapCells.js `fieldNote`)."""
+    import math
+
+    names = {f["name"]: f for f in TOOLS.get(tool_id, {}).get("fields", [])}
+    basis = field_basis(work)
+    if not basis or not ({"radius", "knn"} & set(names)):
+        return {}
+    median, unit, out = basis["median"], basis["unit"], {}
     if "radius" in names:
         radius = float(params.get("radius") or names["radius"]["default"] or 0)
         around = math.pi * radius ** 2 / (4 * median ** 2)
-        out["radius"] = (f"Cells are {median:.0f} {unit} apart here (median nearest cell); {radius:g} {unit} "
-                         f"reaches about {max(0, round(around)):,} cells around each.")
+        # The value's own reach first, so the line's shown sentence follows the field (owner 2026-12-16).
+        out["radius"] = (f"{radius:g} {unit} reaches about {max(0, round(around)):,} cells around each; cells are "
+                         f"{median:.0f} {unit} apart here (median nearest cell).")
     if "knn" in names:
         k = int(params.get("knn") or names["knn"]["default"] or 0)
         out["knn"] = f"The {k} nearest cells reach about {2 * median * math.sqrt(k / math.pi):.0f} {unit} here."
@@ -2884,6 +2989,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if not rename:
             raise ValueError("Give at least one name.")
         kwargs = {"rename": rename, "fromColumn": source, "toColumn": label}
+        after += _named_neighborhoods(document, work, source, label)
     elif tool_id == "markers":
         matrix, made = matrix_for(work, takes_log=False)
         before += made
@@ -3229,6 +3335,22 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if display.get("roi"):
             # The ROI column it split by, as a column it reads (lineage, the stale-Regions check).
             inputs["roi"] = display["roi"]
+        # As Cell-cell interaction: across images, each pair's per-image mean score against 0
+        # (`tl.summarizeSamples`, signed-rank), each replicate counted once, for the heatmap's Significant
+        # only. Three images or more; not with ROIs, whose regions the test would pool into one pair.
+        if (call == "sp.spatialPolarization" and not display.get("roi")
+                and len((work or {}).get("images") or []) >= ACROSS_MIN):
+            from plexora.plugins.scimap.server import install
+
+            if install.has_function("tl.summarizeSamples"):
+                replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+                across = f"{label}_across"
+                after.append({"key": "tl.summarizeSamples", "label": across, "unit": True,
+                              "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                              "kwargs": {"values": label, "nullValue": 0.0, "replicateBy": replicate,
+                                         "label": across, "recompute": True}})
+                inputs["replicate"] = replicate
+                across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "normalize":
         source_layer = p.get("counts") or ("raw" if "raw" in (work.get("layers") or []) else "X")
         before = [{"key": "pp.normalizeTotal", "label": None, "writes": [f"layers:{NORMALIZED_LAYER}"],
@@ -4217,8 +4339,16 @@ def _polarization(p, document, work, source, label, image, space, xy) -> tuple:
     kwargs = {"markers": chosen, "toward": source if toward == "types" else None, "groupBy": source or None,
               "roi": roi, "gates": "auto" if p.get("gates", True) else False, "values": values,
               "graphMethod": "contact" if contact else "radius", "radius": radius, "imageId": space,
-              "label": label, **xy}
+              "minCells": _min_cells(p), "label": label, **xy}
     return kwargs, made, display, "sp.spatialPolarization"
+
+
+def _min_cells(p) -> int:
+    """Cell polarization's Fewest cells, as `sp.spatialPolarization`'s `minCells` (at least 2; 30 when unset)."""
+    try:
+        return max(2, int(float(p.get("min_cells", 30))))
+    except (TypeError, ValueError):
+        return 30
 
 
 def _values_of(column, chosen, work, word) -> list:

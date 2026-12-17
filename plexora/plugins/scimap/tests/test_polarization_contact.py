@@ -40,7 +40,7 @@ PAD = 24
 SIZE = GRID * SPACING + 2 * PAD
 BORDER = PAD + (GRID // 2) * SPACING  # the line between the two types
 #: Small enough blocks and rows for a scene of 256 cells to be tested (the defaults suit whole images).
-ADVANCED = {"sp.spatialPolarization": "blockSize = 64\nminCells = 5"}
+ADVANCED = {"sp.spatialPolarization": "blockSize = 64"}
 
 
 def _scene(folder: Path):
@@ -140,7 +140,7 @@ def touched(tmp_path, monkeypatch):
     a, b = cd8_types.pop(), pd1_types.pop()
     cid, cell, view = _ran(client, nb, "polarization", {
         "markers": ["CD8", "PD1"], "source": label, "toward": "types", "neighbors": "contact",
-        "advanced": ADVANCED})
+        "min_cells": 5, "advanced": ADVANCED})
     yield {"client": client, "nb": nb, "cid": cid, "cell": cell, "work": view["working"], "a": a, "b": b,
            "ids": ids, "by_id": by_id, "label": label}
     tissue.clear()
@@ -153,6 +153,7 @@ def test_the_step_asks_scimap_pro_for_contacts(touched):
     kw = eff["kwargs"]
     assert eff["key"] == "sp.spatialPolarization"
     assert kw["graphMethod"] == "contact" and kw["toward"] == touched["label"] == kw["groupBy"]
+    assert kw["minCells"] == 5  # Fewest cells
     measure = next(b for b in eff["before"] if b["key"] == "im.polarization")
     assert measure["kwargs"]["contacts"] is True and measure["kwargs"]["sectors"] == 16
     assert set(measure["kwargs"]["markers"]) == {"CD8", "PD1"}

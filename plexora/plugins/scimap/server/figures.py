@@ -12,6 +12,7 @@ pool is not re-entrant (runner.py). They are cached per run and display.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -21,7 +22,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 57  # 57: Cell polarization tests every marker pair (sp.spatialPolarization 2026-12-14): marker x toward matrix, groups, regions, images, the contact views gone; 56: Cell polarization Stage 5 -- At the contact, Each other, Around the cell (polarviews.py), the heatmap toward where they touch; 55: an interaction pair map opens on the pair the step found most enriched (views: interaction); 54: a distance pair map opens with Nearest links on; 53: a pair map opens with Density on and each cell a dot (views: interaction, distance); 52: the page drops SCIMAP Pro's mark, a bar chart as tall as its legend; every category labelled (up to 80), long labels cut, a cluster matrix names its rows only, a square heatmap's key above it; 51: a violin of several markers draws every marker, one row each (SCIMAP Pro's menu showed one); 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 73  # 73: the grey with no gap; 72: the grey a touch wider than its square (no colour fringe); 71: the grey and its key one legend group (the eye beside the key lifts it); 70: the averaged polarization heatmap names its test across images with Significant only off too (its p on the hover); 69: the grey drawn over the colour, out of the hover (a greyed square still gives its score and p); 68: Cell polarization's heatmaps grey the squares Significant only leaves out (one image: its own test; averaged: the step's test across images), empty where never tested; 67: Cell polarization's map offers only the pairs the step tested (towards_ok, groups_ok); 66: a heatmap the page sorts has its customdata and text in the sorted order (plotly reads them by place: the hover named another square's numbers); 65: the hatch lines placed by category name (the page sorts the rows); 64: SCIMAP Pro hatches a marked heatmap square across (lines, not one symbol); 63: the polarization heatmap averaged over images hatches a square fewer images tested, "images tested: 1 of 4" on hover (SCIMAP Pro pl.spatialPolarization); 62: Cell polarization views open on a pair tested in the most images; 61: the untested cell types leave the plot for the step's notes; 60: that note first; 59: the same, read from the rows written (c.polar_tested); 58: Cell polarization's heatmaps name the cell types never tested (no column); 57: Cell polarization tests every marker pair (sp.spatialPolarization 2026-12-14): marker x toward matrix, groups, regions, images, the contact views gone; 56: Cell polarization Stage 5 -- At the contact, Each other, Around the cell (polarviews.py), the heatmap toward where they touch; 55: an interaction pair map opens on the pair the step found most enriched (views: interaction); 54: a distance pair map opens with Nearest links on; 53: a pair map opens with Density on and each cell a dot (views: interaction, distance); 52: the page drops SCIMAP Pro's mark, a bar chart as tall as its legend; every category labelled (up to 80), long labels cut, a cluster matrix names its rows only, a square heatmap's key above it; 51: a violin of several markers draws every marker, one row each (SCIMAP Pro's menu showed one); 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -1274,6 +1275,7 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
     source = data if data is not None else path
     if spec.get("kind") == "lines":
         return profile_export(spec, source, c, work, fmt, (opts or {}).get("hidden")), f"{stem}.{fmt}"
+    spec = ungreyed(spec, (opts or {}).get("hidden"))
     # The same view spec as the page: the same features, in the same order (A8).
     spec = prepare(spec, source)
     # Sized from what it shows (A9b, OWNER-01): its item count, its point size.
@@ -1293,6 +1295,23 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
             # written again over SCIMAP Pro's file.
             _rewrite(figure, files[0])
         return files[0].read_bytes(), files[0].name
+
+
+#: How SCIMAP Pro's key names a significance cut's grey ("not significant (adj. p ≥ 0.05)", "... across the 4
+#: images ..."): the page hides it with the eye beside the key.
+GREYED_KEY = "not significant"
+
+
+def ungreyed(spec, hidden) -> dict:
+    """A polarization heatmap whose grey the page lifted (the eye beside its key): the download drawn without
+    the cut, as the page shows it. Its legend group is hidden there, which `hidden` names."""
+    if spec.get("fn") != "spatialPolarization" or not any(str(v).startswith(GREYED_KEY) for v in hidden or ()):
+        return spec
+    from plexora.plugins.scimap.server import install
+
+    if not install.has_param("pl.spatialPolarization", "significance"):
+        return spec
+    return {**spec, "kwargs": {**spec["kwargs"], "pVal": None}}
 
 
 def hide_groups(figure, hidden) -> bool:
@@ -1971,8 +1990,11 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         # rectangle instead of one image.
         if trace.get("type") == "heatmap" and (cat_x or cat_y):
             if _gapped(trace):
-                trace["xgap"] = 1
-                trace["ygap"] = 1
+                # A significance cut's grey over the colour: a touch wider than the square under it, so the
+                # colour's anti-aliased edge does not show around it.
+                gap = 0 if trace.get("legendgroup") == "greyed" else 1
+                trace["xgap"] = gap
+                trace["ygap"] = gap
             else:
                 trace.pop("xgap", None)
                 trace.pop("ygap", None)
@@ -2130,6 +2152,41 @@ def _natural_key(value):
     return natural([value])[0]
 
 
+#: A heatmap's per-square arrays plotly reads by the square's place on the axes, not by the trace's own order.
+_BY_PLACE = ("customdata", "text", "hovertext")
+
+
+def _hover_in_axis_order(trace, axis, ordered) -> None:
+    """A heatmap whose rows (or columns) an axis' `categoryarray` re-sorts: plotly moves `z` with its category,
+    but reads `customdata` and `text` by the square's place on the axis, so each hovered square named another's
+    cells, p and images (Cell polarization, 2026-12-16: Ly6G toward ly6g-cells said GL7 toward dendritic cells'
+    "2 of 4"). Those arrays are put in the axis' order; `z`, `x` and `y` stay as they are."""
+    import numpy as np
+
+    given = [str(v) for v in trace.get(axis) or []] if isinstance(trace.get(axis), list) else []
+    if len(given) != len(set(given)) or sorted(given) != sorted(ordered) or given == list(ordered):
+        return
+    place = {v: i for i, v in enumerate(given)}
+    order = [place[v] for v in ordered]
+    dim = 0 if axis == "y" else 1
+    for key in _BY_PLACE:
+        values = trace.get(key)
+        if values is None or isinstance(values, str):
+            continue
+        decoded = _decode(values)
+        if isinstance(decoded, np.ndarray):
+            if decoded.ndim < 2 or decoded.shape[dim] != len(order):
+                continue
+            moved = np.ascontiguousarray(np.take(decoded, order, axis=dim))
+            trace[key] = {**values, "bdata": base64.b64encode(moved.tobytes()).decode("ascii")}
+            continue
+        rows = list(decoded)
+        if dim == 0 and len(rows) == len(order):
+            trace[key] = [rows[i] for i in order]
+        elif dim == 1 and rows and all(isinstance(r, list) and len(r) == len(order) for r in rows):
+            trace[key] = [[r[i] for i in order] for r in rows]
+
+
 def _natural_axes(data, layout, spec):
     """One order for the groups on every categorical axis and legend
     (PRINCIPLES-12, INTERPRETATION-06): natural (0, 1, 2, ..., 10), first at the
@@ -2162,6 +2219,8 @@ def _natural_axes(data, layout, spec):
             ax.update({"categoryorder": "array", "categoryarray": ordered})
             if axis == "y":
                 ax["autorange"] = "reversed"  # the first group at the top
+            for t in heat:
+                _hover_in_axis_order(t, axis, ordered)
         return
     for axis in ("x", "y"):
         values = []

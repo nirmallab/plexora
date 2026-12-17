@@ -741,6 +741,11 @@ def polarization(rows, *, images=1, blocks=0, toward_column=None, group_column=N
                                      "larger radius, or larger images."},
                 "contract": contract, "notes": notes}
     hits = [r for r in usable if images == 1 and _finite(r.get("padj")) is not None and r["padj"] < ALPHA]
+    if images > 1:
+        # Over several images the lead is a pair tested in the most of them: a pair one image tested, on a few
+        # dozen cells, is no "mean over 4 images" (owner 2026-12-16, Ly6G toward ly6g-cells in 1 of 4).
+        most = max(int(r.get("images") or images) for r in usable)
+        usable = [r for r in usable if int(r.get("images") or images) == most]
     lead = max(hits or usable, key=lambda r: abs(r["effect"]))
     way = "toward" if lead["effect"] > 0 else "away from"
     who, toward = _polar_pair(lead, toward_column, group_column)
@@ -758,9 +763,32 @@ def polarization(rows, *, images=1, blocks=0, toward_column=None, group_column=N
                  f" None of {len(usable)} tested pairs passes an adjusted p below {ALPHA:g}; that does not show "
                  "the cells point nowhere.")
     else:
-        rest = (f" (mean score {lead['effect']:+.3f} over {images} images). Each image is tested on its own; "
+        seen = int(lead.get("images") or images)
+        over = f"over {images} images" if seen == images else f"in {seen} of {images} images"
+        passed = lead.get("passed")
+        way_p = (f"; adjusted p below {ALPHA:g} in {passed} of {'them' if seen > 1 else 'it'}"
+                 if passed is not None and seen > 1 else
+                 (f"; adjusted p {'below' if passed else 'not below'} {ALPHA:g}" if passed is not None else ""))
+        contract.update(images_tested=seen, images_passed=passed)
+        rest = (f" (mean score {lead['effect']:+.3f} {over}{way_p}). Each image is tested on its own; "
                 "open One image for its p-values.")
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
+
+
+def polar_untested_types(left, *, min_cells=30) -> dict | None:
+    """Cell polarization toward cell types: the types SCIMAP Pro tested in no image, so no heatmap column. A few
+    are named; many are counted, three named (owner 2026-12-16: in the notes, never over the plot)."""
+    left = [str(v) for v in left]
+    if not left:
+        return None
+    if len(left) <= 3:
+        which = _and(left)
+    else:
+        which = f"{len(left)} cell types ({', '.join(left[:3])} and {len(left) - 3} more)"
+    them = "it" if len(left) == 1 else "them"
+    return {"text": f"Not tested toward {which}: in every image fewer than {min_cells} scored cells had {them} "
+                    "nearby, or they sat in under 8 spatial blocks, so the heatmap has no column for "
+                    f"{them}. Lowering Fewest cells (More settings) may test {them}.", "kind": "caveat"}
 
 
 #: The fewest cells touching a carrier for a pair to lead the untested contact note.

@@ -617,6 +617,9 @@ window.ScimapWorkflow = (function () {
         if (!next && finishable(ws)) return { st, finish: true };
         // Once the guide is complete its last card is the end: no Next to an optional step.
         if (!next || (next.optional && !active(ws))) return null;
+        // Opened already (owner 2026-12-16): its step is on the page, so the Next goes until that step is done
+        // (the Next then sits under it) or deleted (back here). A viewer-gating route has no step: it stays.
+        if ((next.cells || []).length) return null;
         return { st, next };
     }
 
@@ -772,7 +775,8 @@ window.ScimapWorkflow = (function () {
     function gatingBlock(ws, next, check) {
         const opt = (next.choose.options || []).find((o) => o.id === next.choose.chosen) || {};
         const made = opt.progress || null;
-        const started = Boolean(made && made.gated);
+        // Started: any gate set, on any image (finished on one image of two is started).
+        const started = Boolean(made && (made.gated || made.started));
         const gate = button(started ? "Back to the viewer" : "Gate in the viewer", {
             kind: started ? null : "primary", icon: "image", onclick: () => ws.pickTool("gating") });
         const done = button("Done gating", {

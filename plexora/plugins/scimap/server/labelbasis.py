@@ -3,9 +3,9 @@
 The labels are never changed here. Cell types from gates shows a "Check these" list under its headline: the
 markers read as unmeasured and the types that removes, the cells that carried two identities, the cells named
 with a negative parent, the "likely" types with none of their own markers on the panel, the share a neighbor
-decided, and the rare calls. Every spatial step that reads such labels says the share a neighbor decided on its
-headline and offers to leave those cells out: a Subset step (`tl.subset`, the Passed quality mechanism) that
-the step then runs on.
+decided, and the rare calls. Only Cell types says the share a neighbor decided (owner 2026-12-16): the spatial
+steps after it do not repeat it. A leave-out Subset made earlier (`tl.subset`, nothing relabelled) still gives
+both cell counts on a spatial step's headline, its chip and its export line.
 
 The counts are SCIMAP Pro's (`sm.hl.markerGraph.checks`, read only); a release without it shows nothing.
 """
@@ -16,24 +16,11 @@ from __future__ import annotations
 SPATIAL = {"interaction": "phenotype", "distance": "phenotype", "neighborhoods": "phenotype",
            "region_enrichment": "feature", "svg": "groupBy"}
 
-#: What a neighbor-decided label does to each step's reading.
-CONSEQUENCE = {
-    "interaction": "contacts between cells of one kind are under-counted",
-    "distance": "distances between cells of one kind read longer",
-    "neighborhoods": "each neighborhood's mix partly reflects the labelling",
-    "region_enrichment": "a kind's share in an ROI partly reflects the labelling",
-    "svg": "patterns within a type partly reflect the labelling",
-}
-
 #: The neighbor rules, as SCIMAP Pro names them in `<label>_reason` (its `checks` says the same).
 REASONS = ("RESOLVED_SPILL", "RESOLVED_NEIGHBOURS")
 
 #: Types under this many cells are named in the Rare calls line (BIOLOGIST-R5-10; never folded).
 RARE = 10
-
-#: The data object the offer makes, and the offer's words.
-SUBSET_NAME = "Without neighbor-decided cells"
-OFFER = "Leave neighbor-decided cells out"
 
 
 def read(path, label) -> dict | None:
@@ -66,11 +53,15 @@ def _join(names) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def spatial_text(spatial, consequence=None) -> str:
-    """"37% of these labels were decided partly by neighbors (spill 22,302, neighbors 619)"."""
-    text = (f"{_pct(spatial.get('share'))} of these labels were decided partly by neighbors "
-            f"(spill {int(spatial.get('spill') or 0):,}, neighbors {int(spatial.get('neighbors') or 0):,})")
-    return f"{text}: {consequence}." if consequence else text + "."
+def neighbor_line(spatial) -> str:
+    """"32 cells (<0.1%) labelled partly from their neighbors (spill 32)." Said on Cell types only (owner
+    2026-12-16): the spatial steps that read these labels no longer repeat it."""
+    parts = [f"spill {int(spatial.get('spill') or 0):,}"] if spatial.get("spill") else []
+    if spatial.get("neighbors"):
+        parts.append(f"neighbors {int(spatial['neighbors']):,}")
+    detail = f" ({', '.join(parts)})" if parts else ""
+    return (f"{_cells(spatial.get('cells') or 0)} ({_pct(spatial.get('share'))}) labelled partly from their "
+            f"neighbors{detail}.")
 
 
 def rare_line(groups) -> str | None:
@@ -125,7 +116,7 @@ def check_these(found, groups=None, n_images=1) -> list[dict]:
                             "the name is the most likely of the types the markers allow."})
     spatial = found.get("spatial") or {}
     if spatial.get("cells"):
-        out.append({"kind": "computed", "text": spatial_text(spatial, "spatial steps on these labels say so")})
+        out.append({"kind": "computed", "text": neighbor_line(spatial)})
     rare = rare_line(groups)
     if rare:
         out.append({"kind": "computed", "text": rare})
@@ -201,8 +192,8 @@ def chip(work) -> str | None:
 
 
 def annotate(body, tool_id, eff, path, work) -> None:
-    """A spatial step's headline: the share of its labels a neighbor decided, with the offer to leave them out;
-    on a leave-out Subset, both cell counts instead. In place."""
+    """On a leave-out Subset made earlier, a spatial step's headline gives both cell counts. In place. The share
+    a neighbor decided is said on Cell types only (owner 2026-12-16), never on the steps after it."""
     column = column_read(tool_id, eff)
     if not column:
         return
@@ -212,23 +203,6 @@ def annotate(body, tool_id, eff, path, work) -> None:
                 "decided partly by neighbors are left out.")
         body["label_basis"] = {"column": column, "left_out": gone["cells"], "of": gone["of"]}
         _onto_headline(body, said)
-        return
-    found = read(path, column)
-    spatial = (found or {}).get("spatial") or {}
-    if not spatial.get("cells"):
-        return
-    text = spatial_text(spatial, CONSEQUENCE.get(tool_id))
-    body["label_basis"] = {"column": column, **{k: spatial.get(k) for k in ("spill", "neighbors", "cells",
-                                                                           "share")}}
-    note = {"kind": "basis", "computed": True, "text": text,
-            "leave_out": {"label": OFFER, "tool": "subset", "data_id": (work or {}).get("data_id") or "main",
-                          "params": {"where": {spatial.get("column") or f"{column}_reason":
-                                               {"not": list(spatial.get("reasons") or REASONS)}},
-                                     "name": SUBSET_NAME}}}
-    body["notes"] = [*(body.get("notes") or []), note]
-    contract = body.get("contract")
-    if isinstance(contract, dict):
-        contract["labels_by_neighbors"] = spatial.get("share")
 
 
 def _onto_headline(body, said) -> None:

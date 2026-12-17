@@ -237,7 +237,9 @@ def view(notebook_id) -> dict:
         "available": available,
         "dataset": {"id": context["id"], "name": context["name"]} if context["kind"] == "dataset" else None,
         "markers": {"common": common, "left_out": extra,
-                    "channels": working.non_marker_channels(common, _prepare_params(document).get("strip"))},
+                    "channels": working.non_marker_channels(common, _prepare_params(document).get("strip")),
+                    # Whether DNA, AF and background are left out when nobody chose (working.drop_dna_default).
+                    "drop_default": working.drop_dna_default(context["projects"])},
         "samples": table,
         "images": images,
         "match": samples.matched(table, images),

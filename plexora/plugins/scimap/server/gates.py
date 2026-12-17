@@ -426,9 +426,24 @@ def progress(document, work=None, status=None) -> dict:
     aside = set_aside(document)
     wanted = [m for m in markers if m not in aside and m in status]
     gated = [m for m in wanted if status[m].get("gated") and not status[m].get("missing")]
+    done = bool(wanted) and len(gated) == len(wanted)
+    # Counted as gates to set, one per channel on each image or piece, when there are several: gates set on
+    # one image of two left every marker "not gated everywhere", and "0 of 4 markers gated" said nothing of
+    # what was done (owner 2026-12-16: "4/16 channels need gating across 4 tissue pieces").
+    pieces = {str(k): str(v) for k, v in ((work or {}).get("image_pieces")
+                                          or ((document or {}).get("working") or {}).get("image_pieces") or {}).items()}
+    projects = sorted({str(p) for m in wanted for key in ("gated", "missing") for p in status[m].get(key) or ()})
+    total = sum(len(status[m].get("gated") or ()) + len(status[m].get("missing") or ()) for m in wanted)
+    need = sum(len(status[m].get("missing") or ()) for m in wanted)
+    where = "tissue pieces" if any(p in pieces for p in projects) else "images"
+    open_ = sorted({pieces.get(str(p), str(p)) for m in wanted for p in status[m].get("missing") or ()})
+    if len(projects) > 1 and not done:
+        text = f"{need}/{total} channels need gating across {len(projects)} {where}"
+    else:
+        text = f"{len(gated)} of {len(wanted)} markers gated"
     return {"gated": len(gated), "total": len(wanted), "missing": [m for m in wanted if m not in gated],
-            "done": bool(wanted) and len(gated) == len(wanted),
-            "text": f"{len(gated)} of {len(wanted)} markers gated"}
+            "done": done, "text": text, "started": any(status[m].get("gated") for m in wanted),
+            "pairs": {"need": need, "total": total, "projects": len(projects), "where": where, "open": open_}}
 
 
 def state(document) -> dict:

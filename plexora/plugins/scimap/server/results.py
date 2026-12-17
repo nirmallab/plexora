@@ -2336,13 +2336,17 @@ def polarization_summary(path, label, work, eff):
         every = frame[frame["group"].astype(str) == "all"]
         every = every if len(every) else frame
         keys = ["marker", "toward", "group"]
-        grouped = (every.assign(padj=every["pval_adj"].astype(float))
+        padj = every["pval_adj"].astype(float)
+        grouped = (every.assign(padj=padj, passed=(padj < headlines.ALPHA).astype(int),
+                                img=every["image"].astype(str))
                    .groupby(keys, sort=False)
                    .agg(effect=("effect", "mean"), padj=("padj", "min"), cells=("nCells", "sum"),
-                        blocks=("nBlocks", "sum")).reset_index())
+                        blocks=("nBlocks", "sum"), images=("img", "nunique"), passed=("passed", "sum"))
+                   .reset_index())
         lead_rows = [{"marker": str(r["marker"]), "toward": str(r["toward"]), "group": str(r["group"]),
                       "effect": _finite_num(r["effect"]), "padj": None if many else _finite_num(r["padj"]),
-                      "cells": _count(r["cells"]), "blocks": _count(r["blocks"])}
+                      "cells": _count(r["cells"]), "blocks": _count(r["blocks"]),
+                      "images": int(r["images"]), "passed": int(r["passed"])}
                      for r in grouped.to_dict("records")]
         if "interface" in every.columns:
             ip = every["interface_pval_adj"] if "interface_pval_adj" in every.columns else every["interface_pval"]
@@ -2361,7 +2365,14 @@ def polarization_summary(path, label, work, eff):
                                   tested=0 if frame is None else len(frame), untested=untested)
     note = headlines.polar_interface(interface or [], images=len(images), toward_column=toward_column,
                                      group_column=group_column)
-    made["notes"] = made["notes"] + ([note] if note else []) + [
+    left = None
+    if toward_column and frame is not None and len(frame):
+        info = next((c for c in (work or {}).get("columns") or [] if c.get("name") == toward_column), None)
+        tested_types = {str(t) for t in frame["toward"].astype(str).unique()}
+        left = headlines.polar_untested_types(
+            [str(v) for v in (info or {}).get("categories") or () if str(v) not in tested_types],
+            min_cells=int(params.get("minCells") or 30))
+    made["notes"] = made["notes"] + ([note] if note else []) + ([left] if left else []) + [
         {"text": headlines.POLAR_COLOR_NOTE, "kind": "caveat"}]
     head = [{"key": "image", "label": "Image"}] + ([{"key": "roi", "label": "ROI"}] if roi else []) + [
         {"key": "marker", "label": "Marker"}, {"key": "toward", "label": "Toward"}] + (
@@ -2398,7 +2409,8 @@ def pd_unique(series) -> list:
 
 def polarization_top(path, label, *, least=30):
     """`(marker, toward)` the Cell polarization views open on: over all cells, the largest |mean effect| over
-    the images among pairs with at least `least` scored cells, a significant one first when there is one image.
+    the images among pairs with at least `least` scored cells and tested in the most images, a significant one
+    first when there is one image.
     None when nothing qualifies."""
     frame = _polar_frame(path, label)
     every = frame[frame["group"].astype(str) == "all"]
@@ -2412,19 +2424,39 @@ def polarization_top(path, label, *, least=30):
     if single and "pval_adj" in frame.columns:
         hits = frame[frame["pval_adj"].astype(float) < 0.05]
         frame = hits if not hits.empty else frame
-    mean = frame.groupby(["marker", "toward"], sort=False)["effect"].mean()
+    by = frame.groupby(["marker", "toward"], sort=False)
+    mean, seen = by["effect"].mean(), by["image"].nunique()
+    # As the headline: among the pairs tested in the most images (one image's 35 cells is no lead over four).
+    mean = mean[seen == seen.max()]
     best = mean.abs().idxmax()
     return str(best[0]), str(best[1])
+
+
+def _polar_pairs(frame) -> dict:
+    """What each marker was tested toward, for each cells read ("all" or a cell type): `{marker: {group:
+    [toward, ...]}}`, strongest mean effect over the images first. A pair with too few scored cells or blocks in
+    every image has no row, so it is not offered (owner 2026-12-16: "just show what is available")."""
+    if frame is None or not len(frame):
+        return {}
+    rows = frame[np.isfinite(frame["effect"].astype(float).to_numpy())]
+    means = (rows.assign(size=rows["effect"].astype(float).abs())
+             .groupby(["marker", "group", "toward"], sort=False)["size"].mean().reset_index()
+             .sort_values("size", ascending=False, kind="stable"))
+    out: dict = {}
+    for r in means.itertuples(index=False):
+        out.setdefault(str(r.marker), {}).setdefault(str(r.group), []).append(str(r.toward))
+    return out
 
 
 def polarization_axes(path, label) -> dict:
     """What a Cell polarization result's views pick among: the markers and what they were tested toward (in the
     run's order), the cell types it was split by, the ROI column, and the pair it opens on (`top`)."""
     params = _uns_dict(path, f"{label}_params")
-    groups, images = [], []
+    groups, images, pairs = [], [], {}
     try:
         frame = _polar_frame(path, label)
         groups = [str(g) for g in pd_unique(frame["group"].astype(str)) if str(g) != "all"]
+        pairs = _polar_pairs(frame)
         if "image" in frame.columns:
             images = [str(i) for i in pd_unique(frame["image"].astype(str))]
         top = polarization_top(path, label)
@@ -2433,7 +2465,7 @@ def polarization_axes(path, label) -> dict:
     return {"markers": [str(m) for m in np.atleast_1d(params.get("markers", []))],
             "towards": [str(t) for t in np.atleast_1d(params.get("toward", []))],
             "groups": groups if params.get("groupBy") else [],
-            "roi": str(params.get("roi") or "") or None, "top": top,
+            "roi": str(params.get("roi") or "") or None, "top": top, "pairs": pairs,
             # The images it was tested in: each tissue piece when the step ran per piece (pieces.spatial_key).
             "images": images}
 
@@ -3259,7 +3291,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     from plexora.plugins.scimap.server import labelbasis
 
     if tool_id in labelbasis.SPATIAL:
-        # WP36 (BIOLOGIST-R5-01): labels a neighbor decided, said on the headline, with the offer to leave them out.
+        # WP36: on a leave-out Subset made earlier, both cell counts on the headline (the share is Cell types' own).
         labelbasis.annotate(body, tool_id, eff, path, work)
     body.pop("_by_image", None)
     # The column whose values the result's sentences name, so "In your result" says "cluster 7" and never a bare

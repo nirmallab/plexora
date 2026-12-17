@@ -462,7 +462,9 @@ window.ScimapSetup = (function () {
             const named = new Set((this.data.markers && this.data.markers.channels) || []);
             const chosen = params.markers && params.markers.length ? params.markers.filter((m) => common.includes(m)) : common;
             const channels = chosen.filter((m) => named.has(m));
-            const dropped = params.drop_dna !== false;
+            // Unset: the server's default (on for a flat table, off for a table read as it is).
+            const dropped = params.drop_dna === undefined || params.drop_dna === null
+                ? (this.data.markers || {}).drop_default !== false : params.drop_dna !== false;
             const kept = dropped ? chosen.length - channels.length : chosen.length;
             return { common, chosen, channels, named, kept, dropped };
         }
@@ -1546,14 +1548,16 @@ window.ScimapSetup = (function () {
             const counts = this.counts();
             const tab = this.tabular();
             this.head(node, "Preprocess the values", counts ? "Counts are kept as they are; the next steps normalize them."
-                : tab.length ? "Choose where the results go, the markers to analyze and how the intensities are read." : "The file is read as it is.");
+                : tab.length ? "Choose where the results go, the markers to analyze and how the intensities are read."
+                    : "Choose where the results go and the markers to analyze; the values are read as they are.");
             const common = (this.data.markers && this.data.markers.common) || [];
             const list = h("div.sm-setup-settings");
             this.countNodes = [];
             if (tab.length && common.length && !counts) {
                 list.append(this.markersRow(), this.namesRow(common), this.renameRow(common), this.nuclearRow());
             } else if (common.length && !counts) {
-                list.append(this.renameRow(common));
+                // An AnnData or SpatialData table: markers can be left out too; its values stay as they are.
+                list.append(this.markersRow(), this.renameRow(common), this.nuclearRow());
             }
             if (counts) {
                 list.append(Kit.row({ icon: "info", title: "Counts stay as they are",
@@ -1562,7 +1566,7 @@ window.ScimapSetup = (function () {
                 list.append(this.logRow());
             } else {
                 list.append(Kit.row({ icon: "database", title: "Read as it is",
-                    desc: "X, its layers and raw are kept as they are in the file. Nothing is transformed here." }));
+                    desc: "X, its layers and raw keep their values. Nothing is transformed here; markers left out move to the cell metadata." }));
             }
             const cap = this.data.cap;
             const runs = this.data.rows.filter((r) => r.type === "xenium");
@@ -1903,7 +1907,9 @@ window.ScimapSetup = (function () {
             paint();
             this.countNodes.push(paint);
             return Kit.row({ icon: "nucleus", title: "DNA, autofluorescence and background",
-                desc: "Channels that mark no cell type (nuclear, blank, secondary, autofluorescence, background). Left out by default; kept in your table.",
+                desc: "Channels that mark no cell type (nuclear, blank, secondary, autofluorescence, background). " +
+                    ((this.data.markers || {}).drop_default !== false ? "Left out by default; kept in your table."
+                        : "Kept unless you leave them out; their values then stay in the cell metadata."),
                 control: h("label.sm-setup-switch", null, sw.node, state),
                 below: h("div.sm-setup-below.is-row", null, chips, h("span.sm-setup-count", null, count)) });
         }
@@ -2047,8 +2053,10 @@ window.ScimapSetup = (function () {
             const c = this.markerCounts();
             if (tables.length) {
                 const ad = ANNDATA.includes(tables[0].type);
-                line("grid", ad ? "Features" : "Markers", h("span", null, h("strong.sm-setup-num", null, n(this.tabular().length ? c.kept : c.common.length)),
-                    this.tabular().length && c.kept < c.common.length ? h("span.sm-muted", null, " of " + n(c.common.length)) : null), edit(this.tabular().length ? "preprocess" : "columns"), "markers");
+                // Markers are chosen under Preprocess for every table but counts (which keep every feature).
+                const picks = !this.counts() && c.common.length > 0;
+                line("grid", ad ? "Features" : "Markers", h("span", null, h("strong.sm-setup-num", null, n(picks ? c.kept : c.common.length)),
+                    picks && c.kept < c.common.length ? h("span.sm-muted", null, " of " + n(c.common.length)) : null), edit(picks ? "preprocess" : "columns"), "markers");
                 // An answer not saved yet (a required role missing) is what the page shows.
                 const group = this.groups()[0];
                 const draft = group && this.state.drafts[group.key];
@@ -2095,7 +2103,11 @@ window.ScimapSetup = (function () {
                 if (c.chosen.length < c.common.length) tags.append(h("span.sm-setup-tag", null, c.chosen.length + " of " + c.common.length + " markers"));
                 if (params.strip) tags.append(h("span.sm-setup-tag", null, "“" + params.strip + "” removed from names"));
                 if (c.dropped && c.channels.length) tags.append(h("span.sm-setup-tag", null, "DNA, AF and background left out"));
-            } else tags.append(h("span.sm-setup-tag", null, "Read as it is"));
+            } else {
+                tags.append(h("span.sm-setup-tag", null, "Read as it is"));
+                if (c.chosen.length < c.common.length) tags.append(h("span.sm-setup-tag", null, c.chosen.length + " of " + c.common.length + " markers"));
+                if (c.dropped && c.channels.length) tags.append(h("span.sm-setup-tag", null, "DNA, AF and background left out"));
+            }
             const renamed = this.renamed(c.common);
             if (renamed.length) tags.append(h("span.sm-setup-tag", null, plural(renamed.length, "marker") + " renamed"));
             if (this.state.sample && d.cap) tags.append(h("span.sm-setup-tag", null, "Sample of " + n(d.cap) + " cells"));

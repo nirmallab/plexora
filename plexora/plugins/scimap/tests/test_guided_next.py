@@ -384,7 +384,7 @@ def test_gating_in_the_viewer_has_a_way_back_and_a_way_on():
     assert 'ws.pickTool("gating")' in block and "made.text" in block
     assert "if (gatingRoute(next)) return" in flow
     work = _js("scimapWorkspace.js")
-    assert 'if (options && options.tool === "gating") this.noteGating(projects);' in work
+    assert 'if (o.tool === "gating") this.noteGating(projects, Object.assign({}, o, { project }));' in work
     leave = work[work.index("leaveReturn() {"):work.index("restoreReturn() {")]
     assert "removeItem(GATING_KEY)" in leave
     back = _js("scimapViewerReturn.js")

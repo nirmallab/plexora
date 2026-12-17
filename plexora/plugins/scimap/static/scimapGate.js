@@ -237,7 +237,7 @@ window.ScimapGate = (function () {
 
     /** The footer's Done: fetch the proposals Auto GMM has not reached yet, take them as changes (one undo
      *  step), then apply every change. */
-    async function done(view) {
+    async function applyGates(view) {
         const { g, ctx } = view;
         if (g.p.autoGmm && g.setup && view.stamp !== undefined) {
             const key = gmmKey(g, view.stamp);
@@ -254,7 +254,7 @@ window.ScimapGate = (function () {
                 } catch (err) {
                     ctx.toast("GMM gates could not be proposed: " + err.message);
                     update(view);
-                    return false;
+                    return null;
                 }
             }
         }
@@ -266,6 +266,25 @@ window.ScimapGate = (function () {
         }
         if (!changedMarkers(g).length && refreshable(view)) return refreshGates(view);
         return saveGates(view, null);
+    }
+
+    /** Done, and for a step opened from Cell types' Edit gates the way back: once the gates are applied (the
+     *  run's end, `body`), this step folds and Cell types is recomputed. Nothing to apply goes back at once; a
+     *  refusal (a conflict, GMM failing) stays here to be sorted. */
+    async function done(view) {
+        const { g, cell, ctx } = view;
+        const back = ctx.local(cell.id).back || null;
+        const started = await applyGates(view);
+        if (!back || started === null) return;
+        if (started) g.regateAfter = back;
+        else finishBack(view, back);
+    }
+
+    async function finishBack(view, back) {
+        const { cell, ctx } = view;
+        ctx.local(cell.id).back = null;
+        if (!cell.collapsed) await ctx.op({ op: "set_collapsed", id: cell.id, collapsed: true });
+        window.ScimapCells.recompute(back, ctx);
     }
 
     /** Outdated with nothing new: the data under the step was made again (Prepare, Check quality) after its
@@ -644,6 +663,11 @@ window.ScimapGate = (function () {
                 g.viewAfter = false;
                 setTimeout(() => openViewer({ g, cell, ctx, vals: {} }), 0);
             }
+            if (g.regateAfter) {
+                const back = g.regateAfter;
+                g.regateAfter = null;
+                setTimeout(() => finishBack({ g, cell, ctx }, back), 0);
+            }
         }
         const node = h("div.sm-gate", { "data-gate": cell.id, tabindex: "-1" });
         const view = { node, g, cell, ctx, vals: {}, refs: {} };
@@ -865,6 +889,8 @@ window.ScimapGate = (function () {
         const auto = h("span.sm-gate-auto", { hidden: true,
             "data-tooltip": "Your gate moves are kept as you make them. Done applies them to the viewer and the next steps." },
         icon("check", "xs"), h("span", null, "Auto-saved"));
+        // Opened from Cell types' Edit gates (`back`): Done also folds this step and recomputes that one.
+        const back = ctx.local(cell.id).back || null;
         const saveBtn = C.runButton("Done", () => done(view), { icon: "check" });
         view.refs.undo = undo;
         view.refs.redo = redo;
@@ -873,7 +899,8 @@ window.ScimapGate = (function () {
         view.refs.auto = auto;
         saveBtn.disabled = true;      // until update() has counted the drafts
         return { edit: h("div.sm-gate-save", null, h("span.sm-gate-acts", null, undo, redo, reset), auto),
-            bar: C.stepBar(cell, ctx, { primary: saveBtn }) };
+            bar: C.stepBar(cell, ctx, { primary: saveBtn,
+                hint: back ? "Done applies your gates and recomputes the cell types" : "" }) };
     }
 
     function iconAct(name, label, onclick) {
@@ -1945,12 +1972,14 @@ window.ScimapGate = (function () {
             const filled = gmmPending(view).filter((m) => !changed.includes(m)).length;
             const gmmText = filled ? "GMM gates for " + (filled === 1 ? "1 marker" : filled + " markers") + " with no gate" : "";
             const again = !k && !filled && refreshable(view);
-            view.refs.save.disabled = (!k && !filled && !again) || !g.setup.savable;
+            const back = view.ctx.local(view.cell.id).back;
+            // On the way back to Cell types Done is always there: with nothing to apply it just goes back.
+            view.refs.save.disabled = back ? Boolean((k || filled) && !g.setup.savable) : (!k && !filled && !again) || !g.setup.savable;
             view.refs.save.setAttribute("data-tooltip", !g.setup.savable ? "Explore only: these values can't be applied"
                 : k || filled ? "Apply " + [k ? "the " + (k === 1 ? changed[0] + " gate" : k + " changed gates") : "", gmmText]
                     .filter(Boolean).join(", and ") + " to the viewer and the next steps"
                     : again ? "The data changed since these gates were applied: count them again on it, as they are"
-                    : "Every gate is applied");
+                    : back ? "Every gate is applied: back to Cell types" : "Every gate is applied");
             view.refs.auto.hidden = !k;
             view.refs.undo.disabled = !g.undo.length;
             view.refs.redo.disabled = !g.redo.length;
@@ -2084,7 +2113,7 @@ window.ScimapGate = (function () {
         const clash = conflicts(g).filter((c) => wanted.includes(c.marker));
         if (clash.length) {
             ctx.toast(clash[0].marker + " moved in the viewer since you changed it: choose whose to keep first.");
-            return false;
+            return null;
         }
         // The viewer keeps one gate per marker for the images on one of its images: different gates for them
         // are said here, not sent to be refused (2026-12-11).
@@ -2092,7 +2121,7 @@ window.ScimapGate = (function () {
         if (split.length) {
             ctx.toast(split[0].marker + ": " + split[0].images.join(" and ") + " are one image in the viewer, which " +
                 "keeps one gate for them. Give them the same gate first (one gate for all images, or move it on one of them).");
-            return false;
+            return null;
         }
         // The viewer's revisions this step last read: a gate changed there
         // since is refused as a conflict, never written over.

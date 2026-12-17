@@ -980,6 +980,8 @@ window.ScimapEmbed = (function () {
                 this.panelToggle = this.readOnly ? null : this.iconButton("tag", this.external ? "Annotate, in the sidebar (A)" : "Annotate panel (A)",
                     () => (this.external ? this.o.onAnnotate() : this.togglePanel()), ".is-box");
                 const help = this.iconButton("help", "How to select", (e) => this.showHelp(e.currentTarget));
+                // Kept to hide on Cell polarization's map (polarBarIcons).
+                this.helpButton = help;
                 // Read-only, onOpenInViewer opens one cell from the hover card
                 // instead (openCell), so the bar does not offer the window.
                 // View in tissue reads as one control across the notebook: outlined, the image mark (`.sm-view-tissue`).
@@ -1019,12 +1021,18 @@ window.ScimapEmbed = (function () {
                 // sit beside it as switches.
                 this.pairChip = h("span.sm-emb-pairchip", { hidden: true });
                 this.pairOpts = h("span.sm-emb-pairopts", { hidden: true });
+                // Cell polarization: the chip read as a sentence, starting the bar's second row, where the help and
+                // the sidebar toggle already sit (owner 2026-12-16: no row of its own; `pairBreak` starts the row).
+                this.pairSentence = h("span.sm-emb-pairsentence", { hidden: true });
+                this.pairBreak = h("span.sm-emb-bar-break", { hidden: true, "aria-hidden": "true" });
                 const imageNodes = this.imageMode ? [this.imageMode.node, this.imageMode.linkNode] : [];
                 this.bar = this.external
                     ? h("div.sm-emb-bar.is-lean", null, this.colorLabel, this.colorSelect, this.pairChip, this.pairOpts,
-                        this.imageField, ...imageNodes, this.keyField, this.roiButton, help, h("span.sm-emb-spacer"), openViewer)
+                        this.imageField, ...imageNodes, this.keyField, this.roiButton, this.pairBreak, this.pairSentence, help,
+                        h("span.sm-emb-spacer"), openViewer)
                     : h("div.sm-emb-bar", null, this.colorLabel, this.colorSelect, this.pairChip, this.pairOpts,
-                        this.imageField, ...imageNodes, this.keyField, this.roiButton, this.modeSeg, help, h("span.sm-emb-spacer"), openViewer,
+                        this.imageField, ...imageNodes, this.keyField, this.roiButton, this.modeSeg, this.pairBreak, this.pairSentence,
+                        help, h("span.sm-emb-spacer"), openViewer,
                         this.panelToggle, this.o.download ? this.downloadButton : null);
                 // Beside the plot, never on it (owner, 2026-12-09): the legend and, for many images, the images,
                 // as sections that fold (scimapSideCol.js). Inside the plot are only the image's channels and the
@@ -1420,6 +1428,9 @@ window.ScimapEmbed = (function () {
             if (this.layerBar) this.layerBar.hidden = true;
             if (this.canvas) this.canvas.style.visibility = "";
             if (this.gl) { this.gl.setStyle({ floor: 0, fill: 0 }); this.gl.fit(false); }
+            // The dots stepped aside for the mask's outlines: with the image gone they are the cells again (Cell
+            // polarization's arrows kept them hidden on the Tissue map, owner 2026-12-16).
+            this.placeDots();
         }
 
         /** The map as drawn now, image included, as a PNG: composed from its canvases (the image's tiles, the
@@ -1950,6 +1961,9 @@ window.ScimapEmbed = (function () {
             const chip = this.pairChip;
             if (!chip) return;
             if (this.polarSpec()) { this.paintPolarChip(); return; }
+            if (this.pairSentence) this.pairSentence.hidden = true;
+            if (this.pairBreak) this.pairBreak.hidden = true;
+            this.polarBarIcons(false);
             const on = this.hasPair();
             chip.hidden = !on;
             if (this.colorLabel) this.colorLabel.hidden = on;
@@ -2486,6 +2500,7 @@ window.ScimapEmbed = (function () {
                     onclick: (e) => markerPick(e.currentTarget) }, h("span.sm-emb-pairchip-name", null, spec.marker), icon("chevD", 12))
                 : h("span.sm-emb-pairchip-side", null, h("span.sm-emb-pairchip-name", null, spec.marker));
             chip.append(marker);
+            this.paintPolarSentence(spec, cats);
             if (!spec.tested) return;
             const pick = this.o.onPairPick;
             // A cell type wears its notebook colour; a marker, or all cells, no dot. The cells read open their
@@ -2505,6 +2520,40 @@ window.ScimapEmbed = (function () {
             chip.append(h("span.sm-emb-pairchip-dotsep", { "aria-hidden": "true" }, "·"),
                 side("from", spec.from, "All cells"), h("span.sm-emb-pairchip-arrow", { "aria-hidden": "true" }, "→"),
                 side("to", spec.to, "—"));
+        }
+
+        /** Cell polarization's map has no "How to select": hidden there, the sentence alone on its row (owner
+         *  2026-12-16; its Customize is left off by the page, scimapViews.js); every other map keeps it. */
+        polarBarIcons(polar) {
+            if (this.helpButton) this.helpButton.hidden = polar;
+        }
+
+        /** The chip as a statement of what the map shows (owner 2026-12-16: "The image shows …", not a question):
+         *  "The map shows where CD11C sits inside each cell, colored by whether it points toward (red) or away from
+         *  (blue) the MHCII-positive cells it touches." With Strength, what the colour is instead; cells read, when
+         *  not all, named; a cell type as the target said as one; before the test, the marker alone. */
+        paintPolarSentence(spec, cats) {
+            const node = this.pairSentence;
+            if (!node) return;
+            node.hidden = !spec || !spec.marker;
+            if (this.pairBreak) this.pairBreak.hidden = node.hidden;
+            this.polarBarIcons(!node.hidden);
+            if (node.hidden) return;
+            const where = spec.tested && spec.from ? "inside each of the " + spec.from : "inside each cell";
+            let said = "The map shows where " + spec.marker + " sits " + where;
+            if (spec.tested && spec.to) {
+                const type = cats.indexOf(String(spec.to)) >= 0;
+                const touch = spec.direction === "contact";
+                const target = type ? (touch ? "the " + spec.to + " it touches" : "its neighboring " + spec.to)
+                    : (touch ? "the " + spec.to + "-positive cells it touches" : "its " + spec.to + "-positive neighbors");
+                said += spec.color === "toward"
+                    ? ", colored by whether it points toward (red) or away from (blue) " + target
+                    : ", colored by how strongly it gathers to one side; Toward colors it by whether it points at " + target;
+            }
+            node.textContent = said + ".";
+            // The rule a reader would not guess, on hover: a neighbor carrying the marker never counts.
+            node.title = spec.tested && spec.to ? "A neighbor carrying " + spec.marker + " itself is never counted: its "
+                + spec.marker + " spills into the cell." : "";
         }
 
         /** Vectors | Heatmap | Both, and what colours them: Toward the target or Strength. */
@@ -2574,6 +2623,14 @@ window.ScimapEmbed = (function () {
             const ramp = h("span.sm-emb-heatkey-row", null, h("span", null, ends[0]), bar, h("span", null, ends[1]));
             if (none) ramp.append(h("span.sm-emb-polarkey-none", { title: none }, h("span.sm-emb-polarkey-swatch"), "none"));
             const rows = [h("span.sm-emb-heatkey-label", null, label), ramp];
+            const m = p.meta;
+            // A pair with no scored cell draws what any other would: say so on the map (owner 2026-12-16,
+            // "changing the pair does not change the plot").
+            if (m.tested && !Number(m.n_in_reach)) {
+                rows.unshift(h("span.sm-emb-polarkey-empty", { title: this.polarNoneWhy() },
+                    "Nothing scored toward " + (m.to || p.spec.to || "them")));
+            }
+            if (color === "strength" && m.tested) rows.push(h("span.sm-emb-polarkey-level", null, "The same for any Toward choice"));
             if (contacts) level = level ? level + "; arrows white" : "";
             if (level) rows.push(h("span.sm-emb-polarkey-level", null, level));
             if (min > 0) rows.push(h("span.sm-emb-polarkey-level", null, "Strength ≥ " + fig(min * (p.meta.strength_max || 1))));
@@ -2628,6 +2685,16 @@ window.ScimapEmbed = (function () {
         }
 
         /** What the arrows are, in the result's own terms, under the legend. */
+        /** Why a pair scored no cell: no neighbor of the Toward choice that does not carry the marker itself. */
+        polarNoneWhy() {
+            const m = (this.polar && this.polar.meta) || {};
+            const touch = m.direction === "contact";
+            const to = m.to || "cells of the other";
+            return "None is scored: no " + to + " without " + m.marker + " of their own " + (touch ? "touch" : "sit beside")
+                + " these cells. A " + (touch ? "touching cell" : "neighbor") + " carrying " + m.marker + " is never counted (its "
+                + m.marker + " spills into the cell); choose another Toward.";
+        }
+
         paintPolarNote() {
             if (!this.pairNote) {
                 this.pairNote = h("div.sm-emb-pairnote", { hidden: true, role: "note" });
@@ -2645,7 +2712,9 @@ window.ScimapEmbed = (function () {
             const fig = (v) => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : String(Number(Number(v).toPrecision(3))));
             const lines = [h("b", null, num(m.n_sources) + " " + (m.from ? "cells of " + m.from : "cells") + " carry "
                 + (/^[aeiou]/i.test(m.marker || "") ? "an " : "a ") + m.marker + " vector"), " in " + (m.image || "this image") + " (of " + num(m.n_cells) + " cells)."];
-            if (m.tested) {
+            if (m.tested && !Number(m.n_in_reach)) {
+                lines.push(h("br"), this.polarNoneWhy());
+            } else if (m.tested) {
                 const near = m.direction === "contact" ? "touching cells" : "neighbors";
                 lines.push(h("br"), num(m.n_in_reach) + " have " + near + " carrying " + (m.to || "the other")
                     + " to one side and are scored; " + num(m.n_toward) + " point toward them"
@@ -3810,12 +3879,13 @@ window.ScimapEmbed = (function () {
                     const at = layers ? layers.getBoundingClientRect().left - this.plot.getBoundingClientRect().left : Infinity;
                     const meets = left && layers && x1 + 56 > at;
                     const y0 = hgt - 14 - (meets ? layers.offsetHeight + 10 : 0);
-                    // Over an image the heat key stands above the scale bar, clear of the layers.
-                    if (this.heatKey) {
-                        const keyW = this.heatKey.hidden ? 0 : this.heatKey.offsetWidth;
+                    // Over an image the heat key and the polarization key stand above the scale bar, clear of the layers.
+                    [this.heatKey, this.polarKey].forEach((key) => {
+                        if (!key) return;
+                        const keyW = key.hidden ? 0 : key.offsetWidth;
                         const keyMeets = left && layers && 10 + keyW + 8 > at;
-                        this.heatKey.style.bottom = left ? Math.max(hgt - y0 + 24, keyMeets ? layers.offsetHeight + 18 : 0) + "px" : "";
-                    }
+                        key.style.bottom = left ? Math.max(hgt - y0 + 24, keyMeets ? layers.offsetHeight + 18 : 0) + "px" : "";
+                    });
                     g.fillStyle = dark ? "rgba(255,255,255,0.9)" : "#2b324b";
                     g.fillRect(x1 - px, y0 - 3, px, 3);
                     g.fillStyle = inkText;
@@ -4773,6 +4843,15 @@ window.ScimapEmbed = (function () {
             ws.openMapInViewer(this.o.cell || null, body, await this.viewNote());
         }
 
+        /** What this map shows now, for a step that sends the person to gate (Cell types' Edit gates): the image,
+         *  its viewer project, the channels on screen (`nuclear` the image's nuclear stain) and the view note. */
+        async looking() {
+            const frame = this.tissue ? this.tissue.frame : null;
+            const channels = this.tissue ? (this.imageState.channels || []).filter((c) => c.visible !== false).map((c) => c.name) : [];
+            return { image: this.state.image || null, project: frame ? frame.project || null : null,
+                nuclear: frame ? frame.nuclear || null : null, channels, note: this.tissue ? await this.viewNote() : null };
+        }
+
         /** Where the map looks, in the image's pixels, and the image's channels and cells as shown. */
         async viewNote() {
             const gl = this.gl;
@@ -5003,6 +5082,19 @@ window.ScimapEmbed = (function () {
         }
 
         /** The step's view switch before Color by, Customize before the rest. */
+        /** Nodes right after Tissue map | Image overlay (Cell types' Edit gates), else after Color by. */
+        setBeside(nodes) {
+            if (!this.bar) return;
+            (this.besideNodes || []).forEach((node) => node.remove());
+            this.besideNodes = (nodes || []).filter(Boolean);
+            let after = this.imageMode ? (this.imageMode.linkNode || this.imageMode.node) : this.colorSelect;
+            if (!after || after.parentNode !== this.bar) after = null;
+            this.besideNodes.forEach((node) => {
+                this.bar.insertBefore(node, after ? after.nextSibling : this.bar.firstChild);
+                after = node;
+            });
+        }
+
         setBarExtras(leading, trailing) {
             if (!this.bar) return;
             (this.barExtras || []).forEach((node) => node.remove());
@@ -5178,6 +5270,7 @@ window.ScimapEmbed = (function () {
             if (options.scatter) embed.setScatter(options.scatter);
         }
         if (options.leading || options.trailing) embed.setBarExtras(options.leading, options.trailing);
+        if (options.beside || embed.besideNodes) embed.setBeside(options.beside);
         if (options.legendExtras || embed.legendExtras) embed.setLegendExtras(options.legendExtras);
         // A view in fullscreen stays on the page body until it leaves it.
         if (!embed.isFull()) host.append(embed.root);
@@ -5194,12 +5287,23 @@ window.ScimapEmbed = (function () {
         return embed;
     }
 
+    /** The map on the page kept under a key starting `prefix` (a step's id and ":"), one showing its image first. */
+    function find(prefix) {
+        let best = null;
+        for (const [k, e] of kept) {
+            if (!k.startsWith(prefix) || !e.root.isConnected) continue;
+            if (e.tissue) return e;
+            best = best || e;
+        }
+        return best;
+    }
+
     function forget(prefix) {
         for (const [k, e] of kept) {
             if (k.startsWith(prefix)) { e.destroy(); kept.delete(k); }
         }
     }
 
-    return { Embed, Data, mount, forget, create: (options) => new Embed(options), unpack, bitmaskBase64, fillLegend,
+    return { Embed, Data, mount, forget, find, create: (options) => new Embed(options), unpack, bitmaskBase64, fillLegend,
              IMAGE_DOTS: { floor: IMAGE_DOT_FLOOR, fill: IMAGE_DOT_FILL }, viewNoteOf, densitySurface };
 })();

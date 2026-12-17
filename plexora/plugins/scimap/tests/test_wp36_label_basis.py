@@ -111,8 +111,8 @@ def test_biologist_r5_02_every_part_of_the_report_is_a_computed_line_with_its_nu
         assert f"{found['parentNegative']:,} cells" in text and "parent marker is negative" in text
     assert "Myoepithelial cell (likely) 55" in text and "none of their own markers is on the panel" in text
     spill = found["spatial"]
-    assert (f"of these labels were decided partly by neighbors (spill {spill['spill']:,}, neighbors "
-            f"{spill['neighbors']:,})") in text
+    assert f"labelled partly from their neighbors (spill {spill['spill']:,}" in text
+    assert "spatial steps" not in text
     # ELANE's gate: Neutrophil can't be called, and its gate is linked.
     assert any(line.get("marker") == "ELANE" and line["text"].startswith("Neutrophil can't be called")
                for line in body["check_these"])
@@ -180,30 +180,25 @@ def _spatial(tool_id, params, path, adata):
     return eff, results.summarize(tool_id, eff, path, work), work
 
 
-@pytest.mark.parametrize("tool_id, params, tail", [
-    ("interaction", {"source": LABEL, "radius": 30, "permutations": 20, "label": "inter"},
-     "contacts between cells of one kind are under-counted."),
-    ("distance", {"source": LABEL, "label": "dist"}, "distances between cells of one kind read longer."),
-    ("neighborhoods", {"source": LABEL, "n": 4, "radius": 30, "label": "nbh"},
-     "each neighborhood's mix partly reflects the labelling."),
+@pytest.mark.parametrize("tool_id, params", [
+    ("interaction", {"source": LABEL, "radius": 30, "permutations": 20, "label": "inter"}),
+    ("distance", {"source": LABEL, "label": "dist"}),
+    ("neighborhoods", {"source": LABEL, "n": 4, "radius": 30, "label": "nbh"}),
 ])
-def test_biologist_r5_01_spatial_headlines_say_the_share_decided_by_neighbors(labelled, roles, tool_id, params,
-                                                                                tail):
+def test_spatial_steps_leave_the_neighbor_share_to_cell_types(labelled, roles, tool_id, params):
+    # Owner 2026-12-16: the share a neighbor decided is said on Cell types only.
     path, adata = labelled
-    eff, body, work = _spatial(tool_id, params, path, adata)
-    note = next(n for n in body["notes"] if n.get("kind") == "basis")
-    reasons = adata.obs[f"{LABEL}_reason"].astype(str)
-    spill, nb = int((reasons == "RESOLVED_SPILL").sum()), int((reasons == "RESOLVED_NEIGHBOURS").sum())
-    share = 100.0 * (spill + nb) / adata.n_obs
-    assert note["computed"] is True
-    assert note["text"] == (f"{share:.1f}% of these labels were decided partly by neighbors (spill {spill:,}, "
-                            f"neighbors {nb:,}): {tail}")
-    offer = note["leave_out"]
-    assert offer["label"] == "Leave neighbor-decided cells out" and offer["tool"] == "subset"
-    assert offer["data_id"] == "main"
-    assert offer["params"] == {"where": {f"{LABEL}_reason": {"not": ["RESOLVED_SPILL", "RESOLVED_NEIGHBOURS"]}},
-                               "name": labelbasis.SUBSET_NAME}
-    assert body["label_basis"]["cells"] == spill + nb
+    assert int(adata.obs[f"{LABEL}_reason"].astype(str).isin(["RESOLVED_SPILL", "RESOLVED_NEIGHBOURS"]).sum())
+    _, body, _ = _spatial(tool_id, params, path, adata)
+    assert not [n for n in body.get("notes") or () if n.get("kind") == "basis"]
+    assert "label_basis" not in body
+
+
+def test_the_cell_types_line_is_compact():
+    assert labelbasis.neighbor_line({"cells": 32, "spill": 32, "neighbors": 0, "share": 0.0002}) == \
+        "32 cells (<0.1%) labelled partly from their neighbors (spill 32)."
+    assert labelbasis.neighbor_line({"cells": 23107, "spill": 22028, "neighbors": 1079, "share": 0.385}) == \
+        "23,107 cells (38%) labelled partly from their neighbors (spill 22,028, neighbors 1,079)."
 
 
 def test_biologist_r5_01_region_and_svg_steps_read_their_label_column():
@@ -236,9 +231,9 @@ def test_biologist_r5_01_leave_out_runs_on_the_subset_with_every_remaining_label
     from plexora.plugins.scimap.server import adapter
 
     path, adata = labelled
-    _, body, work = _spatial("interaction", {"source": LABEL, "radius": 30, "permutations": 20, "label": "inter"},
-                             path, adata)
-    offer = next(n for n in body["notes"] if n.get("kind") == "basis")["leave_out"]
+    work = _work(path, adata)
+    offer = {"params": {"where": {f"{LABEL}_reason": {"not": list(labelbasis.REASONS)}},
+                        "name": "Without neighbor-decided cells"}}
     # The Subset step the offer adds (the Passed quality mechanism).
     monkeypatch.setattr(subsetstep, "target", lambda document, cell_id, name: str(tmp_path / "kept.h5ad"))
     document = {"id": "nb", "cells": [], "working": {"path": path}}
@@ -249,7 +244,7 @@ def test_biologist_r5_01_leave_out_runs_on_the_subset_with_every_remaining_label
     sm.tl.subset(ad.read_h5ad(path), where=made["kwargs"]["where"], verbose=False,
                  progress=False).write_h5ad(tmp_path / "kept.h5ad")
     kept = ad.read_h5ad(tmp_path / "kept.h5ad")
-    left = body["label_basis"]["cells"]
+    left = int(adata.obs[f"{LABEL}_reason"].astype(str).isin(labelbasis.REASONS).sum())
     assert kept.n_obs == adata.n_obs - left
     # Nothing relabelled: every remaining cell has the label it had.
     assert (kept.obs[LABEL].astype(str) == adata.obs.loc[kept.obs_names, LABEL].astype(str)).all()

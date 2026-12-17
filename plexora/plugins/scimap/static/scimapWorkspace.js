@@ -15,6 +15,8 @@ window.ScimapWorkspace = (function () {
     const RETURN_KEY = "plexora:scimap-return";
     // Gating in the viewer (scimapViewerReturn.js): the card there names this notebook and offers Done.
     const GATING_KEY = "plexora:scimap-gating";
+    // Left by the viewer's gating Done for a Cell types step: recompute it here (afterRegate).
+    const REGATE_KEY = "plexora:scimap-regate";
     //: The data tools in the top bar's middle: not in the tool list as well.
     const HELPER_TOOLS = new Set(["regions", "subset"]);
     //: A row of the tool list: not a top-bar tool, and not Gate in the viewer,
@@ -235,6 +237,8 @@ window.ScimapWorkspace = (function () {
             }
             ViewCache.write(this.notebookId, this.view);
             this.restoreReturn();
+            // Back from gating in the viewer with Cell types' Done: that step is recomputed with the gates.
+            this.afterRegate();
             // Back from drawing regions in the viewer: what was drawn joins Regions.
             if (window.ScimapRegions && (this.view.working || {}).exists) window.ScimapRegions.afterViewer(this).catch(() => null);
             if (window.ScimapGuide) window.ScimapGuide.attach(this);
@@ -1003,14 +1007,25 @@ window.ScimapWorkspace = (function () {
 
         paintSidebar() {
             const side = this.sidebar;
-            // A repaint keeps the list where it was scrolled to.
+            // Built aside first: a repaint that draws the same sidebar (every poll while a step runs) leaves it
+            // alone, so its list is never rebuilt and its scrollbar never flashes (owner 2026-12-16).
+            const was = this.searchInput;
+            const next = side.cloneNode(false);
+            this.buildSidebar(next);
+            if (next.className === side.className && next.innerHTML === side.innerHTML) {
+                this.searchInput = was;
+                return;
+            }
+            // A repaint keeps the list where it was scrolled to, set before the browser paints it.
             const scroller = side.querySelector(".sm-wf-list, .sm-tools");
             const kept = scroller ? scroller.scrollTop : null;
-            if (kept !== null) requestAnimationFrame(() => {
-                const again = side.querySelector(".sm-wf-list, .sm-tools");
-                if (again) again.scrollTop = kept;
-            });
-            side.innerHTML = "";
+            side.className = next.className;
+            side.replaceChildren(...next.childNodes);
+            const again = kept ? side.querySelector(".sm-wf-list, .sm-tools") : null;
+            if (again && again.scrollTop !== kept) again.scrollTop = kept;
+        }
+
+        buildSidebar(side) {
             side.classList.toggle("is-collapsed", this.collapsed);
             const avail = this.view.availability;
             const Flow = window.ScimapWorkflow;
@@ -1320,6 +1335,12 @@ window.ScimapWorkspace = (function () {
             let lastNextId = null;
             nb.cells.forEach((cell) => {
                 const signature = this.signature(cell);
+                // v1-edit came or went (a merge, its undo, History's switch): the step's result and plots are
+                // another column's now, under the same run (owner 2026-12-16).
+                const edit = this.editKey(cell.id);
+                if (!this.editKeys) this.editKeys = new Map();
+                if (this.editKeys.has(cell.id) && this.editKeys.get(cell.id) !== edit) this.forgetResults(cell.id);
+                this.editKeys.set(cell.id, edit);
                 let node = this.cellNodes.get(cell.id);
                 if (!node || this.signatures.get(cell.id) !== signature) {
                     const fresh = this.renderCell(cell);
@@ -1431,7 +1452,7 @@ window.ScimapWorkspace = (function () {
                 Cells().shownRun(cell) ? null : cell.params.method, cell.params.graph,
                 cell.tool === "prepare" ? [cell.params, this.view.notebook.results_dir, this.view.notebook.context,
                     this.view.notebook.memory, (this.view.working || {}).reading] : null, cell.version, cell.versions,
-                this.workflowKey()]);
+                this.workflowKey(), cell.edit ? [cell.edit.shown, cell.edit.column, cell.edit.chip] : null]);
         }
 
         // What a guided step's footer reads: the mode and each stage's status.
@@ -1519,7 +1540,7 @@ window.ScimapWorkspace = (function () {
                 refreshResult: (id) => {
                     const cell = this.view.notebook.cells.find((c) => c.id === id);
                     const run = cell && Cells().shownRun(cell);
-                    if (run) this.results.delete(id + ":" + run.run_id);
+                    if (run) this.results.delete(id + ":" + run.run_id + ":" + this.editKey(id));
                     this.rerender(id);
                 },
                 figures: (id, runId) => this.figures(id, runId),
@@ -1708,8 +1729,14 @@ window.ScimapWorkspace = (function () {
             if (this.figureSets) for (const key of Array.from(this.figureSets.keys())) if (key.indexOf(cellId + ":") === 0) this.figureSets.delete(key);
         }
 
+        /** The column a step's edited version (v1-edit) shows, or "": part of its result and figure keys. */
+        editKey(cellId) {
+            const cell = ((this.view && this.view.notebook && this.view.notebook.cells) || []).find((c) => c.id === cellId);
+            return cell && cell.edit && cell.edit.shown ? String(cell.edit.column || "") : "";
+        }
+
         async result(cellId, runId) {
-            const key = cellId + ":" + runId;
+            const key = cellId + ":" + runId + ":" + this.editKey(cellId);
             if (!this.results.has(key)) {
                 this.results.set(key, API.result(this.notebookId, cellId).then((a) => {
                     const body = a.result;
@@ -1733,7 +1760,7 @@ window.ScimapWorkspace = (function () {
         }
 
         async figures(cellId, runId) {
-            const key = cellId + ":" + runId + ":" + this.displayKey(cellId);
+            const key = cellId + ":" + runId + ":" + this.displayKey(cellId) + ":" + this.editKey(cellId);
             if (!this.figureSets) this.figureSets = new Map();
             if (!this.figureSets.has(key)) {
                 this.figureSets.set(key, API.figures(this.notebookId, cellId).then((a) => a.figures));
@@ -1786,7 +1813,7 @@ window.ScimapWorkspace = (function () {
             local.selection = null;
             await this.op({ op: "set_display", id: cellId, display: { color: column } }, { quiet: true });
             const run = Cells().shownRun(cell);
-            if (run) this.results.delete(cellId + ":" + run.run_id);
+            if (run) this.results.delete(cellId + ":" + run.run_id + ":" + this.editKey(cellId));
             this.rerender(cellId);
         }
 
@@ -2460,6 +2487,17 @@ window.ScimapWorkspace = (function () {
             } catch (err) { /* the trip still works */ }
         }
 
+        /** The viewer's gating Done for a Cell types step (scimapViewerReturn.js `REGATE_KEY`): that step
+         *  opened, and recomputed when the gates changed. Once. */
+        afterRegate() {
+            let note = null;
+            try { note = JSON.parse(window.sessionStorage.getItem(REGATE_KEY) || "null"); } catch (err) { note = null; }
+            if (!note || note.notebook_id !== this.notebookId) return;
+            try { window.sessionStorage.removeItem(REGATE_KEY); } catch (err) { /* it expires */ }
+            if (Date.now() - (note.at || 0) > 6 * 60 * 60 * 1000 || !note.cell) return;
+            requestAnimationFrame(() => Cells().recompute(note.cell, this.ctx()));
+        }
+
         restoreReturn() {
             try {
                 const note = JSON.parse(window.sessionStorage.getItem(RETURN_KEY) || "null");
@@ -2549,25 +2587,41 @@ window.ScimapWorkspace = (function () {
             return own.length ? own : this.view.notebook.context.projects;
         }
 
+        /** `options`: `tool` to open there; `project` to open on (else the last one); for gating, `marker` to
+         *  open the gate on and `cell`, the Cell types step whose Done recomputes; `note`, the map's view to show
+         *  (its box and channels, as openMapInViewer's). */
         openViewer(options) {
+            const o = options || {};
             const projects = this.viewerProjects();
-            const project = projects.includes(this.lastProject) ? this.lastProject : projects[0];
+            const project = o.project && projects.includes(o.project) ? o.project
+                : projects.includes(this.lastProject) ? this.lastProject : projects[0];
             if (this.askImageFirst(project)) return;
             this.leaveReturn();
-            if (options && options.tool === "gating") this.noteGating(projects);
-            this.go(this.viewerHref(project, options && options.tool ? "tool=" + options.tool : ""));
+            if (o.tool === "gating") this.noteGating(projects, Object.assign({}, o, { project }));
+            if (o.note) {
+                try {
+                    window.sessionStorage.setItem("plexora:scimap-handoff",
+                        JSON.stringify(Object.assign({ project, t: Date.now() }, o.note)));
+                } catch (err) { /* the viewer opens where it was */ }
+            }
+            this.go(this.viewerHref(project, o.tool ? "tool=" + o.tool : ""));
         }
 
         /** Off to gate in the viewer (the Cell types route Gate in the image viewer, a marker's Set gate): the
          *  viewer's card names this notebook, on every image of `projects`, and its Done comes back here -- and,
          *  for a guided step of gating still open, marks it done (scimapViewerReturn.js, workflow op `done`). */
-        noteGating(projects) {
+        noteGating(projects, options) {
+            const o = options || {};
             const stages = ((this.view && this.view.workflow) || {}).stages || [];
             const st = stages.find((s) => s.tool === "gating" && s.status !== "done") || null;
             try {
                 window.sessionStorage.setItem(GATING_KEY, JSON.stringify({
                     notebook_id: this.notebookId, title: this.view.notebook.title, projects: projects || [],
                     stage: st ? st.id : null, step: st ? st.index : null, at: Date.now(),
+                    // From a Cell types step's Edit gates: the gate to open first, on that image, and the step
+                    // Done recomputes (scimapViewerReturn.js, then afterRegate here).
+                    marker: o.marker || null, marker_project: o.marker ? o.project || null : null,
+                    cell: o.cell || null, cell_name: o.cellName || null,
                 }));
             } catch (err) { /* the viewer opens without its card */ }
         }

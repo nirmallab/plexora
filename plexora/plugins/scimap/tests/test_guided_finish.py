@@ -298,12 +298,18 @@ process.stdout.write(JSON.stringify([F.stepFoot(ws, { id: "p", tool: "prepare" }
 
 
 def test_after_the_neighborhoods_the_next_is_naming_them():
+    """Naming the neighborhoods is open (g2): no Next under Neighborhoods until it is done or deleted (owner
+    2026-12-16). Deleted, the Next is back and points at it."""
     out = _flow("""
+const open = F.stepFoot(ws, { id: "n", tool: "neighborhoods" });
+const line = F.nextLine(ws, { id: "n", tool: "neighborhoods" });
+const ids = [F.stageOf(ws, { id: "g2", tool: "name_groups" }).id, F.stageOf(ws, { id: "g", tool: "name_groups" }).id,
+    F.stageOf(ws, { id: "x", tool: "name_groups" }).id];
+stages[5].cells = []; cells.pop();
 const block = F.stepFoot(ws, { id: "n", tool: "neighborhoods" });
-process.stdout.write(JSON.stringify([find(block, "sm-wf-nextblock").attrs["data-next"], F.stageOf(ws, { id: "g2", tool: "name_groups" }).id,
-    F.stageOf(ws, { id: "g", tool: "name_groups" }).id, F.stageOf(ws, { id: "x", tool: "name_groups" }).id]));
+process.stdout.write(JSON.stringify([open, line, find(block, "sm-wf-nextblock").attrs["data-next"], ...ids]));
 """)
-    assert out == ["name_neighborhoods", "name_neighborhoods", "name_groups", "name_groups"]
+    assert out == [None, None, "name_neighborhoods", "name_neighborhoods", "name_groups", "name_groups"]
 
 
 def test_the_last_step_offers_finish_analysis_and_finish_sends_the_op():

@@ -230,6 +230,54 @@ def test_deleting_the_notebook_deletes_its_piece_projects(library):
     assert not [d for d in api.list_datasets() if d["name"].endswith(pieceprojects.DATASET_SUFFIX)]
 
 
+def test_gates_set_on_a_piece_come_back_when_a_new_notebook_makes_it_again(library):
+    """2026-12-16: a notebook deleted and made again on the same data made its pieces again with no gates: the
+    gates set on them went with their projects. They are kept on delete and put back on the same piece."""
+    from plexora.plugins.gating.server import model
+    from plexora.plugins.scimap.server import notebooks, store
+
+    parent, frame = _parent(library)
+    path = _working(library, frame)
+    renamed = {"img_s1": "img", "img_s2": "img"}
+    work = {"path": str(path), "images": ["img_s1", "img_s2"], "image_pieces": renamed, "image_column": "imageid",
+            "cell_column": "CellID", "x_column": "X_centroid", "y_column": "Y_centroid",
+            "image_counts": {"img_s1": 120, "img_s2": 180}}
+    first = notebooks.create("project", parent, data="ask")
+    made = pieceprojects.make(first, work, renamed)
+    one = made["img_s1"]
+    ds = api.project_data(one)
+    top = next(r["gate_end"] for r in model.default_rows(ds) if r["channel"] == "CD3")
+    model.set_gate(ds, "CD3", 6.5, top)
+    store.mutate(first["id"], lambda doc: doc.__setitem__("working", {**work, "piece_projects": made}))
+    notebooks.delete_notebooks([first["id"]])
+    assert one not in api.list_projects()
+
+    second = notebooks.create("project", parent, data="ask")
+    again = pieceprojects.make(second, work, renamed)
+    assert again["img_s1"] == one
+    assert model.active_gates(api.project_data(one))["CD3"] == pytest.approx((6.5, top))
+    assert not pieceprojects._kept_path(one).exists()                    # used once  # noqa: SLF001
+
+
+def test_kept_gates_stay_off_another_piece_of_the_same_name(library):
+    """A new split can number its pieces differently: gates kept for `img_s1` are not put on another piece."""
+    from plexora.plugins.gating.server import model
+
+    parent, frame = _parent(library)
+    renamed = {"img_s1": "img", "img_s2": "img"}
+    work = {"images": ["img_s1", "img_s2"], "image_pieces": renamed, "image_column": "imageid",
+            "cell_column": "CellID", "x_column": "X_centroid", "y_column": "Y_centroid"}
+    document = {"context": {"kind": "dataset", "name": "Run", "projects": [parent]}}
+    made = pieceprojects.make(document, {**work, "path": str(_working(library, frame, cut=120))}, renamed)
+    ds = api.project_data(made["img_s1"])
+    top = next(r["gate_end"] for r in model.default_rows(ds) if r["channel"] == "CD3")
+    model.set_gate(ds, "CD3", 6.5, top)
+    pieceprojects.remove(list(made.values()))
+    # The same names, cut elsewhere: img_s1 now holds 200 cells, not 120.
+    again = pieceprojects.make(document, {**work, "path": str(_working(library, frame, cut=200))}, renamed)
+    assert "CD3" not in model.active_gates(api.project_data(again["img_s1"]))
+
+
 def test_the_viewer_opens_on_the_pieces_own_projects(library, monkeypatch):
     """2026-12-15: gating in the viewer after Separate samples opened the image the pieces were cut from, whose
     dataset strip walked the 2 images, not the 4 pieces. The viewer opens on, and walks, the pieces' projects."""

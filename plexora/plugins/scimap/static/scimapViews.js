@@ -586,6 +586,8 @@ window.ScimapViews = (function () {
             const seg = window.ScimapUi.segmented({ label: c.label, className: "sm-view-quick",
                 choices: c.choices.map((x) => ({ value: x.value, label: x.label })),
                 value: effective(s, p, k), onChange: (v) => setOpt(s.cell.id, p.id, k, v) });
+            // What the switch is: its name and what each choice means (the sidebar's words), on hover.
+            seg.node.setAttribute("data-tooltip", c.label + (c.note ? ": " + c.note : ""));
             return seg.node;
         }).filter(Boolean);
     }
@@ -648,7 +650,7 @@ window.ScimapViews = (function () {
         reg.caption.textContent = "";
         if (reg.notice) { reg.notice.hidden = true; reg.notice.textContent = ""; }
         if (!title) return;
-        reg.caption.append(h("b", null, title));
+        reg.caption.append(h("b", { "data-tooltip": title.length > 60 ? title : null }, title));
         if (note) reg.caption.append(h("span", { "data-tooltip": note.length > 60 ? note : null }, note));
         if (extra) reg.caption.append(extra);
     }
@@ -819,13 +821,13 @@ window.ScimapViews = (function () {
         // the overlay kept for when the image comes back (scimapEmbed.js `imageMode`). A Tissue map whose step
         // also has the Image overlay shows the same switch, which moves the panel to it.
         const pair = Boolean(scatter.overlay || scatter.overlay_off);
-        const twin = !pair && p.view === "tissue" && (s.catalogue.views || []).some((v) => v.id === "overlay");
+        const overlayToo = !pair && p.view === "tissue" && (s.catalogue.views || []).some((v) => v.id === "overlay");
         if (pair && p.opts.imagemode === "map" && scatter.overlay) {
             scatter.overlay_off = scatter.overlay;
             scatter.overlay = null;
         }
         // The switch is built with the map: a map without it is not reused for one that has it.
-        const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id + (pair || twin ? ":img" : ""), {
+        const embed = window.ScimapEmbed.mount(host, s.cell.id + ":" + s.run.run_id + ":" + p.id + (pair || overlayToo ? ":img" : ""), {
             notebookId: s.ctx.nb.id, cell: s.cell.id, theme: "light", scatter,
             // Cell polarization: a cell's direction, strength and angle to its target on hover.
             inspect: Boolean(scatter.polar),
@@ -833,7 +835,11 @@ window.ScimapViews = (function () {
             leading: p.back ? backButton(s, p)
                 : twin(s) && (p.view === "before" || p.view === "after")
                 ? h("span.sm-emb-twin.is-" + p.view, null, p.view === "before" ? "Before correction" : "After correction") : null,
-            trailing: [customizeButton(s, p)], legendExtras: quickSegments(s, p),
+            // Cell polarization's map: no Customize on its bar (owner 2026-12-16); the sidebar opens on the plot.
+            trailing: scatter.polar ? [] : [customizeButton(s, p)], legendExtras: quickSegments(s, p),
+            // Cell types: Edit gates beside Tissue map | Image overlay (owner, 2026-12-16), on the image shown.
+            beside: s.cell.tool === "celltypes" && (pair || overlayToo) && window.ScimapCells && window.ScimapCells.editGatesButton
+                ? [window.ScimapCells.editGatesButton(s.cell, s.ctx, { bar: true })] : null,
             onAnnotate: () => s.ctx.inspect(s.cell.id, p.id, "annotate"),
             // A colour, point size or colour map chosen on the plot is the
             // view's: the download draws it too.
@@ -847,10 +853,14 @@ window.ScimapViews = (function () {
                 const key = scatter.polar ? (side === "from" ? "polar_group" : "polar_toward")
                     : side === "from" ? "pair_from" : "pair_to";
                 if (!control(s, key)) return;
+                // Only what the step tested for the marker shown (owner 2026-12-16): a pair with no row scores nothing.
+                const e0 = s.embeds && s.embeds[p.id];
+                const q = (e0 && e0.polarSpec && e0.polarSpec()) || scatter.polar;
+                const only = !q ? null : side === "from" ? (q.groups_ok ? ["all"].concat(q.groups_ok) : null) : q.towards_ok;
                 onePicker(anchor, s, p, key, () => {
                     const e = s.embeds && s.embeds[p.id];
                     return e && e.root ? e.root.querySelector('[data-pair-side="' + side + '"]') : null;
-                });
+                }, only && only.length ? only : null);
             },
             onPairOpt: (key, value) => { if (owns(key)) setOpt(s.cell.id, p.id, key, value); },
             // Cell polarization: the marker opens its list on the plot bar.
@@ -861,9 +871,9 @@ window.ScimapViews = (function () {
                     return e && e.root ? e.root.querySelector("[data-polar-marker]") : null;
                 });
             },
-            imageToggle: pair || twin,
+            imageToggle: pair || overlayToo,
             onImageMode: pair ? (v) => setOpt(s.cell.id, p.id, "imagemode", v === "map" ? "map" : null) : null,
-            onImageSwitch: twin ? (v) => {
+            onImageSwitch: overlayToo ? (v) => {
                 if (v !== "overlay") return;
                 const opts = Object.assign({}, p.opts);
                 delete opts.imagemode;
@@ -947,13 +957,57 @@ window.ScimapViews = (function () {
                 div.on("plotly_click", (ev) => drill(div.__smPanel, ev));
                 div.on("plotly_hover", (ev) => pairHover(div, ev));
                 div.on("plotly_unhover", () => pairCardLeave());
+                div.on("plotly_afterplot", () => greyEye(div));
             }
+            greyEye(div);
             done();
         }).catch((err) => {
             host.textContent = "";
             host.append(h("p.sm-figure-error", null, err.message));
             done();
         });
+    }
+
+    /** A significance cut's grey (SCIMAP Pro's "greyed" legend group: the squares that do not pass, painted over
+     *  their colour): a small eye beside its key that lifts the grey, to see the trend under it, and puts it back.
+     *  The download follows (`hiddenGroups` names the grey; the server draws without the cut). */
+    const GREYED = "greyed";
+    function greyEye(div) {
+        const group = (div.data || []).map((t, i) => [t, i]).filter(([t]) => t.legendgroup === GREYED);
+        const item = group.length ? Array.from(div.querySelectorAll(".legend .traces")).find((g) => {
+            const d = g.__data__;
+            const t = d && d[0] && d[0].trace;
+            return t && t.legendgroup === GREYED;
+        }) : null;
+        const text = item && item.querySelector(".legendtext");
+        let eye = div.__smEye;
+        if (!text) {
+            if (eye) eye.hidden = true;
+            return;
+        }
+        if (!eye || !eye.isConnected) {
+            eye = h("button.sm-grey-eye", { type: "button" });
+            eye.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const indices = (div.data || []).map((t, i) => (t.legendgroup === GREYED ? i : -1)).filter((i) => i >= 0);
+                const lifted = indices.every((i) => div.data[i].visible === "legendonly" || div.data[i].visible === false);
+                window.Plotly.restyle(div, { visible: lifted ? true : "legendonly" }, indices);
+            });
+            div.append(eye);
+            div.__smEye = eye;
+        }
+        const lifted = group.every(([t]) => t.visible === "legendonly" || t.visible === false);
+        eye.hidden = false;
+        eye.classList.toggle("is-lifted", lifted);
+        eye.setAttribute("aria-pressed", String(lifted));
+        const tip = lifted ? "Grey the squares that are not significant" : "Show the colours under the grey: the trend, not a result";
+        eye.setAttribute("aria-label", tip);
+        eye.setAttribute("data-tooltip", tip);
+        eye.replaceChildren(icon(lifted ? "eyeOff" : "eye", "xs"));
+        // Before the key's swatch: a key that ends at the figure's edge leaves no room after its words.
+        const r = item.getBoundingClientRect(), t = text.getBoundingClientRect(), d = div.getBoundingClientRect();
+        eye.style.left = Math.round(r.left - d.left - 22) + "px";
+        eye.style.top = Math.round(t.top - d.top + t.height / 2) + "px";
     }
 
     // -- pickers -----------------------------------------------------------
@@ -963,10 +1017,13 @@ window.ScimapViews = (function () {
         return () => document.querySelector('[data-sm-opt="' + s.cell.id + "/" + p.id + "/" + key + '"]');
     }
 
-    function onePicker(anchor, s, p, key, reanchor) {
+    /** `only`: the choices to offer, of the control's (Cell polarization: what the step tested for the marker shown). */
+    function onePicker(anchor, s, p, key, reanchor, only) {
         const c = control(s, key);
+        const keep = Array.isArray(only) ? new Set(only.map(String)) : null;
+        const choices = keep ? c.choices.filter((v) => keep.has(String(v))) : c.choices;
         window.ScimapUi.pickList(anchor, { title: c.label, noun: c.noun || "values", reanchor: reanchor || chipFor(s, p, key),
-            items: c.choices.map((v) => ({ value: v, label: choiceLabel(c, v) })),
+            items: choices.map((v) => ({ value: v, label: choiceLabel(c, v) })),
             value: effective(s, p, key), onChange: (v) => setOpt(s.cell.id, p.id, key, v === "" ? null : v) });
     }
 

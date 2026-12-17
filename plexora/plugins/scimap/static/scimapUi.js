@@ -787,14 +787,14 @@ window.ScimapUi = (function () {
 
     // -- plot previews -------------------------------------------------------------
 
-    // Small drawings of each kind of plot, in four inks of the page's slate, so a
-    // card says what it draws before its name is read.
+    // Small drawings of each kind of plot, so a card says what it draws before its name is read: in the page's
+    // slate with one warm ink, the same four on every card (owner, 2026-12-16) -- light, slate, warm, deep.
     function rng(seed) {
         let s = seed >>> 0;
         return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
     }
 
-    const INK = ["var(--sm-pv-1)", "var(--sm-pv-2)", "var(--sm-pv-3)", "var(--sm-pv-4)"];
+    const INK = ["var(--sm-pv-1)", "var(--sm-pv-3)", "var(--sm-pv-warm)", "var(--sm-pv-4)"];
 
     function r(x, y, w, hh, fill, rx) {
         return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + hh.toFixed(1) +
@@ -805,7 +805,83 @@ window.ScimapUi = (function () {
         return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + rad.toFixed(2) + '" fill="' + fill + '"/>';
     }
 
+    // Cell polarization's drawings, in its heatmaps' colours: warm toward, slate away, light between.
+    const POLAR = ["var(--sm-pv-warm)", "var(--sm-pv-1)", "var(--sm-pv-3)"];
+
+    function polarRows(rand, x0, rows, cols) {
+        let s = "";
+        for (let y = 0; y < rows; y += 1) for (let x = 0; x < cols; x += 1) {
+            s += r(x0 + x * 8.8, 3 + y * 8.8, 7.6, 7.6, POLAR[Math.floor(rand() * 3)], 1);
+        }
+        return s;
+    }
+
+    function line(d, stroke, width, extra) {
+        return '<path d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="' + width + '"' + (extra || "") + "/>";
+    }
+
     const PREVIEWS = {
+        // Every marker toward every neighbor: the matrix, red toward and blue away.
+        polar_matrix(rand) {
+            return polarRows(rand, 6, 4, 6);
+        },
+        // One marker in each cell type: a coloured dot names each row.
+        polar_groups(rand) {
+            let s = "";
+            ["var(--sm-pv-warm)", "var(--sm-pv-4)", "var(--sm-pv-2)", "var(--sm-pv-3)"].forEach((ink, y) => {
+                s += c(9, 6.8 + y * 8.8, 2.6, ink);
+            });
+            return s + polarRows(rand, 17, 4, 5);
+        },
+        // One marker in each ROI: an outlined region names each row.
+        polar_regions(rand) {
+            let s = "";
+            for (let y = 0; y < 4; y += 1) {
+                const t = 3.6 + y * 8.8;
+                s += line("M5 " + (t + 1.5) + "q2-2 5-1t3 3q0 3-3 3.6t-5-1.4z", "var(--sm-pv-3)", 0.9,
+                    ' stroke-dasharray="1.6 1" stroke-linejoin="round"');
+            }
+            return s + polarRows(rand, 17, 4, 5);
+        },
+        // One marker in each image: a small dark image names each row.
+        polar_images(rand) {
+            let s = "";
+            for (let y = 0; y < 4; y += 1) s += r(4, 3.6 + y * 8.8, 9.5, 6.4, "#1c2230", 1.2) + c(7, 5.6 + y * 8.8, 0.9, "rgba(120,170,255,.8)");
+            return s + polarRows(rand, 17, 4, 5);
+        },
+        // One image's heatmap: the image's matrix on top of the others, behind it.
+        polar_one(rand) {
+            let s = '<rect x="16.5" y="1.5" width="42" height="29" rx="2.5" fill="var(--sm-pv-0)" stroke="var(--sm-pv-1)"/>' +
+                '<rect x="11.5" y="5.5" width="42" height="29" rx="2.5" fill="var(--sm-pv-0)" stroke="var(--sm-pv-2)"/>' +
+                '<rect x="6.5" y="9.5" width="42" height="29" rx="2.5" fill="var(--sm-pv-bg)" stroke="var(--sm-pv-3)"/>';
+            for (let y = 0; y < 3; y += 1) for (let x = 0; x < 5; x += 1) {
+                s += r(9.5 + x * 7.6, 12.5 + y * 8.2, 6.6, 7.2, POLAR[Math.floor(rand() * 3)], 0.8);
+            }
+            return s;
+        },
+        // The score by distance to the nearest carrier: high beside it, falling to zero farther out.
+        polar_distance() {
+            let s = line("M6 3v34h54", "var(--sm-pv-2)", 1);
+            s += line("M6 27H60", "var(--sm-pv-2)", 0.8, ' stroke-dasharray="2 1.6"');
+            s += line("M9 7C17 8 21 20 31 24s17 3 27 3", "var(--sm-pv-warm)", 1.6);
+            [[9, 7], [19, 12], [31, 24], [45, 26.4], [57, 27]].forEach(([x, y]) => { s += c(x, y, 1.6, "var(--sm-pv-warm)"); });
+            return s;
+        },
+        // The rose: the share of cells at each angle to their neighbors, long and warm toward them.
+        rose(rand) {
+            const cx = 32, cy = 20, n = 12;
+            let s = '<circle cx="32" cy="20" r="17" fill="none" stroke="var(--sm-pv-1)" stroke-width=".8"/>' +
+                '<circle cx="32" cy="20" r="9" fill="none" stroke="var(--sm-pv-1)" stroke-width=".8"/>';
+            for (let i = 0; i < n; i += 1) {
+                const a0 = (i / n) * Math.PI * 2 - Math.PI / n, a1 = a0 + (Math.PI * 2) / n * 0.92;
+                const toward = Math.cos((a0 + a1) / 2);
+                const rad = 6 + Math.max(0, toward) * 11 + rand() * 3;
+                const p = (a, rr) => (cx + rr * Math.cos(a)).toFixed(1) + " " + (cy + rr * Math.sin(a)).toFixed(1);
+                s += '<path d="M' + cx + " " + cy + "L" + p(a0, rad) + "A" + rad.toFixed(1) + " " + rad.toFixed(1) + " 0 0 1 " +
+                    p(a1, rad) + 'Z" fill="' + (toward > 0.3 ? "var(--sm-pv-warm)" : toward < -0.3 ? "var(--sm-pv-3)" : "var(--sm-pv-2)") + '"/>';
+            }
+            return s + line("M32 20H55", "var(--sm-pv-4)", 1.2) + '<path d="M55 20l-3-2v4z" fill="var(--sm-pv-4)"/>';
+        },
         forest(rand) {
             // An effect and its interval per row, around a zero line.
             let s = r(31.6, 3, 0.8, 34, "var(--sm-pv-4)", 0);
@@ -813,7 +889,7 @@ window.ScimapUi = (function () {
                 const y = 6 + i * 7;
                 const mid = 32 + (rand() - 0.5) * 34;
                 const half = 4 + rand() * 7;
-                s += r(Math.max(4, mid - half), y - 0.6, Math.min(56, half * 2), 1.2, INK[1], 0.6) + c(mid, y, 2.1, INK[0]);
+                s += r(Math.max(4, mid - half), y - 0.6, Math.min(56, half * 2), 1.2, INK[1], 0.6) + c(mid, y, 2.1, INK[2]);
             }
             return s;
         },
@@ -944,7 +1020,7 @@ window.ScimapUi = (function () {
         },
         density() {
             let s = "";
-            [[16, 9, "var(--sm-pv-0)"], [11, 6.4, "var(--sm-pv-1)"], [6.5, 3.8, "var(--sm-pv-2)"], [2.6, 1.6, "var(--sm-pv-4)"]].forEach(([rx, ry, fill]) => {
+            [[16, 9, "var(--sm-pv-0)"], [11, 6.4, "var(--sm-pv-1)"], [6.5, 3.8, "var(--sm-pv-2)"], [2.6, 1.6, "var(--sm-pv-warm)"]].forEach(([rx, ry, fill]) => {
                 s += '<ellipse cx="32" cy="20" rx="' + (rx * 1.5) + '" ry="' + (ry * 1.5) + '" fill="' + fill + '" transform="rotate(-24 32 20)"/>';
             });
             return s;

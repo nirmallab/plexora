@@ -86,6 +86,10 @@ def _call_lines(cell, run, work, document=None):
             keys = [c.get("kwargs", {}).get("customImageid") for c in calls]
             lines.append(f"adata = sm.tl.concatenate(parts, join='inner', keys={keys!r})")
         else:
+            left = sorted({m for c in calls for m in c.get("markers_left_out") or ()})
+            if left:
+                # The working file was made without them (Preprocess > Markers); their values are obs columns.
+                lines.append(f"# Left out of the markers under Preprocess (their values are obs columns): {left!r}")
             lines.append(f'adata = sm.io.init(str(DATA / {made.get("file", "working.h5ad")!r}), streamData=False)')
         lines.append(f'adata.obs["imageid"] = adata.obs["imageid"].astype(str).astype("category")')
         if read and made.get("renamed"):

@@ -1073,6 +1073,32 @@ button.sm-emb-pairchip-side > svg {
 }
 
 /* The pair's layers beside it (`paintPairOpts`): Neighbor links, Density; a switch and its words. */
+/* The chip as a sentence, starting the bar's second row beside the help (scimapEmbed.js paintPolarSentence):
+   the break takes a row's width and no height, so whatever follows starts the next row. */
+.sm-emb-bar-break {
+    flex-basis: 100%;
+    height: 0;
+}
+
+/* The break's own (empty) line adds a second row gap: the row after it moves up by one, so the sentence sits as
+   far under the controls as above the plot (owner 2026-12-16). A negative margin on the break is clamped away. */
+.sm-emb-bar-break:not([hidden]) ~ * {
+    margin-top: -8px;
+}
+
+.sm-emb-bar-break[hidden],
+.sm-emb-pairsentence[hidden] {
+    display: none;
+}
+
+.sm-emb-pairsentence {
+    color: var(--e-ink-2, var(--e-ink));
+    flex: 0 1 auto;
+    font-size: 12.5px;
+    line-height: 1.35;
+    min-width: 0;
+}
+
 .sm-emb-pairopts {
     align-items: center;
     display: inline-flex;
@@ -2527,7 +2553,9 @@ button.sm-emb-pairchip-side > svg {
                 backdrop-filter 160ms ease, -webkit-backdrop-filter 160ms ease;
 }
 
-.sm-glass > * {
+/* The glass's children dim at rest and brighten under the pointer, at no specificity: a child's own opacity (a
+   divider at 0.25, a toggle that is off) always wins, under the pointer too. */
+:where(.sm-glass) > * {
     opacity: 0.9;
     transition: opacity 160ms ease;
 }
@@ -2543,10 +2571,7 @@ button.sm-emb-pairchip-side > svg {
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
 }
 
-.sm-glass:hover > *,
-.sm-glass:focus-within > *,
-.sm-glass.is-active > *,
-.sm-glass.is-pinned > * {
+:where(.sm-glass:hover, .sm-glass:focus-within, .sm-glass.is-active, .sm-glass.is-pinned) > * {
     opacity: 1;
 }
 
@@ -3643,6 +3668,11 @@ button.sm-emb-pairchip-side > svg {
 
 .sm-emb-polarkey {
     max-width: 220px;
+}
+
+.sm-emb-polarkey-empty {
+    color: var(--sm-warn-ink, #8a5a0a);
+    font-weight: 600;
 }
 
 .sm-emb-polarkey-none,

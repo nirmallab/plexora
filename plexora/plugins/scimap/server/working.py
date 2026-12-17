@@ -259,9 +259,10 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
                      "log_transformed": info["log_transformed"], "values": ctx.values_of(info),
                      "why": f"No {', '.join(missing)} column" if missing else ""})
     path, mode = target(context, folder, (options or {}).get("file"))
-    if (options or {}).get("rename") and mode == "in_place":
-        # Renamed markers are the notebook's names, not the file's: the
-        # project's own .h5ad is never rewritten for them, so it is copied.
+    if mode == "in_place" and ((options or {}).get("rename")
+                               or markers_left_out(ctx.table_of(context["projects"][0]).get("markers"), options)):
+        # Renamed or left-out markers are the notebook's choice, not the file's:
+        # the project's own .h5ad is never rewritten for them, so it is copied.
         path, mode = str(Path(folder) / f"{safe_name(context['name'])}.h5ad"), "copy"
     own = (options or {}).get("path")
     if own and path and os.path.realpath(own) != os.path.realpath(path):
@@ -304,6 +305,45 @@ def non_marker_channels(names, strip=None) -> list:
     cut = [n.replace(strip, "") if strip else n for n in names]
     found = set((suspectChannels(cut) or {}).get("background") or ())
     return [n for n, c in zip(names, cut) if c in found]
+
+
+def drop_dna_default(projects) -> bool:
+    """Whether Preprocess leaves out DNA, AF and background when nobody chose: yes when any project is a
+    flat table (its reader's own default), no for an AnnData or SpatialData table, which is read as it
+    is unless the person leaves markers out (a re-Prepare of an existing .h5ad notebook changes nothing)."""
+    return any(ctx.table_of(name).get("type") in ctx.TABULAR for name in projects or ())
+
+
+def markers_left_out(names, options) -> list:
+    """The markers of a table read as it is (AnnData, SpatialData) that Preprocess leaves out: those not
+    chosen under Markers, then, with `drop_dna`, SCIMAP Pro's channels that mark no cell type. Never every
+    marker: a choice that would leave none leaves none out, as the flat-table reader does."""
+    options = options or {}
+    names = [str(n) for n in (names if names is not None else ())]
+    chosen = [m for m in (options.get("markers") or []) if m in names] or names
+    keep = list(chosen)
+    if options.get("drop_dna"):
+        out = set(non_marker_channels(keep))
+        keep = [m for m in keep if m not in out] or keep
+    kept = set(keep)
+    return [m for m in names if m not in kept]
+
+
+def _leave_out_markers(sm, adata, names):
+    """`names` out of the markers through `pp.dropFeatures` (X and raw together); their values stay in the
+    table as obs columns, as a flat table's reader keeps the columns it is not given as markers. A name
+    obs already holds keeps obs's own column."""
+    import numpy as np
+
+    if not names:
+        return adata
+    values = adata[:, list(names)].X
+    values = values.toarray() if hasattr(values, "toarray") else np.asarray(values)
+    for i, name in enumerate(names):
+        if name not in adata.obs.columns:
+            adata.obs[name] = values[:, i].astype(float)
+    out = sm.pp.dropFeatures(adata, dropMarkers=list(names), verbose=False, progress=False)
+    return out if out is not None else adata
 
 
 def nonfinite_counts(path, columns) -> dict:
@@ -457,6 +497,10 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         adata = adata.compute()
     roles = info["roles"]
     adata = _keep_subset(sm, adata, info)
+    left = markers_left_out(adata.var_names, options)
+    if left:
+        say(f"Leaving out {len(left)} marker{'s' if len(left) != 1 else ''}")
+        adata = _leave_out_markers(sm, adata, left)
     _set_images(adata, info)
     for role, column in (("x", X_COLUMN), ("y", Y_COLUMN)):
         source = roles.get(role)
@@ -472,8 +516,10 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         adata = sm.pp.subsample(adata, n=int(sample), method="uniform", groupBy=IMAGE_COLUMN,
                                 randomState=0, verbose=False, progress=False)
     cell = info.get("obs_id_field") or roles.get("cell_id")
-    return adata, cell, {"function": "io.init", "file": info["file"],
-                         "spacing": _named(spaced, info.get("image_name") or name)}
+    call = {"function": "io.init", "file": info["file"], "spacing": _named(spaced, info.get("image_name") or name)}
+    if left:
+        call["markers_left_out"] = left
+    return adata, cell, call
 
 
 def rename_markers(adata, info, options) -> dict:

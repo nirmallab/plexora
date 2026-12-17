@@ -1862,6 +1862,18 @@ input[type="checkbox"].sm-check {
 }
 
 /* running */
+/* Over a Cell types run started by Edit gates' Done: what it does, and as which version. */
+.sm-regate-line {
+    align-items: center;
+    color: var(--sm-icon-ink);
+    display: flex;
+    font-size: 13px;
+    gap: 10px;
+    margin: 0;
+    padding: 12px 16px 0 44px;
+}
+.sm-regate-line strong { color: var(--sm-ink); font-weight: 600; }
+
 .sm-progress {
     display: flex;
     flex-direction: column;
@@ -2692,8 +2704,45 @@ input[type="checkbox"].sm-check {
     position: relative;
 }
 
+/* Relative: the eye beside a significance cut's grey key sits over it (scimapViews.js `greyEye`). */
 .sm-plotly {
+    position: relative;
     width: 100%;
+}
+
+/* That eye: quiet until pointed at. */
+
+.sm-grey-eye {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 5px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    height: 20px;
+    justify-content: center;
+    opacity: 0.7;
+    padding: 0;
+    position: absolute;
+    transform: translateY(-50%);
+    width: 20px;
+    z-index: 2;
+}
+
+.sm-grey-eye:hover,
+.sm-grey-eye:focus-visible {
+    background: var(--surface-2, rgba(43, 50, 75, 0.06));
+    color: var(--text-primary);
+    opacity: 1;
+}
+
+.sm-grey-eye.is-lifted {
+    color: var(--text-secondary);
+}
+
+.sm-grey-eye[hidden] {
+    display: none;
 }
 
 .sm-figure-error {
@@ -2760,6 +2809,8 @@ input[type="checkbox"].sm-check {
 }
 .sm-version:hover { background: #f4f5f8; }
 .sm-version.is-open { border-color: var(--sm-primary); color: var(--sm-ink); }
+/* v1-edit: the groups as merged in Related (owner 2026-12-16). */
+.sm-version.is-edit { color: var(--sm-ink); }
 .sm-version .sm-ic { width: 11px; height: 11px; }
 .sm-cell.is-settings .sm-icon-btn.sm-cog, .sm-icon-btn.sm-cog.is-on { background: var(--sm-rule); }
 
@@ -2932,6 +2983,7 @@ input[type="checkbox"].sm-check {
 /* History */
 .sm-history { background: #fafbfc; border-bottom: 1px solid var(--sm-rule); padding: 12px 16px 14px 44px; display: flex; flex-direction: column; gap: 10px; }
 .sm-history-head { display: flex; align-items: center; gap: 10px; }
+.sm-history-edit { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 6px 0 8px; font-size: 12.5px; color: var(--text-secondary, #526075); }
 .sm-history-list { display: flex; flex-direction: column; border: 1px solid var(--border-subtle, #e4e7ee); border-radius: 8px; background: #fff; overflow: hidden; }
 .sm-history-row {
     display: grid; grid-template-columns: 22px 78px minmax(0, 1fr) 54px 86px 170px; align-items: center; height: 38px;
@@ -5220,7 +5272,9 @@ input[type="checkbox"].sm-check {
     flex-wrap: wrap;
     gap: 6px;
     justify-content: flex-end;
-    min-width: 0;
+    /* The chips wrap, but never narrower than the widest one: a quick switch stays whole inside the card and the
+       title gives way instead (owner 2026-12-16). */
+    min-width: min-content;
     padding-top: 1px;
 }
 
@@ -11559,9 +11613,13 @@ p.sm-ui-combo-note {
     background: var(--sm-ui-fill, #f2f4f7);
     border-radius: 7px;
     flex: none;
+    /* As wide as its longest choice, every choice that wide: "Mean score | Share toward" is never cut (owner
+       2026-12-16); Linear / Log keeps its 100px. */
+    grid-auto-columns: 1fr;
     height: 26px;
+    min-width: 100px;
     padding: 2px;
-    width: 100px;
+    width: max-content;
 }
 .sm-ui-seg.sm-view-quick .sm-ui-seg-thumb {
     border-radius: 5px;
@@ -11572,6 +11630,7 @@ p.sm-ui-combo-note {
 }
 .sm-ui-seg.sm-view-quick .sm-ui-seg-opt {
     font-size: 11.5px;
+    padding: 0 9px;
 }
 
 /* A log colour legend's round values, under the ramp (scimapEmbed.js logScale). */

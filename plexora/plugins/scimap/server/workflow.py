@@ -378,6 +378,11 @@ def _found(options, ctx, mode=None) -> dict | None:
             made = ctx.gate_progress() or {}
         except Exception:  # noqa: BLE001 -- the count is extra
             made = {}
+        pairs = made.get("pairs") or {}
+        if made.get("total") and not made.get("done") and pairs.get("projects", 0) > 1:
+            # Several images or pieces: what is left to set, "4/16 channels need gating across 4 tissue pieces".
+            return {"option": have["id"], "text": f"Gates set · {made['text']}",
+                    "note": f"You already set gates in the viewer; {made['text']}."}
         if made.get("total"):
             count = f"{made.get('gated', 0)} of {made['total']} {features}"
         else:
@@ -458,7 +463,7 @@ def stages(document, work, bits, wf=None) -> list:
 
                     made = ctx.gate_progress() if hasattr(ctx, "gate_progress") else _gates.progress(document, work)
                     if made.get("total"):
-                        viewer["progress"] = {k: made[k] for k in ("gated", "total", "text", "done")}
+                        viewer["progress"] = {k: made.get(k) for k in ("gated", "total", "text", "done", "started")}
                 except Exception:  # noqa: BLE001 -- a card without its count still opens
                     pass
             if any(o["route"] for o in options):

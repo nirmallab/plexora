@@ -222,9 +222,18 @@ window.ScimapInspector = (function () {
         }
 
         frame(titles, body, foot) {
+            const named = h("div.sm-insp-titles", null, titles);
+            // The same panel drawn again (every poll while a step runs): the one on the page stays, so its body is
+            // never rebuilt and its scrollbar never flashes (owner 2026-12-16).
+            const said = [named.outerHTML, this.pinHost.innerHTML, body ? body.outerHTML : "", foot ? foot.outerHTML : ""].join("\u0000");
+            if (said === this.framed && this.frameBody && this.frameBody.isConnected && this.root.contains(this.frameBody)) {
+                if (this.body === body) this.body = this.frameBody;
+                return;
+            }
+            this.framed = said;
+            this.frameBody = body;
             this.root.textContent = "";
-            this.root.append(this.grip, h("div.sm-insp-head", null, h("div.sm-insp-titles", null, titles),
-                this.pinHost, this.closeButton()), body, foot);
+            this.root.append(this.grip, h("div.sm-insp-head", null, named, this.pinHost, this.closeButton()), body, foot);
         }
 
         // The notebook at a glance: its data, what needs attention, what was found, what is next.

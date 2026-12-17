@@ -23,8 +23,8 @@ import threading
 import time
 
 from plexora.plugins.scimap.server import (
-    commit, context as ctx, figures, install, lexicon, licence, lineage, modes, overlay, pseudo, results, runner, store,
-    tools, units, versions, working)
+    commit, context as ctx, edits, figures, install, lexicon, licence, lineage, modes, overlay, pseudo, results, runner,
+    store, tools, units, versions, working)
 from plexora.plugins.scimap.server.adapter import RunError
 
 
@@ -36,7 +36,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 20  # 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 23  # 23: over several images the polarization headline leads with a pair tested in the most images, "in 1 of 4 images" when not all, and in how many its adjusted p passed; 22: Cell polarization names the cell types it never tested in its notes (3 named, the rest counted); 21: the share of labels a neighbor decided is said on Cell types only, compact ("32 cells (<0.1%) labelled partly from their neighbors (spill 32)"), never on the spatial steps after it; 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -746,6 +746,11 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
             n = max([r["version"] for r in known] or [n])
         cell["version"] = current
         cell["versions"] = n
+        if cell.get("tool") in edits.EDITABLE:
+            # v1-edit: the step shows its groups as merged in Related (owner 2026-12-16).
+            made = edits.public(edits.edit_of(document, _find(document, cell["id"]) or cell), current)
+            if made:
+                cell["edit"] = made
         cell["next_version"] = max(n, current or 0, attempt.get("version") or 0) + 1
         if attempt and current and attempt.get("version") and attempt["version"] != current:
             # "Showing v2 (v3 was cancelled)": the head says which result is on show.
@@ -1223,6 +1228,7 @@ def _cell_view(cell, document, work, roles):
     notes = tools.field_notes(cell["tool"], cell.get("params") or {}, work) if work.get("exists") else {}
     if notes:
         out["field_notes"] = notes
+        out["field_basis"] = tools.field_basis(work)
     if cell["tool"] in units.SPATIAL and work.get("exists"):
         # D12: an image with no pixel size is asked for on the step, once, and the step runs in pixels
         # meanwhile; cells without a position are said to be left out (QA-R5-09).
@@ -1646,7 +1652,7 @@ def reconcile_all() -> int:
 DELETED_KEPT = 20
 
 #: Ops that change only how the page shows a step: never refused as stale.
-_LAYOUT_OPS = frozenset({"set_collapsed", "dismiss_interrupted", "dismiss_failure", "ignore_flags"})
+_LAYOUT_OPS = frozenset({"set_collapsed", "dismiss_interrupted", "dismiss_failure", "ignore_flags", "show_edit"})
 #: Ops that change what a step's next run does: they move its `edited_rev`.
 _SETTINGS_OPS = frozenset({"set_params", "reset_params", "switch", "set_data", "branch"})
 
@@ -1838,6 +1844,13 @@ def _apply(document, op):
         # not quietly switch off what a new step starts with.
         cell["params"] = dict(NEW_STEP_PARAMS.get(cell["tool"], {}))
         cell.pop("pinned", None)
+    elif kind == "show_edit":
+        # History's switch between a step's edited version (v1-edit) and its own (owner 2026-12-16).
+        cell = _find(document, op["id"])
+        if op.get("shown", True):
+            cell.pop("edit_off", None)
+        else:
+            cell["edit_off"] = True
     elif kind == "set_collapsed":
         cell = _find(document, op["id"]) if op.get("id") else None
         targets = [cell] if cell else document["cells"]
@@ -2596,11 +2609,25 @@ def prepare_plan(document, folder=None) -> dict:
     settings and its own file: a notebook's copy is the file it remakes, so
     the Output card names that file (BEGINNER-R5-14, POWER-USER-R5-09)."""
     cell = next((c for c in document.get("cells") or [] if c.get("tool") == "prepare"), None) or {}
-    params = cell.get("params") or {}
+    options = prepare_options(document, cell.get("params") or {})
+    options.pop("metadata", None)
+    return working.plan(document["context"], folder if folder is not None else document.get("results_dir"), options)
+
+
+def prepare_options(document, params) -> dict:
+    """Prepare's options from its step's params: what the plan and the run both read."""
     own = document.get("working") or {}
-    return working.plan(document["context"], folder if folder is not None else document.get("results_dir"), {
-        "log": params.get("log"), "file": params.get("file"), "rename": params.get("rename") or None,
-        "path": own.get("path") if own.get("copied_from") else None})
+    drop = params.get("drop_dna")
+    return {"markers": params.get("markers") or None, "log": params.get("log"),
+            "strip": str(params.get("strip") or "").strip() or None,
+            # {table's own name: new name}, from Preprocess's Marker names.
+            "rename": params.get("rename") or None,
+            # DNA, AF and background are no markers: left out unless switched off for a flat table,
+            # kept unless switched on for a table read as it is (working.drop_dna_default).
+            "drop_dna": bool(drop) if drop is not None else working.drop_dna_default(document["context"]["projects"]),
+            "file": params.get("file"),
+            "path": own.get("path") if own.get("copied_from") else None,
+            "metadata": _sample_metadata(document)}
 
 
 def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on_clash=None) -> dict:
@@ -2616,7 +2643,6 @@ def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on
     if tool_id == "prepare":
         folder = document.get("results_dir")
         params = cell.get("params") or {}
-        own = (document.get("working") or {})
         planned = prepare_plan(document, folder)
         if planned["problems"]:
             raise RunError("invalid_input", " ".join(planned["problems"]))
@@ -2630,15 +2656,7 @@ def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on
                            {"reason": "shared", "notebooks": [u["title"] for u in shared]})
         return {"key": "io.readIntensityTable", "kwargs": {}, "label": None, "inputs": {},
                 "results_dir": folder, "sample": sample,
-                "options": {"markers": params.get("markers") or None, "log": params.get("log"),
-                            "strip": str(params.get("strip") or "").strip() or None,
-                            # {table's own name: new name}, from Preprocess's Marker names.
-                            "rename": params.get("rename") or None,
-                            # On unless switched off: DNA, AF and background are no markers.
-                            "drop_dna": params.get("drop_dna") is not False,
-                            "file": params.get("file"),
-                            "path": own.get("path") if own.get("copied_from") else None,
-                            "metadata": _sample_metadata(document)}}
+                "options": prepare_options(document, params)}
     if not work.get("exists"):
         data_id = data_id_of(document, cell)
         if data_id != MAIN:
@@ -4072,7 +4090,8 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
     if found:
         body = {**body, "check": found}
     warned = False
-    if tool == "cluster" and body.get("run_id"):
+    edited = bool(body.get("edited"))
+    if tool == "cluster" and body.get("run_id") and not edited:
         # QA-R5-08: the quick stability check that ran after the clustering, in its headline.
         from plexora.plugins.scimap.server import headlines
 
@@ -4091,9 +4110,16 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
                 body["check"] = again
         warned = bool(body.get("warnings")) or (kept or {}).get("verdict") in ("unstable", "continuum")
     niche_said = None
+    if tool == "neighborhoods" and edited and not body.get("niches"):
+        # A Name groups run from before it computed the merged neighborhoods' own table (owner 2026-12-16).
+        by = (_find(document, (body.get("edited") or {}).get("by")) or {}) if document else {}
+        word = by.get("title") or edits.STEP_WORDS["neighborhoods"]
+        body = {**body, "notes": [*(body.get("notes") or ()), {
+            "kind": "edit_pending", "text": f"Each neighborhood across images is worked out on the merged groups when "
+                                            f"{word} runs: run {word} again to see it here."}]}
     if tool == "neighborhoods" and body.get("niches"):
         # Each neighborhood across images, with the stability check's call once it ran (owner, 2026-12-04).
-        body, niche_said = _niches_read(notebook_id, cell_id, document, body)
+        body, niche_said = _niches_read(notebook_id, cell_id, document, body, edited=edited)
     try:
         said = reading.line(tool, body, work_for(document, cell_id).get("data_mode")) if document else None
     except Exception:  # noqa: BLE001 -- nor for want of its reading line
@@ -4105,7 +4131,8 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
         said = {"kind": "hypothesis", "text": headlines.doubt_sentence(body.get("stability"))}
     if tool == "markers" and body.get("shared_leader") and document:
         said, body = _shared_leader(document, body, said)
-    if tool in ("cluster", "neighborhoods") and body.get("near_duplicates") and document:
+    if tool in ("cluster", "neighborhoods") and body.get("near_duplicates") and document and not edited:
+        # An edited version's merges are made in Related: no Merge offers on the merged groups.
         said, body = _near_duplicates(document, tool, body, said)
     if niche_said:
         # Which neighborhoods hold up and which to check, by name, in place of "each is a compartment".
@@ -4114,19 +4141,21 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
     return {**body, "interpretation": said} if said else body
 
 
-def _niches_read(notebook_id, cell_id, document, body):
+def _niches_read(notebook_id, cell_id, document, body, edited=False):
     """Neighborhood detection's per-neighborhood table: the stability check's call merged in when it ran,
     the verdict words where the signals agree, the headline naming them, and the two offers -- "Use these
     names" (a Name groups step pre-filled with the suggested names) and "Compare by" (a Compare groups step
     on the neighborhoods' shares per sample, one per sample column). Returns `(body, hypothesis or None)`."""
     from plexora.plugins.scimap.server import headlines
 
-    kept = store.get_result(notebook_id, STABILITY_KEY.format(run_id=body["run_id"])) if body.get("run_id") else None
+    # The stability check regrouped the step's own neighborhoods: an edited version's merged ones were not checked.
+    kept = store.get_result(notebook_id, STABILITY_KEY.format(run_id=body["run_id"])) \
+        if body.get("run_id") and not edited else None
     niches = results.niche_calls(body["niches"], kept)
     source = body.get("column") or body.get("label")
     if source:
         names = {r["id"]: r["name"] for r in niches["rows"] if r.get("name")}
-        if any(k != v for k, v in names.items()):
+        if any(k != v for k, v in names.items()) and not edited:
             niches["name_offer"] = {"label": "Use these names", "tool": "name_groups",
                                     "text": "Adds a Name groups step with these names, in a new column; the "
                                             "original column is kept. Edit any name before running it.",
@@ -4286,20 +4315,23 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
             raise RunError("precondition_missing", IMPORTED_NO_RESULT)
         return {**cached, "imported": True}
     _in_file(document, cell, run)
-    stamps = lineage.writes_digest(run)
+    work = work_for(document, cell_id)
+    # v1-edit (owner 2026-12-16): the step's groups as merged in Related, kept apart from its own summary.
+    edit = edits.edit_of(document, cell, work)
+    kept_as = run["run_id"] + edits.key(edit)
+    stamps = lineage.writes_digest(run) + edits.key(edit)
     if not refresh:
-        cached = store.get_result(notebook_id, run["run_id"])
+        cached = store.get_result(notebook_id, kept_as)
         if cached is not None and cached.get("v") == SUMMARY_VERSION and cached.get("stamps", "") == stamps:
             return _expression_names_only(cached, cell, run, document)
     _redraw_ok(document, cell)
-    work = work_for(document, cell_id)
     if cell["tool"] == "prepare":
         body = {"working": _public_work({k: v for k, v in work.items() if k != "columns"}),
                 "unit": None}
     else:
         if not work.get("exists"):
             raise RunError("precondition_missing", "The working file is missing.")
-        effective = dict(run.get("effective") or {})
+        effective = dict(edits.effective(run.get("effective") or {}, edit, work=work))
         effective["experimental_unit"] = run.get("experimental_unit")
         if cell["tool"] == "umap":
             effective["display"] = {"color": _umap_color(cell, document, work)}
@@ -4316,7 +4348,9 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
     body["run_id"] = run["run_id"]
     body["v"] = SUMMARY_VERSION
     body["stamps"] = stamps
-    store.put_result(notebook_id, run["run_id"], body)
+    if edits.shown(edit):
+        body["edited"] = {"column": edit["column"], "from": edit["from"], "by": edit["by"]}
+    store.put_result(notebook_id, kept_as, body)
     return _expression_names_only(body, cell, run, document)
 
 
@@ -4367,8 +4401,12 @@ def _figure_inputs(notebook_id, cell_id):
     if not work.get("exists"):
         raise RunError("precondition_missing", "The working file is missing.")
     _in_file(document, cell, run)
-    effective = dict(run.get("effective") or {})
+    edit = edits.edit_of(document, cell, work)
+    effective = dict(edits.effective(run.get("effective") or {}, edit, work=work))
     display = {"color": _umap_color(cell, document, work)} if cell["tool"] == "umap" else {}
+    if edits.shown(edit):
+        # v1-edit: its plots are kept apart from the step's own (the figure keys read `display`).
+        display["edited"] = edit["run_id"]
     from plexora.plugins.scimap.server import palette, tissue
 
     if tissue.linked(document, work):
@@ -4447,8 +4485,16 @@ def _build_figures(notebook_id, cell_id) -> dict:
     return body
 
 
+def _own_view(effective, view):
+    """Related reads the step's own groups even in its edited version (v1-edit): it is where merges are made."""
+    if view in edits.OWN_VIEWS and effective.get("edited"):
+        return {**{k: v for k, v in effective.items() if k != "edited"}, "label": effective["edited"]["from"]}
+    return effective
+
+
 def _drawn(notebook_id, cell, run, work, effective, display, view, opts, compute=False):
     """One view, from the cache or drawn here (on the runner thread)."""
+    effective = _own_view(effective, view)
     key = _view_key(run, view, opts, display)
     cached = store.get_result(notebook_id, key)
     if cached is not None:
@@ -4572,6 +4618,7 @@ def figure_file(notebook_id, cell_id, name, fmt, view=None, opts=None, timeout=1
     from plexora.plugins.scimap.server import views as _views
 
     cell, run, work, effective, display = _figure_inputs(notebook_id, cell_id)
+    effective = _own_view(effective, view)
     opts = _views.clean_opts(opts)
     _redraw_ok(store.load(notebook_id), cell)
 
@@ -4752,7 +4799,7 @@ def color_codes(notebook_id, cell_id, column) -> dict:
     work = work_for(document, cell_id)
     if run is None or not work.get("exists"):
         raise RunError("invalid_input", "This step has no result yet.")
-    label = (run.get("effective") or {}).get("label")
+    label = edits.effective(run.get("effective") or {}, edits.edit_of(document, cell, work), work=work).get("label")
     with _reading(work["path"]):
         scatter = results.scatter(work["path"], label)  # same sample, same order
     import numpy as np
@@ -4775,7 +4822,7 @@ def lasso(notebook_id, cell_id, polygon, color=None) -> dict:
     work = work_for(document, cell_id)
     if run is None or not work.get("exists"):
         raise RunError("invalid_input", "This step has no result yet.")
-    label = (run.get("effective") or {}).get("label")
+    label = edits.effective(run.get("effective") or {}, edits.edit_of(document, cell, work), work=work).get("label")
     with _reading(work["path"]):
         out, inside = results.lasso(work["path"], label, polygon, color)
         images = results.obs_column(work["path"], work.get("image_column") or "imageid").astype(str)
@@ -4820,7 +4867,8 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         column = str(column)
     chosen_column = column
     tool_id = cell["tool"] if cell else None
-    effective = (run or {}).get("effective") or {}
+    effective = edits.effective((run or {}).get("effective") or {}, edits.edit_of(document, cell, work), work=work) \
+        if cell else (run or {}).get("effective") or {}
     column = None
     if tool_id is None:
         pass

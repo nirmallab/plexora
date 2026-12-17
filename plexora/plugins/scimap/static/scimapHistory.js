@@ -51,6 +51,19 @@ window.ScimapHistory = (function () {
         return out;
     }
 
+    /** v1-edit (owner 2026-12-16): the step's groups as merged in Related, or its own, one click apart. */
+    function editLine(cell, ctx, current) {
+        const e = cell.edit;
+        const v = "v" + (current || cell.version || 1);
+        const show = (shown) => ctx.op({ op: "show_edit", id: cell.id, shown });
+        return h("div.sm-history-edit", null,
+            h("span.sm-history-edit-text", null, e.shown
+                ? [h("strong", null, v + "-edit"), " on show: " + v + " with the merges from " + e.by_name + " (" + e.column + ")."]
+                : [h("strong", null, v), " on show, as found. " + v + "-edit has the merges from " + e.by_name + "."]),
+            h("button.sm-btn-link", { type: "button", onclick: () => show(!e.shown) },
+                e.shown ? "Show " + v : "Show " + v + "-edit"));
+    }
+
     function panel(cell, ctx) {
         const local = ctx.local(cell.id);
         const st = local.hist || (local.hist = { selected: null, compare: [] });
@@ -68,6 +81,7 @@ window.ScimapHistory = (function () {
                         (data.current ? " · current: v" + data.current : "")),
                     h("span.sm-spacer"),
                     h("span.sm-adv-note", null, versions.length > 1 ? "Select two to compare" : "")));
+                if (cell.edit) root.append(editLine(cell, ctx, data.current));
                 const list = h("div.sm-history-list", { role: "list" });
                 tree(versions).forEach(({ v, depth }) => {
                     const checked = st.compare.includes(v.version);

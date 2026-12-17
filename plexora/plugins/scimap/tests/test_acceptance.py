@@ -976,7 +976,8 @@ def test_wp18a_viewer_route_counts_gated_markers_and_sets_aside_unmatched_ones(m
     assert gates.progress(document, work, status)["done"]
     # A marker gated in one project of two is not done.
     status["CD3"]["missing"] = ["p2"]
-    assert gates.progress(document, work, status)["text"] == "2 of 3 markers gated"
+    # Two projects: the gates left to set, one per channel on each (owner 2026-12-16).
+    assert gates.progress(document, work, status)["text"] == "1/4 channels need gating across 2 images"
 
     # The guide's `gates: {all: true}` (the viewer route's done_when) follows the same count.
     monkeypatch.setattr(gates, "marker_status", lambda doc, work=None: status)

@@ -210,7 +210,7 @@ def test_gate_saves_from_its_footer():
     assert 'C.runButton("Done", () => done(view), { icon: "check" })' in acts
     assert "Save all" not in acts and '"Save gate"' not in acts
     assert 'h("span", null, "Auto-saved")' in acts
-    assert "bar: C.stepBar(cell, ctx, { primary: saveBtn })" in acts
+    assert "bar: C.stepBar(cell, ctx, { primary: saveBtn," in acts
     # Undo, redo and reset stay on the row of gates; the footer is the gate view's last part.
     paint = gate[gate.index("function paint(view)"):gate.index("async function loadData(view)")]
     assert 'h("div.sm-gate-under", null, view.refs.strip, acts.edit)' in paint

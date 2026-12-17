@@ -145,10 +145,13 @@ window.ScimapCells = (function () {
         // The version chip: this step's history.
         if (cell.versions && cell.tool !== "prepare") {
             const current = cell.version || cell.versions;
-            parts.push(h("button.sm-version" + (local.history ? ".is-open" : ""), { type: "button",
+            const edited = Boolean(cell.edit && cell.edit.shown && cell.edit.chip);
+            parts.push(h("button.sm-version" + (edited ? ".is-edit" : "") + (local.history ? ".is-open" : ""), { type: "button",
                 "aria-label": "History, version " + current + " of " + cell.versions, "aria-expanded": String(!!local.history),
                 title: "History", onclick: (e) => { e.stopPropagation(); local.history = !local.history; if (local.history && cell.collapsed) ctx.op({ op: "set_collapsed", id: cell.id, collapsed: false }); ctx.rerender(cell.id, true); } },
-            "v" + current, icon(local.history ? "chevD" : "history", "xs")));
+            // v1-edit (owner 2026-12-16): the groups as merged in Related, said on hover.
+            edited ? cell.edit.chip : "v" + current, icon(local.history ? "chevD" : "history", "xs")));
+            if (edited) parts[parts.length - 1].setAttribute("data-tooltip", cell.edit.said || "");
         }
         // "Showing v2 (v3 was cancelled)": never cut off like the settings beside it.
         if (opts.showing) parts.push(h("span.sm-cell-showing", null, opts.showing));
@@ -248,9 +251,12 @@ window.ScimapCells = (function () {
         const entry = data.find((d) => d.id === mine);
         const madeHere = cell.tool === "subset" ? "d_" + cell.id : null;
         const name = entry ? entry.name + (entry.n_cells ? " · " + n(entry.n_cells) + " cells" : "") : "Data removed";
+        // On the chip, short: "QC'd · 338K cells" (owner, 2026-12-16); the full name and count on its tip and menu.
+        const short = entry ? (CHIP_NAMES[entry.name] || entry.name) + (entry.n_cells ? " · " + compactCount(entry.n_cells) + " cells" : "")
+            : "Data removed";
         const chip = h("button.sm-data-chip" + (mine !== "main" ? ".is-subset" : "") + (!entry || entry.missing ? ".is-missing" : ""), {
             type: "button", "aria-label": "Data: " + name + ". Choose other data",
-            "data-tooltip": cell.tool === "subset" ? "The data this subset is made from" : "The data this step works on",
+            "data-tooltip": (cell.tool === "subset" ? "The data this subset is made from" : "The data this step works on") + ": " + name,
             onclick: (e) => {
                 e.stopPropagation();
                 ctx.menu(e.currentTarget, data.filter((d) => d.id !== madeHere).map((d) => ({
@@ -259,8 +265,17 @@ window.ScimapCells = (function () {
                     disabled: d.id === mine,
                     onSelect: () => ctx.op({ op: "set_data", id: cell.id, data_id: d.id }),
                 })));
-            } }, icon(mine === "main" ? "table" : "filter", "xs"), h("span", null, name));
+            } }, icon(mine === "main" ? "table" : "filter", "xs"), h("span", null, short));
         return chip;
+    }
+
+    /** The data chip's shorter words for a long data name. */
+    const CHIP_NAMES = { "Passed quality": "QC'd" };
+
+    /** 337,647 as "338K", 1,234,567 as "1.2M": a count on a chip. */
+    function compactCount(v) {
+        const x = Number(v) || 0;
+        return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: x >= 1e6 ? 1 : 0 }).format(x);
     }
 
     /** The images a "remove samples" choice leaves out at cycle `through`: those keeping under `image_out` of their
@@ -789,12 +804,17 @@ window.ScimapCells = (function () {
                 placeholder: field.placeholder || null, style: { width: field.kind === "seed" ? "72px" : "80px" } });
             // D10: a UMAP with no seed says so, quietly, beside the field.
             const warn = field.warn_empty ? h("span.sm-form-help.sm-seed-warn", { hidden: value !== null && value !== undefined && value !== "" }, field.warn_empty) : null;
+            // The unit's µm follows the value as it is typed (owner 2026-12-16), not only once it is set.
+            const unit = field.unit ? h("span.sm-form-unit", null, unitText(field, ctx, Number(input.value))) : null;
+            input.addEventListener("input", () => {
+                if (unit) unit.textContent = unitText(field, ctx, Number(input.value));
+                if (warn) warn.hidden = input.value !== "";
+            });
             input.addEventListener("change", () => {
                 if (warn) warn.hidden = input.value !== "";
                 set(input.value === "" ? null : Number(input.value), true);
             });
-            return h("div.sm-form-control", null, input,
-                field.unit ? h("span.sm-form-unit", null, unitText(field, ctx, Number(input.value))) : null, warn);
+            return h("div.sm-form-control", null, input, unit, warn);
         }
         case "label": {
             // Filled with the name the run will use (unique among the data's
@@ -1045,15 +1065,47 @@ window.ScimapCells = (function () {
         return line;
     }
 
+    /** The Radius and Nearest notes for a typed value, in the server's words (tools.field_notes), from its
+     *  `field_basis` {median, unit}; null for a value that says nothing. */
+    function fieldNote(name, value, basis) {
+        const m = Number(basis && basis.median), unit = basis && basis.unit;
+        if (!(m > 0) || !unit || !(value > 0)) return null;
+        if (name === "radius") {
+            const around = Math.max(0, Math.round(Math.PI * value * value / (4 * m * m)));
+            return value + " " + unit + " reaches about " + around.toLocaleString("en-US") + " cells around each; cells are "
+                + m.toFixed(0) + " " + unit + " apart here (median nearest cell).";
+        }
+        if (name === "knn") {
+            const k = Math.trunc(value);
+            return "The " + k + " nearest cells reach about " + (2 * m * Math.sqrt(k / Math.PI)).toFixed(0) + " " + unit + " here.";
+        }
+        return null;
+    }
+
     function fieldRow(f, cell, ctx, values, refresh) {
         const id = "sm-help-" + cell.id + "-" + f.name;
         const auto = cell.auto && cell.auto[f.name] && (values[f.name] === undefined || values[f.name] === null || values[f.name] === "")
             ? h("span.sm-form-help.sm-auto-note", { "data-auto": f.name }, cell.auto[f.name]) : null;
         // What the value means in this data (a radius in cells), else the field's own help (PR-6). One line beside
         // the control (owner, 2026-12-06): its first sentence, the whole of it on hover.
-        const said = (cell.field_notes && cell.field_notes[f.name]) || f.help;
-        const help = said ? helpLine(id, said) : null;
+        // A segmented field says what the choice made does, and changes with it (owner 2026-12-16).
+        const current = values[f.name] ?? f.default;
+        const chosen = f.choice_help && f.choice_help[String(current)];
+        const said = (cell.field_notes && cell.field_notes[f.name]) || chosen || f.help;
+        let help = said ? helpLine(id, said) : null;
         const control = fieldControl(f, cell, ctx, values, refresh);
+        if (help && cell.field_notes && cell.field_notes[f.name] && cell.field_basis) {
+            // The note follows the value as it is typed (owner 2026-12-16): the server's words, worked out here.
+            const input = [].concat(control).map((n) => n && (n.matches && n.matches("input") ? n : n.querySelector && n.querySelector("input")))
+                .find(Boolean);
+            if (input) input.addEventListener("input", () => {
+                const text = fieldNote(f.name, Number(input.value), cell.field_basis);
+                if (!text) return;
+                const next = helpLine(id, text);
+                help.replaceWith(next);
+                help = next;
+            });
+        }
         if (help) [].concat(control).forEach((n) => {
             if (!n || !n.setAttribute) return;
             const target = n.matches && n.matches("[role=radiogroup], input, button") ? n : n.querySelector && n.querySelector("[role=radiogroup], input, button");
@@ -1651,9 +1703,13 @@ window.ScimapCells = (function () {
                 return;
             }
             // "fitted": gates SCIMAP Pro fitted by GMM that decide cell types (server: results.gmm_gate_notes).
-            if (note.kind === "follows" || note.kind === "fitted") alerts.push(h("p.sm-result-note.is-warn", null, icon("warning", "xs"), h("span", null, note.text)));
+            if (note.kind === "follows" || note.kind === "fitted" || note.kind === "edit_pending") alerts.push(h("p.sm-result-note.is-warn", null, icon("warning", "xs"), h("span", null, note.text)));
             else more.push(h("p.sm-result-note", null, note.text));
         });
+        // Strict rules: the cells a written rule kept from a type, by why and image. A note, folded with the rest
+        // (owner, 2026-12-16): it explains the counts, it is not a result of its own.
+        const notMet = (body.sure && body.sure.not_met) || [];
+        if (notMet.length) more.push(notMetNote(notMet));
         if (offers.length) more.unshift(offerRow(cell, ctx, offers));
         // COMPUTATIONAL-R5-08 (WP32): Neighborhood detection has the check too.
         if ((cell.tool === "cluster" || cell.tool === "neighborhoods") && ctx.stability) more.push(stabilityRow(cell, ctx));
@@ -1672,6 +1728,21 @@ window.ScimapCells = (function () {
         h("summary", null, icon("chevR", "xs"), h("span", null, foldTitle(offers.length, more.length - (offers.length ? 1 : 0)))),
         h("div.sm-result-more-body", null, more)) : null;
         return h("div.sm-headline", null, top, alerts.length ? h("div.sm-result-alerts", null, alerts) : null, fold);
+    }
+
+    /** Rules not met, as a note: one line saying what the table counts, then the table. */
+    function notMetNote(notMet) {
+        const total = notMet.reduce((a, r) => a + (Number(r.cells) || 0), 0);
+        const types = [...new Set(notMet.map((r) => r.type))];
+        const rows = notMet.map((r) => h("tr", null, h("td", null, r.type), h("td.is-muted", null, r.why),
+            h("td.is-muted", null, r.image), h("td.is-num", null, n(r.cells))));
+        return h("div.sm-stack", { style: { maxWidth: "640px" } },
+            h("p.sm-result-note", null, n(total) + (total === 1 ? " cell" : " cells") + " matched "
+                + (types.length === 1 ? types[0] : types.length + " cell types") + " but did not meet a rule you wrote,"
+                + " so " + (total === 1 ? "it was" : "they were") + " not called "
+                + (types.length === 1 ? "that type" : "those types") + ". By reason and image:"),
+            h("table.sm-table", null, h("thead", null, h("tr", null, h("th", null, "Cell type"), h("th", null, "Why"),
+                h("th", null, "Image"), h("th.is-num", null, "Cells"))), h("tbody", null, rows)));
     }
 
     /** The fold's title: what is in it, counted. */
@@ -1805,24 +1876,127 @@ window.ScimapCells = (function () {
     }
 
     /** The notebook's gate step on `marker`; with none yet, a gate step is added on it, on this step's data. */
-    async function openGate(cell, ctx, marker) {
+    /** The Gate on the data step at `marker` (and `o.image`, the one image it shows). `o.back`: the Cell types
+     *  step it was opened from -- its Done then applies the gates, folds the Gate step and recomputes that step
+     *  (scimapGate.js). A new Gate step goes before that step, else after `cell`. */
+    async function openGate(cell, ctx, marker, o) {
+        const opts = o || {};
         const nb = ctx.notebook ? ctx.notebook() : ctx.nb;
-        const gate = ((nb && nb.cells) || []).find((c) => c.tool === "gate");
+        const cells = (nb && nb.cells) || [];
+        const gate = cells.find((c) => c.tool === "gate");
+        const params = Object.assign(marker ? { marker } : {}, opts.image ? { images: [opts.image] } : {});
         if (!gate) {
-            const answer = await ctx.op({ op: "add_cell", tool: "gate", params: { marker }, after: cell.id,
-                                          data_id: cell.data_id || "main" });
+            const at = cells.findIndex((c) => c.id === cell.id);
+            const after = opts.back ? (at > 0 ? cells[at - 1].id : null) : cell.id;
+            const answer = await ctx.op({ op: "add_cell", tool: "gate", params, after, data_id: cell.data_id || "main" });
             const id = answer && answer.created && answer.created[0];
-            if (id) ctx.goStep(id);
+            if (id) {
+                if (opts.back) ctx.local(id).back = opts.back;
+                ctx.goStep(id);
+            }
             return;
         }
         const local = ctx.local(gate.id);
+        if (opts.back) local.back = opts.back;
         if (local.gate) {
-            local.gate.p.marker = marker;
+            if (marker) local.gate.p.marker = marker;
+            if (opts.image) local.gate.p.images = [opts.image];
             local.gate.p.quadrant = null;
         }
-        ctx.setParams(gate.id, { marker, quadrant: null }, true);
+        ctx.setParams(gate.id, Object.assign({ quadrant: null }, params), true);
+        if (gate.collapsed) await ctx.op({ op: "set_collapsed", id: gate.id, collapsed: false });
         ctx.goStep(gate.id);
         if (ctx.rerender) ctx.rerender(gate.id);
+    }
+
+    // -- Edit gates, from Cell types ---------------------------------------------------------------------
+
+    /** What the step's map shows now (scimapEmbed.js `looking`): the image, its viewer project, and the first
+     *  marker overlaid that is not a stain (the server's list, `stainsOf`). Nothing when no map of this step is on
+     *  the page. */
+    async function lookingAt(cell, ctx) {
+        const embed = window.ScimapEmbed && window.ScimapEmbed.find ? window.ScimapEmbed.find(cell.id + ":") : null;
+        if (!embed || !embed.looking) return {};
+        let at = {};
+        try { at = await embed.looking(); } catch (err) { at = {}; }
+        const stains = stainsOf(ctx);
+        const marker = (at.channels || []).find((c) => c !== at.nuclear && !stains.has(c)) || null;
+        return Object.assign({}, at, { marker });
+    }
+
+    /** Cell types' Edit gates, on the map's bar beside Tissue map | Image overlay (scimapViews.js `beside`):
+     *  change a gate in the viewer or on the data, on the image the map shows and the first marker overlaid there;
+     *  Done comes back and recomputes this step as a new version. */
+    function editGatesButton(cell, ctx) {
+        const open = async (e) => {
+            const anchor = e.currentTarget;
+            const at = await lookingAt(cell, ctx);
+            const where = [at.image ? "on " + at.image : "", at.marker ? at.marker + " first" : ""].filter(Boolean).join(", ");
+            const viewable = canView(cell, ctx);
+            const items = [{ label: "Gate in the viewer", icon: "image", hint: where || "On the tissue",
+                disabled: !viewable.ok, title: viewable.ok ? null : viewable.why,
+                onSelect: () => gateInViewer(cell, ctx, at) },
+            { label: "Gate on the data", icon: "sliders", hint: where || "On each marker's histogram",
+                onSelect: () => openGate(cell, ctx, at.marker, { image: at.image, back: cell.id }) }];
+            ctx.menu(anchor, items);
+        };
+        return h("button.sm-emb-btn.sm-emb-gates", { type: "button", "aria-haspopup": "menu",
+            "data-tip": "Change a gate, then recompute these cell types as a new version", onclick: open },
+        icon("sliders", "xs"), h("span", null, "Edit gates"));
+    }
+
+    async function gateInViewer(cell, ctx, at) {
+        const ws = ctx.ws;
+        if (!ws || !ws.openViewer) return;
+        if (ws.flush) await ws.flush();
+        const tool = ctx.tools[cell.tool] || {};
+        ws.openViewer({ tool: "gating", project: at.project || null, marker: at.marker || null, cell: cell.id,
+            cellName: tool.name || "Cell types", note: at.note || null });
+    }
+
+    /** Back from editing gates (the viewer's Done, the Gate step's Done): this step opened and, when the gates
+     *  changed, run again as its next version, its progress saying so. */
+    async function recompute(cellId, ctx) {
+        const nb = ctx.notebook ? ctx.notebook() : ctx.nb;
+        const cell = ((nb && nb.cells) || []).find((c) => c.id === cellId);
+        if (!cell) return;
+        if (cell.collapsed) await ctx.op({ op: "set_collapsed", id: cell.id, collapsed: false });
+        ctx.goStep(cell.id);
+        if (cell.state === "running" || cell.state === "queued") return;
+        const now = cell.version || cell.versions || 1;
+        if (cell.state !== "outdated") {
+            ctx.toast("No gate changed: the cell types stay as v" + now + ".");
+            return;
+        }
+        regating(ctx, cell.id, { version: (cell.versions || 0) + 1, from: (shownRun(cell) || {}).run_id || null, at: Date.now() });
+        ctx.run(cell.id);
+    }
+
+    /** The recompute notes of this notebook's steps, kept for the tab (a reload mid-run keeps the words). */
+    function regating(ctx, cellId, note) {
+        const key = "plexora:scimap-regating:" + ((ctx.nb && ctx.nb.id) || "");
+        let all = {};
+        try { all = JSON.parse(window.sessionStorage.getItem(key) || "{}") || {}; } catch (err) { all = {}; }
+        if (note === undefined) return all[cellId] || null;
+        if (note === null) delete all[cellId];
+        else all[cellId] = note;
+        try { window.sessionStorage.setItem(key, JSON.stringify(all)); } catch (err) { /* the run goes on */ }
+        return note;
+    }
+
+    /** Over a running recompute: what it is doing and as which version. Once it is over, the note goes. */
+    function regateLine(cell, ctx) {
+        const note = regating(ctx, cell.id);
+        if (!note) return null;
+        const busy = cell.state === "running" || cell.state === "queued";
+        if (!busy) {
+            // Before the server says it runs, a moment; after, the run is over.
+            if (Date.now() - (note.at || 0) > 15000 || (shownRun(cell) || {}).run_id !== note.from) regating(ctx, cell.id, null);
+            return null;
+        }
+        return h("p.sm-regate-line", { role: "status" },
+            h("span", null, h("strong", null, "Applying your gates and recomputing the cell types as v" + note.version + "."),
+                " On large images this can take a while."));
     }
 
     /** WP36 (BIOLOGIST-R5-01): the share of a spatial step's labels a neighbor decided, and "Leave
@@ -1952,15 +2126,6 @@ window.ScimapCells = (function () {
         if (tool === "neighborhoods" && body.niches && (body.niches.rows || []).length) out.push(nicheTable(cell, ctx, body.niches));
         if (tool === "cluster" && (body.names || []).length) out.push(namesTable(cell, ctx, body));
         if (body.mapping && body.groups) out.push(mappingTable(cell, ctx, body));
-        const notMet = (body.sure && body.sure.not_met) || [];
-        if (notMet.length) {
-            // Strict rules: the cells a written rule kept from a type, by why and image.
-            const rows = notMet.map((r) => h("tr", null, h("td", null, r.type), h("td.is-muted", null, r.why),
-                h("td.is-muted", null, r.image), h("td.is-num", null, n(r.cells))));
-            out.push(h("div.sm-stack", { style: { maxWidth: "640px" } }, h("span.sm-section-label", null, "Rules not met"),
-                h("table.sm-table", null, h("thead", null, h("tr", null, h("th", null, "Cell type"), h("th", null, "Why"),
-                    h("th", null, "Image"), h("th.is-num", null, "Cells"))), h("tbody", null, rows))));
-        }
         setCsv(cell, ctx, body);
         return h("div.sm-result-body", null, out);
     }
@@ -2032,7 +2197,9 @@ window.ScimapCells = (function () {
             const verdict = r.verdict ? h("span.sm-niche-verdict" + (r.verdict === "Holds up" ? ".is-ok" : ".is-warn"), {
                 "data-tooltip": r.verdict === "Holds up"
                     ? "Stable when regrouped, present in most " + unit + "s" + (niches.testable ? ", and its top cell type comes back " + unit + " after " + unit + "." : ".")
-                    : (r.few_images ? "Present in few " + unit + "s." : "Not stable when regrouped.") + " Check it on the tissue before naming it.",
+                    : (r.few_images ? "Present in only " + r.present + " of " + r.n_images + " " + unit + "s"
+                        + (r.stability === "held" ? ", although it holds together when regrouped." : ".")
+                        : "Not stable when regrouped.") + " Check it on the tissue before naming it.",
             }, r.verdict) : null;
             return h("tr", null,
                 h("td", null, r.id),
@@ -2051,7 +2218,10 @@ window.ScimapCells = (function () {
         const table = h("table.sm-table.sm-niche-table", null,
             h("thead", null, h("tr", null, h("th", null, "Neighborhood"), h("th", null, "Suggested name"), h("th.is-num", null, "Cells"),
                 h("th", { "data-tooltip": "The cell types that set it apart: each one's share in the neighborhood over its share of the " + unit + ", and in how many " + unit + "s it is higher." }, "Defined by"),
-                h("th.is-num", null, "In " + unit + "s"), niches.ran ? h("th", null, "Stable") : null, h("th", null, ""))),
+                h("th.is-num", null, "In " + unit + "s"), niches.ran ? h("th", null, "Stable") : null,
+                // The pill is the two signals together, not a second stability call (owner 2026-12-16): say so.
+                h("th", { "data-tooltip": "Stable and In " + unit + "s read together. Holds up: stable when regrouped and present in most "
+                    + unit + "s. Doubtful: not stable, or present in few " + unit + "s. Blank: the two disagree." }, "Overall"))),
             h("tbody", null, rows));
         const actions = [];
         if (niches.name_offer) {
@@ -2795,9 +2965,12 @@ window.ScimapCells = (function () {
         // Advanced, the footer; a finished step: head, result, footer. A running step: its progress line, then the
         // footer with Stop and the primary saying "Running…", where Run was pressed.
         if (cell.state === "running") {
+            const said = regateLine(cell, ctx);
+            if (said) section.append(said);
             section.append(progress(cell, ctx), runningBar(cell, ctx));
             return section;
         }
+        regateLine(cell, ctx);   // a finished recompute lets its note go
         if (cell.state === "failed") {
             section.append(failure(cell, ctx));
             if (retryInBar(cell, ctx)) section.append(failedBar(cell, ctx));
@@ -2891,5 +3064,6 @@ window.ScimapCells = (function () {
     }
 
     return { render, shownRun, nextSteps, nextPart, statePill, canDelete, deleteButton, openSettings, failure, rulesEditor, scopeWords,
-        nameTable, stepBar, runButton, opensButton, viewTissueButton, actionLabel, cyclePanel, cycleUnder, cycleKeeps, slideBlock };
+        nameTable, stepBar, runButton, opensButton, viewTissueButton, actionLabel, cyclePanel, cycleUnder, cycleKeeps, slideBlock,
+        recompute, regating, editGatesButton, fieldNote };
 })();

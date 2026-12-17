@@ -22,6 +22,13 @@ images.build maps a piece to its project from there.
 
 Undoing the split (pieces of one sample again) deletes the projects made here,
 and only those.
+
+The gates set on a piece outlive its project (owner, 2026-12-16): deleting a notebook deleted its pieces'
+projects and every gate set on them, and a new notebook on the same data made the pieces again with none.
+Before a piece project is deleted its gates are kept (`keep_gates`, `<data root>/.gating/pieces/`), with the
+scale they were set on and the piece's footprint; a piece made again under that name takes them back
+(`restore_gates`) when it is the same piece: the same scale, nearly the same cells and the same footprint
+(a new split can number its pieces differently).
 """
 
 from __future__ import annotations
@@ -109,6 +116,104 @@ def _dataset_for(document, projects) -> None:
         api.update_dataset(held["id"], projects=members)
 
 
+# -- the gates a piece's project held --------------------------------------------------------------------
+
+
+def _kept_path(name):
+    from plexora import paths
+
+    safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
+    return paths.data_root() / ".gating" / "pieces" / f"{safe}.json"
+
+
+def _footprint(table, x, y) -> dict | None:
+    """`{cells, box: [x0, x1, y0, y1]}` of a piece's table, or None when it cannot be read."""
+    import polars as pl
+
+    try:
+        frame = pl.read_csv(str(table), columns=[x, y])
+        return {"cells": int(frame.height), "box": [float(frame[x].min()), float(frame[x].max()),
+                                                    float(frame[y].min()), float(frame[y].max())]}
+    except Exception:  # noqa: BLE001 -- no footprint: nothing is restored on it
+        return None
+
+
+def _same_piece(a, b) -> bool:
+    """Two footprints of one piece: cells within 2% and boxes overlapping by 90% of their union."""
+    if not a or not b or not a.get("cells") or not b.get("cells"):
+        return False
+    if abs(a["cells"] - b["cells"]) > 0.02 * max(a["cells"], b["cells"]):
+        return False
+    (ax0, ax1, ay0, ay1), (bx0, bx1, by0, by1) = a["box"], b["box"]
+    w, h = min(ax1, bx1) - max(ax0, bx0), min(ay1, by1) - max(ay0, by0)
+    inter = max(w, 0.0) * max(h, 0.0)
+    union = (ax1 - ax0) * (ay1 - ay0) + (bx1 - bx0) * (by1 - by0) - inter
+    return union > 0 and inter / union >= 0.9
+
+
+def keep_gates(name) -> dict:
+    """Keep piece project `name`'s gates before it is deleted. Returns `{marker: [low, high]}` kept, `{}` when
+    it has none. Never raises."""
+    import json
+    import time
+
+    from plexora import api
+    from plexora.plugins.gating.server import model, propagate
+
+    try:
+        ds = api.project_data(name)
+        gates = {str(m): [float(lo), float(hi)] for m, (lo, hi) in model.active_gates(ds).items()} \
+            if model.gate_rows(ds) else {}
+        if not gates:
+            return {}
+        info = api.project_info(name)
+        roles = info.get("roles") or {}
+        table = info.get("table") or info.get("src") or ""  # a table project's CSV is its `src`
+        footprint = _footprint(table, roles.get("x"), roles.get("y")) \
+            if roles.get("x") and roles.get("y") else None
+        path = _kept_path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"project": name, "gates": gates, "scale": propagate._scale(name),
+                                    "footprint": footprint, "at": time.time()}, indent=1), encoding="utf-8")
+        return gates
+    except Exception:  # noqa: BLE001 -- the delete goes on; said in the log
+        log.warning("the gates of %s were not kept", name, exc_info=True)
+        return {}
+
+
+def restore_gates(name, table, x, y) -> dict:
+    """Put back the gates kept for piece project `name` (`keep_gates`) when it is the same piece on the same
+    scale. Returns `{marker: [low, high]}` restored; the kept record goes once used. Never raises."""
+    import json
+
+    from plexora import api
+    from plexora.plugins.gating.server import model, propagate
+
+    path = _kept_path(name)
+    if not path.is_file():
+        return {}
+    try:
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        if kept.get("scale") != propagate._scale(name):
+            log.info("gates kept for %s were set on another scale; not restored", name)
+            return {}
+        if not _same_piece(kept.get("footprint"), _footprint(table, x, y)):
+            log.info("gates kept for %s belong to another piece of that name; not restored", name)
+            return {}
+        ds = api.project_data(name)
+        have = set(propagate._edges(ds))
+        done = {}
+        for marker, (low, high) in (kept.get("gates") or {}).items():
+            if marker in have:
+                model.set_gate(ds, marker, low, high)
+                done[marker] = [low, high]
+        path.unlink(missing_ok=True)
+        return done
+    except Exception:  # noqa: BLE001 -- the piece stands with its copied gates
+        log.warning("the gates kept for %s were not restored", name, exc_info=True)
+        return {}
+
+
 def make(document, work, renamed, *, say=None) -> dict:
     """`{piece: project}` for every piece in `renamed` (`{piece: parent value}`): its project, made now when it
     has none yet. A piece whose image has no project, or whose project cannot be copied, is left out (said in
@@ -172,6 +277,10 @@ def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
                 match_scale(name, project)
             except Exception:  # noqa: BLE001 -- the piece stands; the viewer asks how to read its values
                 log.warning("the scale of %s was not matched to %s", name, project, exc_info=True)
+            # The gates set on this piece before its project was deleted (a notebook deleted and made again).
+            back = restore_gates(name, table, x_column, y_column)
+            if back:
+                say(f"Restored {len(back)} gate{'s' if len(back) != 1 else ''} set on {piece} before")
             out[piece] = name
             made.append(name)
         except Exception:  # noqa: BLE001 -- the split stands; the piece stays on its image's project
@@ -288,6 +397,7 @@ def remove(projects) -> list:
     for name in projects:
         if name not in have:
             continue
+        keep_gates(name)  # a piece made again under this name takes them back (restore_gates)
         try:
             api.delete_project(name)
             gone.append(name)

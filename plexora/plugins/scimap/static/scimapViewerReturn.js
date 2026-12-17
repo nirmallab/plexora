@@ -21,6 +21,8 @@
     const DRAW_KEY = "plexora:scimap-draw";
     // Left by the notebook on its way to gate here (scimapWorkspace.noteGating): Done goes back.
     const GATING_KEY = "plexora:scimap-gating";
+    // Read by the notebook on the way back (scimapWorkspace.afterRegate): the Cell types step to recompute.
+    const REGATE_KEY = "plexora:scimap-regate";
     const ANNOTATION = "scimap";
 
     function url(path) {
@@ -202,7 +204,8 @@
         back.type = "button";
         back.className = "sm-r-back";
         back.innerHTML = gating ? "<span>Done</span>" : BACK + "<span>Back to analysis</span>";
-        if (gating) back.title = "Back to the notebook" + (overlay.stage ? ", gating done" : "");
+        if (gating) back.title = overlay.cell ? "Back to the notebook, to recompute the cell types with these gates"
+            : "Back to the notebook" + (overlay.stage ? ", gating done" : "");
         back.addEventListener("click", async () => {
             if (gating) {
                 back.disabled = true;
@@ -691,8 +694,13 @@
         try { gating = JSON.parse(window.sessionStorage.getItem(GATING_KEY) || "null"); } catch (err) { gating = null; }
         if (gating && (gating.projects || []).indexOf(here) >= 0 && Date.now() - (gating.at || 0) < 6 * 60 * 60 * 1000) {
             card({ kind: "gating", notebook_id: gating.notebook_id, stage: gating.stage, title: "Gating",
-                rest: " · for " + (gating.title || "the notebook") + (gating.step ? ", step " + gating.step : "") +
-                    ". Your gates go back with you." }, true);
+                cell: gating.cell || null,
+                rest: gating.cell
+                    ? " · for " + (gating.cell_name || "Cell types") + " in " + (gating.title || "the notebook") +
+                        ". Done recomputes the cell types with your gates."
+                    : " · for " + (gating.title || "the notebook") + (gating.step ? ", step " + gating.step : "") +
+                        ". Your gates go back with you." }, true);
+            if (gating.marker && gating.marker_project === here) openMarker(gating);
             return;
         }
         let overlay = null;
@@ -714,6 +722,13 @@
      *  Next moves on. The way back works whatever the server says; the step's own Done gating is there too. */
     async function gatingDone(overlay) {
         try { window.sessionStorage.removeItem(GATING_KEY); } catch (err) { /* it expires */ }
+        if (overlay.cell && overlay.notebook_id) {
+            // From a Cell types step's Edit gates: the notebook recomputes that step (scimapWorkspace.afterRegate).
+            try {
+                window.sessionStorage.setItem(REGATE_KEY, JSON.stringify({ notebook_id: overlay.notebook_id,
+                    cell: overlay.cell, at: Date.now() }));
+            } catch (err) { /* the step says its gates changed; Rerun is there */ }
+        }
         if (!overlay.stage || !overlay.notebook_id) return;
         try {
             await fetch(url("/plugins/scimap/api/notebooks/" + encodeURIComponent(overlay.notebook_id) + "/workflow"), {
@@ -721,6 +736,26 @@
                 body: JSON.stringify({ ops: [{ op: "done", stage: overlay.stage }] }),
             });
         } catch (err) { /* the notebook's Next still offers Done gating */ }
+    }
+
+    /** The gate Edit gates asked for (the first marker overlaid on the notebook's map), opened once on the image
+     *  it was asked for: Thresholding's own marker setter, through the bridge, as an agent's set_active_marker. */
+    async function openMarker(gating) {
+        try {
+            const kept = Object.assign({}, gating, { marker: null, marker_project: null });
+            window.sessionStorage.setItem(GATING_KEY, JSON.stringify(kept));
+        } catch (err) { /* it is asked again on this image only */ }
+        if (!(await whenReady(30000))) return;
+        // The tool opens with the page (?tool=gating) but a moment after it is ready.
+        for (let i = 0; i < 40; i += 1) {
+            try {
+                await window.PlexoraAgentBridge.run("set_active_marker", { marker: gating.marker });
+                return;
+            } catch (err) {
+                if (/not a marker Thresholding can gate/.test(String(err && err.message))) return;
+                await new Promise((r) => setTimeout(r, 400));
+            }
+        }
     }
 
     /** Cell Explorer may put back the project's own column once it has finished loading, after the first ask: a
