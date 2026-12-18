@@ -188,6 +188,7 @@ window.ScimapApi = (function () {
         stability: (id, cid, compute) => request(compute ? "POST" : "GET", cell(id, cid) + "/stability", compute ? {} : undefined),
         // Check quality's QC review (server: qcreview.py).
         review: (id, cid) => request("GET", cell(id, cid) + "/review"),
+        qualityPlan: (id, cid) => request("GET", cell(id, cid) + "/quality_plan"),
         reviewDistribution: (id, cid, finding, image) => request("GET", cell(id, cid) + "/review/distribution?finding="
             + encodeURIComponent(finding) + (image ? "&image=" + encodeURIComponent(image) : "")),
         reviewMapUrl: (id, cid, finding, image, size, runId, through) => url(cell(id, cid) + "/review/map.png?finding="

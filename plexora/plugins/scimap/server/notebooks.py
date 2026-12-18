@@ -1498,6 +1498,15 @@ def review_status(document, cell) -> dict | None:
     flagged = _flagged_count(document, run)
     if flagged is not None:
         out["flagged"] = flagged
+    # Each check with what it flagged, once the run's ledger is built (at the end of the run).
+    try:
+        from plexora.plugins.scimap.server import qcreview
+
+        checks = qcreview.kept_checks(document.get("id"), document, cell, run) if document.get("id") else None
+    except Exception:  # noqa: BLE001 -- the card shows the total without the checks
+        checks = None
+    if checks:
+        out["checks"] = checks
     return out
 
 
@@ -2146,6 +2155,39 @@ def flags_ignored(document, cell) -> bool:
         return False
     label = (run.get("effective") or {}).get("label")
     return not (label and _leave_out_step(document, label, cell["id"]) is not None)
+
+
+_QUALITY_PLANS: dict = {}
+
+
+def quality_plan(notebook_id, cell_id) -> dict:
+    """What a Check quality step would run on this data, for its card before the run: `{checks: [{key, title,
+    text}], order: [key], slide: bool}`, the checks in the review's order and `order` the order they run in. Planned only (nothing runs); kept per settings and
+    working file. `checks` is empty when the data is not prepared or the plan cannot be made yet."""
+    import json
+
+    document = store.load(notebook_id)
+    cell = _find(document, cell_id)
+    if cell.get("tool") != "quality":
+        raise RunError("invalid_input", "Only a Check quality step has checks to list.")
+    work = work_for(document, cell_id)
+    if not work.get("exists"):
+        return {"checks": [], "order": [], "slide": False}
+    params = {**tools.ran_on(cell), **(cell.get("params") or {})}
+    key = (notebook_id, cell_id, json.dumps(params, sort_keys=True, default=str), work.get("mtime"),
+           json.dumps((document.get("context") or {}).get("projects") or [], sort_keys=True, default=str))
+    if key in _QUALITY_PLANS:
+        return _QUALITY_PLANS[key]
+    try:
+        effective = tools.effective("quality", params, work, document, cell_id)
+    except Exception:  # noqa: BLE001 -- the card lists nothing; the run says what is missing
+        return {"checks": [], "order": [], "slide": False}
+    out = {"checks": tools.quality_steps(effective), "order": tools.quality_run_order(effective),
+           "slide": bool(((effective.get("checks") or {}).get("slide")))}
+    if len(_QUALITY_PLANS) > 64:
+        _QUALITY_PLANS.clear()
+    _QUALITY_PLANS[key] = out
+    return out
 
 
 def _flagged_count(document, run) -> int:
@@ -3064,6 +3106,15 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
             _build_figures(notebook_id, cell_id)
     except Exception:  # noqa: BLE001 -- drawn on demand instead
         pass
+    if effective.get("check"):
+        # Check quality: the review's ledger now, so the card counts per check and the review opens at once.
+        try:
+            from plexora.plugins.scimap.server import qcreview
+
+            qcreview.prewarm(notebook_id, cell_id)
+        except Exception:  # noqa: BLE001 -- built when the review opens instead
+            import logging
+            logging.getLogger(__name__).warning("QC review ledger after the run failed", exc_info=True)
     _notify(notebook_id, effective.get("label"))
     return {"run_id": run_id}
 
@@ -3084,6 +3135,7 @@ def _calls(work, effective, document, run_id, job, calls_made):
             raise runner.Cancelled()
         index += 1
         job.say(f"Running {step['key']}")
+        job.quality_check = step.get("check")
         try:
             with _progress_step(step["key"], index, calls):
                 ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
@@ -3112,6 +3164,7 @@ def _calls(work, effective, document, run_id, job, calls_made):
             job.say(VIEWER_SAVED if took else VIEWER_REFUSED)
     refused_all(receipts)
     index += 1
+    job.quality_check = effective.get("check")
     with _progress_step(effective["key"], index, calls):
         outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
                                   label=effective.get("label"), say=job.say, run_id=run_id,
@@ -3126,6 +3179,7 @@ def _calls(work, effective, document, run_id, job, calls_made):
             raise runner.Cancelled()
         index += 1
         job.say(f"Running {step['key']}")
+        job.quality_check = step.get("check")
         try:
             with _progress_step(step["key"], index, calls):
                 ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),

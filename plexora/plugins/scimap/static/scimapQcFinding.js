@@ -452,7 +452,7 @@ window.ScimapQcFinding = (function () {
         updaters.push(paintStatus);
         const head = h("header.sm-qr-fhead", null,
             h("div.sm-qr-fhead-row", null, h("h2.sm-qr-ftitle", null, f.title), status),
-            h("p.sm-qr-short", null, f.short || ""),
+            h("p.sm-qr-short", null, isCycles && window.ScimapQcCycles ? window.ScimapQcCycles.EXPLAIN : f.short || ""),
             changedIds.has(f.id) ? h("p.sm-qr-changed", { role: "note" }, icon("info", "xs"),
                 "Flags changed since your last review: decide again.") : null);
 
@@ -532,65 +532,24 @@ window.ScimapQcFinding = (function () {
             });
         }
 
-        let cycleNode = null, cyc = null, cycTimer = 0;
-        const cycInfo = isCycles && ledger.cycles ? ledger.cycles.panel || null : null;
-        // The images "Remove samples" leaves out at a cycle (scimapCells.cycleUnder), sorted for comparing.
-        const underAt = (through) => (cycInfo && window.ScimapCells && window.ScimapCells.cycleUnder
-            ? window.ScimapCells.cycleUnder(cycInfo, through).map(String).sort() : []);
-        const sameList = (a, b) => JSON.stringify(a.slice().sort()) === JSON.stringify(b.slice().sort());
-        // A sample column with 2 to 8 groups among the cycle panel's images: what each choice leaves per group.
-        function cycleGroups() {
-            const names = ((cycInfo && cycInfo.images) || []).map((i) => String(i.image));
-            for (const s of S.data.samples || []) {
-                const values = {};
-                names.forEach((name) => { const v = (s.values || {})[name]; if (v !== undefined && v !== null && v !== "") values[name] = String(v); });
-                const groups = Array.from(new Set(Object.values(values))).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-                if (groups.length >= 2 && groups.length <= 8) return { column: s.column, values, names: groups };
-            }
-            return null;
-        }
-        function cyclePanel() {
-            const panel = cycInfo;
-            if (!panel || !window.ScimapCells || !window.ScimapCells.cyclePanel) return null;
-            cyc = { info: panel, through: M().throughOf(ledger, S.decisions), on: true, out: new Set(M().outOf(ledger, S.decisions)),
-                kept: M().choice(S.decisions, f) === "keep", groups: cycleGroups(),
-                imageColumn: S.data.image_column, listeners: [], width: 960, height: 200 };
-            return window.ScimapCells.cyclePanel(cyc, api.ctx(), () => {
-                clearTimeout(cycTimer);
-                cycTimer = setTimeout(() => {
-                    const made = S.decisions[f.id] || {};
-                    const before = M().throughOf(ledger, S.decisions);
-                    let out = Array.from(cyc.out).map(String).sort();
-                    // Removing samples follows the cycle: at a new cycle, the images under the line at that one.
-                    if (cyc.through !== before && out.length && sameList(out, underAt(before))) out = underAt(cyc.through);
-                    const same = Number(made.through) === cyc.through && sameList((made.out || []).map(String), out);
-                    if (!same) api.decide(f.id, { through: cyc.through, out });
-                }, 260);
-            });
-        }
+        // Lost across cycles: its own decision and evidence (scimapQcCycles.js); the map follows its setting.
+        const cycEvidence = isCycles && window.ScimapQcCycles ? window.ScimapQcCycles.evidence(api, f) : null;
         if (isCycles) {
-            cycleNode = cyclePanel();
+            const setting = () => JSON.stringify([M().throughOf(ledger, S.decisions), M().outOf(ledger, S.decisions),
+                M().lostOf(S.decisions)]);
+            let seen = setting();
             updaters.push(() => {
-                if (!cyc) return;
-                const through = M().throughOf(ledger, S.decisions);
-                const out = M().outOf(ledger, S.decisions).slice().sort();
-                const kept = M().choice(S.decisions, f) === "keep";
-                if (through !== cyc.through || kept !== cyc.kept || JSON.stringify(out) !== JSON.stringify(Array.from(cyc.out).sort())) {
-                    const fresh = cyclePanel();
-                    if (fresh && cycleNode) cycleNode.replaceWith(fresh);
-                    cycleNode = fresh;
-                    drawMap();
-                }
+                const now = setting();
+                if (cycEvidence) cycEvidence.update();
+                if (now !== seen) { seen = now; drawMap(); }
             });
         }
 
-        const howMuch = section("how", "How much",
+        const howMuch = cycEvidence ? cycEvidence.node : section("how", "How much",
             tiles,
-            isCycles ? (cycleNode || h("p.sm-qr-empty", null, "The cycle tables were not kept for this run."))
-                : f.measure ? h("div.sm-qr-dist-wrap", null, scopeControl ? h("div.sm-qr-dist-tools", null, scopeControl.node) : null, dist) : null,
-            isCycles ? h("p.sm-qr-note", null, "Markers after the cycle kept through are dropped. The cells lost before it are removed,"
-                + " or with Remove samples the images that lost the most go whole.") : null);
-        updaters.push(paintTiles);
+            isCycles ? h("p.sm-qr-empty", null, "The cycle tables were not kept for this run.")
+                : f.measure ? h("div.sm-qr-dist-wrap", null, scopeControl ? h("div.sm-qr-dist-tools", null, scopeControl.node) : null, dist) : null);
+        if (!cycEvidence) updaters.push(paintTiles);
 
         // -- where
         // A map that zooms (the GPU, ScimapQcMap) where the browser draws WebGL2, over the image when one is linked;
@@ -714,8 +673,13 @@ window.ScimapQcFinding = (function () {
             const through = isCycles ? M().throughOf(ledger, S.decisions) : null;
             const fresh = shownImage !== want;
             if (fresh) mapWait.hidden = false;
-            Promise.all([api.points(want), api.flags(f.id, want, through)]).then(([xy, lit]) => {
+            Promise.all([api.points(want), api.flags(f.id, want, through)]).then(([xy, lost]) => {
                 if (ask !== mapAsk) return;
+                // The flags read the cells lost before the cycle; an image left out loses every cell, and with the
+                // lost-cells tick off none of an image kept leaves.
+                let lit = lost;
+                if (isCycles && M().outOf(ledger, S.decisions).includes(want)) lit = new Uint8Array(lost.length).fill(1);
+                else if (isCycles && !M().lostOf(S.decisions)) lit = new Uint8Array(lost.length);
                 mapWait.hidden = true;
                 baseLit = lit;
                 if (fresh) {
@@ -870,64 +834,13 @@ window.ScimapQcFinding = (function () {
 
         // -- decision: first on the page, a card tinted by where it stands, the choice before the evidence
         const nb = api.neighbors(f.id);
-        const label = (id) => (id === "overview" ? "Overview" : id === "summary" ? "Summary" : api.title(id));
+        const label = (id) => (id === "summary" ? "Summary" : api.title(id));
         const noun = f.unit === "images" ? "images" : "cells";
-        // The cycles finding removes in one of two ways, each a card under the question (remove the lost cells, or the
-        // images that lost the most), with Keep every cycle beside the question.
-        const cycOptions = !!cycInfo && !!window.ScimapCells && !!window.ScimapCells.cycleKeeps;
-        const options = cycOptions ? [["keep", "Keep every cycle", "check"]]
-            : [["exclude", isCycles ? "Exclude the lost cells" : "Exclude these " + noun, "minus"],
-                ["keep", isCycles ? "Keep every cycle" : "Keep them", "check"]];
+        const options = [["exclude", isCycles ? "Exclude the lost cells" : "Exclude these " + noun, "minus"],
+            ["keep", isCycles ? "Keep every cycle" : "Keep them", "check"]];
         const buttons = options.map(([value, text, glyph]) => h("button.sm-qr-choice.is-" + value, { type: "button", role: "radio",
-            onclick: () => api.decide(f.id, Object.assign({ choice: value },
-                isCycles && value === "exclude" && (S.decisions[f.id] || {}).through === undefined ? { through: M().throughOf(ledger, S.decisions) } : {})) },
-        icon(glyph, "xs"), h("span", null, text)));
-        const group = h("div.sm-qr-choices", { role: cycOptions ? "group" : "radiogroup", "aria-label": "Decision on " + f.title }, buttons);
-        const cycMode = () => (M().choice(S.decisions, f) === "exclude" ? (M().outOf(ledger, S.decisions).length ? "samples" : "cells") : null);
-        const cycCards = cycOptions ? h("div.sm-qr-cyc-options", { role: "radiogroup", "aria-label": "What to remove" }) : null;
-        const paintCycCards = () => {
-            if (!cycCards) return;
-            const C = window.ScimapCells;
-            const through = M().throughOf(ledger, S.decisions);
-            const mode = cycMode();
-            const out = M().outOf(ledger, S.decisions).map(String);
-            const under = underAt(through);
-            const markers = (ledger.markers || []).length;
-            const line = Math.round(100 * Number(cycInfo.image_out !== undefined ? cycInfo.image_out : 0.7));
-            const p = Math.max(0, (cycInfo.cycles || []).findIndex((c) => c.index === through));
-            const sorted = (cycInfo.images || []).slice().sort((a, b) => a.kept[p] - b.kept[p]);
-            // What the choice keeps, said as kept (owner 2026-12-11: a bare "73.7% of cells" read as removed). The share
-            // weighs each image by its cells; the bars below are one per image, so the counts carry the weighting.
-            const short = (v) => (window.ScimapFormat && window.ScimapFormat.short ? window.ScimapFormat.short(v) : n(Math.round(v)));
-            const keepsWords = (k) => "Kept: " + k.images + " of " + k.of_images + " images · " + short(k.cells) + " of "
-                + short(k.of_cells) + " cells (" + api.share(k.cells, k.of_cells) + ")"
-                + (markers ? " · " + k.markers + " of " + k.of_markers + " markers" : "");
-            const option = (id, title, gone, said, disabled) => {
-                const on = mode === id;
-                const k = C.cycleKeeps(cycInfo, through, gone, markers);
-                const left = new Set(gone);
-                return h("button.sm-qr-cyc-opt" + (on ? ".is-on" : ""), { type: "button", role: "radio", "aria-checked": String(on), disabled,
-                    onclick: () => api.decide(f.id, { choice: "exclude", through, out: id === "samples" ? gone : [] }) },
-                h("span.sm-qr-cyc-opt-title", null, icon("minus", "xs"), h("span", null, title)),
-                h("span.sm-qr-cyc-opt-counts", null, keepsWords(k)),
-                h("span.sm-qr-cyc-opt-said", null, said),
-                h("span.sm-qr-cyc-cols", { "aria-hidden": "true" }, sorted.map((img) => left.has(String(img.image))
-                    ? h("span.sm-qr-cyc-col.is-out")
-                    : h("span.sm-qr-cyc-col", null, h("span.sm-qr-cyc-col-kept", { style: { height: (100 * img.kept[p]).toFixed(1) + "%" } })))));
-            };
-            const byHand = mode === "samples" && !sameList(out, under);
-            const gone = mode === "samples" ? out : under;
-            cycCards.textContent = "";
-            cycCards.append(...[
-                option("cells", "Remove cells", [], "Every image stays. The cells that lost their nucleus by cycle " + through + " are removed.", false),
-                imageNames.length < 2 ? null : option("samples", "Remove samples", gone,
-                    byHand ? plural(gone.length, "image") + " left out by hand. The lost cells in the rest are removed too."
-                        : gone.length ? plural(gone.length, "image") + " keeping under " + line + "% of their cells by cycle " + through
-                            + " left out. The lost cells in the rest are removed too."
-                            : "No image keeps under " + line + "% of its cells by cycle " + through + ": nothing to leave out.",
-                    !gone.length)].filter(Boolean));
-        };
-        updaters.push(paintCycCards);
+            onclick: () => api.decide(f.id, { choice: value }) }, icon(glyph, "xs"), h("span", null, text)));
+        const group = h("div.sm-qr-choices", { role: "radiogroup", "aria-label": "Decision on " + f.title }, buttons);
         const kicker = h("span.sm-qr-dc-kicker");
         const question = h("strong.sm-qr-dc-q");
         const suggestion = h("p.sm-qr-suggest");
@@ -940,12 +853,10 @@ window.ScimapQcFinding = (function () {
             const c = M().choice(S.decisions, f);
             const by = (S.decisions[f.id] || {}).by === "suggestion" ? " · the suggestion" : "";
             card.dataset.state = c === "exclude" ? "out" : c === "keep" ? "kept" : "open";
-            kicker.textContent = c === "exclude" ? (cycOptions ? "Decided: remove " + cycMode() : "Decided: excluded") + by
+            kicker.textContent = c === "exclude" ? "Decided: excluded" + by
                 : c === "keep" ? "Decided: kept" + by : "Your decision";
             const k = stats().flagged;
-            question.textContent = cycOptions && imageNames.length >= 2
-                ? "Keep markers through cycle " + M().throughOf(ledger, S.decisions) + ": remove the lost cells, or the images that lost the most?"
-                : isCycles ? "Keep markers through cycle " + M().throughOf(ledger, S.decisions) + " and remove the cells lost before it?"
+            question.textContent = isCycles ? "Keep markers through cycle " + M().throughOf(ledger, S.decisions) + " and remove the cells lost before it?"
                 : f.unit === "images" ? ((m) => (m === 1 ? "Leave this image" : "Leave these " + plural(m, "image")) + " out of the analysis?")(
                     Object.keys(stats().images).filter((i) => stats().images[i]).length)
                     : "Leave these " + n(k) + " " + (k === 1 ? "cell" : "cells") + " out of the analysis?";
@@ -953,7 +864,7 @@ window.ScimapQcFinding = (function () {
             suggestion.textContent = "";
             const sugOut = isCycles && ledger.cycles ? (ledger.cycles.suggest_out || []).map(String) : [];
             const what = isCycles && f.suggest === "exclude"
-                ? (cycOptions ? (sugOut.length ? "remove samples" : "remove cells") : "exclude") + ", keeping cycles through " + ledger.cycles.suggest_through
+                ? "exclude, keeping cycles through " + ledger.cycles.suggest_through
                 : f.suggest || "keep";
             // Taking the cycles suggestion takes its cycle and its images too, not only its choice.
             const take = isCycles && f.suggest === "exclude" ? { choice: "exclude", through: ledger.cycles.suggest_through, out: sugOut }
@@ -1003,13 +914,16 @@ window.ScimapQcFinding = (function () {
             card.append(h("div.sm-qr-dc-main", null, h("div.sm-qr-dc-text", null, h("span.sm-qr-dc-kicker", null, "Nothing to decide"),
                 h("strong.sm-qr-dc-q", null, "No cell has this flag in this run.")), onward));
         } else {
-            // cycCards is null on every finding but the cycles one: Element.append would write it as "null".
-            card.append(...[h("div.sm-qr-dc-main", null, h("div.sm-qr-dc-text", null, kicker, question), group), cycCards,
+            card.append(...[h("div.sm-qr-dc-main", null, h("div.sm-qr-dc-text", null, kicker, question), group),
                 h("div.sm-qr-dc-details", null, suggestion, impactLine, fragmentSize(api, f),
                     f.other ? h("p.sm-qr-other", null, icon("search", "xs"), h("span", null, h("strong", null, "What else it could be: "), f.other)) : null,
                     h("div.sm-qr-dc-foot", null, refine, h("span.sm-spacer"), onward))].filter(Boolean));
         }
-        const decision = card;
+        // Lost across cycles: the decision is its three settings (scimapQcCycles.js), on top as on every finding.
+        const cycDecision = isCycles && !none && window.ScimapQcCycles
+            ? window.ScimapQcCycles.decision(api, f, { next: nb.next, label }) : null;
+        if (cycDecision) updaters.push(cycDecision.update);
+        const decision = cycDecision ? cycDecision.node : card;
 
         // -- what it is, folded
         const facts = [["What it is", f.what], ["The rule", f.rule], ["Usual cause", f.cause]].filter(([, v]) => v);
@@ -1024,7 +938,7 @@ window.ScimapQcFinding = (function () {
         h("span.sm-qr-way-text", null, h("span.sm-qr-way-kicker", null, side === "prev" ? "Previous" : "Next"),
             h("span.sm-qr-way-title", null, label(route))),
         side === "next" ? h("span.sm-qr-way-arrow", { "aria-hidden": "true" }, icon("chevR")) : null);
-        const nav = h("nav.sm-qr-nav", { "aria-label": "Findings" }, way(nb.prev, "prev"), way(nb.next, "next"));
+        const nav = h("nav.sm-qr-nav", { "aria-label": "Findings" }, nb.prev ? way(nb.prev, "prev") : h("span"), way(nb.next, "next"));
 
         // A finding that flags no cell still shows its map and cells: after a cut-off moves, they are how one sees
         // what the new line would leave.

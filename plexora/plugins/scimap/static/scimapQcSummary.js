@@ -1,11 +1,11 @@
-// SCIMAP notebook: the QC review's first and last pages (ScimapQc).
+// SCIMAP notebook: the QC review's last page (ScimapQc).
 //
-// Overview (detection): every finding in one table, grouped by where the problem comes from, with its size and
-// where the review stands; the notes about the dataset that are not cell decisions below.
-// Summary (final review): what the decisions change, before and after, per image, per sample group, per cell
-// type; which findings overlap; what is left to decide; what Apply does; Apply.
+// Summary (final review): what the decisions change, before and after; every check with its findings, what each
+// found and the decision made, a row a way back to it; what is left to decide; which findings overlap; per image,
+// per sample group, per cell type; the notes about the dataset that are not cell decisions; what Apply does; Apply.
+// (The Overview that opened the review went with the stepper, 2026-12-18: the review opens on the first check.)
 //
-// ScimapQcSummary.overview(api) -> { node, update() }   ScimapQcSummary.summary(api) -> { node, update() }
+// ScimapQcSummary.summary(api) -> { node, update() }
 window.ScimapQcSummary = (function () {
     "use strict";
 
@@ -52,61 +52,11 @@ window.ScimapQcSummary = (function () {
         return { node, update };
     }
 
-    // -- Overview ---------------------------------------------------------------------------------------------
-
-    function overview(api) {
-        const S = api.S;
-        const ledger = S.ledger;
-        const images = (ledger.image_order || ledger.images || []).length;
-        return page("sm-qr-overview", () => {
-            const imp = S.imp;
-            const list = ledger.findings || [];
-            const left = M().undecided(ledger, S.decisions).length;
-            const lead = h("header.sm-qr-fhead", null,
-                h("h2.sm-qr-ftitle", null, "What Check quality found"),
-                h("p.sm-qr-lead", null,
-                    h("strong", null, plural(imp.any, "cell") + " carry at least one flag"),
-                    " (" + api.share(imp.any, imp.n) + " of " + n(imp.n) + ")",
-                    imp.multi ? " · " + plural(imp.multi, "cell") + " carry two or more, counted once" : "",
-                    edgeKept(list) ? " · edge cells included" : ""),
-                h("p.sm-qr-short", null, left === list.length - S.empty.size
-                    ? "Open each finding, then keep or exclude it. Nothing changes until Apply."
-                    : left ? left + " of " + (list.length - S.empty.size) + " findings to decide." : "All decided. The Summary shows what Apply does."));
-            const groups = (S.data.groups || []).map((g) => {
-                const mine = list.filter((f) => f.group === g.key);
-                if (!mine.length) return null;
-                const rows = mine.map((f) => {
-                    const s = imp.findings[f.id] || { flagged: 0, images: {} };
-                    const where = Object.keys(s.images).filter((k) => s.images[k]).length;
-                    return h("button.sm-qr-orow" + (S.empty.has(f.id) ? ".is-none" : ""), { type: "button", role: "row", onclick: () => api.go(f.id) },
-                        h("span.sm-qr-ocell.is-mark", { role: "cell" }, mark(api, f)),
-                        h("span.sm-qr-ocell.is-name", { role: "cell" }, h("strong", null, f.title), h("span.sm-qr-oshort", null, f.short || "")),
-                        h("span.sm-qr-ocell.is-n", { role: "cell" }, n(s.flagged)),
-                        h("span.sm-qr-ocell.is-share", { role: "cell" }, bar(s.flagged, imp.n, "is-flag"), h("span", null, api.share(s.flagged, imp.n))),
-                        images > 1 ? h("span.sm-qr-ocell.is-images", { role: "cell" }, where + " / " + images) : null,
-                        h("span.sm-qr-ocell.is-suggest", { role: "cell" }, S.empty.has(f.id) ? null
-                            : h("span.sm-qr-chip.is-" + (f.suggest || "keep"), null, suggestWord(f, ledger))),
-                        h("span.sm-qr-ocell.is-state", { role: "cell" }, word(api, f)),
-                        icon("chevR", "xs"));
-                });
-                return h("section.sm-qr-ogroup", { role: "table", "aria-label": g.title },
-                    h("div.sm-qr-ohead", { role: "row" },
-                        h("span.sm-qr-ocell.is-mark"), h("span.sm-qr-ocell.is-name", { role: "columnheader" }, g.title),
-                        h("span.sm-qr-ocell.is-n", { role: "columnheader" }, "Cells"),
-                        h("span.sm-qr-ocell.is-share", { role: "columnheader" }, "Share"),
-                        images > 1 ? h("span.sm-qr-ocell.is-images", { role: "columnheader" }, "Images") : null,
-                        h("span.sm-qr-ocell.is-suggest", { role: "columnheader" }, "Suggested"),
-                        h("span.sm-qr-ocell.is-state", { role: "columnheader" }, "Decision"), h("span")),
-                    rows);
-            });
-            return [lead, ...groups, notes(api)];
-        });
-    }
-
-    /** Edge cells measured but not written as flagged (the step's edge setting off): the step's card counts fewer. */
-    function edgeKept(list) {
-        const edge = list.find((f) => f.id === "edge");
-        return !!edge && edge.suggest !== "exclude";
+    /** The cycles decision in words: the cycles kept, the images left out, whether the lost cells go. */
+    function cyclesWords(ledger, decisions) {
+        const out = M().outOf(ledger, decisions);
+        return "cycles 1–" + M().throughOf(ledger, decisions) + (out.length ? " · " + plural(out.length, "image") + " excluded" : "")
+            + (M().lostOf(decisions) ? " · lost cells removed" : " · lost cells kept");
     }
 
     /** What the run says about the dataset that is not a decision about cells. */
@@ -162,8 +112,8 @@ window.ScimapQcSummary = (function () {
                         h("span.sm-muted", null, " · suggested: " + suggestWord(f, ledger).toLowerCase()));
                 }))) : null;
 
-            // Decisions
-            const rows = list.map((f) => {
+            // Decisions, by check: a head row per check, then its findings
+            const row = (f) => {
                 const s = imp.findings[f.id] || { flagged: 0, added: 0, already: 0 };
                 const c = M().choice(S.decisions, f);
                 const effect = c === "exclude" ? (s.added ? n(s.added) + " would return if kept" : "every cell also excluded by another")
@@ -173,15 +123,22 @@ window.ScimapQcSummary = (function () {
                     h("span.sm-qr-ocell.is-mark", { role: "cell" }, mark(api, f)),
                     h("span.sm-qr-ocell.is-name", { role: "cell" }, h("strong", null, f.title),
                         except.length ? h("span.sm-qr-oshort", null, "except in " + plural(except.length, "image")) : null,
-                        f.id === M().CYCLES && c === "exclude" ? h("span.sm-qr-oshort", null, "through cycle " + M().throughOf(ledger, S.decisions)) : null),
+                        f.id === M().CYCLES && c === "exclude" ? h("span.sm-qr-oshort", null, cyclesWords(ledger, S.decisions)) : null),
                     h("span.sm-qr-ocell.is-state", { role: "cell" }, word(api, f) + ((S.decisions[f.id] || {}).by === "suggestion" ? " (suggested)" : "")),
                     h("span.sm-qr-ocell.is-n", { role: "cell" }, n(s.flagged)),
                     h("span.sm-qr-ocell.is-effect", { role: "cell" }, effect),
                     icon("chevR", "xs"));
+            };
+            const rows = (api.checks ? api.checks() : [{ title: null, findings: list.map((f) => f.id) }]).flatMap((st) => {
+                const mine = st.findings.map((id) => api.finding(id)).filter(Boolean);
+                if (!mine.length) return [];
+                const head = st.title ? h("div.sm-qr-dgroup", { role: "row" }, h("span.sm-qr-ocell.is-name", { role: "rowheader" }, st.title),
+                    mine.every((f) => S.empty.has(f.id)) ? h("span.sm-qr-dgroup-said", null, "nothing found") : null) : null;
+                return [head, ...mine.map(row)].filter(Boolean);
             });
             const decisions = h("section.sm-qr-sec", null, h("h3.sm-qr-sec-title", null, "Decisions"),
                 h("div.sm-qr-dtable", { role: "table", "aria-label": "Decisions" },
-                    h("div.sm-qr-ohead", { role: "row" }, h("span.sm-qr-ocell.is-mark"), h("span.sm-qr-ocell.is-name", { role: "columnheader" }, "Finding"),
+                    h("div.sm-qr-ohead", { role: "row" }, h("span.sm-qr-ocell.is-mark"), h("span.sm-qr-ocell.is-name", { role: "columnheader" }, "Check and finding"),
                         h("span.sm-qr-ocell.is-state", { role: "columnheader" }, "Decision"), h("span.sm-qr-ocell.is-n", { role: "columnheader" }, "Flagged"),
                         h("span.sm-qr-ocell.is-effect", { role: "columnheader" }, "On its own"), h("span")),
                     rows));
@@ -305,9 +262,9 @@ window.ScimapQcSummary = (function () {
                     h("div.sm-qr-applycard-actions", null, useAll, applyBtn)),
                 h("ol.sm-qr-applycard-steps", { "aria-label": "What Apply does" }, steps.map((t) => h("li", null, t))));
 
-            return [head, doing, tiles, open, decisions, overlap, effects].filter(Boolean);
+            return [head, doing, tiles, open, decisions, overlap, effects, notes(api)].filter(Boolean);
         });
     }
 
-    return { overview, summary };
+    return { summary };
 })();

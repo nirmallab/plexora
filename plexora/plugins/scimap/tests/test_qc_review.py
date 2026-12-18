@@ -57,7 +57,10 @@ def test_decisions_are_a_draft_kept_on_the_step(nb):
     assert nb["quality"]["review"]["decisions"]["small"] == {"choice": "exclude"}
     state = qcreview.state("nb_r", "q")
     assert state["decisions"] == {"small": {"choice": "exclude"}, "isolated": {"choice": "keep"}}
-    assert notebooks.review_status(nb["doc"], nb["quality"]) == {"state": "draft", "reviewed": 2, "flagged": 0}
+    status = notebooks.review_status(nb["doc"], nb["quality"])
+    assert {k: v for k, v in status.items() if k != "checks"} == {"state": "draft", "reviewed": 2, "flagged": 0}
+    # The card lists each check the run made, read from the kept ledger, in the stepper's order.
+    assert [c["key"] for c in status["checks"]] == [c["key"] for c in state["checks"]]
     with pytest.raises(RunError):
         notebooks._apply(nb["doc"], {"op": "set_review", "id": "q", "run_id": "old", "decisions": {}})
     with pytest.raises(RunError):
@@ -267,3 +270,34 @@ def test_a_dragged_cut_off_is_recounted_from_each_cells_value_on_the_cut_offs_ow
         qcreview.setting_values("nb_r", "q", "edge", "a")
     with pytest.raises(RunError):
         qcreview.setting_values("nb_r", "q", "small", "nowhere")
+
+
+def test_the_review_is_one_step_per_check_and_the_card_counts_each_checks_cells_once(nb):
+    """The stepper's steps: each check with its findings, in the review's order; a check's count on the step's
+    card is the cells any of its findings flags, each cell once."""
+    state = qcreview.state("nb_r", "q")
+    ledger = state["ledger"]
+    steps = state["checks"]
+    keys = [c["key"] for c in qcfindings.CHECKS]
+    assert [s["key"] for s in steps] == sorted((s["key"] for s in steps), key=keys.index)
+    assert sorted(f for s in steps for f in s["findings"]) == sorted(f["id"] for f in ledger["findings"])
+    size = next(s for s in steps if s["key"] == "size")
+    assert set(size["findings"]) >= {"small", "large"}
+    counts = {c["key"]: c for c in qcreview.kept_checks("nb_r", nb["doc"], nb["quality"], nb["quality"]["run"])}
+    union = qcledger.impact(ledger, {fid: {"choice": "exclude"} for fid in size["findings"]})["excluded"]
+    assert counts["size"]["flagged"] == union and counts["size"]["findings"] == len(size["findings"])
+    one = qcledger.impact(ledger, {})["findings"]["dna"]["flagged"]
+    assert counts["dna"]["flagged"] == one
+
+
+def test_with_the_lost_cells_kept_the_cycles_flags_are_the_images_left_out_alone(nb):
+    """The per-cell flags of the cycles finding follow its tick: off, only the images left out leave."""
+    ledger, arrays = qcreview.ledger_for("nb_r", nb["doc"], nb["quality"], nb["quality"]["run"], nb["work"], arrays=True)
+    finding = next(f for f in ledger["findings"] if f["id"] == qcfindings.CYCLES)
+    off = {qcfindings.CYCLES: {"choice": "exclude", "through": 3, "out": ["b"], "lost": False}}
+    hit = qcreview._flagged(ledger, arrays, finding, off)
+    names = [ledger["images"][c] for c in arrays["codes"]]
+    assert all(h == (name == "b") for h, name in zip(hit, names))
+    assert int(qcreview.excluded_cells(ledger, arrays, off).sum()) == qcledger.impact(ledger, off)["excluded"]
+    on = {qcfindings.CYCLES: {**off[qcfindings.CYCLES], "lost": True}}
+    assert int(qcreview.excluded_cells(ledger, arrays, on).sum()) == qcledger.impact(ledger, on)["excluded"]

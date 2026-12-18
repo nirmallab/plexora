@@ -6,7 +6,7 @@
 // recounts every draft from these rows with no round trip; Apply checks SCIMAP Pro's count against the server's.
 //
 // ScimapQcModel.impact(ledger, decisions, suggested) -> { n, excluded, kept, share, any, multi, images, images_gone,
-//                                                         markers, findings, through, out, sets }
+//                                                         markers, findings, through, out, lost, sets }
 window.ScimapQcModel = (function () {
     "use strict";
 
@@ -42,6 +42,12 @@ window.ScimapQcModel = (function () {
         return [];
     }
 
+    /** Whether the cycles decision removes the cells lost before the cycle kept through (qcledger.lost_of): on
+     *  unless set off. The images left out and the markers dropped do not depend on it. */
+    function lostOf(decisions) {
+        return ((decisions || {})[CYCLES] || {}).lost !== false;
+    }
+
     function droppedMarkers(ledger, decisions, suggested) {
         const cycles = ledger.cycles;
         const finding = (ledger.findings || []).find((f) => f.id === CYCLES);
@@ -66,6 +72,7 @@ window.ScimapQcModel = (function () {
         const outImages = new Set(outOf(ledger, decisions, suggested));
         const cycleFinding = findings.find((f) => f.id === CYCLES) || null;
         const cyclesOn = !!cycleFinding && effectiveChoice(decisions, cycleFinding, suggested) === "exclude";
+        const lostOn = lostOf(decisions);
         const excepted = {};
         findings.forEach((f) => { excepted[f.id] = new Set((((decisions || {})[f.id] || {}).except || []).map(String)); });
         const bits = findings.filter((f) => f.bit !== null && f.bit !== undefined);
@@ -80,7 +87,7 @@ window.ScimapQcModel = (function () {
         (ledger.rows || []).forEach(([img, mask, last, n]) => {
             const name = images[img];
             const cycleFlag = !!cycleFinding && ((through !== null && last < through) || outImages.has(name));
-            const lost = cyclesOn && cycleFlag;
+            const lost = cyclesOn && ((lostOn && through !== null && last < through) || outImages.has(name));
             const flagsHere = bits.filter((f) => has(mask, f.bit));
             const count = flagsHere.length + (cycleFlag ? 1 : 0);
             if (count) any += n;
@@ -118,7 +125,8 @@ window.ScimapQcModel = (function () {
             images: order.map((name) => Object.assign({ image: name }, perImage[name])),
             images_gone: images.filter((name) => perImage[name].n && !perImage[name].kept).length,
             markers: { of: markers.length, kept: markers.length - dropped.filter((m) => markers.includes(m)).length, dropped },
-            findings: stats, through: cyclesOn ? through : null, out: cyclesOn ? Array.from(outImages).sort() : [], sets: ranked,
+            findings: stats, through: cyclesOn ? through : null, out: cyclesOn ? Array.from(outImages).sort() : [],
+            lost: cyclesOn && lostOn, sets: ranked,
         };
     }
 
@@ -146,10 +154,11 @@ window.ScimapQcModel = (function () {
             if (f.id === CYCLES && ledger.cycles) {
                 if (out[f.id].through === undefined) out[f.id].through = ledger.cycles.suggest_through;
                 if (!Array.isArray(out[f.id].out)) out[f.id].out = (ledger.cycles.suggest_out || []).map(String);
+                if (typeof out[f.id].lost !== "boolean") out[f.id].lost = true;
             }
         });
         return out;
     }
 
-    return { CYCLES, impact, choice, effectiveChoice, empty, undecided, withSuggestions, throughOf, outOf, droppedMarkers };
+    return { CYCLES, impact, choice, effectiveChoice, empty, undecided, withSuggestions, throughOf, outOf, lostOf, droppedMarkers };
 })();

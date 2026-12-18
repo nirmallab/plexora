@@ -90,6 +90,51 @@ def ledger_for(notebook_id, document, cell, run, work, arrays=False):
     return (ledger, per_cell) if arrays else ledger
 
 
+def prewarm(notebook_id, cell_id) -> None:
+    """Build and keep a finished run's ledger now, on the runner's thread: its card then counts per check and the
+    review opens at once."""
+    document, cell, run, work = _context(notebook_id, cell_id)
+    ledger_for(notebook_id, document, cell, run, work, arrays=True)
+
+
+_CHECK_COUNTS: dict = {}
+
+
+def kept_checks(notebook_id, document, cell, run) -> list | None:
+    """Each check of a finished run, for its card: `[{key, title, findings, flagged}]`, `flagged` the cells any of
+    its findings flags, counted once (Lost across cycles: by the cycle the review starts at, its `through`). Read from the kept ledger only (never built here): None until it is."""
+    from plexora.plugins.scimap.server import notebooks
+
+    try:
+        work = notebooks.work_for(document, cell["id"])
+    except Exception:  # noqa: BLE001 -- no working file: nothing to count
+        return None
+    under = pieces.under_of(cell.get("review"))
+    key = LEDGER_KEY.format(version=qcledger.VERSION, run_id=run.get("run_id"), stamp=work.get("mtime"), under=under)
+    if key in _CHECK_COUNTS:
+        return _CHECK_COUNTS[key]
+    ledger = store.get_result(notebook_id, key)
+    if ledger is None:
+        return None
+    stats = qcledger.impact(ledger, {})["findings"]
+    out = []
+    for step in qcfindings.checks(ledger["findings"]):
+        ids = step["findings"]
+        if len(ids) == 1 or qcfindings.CYCLES in ids:
+            flagged = sum(int((stats.get(fid) or {}).get("flagged") or 0) for fid in ids)
+        else:
+            flagged = int(qcledger.impact(ledger, {fid: {"choice": "exclude"} for fid in ids})["excluded"])
+        entry = {"key": step["key"], "title": step["title"], "findings": len(ids), "flagged": flagged}
+        if qcfindings.CYCLES in ids and ledger.get("cycles"):
+            # Lost across cycles counts the cells gone by the cycle the review starts at: the card names it.
+            entry["through"] = qcledger.through_of(ledger, {})
+        out.append(entry)
+    if len(_CHECK_COUNTS) > 64:
+        _CHECK_COUNTS.clear()
+    _CHECK_COUNTS[key] = out
+    return out
+
+
 # The words of a finding, read from the registry each time: a kept ledger keeps its counts, not its wording.
 WORDS = ("short", "what", "rule", "cause", "other", "suggest_why")
 
@@ -140,6 +185,8 @@ def clean_decisions(ledger, decisions) -> dict:
                 pass
             if isinstance(made.get("out"), list):
                 entry["out"] = sorted({str(i) for i in made["out"] if str(i) in images})
+            if isinstance(made.get("lost"), bool):
+                entry["lost"] = made["lost"]
         if entry:
             out[fid] = entry
     return out
@@ -183,6 +230,8 @@ def _light_clean(decisions) -> dict:
         if not isinstance(made, dict):
             continue
         entry = {k: made[k] for k in ("choice", "by", "through") if k in made}
+        if isinstance(made.get("lost"), bool):
+            entry["lost"] = made["lost"]
         if entry.get("choice") not in (None, "exclude", "keep"):
             entry.pop("choice")
         for key in ("except", "out"):
@@ -225,12 +274,17 @@ def compile_where(ledger, decisions):
     cycles = ledger.get("cycles")
     cycle_finding = next((f for f in ledger["findings"] if f["id"] == qcfindings.CYCLES), None)
     if cycles and cycle_finding and qcledger.choice(decisions, cycle_finding) == "exclude":
-        parts.append({"obs": cycles["column"], "min": qcledger.through_of(ledger, decisions)})
+        # The three settings apart: the lost cells only with `lost`, the images left out either way.
+        if qcledger.lost_of(decisions):
+            parts.append({"obs": cycles["column"], "min": qcledger.through_of(ledger, decisions)})
         out = qcledger.out_of(ledger, decisions)
         if out:
             parts.append({"not": {"obs": image, "in": out}})
     dropped = set(qcledger.dropped_markers(ledger, decisions))
     markers = [m for m in ledger.get("markers") or [] if m not in dropped] if dropped else None
+    if not parts and markers is not None:
+        # Only markers leave (later cycles dropped, every cell kept): every cell, as SCIMAP Pro reads an empty `all`.
+        return {"all": []}, markers
     return ({"all": parts} if parts else None), markers
 
 
@@ -296,7 +350,8 @@ def state(notebook_id, cell_id) -> dict:
     return results.clean({
         "cell": cell_id, "run_id": run.get("run_id"), "version": run.get("version"),
         "label": (run.get("effective") or {}).get("label"),
-        "groups": qcfindings.groups(), "ledger": qcledger.public(ledger),
+        "groups": qcfindings.groups(), "checks": qcfindings.checks(ledger["findings"]),
+        "ledger": qcledger.public(ledger),
         "decisions": decisions, "changed": changed, "seen": review.get("seen") or {},
         "applied": applied if applied and applied.get("run_id") == run.get("run_id") else (
             {**applied, "stale": True} if applied else None),
@@ -380,6 +435,7 @@ def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, s
                     # The cut and the images out SCIMAP Pro suggests, as the page's "use the suggestions" fills them.
                     entry.setdefault("through", ledger["cycles"].get("suggest_through"))
                     entry.setdefault("out", list(ledger["cycles"].get("suggest_out") or []))
+                    entry.setdefault("lost", True)
         missing = []
     if missing:
         titles = [f["title"] for f in ledger["findings"] if f["id"] in missing]
@@ -522,11 +578,15 @@ def _finding(ledger, finding_id):
 
 
 def _flagged(ledger, arrays, finding, decisions=None):
-    """Each counted cell's flag for one finding (the cycles finding: lost before the cycle chosen)."""
+    """Each counted cell's flag for one finding (the cycles finding: lost before the cycle chosen, when the lost
+    cells leave, and every cell of an image left out)."""
     if finding["id"] == qcfindings.CYCLES:
         through = qcledger.through_of(ledger, decisions or {})
         out = set(qcledger.out_of(ledger, decisions or {}))
-        lost = arrays["last"] < (through if through is not None else -1)
+        if qcledger.lost_of(decisions or {}):
+            lost = arrays["last"] < (through if through is not None else -1)
+        else:
+            lost = np.zeros(len(arrays["last"]), dtype=bool)
         if out:
             names = np.asarray(ledger["images"])
             lost |= np.isin(names[arrays["codes"]], list(out))

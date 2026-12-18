@@ -278,354 +278,6 @@ window.ScimapCells = (function () {
         return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: x >= 1e6 ? 1 : 0 }).format(x);
     }
 
-    /** The images a "remove samples" choice leaves out at cycle `through`: those keeping under `image_out` of their
-     *  cells by it (only with two images or more: one image has nothing to be measured against). Lowest first. */
-    function cycleUnder(info, through) {
-        const cycles = (info && info.cycles) || [];
-        const images = (info && info.images) || [];
-        const p = Math.max(0, cycles.findIndex((c) => c.index === through));
-        const line = Number(info && info.image_out !== undefined ? info.image_out : 0.7);
-        if (images.length < 2) return [];
-        return images.filter((i) => i.kept[p] < line).sort((a, b) => a.kept[p] - b.kept[p]).map((i) => i.image);
-    }
-
-    /** What keeping markers through `through` and leaving `out` out keeps: `{cells, of_cells, images, of_images,
-     *  markers, of_markers}`, from the panel's per-image shares (an estimate: the ledger counts the cells). */
-    function cycleKeeps(info, through, out, markers) {
-        const cycles = (info && info.cycles) || [];
-        const images = (info && info.images) || [];
-        const p = Math.max(0, cycles.findIndex((c) => c.index === through));
-        const gone = new Set((out || []).map(String));
-        const of = images.reduce((s, i) => s + i.n, 0);
-        const left = images.filter((i) => !gone.has(String(i.image)));
-        const later = cycles.slice(p + 1).reduce((s, c) => s + (Array.isArray(c.markers) ? c.markers.length : 0), 0);
-        return { cells: left.reduce((s, i) => s + i.n * i.kept[p], 0), of_cells: of, images: left.length, of_images: images.length,
-            markers: Math.max(0, (markers || 0) - later), of_markers: markers || 0 };
-    }
-
-    /** Lost across cycles, under the decision. The cycle kept through (a button per cycle up to 4, a slider past
-     *  that; a line per image from 3 cycles, the median and the band of 80% past 12 images), then each image's
-     *  share of cells still present at that cycle (a bar each up to 12 images, a ranked column each past that) and,
-     *  with a sample column (`cyc.groups`), what each choice leaves per group. The choice itself (remove cells,
-     *  remove samples, keep) is the decision card's; here the cycle moves and an image can be left out by hand
-     *  (`cyc.out`). `cyc.kept`: the cells are kept, so the lost ones are named lost, not removed. */
-    function cyclePanel(cyc, ctx, changed) {
-        const info = cyc.info;
-        const cycles = info.cycles || [];
-        const images = info.images || [];
-        const last = cycles.length - 1;
-        const at = () => Math.max(0, cycles.findIndex((c) => c.index === cyc.through));
-        const total = ((ctx.work && ctx.work.markers) || []).length;
-        const known = cycles.every((c) => Array.isArray(c.markers));
-        const markersKept = (position) => total - cycles.slice(position + 1)
-            .reduce((s, c) => s + (Array.isArray(c.markers) ? c.markers.length : 0), 0);
-        const line = Number(info.image_out !== undefined ? info.image_out : 0.7);
-        const share = (v) => Math.round(100 * v) + "%";
-        const ROWS = 12;
-        const NS = "http://www.w3.org/2000/svg";
-        const el = (tag, attrs, text) => {
-            const node = document.createElementNS(NS, tag);
-            Object.entries(attrs || {}).forEach(([k, v]) => node.setAttribute(k, v));
-            if (text !== undefined) node.textContent = text;
-            return node;
-        };
-        const chart = cycles.length >= 3;
-        const W = cyc.width || 560, L = 40, R = 12, T = 8, B = 24;
-        const H = cyc.height || 132;
-        const svg = chart ? el("svg", { class: "sm-cycles-chart", viewBox: "0 0 " + W + " " + H, role: "img",
-            "aria-label": "Share of each image's cells keeping their nucleus, by cycle" }) : null;
-        const card = { node: h("div.sm-cycles-card", { hidden: true, role: "dialog", "aria-label": "Image" }),
-            image: null, pinned: null, timer: 0 };
-        // Hover only names the image (a passive tip); leaving an image out takes a click, which opens its card.
-        const tip = h("div.sm-cycles-tip", { hidden: true, "aria-hidden": "true" });
-        const marks = new Map();
-        let hovered = null;
-        const perImage = h("div.sm-cycles-images");
-        const plot = h("div.sm-cycles-plot", null, svg, perImage, tip, card.node);
-        const quantile = (sorted, q) => {
-            if (!sorted.length) return 1;
-            const p = (sorted.length - 1) * q;
-            const lo = Math.floor(p), hi = Math.ceil(p);
-            return sorted[lo] + (sorted[hi] - sorted[lo]) * (p - lo);
-        };
-        const lostWord = () => (cyc.kept ? "lost" : "removed");
-
-        function showCard(img, event) {
-            clearTimeout(card.timer);
-            card.image = img.image;
-            const out = cyc.out.has(img.image);
-            card.node.textContent = "";
-            card.node.append(h("strong.sm-cycles-card-name", { title: img.image }, img.image),
-                h("span.sm-cycles-card-said", null, share(img.kept[at()]) + " at cycle " + cyc.through
-                    + " · " + share(img.kept[last]) + " by " + cycles[last].index),
-                button(out ? "Keep image" : "Leave image out", { class: "sm-btn-sm", onclick: (e) => {
-                    e.stopPropagation();
-                    if (cyc.out.has(img.image)) cyc.out.delete(img.image); else cyc.out.add(img.image);
-                    cyc.listeners.forEach((f) => f());
-                    changed();
-                    showCard(img, null);
-                } }));
-            card.node.hidden = false;
-            if (event && (event.clientX || event.clientY)) {
-                const box = plot.getBoundingClientRect();
-                card.node.style.left = Math.min(Math.max(0, event.clientX - box.left + 12), Math.max(0, box.width - 220)) + "px";
-                card.node.style.top = Math.max(0, event.clientY - box.top - 64) + "px";
-            }
-            draw();
-        }
-        function hideCard(now) {
-            clearTimeout(card.timer);
-            const go = () => { if (card.pinned) return; card.node.hidden = true; card.image = null; draw(); };
-            if (now) go(); else card.timer = setTimeout(go, 250);
-        }
-        card.node.addEventListener("pointerenter", () => clearTimeout(card.timer));
-        const unpin = (e) => {
-            if (!plot.isConnected && card.node.dataset.drawn) { document.removeEventListener("pointerdown", unpin); return; }
-            if (card.pinned && !plot.contains(e.target)) { card.pinned = null; hideCard(true); }
-        };
-        document.addEventListener("pointerdown", unpin);
-        const lightUp = (image) => {
-            if (hovered === image) return;
-            [hovered, image].forEach((name) => (marks.get(name) || []).forEach((m) => m.classList.toggle("is-hover",
-                name === image || name === card.image)));
-            hovered = image;
-        };
-        function showTip(img, event) {
-            if (card.pinned) return;
-            lightUp(img.image);
-            tip.textContent = img.image + " · " + share(img.kept[at()]) + " at cycle " + cyc.through
-                + (cyc.out.has(img.image) ? " · left out" : "");
-            tip.hidden = false;
-            const box = plot.getBoundingClientRect();
-            tip.style.left = Math.min(Math.max(0, event.clientX - box.left + 12), Math.max(0, box.width - 200)) + "px";
-            tip.style.top = Math.max(0, event.clientY - box.top - 34) + "px";
-        }
-        function hideTip() { tip.hidden = true; lightUp(null); }
-        // A mark that names an image: hover names it, a click opens its card (and pins it).
-        const hover = (mark, img) => {
-            if (!marks.has(img.image)) marks.set(img.image, []);
-            marks.get(img.image).push(mark);
-            mark.addEventListener("pointerdown", (e) => e.stopPropagation());
-            mark.addEventListener("pointermove", (e) => showTip(img, e));
-            mark.addEventListener("pointerleave", () => hideTip());
-            mark.addEventListener("click", (e) => {
-                hideTip();
-                card.pinned = card.pinned === img.image ? null : img.image;
-                if (card.pinned) showCard(img, e); else hideCard(true);
-            });
-        };
-        const state = (img) => (cyc.out.has(img.image) ? " is-out" : img.kept[at()] < line ? " is-low" : "")
-            + (card.image === img.image || hovered === img.image ? " is-hover" : "");
-
-        function drawLines() {
-            const p = at();
-            const x = (i) => L + (last ? i / last : 0.5) * (W - L - R);
-            // The axis starts just under the lowest share drawn (and the leave-out line), in steps of 10%: most images
-            // keep 90% or more, and from 0% they would all lie in one band at the top.
-            const lowest = Math.min(images.length >= 2 ? line : 1, ...images.map((img) => Math.min(...img.kept)));
-            const floor = Math.max(0, Math.min(0.8, Math.floor((lowest - 0.02) * 10) / 10));
-            const y = (v) => T + (1 - (v - floor) / (1 - floor)) * (H - T - B);
-            const tickEvery = cycles.length <= 12 ? 1 : cycles.length <= 30 ? 5 : 10;
-            [floor, (floor + 1) / 2, 1].forEach((v) => {
-                svg.append(el("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "sm-cycles-grid" }));
-                svg.append(el("text", { x: L - 6, y: y(v) + 3, class: "sm-cycles-axis", "text-anchor": "end" }, Math.round(100 * v) + "%"));
-            });
-            if (images.length >= 2) {
-                svg.append(el("line", { x1: L, x2: W - R, y1: y(line), y2: y(line), class: "sm-cycles-share" }));
-                svg.append(el("text", { x: W - R, y: y(line) - 4, class: "sm-cycles-axis is-line", "text-anchor": "end" },
-                    share(line) + " leave-out line"));
-            }
-            cycles.forEach((c, i) => {
-                if (i === 0 || i === last || i === p || (c.index % tickEvery === 0)) {
-                    svg.append(el("text", { x: x(i), y: H - 6, class: "sm-cycles-axis" + (c.failed ? " is-failed" : "") + (i === p ? " is-chosen" : ""),
-                        "text-anchor": "middle" }, "C" + c.index));
-                }
-                if (c.failed) {
-                    const mark = el("circle", { cx: x(i), cy: H - B + 4, r: 3, class: "sm-cycles-failed" });
-                    mark.append(el("title", null, "Cycle " + c.index + " (" + c.stain + ") looks failed"));
-                    svg.append(mark);
-                }
-            });
-            const inside = images.filter((img) => !cyc.out.has(img.image));
-            let lines = images;
-            if (images.length > ROWS) {
-                const lo = [], mid = [], hi = [];
-                cycles.forEach((c, i) => {
-                    const v = inside.map((img) => img.kept[i]).sort((a, b) => a - b);
-                    lo.push(quantile(v, 0.1)); mid.push(quantile(v, 0.5)); hi.push(quantile(v, 0.9));
-                });
-                const band = hi.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1))
-                    .concat(lo.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).reverse()).join(" ");
-                svg.append(el("polygon", { points: band, class: "sm-cycles-band" }));
-                svg.append(el("polyline", { points: mid.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" "), class: "sm-cycles-median" }));
-                lines = images.filter((img) => img.kept[p] < line || cyc.out.has(img.image))
-                    .sort((a, b) => a.kept[p] - b.kept[p]).slice(0, 10);
-            }
-            const hits = [];
-            lines.forEach((img) => {
-                const points = img.kept.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ");
-                svg.append(el("polyline", { points, class: "sm-cycles-line" + state(img) }));
-                (marks.get(img.image) || marks.set(img.image, []).get(img.image)).push(svg.lastChild);
-                const hit = el("polyline", { points, class: "sm-cycles-hit" });
-                hover(hit, img);
-                hits.push(hit);
-            });
-            hits.forEach((hit) => svg.append(hit));
-            svg.append(el("line", { x1: x(p), x2: x(p), y1: T - 4, y2: H - B + 4, class: "sm-cycles-rule" }));
-        }
-
-        // Each image at the cycle kept through, lowest first: a bar each, or past ROWS a column each.
-        function drawImages() {
-            const p = at();
-            perImage.textContent = "";
-            const sorted = images.slice().sort((a, b) => a.kept[p] - b.kept[p]);
-            const many = sorted.length > ROWS;
-            perImage.append(h("div.sm-cycles-images-head", null,
-                h("strong", null, "Cells still present at cycle " + cyc.through),
-                h("span", null, (many ? "All " + sorted.length + " images, lowest first" : "Lowest first") + " · click an image to leave it out")));
-            const groupOf = cyc.groups ? (img) => cyc.groups.values[img.image] : null;
-            if (!many) {
-                const list = h("div.sm-cycles-rows", { role: "list" });
-                sorted.forEach((img) => {
-                    const out = cyc.out.has(img.image);
-                    const kept = img.kept[p];
-                    const lost = Math.round(100 * (1 - kept));
-                    const row = h("button.sm-cycles-row" + state(img), { type: "button", role: "listitem",
-                        "aria-label": img.image + ": " + share(kept) + " of cells at cycle " + cyc.through + (out ? ", left out" : "") },
-                    h("span.sm-cycles-row-name", { title: img.image }, img.image),
-                    h("span.sm-cycles-bar", null, h("span.sm-cycles-bar-kept", { style: { width: (out ? 0 : 100 * kept) + "%" } }),
-                        images.length >= 2 ? h("span.sm-cycles-bar-line", { style: { left: 100 * line + "%" } }) : null),
-                    h("span.sm-cycles-row-note", null, out ? "left out · " + share(kept) + " kept"
-                        : lost ? share(kept) + " kept · " + lost + "% " + lostWord() : "all cells kept"));
-                    hover(row, img);
-                    list.append(row);
-                });
-                perImage.append(list);
-            } else {
-                const RW = cyc.width || 560, RH = groupOf ? 120 : 108, top = 6, base = 96;
-                const rank = el("svg", { class: "sm-cycles-rank", viewBox: "0 0 " + RW + " " + RH, role: "img",
-                    "aria-label": "Each image's share of cells still present at cycle " + cyc.through + ", lowest first" });
-                const step = (RW - L) / sorted.length;
-                const w = Math.max(1, step - (step > 4 ? 2 : 0.5));
-                const y = (v) => top + (1 - v) * (base - top);
-                rank.append(el("text", { x: L - 6, y: y(1) + 4, class: "sm-cycles-axis", "text-anchor": "end" }, "100%"));
-                rank.append(el("text", { x: L - 6, y: y(0), class: "sm-cycles-axis", "text-anchor": "end" }, "0%"));
-                sorted.forEach((img, i) => {
-                    const out = cyc.out.has(img.image);
-                    const g = el("g", { class: "sm-cycles-col" + state(img) });
-                    const x = L + i * step;
-                    g.append(el("rect", { x, y: y(1), width: w, height: base - top, class: out ? "sm-cycles-col-out" : "sm-cycles-col-lost" }));
-                    if (!out) g.append(el("rect", { x, y: y(img.kept[p]), width: w, height: base - y(img.kept[p]), class: "sm-cycles-col-kept" }));
-                    if (groupOf) {
-                        const k = cyc.groups.names.indexOf(groupOf(img));
-                        g.append(el("rect", { x, y: base + 6, width: w, height: 6, class: "sm-cycles-col-group is-g" + (k % 6) }));
-                    }
-                    hover(g, img);
-                    rank.append(g);
-                });
-                if (images.length >= 2) rank.append(el("line", { x1: L, x2: RW, y1: y(line), y2: y(line), class: "sm-cycles-share" }));
-                perImage.append(rank);
-            }
-            const key = (cls, words) => h("span.sm-cycles-key", null, h("span.sm-cycles-swatch" + cls), words);
-            perImage.append(h("div.sm-cycles-legend", null, key(".is-kept", "present"), key(".is-lost", "lost by this cycle"
-                + (cyc.kept ? "" : " (removed)")), key(".is-out", "image left out"),
-            images.length >= 2 ? key(".is-line", share(line) + " leave-out line") : null,
-            many && groupOf ? cyc.groups.names.map((g, k) => key(".is-g" + (k % 6), g)) : null));
-            if (groupOf) perImage.append(groupTable(p));
-        }
-
-        // What each choice leaves in each group: removing samples can take more from one group than another.
-        function groupTable(p) {
-            const under = new Set(cycleUnder(info, cyc.through));
-            const kept = (list) => list.reduce((s, i) => s + i.n * i.kept[p], 0);
-            const rows = cyc.groups.names.map((g) => {
-                const all = images.filter((i) => cyc.groups.values[i.image] === g);
-                const of = all.reduce((s, i) => s + i.n, 0) || 1;
-                const left = all.filter((i) => !under.has(i.image));
-                return { g, all: all.length, lost: all.length - left.length,
-                    cells: all.length + " images · " + share(kept(all) / of) + " of cells",
-                    samples: left.length + " images · " + share(kept(left) / of) + " of cells" };
-            });
-            const most = Math.max(...rows.map((r) => r.lost)), least = Math.min(...rows.map((r) => r.lost));
-            const said = !under.size ? "No image falls under the leave-out line at cycle " + cyc.through + ": both choices keep every sample."
-                : "Removing samples takes " + rows.map((r) => r.lost + " from " + r.g).join(", ") + "."
-                    + (most - least >= 2 ? " The loss is uneven: the images left out may differ in biology, not only in staining." : "");
-            return h("div.sm-cycles-groups", null,
-                h("strong", null, "What each choice leaves, by " + cyc.groups.column),
-                h("table.sm-cycles-groups-table", null,
-                    h("thead", null, h("tr", null, h("th", null, "Group"), h("th", null, "Remove cells"), h("th", null, "Remove samples"))),
-                    h("tbody", null, rows.map((r) => h("tr", null, h("th", { scope: "row" }, r.g + " (" + r.all + ")"), h("td", null, r.cells),
-                        h("td", { class: r.lost && r.lost === most && most - least >= 2 ? "is-uneven" : null }, r.samples))))),
-                h("p.sm-cycles-groups-said", null, said));
-        }
-
-        function draw() {
-            marks.clear();
-            if (svg) { svg.textContent = ""; drawLines(); }
-            drawImages();
-        }
-        if (svg) {
-            // Pointing at the line chart picks the nearest cycle.
-            const pickAt = (event) => {
-                const box = svg.getBoundingClientRect();
-                const sx = (event.clientX - box.left) * (W / box.width);
-                const i = Math.max(0, Math.min(last, Math.round(((sx - L) / (W - L - R)) * last)));
-                setThrough(cycles[i].index, true);
-            };
-            let dragging = false;
-            svg.addEventListener("pointerdown", (e) => { dragging = true; svg.setPointerCapture(e.pointerId); pickAt(e); });
-            svg.addEventListener("pointermove", (e) => { if (dragging) pickAt(e); });
-            svg.addEventListener("pointerup", () => { dragging = false; });
-        }
-
-        // The cycle kept through: a button per cycle up to 4, a slider past that.
-        const said = h("span.sm-cycles-said");
-        const words = (position) => "C" + cycles[position].index + (known && total ? " · " + markersKept(position) + " of " + total + " markers" : "");
-        let slider = null;
-        const segs = [];
-        let pickNode;
-        if (cycles.length <= 4) {
-            pickNode = h("div.sm-cycles-seg", { role: "radiogroup", "aria-label": "Keep markers through cycle" }, cycles.map((c, i) => {
-                const b = h("button.sm-cycles-seg-btn" + (c.failed ? ".is-failed" : ""), { type: "button", role: "radio",
-                    onclick: () => setThrough(c.index, false) }, words(i));
-                b._index = c.index;
-                segs.push(b);
-                return b;
-            }));
-        } else {
-            pickNode = h("div.sm-cycles-slider");
-            if (typeof window.PlexoraSlider === "function") {
-                slider = new window.PlexoraSlider(pickNode, { min: 1, max: cycles.length, step: 1, value: at() + 1,
-                    ariaLabel: "Keep markers through cycle", onInput: (v) => setThrough(cycles[Number(v) - 1].index, false),
-                    onChange: (v) => setThrough(cycles[Number(v) - 1].index, false) });
-            } else {
-                const range = h("input", { type: "range", min: 1, max: cycles.length, step: 1, value: at() + 1,
-                    "aria-label": "Keep markers through cycle", oninput: () => setThrough(cycles[Number(range.value) - 1].index, false) });
-                pickNode.append(range);
-            }
-        }
-
-        function setThrough(index, fromChart) {
-            cyc.through = index;
-            const p = at();
-            said.textContent = slider || !segs.length ? words(p) : "";
-            if (fromChart && slider) slider.set(p + 1, { silent: true });
-            segs.forEach((b) => { const on = b._index === index; b.setAttribute("aria-checked", String(on)); b.classList.toggle("is-on", on); });
-            cyc.listeners.forEach((f) => f());
-            changed();
-        }
-        cyc.listeners.push(draw);
-        card.node.dataset.drawn = "1";
-        const panel = h("div.sm-cycles", null,
-            h("div.sm-cycles-pick", null, h("span.sm-cycles-pick-label", null, "Keep markers through"), pickNode, said),
-            plot, (info.warnings || []).map((t) => h("p.sm-cycles-warn", { role: "note" }, t)));
-        const tell = changed;
-        changed = () => {};
-        setThrough(cyc.through, false);
-        changed = tell;
-        return panel;
-    }
-
     /** "named clusters" -> "Named clusters"; a column a person named stays as written. */
     function capFirst(text) {
         const s = String(text || "");
@@ -1148,6 +800,7 @@ window.ScimapCells = (function () {
                         ? window.ScimapPixel.open(e.currentTarget, cell, ctx)
                         : ctx.ws && ctx.ws.openSetup && ctx.ws.openSetup("columns") }) : null));
             }
+            if (cell.tool === "quality") out.push(qualityPlan(cell, ctx));
             if (tool.fields.some((f) => f.kind === "rules")) out.push(rulesEditor(cell, ctx, values));
             if (common.length) {
                 out.push(h("div.sm-form", null, common.map((f) => fieldRow(f, cell, ctx, values, refresh))));
@@ -2622,12 +2275,96 @@ window.ScimapCells = (function () {
         return part ? h("div.sm-cell-after", { "data-after": cell.id }, part) : null;
     }
 
+    // -- Check quality's checks ----------------------------------------------------
+    //
+    // The step lists the checks it will make on this data (server: notebooks.quality_plan), and while it runs the
+    // same list ticks off as the run reports the check under way (`job.progress.check`). After the run the card
+    // (scimapQc.js) lists them again with what each found.
+
+    const qualityPlans = new Map(); // cellId -> {key, plan, asked}
+
+    function qualityPlanOf(cell, ctx, then) {
+        // Planned again when the settings change or a step before it ran again (the data it reads may differ).
+        const before = (ctx.nb.cells || []).filter((c) => c.created_at < cell.created_at)
+            .map((c) => ((c.run && c.run.run_id) || "")).join(",");
+        const key = JSON.stringify(cell.params || {}) + "|" + before;
+        let entry = qualityPlans.get(cell.id);
+        if (entry && entry.key === key) {
+            if (entry.plan) return entry.plan;
+            entry.waiting.push(then);
+            return null;
+        }
+        entry = { key, plan: null, waiting: [then] };
+        qualityPlans.set(cell.id, entry);
+        window.ScimapApi.qualityPlan(ctx.nb.id, cell.id).then((r) => {
+            entry.plan = (r && r.plan) || { checks: [] };
+        }).catch(() => { entry.plan = { checks: [] }; }).then(() => {
+            entry.waiting.splice(0).forEach((fn) => fn && fn(entry.plan));
+        });
+        return null;
+    }
+
+    /** Before the run: "Runs 6 checks on this data" and the list, each with its one line. */
+    function qualityPlan(cell, ctx) {
+        const node = h("div.sm-qr-card-plan", { "aria-live": "polite" });
+        const paint = (plan) => {
+            node.textContent = "";
+            const checks = (plan && plan.checks) || [];
+            if (!checks.length || !window.ScimapQc) { node.hidden = true; return; }
+            node.hidden = false;
+            node.append(...[h("p.sm-qr-card-count", null, h("strong", null, "Runs " + checks.length + " check" + (checks.length === 1 ? "" : "s")),
+                h("span.sm-muted", null, " on this data · nothing is deleted until you review")),
+            window.ScimapQc.checkRows(checks.map((c) => ({ title: c.title, text: c.text, state: "planned" }))),
+            plan.slide ? h("p.sm-qr-card-note", null, "Also compares the images for a slide effect, said as a note.") : null].filter(Boolean));
+        };
+        const plan = qualityPlanOf(cell, ctx, paint);
+        if (plan) paint(plan);
+        else node.hidden = true;
+        return node;
+    }
+
+    const qualitySeen = new Map(); // cellId -> {started, seen: Set, at}
+
+    /** While the run goes: the planned checks as a checklist, done, current and waiting. */
+    function qualityRunning(cell, ctx) {
+        const node = h("div.sm-qr-card-run");
+        let job = cell.job || {}, planned = null;
+        const paint = (plan) => {
+            planned = plan;
+            node.textContent = "";
+            const checks = (plan && plan.checks) || [];
+            if (!checks.length || !window.ScimapQc) return;
+            let entry = qualitySeen.get(cell.id);
+            if (!entry || entry.started !== job.started_at) {
+                entry = { started: job.started_at, seen: new Set(), at: null };
+                qualitySeen.set(cell.id, entry);
+            }
+            const now = (job.progress || {}).check;
+            if (now && checks.some((c) => c.key === now)) { entry.seen.add(now); entry.at = now; }
+            // Every check that runs before the current one is done, sampled or not (the plan's run order).
+            const order = (plan.order && plan.order.length ? plan.order : checks.map((c) => c.key));
+            const at = order.indexOf(entry.at);
+            const done = (key) => entry.seen.has(key) || (at > 0 && order.indexOf(key) > -1 && order.indexOf(key) < at);
+            node.append(window.ScimapQc.checkRows(checks.map((c) => ({ title: c.title,
+                state: c.key === entry.at ? "current" : done(c.key) ? "done" : "waiting" })), "Checks, as they run"));
+        };
+        const plan = qualityPlanOf(cell, ctx, paint);
+        if (plan) paint(plan);
+        return { node, update: (next) => { job = next || job; if (planned) paint(planned); } };
+    }
+
     // -- states ----------------------------------------------------------------
 
     // A running step: one line, its counts and time when the run reports them
     // (scimapProgress.js).
     function progress(cell, ctx) {
-        // Stop is the footer's (runningBar).
+        // Stop is the footer's (runningBar). Check quality adds its checklist under the line, ticked as it runs.
+        if (window.ScimapProgress && cell.tool === "quality") {
+            const checks = qualityRunning(cell, ctx);
+            const both = document.createDocumentFragment();
+            both.append(window.ScimapProgress.line(cell, ctx, { actions: false, onJob: checks.update }), checks.node);
+            return both;
+        }
         if (window.ScimapProgress) return window.ScimapProgress.line(cell, ctx, { actions: false });
         const job = cell.job || {};
         const started = job.started_at ? job.started_at * 1000 : Date.now();
@@ -3064,6 +2801,6 @@ window.ScimapCells = (function () {
     }
 
     return { render, shownRun, nextSteps, nextPart, statePill, canDelete, deleteButton, openSettings, failure, rulesEditor, scopeWords,
-        nameTable, stepBar, runButton, opensButton, viewTissueButton, actionLabel, cyclePanel, cycleUnder, cycleKeeps, slideBlock,
+        nameTable, stepBar, runButton, opensButton, viewTissueButton, actionLabel, slideBlock,
         recompute, regating, editGatesButton, fieldNote };
 })();

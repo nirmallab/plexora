@@ -1,7 +1,8 @@
 // SCIMAP notebook: Check quality's QC review, a full-screen sheet (ScimapSheet) over the notebook.
 //
 // Check quality's findings, one at a time: what each is, how big, where, the cells themselves, and a decision.
-// Detection (Overview) -> inspection and decision (one page per finding) -> final review (Summary) -> Apply. The
+// The review opens on the first check with something to decide, under a stepper of the checks (one step per check,
+// its findings dots inside it; Prepare's stepper, .sm-setup-steps), and ends on the Summary, then Apply. The
 // tissue pieces are asked about before, in Prepare data (ScimapPieces); their fragments are a finding here.
 // Decisions are a draft kept on the step (the `set_review` op, a moment after each change, undoable); nothing
 // leaves the data until Apply, which makes or updates the one "Passed quality" Subset step (server: qcreview.py).
@@ -15,7 +16,8 @@ window.ScimapQc = (function () {
     const M = () => window.ScimapQcModel;
     const API = () => window.ScimapApi;
     const KEY = (nbId) => "scimap.qcreview.open." + nbId;
-    const OVERVIEW = "overview", SUMMARY = "summary";
+    // The last page; any route that names no finding (an "overview" kept from before the stepper) opens the first check.
+    const SUMMARY = "summary";
 
     let open_ = null;
 
@@ -112,9 +114,15 @@ window.ScimapQc = (function () {
                 + " reviewed · nothing applied yet");
             label = "Continue review";
         } else {
-            line = h("span.sm-qr-card-said", null, flagged ? "Decide what to leave out, finding by finding." : "No cell was flagged.");
-            label = "Review findings";
+            line = h("span.sm-qr-card-said", null, flagged ? "Decide what to leave out, check by check." : "No cell was flagged.");
+            const found = (status.checks || []).filter((c) => c.flagged).length;
+            label = found ? "Review " + found + " result" + (found === 1 ? "" : "s") : "Review findings";
         }
+        // Each check the run made, with what it found (from the review's ledger, kept when the run ended).
+        const checks = (status.checks || []).length ? checkRows(status.checks.map((c) => ({ title: c.title,
+            state: c.flagged ? "flagged" : "none",
+            said: !c.flagged ? "nothing found" : n(c.flagged) + (c.through ? " lost by cycle " + c.through : " cells")
+                + " · " + share(c.flagged, total) }))) : null;
         const go = button(label, { kind, icon: "shield", class: "sm-qr-card-go", onclick: (e) => open(ctx.ws, cell.id, { origin: e.currentTarget }) });
         go.setAttribute("data-guide", "quality.review");
         const local = ctx.local(cell.id);
@@ -132,7 +140,22 @@ window.ScimapQc = (function () {
             const drawn = plots();
             if (drawn) fold.append(drawn);
         }
-        return h("div.sm-qr-card", null, head, h("div.sm-qr-card-row", null, line, h("span.sm-spacer"), go), fold);
+        return h("div.sm-qr-card", null, head, checks, h("div.sm-qr-card-row", null, line, h("span.sm-spacer"), go), fold);
+    }
+
+    /** The step's checks as one list, the same before, during and after the run: `rows` of `{title, text, state,
+     *  said}`, state one of planned (a ring), waiting (a ring), current (the spinner), done (a tick), flagged (a dot:
+     *  it found cells) and none (a tick: it found nothing). `text` follows the name, muted; `said` sits at the right. */
+    function checkRows(rows, label) {
+        const mark = (state) => state === "current" ? h("span.sm-spin")
+            : state === "flagged" ? h("span.sm-qr-card-check-dot")
+                : state === "done" || state === "none" ? icon("check", "xs") : h("span.sm-qr-card-check-ring");
+        return h("ul.sm-qr-card-checks", { "aria-label": label || "Checks" }, rows.map((r) =>
+            h("li.sm-qr-card-check.is-" + (r.state || "planned"), { "aria-current": r.state === "current" ? "step" : null },
+                h("span.sm-qr-card-check-mark", { "aria-hidden": "true" }, mark(r.state)),
+                h("span.sm-qr-card-check-name", { "data-tooltip": r.text && (r.title + ": " + r.text).length > 60 ? r.text : null },
+                    r.title, r.text ? h("span.sm-qr-card-check-text", null, " · " + r.text) : null),
+                r.said ? h("span.sm-qr-card-check-n", null, r.said) : h("span"))));
     }
 
     // -- the sheet -------------------------------------------------------------------------------------------
@@ -147,7 +170,7 @@ window.ScimapQc = (function () {
         markSeen(nbId, cellId, run.status === "done" ? run.run_id : (run.previous || {}).run_id);
         const last = lastOf(nbId, cellId) || {};
         const S = {
-            ws, nbId, cellId, data: null, ledger: null, decisions: {}, undo: [], redo: [], route: o.route || last.route || OVERVIEW,
+            ws, nbId, cellId, data: null, ledger: null, decisions: {}, undo: [], redo: [], route: o.route || last.route || null,
             images: Object.assign({}, last.images || {}), cache: new Map(), folds: Object.assign({}, last.folds || {}), closed: false, switch: (o.switch || []).slice(), imp: null, sug: null,
         };
         const title = window.ScimapSheet.title(icon("shield"), "QC review", "Reading the findings…");
@@ -164,7 +187,7 @@ window.ScimapQc = (function () {
         said("saved", "Auto-saved");
         const done = button("Done", { kind: "primary", class: "sm-qr-done", onclick: () => api.close() });
         const head = [title, h("span.sm-spacer"), saving, undoBtn, redoBtn, h("span.sm-qr-head-rule"), done];
-        const rail = h("nav.sm-qr-rail", { "aria-label": "Findings" });
+        const rail = h("nav.sm-qr-stepbar", { "aria-label": "Checks" });
         const main = h("main.sm-qr-main", { tabindex: "-1" });
         // A pan or a scroll settles many times a second: kept once it rests. (Here, before the first await: the first
         // page drawn already keeps its folds.)
@@ -172,7 +195,7 @@ window.ScimapQc = (function () {
         function keepSoon() { clearTimeout(keepTimer); keepTimer = setTimeout(() => { if (!S.closed) keepRoute(); }, 250); }
         main.addEventListener("scroll", () => { if (S.ledger && S.page) { S.folds["scroll:" + S.route] = main.scrollTop; keepSoon(); } }, { passive: true });
         const foot = h("footer.sm-qr-foot", { "aria-live": "polite" });
-        const body = h("div.sm-qr", null, rail, h("div.sm-qr-page", null, main, foot));
+        const body = h("div.sm-qr.is-stepped", null, rail, h("div.sm-qr-page", null, main, foot));
         main.append(h("div.sm-qr-loading", null, h("span.sm-qr-spin", { "aria-hidden": "true" }), "Reading every cell's flags…"));
 
         const sheet = window.ScimapSheet.open(ws, {
@@ -202,10 +225,11 @@ window.ScimapQc = (function () {
             finding: (fid) => (S.ledger.findings || []).find((f) => f.id === fid) || null,
             title: (fid) => { const f = api.finding(fid); return f ? f.title : fid; },
             neighbors: (fid) => {
-                const list = S.ledger.findings || [];
-                const i = list.findIndex((f) => f.id === fid);
-                return { prev: i > 0 ? list[i - 1].id : OVERVIEW, next: i >= 0 && i < list.length - 1 ? list[i + 1].id : SUMMARY };
+                const list = order();
+                const i = list.indexOf(fid);
+                return { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : SUMMARY };
             },
+            checks: () => steps(),
             imageOf: (fid) => S.images[fid] || null,
             setImage: (fid, image) => { S.images[fid] = image; keepRoute(); },
             mapUrl: (fid, image, size) => API().reviewMapUrl(nbId, cellId, fid, image, size, S.data.run_id,
@@ -280,7 +304,7 @@ window.ScimapQc = (function () {
             S.empty = M().empty(S.ledger);
             S.decisions = JSON.parse(JSON.stringify(review.decisions || {}));
             if (!first) { S.undo = []; S.redo = []; S.cache.clear(); }
-            if (S.route !== OVERVIEW && S.route !== SUMMARY && !api.finding(S.route)) S.route = OVERVIEW;
+            if (S.route !== SUMMARY && !api.finding(S.route)) S.route = firstRoute();
             recount();
             paintHead();
             paintRail();
@@ -313,6 +337,27 @@ window.ScimapQc = (function () {
 
         // -- routing ---------------------------------------------------------------------------------------
 
+        /** The review's steps: one per check (server: qcfindings.checks), each with the findings this ledger has. An
+         *  older answer without checks: one step per finding. */
+        function steps() {
+            const have = new Set((S.ledger.findings || []).map((f) => f.id));
+            const given = (S.data.checks || []).map((c) => Object.assign({}, c, { findings: (c.findings || []).filter((id) => have.has(id)) }))
+                .filter((c) => c.findings.length);
+            const placed = new Set(given.flatMap((c) => c.findings));
+            (S.ledger.findings || []).forEach((f) => { if (!placed.has(f.id)) given.push({ key: f.id, title: f.title, text: f.short || "", findings: [f.id] }); });
+            return given;
+        }
+
+        /** Every finding in step order: the way Previous and Next walk. */
+        function order() { return steps().flatMap((st) => st.findings); }
+
+        /** Where the review opens when it has no page to go back to: the first finding with something to decide, in
+         *  step order; when all are decided, the Summary. */
+        function firstRoute() {
+            const open = new Set(M().undecided(S.ledger, S.decisions));
+            return order().find((id) => open.has(id)) || (open.size ? order()[0] : SUMMARY) || SUMMARY;
+        }
+
         function keepRoute() {
             keep(nbId, { cell: cellId, route: S.route });
             keepLast(nbId, cellId, { route: S.route, images: S.images, run_id: S.data && S.data.run_id, folds: S.folds });
@@ -321,15 +366,14 @@ window.ScimapQc = (function () {
 
         function go(route, first) {
             if (!S.ledger) return;
-            S.route = route === SUMMARY || route === OVERVIEW || api.finding(route) ? route : OVERVIEW;
+            S.route = route === SUMMARY || api.finding(route) ? route : firstRoute();
             keepRoute();
             paintRail();
             paintFoot();
             if (S.page && S.page.destroy) S.page.destroy();
             main.textContent = "";
             let page;
-            if (S.route === OVERVIEW) page = window.ScimapQcSummary.overview(api);
-            else if (S.route === SUMMARY) page = window.ScimapQcSummary.summary(api);
+            if (S.route === SUMMARY) page = window.ScimapQcSummary.summary(api);
             else page = window.ScimapQcFinding.render(api, api.finding(S.route));
             S.page = page;
             main.append(page.node);
@@ -421,46 +465,57 @@ window.ScimapQc = (function () {
             const decidable = list.length - S.empty.size;
             const reviewed = decidable - M().undecided(S.ledger, S.decisions).length;
             const version = S.data.version ? "Check quality v" + S.data.version + " · " : "";
-            title.setSub(version + list.length + " finding" + (list.length === 1 ? "" : "s") + " · " + reviewed + " of " + decidable + " decided");
+            const k = steps().length;
+            title.setSub(version + k + " check" + (k === 1 ? "" : "s") + " · " + list.length + " finding" + (list.length === 1 ? "" : "s")
+                + " · " + reviewed + " of " + decidable + " decided");
             undoBtn.disabled = !S.undo.length;
             redoBtn.disabled = !S.redo.length;
         }
 
-        function statusMark(f) {
-            if (S.empty.has(f.id)) return h("span.sm-qr-mark.is-none", { "aria-label": "Nothing flagged", "data-tooltip": "Nothing flagged" });
-            const c = M().choice(S.decisions, f);
-            if (c === "exclude") return h("span.sm-qr-mark.is-out", { "aria-label": "Excluded", "data-tooltip": "Excluded" }, icon("minus", "xs"));
-            if (c === "keep") return h("span.sm-qr-mark.is-kept", { "aria-label": "Kept", "data-tooltip": "Kept" }, icon("check", "xs"));
-            return h("span.sm-qr-mark.is-open", { "aria-label": "Not reviewed", "data-tooltip": "Not reviewed" });
-        }
-
-        function railItem(route, label, extra, mark) {
-            const on = S.route === route;
-            return h("button.sm-qr-rail-item" + (on ? ".is-on" : ""), { type: "button", "aria-current": on ? "page" : null,
-                onclick: () => go(route) }, mark || null, h("span.sm-qr-rail-name", null, label), extra ? h("span.sm-qr-rail-n", null, extra) : null);
-        }
-
+        /** The stepper: Prepare's (.sm-setup-steps), one step per check and the Summary last. A step is done when
+         *  each of its findings is decided or found nothing; its findings are dots under its name, each a page. */
         function paintRail() {
             rail.textContent = "";
-            rail.append(railItem(OVERVIEW, "Overview", null, h("span.sm-qr-mark.is-icon", null, icon("list", "xs"))));
+            const list = steps();
             const changedIds = new Set(S.data.changed || []);
-            (S.data.groups || []).forEach((g) => {
-                const mine = (S.ledger.findings || []).filter((f) => f.group === g.key);
-                if (!mine.length) return;
-                rail.append(h("h3.sm-qr-rail-group", null, g.title));
-                mine.forEach((f) => {
-                    const flagged = (S.imp.findings[f.id] || {}).flagged || 0;
-                    const item = railItem(f.id, f.title, n(flagged), statusMark(f));
-                    if (changedIds.has(f.id) && !M().choice(S.decisions, f)) {
-                        item.classList.add("is-changed");
-                        item.setAttribute("data-tooltip", "Flags changed since the last review");
-                    }
-                    rail.append(item);
-                });
+            const at = S.route === SUMMARY ? list.length : Math.max(0, list.findIndex((st) => st.findings.includes(S.route)));
+            const ol = h("ol.sm-setup-steps.sm-qr-stepper", { style: { "--n": String(list.length + 1),
+                "--done": String(list.length ? at / list.length : 0) } });
+            list.forEach((st, i) => {
+                const decidable = st.findings.filter((id) => !S.empty.has(id));
+                const open = decidable.filter((id) => M().choice(S.decisions, { id }) === null);
+                const changed = st.findings.some((id) => changedIds.has(id) && M().choice(S.decisions, { id }) === null);
+                const current = i === at && S.route !== SUMMARY;
+                const flagged = st.findings.reduce((sum, id) => sum + ((S.imp.findings[id] || {}).flagged || 0), 0);
+                const state = !decidable.length ? "none" : open.length ? "open" : "done";
+                const cls = (current ? ".is-current" : "") + (state === "done" || state === "none" ? ".is-done" : "")
+                    + (state === "none" ? ".is-none" : "") + (changed ? ".is-warn" : "");
+                const words = st.title + " · " + (state === "none" ? "nothing found" : n(flagged) + " cells flagged"
+                    + (open.length ? " · " + open.length + " to decide" : " · decided")) + (changed ? " · changed since the rerun" : "");
+                const go_ = () => go(open.length ? open[0] : st.findings[0]);
+                const dots = st.findings.length > 1 ? h("span.sm-qr-step-dots", null, st.findings.map((id) => {
+                    const f = api.finding(id);
+                    const c = M().choice(S.decisions, f);
+                    const mark = S.empty.has(id) ? "is-none" : c === "exclude" ? "is-out" : c === "keep" ? "is-kept" : "is-open";
+                    return h("button.sm-qr-step-dot." + mark + (S.route === id ? ".is-on" : ""), { type: "button",
+                        "aria-label": f.title + ": " + (S.empty.has(id) ? "nothing flagged" : c === "exclude" ? "excluded" : c === "keep" ? "kept" : "not reviewed"),
+                        "aria-current": S.route === id ? "page" : null, "data-tooltip": f.title, onclick: () => go(id) });
+                })) : null;
+                ol.append(h("li.sm-setup-steps-item" + cls, null,
+                    h("button", { type: "button", "aria-current": current ? "step" : null, "aria-label": "Step " + (i + 1) + ": " + words,
+                        "data-tooltip": words, onclick: go_ },
+                    h("span.sm-setup-dot", { "aria-hidden": "true" }, state === "done" ? icon("check", "xs") : String(i + 1)),
+                    h("span.sm-setup-steps-label", null, st.title)), dots));
             });
             const left = M().undecided(S.ledger, S.decisions).length;
-            rail.append(h("div.sm-qr-rail-rule"),
-                railItem(SUMMARY, "Summary", left ? left + " open" : "Ready", h("span.sm-qr-mark.is-icon", null, icon("check", "xs"))));
+            const onSummary = S.route === SUMMARY;
+            ol.append(h("li.sm-setup-steps-item" + (onSummary ? ".is-current" : "") + (!left ? ".is-done" : ""), null,
+                h("button", { type: "button", "aria-current": onSummary ? "step" : null,
+                    "aria-label": "Summary: " + (left ? left + " findings not reviewed" : "ready to apply"),
+                    "data-tooltip": left ? left + " not reviewed" : "Ready to apply", onclick: () => go(SUMMARY) },
+                h("span.sm-setup-dot", { "aria-hidden": "true" }, icon(left ? "list" : "check", "xs")),
+                h("span.sm-setup-steps-label", null, "Summary"))));
+            rail.append(ol);
         }
 
         function paintFoot() {
@@ -570,5 +625,5 @@ window.ScimapQc = (function () {
         }
     }
 
-    return { open, restore, card, share, needsReview, current: () => open_ };
+    return { open, restore, card, checkRows, share, needsReview, current: () => open_ };
 })();
