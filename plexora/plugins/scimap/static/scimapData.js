@@ -58,8 +58,11 @@ window.ScimapData = (function () {
         let kept = null;
         try { kept = JSON.parse(sessionStorage.getItem(OPEN_KEY(ws.notebookId)) || "null"); } catch (_) { kept = null; }
         if (!kept || current || !((ws.view || {}).working || {}).exists) return;
-        const known = (ws.view.data || []).some((d) => !d.missing && d.id === kept.dataId);
-        open(ws, { dataId: known ? kept.dataId : undefined });
+        // On the data the top bar names now, not the data it was left on.
+        const bar = typeof ws.dataEntry === "function" ? ws.dataEntry() : null;
+        const want = bar && !bar.building ? bar.id : kept.dataId;
+        const known = (ws.view.data || []).some((d) => !d.missing && d.id === want);
+        open(ws, { dataId: known ? want : undefined });
     }
 
     const WORDS = {

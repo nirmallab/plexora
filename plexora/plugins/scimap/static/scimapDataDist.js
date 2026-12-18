@@ -36,6 +36,37 @@ window.ScimapDataDist = (function () {
         return v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: 0 });
     }
 
+    //: Names past this many characters lose their middle: image ids share a long start
+    //: and differ at its end (`..._s1`, `..._s2`), so the end stays.
+    const NAME_MAX = 30;
+    function short(name, max) {
+        const s = String(name), m = max || NAME_MAX;
+        if (s.length <= m) return s;
+        const tail = Math.floor((m - 1) * 0.45);
+        return s.slice(0, m - 1 - tail) + "…" + s.slice(s.length - tail);
+    }
+
+    /** The legend above the plot, never over it: names shortened (in full on hover) and
+     *  the top margin grown by the rows the legend wraps into at this width. */
+    function fitLegend(plot, layout, data) {
+        if (!layout.showlegend) return;
+        const font = 11, row = 19, swatch = 46;
+        const width = Math.max(200, (plot.clientWidth || 500) - 8);
+        let rows = 1, used = 0;
+        data.forEach((t) => {
+            if (!t || t.showlegend === false || !t.name) return;
+            const full = t.name;
+            t.name = short(full);
+            if (t.name !== full && !t.hovertemplate) t.hovertemplate = full + "<br>%{x:.3g}: %{y:.3g}<extra></extra>";
+            const w = swatch + t.name.length * font * 0.6;
+            if (used && used + w > width) { rows += 1; used = 0; }
+            used += w;
+        });
+        layout.legend = Object.assign({}, layout.legend, { orientation: "h", x: 0, xanchor: "left", y: 1, yanchor: "bottom" });
+        layout.margin = Object.assign({}, layout.margin, { t: 10 + rows * row });
+        layout.height = (layout.height || 280) + rows * row;
+    }
+
     function mount(host, shared) {
         const root = h("div.sm-dvd");
         host.append(root);
@@ -189,6 +220,7 @@ window.ScimapDataDist = (function () {
             requestAnimationFrame(() => {
                 if (!plot.isConnected) return;
                 const { data, layout } = figure(f, groups);
+                fitLegend(plot, layout, data);
                 Plotly.newPlot(plot, data, layout, { displaylogo: false, displayModeBar: false, responsive: true });
             });
             return node;
@@ -263,6 +295,7 @@ window.ScimapDataDist = (function () {
             requestAnimationFrame(() => {
                 if (!plot.isConnected) return;
                 const { data, layout } = combinedFigure(feats, grouped);
+                fitLegend(plot, layout, data);
                 Plotly.newPlot(plot, data, layout, { displaylogo: false, displayModeBar: false, responsive: true });
             });
             return node;
@@ -341,15 +374,17 @@ window.ScimapDataDist = (function () {
             const data = shared.dataId || "main";
             const nameOf = N && by && N.has(by, data) ? N.of(by, data) : null;
             const rows = groups.map((g, i) => h("tr", null,
-                h("td.sm-dvd-g", null, h("span.sm-dvd-sw", { style: { background: colorOf(g, i) } }), g.name,
+                h("td.sm-dvd-g", null, h("span.sm-dvd-sw", { style: { background: colorOf(g, i) } }),
+                    h("span", { title: String(g.name) }, short(g.name)),
                     nameOf && nameOf(g.name) ? N.tag(nameOf(g.name), { focusable: false }) : null),
                 h("td", { title: exact(g.n) }, fmt(g.n)),
                 h("td", null, num(g.mean)), h("td", null, num(g.median)), h("td", null, num(g.sd)),
                 h("td", null, num(g.q1) + " – " + num(g.q3)), h("td", null, num(g.min) + " – " + num(g.max)),
                 h("td.sm-muted", null, g.missing ? fmt(g.missing) : "")));
-            return h("table.sm-dvd-stats", null,
+            // In its own scroller: a narrow card scrolls the table, not the page past the card.
+            return h("div.sm-dvd-stats-wrap", null, h("table.sm-dvd-stats", null,
                 h("thead", null, h("tr", null, ["Group", "Cells", "Mean", "Median", "SD", "Middle half", "Range", "No value"].map((t) => h("th", null, t)))),
-                h("tbody", null, rows));
+                h("tbody", null, rows)));
         }
 
         start();

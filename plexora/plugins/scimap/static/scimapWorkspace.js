@@ -506,6 +506,7 @@ window.ScimapWorkspace = (function () {
                     return b;
                 };
                 const shown = this.dataEntry();
+                this.followDataView(shown);
                 middle.append(
                     tbtn(shown ? shown.name : "All cells", shown && shown.kind !== "main" ? "filter" : "database",
                         (e) => this.pickData(e.currentTarget),
@@ -690,6 +691,17 @@ window.ScimapWorkspace = (function () {
                 return;
             }
             window.ScimapSettings.open(this, target ? { focus: target } : {});
+        }
+
+        /** View data follows the top bar: when the top bar names other data (another step selected,
+         *  other data picked), an open View data switches to it. A pick made in View data's own
+         *  switcher holds until the top bar changes. Data still being made is not followed. */
+        followDataView(shown) {
+            const id = shown && !shown.building ? shown.id : null;
+            if (!id || id === this.barDataId) return;
+            this.barDataId = id;
+            const viewer = window.ScimapData && window.ScimapData.current;
+            if (viewer && viewer.dataId !== id) viewer.switchTo(id);
         }
 
         /** View data (scimapData.js): the AnnData drawn as itself, on the data
