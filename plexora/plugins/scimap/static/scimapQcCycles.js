@@ -48,6 +48,27 @@ window.ScimapQcCycles = (function () {
         return { through, out, lost, last, keepsAll: through >= last && !out.length && !lost };
     }
 
+    /** The share of cells an image must keep at the cut-off: under it, the quick pick excludes the image. The
+     *  review's 70% to start; the person may set their own (kept with the review's page state, never a decision). */
+    function lineOf(api, info) {
+        const start = Number(info && info.image_out !== undefined ? info.image_out : 0.7);
+        const v = Number(api.fold("cycles:line", start));
+        return isFinite(v) && v > 0 && v < 1 ? v : start;
+    }
+
+    /** Sets that share, and redraws everything on the page that shows it. */
+    function setLine(api, v) {
+        api.setFold("cycles:line", Math.round(Math.max(0.01, Math.min(0.99, v)) * 100) / 100);
+        const watchers = api.S.cycLine || new Set();
+        Array.from(watchers).forEach((fn) => fn());
+    }
+
+    function onLine(api, fn) {
+        if (!api.S.cycLine) api.S.cycLine = new Set();
+        api.S.cycLine.add(fn);
+        return () => api.S.cycLine.delete(fn);
+    }
+
     /** Writes a setting as the decision: `exclude` when anything leaves, else `keep` (the choice says reviewed). */
     function write(api, f, patch) {
         const now = settingOf(api);
@@ -78,7 +99,7 @@ window.ScimapQcCycles = (function () {
         const K = window.ScimapKit, U = window.ScimapUi;
         const cycles = (info && info.cycles) || [];
         const images = ((info && info.images) || []).map((i) => String(i.image));
-        const line = Number(info && info.image_out !== undefined ? info.image_out : 0.7);
+        let line = lineOf(api, info);
         const markersOf = (c) => (Array.isArray(c.markers) ? c.markers : null);
         const known = cycles.length > 0 && cycles.every((c) => markersOf(c));
 
@@ -92,8 +113,17 @@ window.ScimapQcCycles = (function () {
         const group = h("div.sm-qr-choices", { role: "radiogroup", "aria-label": "Decision on " + f.title }, use, keepAll);
 
         // A: the cycles to retain, with the lost cells' switch under it.
-        const number = h("input.sm-input.is-number", { type: "number", min: cycles.length ? cycles[0].index : 1,
-            max: cycles.length ? cycles[cycles.length - 1].index : 1, step: 1, "aria-label": "Cycles to retain", style: { width: "72px" } });
+        const number = h("input.sm-qr-num-input", { type: "number", min: cycles.length ? cycles[0].index : 1,
+            max: cycles.length ? cycles[cycles.length - 1].index : 1, step: 1, "aria-label": "Cycles to retain" });
+        const nudge = (by) => {
+            const s = settingOf(api);
+            const k = cycles.findIndex((c) => c.index === s.through);
+            const next = cycles[Math.max(0, Math.min(cycles.length - 1, (k < 0 ? cycles.length - 1 : k) + by))];
+            if (next && next.index !== s.through) write(api, f, { through: next.index });
+        };
+        const fewer = h("button", { type: "button", "aria-label": "One cycle fewer", "data-tooltip": "One cycle fewer", onclick: () => nudge(-1) }, icon("minus", "xs"));
+        const more = h("button", { type: "button", "aria-label": "One cycle more", "data-tooltip": "One cycle more", onclick: () => nudge(1) }, icon("plus", "xs"));
+        const stepperNode = h("div.sm-seg.sm-qr-num", null, fewer, number, more);
         number.addEventListener("change", () => {
             const v = Math.round(Number(number.value));
             const s = settingOf(api);
@@ -111,24 +141,39 @@ window.ScimapQcCycles = (function () {
                 h("span.sm-qr-cyc-tick-title", null, "Exclude cells that did not survive all retained cycles"), lostHelp));
         const cyclesCard = h("div.sm-qr-cyc-ctl", null,
             h("label.sm-qr-cyc-ctl-label", null, "Cycles to retain"),
-            h("div.sm-qr-cyc-row", null, number, ofWords), tHelp, lostRow);
+            h("div.sm-qr-cyc-row", null, stepperNode, ofWords), tHelp, lostRow);
 
         // B: the images to exclude, worst first at the chosen cycle.
         const field = U.field({ label: "Exclude images", onOpen: (anchor) => {
             const s = settingOf(api);
             const at = shares(info || {}, s.through).sort((a, b) => a.v - b.v);
-            U.pickList(anchor, { title: "Exclude images", noun: "images", multiple: true, allowEmpty: true, value: s.out.slice(),
+            const longest = at.reduce((m, r) => Math.max(m, r.image.length), 0) + 6;
+            // In columns once there are a few: hundreds of images stay a short list (owner, 2026-12-18).
+            const columns = at.length < 6 ? 1 : longest <= 16 ? 3 : longest <= 30 ? 2 : 1;
+            U.pickList(anchor, { title: "Exclude images", noun: "images", multiple: true, allowEmpty: true, value: s.out.slice(), columns,
                 items: at.map((r) => ({ value: r.image, label: r.image + " · " + pct(r.v) })),
                 onChange: (values) => write(api, f, { out: (values || []).map(String) }) });
         } });
-        const under = h("button.sm-qr-link", { type: "button", onclick: () => {
+        // The quick pick: every image under a share of its cells at the cut-off, the share the person's own.
+        const lineInput = h("input.sm-qr-num-input", { type: "number", min: 1, max: 99, step: 1, "aria-label": "Share of cells, in percent" });
+        lineInput.addEventListener("change", () => {
+            const v = Number(lineInput.value);
+            if (!isFinite(v) || v < 1 || v > 99) { lineInput.value = String(Math.round(line * 100)); return; }
+            setLine(api, v / 100);
+        });
+        const lineBox = h("span.sm-seg.sm-qr-num.is-pct", null, lineInput, h("span.sm-qr-num-unit", null, "%"));
+        const atCycle = h("span");
+        const under = h("button.sm-btn.sm-btn-sm", { type: "button", onclick: () => {
             const s = settingOf(api);
             write(api, f, { out: shares(info || {}, s.through).filter((r) => r.v < line).map((r) => r.image) });
         } });
         const clear = h("button.sm-qr-link", { type: "button", onclick: () => write(api, f, { out: [] }) }, "Clear");
         const imagesCard = images.length < 2 ? null : h("div.sm-qr-cyc-ctl", null,
             h("span.sm-qr-cyc-ctl-label", null, "Exclude images"), field.node,
-            h("span.sm-qr-cyc-help.sm-qr-cyc-links", null, under, clear));
+            h("div.sm-qr-cyc-under", null, h("span", null, "Images under"), lineBox, atCycle, under),
+            h("span.sm-qr-cyc-help", null, "Drag the dashed line on the chart to set it there, or right-click the line to exclude the images under it."),
+            h("span.sm-qr-cyc-help.sm-qr-cyc-links", null, clear));
+        onLine(api, () => { if (card.isConnected) update(); });
         const controls = h("div.sm-qr-cyc-controls" + (imagesCard ? "" : ".is-one"), null, cyclesCard, imagesCard);
 
         // What the setting retains, counted from the ledger.
@@ -165,6 +210,8 @@ window.ScimapQcCycles = (function () {
             if (!info) return;
 
             if (document.activeElement !== number) number.value = String(s.through);
+            fewer.disabled = !cycles.length || s.through <= cycles[0].index;
+            more.disabled = !cycles.length || s.through >= cycles[cycles.length - 1].index;
             ofWords.textContent = "of " + cycles.length + " · cycles " + (cycles.length ? cycles[0].index : 1) + "–" + s.through;
             const later = cycles.filter((cy) => cy.index > s.through);
             tHelp.textContent = !later.length ? "Every cycle kept: no marker is dropped."
@@ -175,9 +222,13 @@ window.ScimapQcCycles = (function () {
             lostHelp.textContent = s.lost
                 ? "A cell whose nucleus is gone before cycle " + s.through + " is removed: " + n(lostCells) + " " + (lostCells === 1 ? "cell" : "cells") + "."
                 : "Off: every cell in the retained images stays" + (later.length ? "; markers after cycle " + s.through + " still go." : ".");
-            const underList = shares(info, s.through).filter((r) => r.v < line);
-            under.textContent = "Exclude images under " + pct(line) + " at cycle " + s.through + " (" + underList.length + ")";
+            line = lineOf(api, info);
+            if (document.activeElement !== lineInput) lineInput.value = String(Math.round(line * 100));
+            const underList = shares(info, s.through).filter((r) => r.v < line && !s.out.includes(r.image));
+            atCycle.textContent = "at cycle " + s.through;
+            under.textContent = underList.length ? "Exclude " + underList.length + " " + (underList.length === 1 ? "image" : "images") : "None to exclude";
             under.disabled = !underList.length;
+            clear.hidden = !s.out.length;
             clear.hidden = !s.out.length;
             field.set(s.out.length ? (s.out.length === 1 ? s.out[0] : s.out.length + " excluded: " + s.out.join(", ")) : "No image excluded",
                 s.out.length > 1 ? s.out.length : null);
@@ -222,15 +273,15 @@ window.ScimapQcCycles = (function () {
         const cycles = info.cycles;
         const images = info.images || [];
         const last = cycles.length - 1;
-        const line = Number(info.image_out !== undefined ? info.image_out : 0.7);
+        let line = lineOf(api, info);
         const known = cycles.every((c) => Array.isArray(c.markers));
-        const local = { through: null, dragging: false, lo: 0, hi: last, hover: null, cyc: null, find: "", all: false, q: "" };
+        const local = { lineDrag: false, floor: null, through: null, dragging: false, lo: 0, hi: last, hover: null, cyc: null, find: "", all: false, q: "" };
         const W = 1100, H = 232, L = 44, R = 16, T = 22, B = 26;
 
         const said = h("span.sm-qr-cyc-said", { "aria-live": "polite" });
         const zoomSaid = h("span.sm-qr-cyc-zoom", { hidden: true });
         const head = h("div.sm-qr-cyc-head", null, h("h3.sm-qr-sec-title", null, "Cells still present, by cycle"),
-            h("span.sm-qr-cyc-hint", null, (images.length > 1 ? "one line per image · drag the cut-off, or click a line to exclude its image"
+            h("span.sm-qr-cyc-hint", null, (images.length > 1 ? "one line per image · drag the cut-off · click a line to exclude its image · drag the dashed line to set the share"
                 : "drag the cut-off, or use the arrow keys") + (cycles.length > 12 ? " · ⌘ or Ctrl + scroll to zoom" : "")),
             h("span.sm-spacer"), said, zoomSaid);
         const chart = el("svg", { class: "sm-cycles-chart sm-qr-cyc-chart is-movable", viewBox: "0 0 " + W + " " + H, role: "slider",
@@ -281,7 +332,8 @@ window.ScimapQcCycles = (function () {
             if (settle) go(); else commitTimer = setTimeout(go, 260);
         }
         chart.addEventListener("pointerdown", (e) => {
-            if (e.target && e.target.classList && e.target.classList.contains("sm-cycles-hit")) return;
+            if (e.target && e.target.classList && (e.target.classList.contains("sm-cycles-hit") || e.target.classList.contains("sm-qr-cyc-cut"))) return;
+            e.preventDefault();   // a drag never selects the chart's text
             local.dragging = true;
             chart.setPointerCapture(e.pointerId);
             chart.classList.add("is-dragging");
@@ -317,10 +369,13 @@ window.ScimapQcCycles = (function () {
 
         function drawChart() {
             chart.textContent = "";
+            let cutNode = null;
             const p = pos();
             const visible = images.filter((img) => img.kept);
             const lowest = Math.min(images.length >= 2 ? line : 1, ...visible.map((img) => Math.min(...img.kept)));
-            const floor = Math.max(0, Math.min(0.8, Math.floor((lowest - 0.02) * 10) / 10));
+            // The scale holds still while the dashed line is dragged.
+            const floor = local.lineDrag && local.floor !== null ? local.floor : Math.max(0, Math.min(0.8, Math.floor((lowest - 0.02) * 10) / 10));
+            local.floor = floor;
             const y = (v) => T + (1 - (v - floor) / (1 - floor)) * (H - T - B);
             const clip = el("clipPath", { id: "sm-qr-cyc-clip" });
             clip.append(el("rect", { x: L, y: 0, width: W - L - R, height: H }));
@@ -336,8 +391,48 @@ window.ScimapQcCycles = (function () {
                 chart.append(el("text", { x: L - 6, y: y(v) + 3, class: "sm-cycles-axis", "text-anchor": "end" }, pct(v)));
             });
             if (images.length >= 2) {
-                chart.append(el("line", { x1: L, x2: W - R, y1: y(line), y2: y(line), class: "sm-cycles-share" }));
+                // The share an image must keep: dragged up or down; a right-click excludes the images under it.
+                chart.append(el("line", { x1: L, x2: W - R, y1: y(line), y2: y(line), class: "sm-cycles-share" + (local.lineDrag ? " is-moving" : "") }));
                 chart.append(el("text", { x: L + 4, y: y(line) - 4, class: "sm-cycles-axis is-line" }, pct(line)));
+                const cut = el("line", { x1: L, x2: W - R, y1: y(line), y2: y(line), class: "sm-qr-cyc-cut" });
+                cutNode = cut;
+                const valueAt = (e) => {
+                    const box = chart.getBoundingClientRect();
+                    const sy = (e.clientY - box.top) * (H / box.height);
+                    const v = floor + (1 - (sy - T) / (H - T - B)) * (1 - floor);
+                    return Math.round(Math.max(floor + 0.01, Math.min(0.99, v)) * 100) / 100;
+                };
+                cut.addEventListener("pointerdown", (e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault(); e.stopPropagation();
+                    // A box still focused from typing would keep its old number: the line now says the share.
+                    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+                    local.lineDrag = true;
+                    chart.setPointerCapture(e.pointerId);
+                    const move = (ev) => { const v = valueAt(ev); if (v !== line) { line = v; drawChart(); drawNames(); } };
+                    const up = () => {
+                        chart.removeEventListener("pointermove", move);
+                        chart.removeEventListener("pointerup", up);
+                        chart.removeEventListener("pointercancel", up);
+                        local.lineDrag = false;
+                        setLine(api, line);
+                    };
+                    chart.addEventListener("pointermove", move);
+                    chart.addEventListener("pointerup", up);
+                    chart.addEventListener("pointercancel", up);
+                });
+                cut.addEventListener("contextmenu", (e) => {
+                    e.preventDefault();
+                    const s = settingOf(api);
+                    const low = images.filter((img) => img.kept[p] < line).map((img) => String(img.image));
+                    if (low.length) write(api, f, { out: Array.from(new Set(s.out.concat(low))) });
+                });
+                cut.addEventListener("pointermove", (e) => {
+                    if (local.lineDrag) return;
+                    const k = images.filter((img) => img.kept[p] < line).length;
+                    showTip(e, pct(line) + " · drag to move · right-click to exclude the " + k + " " + (k === 1 ? "image" : "images") + " under it");
+                });
+                cut.addEventListener("pointerleave", () => { if (!local.lineDrag) hideTip(); });
             }
             const shown = local.hi - local.lo;
             const every = shown <= 14 ? 1 : shown <= 32 ? 5 : 10;
@@ -389,6 +484,8 @@ window.ScimapQcCycles = (function () {
             // The cut-off: the distribution's knob and grip, with the cycle named beside it.
             const cx = x(p);
             if (p >= local.lo && p <= local.hi) {
+                // The share line's hit band above the images' lines, under the cut-off's knob.
+                if (cutNode) chart.append(cutNode);
                 chart.append(el("line", { class: "sm-qr-move-line" + (local.through !== null ? " is-moved" : ""), x1: cx, x2: cx, y1: T - 6, y2: H - B }),
                     el("rect", { class: "sm-qr-move-knob", x: cx - 7, y: T - 16, width: 14, height: 20, rx: 4 }),
                     el("line", { class: "sm-qr-move-grip", x1: cx - 2, x2: cx - 2, y1: T - 11, y2: T - 1 }),
@@ -429,9 +526,11 @@ window.ScimapQcCycles = (function () {
                 const dropped = i > p;
                 const hit = local.find && c.markers.some((m) => m.toLowerCase().includes(local.find));
                 if (hit) found += 1;
-                const left = (100 * (x(i) / W)).toFixed(3) + "%";
+                // Centred on its tick, held inside the plot: the first and last cycles' names are never cut off.
+                const colW = Math.max(4, per - 4);
+                const left = Math.max(0, Math.min(width - colW, (x(i) / W) * width - colW / 2)).toFixed(1) + "px";
                 const col = h("div.sm-qr-cyc-col" + (dropped ? ".is-dropped" : "") + (hit ? ".is-found" : "") + (local.cyc === i ? ".is-on" : ""),
-                    { role: "listitem", tabindex: "0", style: { left, width: Math.max(4, per - 4).toFixed(1) + "px" },
+                    { role: "listitem", tabindex: "0", style: { left, width: colW.toFixed(1) + "px", transform: "none" },
                         "aria-label": "Cycle " + c.index + ": " + (c.markers.length ? c.markers.join(", ") : "no markers") + (dropped ? " (dropped)" : "") });
                 if (tier === "names") {
                     c.markers.slice(0, 3).forEach((m) => col.append(h("span.sm-qr-cyc-pill", { title: m }, m)));
@@ -519,6 +618,7 @@ window.ScimapQcCycles = (function () {
             }
         }
 
+        onLine(api, () => { if (node.isConnected && !local.lineDrag) { line = lineOf(api, info); draw(); } });
         function draw() {
             drawChart();
             drawTrack();

@@ -775,3 +775,24 @@
 .sm-qr-card-check-name { color: var(--text-primary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-qr-card-check-n { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sm-qr-card-check.is-none .sm-qr-card-check-name, .sm-qr-card-check.is-none .sm-qr-card-check-n { color: var(--text-muted); }
+
+/* -- the cycles page's number boxes: the segmented frame with − and + (Cycles to retain), and the share in % -- */
+.sm-qr-num { align-items: stretch; background: var(--surface-1); }
+.sm-qr-num > button { align-items: center; display: inline-flex; justify-content: center; padding: 0; width: 30px; }
+.sm-qr-num > button .sm-ic { margin: 0; }
+.sm-qr-num > button:disabled { color: var(--text-muted); cursor: default; opacity: .5; }
+.sm-qr-num-input {
+    -moz-appearance: textfield; appearance: textfield; background: var(--surface-1); border: 0; border-left: 1px solid var(--sm-field-edge);
+    border-right: 1px solid var(--sm-field-edge); color: var(--sm-ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums;
+    padding: 0 6px; text-align: center; width: 48px;
+}
+.sm-qr-num-input::-webkit-inner-spin-button, .sm-qr-num-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.sm-qr-num-input:focus { box-shadow: inset var(--sm-focus-ring); outline: none; }
+.sm-qr-num.is-pct .sm-qr-num-input { border-left: 0; text-align: right; width: 40px; }
+.sm-qr-num-unit { align-items: center; color: var(--text-muted); display: inline-flex; font-size: 12px; padding: 0 8px 0 2px; }
+.sm-qr-cyc-under { align-items: center; color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: 13px; gap: 8px; margin-top: 10px; }
+.sm-qr-cyc-under .sm-btn { margin-left: auto; }
+/* The chart is a control: dragging never selects its text. The dashed share line has a wide hit band. */
+.sm-qr-cyc-plot, .sm-qr-cyc-chart, .sm-qr-cyc-track { -webkit-user-select: none; user-select: none; }
+.sm-qr-cyc-cut { cursor: ns-resize; pointer-events: stroke; stroke: transparent; stroke-width: 12px; }
+.sm-cycles-share.is-moving { stroke-dasharray: none; stroke-width: 1.5px; }
