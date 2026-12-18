@@ -1611,6 +1611,15 @@ def change_overlay_polar():
     return _ok(overlay=overlay.public(record))
 
 
+@scimap_bp.route("/api/split", methods=["GET"])
+def get_split():
+    """Whether the viewer's project was split into tissue pieces (pieceprojects.split_of): its pieces, for the
+    viewer's notice (scimapSplitNotice.js). `split` is null for a project never split."""
+    from plexora.plugins.scimap.server import pieceprojects
+
+    return _ok(split=pieceprojects.split_of(str(request.args.get("project") or "")))
+
+
 @scimap_bp.route("/api/overlay", methods=["DELETE"])
 def clear_overlay():
     record = overlay.get()

@@ -556,6 +556,113 @@ def sizes(projects) -> dict:
     return out
 
 
+#: The original project's record of its split (`Project.extra`), read by the library's cards
+#: (`project_routes.split_of`) and the viewer's notice (scimapSplitNotice.js): `{notebook id: {label, projects}}`.
+MARK = "splitInto"
+
+
+def _set_mark(project, key, mark) -> None:
+    """Put `mark` under `key` in `project`'s split record (None takes it off). Never raises."""
+    from dataclasses import replace
+
+    from plexora.server.models.project import Project
+
+    def change(record):
+        held = dict(record.extra.get(MARK) or {}) if isinstance(record.extra.get(MARK), dict) else {}
+        if mark is None:
+            if key not in held:
+                return record
+            held.pop(key)
+        elif held.get(key) == mark:
+            return record
+        else:
+            held[key] = mark
+        extra = {k: v for k, v in record.extra.items() if k != MARK}
+        return replace(record, extra={**extra, MARK: held} if held else extra)
+
+    try:
+        Project.mutate(project, change)
+    except Exception:  # noqa: BLE001 -- the original goes unmarked; said in the log
+        log.warning("the split of %s was not recorded on it", project, exc_info=True)
+
+
+def mark_split(document, work, renamed, projects) -> dict:
+    """Record on each original project that this notebook split its cells into piece projects (owner,
+    2026-12-17: the original should say it has been split), and take the record off the notebook's other
+    projects. `renamed`: `{piece: parent value}`; `projects`: `{piece: piece project}`. Returns
+    `{original project: [piece projects]}`."""
+    key = str(document.get("id") or "")
+    if not key:
+        return {}
+    label = str(document.get("title") or "a notebook")
+    parents = parents_of(document, work, {renamed[p] for p in projects if p in renamed}) if projects else {}
+    by_parent = {}
+    for piece, project in sorted(projects.items()):
+        parent = parents.get(renamed.get(piece))
+        if parent and parent != project:
+            by_parent.setdefault(parent, []).append(project)
+    context = [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
+    for project in dict.fromkeys(context + list(by_parent)):
+        _set_mark(project, key, {"label": label, "projects": by_parent[project]} if project in by_parent else None)
+    return by_parent
+
+
+#: Notebooks whose originals `mark_once` has marked in this process.
+_MARKED: set = set()
+
+
+def mark_once(document, work) -> None:
+    """`mark_split` for a notebook split before the originals were marked, once a process. Never raises."""
+    key = str(document.get("id") or "")
+    if not key or key in _MARKED:
+        return
+    _MARKED.add(key)
+    try:
+        renamed = {str(k): str(v) for k, v in ((work or {}).get("image_pieces") or {}).items()}
+        projects = {str(k): str(v) for k, v in ((work or {}).get("piece_projects") or {}).items() if str(k) in renamed}
+        if projects:
+            mark_split(document, work, renamed, projects)
+    except Exception:  # noqa: BLE001 -- unmarked until the split is applied again; said in the log
+        log.warning("the originals of notebook %s were not marked split", key, exc_info=True)
+
+
+def unmark(document, *, keep_for=None) -> None:
+    """Take a deleted notebook's split record off its projects, or, when another notebook on the same data
+    keeps the pieces (`keep_for`, `{id, title}`), hand the record to it."""
+    from plexora.server.models.project import Project
+
+    key = str(document.get("id") or "")
+    context = [str(p) for p in ((document.get("context") or {}).get("projects") or [])]
+    for project in context:
+        try:
+            record = Project.find(project)
+            held = record.extra.get(MARK) if record is not None else None
+        except Exception:  # noqa: BLE001
+            held = None
+        mark = (held or {}).get(key) if isinstance(held, dict) else None
+        if mark is None:
+            continue
+        _set_mark(project, key, None)
+        if keep_for and keep_for.get("id"):
+            _set_mark(project, str(keep_for["id"]), {**mark, "label": str(keep_for.get("title") or mark.get("label"))})
+
+
+def split_of(project) -> dict | None:
+    """`{pieces: [{project, title}], by: [labels]}` of an original project split into pieces, or None."""
+    from plexora import get_config
+    from plexora.server.routes.project_routes import split_of as card_split
+
+    config = get_config()
+    found = card_split(config.get(project) or {}, config.keys())
+    if not found:
+        return None
+    titles = {}
+    for name in found["pieces"]:
+        entry = config.get(name) or {}
+        titles[name] = entry.get("title") or name
+    return {"pieces": [{"project": p, "title": titles[p]} for p in found["pieces"]], "by": found["by"]}
+
+
 def forget(document, projects) -> list:
     """Delete a deleted notebook's piece projects (`remove`), and its pieces' dataset once it holds none
     (owner, 2026-12-11: deleting a notebook left `_s1`, `_s1_2`, ... behind). Returns those deleted."""

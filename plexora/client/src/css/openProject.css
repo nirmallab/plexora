@@ -727,6 +727,14 @@ button.open-project-crumb:hover {
     color: var(--accent-channel);
 }
 
+/* Cut into tissue pieces, each a project of its own: the pieces are where
+   it is gated now. Dashed, as a cut line. */
+.project-badge-split {
+    border-style: dashed;
+    border-color: var(--text-muted);
+    color: var(--text-primary);
+}
+
 .project-row .project-badges {
     padding: 0;
 }

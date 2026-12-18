@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261217_scimap_ux_fixes"
+VERSION = "20261217_split_mark"
 
 
 def _blueprint():
@@ -169,10 +169,11 @@ PLUGIN = Plugin(
     # a window over the tissue, opened from Cell Explorer or a UMAP step.
     # And the guide's provider (scimapGuideStore.js), so a guided analysis
     # that sends the user to the tissue carries on there and back.
+    # And the notice on an image split into tissue pieces (scimapSplitNotice.js).
     # None on the website: the notebook is desktop-only there, and every route these call answers 409
     # desktop_only (server/routes.py `_desktop_only`). PLEXORA_BACKEND is set before plugins import (browser/boot.py).
     viewer_scripts=() if os.environ.get("PLEXORA_BACKEND") == "browser" else (
-        "scimapViewerReturn.js", "scimapColormaps.js", "scimapPicker.js", "scimapPolar.js", "scimapScatterGL.js",
+        "scimapViewerReturn.js", "scimapSplitNotice.js", "scimapColormaps.js", "scimapPicker.js", "scimapPolar.js", "scimapScatterGL.js",
         "scimapFigureFile.js", "scimapEmbed.js", "scimapEmbedWindow.js", "scimapGuideStore.js"),
     requires=Requires(),
     icon="chart-simple",

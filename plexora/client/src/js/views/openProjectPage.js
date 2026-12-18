@@ -384,6 +384,16 @@
             if (project.table === "present") {
                 badges.push(`<span class="project-badge">Data</span>`);
             }
+            const split = project.split;
+            if (split && (split.pieces || []).length) {
+                // Its cells were split into tissue pieces, each a project of its
+                // own (SCIMAP Pro's Separate samples): those are gated now.
+                const by = (split.by || []).length ? ` by ${split.by.join(", ")}` : "";
+                badges.push(`<span class="project-badge project-badge-split"
+                    title="${escapeHtml(`Split${by} into ${split.pieces.join(", ")}. `
+                        + "Gate and analyse the pieces: gates and regions set here do not reach them.")}"
+                    >${escapeHtml(`Split into ${countPhrase(split.pieces.length, "piece")}`)}</span>`);
+            }
             // What ELSE is in this sample. One badge however many layers there
             // are, because a card with six badges is a card nobody reads --
             // the count is the useful part and the modalities are the title.

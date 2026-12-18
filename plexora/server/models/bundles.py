@@ -891,7 +891,8 @@ def _project_plan(local: _Local, include: dict, *, dest=None, identities=True, m
                 members.append(Member(prefix, "media", size, source=source, record=record))
 
     tokenised = _replace_strings({key: value for key, value in entry.items()
-                                  if key not in ("sources", "origin", "bundleRevision")},
+                                  # `splitInto` names this library's piece projects: not the copy's.
+                                  if key not in ("sources", "origin", "bundleRevision", "splitInto")},
                                  lambda text: entry_tokens.get(text, text))
     entry_text = json.dumps(tokenised, indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8")
     entry_record = {"path": f"{base}entry.json", "size": len(entry_text), "sha256": None}

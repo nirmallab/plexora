@@ -689,6 +689,10 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     _recheck_legacy(notebook_id, document, work)
     _pin_use(notebook_id, document)
     if check:
+        # A notebook split before its originals were marked (2026-12-17): marked now, once a process.
+        from plexora.plugins.scimap.server import pieceprojects
+
+        pieceprojects.mark_once({**document, "id": notebook_id}, work)
         try:
             _check_outside(notebook_id, document, work)
         except Exception:  # noqa: BLE001 -- the page always opens
@@ -3730,7 +3734,8 @@ def delete_notebooks(ids, data=False) -> dict:
     folders = {d.get("results_dir") for d in documents.values()}
     # The viewer projects of each notebook's split pieces (pieceprojects.py): theirs alone, deleted with them.
     pieces = []
-    for document in documents.values():
+    for notebook_id, document in documents.items():
+        document = {**document, "id": document.get("id") or notebook_id}
         try:
             record = work_of(document)
         except Exception:  # noqa: BLE001 -- the file unreadable: the notebook's copy of its record
@@ -3764,8 +3769,10 @@ def delete_notebooks(ids, data=False) -> dict:
         users = sharing.users(path) if path else []
         if users:
             library["kept"] += [{"kind": "project", "name": p, "by": [u["title"] for u in users]} for p in projects]
+            pieceprojects.unmark(document, keep_for=users[0])
             continue
         library["removed"] += [{"kind": "project", "name": p} for p in pieceprojects.forget(document, projects)]
+        pieceprojects.unmark(document)
     for _key, each in libraries:
         gone, stays = _delete_library(each, skip=set(deleted))
         library["removed"] += gone

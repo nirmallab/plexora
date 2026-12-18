@@ -599,6 +599,9 @@ def _recent_rows(limit=3):
             facts.append("Data")
         if layers:
             facts.append(f"{layers} layer{'' if layers == 1 else 's'}")
+        pieces = len((card.get("split") or {}).get("pieces") or [])
+        if pieces:
+            facts.append(f"Split into {pieces} piece{'' if pieces == 1 else 's'}")
         if card.get("needsSetup"):
             facts.append("Needs setup")
         # The tile is a hint at what opens, not a badge: a slide, a sample

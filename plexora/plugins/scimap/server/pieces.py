@@ -602,6 +602,8 @@ def _projects_for(notebook_id, document, work, renamed, *, say=None) -> dict:
     def change(doc):
         doc["working"] = {**(doc.get("working") or {}), "piece_projects": projects, "pixel_size": pixel}
     store.mutate(notebook_id, change)
+    # The original says it was split, and into which projects (the library's card, the viewer's notice).
+    pieceprojects.mark_split({**document, "id": notebook_id}, work, dict(renamed), projects)
     return projects
 
 

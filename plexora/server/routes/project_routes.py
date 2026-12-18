@@ -75,14 +75,38 @@ def list_projects():
     from plexora.server.models import library
 
     places = library.summaries()
-    return jsonify([_project_card(name, entry, homes, holders, own, places)
+    return jsonify([_project_card(name, entry, homes, holders, own, places, known=config.keys())
                     for name, entry in config.items()])
 
 
-def _project_card(name, entry, homes, holders, own, places=None):
+def split_of(entry, known=None):
+    """`{pieces, by}`: the projects a plugin cut this project's cells into
+    (the entry's `splitInto`, `{owner: {label, projects}}`, written by SCIMAP
+    Pro's Separate samples for each notebook that split it), with `by` the
+    owners' labels. Only pieces still in the library (`known`) count; None
+    when there are none. The original stays a project of its own: the mark
+    says its cells are gated and analysed in the pieces now."""
+    marks = (entry or {}).get('splitInto')
+    if not isinstance(marks, dict):
+        return None
+    pieces, by = [], []
+    for mark in marks.values():
+        if not isinstance(mark, dict):
+            continue
+        have = [str(p) for p in mark.get('projects') or [] if known is None or str(p) in known]
+        if not have:
+            continue
+        pieces += [p for p in have if p not in pieces]
+        if mark.get('label') and str(mark['label']) not in by:
+            by.append(str(mark['label']))
+    return {'pieces': pieces, 'by': by} if pieces else None
+
+
+def _project_card(name, entry, homes, holders, own, places=None, known=None):
     """One `/projects` card. `homes`, `holders`, `own` and `places` are read
     once by the caller for the whole listing -- see `list_projects`; `places`
-    is read here when the caller did not."""
+    is read here when the caller did not. `known`: every project's name, for
+    `split_of`."""
     entry = entry or {}
     home_root = homes.get(name)
     if places is None:
@@ -111,6 +135,8 @@ def _project_card(name, entry, homes, holders, own, places=None):
         # Settings > Data's list, or null for a root that is not in it.
         'id': project.recorded_id,
         'location': places.get(home_root) if home_root is not None else None,
+        # Cut into tissue pieces, each a project of its own (`split_of`).
+        'split': split_of(entry, known),
         # The badges, from the one manifest reader -- so "has data" means
         # here exactly what it means to a plugin deciding whether to open.
         **manifest.summary(project),
@@ -154,7 +180,7 @@ def recent_projects(limit=3, keep=None):
         if len(cards) == limit:
             break
         try:
-            card = _project_card(name, entry, homes, holders, own)
+            card = _project_card(name, entry, homes, holders, own, known=config.keys())
         except Exception:  # noqa: BLE001 -- see the docstring
             app.logger.warning("Recent projects: skipped %r", name, exc_info=True)
             continue
