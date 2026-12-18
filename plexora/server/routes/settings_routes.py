@@ -23,6 +23,7 @@ from pathlib import Path
 import os
 
 from plexora import app, paths
+from plexora.server import plugins as plugin_registry
 from plexora.server.models import data_migration
 from plexora.server.routes.page_routes import template_data
 
@@ -94,8 +95,13 @@ def settings_page():
     desktop = not website and browser_rendering.is_desktop(app)
     if desktop:
         sections = sections + DESKTOP_SECTIONS
-    return render_template('settings.html', data=template_data(), sections=sections,
-                           website=website, desktop=desktop, version=__version__)
+    # A plugin's own Settings card (Plugin.settings_scripts): core loads the
+    # script and leaves #settings_license_products to it, naming no plugin.
+    base_url = app.config.get('PLEXORA_BASE_URL', '')
+    scripts = [url for plugin in plugin_registry.settings_scripts_for(app)
+               for url in plugin.asset_urls('settings_scripts', base_url)]
+    return render_template('settings.html', data=template_data(active_tool_scripts=scripts),
+                           sections=sections, website=website, desktop=desktop, version=__version__)
 
 
 @app.route('/settings/advanced')

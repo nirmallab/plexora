@@ -334,6 +334,13 @@ def viewer_scripts_for(app, project) -> list[Plugin]:
             if p.viewer_scripts and p.requires.applies_to(project) and unlocked(p)]
 
 
+def settings_scripts_for(app) -> list[Plugin]:
+    """Installed plugins with a card on the Settings page
+    (`Plugin.settings_scripts`). Not gated on the licence: a product's own
+    licence card is where a plugin that is not unlocked yet gets unlocked."""
+    return [p for p in installed(app) if p.settings_scripts]
+
+
 def ready_tools(app, project) -> list[Plugin]:
     """Installed plugins this datasource can open right now -- everything in
     tools_for() that is not still missing an input.

@@ -853,6 +853,11 @@ class Plugin:
     #: plugin's own, which waits for the tool to open. Resolved as `scripts`
     #: are; one also in `scripts` is loaded once (the same URL).
     viewer_scripts: tuple[str, ...] = ()
+    #: Scripts loaded on the Settings page, for a card of the plugin's own
+    #: there (a product's licence, drawn into #settings_license_products).
+    #: Core's Settings never calls a plugin's routes; the plugin's script does,
+    #: and draws nothing when they do not answer. Resolved as `scripts` are.
+    settings_scripts: tuple[str, ...] = ()
 
     #: What this plugin needs from the project before its tool can open.
     requires: Requires = field(default_factory=Requires)
@@ -1080,7 +1085,8 @@ class Plugin:
         whatever URL the page was served at and so broke on any page that was
         not exactly one segment deep -- see tests/test_page_assets.py.
         """
-        assets = {"scripts": self.scripts, "viewer_scripts": self.viewer_scripts}.get(kind, self.styles)
+        assets = {"scripts": self.scripts, "viewer_scripts": self.viewer_scripts,
+                  "settings_scripts": self.settings_scripts}.get(kind, self.styles)
         return [f"{base_url}{self.url_prefix}/static/{name}?v={self.version}" for name in assets]
 
     def describe(self) -> dict:

@@ -178,6 +178,10 @@ PLUGIN = Plugin(
     viewer_scripts=() if os.environ.get("PLEXORA_BACKEND") == "browser" else (
         "scimapViewerReturn.js", "scimapSplitNotice.js", "scimapColormaps.js", "scimapPicker.js", "scimapPolar.js", "scimapScatterGL.js",
         "scimapFigureFile.js", "scimapEmbed.js", "scimapEmbedWindow.js", "scimapGuideStore.js"),
+    # SCIMAP Pro's licence card on Plexora's Settings, beside Plexora's own
+    # (core leaves #settings_license_products to it). None on the website,
+    # which runs no SCIMAP Pro.
+    settings_scripts=() if os.environ.get("PLEXORA_BACKEND") == "browser" else ("scimapSettingsLicence.js",),
     requires=Requires(),
     icon="chart-simple",
     order=60,

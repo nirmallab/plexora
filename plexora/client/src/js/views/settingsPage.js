@@ -3540,7 +3540,8 @@
         const said = notes.filter(Boolean).join(" ");
         text(meta, said);
         show(meta, Boolean(said));
-        // Plexora's Connect may have saved a SCIMAP Pro certificate too: its card reads again.
+        // Plexora's Connect may have saved another product's certificate too (a plugin's card in
+        // #settings_license_products): each listens for this and reads again.
         if (typeof CustomEvent === "function" && typeof document.dispatchEvent === "function") {
             document.dispatchEvent(new CustomEvent("plexora:license-drawn"));
         }
@@ -3729,147 +3730,6 @@
             : "Applies to projects opened after the change.");
     };
 
-    // -- SCIMAP Pro's licence ------------------------------------------------
-    //
-    // A second plan card under Plexora's (settings.html #settings_scimap_card):
-    // SCIMAP Pro is a separate product with its own seat, which Single-cell
-    // analysis needs. Read from the plugin's own routes (plugins/scimap/
-    // server/licence.py), never from Plexora's licence; the card stays hidden
-    // when the plugin is absent or SCIMAP Pro is not installed. Plexora's
-    // Connect can save a SCIMAP Pro certificate too, so the card reads again
-    // whenever Plexora's own card is drawn and when the window comes back.
-    const SCIMAP_TIERS = {
-        licensed: ["Licensed", "", "pro"],
-        trial: ["Trial", "Trial", "pro"],
-        grace: ["Licensed", "Renew soon", "warn"],
-        expired: ["Not licensed", "Ended", "lapsed"],
-        invalid: ["Not licensed", "Could not be verified", "lapsed"],
-        unverifiable: ["Not licensed", "Needs a check online", "warn"],
-        starter: ["Not licensed", "", "free"],
-    };
-
-    function ScimapLicenceSection() {
-        this.busy = false;
-    }
-
-    ScimapLicenceSection.prototype.start = function () {
-        el("settings_scimap_activate")?.addEventListener("click", () => {
-            const key = el("settings_scimap_key");
-            this.act("plugins/scimap/api/licence/activate", { credential: key ? key.value.trim() : "" });
-        });
-        el("settings_scimap_key")?.addEventListener("keydown", (event) => {
-            if (event.key === "Enter") { event.preventDefault(); el("settings_scimap_activate")?.click(); }
-        });
-        el("settings_scimap_check")?.addEventListener("click", () => this.act("plugins/scimap/api/licence/check", {}));
-        el("settings_scimap_remove")?.addEventListener("click", () => {
-            const go = window.confirm("Remove the SCIMAP Pro licence from this computer? "
-                + "Your seat is kept; the licence can be added again. Plexora's own licence is not affected.");
-            if (go) this.act("plugins/scimap/api/licence/remove", {});
-        });
-        el("settings_scimap_file")?.addEventListener("change", (event) => this.upload(event.target));
-        this.reload = () => this.load();
-        if (typeof window.addEventListener === "function") window.addEventListener("focus", this.reload);
-        document.addEventListener("plexora:license-drawn", this.reload);
-        this.load();
-    };
-
-    ScimapLicenceSection.prototype.stop = function () {
-        if (typeof window.removeEventListener === "function") window.removeEventListener("focus", this.reload);
-        document.removeEventListener("plexora:license-drawn", this.reload);
-    };
-
-    ScimapLicenceSection.prototype.load = async function () {
-        if (this.busy) return;
-        let answer;
-        try { answer = await getJson("plugins/scimap/api/status"); } catch (_) { return; }
-        const status = answer && answer.success ? answer.status : null;
-        // No plugin (404), or SCIMAP Pro not installed: there is no licence of it to manage here.
-        if (!status || !status.install || !status.install.installed) { show(el("settings_scimap_card"), false); return; }
-        this.draw(status.licence);
-    };
-
-    ScimapLicenceSection.prototype.act = async function (path, body) {
-        if (this.busy) return;
-        this.busy = true;
-        this.error("");
-        try {
-            const answer = await postJson(path, body);
-            if (!answer.ok || answer.success === false) { this.error(answer.message || answer.error || "That did not work."); return; }
-            if (answer.licence) this.draw(answer.licence, path.endsWith("/check") ? "checked" : "");
-            const key = el("settings_scimap_key");
-            if (key && answer.licence && answer.licence.licensed) key.value = "";
-        } catch (_) {
-            this.error("Plexora could not be reached.");
-        } finally {
-            this.busy = false;
-        }
-    };
-
-    ScimapLicenceSection.prototype.upload = async function (input) {
-        const file = input.files && input.files[0];
-        if (!file || this.busy) return;
-        this.busy = true;
-        this.error("");
-        try {
-            const form = new FormData();
-            form.append("file", file);
-            const answer = await fetch(plexoraUrl("plugins/scimap/api/licence/install"), { method: "POST", body: form }).then(readJson);
-            if (!answer.ok || answer.success === false) this.error(answer.message || answer.error || "That file could not be used.");
-            else if (answer.licence) this.draw(answer.licence);
-        } catch (_) {
-            this.error("Plexora could not be reached.");
-        } finally {
-            this.busy = false;
-            input.value = "";
-        }
-    };
-
-    ScimapLicenceSection.prototype.error = function (message) {
-        const box = el("settings_scimap_error");
-        text(box, message);
-        show(box, Boolean(message));
-    };
-
-    ScimapLicenceSection.prototype.draw = function (lic, outcome) {
-        const card = el("settings_scimap_card");
-        if (!card || !lic) return;
-        const [plan, status, tone] = SCIMAP_TIERS[lic.tier] || SCIMAP_TIERS.starter;
-        card.dataset.tone = tone;
-        text(el("settings_scimap_plan"), lic.licensed && lic.plan ? String(lic.plan).charAt(0).toUpperCase() + String(lic.plan).slice(1) : plan);
-        const chip = el("settings_scimap_status");
-        text(chip, status);
-        show(chip, Boolean(status));
-        const facts = [];
-        const until = Number(lic.expires_at) || 0;
-        if (lic.licensed && until) facts.push([lic.tier === "trial" ? "Trial ends" : "Valid until", day(until)]);
-        if (lic.tier === "grace" && lic.grace_until) facts.push(["Analysis stops", day(lic.grace_until)]);
-        if (lic.licensed && lic.limits) {
-            facts.push(["Cells per analysis", lic.limits.max_cells ? Number(lic.limits.max_cells).toLocaleString() : "No limit"]);
-        }
-        const list = el("settings_scimap_facts");
-        if (list) {
-            list.replaceChildren(...facts.map(([label, value]) => {
-                const row = document.createElement("div");
-                const dt = document.createElement("dt");
-                const dd = document.createElement("dd");
-                dt.textContent = label;
-                dd.textContent = value;
-                row.append(dt, dd);
-                return row;
-            }));
-            show(list, facts.length > 0);
-        }
-        text(el("settings_scimap_notes"), lic.licensed
-            ? (outcome === "checked" ? "Checked: all good. " : "") + "Single-cell analysis is unlocked on this computer."
-            : "A separate product with its own licence, which Single-cell analysis needs. "
-              + "Connecting this device above also adds a SCIMAP Pro seat your account holds.");
-        show(el("settings_scimap_add"), !lic.licensed);
-        show(el("settings_scimap_remove"), Boolean(lic.licensed || ["expired", "invalid", "unverifiable"].includes(lic.tier)));
-        const trial = el("settings_scimap_trial");
-        if (trial && lic.trial_url) trial.href = lic.trial_url;
-        show(card, true);
-    };
-
     // -- Segment & Quantify --------------------------------------------------
     //
     // The formats a run writes (OME-TIFF or OME-Zarr masks, .h5ad or .csv
@@ -3999,8 +3859,6 @@
         if (el("settings_panel_advanced")) new AdvancedSection().start();
         if (el("settings_pyramids")) new PyramidsSection().start();
         if (el("settings_panel_segquant")) new SegquantSection().start();
-        const scimapLicence = el("settings_scimap_card") ? new ScimapLicenceSection() : null;
-        if (scimapLicence) scimapLicence.start();
         if (!el("settings_panel_data")) return unwireRail || null;
         if (el("settings_panel_nodes")) new NodesSection().start();
         let remotes = null;
@@ -4045,7 +3903,6 @@
         // this only has to drop the timer that would otherwise fire once more.
         return () => {
             if (section) section.stop();
-            if (scimapLicence) scimapLicence.stop();
             if (remotes) remotes.stop();
             if (webdata) webdata.stop();
             if (license) license.stop();

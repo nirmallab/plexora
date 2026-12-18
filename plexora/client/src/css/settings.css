@@ -1703,9 +1703,10 @@ a.license-quiet-button:hover {
     width: 100%;
 }
 
-/* SCIMAP Pro's licence, a second plan card (settings.html #settings_scimap_card):
-   the same card, with its own Add row in place of the shared Add a licence box,
-   which adds Plexora's. Hidden once SCIMAP Pro is licensed. */
+/* Another product's licence, a second plan card that a plugin draws into
+   settings.html #settings_license_products (Plugin.settings_scripts): the same
+   card, with its own Add row in place of the shared Add a licence box, which
+   adds Plexora's. The plugin hides the Add row once its product is licensed. */
 .license-plan.license-product[hidden] {
     display: none;
 }
