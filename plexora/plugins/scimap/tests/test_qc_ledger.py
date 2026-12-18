@@ -82,8 +82,10 @@ def brute(obs, decisions, through=None, out=()):
         if made.get("except"):
             hit = hit & ~obs["imageid"].astype(str).isin(made["except"])
         gone |= hit
-    if (decisions.get(qcfindings.CYCLES) or {}).get("choice") == "exclude":
-        gone |= obs[f"{L}_cycles"] < through
+    made = decisions.get(qcfindings.CYCLES) or {}
+    if made.get("choice") == "exclude":
+        if made.get("lost") is not False:
+            gone |= obs[f"{L}_cycles"] < through
         gone |= obs["imageid"].astype(str).isin(list(out))
     return gone, flagged
 
@@ -117,6 +119,8 @@ def test_impact_counts_every_cell_once_as_a_brute_force_count_does(tmp_path, see
         decisions["small"] = {"choice": "exclude", "except": ["b"]} if trial % 2 else {"choice": "exclude"}
         decisions[qcfindings.CYCLES] = {"choice": "exclude" if trial % 3 else "keep", "through": 2,
                                         "out": ["a"] if trial == 4 else []}
+        if trial in (2, 4):
+            decisions[qcfindings.CYCLES]["lost"] = False
         made = qcledger.impact(ledger, decisions)
         gone, flagged = brute(obs, decisions, through=2, out=["a"] if trial == 4 else [])
         assert made["excluded"] == int(gone.sum())
@@ -164,7 +168,8 @@ def test_scimap_pro_counts_what_the_ledger_counts(tmp_path):
     ids = [f["id"] for f in ledger["findings"]]
     for picks in itertools.islice(itertools.product(["exclude", "keep"], repeat=len(ids)), 0, 4096, 397):
         decisions = {fid: {"choice": c} for fid, c in zip(ids, picks)}
-        decisions[qcfindings.CYCLES] = {**decisions[qcfindings.CYCLES], "through": 3, "out": ["b"]}
+        decisions[qcfindings.CYCLES] = {**decisions[qcfindings.CYCLES], "through": 3, "out": ["b"],
+                                        "lost": bool(sum(p == "exclude" for p in picks) % 2)}
         decisions["dna"] = {**decisions["dna"], "except": ["a", "c"]}
         where, markers = qcreview.compile_where(ledger, decisions)
         made = qcledger.impact(ledger, decisions)
@@ -239,3 +244,56 @@ def test_a_cut_that_names_every_image_or_drops_most_markers_is_not_suggested():
     assert qcledger.through_of(ledger, {}) == 3
     _, fine = _cycles_ledger(2, [])
     assert fine["suggest"] == "exclude"
+
+
+def _three_cycles(ledger):
+    ledger["cycles"]["cycles"] = [{"index": 1, "stain": "DNA1", "markers": ["CD3"]},
+                                  {"index": 2, "stain": "DNA2", "markers": ["CD8"]},
+                                  {"index": 3, "stain": "DNA3", "markers": []}]
+    return ledger
+
+
+def test_lost_off_keeps_the_lost_cells_and_still_drops_the_later_markers(tmp_path):
+    """The cycles page's tick: off, cells lost before the cycle kept through stay; the markers of later cycles
+    still go, and SCIMAP Pro, handed the compiled condition, keeps every cell (an empty `all`)."""
+    path, obs = cells(tmp_path)
+    ledger = _three_cycles(qcledger.build(path, _eff(), WORK))
+    decisions = {qcfindings.CYCLES: {"choice": "exclude", "through": 1, "lost": False}}
+    made = qcledger.impact(ledger, decisions)
+    assert made["excluded"] == 0 and made["lost"] is False
+    assert sorted(made["markers"]["dropped"]) == ["CD8"]
+    where, markers = qcreview.compile_where(ledger, decisions)
+    assert where == {"all": []} and markers == ["CD3", "DNA1", "DNA2"]
+    assert sm.tl.subset(str(path), where=where, countOnly=True, streamData=False, verbose=False) == len(obs)
+    # On, the same setting removes the lost cells.
+    on = qcledger.impact(ledger, {qcfindings.CYCLES: {**decisions[qcfindings.CYCLES], "lost": True}})
+    assert on["excluded"] == int((obs[f"{L}_cycles"] < 1).sum()) and on["lost"] is True
+
+
+def test_images_left_out_go_whether_or_not_the_lost_cells_do(tmp_path):
+    path, obs = cells(tmp_path)
+    ledger = qcledger.build(path, _eff(), WORK)
+    for lost in (True, False):
+        decisions = {qcfindings.CYCLES: {"choice": "exclude", "through": 3, "out": ["b"], "lost": lost}}
+        gone, _ = brute(obs, decisions, through=3, out=["b"])
+        made = qcledger.impact(ledger, decisions)
+        assert made["excluded"] == int(gone.sum())
+        assert made["out"] == ["b"]
+        where, _ = qcreview.compile_where(ledger, decisions)
+        assert sm.tl.subset(str(path), where=where, countOnly=True, streamData=False, verbose=False) == made["kept"]
+    assert made["excluded"] == int((obs["imageid"].astype(str) == "b").sum())
+
+
+def test_a_draft_made_before_the_tick_reads_as_it_did(tmp_path):
+    """A stored cycles decision with no `lost` removed the lost cells: it still does, and clean_decisions keeps
+    the tick only when it is a real yes or no."""
+    path, _ = cells(tmp_path)
+    ledger = qcledger.build(path, _eff(), WORK)
+    old = {qcfindings.CYCLES: {"choice": "exclude", "through": 3}}
+    assert qcledger.lost_of(old) is True
+    assert qcledger.impact(ledger, old)["excluded"] == qcledger.impact(
+        ledger, {qcfindings.CYCLES: {**old[qcfindings.CYCLES], "lost": True}})["excluded"] > 0
+    kept = qcreview.clean_decisions(ledger, {qcfindings.CYCLES: {"choice": "exclude", "through": 3, "lost": False}})
+    assert kept[qcfindings.CYCLES]["lost"] is False
+    junk = qcreview.clean_decisions(ledger, {qcfindings.CYCLES: {"choice": "exclude", "through": 3, "lost": "no"}})
+    assert "lost" not in junk[qcfindings.CYCLES]

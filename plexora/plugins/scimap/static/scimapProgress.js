@@ -52,7 +52,8 @@ window.ScimapProgress = (function () {
     }
 
     /** The running step's body: the line, the bar, and Cancel. `opts.actions === false`: no Cancel row, the
-     *  step's footer holds Stop (scimapCells.js `stepBar`). */
+     *  step's footer holds Stop (scimapCells.js `stepBar`). `opts.onJob(job)`: called with each new snapshot, for
+     *  a step that shows more of its run than the line (Check quality's checklist). */
     function line(cell, ctx, opts) {
         const job = cell.job || {};
         const state = { job, eta: null, etaAt: 0, started: startedAt(job) };
@@ -112,6 +113,7 @@ window.ScimapProgress = (function () {
                 bar.removeAttribute("aria-valuenow");
             }
             paintTime();
+            if (opts && opts.onJob) opts.onJob(state.job);
         }
 
         update(job);

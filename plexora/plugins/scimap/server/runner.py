@@ -56,6 +56,8 @@ class Job:
         self.label = label
         self.status = "queued"
         self.stage = ""
+        # The review check the running call serves (Check quality), for the cell's checklist.
+        self.quality_check = None
         self.created_at = time.time()
         self.started_at = None
         self.finished_at = None
@@ -86,7 +88,7 @@ class Job:
                "finished_at": self.finished_at, "error": self.error,
                "cancel_requested": self.cancel_requested}
         if self.status == "running":
-            out["progress"] = self.progress or {"stage": self.stage, "elapsed": _elapsed(self)}
+            out["progress"] = self.progress or {"stage": self.stage, "elapsed": _elapsed(self), "check": self.quality_check}
         return out
 
 
@@ -171,7 +173,7 @@ def progress_of(job, tasks, now=None) -> dict:
     tasks = [t for t in tasks or [] if isinstance(t, dict)]
     out = {"stage": job.stage, "step": None, "count": None, "total": None, "unit": None,
            "fraction": None, "elapsed": round(now - job.started_at, 1) if job.started_at else 0.0,
-           "eta_seconds": None, "stable": False}
+           "eta_seconds": None, "stable": False, "check": getattr(job, "quality_check", None)}
     if tasks:
         outer = tasks[0]
         step = outer.get("step") if isinstance(outer.get("step"), dict) else None

@@ -256,3 +256,15 @@ process.stdout.write(JSON.stringify({{
     q = stats.false_discovery_control([0.01, 0.04, 0.03])
     assert got["adjust"][2] is None
     assert [got["adjust"][0], got["adjust"][1], got["adjust"][3]] == pytest.approx(list(q))
+
+
+def test_quick_gmm_says_an_image_no_project_claims_rather_than_skipping_it(work, monkeypatch):
+    """2026-12-18: images named apart from their projects were skipped in silence, and the list still read
+    "Not gated" with no reason. A gate lives on a project, so the image is named and the way to tie it said."""
+    store = _Store({"p_img1": {"gate": 5.43219}})
+    store.install(monkeypatch)
+    out = abundance.gmm(DOC, None, {"PD1": ["img1", "loose"]})
+    assert out["PD1"]["done"] == ["img1"]
+    assert out["PD1"]["failed"] == "loose " + abundance.NO_PROJECT
+    out = abundance.gmm(DOC, None, {"PD1": ["loose", "lost"]})
+    assert out["PD1"] == {"done": [], "failed": "2 images " + abundance.NO_PROJECT}

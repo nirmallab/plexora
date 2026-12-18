@@ -643,7 +643,7 @@ window.ScimapDataAbundance = (function () {
                 return h("div.sm-dva-miss", null,
                     h("p", null, some ? "No gate in " : "No gate in any image. ", some ? h("span.sm-dva-imgs", null, x.missing.map((i) => h("code", null, i))) : null,
                         some ? h("span", null, " These images are left out of " + x.name + "; they are never counted as zero.") : "It cannot be shown until it has one."),
-                    x.failed ? h("p.sm-dva-failed", null, icon("warning", "xs"), "Quick GMM did not gate it: " + x.failed + ". Set this gate by hand.") : null,
+                    x.failed ? h("p.sm-dva-failed", null, icon("warning", "xs"), "Quick GMM did not gate it: " + x.failed + "." + (/not tied to a project/.test(x.failed) ? "" : " Set this gate by hand.")) : null,
                     h("div.sm-dva-miss-acts", null,
                         h("button.sm-btn.sm-btn-sm", { type: "button", disabled: running[x.name] ? true : null, onclick: () => quick([[x.name, x.missing]]) }, icon("wand", "xs"),
                             x.failed ? "Try GMM again" : "Quick GMM for " + (x.missing.length === 1 ? "1 image" : x.missing.length + " images")),

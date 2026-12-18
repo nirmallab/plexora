@@ -41,6 +41,8 @@ def _cases(ledger, seed):
             decisions["small"] = {"choice": "exclude", "except": ["b"]}
         decisions[qcfindings.CYCLES] = {"choice": "exclude" if trial % 3 else "keep", "through": 1 + trial % 3,
                                         "out": ["a"] if trial == 4 else []}
+        if trial in (2, 5):
+            decisions[qcfindings.CYCLES]["lost"] = False
         out.append({"decisions": decisions, "suggested": bool(trial % 2)})
     return out
 
@@ -61,7 +63,7 @@ def test_the_page_and_the_server_count_every_draft_the_same(tmp_path, seed):
     for case, js in zip(cases, page):
         py = qcledger.impact(ledger, case["decisions"], suggested=case["suggested"])
         got = js["impact"]
-        for key in ("n", "excluded", "kept", "any", "multi", "images_gone", "through", "out"):
+        for key in ("n", "excluded", "kept", "any", "multi", "images_gone", "through", "out", "lost"):
             assert got[key] == py[key], (key, case)
         assert got["share"] == pytest.approx(py["share"])
         assert [(r["image"], r["n"], r["excluded"]) for r in got["images"]] == \

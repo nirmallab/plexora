@@ -183,7 +183,8 @@ window.ScimapUi = (function () {
         const all = items.map((it) => it.value);
         const multiple = Boolean(o.multiple);
         const picked = new Set(multiple ? (Array.isArray(o.value) && (o.value.length || o.allowEmpty) ? o.value : all) : []);
-        const cols = columnsFor(items.map((it) => String(it.label)));
+        // `columns`: the caller's own count (the QC review's images, in columns from six on); else from the names.
+        const cols = o.columns > 0 ? Math.round(o.columns) : columnsFor(items.map((it) => String(it.label)));
         const grid = cols > 1;
         // `search`: forced on or off; else a list of images gets one from two images on
         // (owner, 2026-12-05), any other list past 8 items.

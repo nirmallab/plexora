@@ -195,6 +195,13 @@ def out_of(ledger, decisions, suggested=False) -> list:
     return []
 
 
+def lost_of(decisions) -> bool:
+    """Whether the cycles decision removes the cells lost before the cycle kept through: its `lost` switch, on
+    unless set off (a draft made before the switch always removed them)."""
+    made = (decisions or {}).get(qcfindings.CYCLES) or {}
+    return made.get("lost") is not False
+
+
 def _cycle_suggestion(found, cycles, images, markers):
     """What the review suggests for the cycles finding, from SCIMAP Pro's cut. Its rule (the last cycle where every
     image keeps most of its nuclei; images below a share by the last cycle out) can name every image, or stop so
@@ -245,7 +252,9 @@ def dropped_markers(ledger, decisions, suggested=False) -> list:
 def impact(ledger, decisions, suggested=False) -> dict:
     """What a set of decisions does, every cell counted once.
 
-    `decisions`: `{finding id: {choice, except: [images], through, out: [images]}}`. A finding not decided is
+    `decisions`: `{finding id: {choice, except: [images], through, out: [images], lost}}`. The cycles finding's
+    three settings combine freely: `through` drops the markers of later cycles, `out` leaves whole images out, and
+    `lost` (on unless set off) removes the cells lost before `through`. A finding not decided is
     kept, or with `suggested` takes its suggestion. Returns the totals, each image, each finding (`flagged`,
     `only`: flagged by nothing else, `added`: what excluding it adds to the other exclusions, `already`: its
     cells the others exclude anyway, `images`: flagged per image) and the largest intersections of what is
@@ -256,6 +265,7 @@ def impact(ledger, decisions, suggested=False) -> dict:
     out_images = set(out_of(ledger, decisions, suggested))
     cycle_finding = next((f for f in findings if f["id"] == qcfindings.CYCLES), None)
     cycles_on = cycle_finding is not None and effective_choice(decisions, cycle_finding, suggested) == "exclude"
+    lost_on = lost_of(decisions)
     excepted = {}
     for f in findings:
         made = (decisions or {}).get(f["id"]) or {}
@@ -271,7 +281,7 @@ def impact(ledger, decisions, suggested=False) -> dict:
         name = images[img]
         # As the compiled condition reads it (`{obs: column, min: through}`): below the cycle is lost.
         cycle_flag = cycle_finding is not None and ((through is not None and last < through) or name in out_images)
-        lost = cycles_on and cycle_flag
+        lost = cycles_on and ((lost_on and through is not None and last < through) or name in out_images)
         flags_here = [f for f in bits if mask >> f["bit"] & 1]
         count = len(flags_here) + (1 if cycle_flag else 0)
         if count:
@@ -315,7 +325,7 @@ def impact(ledger, decisions, suggested=False) -> dict:
             "markers": {"of": len(markers), "kept": len(markers) - len([m for m in dropped if m in markers]),
                         "dropped": dropped},
             "findings": stats, "through": through if cycles_on else None,
-            "out": sorted(out_images) if cycles_on else [],
+            "out": sorted(out_images) if cycles_on else [], "lost": bool(cycles_on and lost_on),
             "sets": [{"ids": list(k), "n": v} for k, v in ranked]}
 
 

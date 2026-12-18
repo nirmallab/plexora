@@ -282,6 +282,8 @@ def parts(document, data_id=None, markers=(), columns=()) -> bytes:
 
 #: Why a fit gave no gate, in the page's words.
 NO_FIT = "the fit found one group of cells, not two"
+# An image no viewer project claims: a gate lives on a project, so there is nowhere to save one (the map says the same).
+NO_PROJECT = "not tied to a project yet: choose its project in Edit data settings"
 
 
 def gmm(document, data_id, wanted) -> dict:
@@ -310,9 +312,15 @@ def gmm(document, data_id, wanted) -> dict:
             continue
         row = out.setdefault(marker, {"done": [], "failed": None})
         projects = {}
+        loose = []
         for image in images:
             if str(image) in project_of:
                 projects.setdefault(project_of[str(image)], []).append(str(image))
+            else:
+                loose.append(str(image))
+        if loose:
+            # Said, never skipped in silence: the list would still read "Not gated" with no reason.
+            row["failed"] = (loose[0] if len(loose) == 1 else f"{len(loose)} images") + " " + NO_PROJECT
         for project, names in projects.items():
             try:
                 ds = api.project_data(project)

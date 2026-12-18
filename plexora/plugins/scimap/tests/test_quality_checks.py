@@ -210,3 +210,56 @@ def test_the_folds_land_in_the_reasons_column(tmp_path, tails):
     assert set(reasons) <= {"keep", "isolated", "crowded", "overlapping", "edge", "image QC", "size",
                             "faint nucleus"}
     json.dumps(eff)                        # what is stored with the run
+
+
+def test_each_planned_call_names_the_check_it_serves(supported, tails):
+    """The cell's checklist follows the run: each call Check quality plans names its review check, and the plan's
+    checks are listed in the review's order."""
+    eff = tools.effective("quality", {"strict": "strict"}, WORK, DOC, "q")
+    assert [b.get("check") for b in eff["before"]] == ["image_qc", "size", "dna", "position", "position"]
+    assert eff["check"] == "position"
+    assert all("check" not in a for a in eff["after"])
+    assert [c["key"] for c in tools.quality_steps(eff)] == ["image_qc", "size", "dna", "position"]
+    assert tools.quality_run_order(eff) == ["image_qc", "size", "dna", "position"]
+    assert all(c["title"] and c["text"] for c in tools.quality_steps(eff))
+    eff = tools.effective("quality", {"cells": False, "image_qc": False}, WORK, DOC, "q")
+    assert [c["key"] for c in tools.quality_steps(eff)] == ["position"]
+
+
+def test_a_finding_belongs_to_one_check_and_an_unknown_one_is_its_own_step():
+    from plexora.plugins.scimap.server import qcfindings
+
+    assert qcfindings.check_of("small") == qcfindings.check_of("large") == "size"
+    assert qcfindings.check_of("image_qc:blur") == "image_qc"
+    assert qcfindings.check_of("someday") is None
+    steps = qcfindings.checks([{"id": "isolated"}, {"id": "small"}, {"id": "someday", "title": "Someday"},
+                               {"id": "large"}])
+    assert [(s["key"], s["findings"]) for s in steps] == [("size", ["small", "large"]), ("position", ["isolated"]),
+                                                          ("someday", ["someday"])]
+
+
+def test_the_progress_snapshot_says_which_check_runs():
+    from plexora.plugins.scimap.server import runner
+
+    job = runner.Job("run", lambda: None)
+    assert job.quality_check is None
+    job.quality_check = "dna"
+    assert runner.progress_of(job, [])["check"] == "dna"
+
+
+def test_the_idle_step_lists_its_checks_from_the_plan_and_refuses_another_step(supported, tails, monkeypatch):
+    from plexora.plugins.scimap.server import store
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    doc = {**DOC, "id": "nb_p", "cells": [*DOC["cells"], {"id": "c", "tool": "cluster", "params": {}}]}
+    monkeypatch.setattr(store, "load", lambda notebook_id: doc)
+    monkeypatch.setattr(notebooks, "work_for", lambda document, cell_id: {**WORK, "mtime": 1.0})
+    notebooks._QUALITY_PLANS.clear()
+    plan = notebooks.quality_plan("nb_p", "q")
+    assert [c["key"] for c in plan["checks"]] == ["image_qc", "size", "dna", "position"]
+    assert plan["order"] == ["image_qc", "size", "dna", "position"] and plan["slide"] is False
+    assert notebooks.quality_plan("nb_p", "q") is plan, "kept per settings and working file"
+    with pytest.raises(RunError):
+        notebooks.quality_plan("nb_p", "c")
+    monkeypatch.setattr(notebooks, "work_for", lambda document, cell_id: {**WORK, "exists": False})
+    assert notebooks.quality_plan("nb_p", "q") == {"checks": [], "order": [], "slide": False}

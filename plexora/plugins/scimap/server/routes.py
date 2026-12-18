@@ -338,6 +338,13 @@ def cell_flagged_by_type(notebook_id, cell_id):
 # -- the QC review (qcreview) ----------------------------------------------------
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/quality_plan", methods=["GET"])
+@_guarded
+def cell_quality_plan(notebook_id, cell_id):
+    """The checks a Check quality step would run on this data, for its card before the run."""
+    return _ok(plan=notebooks.quality_plan(notebook_id, cell_id))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review", methods=["GET"])
 @_guarded
 def cell_review(notebook_id, cell_id):

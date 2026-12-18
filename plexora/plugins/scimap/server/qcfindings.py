@@ -32,6 +32,27 @@ GROUPS = (
     {"key": "position", "title": "Position"},
 )
 
+#: The review's steps, in order: one per check Check quality runs; a check's findings are the dots of its step.
+#: `findings`: the finding ids (or id prefixes ending in ":") that belong to it.
+CHECKS = (
+    {"key": "image_qc", "title": "Image QC", "findings": ("image_qc", "image_qc:"),
+     "text": "Regions the viewer's image QC marked unusable."},
+    {"key": "cycles", "title": "Lost across cycles", "findings": ("cycles",),
+     "text": "Cells whose nucleus is gone by a later imaging cycle."},
+    {"key": "images", "title": "Images unlike the rest", "findings": ("images",),
+     "text": "Whole images far bigger, smaller or fainter than the others."},
+    {"key": "size", "title": "Cell size", "findings": ("small", "large", "size"),
+     "text": "Cells far smaller or larger than their image's usual."},
+    {"key": "dna", "title": "Nuclear stain", "findings": ("dna",),
+     "text": "Cells with almost no nuclear signal."},
+    {"key": "transcripts", "title": "Transcripts", "findings": ("transcripts", "controls"),
+     "text": "Cells with too few or too many transcripts, or mostly control probes."},
+    {"key": "position", "title": "Position", "findings": ("isolated", "crowded", "edge"),
+     "text": "Isolated, crowded and tissue-edge cells."},
+    {"key": "fragments", "title": "Tissue fragments", "findings": ("fragments",),
+     "text": "Small pieces of tissue apart from the main section."},
+)
+
 #: A run's image-QC reasons beyond this many are one finding together.
 MAX_IMAGE_REASONS = 12
 
@@ -297,3 +318,28 @@ def _position(label, checks, kwargs, has) -> list[dict]:
 
 def groups() -> list[dict]:
     return [dict(g) for g in GROUPS]
+
+
+def check_of(fid) -> str | None:
+    """The key of the check a finding belongs to, or None for one no check claims."""
+    fid = str(fid)
+    for check in CHECKS:
+        for name in check["findings"]:
+            if fid == name or (name.endswith(":") and fid.startswith(name)):
+                return check["key"]
+    return None
+
+
+def checks(findings) -> list[dict]:
+    """The review's steps for these findings: each check with at least one finding, in CHECKS order, with its
+    findings' ids in their order; a finding no check claims is a step of its own, at the end."""
+    out = []
+    for check in CHECKS:
+        ids = [f["id"] for f in findings if check_of(f["id"]) == check["key"]]
+        if ids:
+            out.append({"key": check["key"], "title": check["title"], "text": check["text"], "findings": ids})
+    for f in findings:
+        if check_of(f["id"]) is None:
+            out.append({"key": f["id"], "title": f.get("title") or f["id"], "text": f.get("short") or "",
+                        "findings": [f["id"]]})
+    return out

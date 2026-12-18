@@ -1220,6 +1220,47 @@ QUALITY_CATEGORIES = (
 )
 
 
+def quality_check_of(call, label) -> str | None:
+    """The review check (`qcfindings.CHECKS`) one of Check quality's planned calls belongs to, for the cell's
+    checklist while it runs; None for a call that is bookkeeping (folding reasons) or a dataset note."""
+    key = call.get("key")
+    if key == "hl.syncFromViewer":
+        return "image_qc"
+    if key == "sp.detectSections":
+        return "fragments"
+    if key == "pp.cycleRetention":
+        return "cycles"
+    if key == "pp.qcMetrics":
+        return "transcripts"
+    if key in ("sp.spatialQcMetrics", "sp.filterSpatialOutliers"):
+        return "position"
+    name = str(call.get("label") or "")
+    if key == "pp.filterCells" and label and name.startswith(f"{label}_"):
+        return {"images": "images", "small": "size", "large": "size", "size": "size", "dna": "dna",
+                "transcripts": "transcripts", "controls": "transcripts"}.get(name[len(label) + 1:])
+    return None
+
+
+def quality_steps(effective) -> list[dict]:
+    """The checks a Check quality plan runs, in the review's order: `[{key, title, text}]`, each once."""
+    from plexora.plugins.scimap.server import qcfindings
+
+    found = set(quality_run_order(effective))
+    return [{"key": c["key"], "title": c["title"], "text": c["text"]} for c in qcfindings.CHECKS if c["key"] in found]
+
+
+def quality_run_order(effective) -> list[str]:
+    """The keys of the checks a Check quality plan runs, in the order its calls run them, each once: the cell's
+    checklist ticks every check before the running one, even one the 1 Hz progress sample never caught."""
+    calls = list((effective or {}).get("before") or []) + [effective or {}] + list((effective or {}).get("after") or [])
+    order = []
+    for call in calls:
+        key = call.get("check") if isinstance(call, dict) else None
+        if key and key not in order:
+            order.append(key)
+    return order
+
+
 def quality_category(reason) -> str:
     """The key of the category a Quality reason belongs to ("other" when none names it)."""
     for category in QUALITY_CATEGORIES:
@@ -3224,6 +3265,11 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                 "edge": bool(p.get("edge"))})
         if moved:
             checks["moved"] = moved
+        # Each call names the review check it serves: the cell's checklist follows the running one.
+        for planned in list(before) + list(after):
+            check = quality_check_of(planned, label)
+            if check:
+                planned["check"] = check
         quality = checks
     elif tool_id in ("region_enrichment", "region_expression"):
         found = columns_for("regions", roles, work)
@@ -3529,7 +3575,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             **({"named": named} if named and label else {}),
             # What Check quality's other checks found to read (and the QC
             # revision, which makes a rerun after the QC changed a new run).
-            **({"checks": quality} if quality is not None else {}),
+            **({"checks": quality, "check": "position"} if quality is not None else {}),
             **({"gates": gates_revision} if gates_revision else {}),
             **({"gate_thresholds": gate_thresholds} if gate_thresholds is not None else {}),
             # The gates pp.rescale fitted by GMM, not the person's: {read: {marker: [image]}, unread: {...}}.

@@ -11,8 +11,9 @@ intro:
     Every spatial result counts neighbors. A few hundred false {units} in one corner can change
     those counts, so it is worth finding them before anything depends on them.
   how: >-
-    Keep the suggested settings and press Run, then open **Review findings**: each kind of flag on
-    its own page, with how many, where and the {units} themselves, and a keep or exclude for each.
+    Keep the suggested settings and press Run. The step lists the checks it makes on this data and
+    ticks each off as it runs. Then open the review: one step per check, each kind of flag on its
+    own page with how many, where and the {units} themselves, and a keep or exclude for each.
 steps:
   - id: add
     title: Which {units} sit where no {unit} should?
@@ -92,8 +93,12 @@ steps:
     title: Run the check
     target: {anchor: cell.run, cell: "@add"}
     text:
-      how: Press **Run**.
-      done: The flags are in the step's result column.
+      how: >-
+        Press **Run**. The step lists the checks it makes on this data, and ticks each off as it
+        runs.
+      done: >-
+        The flags are in the step's result column, and the step lists each check with how many
+        {units} it flagged.
       outdated: >-
         Something this check read has changed. Run it again to flag the {units} as they are now,
         or keep the earlier result.
@@ -104,12 +109,18 @@ steps:
     target: {anchor: cell.result, cell: "@add"}
     text:
       look: |-
-        The step says how many {units} carry a flag. **Review findings** opens each kind of flag on
-        its own: what it is and why the {units} were flagged, how many and in which {sample}s, the
-        distribution with its cut-off, the map, and the {units} themselves cut out of the image.
+        The step lists each check with how many {units} it flagged. **Review** opens on the first
+        check with something to decide. The steps along the top are the checks, each finding a dot
+        inside its step; click any to go there. Each finding's page shows what it is and why the
+        {units} were flagged, how many and in which {sample}s, the distribution with its cut-off,
+        the map, and the {units} themselves cut out of the image.
 
         Every finding starts not reviewed. Decide keep or exclude for each, or take the suggestions
-        in one step on the Summary.
+        in one step on the Summary, the last step, which lists every check and what you decided.
+
+        **Lost across cycles** has its own controls: the cycles to retain, the images to exclude,
+        and whether the {units} that did not survive every retained cycle go too. The tiles under
+        them count the {sample}s, cycles, markers and {units} that setting keeps.
 
         Scraps of tissue under 200 {units}, apart from the main pieces, are the **Tissue fragments**
         finding, decided like the others. What a {sample} holding more than one piece of tissue is
