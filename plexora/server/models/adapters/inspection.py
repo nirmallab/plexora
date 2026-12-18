@@ -172,7 +172,7 @@ def inspect_flat_table(path, data_type="csv") -> dict:
     would be looking at two different shapes.)
     """
     frame = read_flat_table(path, data_type, n_rows=_DTYPE_SAMPLE_ROWS)
-    columns = [{"name": name, "dtype": str(dtype)} for name, dtype in frame.schema.items()]
+    columns = [{"name": name, "dtype": _dtype_of(frame, name, dtype)} for name, dtype in frame.schema.items()]
     return {
         "data_type": data_type,
         "columns": columns,
@@ -183,6 +183,28 @@ def inspect_flat_table(path, data_type="csv") -> dict:
 #: Rows read to infer a flat table's dtypes. Enough to get past a sparse first
 #: row, cheap enough to run on every keystroke-triggered inspection.
 _DTYPE_SAMPLE_ROWS = 200
+
+#: The share of a text column's values that must read as numbers for it to be
+#: a number column with a few text values in it ("<LOD", "n.d.").
+_MOSTLY_NUMERIC = 0.8
+
+
+def _dtype_of(frame, name, dtype) -> str:
+    """A column's dtype as the split reads it: a text column whose values are
+    numbers but for a few ("<LOD" among intensities) is a number column. Read
+    as text, a marker that an instrument flagged below its limit of detection
+    a few times was filed as metadata and never analyzed; read as numbers, the
+    reader is told the text values are missing, and says so."""
+    import polars as pl
+
+    if dtype != pl.Utf8 and str(dtype) not in ("String", "Utf8"):
+        return str(dtype)
+    text = frame[name].drop_nulls().cast(pl.Utf8).str.strip_chars()
+    text = text.filter(text != "")
+    if text.len() < 5:
+        return str(dtype)
+    numbers = int(text.cast(pl.Float64, strict=False).is_not_null().sum())
+    return "Float64" if numbers / text.len() >= _MOSTLY_NUMERIC else str(dtype)
 
 #: obsm keys that conventionally hold cell centroids, in preference order.
 _SPATIAL_OBSM_KEYS = ("spatial", "X_spatial", "spatial_centroid")

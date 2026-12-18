@@ -260,9 +260,9 @@ window.ScimapWorkspace = (function () {
                 this.dataChoice();
                 return;
             }
-            // A notebook made on this page asks Guided or Custom first.
-            const wf = this.view.workflow || {};
-            if (window.ScimapWorkflow && wf.mode === null && !wf.legacy && !wf.error) {
+            // A notebook made on this page asks Guided or Custom -- once Prepare data is behind it: preparing
+            // comes first either way, so the question waits until the setup closes (onboarding audit 2026-12-17).
+            if (this.askMode()) {
                 window.ScimapWorkflow.chooser(this);
                 return;
             }
@@ -913,6 +913,12 @@ window.ScimapWorkspace = (function () {
             this.renderSetup(step);
         }
 
+        /** Whether to ask Guided or Custom now: never chosen, and the Prepare setup is not open. */
+        askMode() {
+            const wf = this.view.workflow || {};
+            return Boolean(window.ScimapWorkflow && wf.mode === null && !wf.legacy && !wf.error && !this.setupOpen);
+        }
+
         closeSetup(options) {
             const o = options || {};
             if (this.setupView) this.setupView.unmount();
@@ -931,6 +937,8 @@ window.ScimapWorkspace = (function () {
                     this.op({ op: "set_collapsed", id: prepare.id, collapsed: true });
                 }
             }
+            // The question the setup held back (askMode), now that it is closed.
+            if (this.askMode()) window.ScimapWorkflow.chooser(this);
         }
 
         // -- the plot sidebar (scimapInspector.js) -----------------------------
@@ -3085,8 +3093,7 @@ window.ScimapWorkspace = (function () {
                         const answer = await API.chooseData(this.notebookId, pick);
                         close();
                         this.apply(answer.view);
-                        const wf = this.view.workflow || {};
-                        if (window.ScimapWorkflow && wf.mode === null && !wf.legacy && !wf.error) window.ScimapWorkflow.chooser(this);
+                        if (this.askMode()) window.ScimapWorkflow.chooser(this);
                     } catch (err) {
                         e.currentTarget.disabled = false;
                         this.toast(err.message);

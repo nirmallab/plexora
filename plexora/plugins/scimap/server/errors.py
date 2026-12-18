@@ -74,7 +74,20 @@ _NO_FILE = re.compile(r"no such file|unable to (synchronously )?open file|file s
 def _first_line(exc) -> str:
     text = str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
     text = text.strip() or type(exc).__name__
-    return text.splitlines()[0][:500]
+    return first_sentence(text)
+
+
+def first_sentence(text) -> str:
+    """The message's first line, or, when that line only introduces the lines
+    after it ("None of the 1 feature table(s) could be read:"), those lines
+    too: the reason is what the person needs."""
+    lines = [line.strip() for line in str(text).splitlines() if line.strip()]
+    if not lines:
+        return ""
+    out = lines[0]
+    if out.endswith(":") and len(lines) > 1:
+        out = out + " " + " ".join(lines[1:4])
+    return out[:500]
 
 
 def with_title(err: RunError) -> RunError:

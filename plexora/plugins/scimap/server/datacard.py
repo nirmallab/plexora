@@ -418,10 +418,30 @@ def build(document, work, mode=None) -> dict | None:
         if dropped:
             parts.append(f"{len(dropped)} left out when joining")
             listed.append({"title": "Left out when joining (not in every table)", "names": dropped})
+        # Names matched across the tables (panel.py): written differently by themselves, by the scientist otherwise.
+        matched = work.get("matched") or []
+        renamed = work.get("renamed") or {}
+        if matched or renamed:
+            pairs = [f"{old} → {new}" for old, new in renamed.items()] or \
+                [f"{', '.join(m['names'])} → {m['to']}" for m in matched]
+            parts.append(f"{len(pairs)} renamed or matched across tables")
+            listed.append({"title": "Renamed or matched across tables", "names": pairs})
         note = " · ".join(parts)
     rows.append({"key": "features", "label": "Features", "value": value, "note": note, "state": features_state,
                  "lists": listed, "action": features_action or ({"kind": "show", "label": "Show"} if listed else None),
                  **({"controls_in_matrix": len(stray)} if stray else {})})
+
+    # What reading changed to read the tables at all (working.reader_copy and the readers): a blank column
+    # name named, text among a marker's numbers read as missing, cells numbered for want of a cell ID.
+    notes = [str(n) for n in work.get("read_notes") or ()]
+    if notes:
+        missing = [n for n in notes if "read as missing" in n]
+        rows.append({"key": "reading", "label": "Reading", "value": f"{len(notes)} change" + ("" if len(notes) == 1 else "s"),
+                     "note": notes[0] if len(notes) == 1 else (f"{len(missing)} column{'s' if len(missing) != 1 else ''} "
+                                                                "with values read as missing" if missing else notes[0]),
+                     "state": "check" if missing else "ok",
+                     "lists": [{"title": "What reading changed", "names": notes}],
+                     "action": {"kind": "show", "label": "Show"}})
 
     candidates = adoptable(document, work)
     taken = adopted(document)

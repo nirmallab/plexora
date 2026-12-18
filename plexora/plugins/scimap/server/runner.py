@@ -490,8 +490,10 @@ def _loop():
 
 
 def _plain(exc):
+    from plexora.plugins.scimap.server import errors
+
     text = str(exc).strip() or type(exc).__name__
-    return text.splitlines()[0][:500]
+    return errors.first_sentence(text)
 
 
 def _configure_thread():

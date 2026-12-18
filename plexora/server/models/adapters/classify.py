@@ -77,6 +77,38 @@ _METADATA_SUFFIXES = (
 # contact with the image edge ("touches_z_bounds").
 _METADATA_PREFIXES = ("bbox", "touches")
 
+# The units a quantification tool writes after a measurement's name: QuPath's
+# "Centroid X µm", HALO's "Cell Area (pixels)". Taken off before the names
+# above are looked up, so a unit never turns a position into a marker.
+_UNIT_SUFFIXES = ("µm2", "µm²", "um2", "µm", "um", "microns", "micron", "pixels", "pixel", "px")
+
+# Positions and boxes written by other tools: HALO's "XMin", a pipeline's
+# "pos_x". Normalized, as above; the role patterns below add the rest.
+_OTHER_POSITION_NAMES = {"xmin", "xmax", "ymin", "ymax", "minx", "maxx", "miny", "maxy"}
+
+# Numeric columns that number things rather than measure a stain: a patient,
+# a cluster, a pandas index written out ("Unnamed: 0"). By their words, so
+# "patient_id", "cluster_id" and "leiden_res1" are metadata however they are
+# typed.
+_NUMBERING_WORDS = ("cluster", "leiden", "louvain", "patient", "donor", "subject",
+                    "unnamed", "replicate", "batch")
+_ID_TAIL = re.compile(r"(?:^|[\s_\-.])(id|idx|index|number|label)$", re.IGNORECASE)
+
+
+def _without_unit(normalized: str) -> str:
+    """A normalized name with a trailing unit taken off ("centroidxµm" -> "centroidx")."""
+    for unit in _UNIT_SUFFIXES:
+        if normalized.endswith(unit) and len(normalized) > len(unit):
+            return normalized[: -len(unit)]
+    return normalized
+
+
+def _role_name(name) -> str:
+    """A column name as the role patterns read it: normalized, the brackets
+    of "Cell Area (pixels)" and the colons of "Nucleus: Area" removed, and a
+    trailing unit taken off."""
+    return _without_unit(normalize_column_name(re.sub(r"[():\[\]]", " ", str(name))))
+
 #: How Plexora names a derived per-channel value: "<channel>__<statistic>"
 #: ("CD8__integrated", "CD8__p90"). The channel's own column is its mean and
 #: the marker; these sit beside it and are never a second marker.
@@ -86,16 +118,39 @@ DERIVED_SEPARATOR = "__"
 #: earliest pattern wins, so "X_centroid" beats a bare "X" for the x role but a
 #: table with only "X" still resolves.
 _ROLE_PATTERNS = {
-    "cell_id": (r"^cellid$", r"^cellindex$", r"^objectid$", r"^cell$", r"^label$", r"^id$"),
+    "cell_id": (r"^cellid$", r"^cellindex$", r"^objectid$", r"^cell$", r"^label$", r"^id$",
+                r"^celllabel$", r"^cellnumber$", r"^objectnumber$", r"^objectlabel$"),
+    # Then other tools' spellings: QuPath's "Centroid X µm" (its unit taken
+    # off by `_role_name`), HALO's "Cell X Position", a pipeline's "pos_x".
     "x": (r"^xcentroid$", r"^centroidx$", r"^xposition$", r"^xcoordinate$",
-          r"^columncentroid$", r"^globalx$", r"^x$"),
+          r"^columncentroid$", r"^globalx$", r"^x$",
+          r"^cellxposition$", r"^cellcentroidx$", r"^nucleusxposition$", r"^nucleuscentroidx$",
+          r"^posx$", r"^xpos$", r"^centerx$", r"^xcenter$", r"^xcoord$", r"^coordx$"),
     "y": (r"^ycentroid$", r"^centroidy$", r"^yposition$", r"^ycoordinate$",
-          r"^rowcentroid$", r"^globaly$", r"^y$"),
+          r"^rowcentroid$", r"^globaly$", r"^y$",
+          r"^cellyposition$", r"^cellcentroidy$", r"^nucleusyposition$", r"^nucleuscentroidy$",
+          r"^posy$", r"^ypos$", r"^centery$", r"^ycenter$", r"^ycoord$", r"^coordy$"),
     "z": (r"^zcentroid$", r"^centroidz$", r"^zposition$", r"^zcoordinate$",
           r"^globalz$", r"^z$", r"^zplane$", r"^zslice$", r"^zindex$", r"^plane$"),
     "celltype": (r"^phenotype$", r"^celltype$", r"^cluster$", r"^leiden$"),
     "image_id": tuple(rf"^{re.escape(name)}$" for name in sorted(_LIKELY_IMAGE_IDENTIFIER_NAMES)),
 }
+
+
+
+def _matcher(pattern):
+    """A role pattern as the name it matches exactly (`^cellid$`), or compiled when it is more than a name:
+    classifying a table of thousands of columns tried every pattern on every name (2026-12-17)."""
+    plain = re.fullmatch(r"\^((?:[^\\.^$*+?{}\[\]|()]|\\.)*)\$", pattern)
+    if plain:
+        return re.sub(r"\\(.)", r"\1", plain.group(1))
+    return re.compile(pattern)
+
+
+_ROLE_MATCHERS = {role: tuple(_matcher(p) for p in patterns) for role, patterns in _ROLE_PATTERNS.items()}
+#: Every position name matched exactly, and the position patterns that are more than a name.
+_POSITION_EXACT = frozenset(m for role in ("x", "y", "z") for m in _ROLE_MATCHERS[role] if isinstance(m, str))
+_POSITION_PATTERNS = tuple(m for role in ("x", "y", "z") for m in _ROLE_MATCHERS[role] if not isinstance(m, str))
 
 _NUMERIC_DTYPE = re.compile(r"int|float|double|number", re.IGNORECASE)
 
@@ -125,7 +180,21 @@ def looks_like_metadata(name: Any, dtype: Any = None) -> bool:
         return True
     if any(normalized.startswith(prefix) for prefix in _METADATA_PREFIXES):
         return True
-    return any(normalized.endswith(suffix) for suffix in _METADATA_SUFFIXES)
+    if any(normalized.endswith(suffix) for suffix in _METADATA_SUFFIXES):
+        return True
+    # Another tool's spelling of a position or a measurement, with its unit:
+    # "Centroid X µm", "Cell X Position", "Cell Area (pixels)", "pos_x", "XMin".
+    bare = _role_name(name)
+    if bare != normalized and (bare in _METADATA_NAMES
+                               or any(bare.endswith(s) for s in _METADATA_SUFFIXES)):
+        return True
+    if bare in _OTHER_POSITION_NAMES or bare in _POSITION_EXACT or any(p.match(bare) for p in _POSITION_PATTERNS):
+        return True
+    # Something numbered rather than measured: "patient_id", "cluster_id",
+    # "leiden_res1", "Unnamed: 0", "cell_label".
+    if any(word in normalized for word in _NUMBERING_WORDS):
+        return True
+    return bool(_ID_TAIL.search(str(name).strip()))
 
 
 def guess_roles(columns: Iterable[Any]) -> dict:
@@ -145,20 +214,33 @@ def guess_roles(columns: Iterable[Any]) -> dict:
     by_normalized = {}
     for name in names:
         by_normalized.setdefault(normalize_column_name(name), name)
+    for name in names:
+        # "Centroid X µm" is looked up as "centroidx" too (after every exact name).
+        by_normalized.setdefault(_role_name(name), name)
 
     roles = {}
     taken = set()
-    for role, patterns in _ROLE_PATTERNS.items():
+    for role, patterns in _ROLE_MATCHERS.items():
         for pattern in patterns:
-            match = next(
-                (original for normalized, original in by_normalized.items()
-                 if original not in taken and re.match(pattern, normalized)),
-                None,
-            )
+            if isinstance(pattern, str):
+                match = by_normalized.get(pattern)
+                match = None if match in taken else match
+            else:
+                match = next(
+                    (original for normalized, original in by_normalized.items()
+                     if original not in taken and pattern.match(normalized)),
+                    None,
+                )
             if match is not None:
                 roles[role] = match
                 taken.add(match)
                 break
+    if "image_id" not in roles:
+        # By its words when no column is named exactly so: "core_name",
+        # "tma_core", "acquisition_id" (spatialbridge's rule, shared with SCIMAP Pro).
+        found = next((n for n in names if n not in taken and is_likely_image_identifier_name(n)), None)
+        if found is not None:
+            roles["image_id"] = found
     return roles
 
 

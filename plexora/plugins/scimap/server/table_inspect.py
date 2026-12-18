@@ -80,9 +80,15 @@ def inspect(path) -> dict:
     warnings = out["plan"]["warnings"]
     # A table of several images is no warning: the page offers one project
     # per image (`image_column`, `image_count`), which `/api/tables` makes.
-    for table in out["tables"]:
-        if table["error"]:
-            warnings.append(f"{table['name']}: {table['error']}")
+    # A table that cannot be used says why on its own row, so not again here.
+    for table in good:
+        if table.get("cut_off"):
+            warnings.append(f"{Path(table['path']).name}: {table['cut_off']}")
+    # The same file twice (a copy beside the original): its cells would be counted twice.
+    for table, first in _same_content(good):
+        table["duplicate_of"] = [Path(first["path"]).name]
+        warnings.append(f"{Path(table['path']).name} holds the same cells as {Path(first['path']).name}; "
+                        "it is left out so they are not counted twice.")
     # A notebook's working file made from tables listed beside it holds their cells again: left out by
     # default (`duplicate_of`), with a line saying why (owner, 2026-12-05).
     names = {Path(t["path"]).name for t in good}
@@ -176,6 +182,11 @@ def _delimited(path: Path, fmt: str, entry: dict) -> None:
     entry["_names"] = list(columns)
     if entry["size"] <= COUNT_LIMIT:
         entry["cells"] = _rows(path)
+        if entry["cells"] == 0:
+            raise ValueError(f"{path.name} has column names but no cells.")
+        cut = _cut_off(path, delimiter, len(columns))
+        if cut:
+            entry["cut_off"] = cut
     column = _image_column(columns)
     if column:
         entry["image_column"] = column
@@ -205,6 +216,68 @@ def _whole_column(path: Path, column: str, entry: dict) -> bool:
     entry["image_count"] = len(found) if len(found) > 1 else 0
     entry["images"] = [str(v) for v in found[:IMAGES_SHOWN]] if len(found) > 1 else []
     return True
+
+
+def _cut_off(path: Path, delimiter: str, n_columns: int) -> str | None:
+    """Whether the file's last row stops short (a copy or an export that did
+    not finish): fewer fields than the header and no line break after it."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - (1 << 16)))
+            tail = handle.read()
+    except OSError:
+        return None
+    if not tail or tail.endswith(b"\n"):
+        return None
+    last = tail.rsplit(b"\n", 1)[-1].decode("utf-8", errors="ignore")
+    fields = next(csv.reader([last], delimiter=delimiter), [])
+    if len(fields) >= n_columns:
+        return None
+    return (f"its last row has {len(fields)} of {n_columns} values; the file looks cut off "
+            "(an export or a copy that did not finish).")
+
+
+#: Bytes read from each end of a file to tell two files with the same size apart.
+_SAME_BYTES = 1 << 20
+
+
+def _same_content(tables) -> list:
+    """`[(table, first table with the same bytes)]`: files of one size whose
+    first and last megabyte, and whole content when small, are the same."""
+    import hashlib
+
+    def digest(path):
+        h = hashlib.sha1()
+        size = os.path.getsize(path)
+        with open(path, "rb") as handle:
+            if size <= 4 * _SAME_BYTES:
+                h.update(handle.read())
+            else:
+                h.update(handle.read(_SAME_BYTES))
+                handle.seek(size - _SAME_BYTES)
+                h.update(handle.read(_SAME_BYTES))
+        return size, h.hexdigest()
+
+    seen, out = {}, []
+    by_size = {}
+    for table in tables:
+        if Path(table["path"]).is_file():
+            by_size.setdefault(table.get("size"), []).append(table)
+    for group in by_size.values():
+        if len(group) < 2:
+            continue
+        for table in group:
+            try:
+                key = digest(table["path"])
+            except OSError:
+                continue
+            if key in seen:
+                out.append((table, seen[key]))
+            else:
+                seen[key] = table
+    return out
 
 
 def _rows(path: Path) -> int:
@@ -329,35 +402,40 @@ NAMES_SHOWN = 4
 
 def _column_differences(tables) -> list:
     """What a join of these tables would lose, said before anything is made.
-    The notebook joins a dataset's tables on the markers every table has, by
-    exact name (working.prepare, `join="inner"`): a column some tables lack
-    is left out, and "CD3" and "cd3" are two columns. Only flat tables are
-    compared (their header is read already); an AnnData's features are not."""
+    The notebook joins a dataset's tables on the markers every table has
+    (working.prepare, `join="inner"`); names written differently ("CD3" /
+    "cd3") are matched when the data is prepared, and the same marker under
+    another name is suggested there (panel.py). Only flat tables are compared
+    (their header is read already); an AnnData's features are not."""
+    from plexora.plugins.scimap.server import panel
+
     named = [t for t in tables if t.get("_names")]
     if len(named) < 2:
         return []
-    sets = [set(t["_names"]) for t in named]
-    common = set.intersection(*sets)
-    partial = sorted(set.union(*sets) - common, key=lambda v: (str(v).casefold(), str(v)))
-    if not partial:
-        return []
+    joined = panel.plan({t["path"]: list(t["_names"]) for t in named})
     out = []
 
-    def key(name):
-        return "".join(ch for ch in str(name).casefold() if ch.isalnum())
+    def some(names):
+        names = list(names)
+        return ", ".join(names[:NAMES_SHOWN]) + (f" and {len(names) - NAMES_SHOWN} more" if len(names) > NAMES_SHOWN else "")
 
-    groups = {}
-    for name in set.union(*sets):
-        groups.setdefault(key(name), set()).add(name)
-    alike = [sorted(g, key=lambda v: (str(v).casefold(), str(v))) for g in groups.values() if len(g) > 1 and g & set(partial)]
-    shown = ", ".join(partial[:NAMES_SHOWN]) + (f" and {len(partial) - NAMES_SHOWN} more" if len(partial) > NAMES_SHOWN else "")
-    out.append(f"{len(partial)} {'column is' if len(partial) == 1 else 'columns are'} not in every table ({shown}). "
-               f"Markers among them are left out when the tables are joined; {len(common)} "
-               f"{'are' if len(common) != 1 else 'is'} in {'both' if len(named) == 2 else f'all {len(named)}'}.")
-    if alike:
-        pairs = "; ".join(" / ".join(g) for g in sorted(alike)[:3])
-        out.append(f"Some names differ only in spelling or case ({pairs}). They are read as different "
-                   "markers; rename them in the files to keep them.")
+    if joined["matched"]:
+        shown = lambda n: f"“{n}”" if n != n.strip() else n  # noqa: E731 -- a space is seen only in quotes
+        pairs = [f"{shown(m['names'][0])} → {m['to']}" for m in joined["matched"]]
+        out.append(f"{len(pairs)} {'spelling' if len(pairs) == 1 else 'spellings'} matched ({some(pairs)}).")
+    left = joined["left_out"]
+    if left:
+        suggested = {n for s in joined["suggest"] for n in [s["to"], *s["names"]]}
+        rest = [n for n in left if n not in suggested]
+        if joined["suggest"]:
+            pairs = [" / ".join([*s["names"], s["to"]]) for s in joined["suggest"]]
+            out.append(f"{len(pairs)} possible {'synonym' if len(pairs) == 1 else 'synonyms'} to confirm in Prepare "
+                       f"({some(pairs)}).")
+        if rest:
+            n_common = len(joined["common"])
+            every = "both" if len(named) == 2 else f"all {len(named)}"
+            out.append(f"{len(rest)} {'column' if len(rest) == 1 else 'columns'} not in every table, left out "
+                       f"({some(rest)}). {n_common} in {every}.")
     return out
 
 

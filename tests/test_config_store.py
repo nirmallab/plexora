@@ -156,3 +156,21 @@ def test_a_write_leaves_no_temp_file_behind(config_path):
     write_config(config_path, {"demo": _entry(10)})
 
     assert [p.name for p in config_path.parent.iterdir()] == ["config.json"]
+
+
+def test_a_batch_writes_the_file_once_and_reads_its_own_changes(config_path, monkeypatch):
+    from plexora.server.models import project as model
+
+    write_config(config_path, {"a": _entry(3)})
+    real = model.os.replace
+    renames = []
+    monkeypatch.setattr(model.os, "replace", lambda *a: (renames.append(a), real(*a))[1])
+    with model.batched_writes():
+        for name in ("b", "c", "d"):
+            config = read_config(config_path)
+            config[name] = _entry(2)
+            write_config(config_path, config)
+        assert set(read_config(config_path)) == {"a", "b", "c", "d"}  # this thread sees its writes
+        assert set(json.loads(config_path.read_text())) == {"a"}  # the file is not written yet
+    assert len(renames) == 1
+    assert set(json.loads(config_path.read_text())) == {"a", "b", "c", "d"}

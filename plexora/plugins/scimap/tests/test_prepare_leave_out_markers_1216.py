@@ -82,6 +82,6 @@ def test_the_exported_script_names_the_markers_left_out():
 def test_the_setup_page_offers_markers_for_a_table_read_as_it_is():
     js = SETUP.read_text(encoding="utf-8")
     # The AnnData/SpatialData branch shows the Markers picker and the DNA switch, not only Rename.
-    assert "list.append(this.markersRow(), this.renameRow(common), this.nuclearRow());" in js
+    assert "list.append(this.markersRow(), across, this.renameRow(common), this.nuclearRow());" in js
     # The DNA switch's unset state is the server's default for these tables.
     assert ".drop_default !== false : params.drop_dna !== false" in js

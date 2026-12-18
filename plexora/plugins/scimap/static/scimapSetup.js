@@ -160,7 +160,18 @@ window.ScimapSetup = (function () {
             this.wanted = step === "samples" ? "data" : step || null;
             if (step === "samples") this.state.samplesOpen = true;
             if (this.data) this.start();
-            else this.stage.append(h("div.sm-setup-loading", null, h("span.sm-spin"), "Reading the data…"));
+            else {
+                // The title and the steps are drawn while the data loads, so the page does not move when it comes.
+                this.paintTop();
+                const list = h("ol.sm-setup-steps");
+                const steps = STEPS.filter((x) => x.id !== "pieces");
+                steps.forEach((x, i) => list.append(h("li.sm-setup-steps-item", null, h("button", { type: "button", disabled: true },
+                    h("span.sm-setup-dot", { "aria-hidden": "true" }, String(i + 1)), h("span.sm-setup-steps-label", null, x.label)))));
+                list.style.setProperty("--done", "0");
+                list.style.setProperty("--n", String(steps.length));
+                this.rail.append(list);
+                this.stage.append(h("div.sm-setup-loading", null, h("span.sm-spin"), "Reading the data…"));
+            }
             return this.load().then(() => this.start());
         }
 
@@ -359,7 +370,8 @@ window.ScimapSetup = (function () {
             const out = [];
             const byKey = new Map();
             this.tabular().forEach((r) => {
-                const key = r.header_key || r.project;
+                // Same columns apart from the markers, answered alike: one mapping (server/data.py shape_key).
+                const key = r.shape_key || r.header_key || r.project;
                 if (!byKey.has(key)) {
                     const group = { key, rows: [] };
                     byKey.set(key, group);
@@ -383,7 +395,7 @@ window.ScimapSetup = (function () {
         /** The projects of a group whose answers differ from the first one's. */
         differing(group) {
             const answer = (r) => JSON.stringify([["cell_id", "x", "y", "image_id", "celltype"].map((k) => (r.roles || {})[k] || null),
-                Boolean(r.single_image), (r.marker_names || []).slice().sort()]);
+                Boolean(r.single_image)]);
             const first = answer(group.rows[0]);
             return group.rows.filter((r) => answer(r) !== first).map((r) => r.project);
         }
@@ -1455,7 +1467,7 @@ window.ScimapSetup = (function () {
                 this.head(node, "Check how " + first.file + " is read", (first.type === "spatialdata" ? "A SpatialData table" : "An AnnData file") +
                     " says which columns are features and which are metadata. Only what it cannot say is asked here.");
             } else {
-                this.head(node, "Map the columns", "Check the columns of " + what + ". Suggestions come from the column names.");
+                this.head(node, "Map the columns", group.rows.length > 1 ? "One mapping for " + what + "." : "Check the columns of " + what + ".");
             }
             if (groups.length > 1) {
                 const tabs = h("div.sm-setup-groups", { role: "tablist", "aria-label": "Tables" });
@@ -1478,15 +1490,17 @@ window.ScimapSetup = (function () {
                 node.append(tabs);
             }
             if (group.rows.length > 1) {
+                const panels = new Set(group.rows.map((r) => (r.marker_names || []).join("\u0000"))).size;
+                const every = group.rows.length === this.tabular().length;
                 node.append(h("p.sm-setup-applies", null, icon("copy", "xs"),
-                    h("span", null, "Applies to " + group.rows.length + " tables with the same columns: " + some(names, 4) + ".")));
+                    h("span", null, (every ? "Applies to all " + group.rows.length + " tables." : "Applies to " + some(names, 3) + ".")
+                        + (panels > 1 ? " Each keeps its own markers." : ""))));
                 // Their answers differ today: say whose are shown, and that
                 // continuing gives the others the same.
                 const differ = this.differing(group);
                 if (differ.length && !this.state.drafts[group.key]) {
                     node.append(h("p.sm-setup-applies.is-warn", null, icon("warning", "xs"),
-                        h("span", null, some(differ, 3) + (differ.length === 1 ? " has" : " have") + " different answers now. These are " +
-                            first.project + "'s; continuing gives " + (differ.length === 1 ? "it" : "them") + " the same.")));
+                        h("span", null, some(differ, 3) + " answered differently. Continuing gives " + (differ.length === 1 ? "it" : "them") + " these answers.")));
                 }
             }
             if (group.anndata) {
@@ -1611,11 +1625,15 @@ window.ScimapSetup = (function () {
             const common = (this.data.markers && this.data.markers.common) || [];
             const list = h("div.sm-setup-settings");
             this.countNodes = [];
+            // Several tables whose marker names differ: what is matched, what to confirm, what is left out.
+            const across = this.acrossRow();
             if (tab.length && common.length && !counts) {
-                list.append(this.markersRow(), this.namesRow(common), this.renameRow(common), this.nuclearRow());
+                list.append(this.markersRow(), across, this.namesRow(common), this.renameRow(common), this.nuclearRow());
             } else if (common.length && !counts) {
                 // An AnnData or SpatialData table: markers can be left out too; its values stay as they are.
-                list.append(this.markersRow(), this.renameRow(common), this.nuclearRow());
+                list.append(this.markersRow(), across, this.renameRow(common), this.nuclearRow());
+            } else if (across) {
+                list.append(across);
             }
             if (counts) {
                 list.append(Kit.row({ icon: "info", title: "Counts stay as they are",
@@ -1648,15 +1666,14 @@ window.ScimapSetup = (function () {
             const cell = this.prepare;
             const ctx = this.ctx();
             const c = this.markerCounts();
-            const out = (this.data.markers && this.data.markers.left_out) || [];
             const text = h("span.sm-kit-select-text");
             const desc = h("span");
             const paint = () => {
                 const now = this.markerCounts();
                 text.textContent = now.picked.length === now.offered.length ? "All " + plural(now.offered.length, "marker")
                     : now.picked.length + " of " + plural(now.offered.length, "marker");
-                desc.textContent = (now.dropped && now.channels.length ? n(now.kept) + " analyzed after leaving out DNA, AF and background" : n(now.kept) + " analyzed") +
-                    (out.length ? " · " + plural(out.length, "marker") + " not in every table " + (out.length === 1 ? "is" : "are") + " left out" : "");
+                // Markers not in every table are said on Marker names across tables, right below.
+                desc.textContent = now.dropped && now.channels.length ? n(now.kept) + " analyzed after leaving out DNA, AF and background" : n(now.kept) + " analyzed";
             };
             const pick = h("button.sm-kit-select", { type: "button", "aria-haspopup": "listbox", "aria-label": "Markers to analyze",
                 onclick: () => window.ScimapUi.pickList(pick, {
@@ -1928,6 +1945,130 @@ window.ScimapSetup = (function () {
             }, { width: 600 });
         }
 
+        // Marker names across the tables (server/panel.py). Names written
+        // differently ("cd3", "Ki-67") are matched by themselves and listed
+        // here, each one can be kept apart; the same marker under another
+        // name ("PTPRC" / "CD45") is only suggested, and matched when the
+        // scientist says so; a marker in some tables only is left out of the
+        // join, and said. Null when the tables agree.
+        acrossRow() {
+            const M = this.data.markers || {};
+            const tables = this.data.rows.filter((r) => r.has_table);
+            const open = (M.suggest || []).filter((x) => !x.accepted);
+            const left = M.left_out || [];
+            if (tables.length < 2 || !((M.matched || []).length || (M.suggest || []).length || left.length)) return null;
+            const kept = (M.common || []).length;
+            const total = M.union || kept + left.length;
+            const heavy = kept < total / 2;
+            const desc = n(kept) + " of " + n(total) + " in every table" + (open.length ? " · " + n(open.length) + " to confirm" : "");
+            return Kit.row({ icon: "layers", title: "Markers across tables", desc,
+                className: open.length || heavy ? "is-notice" : "",
+                control: button("Review", { class: "sm-btn-sm", onclick: () => this.acrossDialog() }) });
+        }
+
+        // The tables' marker names: possible synonyms to confirm (only the scientist can), names matched by
+        // their spelling (each can be kept apart) and names in some tables only. Built for thousands of names:
+        // each list scrolls inside a fixed height and filters in place, so nothing moves as it is used.
+        acrossDialog() {
+            const cell = this.prepare;
+            const ctx = this.ctx();
+            const params = cell.params || {};
+            const M = this.data.markers || {};
+            const keep = new Set(params.keep_apart || []);
+            const match = Object.assign({}, params.match || {});
+            const before = JSON.stringify([Object.keys(match).sort(), [...keep].sort()]);
+            let apply = null;
+            const changed = () => {
+                if (apply) apply.disabled = JSON.stringify([Object.keys(match).sort(), [...keep].sort()]) === before;
+            };
+            const where = (w) => !w ? "" : w.count <= 3 ? w.some.join(", ") : n(w.count) + " of " + n(w.of) + " tables";
+            const nameChip = (name, w) => h("span.sm-across-name", { title: name + (w ? " · " + where(w) : "") },
+                h("code", null, name.trim() !== name ? "“" + name + "”" : name), w ? h("span.sm-across-where", null, where(w)) : null);
+            const pair = (from, to, tables) => h("div.sm-across-pair", null, ...from.map((x) => nameChip(x, tables && tables[x])),
+                h("span.sm-setup-arrow", null, icon("arrowR", "xs")), nameChip(to, tables && tables[to]));
+            const rowOf = (text, body, box) => {
+                const row = h(box ? "label.sm-across-row" : "div.sm-across-row.is-plain", null, body, box ? box.node : null);
+                row.dataset.find = text.toLowerCase();
+                return row;
+            };
+
+            const boxes = [];
+            const confirm = (M.suggest || []).map((x) => {
+                const box = Kit.checkbox({ checked: Boolean(x.accepted), label: "Match " + x.names.join(", ") + " with " + x.to,
+                    onChange: (on) => { x.names.forEach((nm) => { if (on) match[nm] = x.to; else delete match[nm]; }); changed(); } });
+                boxes.push({ box, x });
+                const why = /graph/.test(x.why) ? "Marker graph" : "Measurement suffix";
+                return rowOf([x.to].concat(x.names).join(" "), h("div.sm-across-pair", null, pair(x.names, x.to, x.tables),
+                    h("span.sm-across-why", { title: x.why }, why)), box);
+            });
+            const spelled = (M.matched || []).map((m) => {
+                const names = [m.to].concat(m.names);
+                const box = Kit.checkbox({ checked: !names.some((x) => keep.has(x)), label: "Match " + m.names.join(", ") + " with " + m.to,
+                    onChange: (on) => { names.forEach((x) => keep.delete(x)); if (!on) names.forEach((x) => keep.add(x)); changed(); } });
+                return rowOf(names.join(" "), pair(m.names, m.to), box);
+            });
+            const offered = new Set((M.suggest || []).flatMap((x) => [x.to].concat(x.names)));
+            const only = (M.left_out || []).filter((nm) => !offered.has(nm))
+                .map((nm) => rowOf(nm, nameChip(nm, (M.only_in || {})[nm])));
+
+            // One section: its title and count, its action on the right, one line, then its list.
+            const section = (title, hint, rows, action) => {
+                if (!rows.length) return null;
+                const long = rows.length > 12;
+                // A long list keeps one height while it is filtered, so the dialog never jumps.
+                const list = h("div.sm-across-list" + (long ? ".is-long" : ""), null, ...rows);
+                let filter = null;
+                if (long) {
+                    const empty = h("div.sm-across-empty", { hidden: true }, "No name matches.");
+                    list.append(empty);
+                    filter = Kit.input({ icon: "search", placeholder: "Search", label: "Search " + title.toLowerCase(), clearable: true });
+                    filter.input.type = "search";
+                    filter.input.addEventListener("input", () => {
+                        const q = filter.input.value.trim().toLowerCase();
+                        let shown = 0;
+                        rows.forEach((r) => { const on = !q || r.dataset.find.includes(q); r.hidden = !on; shown += on ? 1 : 0; });
+                        empty.hidden = shown > 0;
+                    });
+                }
+                return h("section.sm-across-sec", null,
+                    h("div.sm-across-head", null, h("h2.sm-across-title", null, title, Kit.badge(rows.length)), h("span.sm-spacer"), action || null),
+                    hint ? h("p.sm-across-hint", null, hint) : null,
+                    filter ? h("div.sm-across-filter", null, filter.node) : null,
+                    list);
+            };
+
+            this.ws.dialog((close) => {
+                apply = button("Apply", { kind: "primary", onclick: async () => {
+                    apply.disabled = true;
+                    apply.classList.add("is-busy");
+                    ctx.setParams(cell.id, { match: Object.keys(match).length ? match : null, keep_apart: keep.size ? [...keep] : null }, true);
+                    try {
+                        await this.ws.flush();
+                        this.plan = null;
+                        await this.load();
+                    } catch (err) { /* the step repaints with what it has */ }
+                    close();
+                    if (this.main) { this.paintStage(); this.paintRail(); this.paintFoot(); }
+                } });
+                apply.disabled = true;
+                const all = confirm.length > 1 ? button("Match all", { class: "sm-btn-sm", onclick: () => {
+                    boxes.forEach(({ box, x }) => { box.set(true); x.names.forEach((nm) => { match[nm] = x.to; }); });
+                    changed();
+                } }) : null;
+                return [
+                    h("div.sm-dialog-head", null,
+                        h("div", null, h("h1", null, "Markers across tables"),
+                            h("p", null, "Tables are joined on the markers they all have. Your files are not changed.")),
+                        window.ScimapDom.iconButton("x", "Close", close)),
+                    h("div.sm-dialog-body.sm-across", null,
+                        section("To confirm", "The same stain under two names? Only you can say.", confirm, all),
+                        section("Matched by spelling", "Untick to keep apart.", spelled),
+                        section("Left out", "Not in every table.", only)),
+                    h("div.sm-dialog-foot", null, h("span.sm-spacer"), button("Cancel", { onclick: close }), apply),
+                ];
+            }, { width: 640 });
+        }
+
         // DNA, autofluorescence and background channels: no cell type is
         // read from them, so they are left out unless switched off. They
         // stay in the table; the server's rule names them.
@@ -2106,7 +2247,8 @@ window.ScimapSetup = (function () {
             const projectText = rows.length === 1
                 ? h("span", null, h("strong", null, rows[0].project), h("span.sm-muted", null, " · " + (rows[0].kind || "no table")))
                 : h("span", null, h("strong", null, plural(rows.length, "project")),
-                    h("span.sm-muted", null, " · " + some(rows.map((r) => r.project), 3) + (d.context.kind === "dataset" ? " · dataset " + d.context.name : "")));
+                    h("span.sm-muted", null, (rows.length <= 3 ? " · " + some(rows.map((r) => r.project), 3) : "")
+                        + (d.context.kind === "dataset" ? " · dataset " + d.context.name : "")));
             line("fileTable", rows.length === 1 ? "Project" : "Projects", projectText, edit("data"), "projects");
             line("cluster", "Cells", h("strong.sm-setup-num", null, n(d.cells || 0)), null);
             const c = this.markerCounts();
@@ -2114,8 +2256,14 @@ window.ScimapSetup = (function () {
                 const ad = ANNDATA.includes(tables[0].type);
                 // Markers are chosen under Preprocess for every table but counts (which keep every feature).
                 const picks = !this.counts() && c.common.length > 0;
+                const M = d.markers || {};
+                const open = (M.suggest || []).filter((x) => !x.accepted).length;
+                const out = (M.left_out || []).length;
                 line("grid", ad ? "Features" : "Markers", h("span", null, h("strong.sm-setup-num", null, n(picks ? c.kept : c.common.length)),
-                    picks && c.kept < c.common.length ? h("span.sm-muted", null, " of " + n(c.common.length)) : null), edit(picks ? "preprocess" : "columns"), "markers");
+                    picks && c.kept < c.common.length ? h("span.sm-muted", null, " of " + n(c.common.length)) : null,
+                    out ? h("span" + (open ? ".sm-setup-warn-text" : ".sm-muted"), null, " · " + n(out) + " not in every table, left out"
+                        + (open ? " (" + open + " could be matched)" : "")) : null),
+                    edit(picks || out ? "preprocess" : "columns"), "markers");
                 // An answer not saved yet (a required role missing) is what the page shows.
                 const group = this.groups()[0];
                 const draft = group && this.state.drafts[group.key];
@@ -2131,8 +2279,8 @@ window.ScimapSetup = (function () {
                         const v = first.roles && first.roles[r];
                         map.append(h("span.sm-setup-map-pair", null, h("span.sm-setup-map-k", null, ROLE_WORDS[r]),
                             v ? h("code.sm-setup-map-v", { title: v }, v)
-                                : h("span.sm-setup-map-v.is-none" + (r === "cell_id" || r === "x" || r === "y" ? ".is-missing" : ""), null,
-                                    r === "image_id" ? "One image" : r === "cell_id" || r === "x" || r === "y" ? "Not chosen" : "None")));
+                                : h("span.sm-setup-map-v.is-none" + (r === "x" || r === "y" ? ".is-missing" : ""), null,
+                                    r === "image_id" ? "One image" : r === "cell_id" ? "Numbered 1…n" : r === "x" || r === "y" ? "Not chosen" : "None")));
                     });
                     line("table", "Column mapping", map, edit("columns"), "mapping");
                 }
@@ -2196,6 +2344,7 @@ window.ScimapSetup = (function () {
                 if (plan && plan.path) outNode.append(Kit.path(plan.path));
                 else outNode.append(h("span.sm-kit-path", null, h("span.sm-kit-path-name.sm-muted", null, "Working out the name…"),
                     Kit.path(d.results_dir || d.default_results_dir, { folder: true })));
+                fileFact.hidden = !(plan && plan.mode === "in_place");
                 fileFact.replaceChildren(...(plan && plan.mode === "in_place"
                     ? [icon("pen", "xs"), h("span", null, "Results are written into this file")]
                     : [icon("lock", "xs"), h("span", null, "Your original files are not changed")]));
@@ -2204,7 +2353,7 @@ window.ScimapSetup = (function () {
             const facts = h("ul.sm-setup-facts", null,
                 h("li", null, icon("database", "xs"), h("span", null, "The analysis reads ", h("code", null, layerName),
                     layerName === "log" ? h("span", null, "; the originals stay in ", h("code", null, "raw")) : null)),
-                h("li", null, icon("chip", "xs"), h("span", null, "Runs on this computer")),
+                // Where it runs and whether files change: the footer beside Prepare data says it.
                 fileFact);
             const output = Kit.card({ title: "Output", icon: null, className: marked.has("output") ? "is-marked" : null,
                 actions: [marked.has("output") ? h("span.sm-setup-changed", null, "Changed") : null,

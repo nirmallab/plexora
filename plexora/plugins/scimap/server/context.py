@@ -191,6 +191,8 @@ def run_feature_roles(run) -> dict:
 
 
 _values: dict = {}
+#: The most markers whose values are read to tell raw from logged.
+_VALUE_MARKERS = 300
 _values_lock = threading.Lock()
 
 
@@ -215,13 +217,24 @@ def values_of(info) -> str | None:
     with _values_lock:
         if key in _values:
             return _values[key]
+    markers = list(info.get("markers") or ())
     try:
-        found = api.preview_table(src, markers=info.get("markers") or None).get("values")
+        if markers:
+            # The markers are known: read their values only, never classify the columns again. A sample of
+            # them says what the values are as well as all of them do (a table of thousands of markers took
+            # seconds each).
+            from plexora.api.records import _flat_values
+
+            step = max(1, len(markers) // _VALUE_MARKERS)
+            kind = "parquet" if str(src).lower().endswith((".parquet", ".pq")) else "csv"
+            found = _flat_values(src, kind, markers[::step][:_VALUE_MARKERS])
+        else:
+            found = api.preview_table(src).get("values")
     except (OSError, ValueError):
         found = "unclear"
     with _values_lock:
         _values[key] = found
-        while len(_values) > 256:
+        while len(_values) > 4096:
             _values.pop(next(iter(_values)))
     return found
 

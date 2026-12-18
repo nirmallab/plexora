@@ -153,7 +153,7 @@ window.ScimapChecks = (function () {
         const foot = [];
         if (o.prepared && r.deep && r.deep_at) foot.push("Checked " + ago(r.deep_at));
         if (o.prepared && r.deep === false) foot.push("Missing values and positions on the image are checked when the data is prepared again, or with Check again.");
-        if (!o.prepared && o.before) foot.push("Missing values, duplicate ids and positions on the image are checked when the data is prepared.");
+        if (!o.prepared && o.before) foot.push("Values and cell IDs are checked when the data is prepared.");
         if (r.partial) foot.push("A large file: the values were checked on part of it.");
         if (foot.length) root.append(h("p.sm-chk-foot", null, foot.join(" · ")));
         return root;

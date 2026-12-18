@@ -9,6 +9,15 @@ from .base import NormalizedDatasource
 from .flat_table import read_flat_table
 
 
+def _mostly_numbers(column) -> bool:
+    """Whether a text column is numbers but for a few values (inspection._MOSTLY_NUMERIC)."""
+    from .inspection import _MOSTLY_NUMERIC
+
+    text = column.drop_nulls().str.strip_chars()
+    text = text.filter(text != "")
+    return bool(text.len()) and int(text.cast(pl.Float64, strict=False).is_not_null().sum()) / text.len() >= _MOSTLY_NUMERIC
+
+
 class CsvAdapter:
     """Adapter for the flat feature-table workflow: CSV and Parquet.
 
@@ -85,7 +94,8 @@ class CsvAdapter:
         out = {}
         for name in self.marker_columns:
             if name in frame.columns:
-                values = frame[name].to_numpy()[rows].astype(np.float32, copy=False)
+                # A marker column holding a few text values ("<LOD") reads them as missing.
+                values = frame[name].cast(pl.Float32, strict=False).to_numpy()[rows].astype(np.float32, copy=False)
                 out[name] = np.where(np.isneginf(values), np.float32(0.0), values)
         return out
 
@@ -113,6 +123,11 @@ class CsvAdapter:
         ])
 
         feature_columns = self._feature_columns(df)
+        # A marker the split filed as numbers whose column holds a few text values ("<LOD", "n.d."):
+        # read as numbers, the text as missing (inspection._dtype_of calls such a column numeric).
+        text = [c for c in feature_columns if df.schema[c] in (pl.Utf8, pl.String) and _mostly_numbers(df[c])]
+        if text:
+            df = df.with_columns([pl.col(c).str.strip_chars().cast(pl.Float64, strict=False).alias(c) for c in text])
         if self.apply_log_transform:
             # After the -inf guard above and over the markers only, matching
             # AnnDataAdapter: transforming a coordinate or a cell id would move

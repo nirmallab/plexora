@@ -73,6 +73,32 @@ window.ScimapApi = (function () {
         return base + path;
     }
 
+    // The data view sends a table whose header equals an earlier one's as `same_as` (server/data.py compact):
+    // its lists are filled back in here, so every caller sees whole rows.
+    const HEADER_LISTS = ["marker_names", "columns", "metadata"];
+    function withRows(promise) {
+        return promise.then((answer) => {
+            const rows = answer && answer.data && answer.data.rows;
+            if (Array.isArray(rows)) {
+                rows.forEach((row) => {
+                    const same = row.same_as != null ? rows[row.same_as] : null;
+                    if (!same) return;
+                    HEADER_LISTS.forEach((k) => {
+                        if (row[k] !== undefined) return;
+                        const d = (row.delta || {})[k];
+                        if (!d) { row[k] = same[k]; return; }
+                        const gone = new Set(d.drop);
+                        const list = same[k].filter((x) => !gone.has(x));
+                        d.add.forEach(([i, x]) => list.splice(i, 0, x));
+                        row[k] = list;
+                    });
+                    delete row.delta;
+                });
+            }
+            return answer;
+        });
+    }
+
     async function request(method, path, body, options) {
         if (held && method !== "GET") await held;
         const init = { method, headers: {} };
@@ -232,14 +258,14 @@ window.ScimapApi = (function () {
         piecesEarly: (id, start) => request("GET", nb(id) + "/pieces/early" + (start === false ? "?start=0" : "")),
         piecesUrl: (id, image, size, stamp) => url(nb(id) + "/pieces.png?image=" + encodeURIComponent(image)
             + "&size=" + (size || 360) + "&v=" + encodeURIComponent(stamp || "")),
-        data: (id) => request("GET", nb(id) + "/data"),
+        data: (id) => withRows(request("GET", nb(id) + "/data")),
         // Preprocess's Rename markers (server/data.py marker_rename_plan): `{text}`, `{path}` or `{mapping}`.
         markerNames: (id, body) => request("POST", nb(id) + "/marker_names", body),
         applyMarkerNames: (id, mapping) => request("POST", nb(id) + "/marker_names/apply", { mapping }),
-        editData: (id, body) => request("POST", nb(id) + "/data", body),
+        editData: (id, body) => withRows(request("POST", nb(id) + "/data", body)),
         projectColumns: (id, name) => request("GET", nb(id) + "/data/projects/" + encodeURIComponent(name)),
-        editProject: (id, name, edits) => request("POST", nb(id) + "/data/projects/" + encodeURIComponent(name), { edits }),
-        addTable: (id, path, splitBy) => request("POST", nb(id) + "/data/tables", { path, split_by: splitBy || null }),
+        editProject: (id, name, edits) => withRows(request("POST", nb(id) + "/data/projects/" + encodeURIComponent(name), { edits })),
+        addTable: (id, path, splitBy) => withRows(request("POST", nb(id) + "/data/tables", { path, split_by: splitBy || null })),
         linkImage: (id, project, image, mask) => request("POST", nb(id) + "/data/image", { project, image, mask: mask || null }),
         newTable: (path, splitBy) => request("POST", "/api/tables", { path, split_by: splitBy || null }),
         // The start page: what a path is (one table, a folder of them, an image or run), then a project per table.

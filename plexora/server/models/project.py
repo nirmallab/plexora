@@ -117,6 +117,40 @@ def config_transaction():
         yield
 
 
+#: config.json as this thread's `batched_writes` holds it, per file, until the batch ends.
+_batch = threading.local()
+
+
+def _batch_key(path) -> str:
+    # One file under any of its names (/var and /private/var on a Mac): the save and the lookup spell it apart.
+    return os.path.realpath(str(path))
+
+
+def _pending(path):
+    held = getattr(_batch, "configs", None)
+    return None if held is None else held.get(_batch_key(path))
+
+
+@contextmanager
+def batched_writes():
+    """Save many projects with one write of each config.json: within it, this thread's writes are held (and
+    read back) in memory, and written when it ends. The write lock is held throughout, so no other writer
+    lands in between. Saving the columns of hundreds of tables rewrote the whole registry once per table
+    (2026-12-17). Nested batches are one batch. Never around work that waits on another thread's save (an
+    import's jobs): that thread would wait on the lock, or its write be lost under the batch's."""
+    with _CONFIG_LOCK:
+        if getattr(_batch, "configs", None) is not None:
+            yield
+            return
+        _batch.configs = {}
+        try:
+            yield
+        finally:
+            held, _batch.configs = _batch.configs, None
+            for path, config in held.items():
+                write_config(path, config)
+
+
 def read_config(path) -> dict:
     """Read the whole of config.json, or {} if there isn't one yet.
 
@@ -126,6 +160,9 @@ def read_config(path) -> dict:
     caught a truncated file while another thread was rewriting it.
     """
     path = Path(path)
+    pending = _pending(path)
+    if pending is not None:
+        return pending
     with _CONFIG_LOCK:
         if not path.exists():
             return {}
@@ -152,6 +189,9 @@ def _parsed(path) -> dict:
     (another process's write, or the website's store reading the folder in
     again)."""
     path = Path(path)
+    pending = _pending(path)
+    if pending is not None:
+        return pending
     try:
         stat = path.stat()
     except OSError:
@@ -206,6 +246,11 @@ def write_config(path, config) -> None:
     notebook sidecar and a CLI server can share one data directory).
     """
     path = Path(path)
+    held = getattr(_batch, "configs", None)
+    if held is not None:
+        # In a batch: written once, when it ends (`batched_writes`).
+        held[_batch_key(path)] = config or {}
+        return
     # Kept as callers hand it in (localized, like `_parsed`) so the write can
     # tell which projects' records it changes; `record_config` rewrites paths.
     given = config or {}

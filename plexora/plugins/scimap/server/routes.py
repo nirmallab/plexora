@@ -577,7 +577,7 @@ def cell_advanced(notebook_id, cell_id):
 def notebook_data(notebook_id):
     from plexora.plugins.scimap.server import data
 
-    return _ok(data=data.view(notebook_id))
+    return _ok(data=data.compact(data.view(notebook_id)))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/marker_names", methods=["POST"])
@@ -619,7 +619,7 @@ def notebook_data_edit(notebook_id):
         out = data.rename_dataset(notebook_id, body["rename"])
     else:
         raise RunError("invalid_input", "expected add, remove or rename")
-    return _ok(data=out, view=notebooks.view(notebook_id))
+    return _ok(data=data.compact(out), view=notebooks.view(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/data/tables", methods=["POST"])
@@ -631,7 +631,7 @@ def notebook_add_table(notebook_id):
 
     body = _body()
     out = data.add_table(notebook_id, body.get("path"), body.get("split_by"))
-    return _ok(data=out, added=out.get("added"), view=notebooks.view(notebook_id))
+    return _ok(data=data.compact(out), added=out.get("added"), view=notebooks.view(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/data/image", methods=["POST"])
@@ -717,7 +717,7 @@ def notebook_project_edit(notebook_id, name):
     from plexora.plugins.scimap.server import data
 
     out = data.edit_project(notebook_id, name, _body().get("edits") or {})
-    return _ok(data=out, project=data.project_columns(name), view=notebooks.view(notebook_id))
+    return _ok(data=data.compact(out), project=data.project_columns(name), view=notebooks.view(notebook_id))
 
 
 @scimap_bp.route("/api/stamp", methods=["GET"])

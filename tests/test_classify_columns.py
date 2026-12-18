@@ -156,3 +156,44 @@ def test_a_3d_object_table_has_only_its_channels_as_markers():
     result = classify_columns([{"name": c, "dtype": "float64"} for c in columns])
     assert result["markers"] == ["DNA", "CD8", "Calcium"]
     assert result["roles"]["z"] == "Z"
+
+
+# -- tables written by other tools (onboarding audit 2026-12-17) ------------
+
+
+def _typed(names, text=()):
+    return [{"name": n, "dtype": "String" if n in text else "Float64"} for n in names]
+
+
+def test_a_qupath_export_finds_its_positions_through_their_unit():
+    """QuPath writes "Centroid X µm"; the unit never makes a position a marker."""
+    result = classify_columns(_typed(["Image", "Class", "Centroid X µm", "Centroid Y µm", "Nucleus: Area",
+                                      "Cell: Area", "Cell: CD3: Mean", "Nucleus: DAPI: Mean"], text=("Image", "Class")))
+    assert result["markers"] == ["Cell: CD3: Mean", "Nucleus: DAPI: Mean"]
+    assert result["roles"]["x"] == "Centroid X µm" and result["roles"]["y"] == "Centroid Y µm"
+    assert result["roles"]["image_id"] == "Image"
+
+
+def test_a_halo_export_finds_its_positions_and_leaves_its_box_out():
+    result = classify_columns(_typed(["Object Id", "XMin", "XMax", "YMin", "YMax", "Cell X Position",
+                                      "Cell Y Position", "Cell Area (pixels)", "CD3 Cell Intensity"]))
+    assert result["markers"] == ["CD3 Cell Intensity"]
+    assert result["roles"] == {"cell_id": "Object Id", "x": "Cell X Position", "y": "Cell Y Position"}
+
+
+def test_short_position_names_and_a_cell_label_resolve():
+    result = classify_columns(_typed(["cell_label", "pos_x", "pos_y", "CD3"]))
+    assert result["markers"] == ["CD3"]
+    assert result["roles"] == {"cell_id": "cell_label", "x": "pos_x", "y": "pos_y"}
+
+
+def test_numbered_columns_are_metadata_however_they_are_typed():
+    """A patient, a cluster or a written-out index is numbered, not measured."""
+    result = classify_columns(_typed(["Unnamed: 0", "patient_id", "cluster_id", "leiden_res1",
+                                      "CD3", "PD-L1", "CD45RO", "HLA-DR"]))
+    assert result["markers"] == ["CD3", "PD-L1", "CD45RO", "HLA-DR"]
+
+
+def test_an_image_column_is_found_by_its_words_when_none_is_named_exactly():
+    result = classify_columns(_typed(["CellID", "core_name", "CD3", "X_centroid", "Y_centroid"], text=("core_name",)))
+    assert result["roles"]["image_id"] == "core_name"

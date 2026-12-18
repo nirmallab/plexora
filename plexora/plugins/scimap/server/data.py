@@ -17,7 +17,7 @@ import threading
 from pathlib import Path
 
 from plexora.plugins.scimap.server import context as ctx
-from plexora.plugins.scimap.server import licence, lineage, samples, store, working
+from plexora.plugins.scimap.server import licence, lineage, panel, samples, store, working
 from plexora.plugins.scimap.server.adapter import RunError
 
 _counts: dict = {}
@@ -116,7 +116,8 @@ def _row(name) -> dict:
         return {"project": name, "has_table": False, "ok": False,
                 "status": "No cell table", "missing": ["table"]}
     roles = info["roles"]
-    needed = ("cell_id", "x", "y") if info["type"] in ctx.TABULAR else ()
+    # A cell ID column is not needed: without one the reader numbers the cells (QuPath and HALO write none).
+    needed = ("x", "y") if info["type"] in ctx.TABULAR else ()
     missing = [r for r in needed if not roles.get(r)]
     if info["type"] in ctx.ANNDATA and not (roles.get("x") and roles.get("y")):
         coords = info.get("coordinates") or {}
@@ -161,8 +162,48 @@ def _row(name) -> dict:
             "columns": header if info["type"] in ctx.TABULAR else [],
             # Tables with the same header are sorted once, together.
             "header_key": _header_key(header) if info["type"] in ctx.TABULAR and header else None,
+            # Tables whose columns other than markers are the same, answered alike, are sorted once too: hundreds
+            # of tables whose panels differ by a marker or two are one Columns step, not hundreds.
+            "shape_key": _shape_key(info.get("metadata") or [], roles, info.get("single_image"))
+            if info["type"] in ctx.TABULAR and header else None,
             "on_node": bool(info.get("on_node")), "supported": bool(info["supported"]),
             "subset": dict(info.get("subset") or {})}
+
+
+def _save_each(names, edits, roles, pixel, table, single) -> None:
+    """The Columns step's answers written to each project of a group."""
+    from plexora import api
+
+    for each in names:
+        markers, metadata = edits.get("markers"), edits.get("metadata")
+        if len(names) > 1 and (markers is not None or metadata is not None):
+            # A group of tables whose panels differ: each keeps its own markers.
+            markers, metadata = _own_lists(each, markers, metadata)
+        try:
+            api.update_project(each, roles=roles, markers=markers,
+                               metadata=metadata, pixel_size=pixel,
+                               table_src=str(Path(os.path.expanduser(table))) if table else None,
+                               single_image=single or None)
+        except (KeyError, ValueError) as exc:
+            raise RunError("invalid_input", f"{each}: " + str(exc.args[0] if exc.args else exc)) from exc
+
+
+def _shape_key(metadata, roles, single) -> str:
+    import json
+
+    return _header_key([json.dumps([sorted(map(str, metadata)), sorted((k, str(v)) for k, v in (roles or {}).items() if v),
+                                    bool(single)])])
+
+
+def _own_lists(name, markers, metadata) -> tuple[list, list]:
+    """A group's markers and metadata as one table of it holds them: a column the group's lists name goes where
+    they put it, a marker only this table has stays a marker, and nothing the table lacks is written."""
+    info = ctx.table_of(name)
+    header = columns_of(info).get("columns") or list(info.get("markers") or ()) + list(info.get("metadata") or ())
+    to_meta, to_markers, current = set(metadata or ()), set(markers or ()), set(info.get("markers") or ())
+    own = [c for c in header if c in to_markers or (c not in to_meta and c in current)]
+    chosen = set(own)
+    return own, [c for c in header if c not in chosen]
 
 
 def _header_key(header) -> str:
@@ -219,9 +260,22 @@ def view(notebook_id) -> dict:
         info = ctx.table_of(name)
         available.append({"project": name, "has_table": bool(info.get("has_table")),
                           "type": info.get("type"), "dataset": in_dataset.get(name)})
-    markers = [r.get("marker_names") or [] for r in rows if r.get("has_table")]
-    common = _common_markers(rows)
-    extra = sorted({m for group in markers for m in group} - set(common))
+    # The join's markers as Prepare will make them (panel.py): the person's renames, then the names written
+    # differently matched; what could be one marker under another name is suggested, never applied.
+    params = _prepare_params(document)
+    tables = {r["project"]: list(r.get("marker_names") or []) for r in rows if r.get("has_table")}
+    match = {str(k): str(v) for k, v in (params.get("match") or {}).items()}
+    keep = list(params.get("keep_apart") or ())
+    # What Prepare will join (the person's renames, the matches they confirmed, the names kept apart), and,
+    # from the tables as they are, every match on offer, each marked as taken or not.
+    joined = panel.plan(tables, rename={**(params.get("rename") or {}), **match}, keep_apart=keep,
+                        strip=params.get("strip"), suggest=False)
+    offered = panel.plan(tables, rename=params.get("rename"), strip=params.get("strip"))
+    common, extra = joined["common"], joined["left_out"]
+    joined["matched"] = [{**m, "kept_apart": bool(set([m["to"], *m["names"]]) & set(keep))}
+                         for m in offered["matched"]]
+    joined["suggest"] = [{**s, "accepted": all(match.get(n) == s["to"] for n in s["names"])}
+                         for s in offered["suggest"]]
     table = samples.get(context)
     from plexora.plugins.scimap.server import notebooks
 
@@ -244,7 +298,11 @@ def view(notebook_id) -> dict:
         "rows": rows,
         "available": available,
         "dataset": {"id": context["id"], "name": context["name"]} if context["kind"] == "dataset" else None,
-        "markers": {"common": common, "left_out": extra,
+        "markers": {"common": common, "left_out": extra, "matched": joined["matched"],
+                    "suggest": [{**x, "tables": {n: _where(t, len(rows)) for n, t in x["tables"].items()}}
+                                for x in joined["suggest"]],
+                    "only_in": {n: _where(t, len(rows)) for n, t in joined["only_in"].items()},
+                    "union": len(common) + len(extra),
                     "channels": working.non_marker_channels(common, _prepare_params(document).get("strip")),
                     # Whether DNA, AF and background are left out when nobody chose (working.drop_dna_default).
                     "drop_default": working.drop_dna_default(context["projects"])},
@@ -261,6 +319,65 @@ def view(notebook_id) -> dict:
         "cap": _cap(),
         "stamp": api.records_stamp(),
     }
+
+
+def _where(projects, total) -> dict:
+    """The tables a name is in, as the page shows them: how many of how many, and the first few by name
+    (hundreds of tables named under every left-out marker made the answer megabytes)."""
+    projects = list(projects)
+    return {"count": len(projects), "of": int(total), "some": projects[:3]}
+
+
+#: A row's lists that tables of one dataset mostly share.
+_HEADER_LISTS = ("marker_names", "columns", "metadata")
+
+
+def _delta(base, target):
+    """`{"drop": [...], "add": [[position, name], ...]}` that turns `base` into `target`, or None when it
+    would not be smaller or would not give `target` back exactly."""
+    gone = set(base) - set(target)
+    kept = [b for b in base if b not in gone]
+    have = set(kept)
+    add = [[i, t] for i, t in enumerate(target) if t not in have]
+    rebuilt = list(kept)
+    for i, t in add:
+        rebuilt.insert(i, t)
+    if rebuilt != list(target) or len(gone) + 2 * len(add) >= len(target):
+        return None
+    return {"drop": sorted(gone), "add": add}
+
+
+def compact(data) -> dict:
+    """`view` as sent to the page: a table's long lists as the change from the first table's (`same_as`, its
+    row index, and per list a `delta`, or nothing when equal); the page's API rebuilds them (scimapApi.js).
+    Hundreds of tables of thousands of markers otherwise send the same names hundreds of times."""
+    if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
+        return data
+    rows = [dict(r) for r in data["rows"]]
+    base_index = next((i for i, r in enumerate(rows) if all(isinstance(r.get(k), list) for k in _HEADER_LISTS)), None)
+    if base_index is None:
+        return data
+    base = rows[base_index]
+    for index, row in enumerate(rows):
+        if index == base_index or not all(isinstance(row.get(k), list) for k in _HEADER_LISTS):
+            continue
+        deltas, full = {}, False
+        for k in _HEADER_LISTS:
+            if row[k] == base[k]:
+                continue
+            d = _delta(base[k], row[k])
+            if d is None:
+                full = True
+                break
+            deltas[k] = d
+        if full:
+            continue
+        for k in _HEADER_LISTS:
+            row.pop(k)
+        row["same_as"] = base_index
+        if deltas:
+            row["delta"] = deltas
+    return {**data, "rows": rows}
 
 
 def _common_markers(rows) -> list:
@@ -582,14 +699,10 @@ def edit_project(notebook_id, name, edits) -> dict:
         raise RunError("invalid_input", "Replace one project's table at a time.")
     single = bool(edits.get("single_image")) and not (roles or {}).get("image_id")
     before = {each: _answers(each) for each in names}
-    for each in names:
-        try:
-            api.update_project(each, roles=roles, markers=edits.get("markers"),
-                               metadata=edits.get("metadata"), pixel_size=pixel,
-                               table_src=str(Path(os.path.expanduser(table))) if table else None,
-                               single_image=single or None)
-        except (KeyError, ValueError) as exc:
-            raise RunError("invalid_input", f"{each}: " + str(exc.args[0] if exc.args else exc)) from exc
+    from plexora.server.models.project import batched_writes
+
+    with batched_writes():
+        _save_each(names, edits, roles, pixel, table, single)
     after = {each: _answers(each) for each in names}
     edited = names[0] if len(names) == 1 else f"{len(names)} projects"
     # The columns Prepare read: any change makes its file out of date. A pixel size alone does not (the file
@@ -702,6 +815,21 @@ def create_tables(paths, dataset=None, split_by=None) -> dict:
     name = str(dataset or "").strip() or first.parent.name or "Tables"
     target = _dataset_target(name)
     projects, skipped = [], list(doubled)
+    # Not batched (`batched_writes`): registering a table waits for jobs that save it from their own thread.
+    target = _register_each(paths, target, split_by, projects, skipped)
+    if not projects:
+        reasons = "; ".join(f"{s['name']}: {s['reason']}" for s in skipped)
+        raise RunError("invalid_input", f"None of the tables could be added. {reasons}",
+                       {"skipped": skipped})
+    return {"dataset_id": target if isinstance(target, str) else None,
+            "projects": projects, "skipped": skipped}
+
+
+def _register_each(paths, target, split_by, projects, skipped):
+    """`create_tables`' loop: each table registered as a project of the dataset `target`. Returns the
+    dataset's id once the first table made it."""
+    from plexora import api
+
     for each in paths:
         label = Path(each.strip().strip("'\"").rstrip("/")).stem or each
         try:
@@ -716,12 +844,7 @@ def create_tables(paths, dataset=None, split_by=None) -> dict:
             # by that name now is ours); the rest join it by id.
             target = next((d["id"] for d in api.list_datasets()
                            if str(d.get("name") or "").casefold() == target["new"].casefold()), target)
-    if not projects:
-        reasons = "; ".join(f"{s['name']}: {s['reason']}" for s in skipped)
-        raise RunError("invalid_input", f"None of the tables could be added. {reasons}",
-                       {"skipped": skipped})
-    return {"dataset_id": target if isinstance(target, str) else None,
-            "projects": projects, "skipped": skipped}
+    return target
 
 
 def add_table(notebook_id, path, split_by=None) -> dict:

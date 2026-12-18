@@ -2628,7 +2628,10 @@ def prepare_options(document, params) -> dict:
     return {"markers": params.get("markers") or None, "log": params.get("log"),
             "strip": str(params.get("strip") or "").strip() or None,
             # {table's own name: new name}, from Preprocess's Marker names.
-            "rename": params.get("rename") or None,
+            # With the matches confirmed on Preprocess's Marker names across tables (panel.py's suggestions).
+            "rename": {**(params.get("rename") or {}), **(params.get("match") or {})} or None,
+            # Names written differently that the person keeps apart (panel.py matches the rest across tables).
+            "keep_apart": list(params.get("keep_apart") or ()) or None,
             # DNA, AF and background are no markers: left out unless switched off for a flat table,
             # kept unless switched on for a table read as it is (working.drop_dna_default).
             "drop_dna": bool(drop) if drop is not None else working.drop_dna_default(document["context"]["projects"]),

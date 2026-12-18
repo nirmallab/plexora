@@ -12139,3 +12139,33 @@ body .color-swatch-popover { z-index: 1300; }
 .sm-rename-old { color: var(--sm-ink); font-family: var(--sm-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-rename-box { height: 28px; width: 100%; }
 .sm-rename-box.is-changed { border-color: var(--sm-primary); }
+
+/* Marker names across tables (scimapSetup.js acrossDialog): three sections --
+   what to confirm, what was matched by spelling, what is in some tables only.
+   Long names wrap at the row's width; the table list under a name is cut with
+   an ellipsis, its full text in the title. */
+.sm-across { display: flex; flex-direction: column; gap: 20px; max-height: 64vh; overflow-y: auto; scrollbar-gutter: stable; }
+.sm-across-sec { display: flex; flex-direction: column; gap: 6px; }
+.sm-across-head { align-items: center; display: flex; gap: 8px; min-height: 28px; }
+.sm-across-title { align-items: center; color: var(--sm-ink); display: inline-flex; font-size: 13px; font-weight: 650; gap: 6px; margin: 0; }
+.sm-across .sm-across-hint { color: var(--text-muted); font-size: 12px; margin: 0; }
+.sm-across-filter .sm-kit-input { width: 100%; }
+.sm-across-list { border-top: 1px solid var(--border-subtle); display: flex; flex-direction: column; }
+.sm-across-list.is-long { height: 240px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.sm-across-row { align-items: center; border-bottom: 1px solid var(--border-subtle); display: grid; flex: none; gap: 2px 12px;
+    grid-template-columns: minmax(0, 1fr) auto; min-height: 40px; padding: 6px 4px; }
+label.sm-across-row { cursor: pointer; }
+label.sm-across-row:hover { background: var(--sm-hover, rgba(15, 23, 42, 0.03)); }
+.sm-across-row[hidden] { display: none; }
+.sm-across-row.is-plain { grid-template-columns: minmax(0, 1fr); }
+.sm-across-pair { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 8px; min-width: 0; }
+.sm-across-name { display: inline-flex; flex-direction: column; max-width: 100%; min-width: 0; }
+.sm-across-name code { color: var(--sm-ink); font-family: var(--sm-mono); font-size: 12px; overflow-wrap: anywhere; }
+.sm-across-where { color: var(--text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-across-why { background: var(--surface-2, #f1f3f6); border-radius: 999px; color: var(--text-muted); font-size: 11px; line-height: 18px; margin-left: 4px; padding: 0 8px; white-space: nowrap; }
+.sm-across-empty { color: var(--text-muted); font-size: 12px; padding: 12px 4px; }
+.sm-setup-facts li[hidden] { display: none; }
+.sm-setup-warn-text { color: var(--sm-warn-ink); }
+/* The data card's Reading row: what reading changed, one sentence per line. */
+.sm-dc-notes { color: var(--text-secondary); font-size: 12px; margin: 2px 0 0; padding-left: 16px; }
+.sm-dc-notes li { overflow-wrap: anywhere; }

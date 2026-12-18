@@ -1,7 +1,7 @@
 // The Columns step of Prepare's setup: which columns identify a cell (the
 // mapping), and which are markers and which metadata (two lists).
 //
-// Mapping: Cell ID, X and Y are required; Image and Cell type are not. Each
+// Mapping: X and Y are required; Cell ID (cells numbered 1…n without one) and Image are not. Each
 // is a searchable dropdown, and a drop target for a column dragged from the
 // lists. Detect reads the roles from the column names again.
 //
@@ -25,8 +25,8 @@ window.ScimapColumns = (function () {
     const Kit = window.ScimapKit;
 
     const ROLES = [
-        { key: "cell_id", label: "Cell ID", short: "ID", required: true,
-          help: "Names each cell, such as CellID. It is how a cell in the analysis is found again on the image." },
+        { key: "cell_id", label: "Cell ID", short: "ID", empty: "Number the cells 1…n",
+          help: "Names each cell, such as CellID. It is how a cell in the analysis is found again on the image. A table without one has its cells numbered 1 to n in the order of its rows." },
         { key: "x", label: "X position", short: "X", required: true,
           help: "The cell's horizontal centre in image pixels, such as X_centroid." },
         { key: "y", label: "Y position", short: "Y", required: true,

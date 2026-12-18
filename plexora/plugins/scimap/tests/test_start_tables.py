@@ -129,9 +129,9 @@ def test_inspect_says_which_columns_a_join_would_lose(client, tmp_path):
     frame = pd.read_csv(b).rename(columns={"CD3": "cd3"})
     frame.to_csv(b, index=False)
     warnings = _inspect(client, folder)["plan"]["warnings"]
-    assert warnings[0].startswith("3 columns are not in every table (CD3, cd3, Ki67).")
-    assert "in both" in warnings[0]
-    assert "CD3 / cd3" in warnings[1] and "spelling or case" in warnings[1]
+    # Written differently is matched when the data is prepared; the column one table lacks is still lost.
+    assert warnings[0] == "1 spelling matched (cd3 → CD3)."
+    assert warnings[1].startswith("1 column not in every table, left out (Ki67).")
 
 
 def test_inspect_a_missing_path_and_a_text_file_that_is_no_table(client, tmp_path):
@@ -143,7 +143,8 @@ def test_inspect_a_missing_path_and_a_text_file_that_is_no_table(client, tmp_pat
     body = _inspect(client, notes)
     assert body["kind"] == "table" and body["tables"][0]["error"]
     assert body["plan"]["makes"] == "none" and body["plan"]["count"] == 0
-    assert body["plan"]["warnings"]
+    # The table's own error says it; the plan does not say it again.
+    assert body["plan"]["warnings"] == []
 
 
 def test_inspect_refuses_bad_input_and_says_what_other_files_are(client, tmp_path):

@@ -246,10 +246,12 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
             problems.append(f"{name}'s table ({info['type']}) cannot be prepared yet.")
             rows.append({"project": name, "ok": False, "why": f"{info['type']} tables are not supported yet"})
             continue
-        missing = [r for r in ("cell_id", "x", "y") if not info["roles"].get(r)] \
+        # No cell ID column is no problem: the reader numbers the cells.
+        missing = [r for r in ("x", "y") if not info["roles"].get(r)] \
             if info["type"] in ctx.TABULAR else []
         if missing:
-            problems.append(f"{name} has no column marked as the cell {', '.join(missing)}.")
+            problems.append(f"{name} has no column marked as the cell's {' and '.join(m.upper() for m in missing)} "
+                            "position.")
         rows.append({"project": name, "ok": not missing, "type": info["type"], "file": info["file"],
                      # A data node holds the table: Prepare fetches it to the results folder first.
                      "source": ({"node": (info.get("fetched") or {}).get("node"), "fetched": bool(info.get("fetched"))}
@@ -307,6 +309,77 @@ def non_marker_channels(names, strip=None) -> list:
     return [n for n, c in zip(names, cut) if c in found]
 
 
+def needs_copy(path) -> bool:
+    """Whether SCIMAP Pro's reader, which reads comma-separated text, needs a
+    copy of this delimited table first: another separator or a decimal comma,
+    or a column with no name (a pandas index written out), which the working
+    file cannot store."""
+    from plexora.server.models.adapters.flat_table import _header_line, delimited_options
+
+    try:
+        options = delimited_options(path)
+        if options.get("separator", ",") != "," or options.get("decimal_comma"):
+            return True
+        import csv as _csv
+
+        header = next(_csv.reader([_header_line(path)]), [])
+    except (OSError, StopIteration):
+        return False
+    return any(not str(name).strip() for name in header)
+
+
+def reader_copy(path, numeric=()) -> tuple[str, list]:
+    """A comma-separated temporary copy of the table at `path` (any separator,
+    decimal comma or Parquet, read as core reads it), and what was changed to
+    make it, in words: a blank column name named after its place, and text
+    among a number column's values (`numeric`: "N/A", "<LOD") read as missing,
+    counted per column. The caller removes the file."""
+    import polars as pl
+
+    from plexora.server.models.adapters.flat_table import read_flat_table
+
+    kind = "parquet" if str(path).lower().endswith((".parquet", ".pq")) else "csv"
+    frame = read_flat_table(path, kind)
+    name = Path(path).name
+    notes = []
+    blank = {c: f"column_{i + 1}" for i, c in enumerate(frame.columns) if not str(c).strip()}
+    if blank:
+        frame = frame.rename(blank)
+        notes.append(f"{name} has {len(blank)} column{'s' if len(blank) != 1 else ''} with no name "
+                     f"(a row number written out, usually): named {', '.join(blank.values())}.")
+    empties = {}
+    for column in numeric:
+        if column not in frame.columns:
+            continue
+        if frame.schema[column].is_numeric():
+            empty = int(frame[column].null_count())
+            if empty:
+                empties.setdefault(empty, []).append(column)
+            continue
+        text = frame[column].cast(pl.Utf8).str.strip_chars()
+        values = text.cast(pl.Float64, strict=False)
+        lost = text.is_not_null() & (text != "") & values.is_null()
+        count = int(lost.sum())
+        frame = frame.with_columns(values.alias(column))
+        if count:
+            seen = [str(v) for v in text.filter(lost).unique(maintain_order=True).head(3).to_list()]
+            notes.append(f"{column}: {count:,} value{'s are' if count != 1 else ' is'} text, not a number "
+                         f"({', '.join(repr(v) for v in seen)}), read as missing.")
+    for empty, columns in empties.items():
+        # Columns missing the same number of values say it once (a row cut short empties every column alike).
+        if len(columns) == 1:
+            notes.append(f"{columns[0]}: {empty:,} value{'s are' if empty != 1 else ' is'} empty or 'N/A', "
+                         "read as missing.")
+        else:
+            named = ", ".join(columns[:4]) + (f" and {len(columns) - 4} more" if len(columns) > 4 else "")
+            notes.append(f"{named}: {empty:,} value{'s' if empty != 1 else ''} each empty or 'N/A', "
+                         "read as missing.")
+    handle, tmp = tempfile.mkstemp(suffix=".csv", prefix="scimap-")
+    os.close(handle)
+    frame.write_csv(tmp)
+    return tmp, notes
+
+
 def drop_dna_default(projects) -> bool:
     """Whether Preprocess leaves out DNA, AF and background when nobody chose: yes when any project is a
     flat table (its reader's own default), no for an AnnData or SpatialData table, which is read as it
@@ -362,7 +435,7 @@ def nonfinite_counts(path, columns) -> dict:
     return {"columns": {c: n for c, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n}, "cells": cells}
 
 
-def nonfinite_offer(path, kwargs) -> RunError:
+def nonfinite_offer(path, kwargs, notes=None, original=None) -> RunError:
     """Prepare's refusal of missing or infinite values, with the columns named and one button: leave the
     cells out (Prepare reads the values unlogged, then flags and subsets them through SCIMAP Pro)."""
     try:
@@ -373,14 +446,31 @@ def nonfinite_offer(path, kwargs) -> RunError:
     named = ", ".join(f"{c} ({n:,})" for c, n in list(columns.items())[:4])
     if len(columns) > 4:
         named += f" and {len(columns) - 4} more"
-    head = (f"{cells:,} cells have missing or infinite values" if cells else "Some cells have missing or "
-            "infinite values")
-    label = f"Leave the {cells:,} cells out" if cells else "Leave those cells out"
+    head = ("1 cell has missing or infinite values" if cells == 1 else f"{cells:,} cells have missing or infinite values"
+            if cells else "Some cells have missing or infinite values")
+    label = ("Leave that cell out" if cells == 1 else f"Leave the {cells:,} cells out" if cells
+             else "Leave those cells out")
+    why = " ".join(n for n in (notes or ()) if "read as missing" in n)
+    cut = _cut_off_of(original) if original else None
+    if cut:
+        why = (f"{Path(original).name}: {cut} " + why).strip()
     return RunError("non_finite_values", head + (f": {named}." if named else ".") +
+                    (f" {why}" if why else "") +
                     " They cannot be logged. Leave them out (the values are read as they are and each step logs "
                     "them), or fix the table.",
                     {"columns": columns, "cells": cells, "where": "X"},
                     action={"label": label, "kind": "prepare_params", "params": {"log": False}})
+
+
+def _cut_off_of(path) -> str | None:
+    """`table_inspect._cut_off` of a delimited file: its last row stopping short, in words."""
+    try:
+        from plexora.plugins.scimap.server import table_inspect
+
+        header, delimiter = table_inspect._delimited_header(Path(path))
+        return table_inspect._cut_off(Path(path), delimiter, len(header)) if header else None
+    except Exception:  # noqa: BLE001 -- only a better reason; the refusal stands without it
+        return None
 
 
 def log_default(info) -> bool:
@@ -440,6 +530,13 @@ def _read_project(sm, info, sample=None, say=None, options=None):
             os.close(handle)
             pl.read_parquet(src).write_csv(tmp)
             src, cleanup = tmp, tmp
+        notes = []
+        if cleanup is None and needs_copy(src):
+            # SCIMAP Pro's reader reads commas; a tab, semicolon or decimal-comma table (or one with a blank
+            # column name) is written again as one first, as Parquet is.
+            say(f"Converting {info['file']} to CSV for the reader")
+            src, notes = reader_copy(src)
+            cleanup = src
         roles = info["roles"]
         options = options or {}
         log = options.get("log")
@@ -448,7 +545,7 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         # Marker-name cleanup is the reader's own: `removeStringFromName`
         # strips one piece of text from every marker name, `removeDna` drops
         # the nuclear stains. Markers are chosen by their names in the table.
-        kwargs = dict(cellId=roles["cell_id"], xColumn=roles["x"], yColumn=roles["y"],
+        kwargs = dict(cellId=roles.get("cell_id") or None, xColumn=roles["x"], yColumn=roles["y"],
                       customImageid=info.get("image_name") or name, removeDna=bool(options.get("drop_dna")), log=bool(log),
                       verbose=False, progress=False)
         if options.get("strip"):
@@ -469,23 +566,50 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         if sample:
             kwargs["randomSample"] = int(sample)
         say(f"Reading {info['file']}")
+        copied_clean = False
         try:
-            adata = sm.io.readIntensityTable(src, **kwargs)
+            try:
+                adata = sm.io.readIntensityTable(src, **kwargs)
+            except ValueError:
+                if copied_clean:
+                    raise
+                # The reader refused the table as written (text among a marker's numbers, most often):
+                # read once more from a clean copy, text in a number column read as missing and said so.
+                numeric = [c for c in [*(kwargs.get("markers") or ()), roles.get("x"), roles.get("y")] if c]
+                copied, more = reader_copy(src, numeric=numeric)
+                if cleanup:
+                    Path(cleanup).unlink(missing_ok=True)
+                src, cleanup, copied_clean = copied, copied, True
+                notes = [*notes, *more]
+                adata = sm.io.readIntensityTable(src, **kwargs)
         except Exception as exc:
             if type(exc).__name__ == "NonFiniteError" and kwargs.get("log"):
                 # QA-R5-09: name the columns and the cells, and offer to leave them out (read unlogged, then
                 # Prepare's own flag-and-subset) rather than tell the person to call a function.
-                raise nonfinite_offer(src, kwargs) from exc
+                raise nonfinite_offer(src, kwargs, notes, original=info.get("src")) from exc
             raise
         finally:
             if cleanup:
                 Path(cleanup).unlink(missing_ok=True)
         adata = _keep_subset(sm, adata, info)
         _set_images(adata, info)
+        shared = _unique_cells(adata, info, roles.get("cell_id") or "CellID")
+        if shared:
+            notes = [*notes, shared]
+        twice = [str(v) for v in adata.var_names if re.search(r"_duplicated_\d+$", str(v))]
+        if twice:
+            # The reader keeps a column the table names twice, renamed.
+            notes = [*notes, f"{info['file']} names {len(twice)} column{'s' if len(twice) != 1 else ''} twice: "
+                             f"the second is read as {', '.join(twice[:4])}{', …' if len(twice) > 4 else ''}."]
         call = {"function": "io.readIntensityTable", "file": info["file"],
                 "kwargs": {k: v for k, v in kwargs.items() if k not in ("verbose", "progress")},
                 "spacing": _named(spaced, info.get("image_name") or name)}
-        return adata, roles["cell_id"], call
+        if not roles.get("cell_id"):
+            notes = [*notes, f"{info['file']} has no cell ID column: its cells are numbered 1 to {adata.n_obs:,}."]
+        if notes:
+            call["notes"] = notes
+        # No cell ID column: the reader numbered the cells in a new CellID column.
+        return adata, roles.get("cell_id") or "CellID", call
     if info["type"] in ctx.RUNS:
         return _read_xenium(sm, info, sample=sample, say=say)
     # AnnData: read it, and give it the columns every step expects.
@@ -497,11 +621,28 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         adata = adata.compute()
     roles = info["roles"]
     adata = _keep_subset(sm, adata, info)
+    notes = []
+    if not adata.var_names.is_unique:
+        # Two features under one name cannot be told apart by any step, and the join refuses them.
+        twice = sorted({str(v) for v in adata.var_names[adata.var_names.duplicated()]})
+        adata.var_names_make_unique()
+        notes.append(f"{info['file']} names {len(twice)} feature{'s' if len(twice) != 1 else ''} twice "
+                     f"({', '.join(twice[:4])}{', …' if len(twice) > 4 else ''}): the second of each is "
+                     f"numbered (CD3-1).")
+    blank = [c for c in adata.obs.columns if not str(c).strip()]
+    if blank:
+        adata.obs = adata.obs.rename(columns={c: f"column_{i + 1}" for i, c in enumerate(adata.obs.columns)
+                                              if not str(c).strip()})
+        notes.append(f"{info['file']} has {len(blank)} column{'s' if len(blank) != 1 else ''} with no name: "
+                     f"named column_N after its place.")
     left = markers_left_out(adata.var_names, options)
     if left:
         say(f"Leaving out {len(left)} marker{'s' if len(left) != 1 else ''}")
         adata = _leave_out_markers(sm, adata, left)
     _set_images(adata, info)
+    shared = _unique_cells(adata, info, roles.get("cell_id") or "CellID")
+    if shared:
+        notes.append(shared)
     for role, column in (("x", X_COLUMN), ("y", Y_COLUMN)):
         source = roles.get(role)
         if source and source != column and source in adata.obs.columns:
@@ -519,6 +660,8 @@ def _read_project(sm, info, sample=None, say=None, options=None):
     call = {"function": "io.init", "file": info["file"], "spacing": _named(spaced, info.get("image_name") or name)}
     if left:
         call["markers_left_out"] = left
+    if notes:
+        call["notes"] = notes
     return adata, cell, call
 
 
@@ -782,6 +925,28 @@ def _set_images(adata, info):
     obs[IMAGE_COLUMN] = values
 
 
+def _unique_cells(adata, info, cell_column) -> str | None:
+    """Every cell its own name, which the join and every step key cells by. A table of several images that
+    numbers each image's cells from 1 is named image_ID (the reader named them after the file alone); IDs a
+    table gives twice in one image are numbered, and said: the viewer cannot tell those cells apart."""
+    import numpy as np
+    import pandas as pd
+
+    if adata.obs_names.is_unique:
+        return None
+    obs = adata.obs
+    ids = (obs[cell_column].astype(str).to_numpy() if cell_column in obs.columns
+           else np.asarray(adata.obs_names, dtype=str))
+    images = obs[IMAGE_COLUMN].astype(str).to_numpy()
+    adata.obs_names = pd.Index([f"{i}_{c}" for i, c in zip(images, ids)])
+    if adata.obs_names.is_unique:
+        return None
+    twice = int(adata.obs_names.duplicated(keep=False).sum())
+    adata.obs_names_make_unique()
+    return (f"{info.get('file') or info['project']}: {twice:,} cells share a cell ID with another cell of the same "
+            "image. They are kept and numbered apart here, but the image viewer cannot tell them apart.")
+
+
 def _keep_subset(sm, adata, info):
     """A project that is part of a table (`subset: {column, value}`) keeps only
     its own cells, dropped by `pp.dropFeatures`."""
@@ -878,6 +1043,15 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                 record.update(_add_metadata(path, metadata, record["image_column"], say))
             record.update(_pieces(path, previous, record, say, metadata, pieces_draft))
             return {**record, **describe(path, refresh=True, image_column=record["image_column"])}
+    # Marker names across the tables (panel.py): the person's renames, then the names written differently
+    # ("cd3", "Ki-67", "CD8a ") matched, so the join keeps them. A table's chosen markers are its own names.
+    matching = None
+    if len(infos) > 1:
+        from plexora.plugins.scimap.server import panel
+
+        matching = panel.plan({i["project"]: [str(m) for m in i.get("markers") or ()] for i in infos},
+                              rename=(options or {}).get("rename"), keep_apart=(options or {}).get("keep_apart"),
+                              strip=(options or {}).get("strip"), suggest=False)
     try:
         per = []
         calls = []
@@ -886,9 +1060,17 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
         if sample and len(infos) > 1:
             each = max(1, int(sample) // len(infos))
         for info in infos:
+            table_options = options
+            if matching is not None:
+                own = matching["renames"].get(info["project"], {})
+                table_options = {**(options or {}), "rename": own}
+                chosen = (options or {}).get("markers")
+                if chosen:
+                    back = {new: old for old, new in own.items()}
+                    table_options["markers"] = [back.get(m, m) for m in chosen]
             adata, cell_col, call = _read_project(sm, info, sample=each or sample, say=say,
-                                                  options=options)
-            renamed.update(rename_markers(adata, info, options))
+                                                  options=table_options)
+            renamed.update(rename_markers(adata, info, table_options))
             per.append((info, adata, cell_col))
             calls.append(call)
     except LicenseError as exc:
@@ -945,6 +1127,13 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
         # As applied to the names the reader gave (after any text was removed):
         # the exported script renames with exactly this.
         record["renamed"] = renamed
+    if matching is not None and matching["matched"]:
+        # Matched without asking (written differently), shown on the Preprocess step and the data card.
+        record["matched"] = matching["matched"]
+    notes = [n for c in calls for n in (c.pop("notes", None) or ())]
+    if notes:
+        # What reading changed to read the tables at all (a separator, a blank name, text among numbers).
+        record["read_notes"] = notes
     # Images named after their file: which project each is (images.build reads it).
     linked = {v: p for p, v in named.items() if v != p}
     if linked:

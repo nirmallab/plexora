@@ -389,9 +389,11 @@ window.ScimapPrepare = (function () {
                     check ? h("span.sm-dc-flag", null, icon("warning", "xs"), "Check this") : null, ask),
                 edit));
             if (open[r.key] && r.key === "positions") grid.append(unitPicker(card.positions, (unit, node) => send({ action: "unit", unit }, node)));
-            if (open[r.key] && r.key === "features") grid.append(h("div.sm-dc-more", null, (r.lists || []).map((l) =>
+            // Any row's lists (Features, Reading): sentences one per line, names in a run.
+            if (open[r.key] && (r.lists || []).length) grid.append(h("div.sm-dc-more", null, (r.lists || []).map((l) =>
                 h("div.sm-dc-list", null, h("span.sm-dc-list-t", null, l.title + " (" + l.names.length + ")"),
-                    h("span.sm-dc-names", null, l.names.join(", "))))));
+                    r.key === "reading" ? h("ul.sm-dc-notes", null, l.names.map((x) => h("li", null, x)))
+                        : h("span.sm-dc-names", null, l.names.join(", "))))));
         });
         const head = h("div.sm-dc-head", null, h("strong", null, "Here is your data"),
             card.checks ? h("span.sm-dc-meta", null, card.checks === 1 ? "1 thing to check" : card.checks + " things to check") : null,

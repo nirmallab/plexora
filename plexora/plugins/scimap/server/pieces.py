@@ -66,6 +66,10 @@ MAX_PARTS = 2000
 NO_COORDS = ("Tissue pieces not checked: this data has no cell positions, so separate pieces of tissue cannot "
              "be told apart.")
 NO_FUNCTION = "Tissue pieces not checked: the installed SCIMAP Pro cannot find them yet."
+#: Finding pieces is a look, never a reason for Prepare to fail.
+FAILED = "Tissue pieces not checked: SCIMAP Pro could not find them in this data ({why})."
+UNPLACED = ("Tissue pieces not checked: {n:,} cells have no position, and the installed SCIMAP Pro cannot "
+            "look for pieces around them.")
 
 
 # -- what the data and the record say ------------------------------------------------------------------------
@@ -155,10 +159,33 @@ def detect(path, image_column, x, y, *, say=None) -> dict:
     source = PARENT if PARENT in obs else image_column
     piece, part = columns(FOUND)
     common = {"imageId": source, "xCoordinate": x, "yCoordinate": y}
-    for call in (_call(piece, common, {}), _call(part, common, {"minCells": 1, "minFraction": 0.0})):
-        adapter.execute(str(path), call["key"], call["kwargs"], label=call["label"], writes=call["writes"])
+    try:
+        for call in (_call(piece, common, {}), _call(part, common, {"minCells": 1, "minFraction": 0.0})):
+            adapter.execute(str(path), call["key"], call["kwargs"], label=call["label"], writes=call["writes"])
+    except Exception as exc:  # noqa: BLE001 -- the pieces are a look; the data is made without them
+        import logging
+
+        logging.getLogger(__name__).warning("tissue pieces not found: %s", exc)
+        unplaced = _unplaced(path, x, y)
+        if unplaced:
+            return {"pieces_found": {"skipped": UNPLACED.format(n=unplaced)}}
+        from plexora.plugins.scimap.server import errors
+
+        return {"pieces_found": {"skipped": FAILED.format(why=errors.first_sentence(str(exc)).rstrip("."))}}
     return {"pieces_found": {"piece": piece, "part": part, "image": source, "params": {"x": x, "y": y},
                              "at": time.time()}}
+
+
+def _unplaced(path, x, y) -> int:
+    """The cells whose `x` or `y` is missing or infinite."""
+    import h5py
+
+    try:
+        with h5py.File(str(path), "r") as f:
+            xy = np.column_stack([np.asarray(f["obs"][x][()], dtype=float), np.asarray(f["obs"][y][()], dtype=float)])
+    except Exception:  # noqa: BLE001 -- a column stored another way is simply not counted
+        return 0
+    return int((~np.isfinite(xy).all(axis=1)).sum())
 
 
 # -- reading what was found ----------------------------------------------------------------------------------

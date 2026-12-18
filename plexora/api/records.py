@@ -418,8 +418,9 @@ def _flat_values(path, kind, markers):
     try:
         frame = read_flat_table(str(path), kind, n_rows=_VALUE_ROWS)
         samples = {}
+        present = set(frame.columns)  # once: a property call per marker was seconds for thousands
         for name in markers:
-            if name in frame.columns:
+            if name in present:
                 values = frame[name].cast(float, strict=False).to_numpy()
                 samples[name] = np.asarray(values, dtype=np.float64)
         return values_kind(samples) if samples else "unclear"
