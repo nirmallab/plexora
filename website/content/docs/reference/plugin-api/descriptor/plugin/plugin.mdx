@@ -3,11 +3,11 @@ title: "Plugin"
 description: "A plugin's self-description."
 generated: true
 symbol: "plexora.api.Plugin"
-signature: "Plugin(name: str, label: str, version: str = '0', blueprint_factory: Any = None, panels: Mapping[str, str] = dict(), scripts: tuple[str, ...] = (), styles: tuple[str, ...] = (), viewer_scripts: tuple[str, ...] = (), requires: Requires = Requires(), intro: str = '', nav_items: tuple[NavItem, ...] = (), owns_cell_layer: bool = False, icon: str = '', shortcut: str = '', capabilities_factory: Any = None, mcp_factory: Any = None, cell_exclusions_factory: Any = None, cell_annotations_factory: Any = None, expression_change_factory: Any = None, markers_renamed_factory: Any = None, project_deleted_factory: Any = None, recent_factory: Any = None, menu: str = 'tools', order: int = 100, launcher: bool = False, page: str = '', entitlement: str | None = None, endpoint_entitlements: Mapping[str, str] = dict(), tutorials: tuple[str, ...] = ())"
+signature: "Plugin(name: str, label: str, version: str = '0', blueprint_factory: Any = None, panels: Mapping[str, str] = dict(), scripts: tuple[str, ...] = (), styles: tuple[str, ...] = (), viewer_scripts: tuple[str, ...] = (), settings_scripts: tuple[str, ...] = (), requires: Requires = Requires(), intro: str = '', nav_items: tuple[NavItem, ...] = (), owns_cell_layer: bool = False, icon: str = '', shortcut: str = '', capabilities_factory: Any = None, mcp_factory: Any = None, cell_exclusions_factory: Any = None, cell_annotations_factory: Any = None, expression_change_factory: Any = None, markers_renamed_factory: Any = None, project_deleted_factory: Any = None, recent_factory: Any = None, menu: str = 'tools', order: int = 100, launcher: bool = False, page: str = '', entitlement: str | None = None, endpoint_entitlements: Mapping[str, str] = dict(), tutorials: tuple[str, ...] = ())"
 badge: "class"
 aliases: ["PLUGIN", "descriptor"]
 source:
-  end: 1129
+  end: 1135
   path: "plexora/api/plugin.py"
   start: 773
 ---
@@ -30,6 +30,7 @@ Plugin(
     scripts: tuple[str, ...] = (),
     styles: tuple[str, ...] = (),
     viewer_scripts: tuple[str, ...] = (),
+    settings_scripts: tuple[str, ...] = (),
     requires: Requires = Requires(),
     intro: str = '',
     nav_items: tuple[NavItem, ...] = (),
@@ -128,6 +129,15 @@ open or not -- for a store or a bridge core's own UI talks to (Figure
 Builder's captures behind core's bookmarks tray), never for UI of the
 plugin's own, which waits for the tool to open. Resolved as `scripts`
 are; one also in `scripts` is loaded once (the same URL).
+
+</Param>
+
+<Param name={"settings_scripts"} type={"tuple[str, ...]"} default={"()"}>
+
+Scripts loaded on the Settings page, for a card of the plugin's own
+there (a product's licence, drawn into #settings_license_products).
+Core's Settings never calls a plugin's routes; the plugin's script does,
+and draws nothing when they do not answer. Resolved as `scripts` are.
 
 </Param>
 
