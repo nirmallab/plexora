@@ -83,6 +83,13 @@ def _call_lines(cell, run, work, document=None):
             for call in calls:
                 args = ", ".join(f"{k}={v!r}" for k, v in call["kwargs"].items())
                 lines.append(f'parts.append(sm.io.readIntensityTable(str(DATA / {call["file"]!r}), {args}))')
+                if call.get("on_log_scale") == "logged":
+                    # Logged already, joined with raw tables logged by the reader: the same layout, the
+                    # intensities restored by expm1 (working._on_log_scale).
+                    lines.append("import anndata as ad, numpy as np")
+                    lines.append("parts[-1].raw = ad.AnnData(np.expm1(parts[-1].X), var=parts[-1].var, "
+                                 "obs=parts[-1].obs[[]])")
+                    lines.append('parts[-1].layers["log"] = parts[-1].X.copy()')
             keys = [c.get("kwargs", {}).get("customImageid") for c in calls]
             lines.append(f"adata = sm.tl.concatenate(parts, join='inner', keys={keys!r})")
         else:
@@ -95,6 +102,9 @@ def _call_lines(cell, run, work, document=None):
         if read and made.get("renamed"):
             lines.append("# Marker names, as renamed under Preprocess")
             lines.append(f"adata.var_names = [{made['renamed']!r}.get(m, m) for m in adata.var_names]")
+        if read and made.get("markers_left_out"):
+            # Left out from the data card (one value in every cell); Prepare keeps their values as obs columns.
+            lines.append(f"adata = sm.pp.dropFeatures(adata, dropMarkers={made['markers_left_out']!r})")
         if read:
             lines += _cast_lines(made.get("dtype") or _file_dtype(work))
         if document is not None:

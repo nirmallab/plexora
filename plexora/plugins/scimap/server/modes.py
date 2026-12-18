@@ -302,21 +302,36 @@ def _mtime(path):
 
 # -- what the page and the tools are given ---------------------------------------------------------------------
 
-def hidden(said) -> frozenset:
+#: The tools that read where cells are. Without positions (owner, 2026-12-18: such a table is prepared for
+#: expression-only steps) they are not listed, roadmap or not: the region tools and density have no
+#: catalogue analysis to be judged by.
+NEEDS_POSITIONS = frozenset({"regions", "region_enrichment", "region_expression", "density", "distance",
+                             "interaction", "neighborhoods", "svg", "quality", "proximity", "aggregates",
+                             "hotspots", "gradients", "boundary", "polarization"})
+
+
+def hidden(said, work=None) -> frozenset:
     """The tools SCIMAP Pro says do not fit the data: their analysis is `not_applicable`. With no roadmap, the
-    counts-only tools on data that is not counts."""
+    counts-only tools on data that is not counts. Given the working file's record (`work`), and its cells have
+    no positions: every tool that reads them (`NEEDS_POSITIONS`)."""
+    from plexora.plugins.scimap.server import pieces
+
+    off = frozenset()
+    if pieces.no_positions(work):
+        off = NEEDS_POSITIONS
     states = (said or {}).get("states") or {}
     if states:
-        return frozenset(t for t, a in ANALYSIS.items() if states.get(a) == "not_applicable")
+        return off | frozenset(t for t, a in ANALYSIS.items() if states.get(a) == "not_applicable")
     mode = ((said or {}).get("facts") or {}).get("mode")
-    return frozenset() if str(mode or "").startswith("st-") else COUNTS_ONLY
+    return off | (frozenset() if str(mode or "").startswith("st-") else COUNTS_ONLY)
 
 
-def catalog(said) -> list:
+def catalog(said, work=None) -> list:
     """`tools.describe(shortcuts=True)` for this notebook: the tools that fit, in its words, opening with
-    SCIMAP Pro's defaults for its data. A shortcut row goes with the tool it opens."""
+    SCIMAP Pro's defaults for its data. A shortcut row goes with the tool it opens. `work`, the working file's
+    record: without positions, no tool that reads them (`NEEDS_POSITIONS`)."""
     mode = ((said or {}).get("facts") or {}).get("mode")
-    leave_out = hidden(said)
+    leave_out = hidden(said, work)
     leave_out = leave_out | {s for s, row in tools.SHORTCUTS.items() if row["opens"] in leave_out}
     defaults = field_defaults_all(said)
     out = []

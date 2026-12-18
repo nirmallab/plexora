@@ -714,7 +714,7 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     # suggested: it is off, and marked so.
     said = _advice(document, work)
     data_type = {key: (said.get("facts") or {}).get(key) for key in DATA_TYPE_KEYS}
-    leave_out = modes.hidden(said)
+    leave_out = modes.hidden(said, work)
     availability = {tid: ({"enabled": False, "reason": "", "link": None, "hidden": True} if tid in leave_out
                           else tools.availability(tid, document, start, status)) for tid in tools.TOOLS}
     _offer_fixes(document, start, status, availability, said)
@@ -781,7 +781,7 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
            # Every data object's roles: a guided stage is done when its result
            # exists in any of them.
            "workflow_roles": {**{k: v for _, r in works.values() for k, v in r.items()}, **roles},
-           "catalog": modes.catalog(said), "data_type": data_type,
+           "catalog": modes.catalog(said, work), "data_type": data_type,
            # "Suggested next" under each finished step, from the graph (WP39).
            "next_by_cell": _next_by_cell(document, start, status, availability, said),
            # UX-11: Custom analysis's start cards for this kind of data.
@@ -2632,6 +2632,8 @@ def prepare_options(document, params) -> dict:
             "rename": {**(params.get("rename") or {}), **(params.get("match") or {})} or None,
             # Names written differently that the person keeps apart (panel.py matches the rest across tables).
             "keep_apart": list(params.get("keep_apart") or ()) or None,
+            # Markers left out from the data card (one value in every cell), named as the working file has them.
+            "leave_out": list(params.get("leave_out") or ()) or None,
             # DNA, AF and background are no markers: left out unless switched off for a flat table,
             # kept unless switched on for a table read as it is (working.drop_dna_default).
             "drop_dna": bool(drop) if drop is not None else working.drop_dna_default(document["context"]["projects"]),

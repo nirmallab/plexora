@@ -197,18 +197,22 @@ _values_lock = threading.Lock()
 
 
 def values_of(info) -> str | None:
-    """`raw`, `logged`, `scaled` or `unclear`: what a flat table's marker
-    values look like, from a sample of its rows (`api.preview_table`). This,
-    not the viewer's `log_transformed` switch, decides whether Prepare logs
-    them. None for an AnnData (its matrices are read as they are) or without
-    a table. Cached on the file's size and time and the markers."""
-    if not info.get("has_table") or info.get("type") not in TABULAR or info.get("fetch"):
+    """`raw`, `logged`, `scaled` or `unclear`: what a table's marker values
+    look like, from a sample of its rows (`api.preview_table`; an AnnData's X,
+    `_anndata_values`). This, not the viewer's `log_transformed` switch,
+    decides whether Prepare logs a flat table, and says when AnnData tables
+    on different scales would be joined. None without a table, or for one
+    that cannot be sampled. Cached on the file's size and time and the
+    markers."""
+    if not info.get("has_table") or info.get("fetch"):
+        return None
+    if info.get("type") not in TABULAR + ANNDATA:
         return None
     import os
 
     from plexora import api
 
-    src = info["src"]
+    src = info["src"] if info["type"] in TABULAR else anndata_path(info)
     try:
         stat = os.stat(src)
     except OSError:
@@ -219,7 +223,9 @@ def values_of(info) -> str | None:
             return _values[key]
     markers = list(info.get("markers") or ())
     try:
-        if markers:
+        if info["type"] in ANNDATA:
+            found = _anndata_values(src)
+        elif markers:
             # The markers are known: read their values only, never classify the columns again. A sample of
             # them says what the values are as well as all of them do (a table of thousands of markers took
             # seconds each).
@@ -237,6 +243,42 @@ def values_of(info) -> str | None:
         while len(_values) > 4096:
             _values.pop(next(iter(_values)))
     return found
+
+
+def _anndata_values(path) -> str | None:
+    """`values_of` for an AnnData file: its first rows of X, a sample of up to 300 features, judged as a flat
+    table's are (`values_kind`). Read with h5py, never the whole matrix; None for a store it cannot read so
+    (a zarr)."""
+    import numpy as np
+
+    from plexora.api.records import _VALUE_ROWS, values_kind
+
+    if not str(path).lower().endswith(".h5ad"):
+        return None
+    import h5py
+
+    with h5py.File(path, "r") as root:
+        if "X" not in root:
+            return None
+        node = root["X"]
+        if isinstance(node, h5py.Dataset):
+            rows = np.asarray(node[:_VALUE_ROWS], dtype=np.float64)
+        elif str(node.attrs.get("encoding-type", "")).startswith("csc"):
+            return None  # by column: the first rows are spread through the whole file
+        else:
+            # CSR: the first rows are one slice of data and indices.
+            n_cols = int(node.attrs["shape"][1])
+            indptr = node["indptr"][: _VALUE_ROWS + 1]
+            end = int(indptr[-1])
+            data, indices = node["data"][:end], node["indices"][:end]
+            rows = np.zeros((len(indptr) - 1, n_cols))
+            for i in range(len(indptr) - 1):
+                rows[i, indices[indptr[i]:indptr[i + 1]]] = data[indptr[i]:indptr[i + 1]]
+    if not rows.size:
+        return None
+    step = max(1, rows.shape[1] // _VALUE_MARKERS)
+    # Keyed by place: the judgement reads the values, not the names.
+    return values_kind({str(i): rows[:, i] for i in list(range(0, rows.shape[1], step))[:_VALUE_MARKERS]})
 
 
 def projects() -> list:

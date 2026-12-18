@@ -181,7 +181,7 @@ def test_mixed_values_are_a_problem_until_a_log_choice_is_made(root, scimap):
     first = data.create_table_project(str(_write(root / "in" / "a.csv")))
     doc = notebooks.create("project", first["name"])
     out = data.add_table(doc["id"], str(_write(root / "in" / "b.csv", logged=True)))
-    assert any("logged values and others raw" in p for p in out["problems"])
+    assert any("holds logged values, 1 other table raw ones" in p for p in out["problems"])
     from plexora.plugins.scimap.server import store
 
     def choose(document):

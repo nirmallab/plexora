@@ -85,6 +85,12 @@ def has_coords(work) -> bool:
     return {x, y} <= _names(work)
 
 
+def no_positions(work) -> bool:
+    """Whether Prepare made the working file without cell positions (`positions: false` in its record): a
+    table prepared for expression-only steps, the spatial steps off (owner, 2026-12-18)."""
+    return (work or {}).get("positions") is False
+
+
 def applied(work) -> dict:
     """`{image: "separate" | "same"}`: the answers the working file carries now (Not separate is not kept)."""
     answers = ((work or {}).get("pieces") or {}).get("answers") or {}

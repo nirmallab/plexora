@@ -1590,7 +1590,9 @@ window.ScimapSetup = (function () {
                 split ? fact("Each project is one image of this file: " + some(group.rows.map((r) => (r.subset || {}).value).filter(Boolean), 5) + ", by " + split + ".") : null);
             const pickers = split ? [] : [["image_id", "Image ID", "One image"]];
             // X and Y always: the file may hold several position pairs (µm and pixels).
-            ["y", "x"].forEach((m) => pickers.unshift([m, ROLE_WORDS[m], (first.missing || []).includes(m) ? "" : "From the file"]));
+            // None: the file has no positions and is prepared for expression-only steps (owner, 2026-12-18).
+            ["y", "x"].forEach((m) => pickers.unshift([m, ROLE_WORDS[m], (first.missing || []).includes(m) ? ""
+                : first.no_positions ? "None (no spatial steps)" : "From the file"]));
             const grid = h("div.sm-cb-map.is-pairs");
             pickers.forEach(([key, label, empty]) => {
                 const required = !empty;
@@ -1611,6 +1613,8 @@ window.ScimapSetup = (function () {
         logChoice() {
             const params = (this.prepare && this.prepare.params) || {};
             if (params.log !== undefined && params.log !== null) return { on: Boolean(params.log), chosen: true };
+            // Tables on different scales: off until chosen, so turning it on is the answer the setup asks for.
+            if (this.mixedScales()) return { on: false, chosen: false, mixed: true };
             const rows = this.tabular();
             const defaults = rows.map((r) => r.log_default).filter((v) => v !== null && v !== undefined);
             return { on: defaults.length ? defaults.every(Boolean) : true, chosen: false, mixed: new Set(defaults).size > 1 };
@@ -1620,25 +1624,26 @@ window.ScimapSetup = (function () {
             const counts = this.counts();
             const tab = this.tabular();
             this.head(node, "Preprocess the values", counts ? "Counts are kept as they are; the next steps normalize them."
-                : tab.length ? "Choose where the results go, the markers to analyze and how the intensities are read."
+                : tab.length || this.mixedScales() ? "Choose where the results go, the markers to analyze and how the intensities are read."
                     : "Choose where the results go and the markers to analyze; the values are read as they are.");
             const common = (this.data.markers && this.data.markers.common) || [];
             const list = h("div.sm-setup-settings");
             this.countNodes = [];
             // Several tables whose marker names differ: what is matched, what to confirm, what is left out.
             const across = this.acrossRow();
+            // `across` is null when the tables share every name: append() would write it as the text "null".
             if (tab.length && common.length && !counts) {
-                list.append(this.markersRow(), across, this.namesRow(common), this.renameRow(common), this.nuclearRow());
+                list.append(...[this.markersRow(), across, this.namesRow(common), this.renameRow(common), this.nuclearRow()].filter(Boolean));
             } else if (common.length && !counts) {
                 // An AnnData or SpatialData table: markers can be left out too; its values stay as they are.
-                list.append(this.markersRow(), across, this.renameRow(common), this.nuclearRow());
+                list.append(...[this.markersRow(), across, this.renameRow(common), this.nuclearRow()].filter(Boolean));
             } else if (across) {
                 list.append(across);
             }
             if (counts) {
                 list.append(Kit.row({ icon: "info", title: "Counts stay as they are",
                     desc: "Normalize, the next step, scales each cell's counts and logs them into a layer of their own. Nothing is transformed here." }));
-            } else if (tab.length) {
+            } else if (tab.length || this.mixedScales()) {
                 list.append(this.logRow());
             } else {
                 list.append(Kit.row({ icon: "database", title: "Read as it is",
@@ -2114,12 +2119,20 @@ window.ScimapSetup = (function () {
                 below: h("div.sm-setup-below.is-row", null, chips, h("span.sm-setup-count", null, count)) });
         }
 
+        /** Tables to be joined whose values are on different scales, AnnData among them (`working.mixed_scales`). */
+        mixedScales() {
+            const kinds = new Set(this.tabular().concat(this.anndata()).map((r) => r.values)
+                .filter((v) => v && v !== "unclear").map((v) => v === "raw" ? "raw" : "logged"));
+            return kinds.size > 1;
+        }
+
         logRow() {
             const cell = this.prepare;
             const ctx = this.ctx();
             const choice = this.logChoice();
-            const values = new Set(this.tabular().map((r) => r.values).filter(Boolean));
-            const why = values.size > 1 ? "The tables differ: some look logged already and some raw. Choose one for all of them."
+            const values = new Set(this.tabular().concat(this.anndata()).map((r) => r.values).filter((v) => v && v !== "unclear"));
+            const why = this.mixedScales() ? (choice.on ? "Some tables are logged already: only the raw ones are logged."
+                : "Some tables are logged already and some raw. Turn on to log the raw ones.")
                 : values.has("logged") ? "These values look logged already, so log1p is off."
                     : values.has("scaled") ? "These values include negative numbers, so they were transformed already; log1p is off."
                         : values.has("raw") ? "These look like raw intensities, so log1p is on."

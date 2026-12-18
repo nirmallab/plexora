@@ -60,6 +60,16 @@ _lock = threading.Lock()
 
 # -- what the file holds ----------------------------------------------------------------------------------------
 
+#: The Positions row of a table without positions.
+NO_POSITIONS = "Spatial steps are off."
+
+def _names_run(names, most=3) -> str:
+    """`CD20`, `CD20 and CD4`, `CD20, CD4, CD8 and 2 more`."""
+    names = [str(n) for n in names]
+    if len(names) <= most:
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return ", ".join(names[:most]) + f" and {len(names) - most} more"
+
 def _file_key(work):
     import os
 
@@ -330,7 +340,10 @@ def build(document, work, mode=None) -> dict | None:
 
     from plexora.plugins.scimap.server import keep
 
+    from plexora.plugins.scimap.server import pieces
+
     where = positions(work, mode, keep.folder(document.get("id")))
+    placed = not pieces.no_positions(work)
     unit = where["unit"]
     word = UNIT_WORDS.get(unit, "not recorded")
     low, high = where["band"]
@@ -359,12 +372,19 @@ def build(document, work, mode=None) -> dict | None:
     if unplaced:
         note += f" · {units.unplaced_text(unplaced)}"
     ask = units.ask_text(scale)
-    rows.append({"key": "positions", "label": "Positions", "value": word, "note": note,
-                 "state": state, "source": where["source"],
-                 **({"ask": {"kind": "pixel_size", "images": scale.get("ask"), "text": ask}} if ask else {}),
-                 **({"unplaced": unplaced} if unplaced else {}),
-                 "action": {"kind": "unit", "label": "Change"}})
-    if ask or scale.get("refuse"):
+    if not placed:
+        # A table without positions (owner, 2026-12-18): prepared for expression-only steps. No unit, pixel
+        # size or pieces to ask about.
+        ask = None
+        rows.append({"key": "positions", "label": "Positions", "value": "none", "note": NO_POSITIONS,
+                     "state": "ok", "source": where["source"]})
+    else:
+        rows.append({"key": "positions", "label": "Positions", "value": word, "note": note,
+                     "state": state, "source": where["source"],
+                     **({"ask": {"kind": "pixel_size", "images": scale.get("ask"), "text": ask}} if ask else {}),
+                     **({"unplaced": unplaced} if unplaced else {}),
+                     "action": {"kind": "unit", "label": "Change"}})
+    if ask or (placed and scale.get("refuse")):
         where = {**where, "ask": {"images": scale.get("ask") or [], "text": ask or scale["refuse"]}}
 
     kinds = matrix_kinds(work)
@@ -409,11 +429,30 @@ def build(document, work, mode=None) -> dict | None:
         listed = [{"title": "Control probes, set aside", "names": controls.get("names") or []}] if controls else []
     else:
         value = count("marker" if mode == "imaging" else "feature")
-        stains = working.non_marker_channels(markers) if mode == "imaging" else []
         parts = []
+        # Set aside by Prepare (DNA, AF, background), kept as metadata; or still among the markers.
+        aside = work.get("stains_left_out") or []
+        stains = working.non_marker_channels(markers) if mode == "imaging" else []
+        if aside:
+            parts.append(f"{len(aside)} stain{'s' if len(aside) != 1 else ''} left out")
+            listed.append({"title": "Stains and background, left out (kept as metadata)", "names": aside})
         if stains:
             parts.append(f"{len(stains)} " + ("is a stain" if len(stains) == 1 else "are stains") + ", not markers")
             listed.append({"title": "Stains and background, not markers", "names": stains})
+        # One value in every cell: separates no cells (S20's CD20, all zero). Named, with Leave out.
+        constant = {m: t for m, t in (work.get("constant_markers") or {}).items() if m in set(markers)}
+        if constant:
+            names = sorted(constant)
+            n_tables = len(work.get("sources") or ()) or 1
+            scope = "" if all(len(t) >= n_tables for t in constant.values()) else " of some images"
+            parts.insert(0, f"{_names_run(names)} {'has' if len(names) == 1 else 'have'} one value in every cell{scope}")
+            listed.append({"title": "One value in every cell", "names": names})
+            features_state = "check"
+            features_action = {"kind": "leave_out", "markers": names, "label": "Leave out"}
+        by_you = work.get("markers_left_out") or []
+        if by_you:
+            parts.append(f"{len(by_you)} left out by you")
+            listed.append({"title": "Left out by you (kept as metadata)", "names": by_you})
         dropped = work.get("markers_dropped") or []
         if dropped:
             parts.append(f"{len(dropped)} left out when joining")
@@ -455,11 +494,10 @@ def build(document, work, mode=None) -> dict | None:
                      "action": {"kind": "unadopt", "label": "Stop using"} if using
                      else {"kind": "adopt", "label": "Use these"}})
 
-    # The tissue pieces (pieces.py): asked here, before any step measures an image (owner, 2026-12-11).
-    from plexora.plugins.scimap.server import pieces
-
+    # The tissue pieces (pieces.py): asked here, before any step measures an image (owner, 2026-12-11). Not
+    # without positions: the Positions row says the spatial steps are off.
     try:
-        found = pieces.prepared(document, work)
+        found = pieces.prepared(document, work) if placed else None
     except Exception:  # noqa: BLE001 -- the card stands without the row
         found = None
     if found and found.get("skipped"):
@@ -519,7 +557,8 @@ def _signature(work, where, kinds, markers, controls, taken) -> str:
 # -- what the person does ---------------------------------------------------------------------------------------
 
 def act(notebook_id, body) -> dict:
-    """`{action: confirm | unit | adopt | unadopt, unit?, slots?}`; returns the notebook's view."""
+    """`{action: confirm | unit | adopt | unadopt | leave_out, unit?, slots?, markers?}`; returns the notebook's
+    view."""
     from plexora.plugins.scimap.server import notebooks, store
 
     body = body or {}
@@ -559,6 +598,18 @@ def act(notebook_id, body) -> dict:
         store.mutate(notebook_id, change)
     elif action in ("adopt", "unadopt"):
         _adopt(notebook_id, document, work, body.get("slots"), on=action == "adopt")
+    elif action == "leave_out":
+        # Markers left out of the analysis (kept as metadata) by the next Prepare: the page prepares again.
+        names = [str(m) for m in body.get("markers") or () if str(m) in set(work.get("markers") or ())]
+        if not names:
+            raise RunError("invalid_input", "Name the markers to leave out.")
+
+        def change(doc):
+            cell = next((c for c in doc.get("cells") or [] if c["tool"] == "prepare"), None)
+            if cell is not None:
+                params = cell.setdefault("params", {})
+                params["leave_out"] = sorted(set(params.get("leave_out") or ()) | set(names))
+        store.mutate(notebook_id, change)
     else:
         raise RunError("invalid_input", f"Unknown action {action!r}.")
     return notebooks.view(notebook_id)

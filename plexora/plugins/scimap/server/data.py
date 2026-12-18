@@ -56,10 +56,11 @@ def cells_in(info) -> int | None:
             import h5py
 
             with h5py.File(src, "r") as root:
-                obs = root["obs"]
-                index = obs.attrs.get("_index", "_index")
-                index = index.decode() if isinstance(index, bytes) else index
-                n = int(obs[index].shape[0])
+                # The matrix's shape, as the start page reads it: the obs index may be a group (a newer
+                # writer's string array) with no shape of its own.
+                matrix = root["X"]
+                shape = matrix.shape if isinstance(matrix, h5py.Dataset) else matrix.attrs["shape"]
+                n = int(shape[0])
         elif kind in ctx.ANNDATA and not info.get("subset"):
             # An AnnData zarr, or a SpatialData store's table group.
             import zarr
@@ -75,6 +76,64 @@ def cells_in(info) -> int | None:
     with _counts_lock:
         _counts[key] = n
     return n
+
+
+_splits: dict = {}
+_splits_lock = threading.Lock()
+#: Most values a column may hold to be offered as the image column.
+_MAX_IMAGES = 1000
+
+
+def image_column_offer(info) -> str | None:
+    """A flat table with no image column whose cell IDs repeat: the column whose values make each (value,
+    cell ID) pair unique, the image column under a name nobody recognised ("Patient_core"). Fewest values
+    first; None when the IDs do not repeat or no column splits them. Read over the whole file, two columns at
+    a time at most, and cached on the file's size and time."""
+    roles = info.get("roles") or {}
+    cell = roles.get("cell_id")
+    if info.get("type") not in ctx.TABULAR or roles.get("image_id") or not cell or info.get("subset"):
+        return None
+    src = info.get("src")
+    try:
+        stat = os.stat(src)
+    except (OSError, TypeError):
+        return None
+    key = (src, stat.st_mtime_ns, stat.st_size, cell)
+    with _splits_lock:
+        if key in _splits:
+            return _splits[key]
+    found = None
+    try:
+        import polars as pl
+
+        if info["type"] == "parquet":
+            frame = pl.scan_parquet(src)
+        else:
+            from plexora.server.models.adapters.flat_table import delimited_options
+
+            frame = pl.scan_csv(src, infer_schema_length=10000, **delimited_options(Path(src)))
+        schema = frame.collect_schema()
+        taken = {v for v in roles.values() if v}
+        markers = set(info.get("markers") or ())
+        candidates = [c for c, t in schema.items() if c not in taken and c not in markers
+                      and (t in (pl.String, pl.Categorical) or t.is_integer())]
+        if cell in schema and candidates:
+            counts = frame.select([pl.len().alias("__n"), pl.col(cell).n_unique().alias("__ids"),
+                                   *[pl.col(c).n_unique().alias(c) for c in candidates]]).collect().row(0, named=True)
+            n = counts["__n"]
+            if counts["__ids"] < n:
+                for column in sorted((c for c in candidates if 2 <= counts[c] <= _MAX_IMAGES), key=counts.get):
+                    pairs = frame.select(pl.struct([column, cell]).n_unique()).collect().item()
+                    if pairs == n:
+                        found = column
+                        break
+    except Exception:  # noqa: BLE001 -- no offer rather than a failure
+        found = None
+    with _splits_lock:
+        _splits[key] = found
+        while len(_splits) > 512:
+            _splits.pop(next(iter(_splits)))
+    return found
 
 
 def columns_of(info) -> dict:
@@ -117,16 +176,16 @@ def _row(name) -> dict:
                 "status": "No cell table", "missing": ["table"]}
     roles = info["roles"]
     # A cell ID column is not needed: without one the reader numbers the cells (QuPath and HALO write none).
-    needed = ("x", "y") if info["type"] in ctx.TABULAR else ()
-    missing = [r for r in needed if not roles.get(r)]
-    if info["type"] in ctx.ANNDATA and not (roles.get("x") and roles.get("y")):
-        coords = info.get("coordinates") or {}
-        if not coords:
-            missing += [r for r in ("x", "y") if not roles.get(r)]
+    # Nor are positions (owner, 2026-12-18): a table without them is prepared for expression-only steps, and
+    # the spatial steps are off. Only half a pair is a problem.
+    missing = working.half_position(roles)
+    no_positions = working.no_positions(info)
     words = {"cell_id": "Cell ID", "x": "X", "y": "Y", "image_id": "image"}
     if missing:
         names = [words.get(m, m) for m in missing]
         status = (" and ".join(names) if len(names) <= 2 else ", ".join(names)) + " not set"
+    elif no_positions:
+        status = "No positions: expression only"
     else:
         have = [words[r] for r in ("cell_id", "x", "y") if roles.get(r)]
         status = ", ".join(have) + (", image set" if info.get("image") else "")
@@ -144,12 +203,18 @@ def _row(name) -> dict:
     # records the answer.
     if info["type"] in ctx.TABULAR and not roles.get("image_id") and not info.get("single_image"):
         suggested.append("image_id")
+        # Cell IDs that repeat, split by a column under a name nobody recognised: offered as the image column
+        # (shown as Detected, saved when the Columns step is).
+        offer = image_column_offer(info)
+        if offer:
+            roles = {**roles, "image_id": offer}
     return {"project": name, "has_table": True, "ok": not missing and info["supported"],
             "type": info["type"], "kind": {"csv": "CSV", "parquet": "Parquet", "anndata": "AnnData", "xenium": "Xenium run",
                                            "spatialdata": "SpatialData"}.get(info["type"], info["type"]),
             "file": info["file"], "src": info["src"], "cells": cells_in(info),
             "markers": len(info["markers"]), "marker_names": info["markers"],
             "metadata": info.get("metadata") or [], "roles": roles, "missing": missing,
+            "no_positions": no_positions,
             "status": status if info["supported"] else
             (f"{info['type']} tables on a data node are not supported yet" if info.get("on_node")
              else f"{info['type']} tables are not supported yet"),
@@ -524,10 +589,8 @@ def _log_problem(document, rows) -> list:
     prepare = next((c for c in document.get("cells") or [] if c["tool"] == "prepare"), None)
     if (prepare and (prepare.get("params") or {}).get("log") is not None) or len(rows) < 2:
         return []
-    defaults = {r.get("log_default") for r in rows if r.get("has_table") and r.get("log_default") is not None}
-    if len(defaults) > 1:
-        return ["Some tables hold logged values and others raw ones: choose log1p on or off for all of them"]
-    return []
+    mixed = working.mixed_scales([r for r in rows if r.get("has_table")])
+    return [mixed] if mixed else []
 
 
 def _cap():

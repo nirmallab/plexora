@@ -230,6 +230,22 @@ def check_folder(folder) -> str:
     return str(path)
 
 
+def half_position(roles) -> list:
+    """The position role still to set when only one of X and Y is: half a pair is a mistake, neither is a
+    table without positions (`no_positions`)."""
+    roles = roles or {}
+    return [r for r in ("x", "y") if not roles.get(r)] if (roles.get("x") or roles.get("y")) else []
+
+
+def no_positions(info) -> bool:
+    """Whether a table has no cell positions at all: neither X nor Y set, and for AnnData no coordinates of
+    its own. It is prepared for expression-only steps; the spatial steps are off (owner, 2026-12-18)."""
+    roles = info.get("roles") or {}
+    if roles.get("x") or roles.get("y"):
+        return False
+    return not (info["type"] in ctx.ANNDATA and info.get("coordinates"))
+
+
 def plan(context: dict, results_dir: str, options=None) -> dict:
     """What Prepare will do, before it does it: one row per project, the file
     it will write, and anything that stops it. `options` are Prepare's own
@@ -246,9 +262,8 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
             problems.append(f"{name}'s table ({info['type']}) cannot be prepared yet.")
             rows.append({"project": name, "ok": False, "why": f"{info['type']} tables are not supported yet"})
             continue
-        # No cell ID column is no problem: the reader numbers the cells.
-        missing = [r for r in ("x", "y") if not info["roles"].get(r)] \
-            if info["type"] in ctx.TABULAR else []
+        # No cell ID column is no problem: the reader numbers the cells. Nor are no positions (`no_positions`).
+        missing = half_position(info["roles"]) if info["type"] in ctx.TABULAR else []
         if missing:
             problems.append(f"{name} has no column marked as the cell's {' and '.join(m.upper() for m in missing)} "
                             "position.")
@@ -259,9 +274,10 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
                      "markers": len(info["markers"]) or None, "marker_names": list(info["markers"]),
                      "roles": info["roles"], "pixel_size": info["pixel_size"],
                      "log_transformed": info["log_transformed"], "values": ctx.values_of(info),
+                     "no_positions": no_positions(info),
                      "why": f"No {', '.join(missing)} column" if missing else ""})
     path, mode = target(context, folder, (options or {}).get("file"))
-    if mode == "in_place" and ((options or {}).get("rename")
+    if mode == "in_place" and ((options or {}).get("rename") or (options or {}).get("leave_out")
                                or markers_left_out(ctx.table_of(context["projects"][0]).get("markers"), options)):
         # Renamed or left-out markers are the notebook's choice, not the file's:
         # the project's own .h5ad is never rewritten for them, so it is copied.
@@ -275,10 +291,9 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
         # Judged from the values, not the viewer's log1p switch: a table whose
         # values are logged already is read as it is, a raw one is logged, and
         # the two would be joined into one matrix on different scales.
-        logs = {_already_logged(r.get("values")) for r in rows if r.get("ok") and r.get("type") in ctx.TABULAR}
-        if len(logs) > 1:
-            problems.append("Some projects' tables hold logged values and others raw ones; "
-                            "choose log1p on or off for all of them under Preprocess.")
+        mixed = mixed_scales([r for r in rows if r.get("ok")])
+        if mixed:
+            problems.append(mixed)
     return {"rows": rows, "problems": problems, "path": path, "file": Path(path).name if path else "",
             "mode": mode, "results_dir": folder, "exists": bool(path and Path(path).is_file())}
 
@@ -287,6 +302,45 @@ def _already_logged(values) -> bool:
     """A table whose values are logged (or otherwise transformed: negative
     values) is read as it is; raw and unclear values are logged."""
     return values in ("logged", "scaled")
+
+
+def mixed_scales(rows) -> str | None:
+    """The problem when tables on different scales would be joined: some logged (or transformed: negative
+    values) and some raw, flat or AnnData. `rows` carry `values` (`ctx.values_of`), `type` and `file` (or
+    `project`). None when they agree, or when a table's values cannot be told (it is not counted)."""
+    judged = [r for r in rows if r.get("type") in ctx.TABULAR + ctx.ANNDATA and r.get("values")
+              and (r.get("type") in ctx.TABULAR or r["values"] != "unclear")]
+    logged = [r for r in judged if _already_logged(r["values"])]
+    if not logged or len(logged) == len(judged):
+        return None
+    names = [str(r.get("file") or r.get("project")) for r in logged]
+    shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    raw = len(judged) - len(logged)
+    return (f"{shown} {'holds' if len(names) == 1 else 'hold'} logged values, {raw} other "
+            f"table{'s' if raw != 1 else ''} raw ones. Turn on log1p to log the raw ones.")
+
+
+def _on_log_scale(adata, values) -> None:
+    """One table of a mixed join, with log1p on: in the layout SCIMAP Pro's reader gives a logged table (X
+    and the `log` layer log1p values, `raw` the intensities), whatever it held. Raw values are logged;
+    logged ones are kept and their intensities restored by expm1, the exact inverse; values with negatives
+    (transformed some other way) are left as they are."""
+    import anndata as ad
+    import numpy as np
+    import scipy.sparse as sparse
+
+    if values == "scaled":
+        return
+    X = adata.X
+    if values == "logged":
+        intensities = X.expm1() if sparse.issparse(X) else np.expm1(np.asarray(X))
+        logged = X
+    else:
+        intensities = X
+        logged = X.log1p() if sparse.issparse(X) else np.log1p(np.asarray(X, dtype=np.float32))
+    adata.raw = ad.AnnData(X=intensities, var=adata.var.copy(), obs=adata.obs[[]].copy())
+    adata.X = logged
+    adata.layers["log"] = logged.copy()
 
 
 def non_marker_channels(names, strip=None) -> list:
@@ -542,10 +596,14 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         log = options.get("log")
         if log is None:
             log = log_default(info)
+        values = ctx.values_of(info) if options.get("rescale") else None
+        if values and _already_logged(values):
+            log = False  # logged already: read as it is, then given the logged layout (`_on_log_scale`)
         # Marker-name cleanup is the reader's own: `removeStringFromName`
         # strips one piece of text from every marker name, `removeDna` drops
         # the nuclear stains. Markers are chosen by their names in the table.
-        kwargs = dict(cellId=roles.get("cell_id") or None, xColumn=roles["x"], yColumn=roles["y"],
+        kwargs = dict(cellId=roles.get("cell_id") or None, xColumn=roles.get("x") or None,
+                      yColumn=roles.get("y") or None,
                       customImageid=info.get("image_name") or name, removeDna=bool(options.get("drop_dna")), log=bool(log),
                       verbose=False, progress=False)
         if options.get("strip"):
@@ -554,14 +612,17 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         # read only a sample, and a sample's cells sit further apart.
         spaced = _table_spacing(info)
         markers = [m for m in (options.get("markers") or []) if m in info["markers"]] or info["markers"]
+        stains = []
         if options.get("drop_dna"):
             # SCIMAP Pro's own list of channels that are no marker is left out
             # of the markers; they stay in the table as metadata columns.
             out = set(non_marker_channels(markers, options.get("strip")))
-            markers = [m for m in markers if m not in out] or markers
+            kept = [m for m in markers if m not in out]
+            stains = [m for m in markers if m in out] if kept else []
+            markers = kept or markers
         if markers:
             kwargs["markers"] = list(markers)
-        else:
+        elif roles.get("x"):
             kwargs["split"] = roles["x"]
         if sample:
             kwargs["randomSample"] = int(sample)
@@ -592,6 +653,12 @@ def _read_project(sm, info, sample=None, say=None, options=None):
             if cleanup:
                 Path(cleanup).unlink(missing_ok=True)
         adata = _keep_subset(sm, adata, info)
+        if values and _already_logged(values):
+            _on_log_scale(adata, values)
+            notes = [*notes, f"{info['file']} holds logged values: kept as they are, not logged again."]
+            rescaled = values
+        else:
+            rescaled = None
         _set_images(adata, info)
         shared = _unique_cells(adata, info, roles.get("cell_id") or "CellID")
         if shared:
@@ -604,6 +671,10 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         call = {"function": "io.readIntensityTable", "file": info["file"],
                 "kwargs": {k: v for k, v in kwargs.items() if k not in ("verbose", "progress")},
                 "spacing": _named(spaced, info.get("image_name") or name)}
+        if stains:
+            call["stains"] = stains
+        if rescaled:
+            call["on_log_scale"] = rescaled  # the exported script restores the same layout
         if not roles.get("cell_id"):
             notes = [*notes, f"{info['file']} has no cell ID column: its cells are numbered 1 to {adata.n_obs:,}."]
         if notes:
@@ -635,10 +706,17 @@ def _read_project(sm, info, sample=None, say=None, options=None):
                                               if not str(c).strip()})
         notes.append(f"{info['file']} has {len(blank)} column{'s' if len(blank) != 1 else ''} with no name: "
                      f"named column_N after its place.")
+    if (options or {}).get("rescale"):
+        values = ctx.values_of(info)
+        if values in ("raw", "logged"):
+            _on_log_scale(adata, values)
+            notes.append(f"{info['file']}: " + ("logged values kept, not logged again." if values == "logged"
+                                                else "raw values logged (log1p), the originals kept in raw."))
     left = markers_left_out(adata.var_names, options)
     if left:
         say(f"Leaving out {len(left)} marker{'s' if len(left) != 1 else ''}")
         adata = _leave_out_markers(sm, adata, left)
+    stains = [m for m in left if m in set(non_marker_channels(left))] if (options or {}).get("drop_dna") else []
     _set_images(adata, info)
     shared = _unique_cells(adata, info, roles.get("cell_id") or "CellID")
     if shared:
@@ -660,9 +738,39 @@ def _read_project(sm, info, sample=None, say=None, options=None):
     call = {"function": "io.init", "file": info["file"], "spacing": _named(spaced, info.get("image_name") or name)}
     if left:
         call["markers_left_out"] = left
+    if stains:
+        call["stains"] = stains
     if notes:
         call["notes"] = notes
     return adata, cell, call
+
+
+def common_names(per) -> set:
+    """The markers every table read holds: those the join keeps."""
+    names = None
+    for _, adata, _ in per:
+        here = set(map(str, adata.var_names))
+        names = here if names is None else names & here
+    return names or set()
+
+
+def constant_markers(adata) -> list:
+    """The markers with one value in every cell of a table (zero, most often: a channel that failed or was
+    never acquired), judged on the intensities (`raw` when the table has it). Such a marker separates no
+    cells; the data card names it and offers to leave it out."""
+    import numpy as np
+    import scipy.sparse as sparse
+
+    X = adata.raw.X if adata.raw is not None and adata.raw.n_vars == adata.n_vars else adata.X
+    if adata.n_obs == 0 or adata.n_vars == 0:
+        return []
+    if sparse.issparse(X):
+        top, low = X.max(axis=0).toarray().ravel(), X.min(axis=0).toarray().ravel()
+    else:
+        values = np.asarray(X, dtype=np.float64)
+        with np.errstate(invalid="ignore"):
+            top, low = np.nanmax(values, axis=0), np.nanmin(values, axis=0)
+    return [str(n) for n, a, b in zip(adata.var_names, top, low) if np.isfinite(a) and a == b]
 
 
 def rename_markers(adata, info, options) -> dict:
@@ -1042,7 +1150,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             if metadata and metadata.get("columns"):
                 record.update(_add_metadata(path, metadata, record["image_column"], say))
             record.update(_pieces(path, previous, record, say, metadata, pieces_draft))
-            return {**record, **describe(path, refresh=True, image_column=record["image_column"])}
+            return _placed({**record, **describe(path, refresh=True, image_column=record["image_column"])})
     # Marker names across the tables (panel.py): the person's renames, then the names written differently
     # ("cd3", "Ki-67", "CD8a ") matched, so the join keeps them. A table's chosen markers are its own names.
     matching = None
@@ -1056,14 +1164,19 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
         per = []
         calls = []
         renamed = {}
+        left_by_you, constant = set(), {}
         each = None
         if sample and len(infos) > 1:
             each = max(1, int(sample) // len(infos))
+        # Tables on different scales, log1p on (`mixed_scales`): each one read onto the log scale, never a
+        # logged one logged twice.
+        rescale = bool((options or {}).get("log")) and len(infos) > 1 and bool(
+            mixed_scales([{**i, "values": ctx.values_of(i)} for i in infos]))
         for info in infos:
-            table_options = options
+            table_options = {**(options or {}), "rescale": True} if rescale else options
             if matching is not None:
                 own = matching["renames"].get(info["project"], {})
-                table_options = {**(options or {}), "rename": own}
+                table_options = {**(table_options or {}), "rename": own}
                 chosen = (options or {}).get("markers")
                 if chosen:
                     back = {new: old for old, new in own.items()}
@@ -1071,6 +1184,13 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             adata, cell_col, call = _read_project(sm, info, sample=each or sample, say=say,
                                                   options=table_options)
             renamed.update(rename_markers(adata, info, table_options))
+            # Markers the person left out from the data card (`leave_out`), named as the working file has them.
+            out = [m for m in (options or {}).get("leave_out") or () if m in set(map(str, adata.var_names))]
+            if out and len(out) < adata.n_vars:
+                adata = _leave_out_markers(sm, adata, out)
+                left_by_you.update(out)
+            for marker in constant_markers(adata):
+                constant.setdefault(marker, []).append(info.get("image_name") or info["project"])
             per.append((info, adata, cell_col))
             calls.append(call)
     except LicenseError as exc:
@@ -1127,6 +1247,17 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
         # As applied to the names the reader gave (after any text was removed):
         # the exported script renames with exactly this.
         record["renamed"] = renamed
+    if left_by_you:
+        record["markers_left_out"] = sorted(left_by_you)
+    # Markers with one value in every cell of a table, and the tables (the data card names them).
+    kept = common_names(per)
+    constant = {m: tables for m, tables in constant.items() if m in kept}
+    if constant:
+        record["constant_markers"] = constant
+    stains = sorted({m for c in calls for m in c.pop("stains", None) or ()})
+    if stains:
+        # Set aside as no marker (`drop_dna`): kept as metadata, named on the data card.
+        record["stains_left_out"] = stains
     if matching is not None and matching["matched"]:
         # Matched without asking (written differently), shown on the Preprocess step and the data card.
         record["matched"] = matching["matched"]
@@ -1170,7 +1301,17 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     os.replace(tmp, path)
     _partial.path = None
     sharing.fresh_identity(path)
-    return {**record, **describe(path, refresh=True)}
+    return _placed({**record, **describe(path, refresh=True)})
+
+
+def _placed(work) -> dict:
+    """The working record, with `positions: false` when the file has no X and Y: prepared for
+    expression-only steps, and every tool that reads positions off (`pieces.no_positions`)."""
+    from plexora.plugins.scimap.server import pieces
+
+    if not pieces.has_coords(work):
+        work["positions"] = False
+    return work
 
 
 def _pieces(path, previous, record, say, metadata=None, draft=None) -> dict:

@@ -197,3 +197,17 @@ def test_numbered_columns_are_metadata_however_they_are_typed():
 def test_an_image_column_is_found_by_its_words_when_none_is_named_exactly():
     result = classify_columns(_typed(["CellID", "core_name", "CD3", "X_centroid", "Y_centroid"], text=("core_name",)))
     assert result["roles"]["image_id"] == "core_name"
+
+
+def test_a_spatialdata_region_key_of_one_value_is_not_the_image_column():
+    # The region key names the element the table annotates ("cells"); the image is named after the store.
+    inspection = {"region_key": "region", "var_names": ["CD3"],
+                  "obs_columns": [{"name": "region", "values": ["cells"]}, {"name": "CellID", "values": []}]}
+    assert "image_id" not in classify_from_inspection(inspection)["roles"]
+    # Several values: one element per image, which is an image column.
+    inspection["obs_columns"][0]["values"] = ["cells_a", "cells_b"]
+    assert classify_from_inspection(inspection)["roles"]["image_id"] == "region"
+    # Not a SpatialData table: a column called region is an image column as before.
+    inspection.pop("region_key")
+    inspection["obs_columns"][0]["values"] = ["r1"]
+    assert classify_from_inspection(inspection)["roles"]["image_id"] == "region"

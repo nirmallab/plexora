@@ -377,6 +377,14 @@ window.ScimapPrepare = (function () {
                         // WP29 (INTERPRETATION-R5-03): control probes still in the matrix are set aside by
                         // preparing again, with today's readers.
                         else if (act.kind === "prepare_again") { e.currentTarget.disabled = true; ctx.run(cell.id); }
+                        // Markers with one value in every cell: left out (kept as metadata), then prepared again.
+                        else if (act.kind === "leave_out") {
+                            const node = e.currentTarget;
+                            node.disabled = true;
+                            API.dataCard(id, { action: "leave_out", markers: act.markers })
+                                .then((a) => { ctx.adopt(a.view); ctx.run(cell.id); })
+                                .catch((err) => { ctx.toast(err.message); node.disabled = false; });
+                        }
                     } }, label);
             }
             // D12: an image with no pixel size is asked for once, on the positions row.

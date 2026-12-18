@@ -3464,12 +3464,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 named = _name_column(document, work, roles, grouping)
                 if named:
                     inputs["name_by"] = named
-            # Cells per mm² from the tissue area (BIOLOGIST-10), when every image has a scale (D12).
-            found = units.scale(document, work)
-            microns = found.get("convert") or found.get("microns_per_unit")
-            from plexora.plugins.scimap.server import install
+            # Cells per mm² from the tissue area (BIOLOGIST-10), when every image has a scale (D12). Never asked
+            # of cells without positions: there is no tissue area to measure.
+            from plexora.plugins.scimap.server import install, pieces
 
-            if microns and not install.supports("cell_density"):
+            placed = not pieces.no_positions(work)
+            found = units.scale(document, work) if placed else {}
+            microns = found.get("convert") or found.get("microns_per_unit")
+            if not placed:
+                display.pop("density_ask", None)
+            elif microns and not install.supports("cell_density"):
                 display.update({"density_ask": install.why_not("cell_density")})
             else:
                 display.update({"density": {"microns": microns, "bin": float(p.get("bin", 50))}} if microns else

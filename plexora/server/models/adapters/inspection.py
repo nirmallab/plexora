@@ -428,5 +428,18 @@ def inspect_spatialdata_table(store, table) -> dict:
         "data_type": "spatialdata",
         "store": str(store),
         "table": str(table),
+        "region_key": _region_key(group),
         **_inspect_group(group),
     }
+
+
+def _region_key(group) -> str | None:
+    """The obs column a SpatialData table names the element it annotates by (`uns/spatialdata_attrs`), or
+    None. Its value is an element's name ("cells"), not an image's (`classify_from_inspection`)."""
+    try:
+        attrs = group["uns"]["spatialdata_attrs"]
+        key = attrs["region_key"][()]
+    except Exception:  # noqa: BLE001 -- a table without the attrs has no region key
+        return None
+    key = key.decode() if isinstance(key, bytes) else key
+    return str(key) if key else None

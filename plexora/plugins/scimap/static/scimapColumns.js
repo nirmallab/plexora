@@ -1,7 +1,9 @@
 // The Columns step of Prepare's setup: which columns identify a cell (the
 // mapping), and which are markers and which metadata (two lists).
 //
-// Mapping: X and Y are required; Cell ID (cells numbered 1…n without one) and Image are not. Each
+// Mapping: no role is required. Without X and Y the data is prepared for expression-only steps and the
+// spatial steps are off (owner, 2026-12-18); only half a pair is flagged. Cell ID (cells numbered 1…n without
+// one) and Image are optional too. Each
 // is a searchable dropdown, and a drop target for a column dragged from the
 // lists. Detect reads the roles from the column names again.
 //
@@ -24,12 +26,16 @@ window.ScimapColumns = (function () {
     const { h, icon } = window.ScimapDom;
     const Kit = window.ScimapKit;
 
+    const NO_POSITION = "None (no spatial steps)";
+    /** The roles still to choose: a required one, or the other half of a position pair. */
+    const missingRoles = (roles) => ROLES.filter((r) => !roles[r.key] && (r.required || (r.pair && roles[r.pair])))
+        .map((r) => r.key);
     const ROLES = [
         { key: "cell_id", label: "Cell ID", short: "ID", empty: "Number the cells 1…n",
           help: "Names each cell, such as CellID. It is how a cell in the analysis is found again on the image. A table without one has its cells numbered 1 to n in the order of its rows." },
-        { key: "x", label: "X position", short: "X", required: true,
+        { key: "x", label: "X position", short: "X", empty: NO_POSITION, pair: "y",
           help: "The cell's horizontal centre in image pixels, such as X_centroid." },
-        { key: "y", label: "Y position", short: "Y", required: true,
+        { key: "y", label: "Y position", short: "Y", empty: NO_POSITION, pair: "x",
           help: "The cell's vertical centre in image pixels, such as Y_centroid." },
         { key: "image_id", label: "Image ID", short: "Image", empty: "One image",
           help: "Which image (sample, ROI or core) each row comes from, when one table holds several. Leave it as One image otherwise." },
@@ -154,7 +160,7 @@ window.ScimapColumns = (function () {
             const items = header.length ? header : state.metadata.concat(state.markers);
             ROLES.forEach((r) => {
                 const column = state.roles[r.key];
-                const missing = r.required && !column;
+                const missing = missingRoles(state.roles).includes(r.key);
                 const choices = (r.required ? [] : [{ value: "", label: r.empty }]).concat(items.map((c) => ({ value: c, label: c })));
                 const pick = Kit.select({ value: column || "", items: choices, empty: r.required ? "Choose a column" : r.empty,
                     title: r.label, noun: "columns", label: r.label, mono: Boolean(column),
@@ -556,7 +562,7 @@ window.ScimapColumns = (function () {
                 roles,
                 // The board shows "One image" whenever no column is the image ID: that is the answer saved.
                 single_image: !roles.image_id,
-                missing: ROLES.filter((r) => r.required && !roles[r.key]).map((r) => r.key),
+                missing: missingRoles(roles),
             };
         }
 

@@ -284,8 +284,16 @@ def classify_from_inspection(inspection: Mapping[str, Any]) -> dict:
     """
     obs_columns = inspection.get("obs_columns") or []
     obs_names = [c.get("name") for c in obs_columns if isinstance(c, Mapping) and c.get("name")]
+    roles = guess_roles(obs_names)
+    # A SpatialData table's region key ("region") names the element it annotates: with one value ("cells") it
+    # says nothing about images, and the image is named after the store, as a flat table after its file.
+    region = inspection.get("region_key")
+    if region and roles.get("image_id") == region:
+        column = next((c for c in obs_columns if isinstance(c, Mapping) and c.get("name") == region), {})
+        if len(column.get("values") or ()) <= 1:
+            roles.pop("image_id")
     return {
         "markers": [str(v) for v in (inspection.get("var_names") or ())],
         "metadata": [str(n) for n in obs_names],
-        "roles": guess_roles(obs_names),
+        "roles": roles,
     }
