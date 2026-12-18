@@ -4193,6 +4193,23 @@ input[type="checkbox"].sm-check {
     color: var(--sm-ink);
 }
 
+/* Each choice as wide as its own label (ScimapUi.segmented `fit`): tabs of unlike lengths are not forced to
+   one width. The thumb is placed by measurement (--x, --w), not by the choice's number. */
+.sm-ui-seg.is-fit {
+    grid-auto-columns: auto;
+    max-width: 100%;
+    width: max-content;
+}
+.sm-ui-seg.is-fit .sm-ui-seg-opt {
+    padding: 0 14px;
+}
+.sm-ui-seg.is-fit .sm-ui-seg-thumb {
+    left: 0;
+    transform: translateX(var(--x, 3px));
+    transition: transform 220ms var(--sm-ui-ease), width 220ms var(--sm-ui-ease);
+    width: var(--w, 0px);
+}
+
 /* A choice that cannot be taken now: in its place, greyed, its reason on hover (ScimapUi.segmented `disabled`). */
 .sm-ui-seg-opt:disabled {
     cursor: not-allowed;
@@ -5085,6 +5102,13 @@ input[type="checkbox"].sm-check {
 
 .sm-ui-opt.is-on .sm-ui-opt-name {
     font-weight: 700;
+}
+
+/* A list that asks for it (pickList wrap): a long name on two lines, broken at a space. */
+.sm-ui-picker.is-wrap .sm-ui-opt-name {
+    overflow: visible;
+    overflow-wrap: normal;
+    white-space: normal;
 }
 
 .sm-ui-opt-name b {
@@ -10920,7 +10944,7 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 
 /* -- View data: the tabs and Overview (scimapData.js, scimapDataOverview.js) ------------ */
 
-.sm-dv .sm-dv-tabs { flex: 0 1 440px; margin-left: 18px; min-width: 0; }
+.sm-dv .sm-dv-tabs { flex: 0 1 auto; margin-left: 18px; min-width: 0; }
 .sm-dv-tabs-body { display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; }
 .sm-dv-tab { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .sm-dv-tab[hidden] { display: none; }
@@ -12169,3 +12193,138 @@ label.sm-across-row:hover { background: var(--sm-hover, rgba(15, 23, 42, 0.03));
 /* The data card's Reading row: what reading changed, one sentence per line. */
 .sm-dc-notes { color: var(--text-secondary); font-size: 12px; margin: 2px 0 0; padding-left: 16px; }
 .sm-dc-notes li { overflow-wrap: anywhere; }
+
+/* -- View data > Abundance ---------------------------------------------------------------------------- */
+.sm-dva .sm-dvd-kinds { width: max-content; }
+.sm-dva .sm-dvd-only:disabled { cursor: default; opacity: 0.5; }
+.sm-dva .sm-dvd-bar .sm-icon-btn { height: 30px; width: 30px; }
+.sm-dva-loading { align-items: center; color: var(--text-secondary); display: flex; gap: 8px; justify-content: center; margin: 72px auto; }
+.sm-dva-left { color: var(--text-secondary); }
+.sm-dva-left .sm-ic { vertical-align: -2px; }
+/* Show: the list of markers and combinations */
+.sm-dva-list { max-height: 400px; }
+.sm-dva-row { gap: 8px; }
+.sm-dva-row .sm-ui-opt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-dva-row.is-off { cursor: default; }
+.sm-dva-row.is-off .sm-ui-opt-name, .sm-dva-row.is-off .sm-ui-mark { opacity: 0.45; }
+.sm-dva-st {
+    align-items: center; background: none; border: 0; border-radius: 6px; color: var(--text-muted); display: inline-flex; flex: none; font: inherit; font-size: 11.5px;
+    font-variant-numeric: tabular-nums; gap: 4px; padding: 2px 4px;
+}
+button.sm-dva-st { cursor: pointer; }
+button.sm-dva-st:hover, .sm-dva-st.is-open { background: var(--surface-2, #f2f4f7); }
+.sm-dva-st.is-full .sm-ic { color: var(--sm-ok-ink, #16794c); }
+.sm-dva-st.is-part { color: var(--sm-warn-ink, #8a5a00); font-weight: 600; }
+.sm-dva-st.is-none { color: var(--text-secondary); font-weight: 600; }
+.sm-dva-st.is-run .sm-spin { height: 11px; width: 11px; }
+.sm-dva-tag { background: var(--sm-tint-solid, #eef4fb); border-radius: 4px; color: var(--sm-primary, #2f5d8a); font-size: 10px; font-weight: 700; letter-spacing: 0.02em; padding: 1px 5px; }
+.sm-dva-rel { color: var(--text-muted); flex: none; font-size: 11.5px; }
+.sm-dva-acts { display: none; flex: none; gap: 2px; }
+.sm-dva-row:hover .sm-dva-acts, .sm-dva-row:focus-within .sm-dva-acts { display: inline-flex; }
+.sm-dva-row:hover .sm-dva-acts ~ *, .sm-dva-row:hover .sm-dva-rel { display: none; }
+.sm-dva-act { align-items: center; background: none; border: 0; border-radius: 5px; color: var(--text-secondary); cursor: pointer; display: inline-flex; height: 22px; justify-content: center; width: 22px; }
+.sm-dva-act:hover { background: var(--surface-2, #f2f4f7); color: var(--sm-ink); }
+.sm-dva-miss { background: var(--surface-2, #f7f8fa); border-radius: 8px; color: var(--text-secondary); font-size: 12px; margin: 2px 6px 6px 30px; padding: 8px 10px; }
+.sm-dva-miss p { line-height: 1.5; margin: 0 0 6px; }
+.sm-dva-imgs code { background: var(--surface-0, #fff); border: 1px solid var(--border-subtle); border-radius: 4px; font-size: 11px; margin-right: 3px; padding: 0 4px; }
+.sm-dva-failed { align-items: flex-start; color: var(--sm-warn-ink, #8a5a00) !important; display: flex; gap: 5px; }
+.sm-dva-failed .sm-ic { flex: none; margin-top: 2px; }
+.sm-dva-miss-acts { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; }
+.sm-dva-keep { color: var(--text-muted); font-size: 11.5px; }
+.sm-dva-foot { align-items: center; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); display: flex; font-size: 12px; gap: 10px; justify-content: space-between; padding: 8px 12px; }
+.sm-dva-foot[hidden] { display: none; }
+/* Combine: the builder */
+.sm-dva-b { display: flex; flex-direction: column; gap: 10px; padding: 4px 12px 12px; }
+.sm-dva-logic { width: 150px; }
+.sm-dva-terms { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; }
+.sm-dva-hint { color: var(--text-muted); font-size: 12px; }
+.sm-dva-join { color: var(--text-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; }
+.sm-dva-term { align-items: center; border: 1px solid; border-radius: 999px; display: inline-flex; height: 26px; overflow: hidden; }
+.sm-dva-term.is-pos { background: var(--sm-tint-solid, #eef4fb); border-color: var(--sm-primary, #2f5d8a); color: var(--sm-ink); }
+.sm-dva-term.is-neg { background: var(--surface-2, #f2f4f7); border-color: var(--border-strong); color: var(--text-secondary); }
+.sm-dva-term-b { align-items: center; background: none; border: 0; color: inherit; cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; font-weight: 600; gap: 3px; height: 100%; padding: 0 2px 0 10px; }
+.sm-dva-term-b b { font-size: 14px; font-weight: 700; line-height: 1; min-width: 9px; text-align: center; }
+.sm-dva-term.is-pos .sm-dva-term-b b { color: var(--sm-primary, #2f5d8a); }
+.sm-dva-term-x { align-items: center; background: none; border: 0; color: inherit; cursor: pointer; display: inline-flex; height: 100%; opacity: 0.55; padding: 0 7px 0 3px; }
+.sm-dva-term-x:hover { opacity: 1; }
+.sm-dva-add-list { display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow: auto; }
+.sm-dva-opt { background: var(--surface-0, #fff); border: 1px solid var(--border-subtle); border-radius: 999px; color: var(--sm-ink); cursor: pointer; font: inherit; font-size: 12px; height: 24px; padding: 0 9px; }
+.sm-dva-opt:hover:not(:disabled) { border-color: var(--sm-primary, #2f5d8a); }
+.sm-dva-opt:disabled { color: var(--text-muted); cursor: default; opacity: 0.5; }
+.sm-dva-opt i { color: var(--sm-warn-ink, #8a5a00); font-size: 10.5px; font-style: normal; margin-left: 4px; }
+.sm-dva-more { color: var(--text-muted); font-size: 11.5px; padding: 3px 2px; }
+.sm-dva-field { align-items: center; color: var(--text-secondary); display: grid; font-size: 12px; gap: 10px; grid-template-columns: 76px minmax(0, 1fr); }
+.sm-dva-select { background: var(--surface-0, #fff); border: 1px solid var(--border-subtle); border-radius: 8px; color: var(--sm-ink); font: inherit; font-size: 12.5px; height: 30px; padding: 0 8px; width: 100%; }
+.sm-dva-preview { background: var(--surface-2, #f7f8fa); border-radius: 8px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; margin: 0; min-height: 18px; padding: 7px 10px; }
+.sm-dva-preview:empty { display: none; }
+.sm-dva-preview b { color: var(--sm-ink); }
+.sm-dva-preview span { color: var(--text-muted); }
+.sm-dva-b-foot { align-items: center; display: flex; gap: 10px; justify-content: space-between; }
+/* Customize */
+.sm-dva-sets { display: flex; flex-direction: column; gap: 9px; padding: 4px 12px 4px; }
+.sm-dva-set { align-items: center; color: var(--text-secondary); display: grid; font-size: 12px; gap: 10px; grid-template-columns: 120px minmax(0, 1fr); min-height: 28px; }
+.sm-dva-set > .sm-ui-switch { justify-self: start; }
+.sm-dva-sizes { align-items: center; color: var(--text-muted); display: inline-flex; gap: 6px; }
+.sm-dva-size { width: 72px; }
+.sm-dva-setnote { color: var(--text-muted); font-size: 11.5px; line-height: 1.45; margin: 8px 12px 12px; }
+/* The numbers under a plot, the comparison, the card on a clicked bar */
+.sm-dva-sum { margin-top: 4px; }
+.sm-dva-fold { align-items: center; background: none; border: 0; color: var(--text-secondary); cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; font-weight: 600; gap: 4px; padding: 4px 0; }
+.sm-dva-fold span:last-child { color: var(--text-muted); font-weight: 400; margin-left: 4px; }
+.sm-dva-fold .sm-ic { transition: transform var(--sm-fast, 120ms) var(--sm-ease, ease-out); }
+.sm-dva-fold[aria-expanded="true"] .sm-ic { transform: rotate(90deg); }
+.sm-dva .sm-dvd-stats-wrap[hidden] { display: none; }
+.sm-dva .sm-dvd-stats { margin-top: 0; }
+.sm-dva .sm-dvd-stats tr.is-none td { color: var(--text-muted); }
+.sm-dva .sm-dvd-stats td.sm-muted { text-align: left; }
+.sm-dva-cmp-panel { grid-column: 1 / -1; }
+.sm-dva-cmp-table td.sm-dva-cmp, .sm-dva-cmp-table th:nth-child(2) { text-align: left; }
+.sm-dva-cmp-table tr.is-overall td { background: var(--surface-2, #f7f8fa); }
+.sm-dva-cmp-table tr.is-sig td:nth-last-child(1) { color: var(--sm-ink); font-weight: 700; }
+.sm-dva-cmp-note { color: var(--text-muted); font-size: 12px; line-height: 1.5; margin: 10px 0 0; max-width: 900px; }
+.sm-dva-empty { align-items: center; color: var(--text-secondary); display: flex; flex-direction: column; gap: 6px; margin: 72px auto; max-width: 460px; text-align: center; }
+.sm-dva-empty-ic { align-items: center; background: var(--surface-2, #f2f4f7); border-radius: 12px; color: var(--text-muted); display: inline-flex; height: 44px; justify-content: center; width: 44px; }
+.sm-dva-empty h3 { color: var(--sm-ink); font-size: 15px; margin: 8px 0 0; }
+.sm-dva-empty p { font-size: 13px; line-height: 1.5; margin: 0 0 10px; }
+.sm-dva-empty-acts { display: flex; gap: 8px; }
+.sm-dva .sm-dvd-stats .sm-dva-gcell { text-align: left; }
+.sm-dvd-out.is-tissue { display: flex; flex-direction: column; gap: 0; overflow: hidden; padding: 0; }
+.sm-dva-tissue-note { flex: none; padding: 10px 20px 0; }
+.sm-dva-tissue-note b { color: var(--sm-ink); }
+.sm-dva-tissue { padding-top: 8px; }
+.sm-dva-more-fields { display: flex; flex-direction: column; gap: 10px; }
+.sm-dva-more-fields[hidden] { display: none; }
+.sm-dva-b-foot { justify-content: flex-end; }
+.sm-dva-add-list { max-height: 58px; overflow: hidden; }
+.sm-dva-cmp-panel .sm-dvd-panel-head { align-items: center; }
+
+/* Abundance: a long name (a combination of several markers) wraps in a card's head, it is never cut */
+.sm-dva .sm-dvd-panel-head { flex-wrap: wrap; row-gap: 2px; }
+.sm-dva .sm-dvd-panel-head h3 { min-width: 0; overflow-wrap: anywhere; }
+.sm-dva .sm-dvd-panel-sub { min-width: 0; }
+.sm-dva .sm-dvd-stats td span[title] { overflow-wrap: anywhere; }
+
+/* Abundance: the statistics row between a card's title and its plot: which pairs are compared, and the test
+   across every group. Quiet, its own room, so nothing sits over the plot or its brackets. */
+.sm-dva-statrow {
+    align-items: center; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); display: flex;
+    flex-wrap: wrap; font-size: 11.5px; gap: 4px 6px; margin: 4px 0 6px; min-height: 30px; padding: 6px 0 0;
+}
+.sm-dva-stat-k { color: var(--text-muted); flex: none; font-size: 10.5px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; }
+.sm-dva-stat-all { flex: none; white-space: nowrap; }
+.sm-dva-stat-all.is-sig { color: var(--sm-ink); font-weight: 600; }
+.sm-dva-stat-all sub { font-size: 0.75em; }
+.sm-dva-pairs {
+    align-items: center; background: var(--surface-2, #f2f4f7); border: 0; border-radius: 6px; color: var(--sm-ink); cursor: pointer;
+    display: inline-flex; font-size: 11.5px; gap: 3px; height: 22px; min-width: 0; padding: 0 6px 0 8px;
+    /* What the overall test on the right leaves, however wide the card: a long name is cut, its tip says it all. */
+    max-width: min(300px, max(90px, calc(100% - 260px)));
+}
+.sm-dva-pairs > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-dva-pairs .sm-ic { flex: none; opacity: 0.6; }
+.sm-dva-pairs:hover, .sm-dva-pairs:focus-visible { background: var(--surface-3, #e7ebf1); }
+.sm-dva-pairs:hover .sm-ic { opacity: 1; }
+/* Images of one patient counted as if independent: said, in the warning colours, until a unit is chosen. */
+.sm-dva-pairs.is-warn { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
+.sm-dva-pairs.is-warn .sm-ic { opacity: 1; }
+.sm-dva-pairs.is-warn:hover, .sm-dva-pairs.is-warn:focus-visible { background: var(--sm-warn-edge); }

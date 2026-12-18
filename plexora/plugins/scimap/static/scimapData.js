@@ -39,6 +39,7 @@ window.ScimapData = (function () {
         { value: "data", label: "Data", icon: "table" },
         { value: "spatial", label: "Spatial", icon: "scatter", need: "positions" },
         { value: "dist", label: "Distributions", icon: "bars" },
+        { value: "abund", label: "Abundance", icon: "grouped" },
     ];
     // Where View data was left, per notebook and across visits (owner 2026-12-04): the tab, the Data
     // tab's block and sort. The other tabs keep their own settings the same way (scimapDataDist.js, ...).
@@ -192,6 +193,8 @@ window.ScimapData = (function () {
             setSelection(sel) { shared.selection = sel && sel.count ? sel : null; emit("selection"); paintSelChip(); },
             on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
             show: (tab) => show(tab),
+            // A tab that cannot be used now is greyed in the bar, with the reason (Abundance before any gate).
+            tabDisabled: (value, reason) => tabs.setDisabled(value, reason || null),
         };
         const emit = (what) => listeners.forEach((fn) => { try { fn(what); } catch (err) { console.error(err); } }); // eslint-disable-line no-console
         const hasPositions = Boolean(working.x_column && working.y_column) || (working.obsm || []).includes("spatial");
@@ -201,7 +204,7 @@ window.ScimapData = (function () {
         TABS.forEach((t) => { panes[t.value] = h("div.sm-dv-tab", { "data-tab": t.value, role: "tabpanel", hidden: true }); });
         panes.data.append(h("div.sm-dv-body", null, map, pane));
         let tab = null;
-        const tabs = window.ScimapUi.segmented({ label: "View data", className: "sm-dv-tabs",
+        const tabs = window.ScimapUi.segmented({ label: "View data", className: "sm-dv-tabs", fit: true,
             choices: TABS.map((t) => ({ value: t.value, label: t.label, icon: t.icon,
                 disabled: offered(t) ? null : "These cells have no positions in the tissue." })), value: "overview",
             onChange: (v) => show(v) });
@@ -248,7 +251,7 @@ window.ScimapData = (function () {
                 if (!built.data) { built.data = { dataId: state.dataId }; load(); }
                 else if (built.data.dataId !== state.dataId) { built.data.dataId = state.dataId; load(); }
             } else if (!built[tab]) {
-                const make = { overview: window.ScimapDataOverview, spatial: window.ScimapDataSpatial, dist: window.ScimapDataDist }[tab];
+                const make = { overview: window.ScimapDataOverview, spatial: window.ScimapDataSpatial, dist: window.ScimapDataDist, abund: window.ScimapDataAbundance }[tab];
                 built[tab] = make ? make.mount(node, shared) : null;
             } else if (built[tab].shown) built[tab].shown();
             if (was && built[was] && built[was].hidden) built[was].hidden();

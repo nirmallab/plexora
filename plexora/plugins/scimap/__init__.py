@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261217_split_mark"
+VERSION = "20261218_abundance"
 
 
 def _blueprint():
@@ -148,6 +148,7 @@ PLUGIN = Plugin(
         "scimapDataOverview.js",
         "scimapDataSpatial.js",
         "scimapDataDist.js",
+        "scimapDataAbundance.js",
         "scimapColumns.js",
         "scimapSetup.js",
         "scimapStart.js",

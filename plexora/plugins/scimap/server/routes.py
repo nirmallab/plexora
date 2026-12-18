@@ -1328,6 +1328,73 @@ def dataview_distribution(notebook_id):
         group_by=body.get("group_by") or None, groups=groups, rows=rows, bins=bins))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/abundance/cells", methods=["GET"])
+@_guarded
+def dataview_abundance_cells(notebook_id):
+    """View data > Abundance: each cell's image, the markers with their gated images and the columns, binary."""
+    from plexora.plugins.scimap.server import abundance
+
+    return _binary_fresh(abundance.cells(store.load(notebook_id), request.args.get("data") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/abundance/parts", methods=["POST"])
+@_guarded
+def dataview_abundance_parts(notebook_id):
+    """View data > Abundance: positivity of a few markers and the codes of a few cell columns, binary."""
+    from plexora.plugins.scimap.server import abundance
+
+    body = _body()
+    names = lambda key: [str(v) for v in body.get(key) or [] if isinstance(v, str)] if isinstance(body.get(key), list) else []  # noqa: E731
+    return _binary_fresh(abundance.parts(store.load(notebook_id), body.get("data") or None,
+                                         markers=names("markers"), columns=names("columns")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/abundance/revision", methods=["GET"])
+@_guarded
+def dataview_abundance_revision(notebook_id):
+    """What the Abundance tab's copy is valid for: the data and the stored gates."""
+    from plexora.plugins.scimap.server import abundance
+
+    return _ok(revision=abundance.revision(store.load(notebook_id), request.args.get("data") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/abundance/gmm", methods=["POST"])
+@_guarded
+def dataview_abundance_gmm(notebook_id):
+    """Quick GMM: the viewer's automatic gate for markers some images have no gate for, saved in the viewer."""
+    from plexora.plugins.scimap.server import abundance
+
+    body = _body()
+    wanted = body.get("markers") if isinstance(body.get("markers"), dict) else {}
+    return _ok(gmm=abundance.gmm(store.load(notebook_id), body.get("data") or None, wanted))
+
+
+def _binary_fresh(data):
+    """Binary that is never kept by the browser: the gates move under it."""
+    from flask import Response
+
+    response = Response(data, mimetype="application/octet-stream")
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/dataview/abundance/figure.<fmt>", methods=["POST"])
+@_guarded
+def dataview_abundance_figure(notebook_id, fmt):
+    """View data > Abundance: the figure the page shows, as a file drawn under SCIMAP Pro's figure theme (mockup)."""
+    from plexora.plugins.scimap.server import abundfig
+
+    if fmt not in abundfig.FORMATS:
+        raise RunError("invalid_input", f"Unknown format {fmt!r}: PNG, PDF or SVG.")
+    store.load(notebook_id)
+    try:
+        data = abundfig.draw(_body(), fmt)
+    except ValueError as exc:
+        raise RunError("invalid_input", str(exc)) from exc
+    return Response(data, mimetype=abundfig.FORMATS[fmt],
+                    headers={"Content-Disposition": _attachment("abundance." + fmt), "Cache-Control": "no-store"})
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/checks", methods=["POST"])
 @_guarded
 def checks_again(notebook_id):

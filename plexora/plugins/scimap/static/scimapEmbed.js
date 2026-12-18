@@ -133,7 +133,7 @@ window.ScimapEmbed = (function () {
             h("button.sm-emb-legend-title", { type: "button", "aria-expanded": String(!collapsed),
                 "data-tip": collapsed ? "Show the legend" : "Fold the legend",
                 onclick: () => o.onFold && o.onFold() },
-            icon(collapsed ? "chevR" : "chevD", 10), h("span", null, meta.column)),
+            icon(collapsed ? "chevR" : "chevD", 10), h("span", null, meta.title || meta.column)),
             h("button.sm-emb-legend-all", { type: "button", "data-tip": anyHidden ? "Show every group" : "Hide every group",
                 "aria-label": anyHidden ? "Show every group" : "Hide every group",
                 onclick: () => o.onAll && o.onAll(anyHidden ? [] : codes) }, icon(anyHidden ? "eyeOff" : "eye", 13)));
@@ -160,7 +160,8 @@ window.ScimapEmbed = (function () {
         if (nameOf) legend.append(N.inferred("is-legend"));
         const list = h("div.sm-emb-legend-list", { role: "listbox", "aria-multiselectable": "true", "aria-label": "Groups shown" });
         codes.forEach((code) => {
-            const name = code === MISSING ? "No value" : meta.categories[code];
+            // A colour of the page's own may name its cells without a value (`missingLabel`: "No gate").
+            const name = code === MISSING ? meta.missingLabel || "No value" : meta.categories[code];
             const all = code === MISSING ? meta.missing : (meta.counts ? meta.counts[code] : 0);
             const inSel = sel ? sel.counts[code === MISSING ? meta.categories.length : code] || 0 : 0;
             const count = sel ? inSel : all;
@@ -3039,6 +3040,13 @@ window.ScimapEmbed = (function () {
                     .concat((c.numbers || []).map((v) => ({ value: v, label: v, mono: true, ramp }))) },
                 { title: "Markers", items: (c.markers || []).map((v) => ({ value: v, label: v, mono: true, ramp })) },
             ];
+            // What the page around the map offers as colours of its own (View data > Abundance: the populations
+            // in its plots), first in the list. `extraColors: {title, items() -> [{value, label}], owns(value),
+            // read(value) -> {meta, arrays: {values}}, recolor(value, code, hex)}`; a value carries a colon, as a
+            // stored result's does.
+            const extra = this.o.extraColors;
+            const mine = extra ? extra.items() : [];
+            if (mine.length) groups.unshift({ title: extra.title, items: mine.map((it) => ({ value: it.value, label: it.label })) });
             this.colorPicker.setGroups(groups);
             this.lastGroups = groups;
             this.lastRamp = this.cmapName();
@@ -3080,7 +3088,13 @@ window.ScimapEmbed = (function () {
             if (!spec) return;
             const before = this.scatter || {};
             this.scatter = spec;
-            this.overlayLocal = null;
+            // How the cells show over the image (Dots, Outlines, Filled; image and cells) is the person's, set on
+            // the bottom bar: kept across another colour or image unless the new spec states its own (a notebook
+            // view's always does, from its saved options). A colour range belongs to the data it was set on.
+            const was = this.overlayLocal || {}, said = spec.overlay || spec.overlay_off || {};
+            const kept = {};
+            ["mask", "show"].forEach((k) => { if (was[k] !== undefined && said[k] === undefined) kept[k] = was[k]; });
+            this.overlayLocal = Object.keys(kept).length ? kept : null;
             this.paintSelectButton();
             this.paintImageField();
             if (this.state.loading || !this.gl) {
@@ -3225,6 +3239,14 @@ window.ScimapEmbed = (function () {
             if (this.o.onColor) this.o.onColor(column, this.colorMeta);
         }
 
+        /** The page's own colours changed (`extraColors`): list them again, and draw the one shown again. */
+        async refreshColors() {
+            if (!this.gl || !this.state.info) return;
+            this.paintSelects();
+            const extra = this.o.extraColors;
+            if (extra && extra.owns(this.state.column)) { await this.applyColor(); this.paintAll(); }
+        }
+
         /** What a colour is read as: the column, and the layer when it is the spec's own column. */
         colorLayer(column) {
             return column && column === (this.scatter && this.scatter.color) ? this.state.layer : null;
@@ -3241,7 +3263,9 @@ window.ScimapEmbed = (function () {
             this.colorValues = null;
             this.drawnColor = this.colorKey();
             if (column) {
-                const got = await this.data.color(column, this.state.info.stamp, this.colorLayer(column));
+                const extra = this.o.extraColors;
+                const got = extra && extra.owns(column) ? await extra.read(column)
+                    : await this.data.color(column, this.state.info.stamp, this.colorLayer(column));
                 this.colorMeta = got.meta;
                 this.colorValues = got.arrays.values;
             }
@@ -3973,7 +3997,8 @@ window.ScimapEmbed = (function () {
             // In the column the section folds the legend; elsewhere (the glass window) its own title does.
             const collapsed = !this.legendSec && this.settings.legend === false;
             const named = this.pairLegendTitle(meta);
-            const title = named ? named.title : meta.column;
+            // A colour of the page's own (`extraColors`) says what it is in `title`; its `column` is only its key.
+            const title = named ? named.title : meta.title || meta.column;
             if (this.legendSec) {
                 this.legendSec.setTitle(title);
                 this.legendSec.setCount(meta.kind === "category" ? meta.categories.length + (meta.missing ? 1 : 0) : "");
@@ -4020,12 +4045,20 @@ window.ScimapEmbed = (function () {
                 return;
             }
             this.legendSel = this.selVersion;
-            const colors = !this.glass && window.ScimapColors;
+            // A colour of the page's own (`extraColors`) is not a column: a new colour for one of its groups goes
+            // to the page (`recolor(column, code, hex)`), which keeps it; nothing is saved as a column's colour.
+            const extra = this.o.extraColors;
+            const mine = Boolean(extra && extra.owns(meta.column));
+            const colors = !this.glass && !mine && window.ScimapColors;
+            const own = !this.glass && mine && extra.recolor ? (code, hex) => {
+                extra.recolor(meta.column, code, hex);
+                this.takeColor({ column: meta.column, category: meta.categories[code], color: hex });
+            } : null;
             fillLegend(legend, meta, {
                 n, hidden: this.hiddenSet(), collapsed, glass: this.glass, sel: this.selectionByGroup(),
                 onFold: () => { this.saveSettings({ legend: collapsed }); this.paintLegend(); },
                 onAll: (codes) => this.setHidden(codes),
-                onColor: colors ? (code, hex) => colors.save(meta.column, meta.categories[code], hex, this.root) : null,
+                onColor: own || (colors ? (code, hex) => colors.save(meta.column, meta.categories[code], hex, this.root) : null),
             });
             if (this.legendSec) {
                 // The section's header is the legend's title; its hide-or-show-all eye goes beside it.
@@ -4462,7 +4495,7 @@ window.ScimapEmbed = (function () {
             if (meta.kind === "category") {
                 const code = values[i];
                 const missing = code === MISSING || code >= meta.categories.length;
-                return { column: meta.column, text: missing ? "No value" : meta.categories[code],
+                return { column: meta.title || meta.column, text: missing ? meta.missingLabel || "No value" : meta.categories[code],
                          swatch: missing ? null : meta.colors[code], detail: null };
             }
             const layer = this.state.layer && this.state.column === (this.scatter && this.scatter.color) ? this.state.layer : null;
@@ -5010,7 +5043,7 @@ window.ScimapEmbed = (function () {
                         counts[v === MISSING ? meta.categories.length : v] += 1;
                     }
                     const order = Array.from(counts.keys()).filter((i) => counts[i]).sort((a, b) => counts[b] - counts[a]).slice(0, 12);
-                    body.append(h("div.sm-emb-pop-group", null, "By " + meta.column));
+                    body.append(h("div.sm-emb-pop-group", null, "By " + (meta.title || meta.column)));
                     order.forEach((i) => {
                         const name = i === meta.categories.length ? "No value" : meta.categories[i];
                         const share = counts[i] / this.selected;

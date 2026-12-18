@@ -169,6 +169,9 @@ window.ScimapUi = (function () {
      *   onChange  multi: (values, every) after a change settles; single: (value)
      *   allowEmpty  multi: an empty value means none (not every one), and
      *             choosing none is applied
+     *   wrap      a long name goes on over a second line, broken at a space (never
+     *             mid-word), for lists whose names differ only at the end (pairs of
+     *             groups); else one line and an ellipsis
      */
     /** The most rows a pick list draws at once (as scimapPicker's LIMIT); a search narrows the rest. */
     const PICK_LIMIT = 300;
@@ -216,7 +219,7 @@ window.ScimapUi = (function () {
         const undoBtn = h("button.sm-ui-link", { type: "button", hidden: true, onclick: () => back() }, icon("undo", "xs"), "Undo");
         // One row, shown only when it has something to say: "Choose at least one", and Undo.
         const foot = multiple ? h("div.sm-ui-pop-foot", { hidden: true }, hint, undoBtn) : null;
-        const node = h("div.sm-ui-picker", { role: "dialog", "aria-label": o.title },
+        const node = h("div.sm-ui-picker" + (o.wrap ? ".is-wrap" : ""), { role: "dialog", "aria-label": o.title },
             h("div.sm-ui-pop-head", null, h("strong", null, o.title), count, shut),
             search, tabs && tabs.node, actions, list, foot);
 
@@ -486,7 +489,8 @@ window.ScimapUi = (function () {
 
     // -- small pieces -------------------------------------------------------------
 
-    /** Choices sharing the width evenly, a thumb sliding to the one chosen. A choice that cannot be taken now
+    /** Choices sharing the width evenly, a thumb sliding to the one chosen; with `fit`, each choice as wide as its
+     *  own label (tabs of unlike lengths), the thumb measured to the one chosen. A choice that cannot be taken now
      *  (`disabled`: the reason, shown on hover as a disabled switch's is) stays in its place, greyed, and is
      *  skipped by the arrow keys; `setDisabled(value, reason | null)` changes that later. */
     function segmented(options) {
@@ -494,7 +498,7 @@ window.ScimapUi = (function () {
         const choices = o.choices || [];
         let value = o.value;
         const thumb = h("span.sm-ui-seg-thumb", { "aria-hidden": "true" });
-        const node = h("div.sm-ui-seg" + (o.className ? "." + o.className : ""), { role: "radiogroup", "aria-label": o.label || null }, thumb);
+        const node = h("div.sm-ui-seg" + (o.fit ? ".is-fit" : "") + (o.className ? "." + o.className : ""), { role: "radiogroup", "aria-label": o.label || null }, thumb);
         node.style.setProperty("--n", String(Math.max(1, choices.length)));
         const buttons = choices.map((c) => h("button.sm-ui-seg-opt", { type: "button", role: "radio",
             "data-tooltip": c.tip || null, "aria-label": c.icon && !c.label ? c.tip : null,
@@ -512,6 +516,16 @@ window.ScimapUi = (function () {
             if (tip) b.setAttribute("data-tooltip", tip); else b.removeAttribute("data-tooltip");
         }
         choices.forEach((c) => { if (c.disabled) setDisabled(c.value, c.disabled); });
+        // `fit`: the thumb takes the chosen choice's own place and width, read from the page.
+        function place() {
+            if (!o.fit) return;
+            const b = buttons[Math.max(0, choices.findIndex((c) => c.value === value))];
+            if (!b || !b.offsetWidth) return;
+            node.style.setProperty("--x", b.offsetLeft + "px");
+            node.style.setProperty("--w", b.offsetWidth + "px");
+        }
+        // Measured again when the control is laid out or its width changes (a badge, a narrower window).
+        if (o.fit && typeof ResizeObserver === "function") new ResizeObserver(place).observe(node);
         function choose(v, user) {
             const i = choices.findIndex((c) => c.value === v);
             if (i < 0 || (user && off(i))) return;
@@ -519,6 +533,7 @@ window.ScimapUi = (function () {
             value = v;
             node.style.setProperty("--i", String(i));
             buttons.forEach((b, k) => { b.setAttribute("aria-checked", String(k === i)); b.tabIndex = k === i ? 0 : -1; });
+            place();
             if (user && changed && o.onChange) o.onChange(v);
         }
         node.addEventListener("keydown", (e) => {

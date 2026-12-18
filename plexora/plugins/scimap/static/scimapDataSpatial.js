@@ -70,7 +70,11 @@ window.ScimapDataSpatial = (function () {
                 points: kept.points || 1 };
             if (kept.opacity) scatter.opacity = kept.opacity;
             if (kept.cmap) scatter.cmap = kept.cmap;
-            if (kept.mode === "overlay") scatter.overlay = {};
+            // Cells as dots, outlines or fills, and image or cells alone: kept as set on the map's bottom bar.
+            const look = {};
+            if (kept.mask) look.mask = kept.mask;
+            if (kept.show) look.show = kept.show;
+            if (kept.mode === "overlay") scatter.overlay = look; else scatter.overlay_off = look;
             embed = window.ScimapEmbed.create({
                 notebookId: shared.nbId, dataId: shared.dataId, theme: "light",
                 readOnly: true, outlines: true, inspect: true, dock: true, scatter,
@@ -80,6 +84,7 @@ window.ScimapDataSpatial = (function () {
                 onCmap: (cmap) => save({ cmap }),
                 imageToggle: true,
                 onImageMode: (mode) => save({ mode }),
+                onOverlay: (key, value) => { if (key === "mask" || key === "show") save({ [key]: value }); },
                 onSelection: (sel) => {
                     if (!sel || !sel.changed) return;
                     shared.setSelection(sel.count ? { rows: sel.rows, count: sel.count } : null);
