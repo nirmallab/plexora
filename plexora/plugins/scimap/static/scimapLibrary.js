@@ -24,6 +24,7 @@ window.ScimapLibrary = (function () {
         if (s < 90) return "just now";
         if (s < 3600) return Math.round(s / 60) + " min ago";
         if (s < 86400) return Math.round(s / 3600) + " h ago";
+        if (s < 86400 * 1.5) return "1 day ago";
         if (s < 86400 * 14) return Math.round(s / 86400) + " days ago";
         return new Date(t * 1000).toLocaleDateString();
     };
@@ -139,7 +140,8 @@ window.ScimapLibrary = (function () {
     function draw(ws, into, ctx) {
         const c = ctx || {};
         const count = h("span.sm-lib-count", null, "Loading…");
-        const list = h("div.project-results.project-grid.sm-lib-grid", { role: "list", "aria-label": "Notebooks" });
+        // Core's grid alone, as Projects and Figures have it (`.sm-lib-grid` is the analysis library's, wider).
+        const list = h("div.project-results.project-grid", { role: "list", "aria-label": "Notebooks" });
         const create = (id) => h("button.btn.btn-primary.open-project-create", { type: "button", id: id || null,
             onclick: () => ws.go(ws.base + "/notebook?new=1") }, h("span.fas.fa-plus"), " New notebook…");
         const empty = h("div.open-project-state", { hidden: true }, h("span.fas.fa-book.open-project-state-icon"),
@@ -188,7 +190,7 @@ window.ScimapLibrary = (function () {
             shownNow = all.filter((nb) => (!place || placeOf(nb) === place)
                 && (!q || (nb.title + " " + nameOf(nb)).toLowerCase().includes(q))).sort(sort);
             const row = Boolean(bar && bar.view === "list");
-            list.className = "project-results sm-lib-grid " + (row ? "project-list" : "project-grid");
+            list.className = "project-results " + (row ? "project-list" : "project-grid");
             list.replaceChildren(...shownNow.map((nb) => card(nb, row)));
             count.textContent = all.length === 1 ? "1 notebook" : n(all.length) + " notebooks";
             empty.hidden = Boolean(all.length);
@@ -211,13 +213,50 @@ window.ScimapLibrary = (function () {
             return h("div.project-" + kind + (on ? ".is-selected" : ""), { role: "listitem" }, tick,
                 h("a.project-" + kind + "-link", { href: ws.base + "/notebook/" + encodeURIComponent(nb.id),
                     title: nameOf(nb) + " · " + nb.title },
-                h("span.project-thumb.sm-lib-thumb", null,
-                    h("span.fas.project-thumb-icon" + (ctxOf.kind === "dataset" ? ".fa-layer-group" : ".fa-chart-simple"))),
+                thumb(ctxOf, row),
                 h("span.project-" + kind + "-name", null, nameOf(nb)),
                 h("span.project-" + kind + "-date", null, [ctxOf.name ? nb.title : null,
                     nb.steps === 1 ? "1 step" : n(nb.steps || 0) + " steps", ago(nb.updated_at)].filter(Boolean).join(" · "))),
                 h("span.project-actions", null, trash));
         };
+        /** The card's picture: the images the notebook analyses, as the Projects tab shows them (core's
+         *  `project_thumbnail`), one for a sample and up to four for a dataset, with a badge saying which.
+         *  An image that cannot be had leaves its tile out; with none, the icon is left, as core leaves it. */
+        const thumbUrl = (project) => (typeof window.plexoraUrl === "function"
+            ? window.plexoraUrl("project_thumbnail/" + encodeURIComponent(project))
+            : "/project_thumbnail/" + encodeURIComponent(project));
+        const thumb = (ctxOf, row) => {
+            const dataset = ctxOf.kind === "dataset";
+            const projects = (ctxOf.projects || []).filter(Boolean);
+            // The icon only when there is no picture: behind the tiles it shows through their seams.
+            const glyph = () => h("span.fas.project-thumb-icon" + (dataset ? ".fa-layer-group" : ".fa-chart-simple"));
+            const node = h("span.project-thumb.sm-lib-thumb");
+            const shown = projects.slice(0, row ? 1 : 4);
+            if (!shown.length) { node.classList.add("project-thumb-fallback"); node.append(glyph()); }
+            if (shown.length) {
+                const tiles = h("span.sm-lib-tiles.is-" + shown.length, { "aria-hidden": "true" });
+                shown.forEach((project) => {
+                    const img = h("img", { loading: "lazy", decoding: "async", alt: "", src: thumbUrl(project) });
+                    const tile = h("span.sm-lib-tile", null, img);
+                    // Not an inline onerror: the website's Content-Security-Policy runs none.
+                    img.addEventListener("error", () => {
+                        tile.remove();
+                        const left = tiles.children.length;
+                        if (!left) { tiles.remove(); node.classList.add("project-thumb-fallback"); node.prepend(glyph()); return; }
+                        tiles.className = "sm-lib-tiles is-" + left;
+                    });
+                    tiles.append(tile);
+                });
+                node.append(tiles);
+            }
+            if (!row) {
+                const many = projects.length;
+                node.append(h("span.sm-lib-badge", null, h("span.fas" + (dataset ? ".fa-layer-group" : ".fa-chart-simple")),
+                    h("span", null, dataset ? (many === 1 ? "1 sample" : n(many) + " samples") : "Sample")));
+            }
+            return node;
+        };
+
         if (c.crumb) c.crumb.textContent = "All notebooks";
         if (c.subtitle) c.subtitle.replaceChildren(count);
         if (c.actions) c.actions.replaceChildren(create("sm_lib_create"));

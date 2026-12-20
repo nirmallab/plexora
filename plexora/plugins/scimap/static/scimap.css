@@ -11154,7 +11154,20 @@ label.sm-start-split { cursor: pointer; justify-content: flex-start; }
 .sm-lib-modals.is-dark .sm-dialog-foot { background: var(--surface-2); border-top-color: var(--border-subtle); }
 .sm-lib { display: flex; flex-direction: column; width: 100%; }
 .sm-lib-hint { color: var(--text-muted); font-size: 13px; margin: 0 0 12px; }
-.sm-lib-thumb .project-thumb-icon { font-size: 26px; }
+/* A notebook card's picture on the Samples page: the images it analyses (core's project thumbnails), one for a
+   sample, up to four for a dataset, hairline-split; the icon behind shows only when none can be had. */
+.sm-lib-tiles { background: var(--border-subtle); display: grid; gap: 1px; inset: 0; position: absolute; }
+.sm-lib-tiles.is-2 { grid-template-columns: 1fr 1fr; }
+.sm-lib-tiles.is-3, .sm-lib-tiles.is-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.sm-lib-tiles.is-3 .sm-lib-tile:first-child { grid-row: span 2; }
+.sm-lib-tile { background: var(--surface-2); min-height: 0; min-width: 0; overflow: hidden; position: relative; }
+/* What the notebook is about, over the picture's corner, legible on any image. */
+.sm-lib-badge {
+    align-items: center; backdrop-filter: blur(4px); background: rgba(16, 20, 28, 0.62); border-radius: 999px; bottom: 8px;
+    color: #ffffff; display: inline-flex; font-size: 11px; font-weight: 600; gap: 5px; left: 8px; line-height: 1;
+    padding: 4px 8px; pointer-events: none; position: absolute;
+}
+.sm-lib-badge .fas { font-size: 10px; opacity: 0.85; }
 /* The delete dialog (scimapLibrary.js confirmDelete): a red badge and the notebook named, what always goes,
    a card per extra choice (its data, other notebooks on the same data), and a foot that says it is final.
    Token-driven, so it wears the page it opens on (wearPage) as well as the notebook's own. */
