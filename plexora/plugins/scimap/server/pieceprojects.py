@@ -34,6 +34,7 @@ scale they were set on and the piece's footprint; a piece made again under that 
 from __future__ import annotations
 
 import logging
+import os
 import tempfile
 import threading
 from pathlib import Path
@@ -300,6 +301,166 @@ def _hull(table, x, y, scale):
         return None
 
 
+#: A piece project's tissue: the box of its cells in its image's pixels, `[x0, y0, x1, y1]`, in the project's
+#: record. Every piece project shows its whole image (it is a copy of the image's project), so without it
+#: the viewer opens on every piece of the slide; with it, on this one (client services/tissueFrame.js
+#: `knownBox`, scimapTissue.js). Four numbers in config.json: /config carries it to the viewer with no
+#: request of its own, and nothing is read when a viewer opens.
+BOX = "tissueBox"
+
+#: The share of cells at each edge the box leaves out: a stray detection far off the piece would otherwise
+#: frame the glass between it and the tissue. The viewer adds a margin round the box.
+_BOX_TRIM = 0.001
+
+
+def _box(table, x, y, scale):
+    """`[x0, y0, x1, y1]` of a piece's cells in its image's pixels, or None. Two columns, scanned."""
+    import polars as pl
+
+    try:
+        lazy = pl.scan_csv(str(table)).select(pl.col(x).cast(pl.Float64), pl.col(y).cast(pl.Float64)).drop_nulls()
+        row = lazy.select(
+            pl.col(x).quantile(_BOX_TRIM).alias("x0"), pl.col(x).quantile(1 - _BOX_TRIM).alias("x1"),
+            pl.col(y).quantile(_BOX_TRIM).alias("y0"), pl.col(y).quantile(1 - _BOX_TRIM).alias("y1"),
+        ).collect().row(0, named=True)
+        x0, x1, y0, y1 = (float(row[k]) for k in ("x0", "x1", "y0", "y1"))
+    except Exception:  # noqa: BLE001 -- no box: the viewer frames the whole image, as before
+        return None
+    box = [x0 * scale[0], y0 * scale[1], x1 * scale[0], y1 * scale[1]]
+    if not all(v == v and abs(v) != float("inf") for v in box) or box[2] <= box[0] or box[3] <= box[1]:
+        return None
+    return [round(v, 1) for v in box]
+
+
+def _set_box(project, box) -> None:
+    """Put `box` on `project`'s record (None takes it off). Never raises."""
+    from dataclasses import replace
+
+    from plexora.server.models.project import Project
+
+    def change(record):
+        if record.extra.get(BOX) == box:
+            return record
+        extra = {k: v for k, v in record.extra.items() if k != BOX}
+        return replace(record, extra={**extra, BOX: box} if box else extra)
+
+    try:
+        Project.mutate(project, change)
+    except Exception:  # noqa: BLE001 -- the piece opens on its whole image; said in the log
+        log.warning("the tissue box of %s was not recorded", project, exc_info=True)
+
+
+def recorded_box(project):
+    """The tissue box on `project`'s record, or None (no box, or no such project)."""
+    from plexora.server.models.project import Project
+
+    try:
+        found = Project.find(project)
+    except Exception:  # noqa: BLE001
+        return None
+    return (found.extra or {}).get(BOX) if found is not None else None
+
+
+def frame_pieces(made, work, x, y, *, only_missing=False) -> dict:
+    """Record each piece project's tissue box (`BOX`). `made`: `{image project: [(piece project, its
+    table)]}`. Returns `{piece project: box}`. Never raises."""
+    out = {}
+    for parent, pieces in (made or {}).items():
+        try:
+            scale = _pixel_scale(work, parent)
+        except Exception:  # noqa: BLE001
+            scale = None
+        if not scale:
+            continue
+        for name, table in pieces:
+            if only_missing and recorded_box(name):
+                continue
+            box = _box(table, x, y, scale)
+            if box:
+                _set_box(name, box)
+                out[name] = box
+    return out
+
+
+def _frame_missing(document, work) -> dict:
+    """`frame_pieces` for those of a notebook's piece projects with no box yet: two columns of each piece's
+    table. Returns `{piece project: box}`. Never raises."""
+    try:
+        from plexora import api
+
+        renamed = {str(k): str(v) for k, v in ((work or {}).get("image_pieces") or {}).items()}
+        projects = {str(k): str(v) for k, v in ((work or {}).get("piece_projects") or {}).items()
+                    if str(k) in renamed}
+        if not projects:
+            return {}
+        parents = parents_of(document, work, {renamed[p] for p in projects})
+        made = {}
+        for piece, name in projects.items():
+            parent = parents.get(renamed[piece])
+            if not parent or parent == name or recorded_box(name):
+                continue
+            try:
+                info = api.project_info(name)
+            except Exception:  # noqa: BLE001 -- a piece project deleted
+                continue
+            if info.get("src") and info.get("type") == "csv":
+                made.setdefault(parent, []).append((name, info["src"]))
+        if not made:
+            return {}
+        x, y = work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"
+        return frame_pieces(made, work, x, y, only_missing=True)
+    except Exception:  # noqa: BLE001 -- the pieces open on their whole image; said in the log
+        log.warning("the piece projects' tissue boxes were not recorded", exc_info=True)
+        return {}
+
+
+def _frame_later(document, work) -> None:
+    """`_frame_missing` off the request (opening a notebook)."""
+    threading.Thread(target=_frame_missing, args=(document, work), name="plexora-piece-boxes",
+                     daemon=True).start()
+
+
+def frame_every_notebook() -> dict:
+    """`_frame_missing` for every notebook's pieces: the pieces split before boxes were recorded
+    (2026-12-20), which the viewer would otherwise open on their whole slide until their notebook was
+    opened. Each notebook's record is read, never its data; a piece with a box is skipped. Never raises."""
+    from plexora.plugins.scimap.server import store
+
+    out = {}
+    try:
+        for row in store.list_all():
+            try:
+                document = store.load(row["id"])
+            except Exception:  # noqa: BLE001 -- a damaged notebook
+                continue
+            work = document.get("working") or {}
+            if work.get("piece_projects"):
+                out.update(_frame_missing(document, work))
+    except Exception:  # noqa: BLE001
+        log.warning("the piece projects' tissue boxes were not recorded", exc_info=True)
+    return out
+
+
+_FRAMED_ONCE = threading.Lock()
+_framed = False
+
+
+def frame_once() -> None:
+    """`frame_every_notebook`, once a process, on a thread of its own: called on the server's first request
+    (routes.py), so the sweep is done before a viewer asks for /config. Not under pytest, whose tests point
+    the data root at a folder of their own after the app has started."""
+    global _framed
+    if _framed:
+        return
+    with _FRAMED_ONCE:
+        if _framed:
+            return
+        _framed = True
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    threading.Thread(target=frame_every_notebook, name="plexora-piece-boxes", daemon=True).start()
+
+
 def share_regions(made, work, x, y) -> dict:
     """Leave each region copied from an image on the pieces it lies on (owner, 2026-12-17: regions drawn in
     the viewer before the pieces were found must reach them, once each). Every piece project is a copy of its
@@ -470,6 +631,7 @@ def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
         except Exception:  # noqa: BLE001 -- the split stands; the piece stays on its image's project
             log.warning("no viewer project made for %s", piece, exc_info=True)
     share_regions(by_parent, work, x_column, y_column)
+    frame_pieces(by_parent, work, x_column, y_column)
     if made:
         try:
             _dataset_for(document, made)
@@ -622,6 +784,7 @@ def mark_once(document, work) -> None:
         projects = {str(k): str(v) for k, v in ((work or {}).get("piece_projects") or {}).items() if str(k) in renamed}
         if projects:
             mark_split(document, work, renamed, projects)
+            _frame_later(document, work)
     except Exception:  # noqa: BLE001 -- unmarked until the split is applied again; said in the log
         log.warning("the originals of notebook %s were not marked split", key, exc_info=True)
 

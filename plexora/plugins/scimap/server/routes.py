@@ -48,6 +48,17 @@ def _website_notice():
     return feature("scimap.workspace")
 
 
+@scimap_bp.before_app_request
+def _frame_pieces_once():
+    """A piece split before its tissue box was recorded gets one on the server's first request, whatever
+    page that is: the viewer opens a piece on its own tissue without its notebook being opened first
+    (owner, 2026-12-20). A flag check after the first; the sweep runs on a thread of its own."""
+    if not _on_the_website():
+        from plexora.plugins.scimap.server import pieceprojects
+
+        pieceprojects.frame_once()
+
+
 @scimap_bp.before_request
 def _desktop_only():
     if _on_the_website() and request.path.startswith(f"{PLUGIN.url_prefix}/api/"):

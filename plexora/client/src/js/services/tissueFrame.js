@@ -31,6 +31,14 @@
  *   box(planes)          -> {x, y, width, height} fractions of the image, or null
  *   loadPlane(url)       -> {data, width, height}: one overview, one byte a pixel
  *   attach(viewer, opts) -> the first view framed on the tissue, once it is found
+ *
+ * A KNOWN BOX FIRST. A project that is one piece of a slide (the SCIMAP
+ * notebook's Separate samples) shows the whole slide, and the overview finds
+ * every piece on it. Its record carries its own cells' box instead
+ * (config.tissueBox, image pixels, written when the piece was made: scimap
+ * server/pieceprojects.py BOX), and that is framed at once -- before the first
+ * tiles are asked for, so only the piece's tiles are -- with nothing read.
+ * Zooming out still shows the whole slide.
  */
 (function (global) {
     "use strict";
@@ -317,6 +325,7 @@
      *   viewTransform  the view's ViewTransform (setHomeBox, homeTarget)
      *   datasource     the project's datasource name
      *   imageKind      config.image_kind; only a channel stack is read
+     *   knownBox       config.tissueBox, [x0, y0, x1, y1] image pixels: framed at once, nothing read
      *   channels()     full names of the channels on screen (may be empty)
      *   channelName(srcIdx) the full name of a world item's channel
      *   loadPlane(url, signal) overview loader (tests); loadPlane above by default
@@ -325,8 +334,68 @@
      *   timer(fn, ms)  setTimeout (tests)
      * Returns a promise of the box in viewport coordinates, or null.
      */
+    /** `[x0, y0, x1, y1]` in image pixels as {x0, y0, x1, y1}, or null when unusable. */
+    function usableBox(box) {
+        if (!Array.isArray(box) || box.length !== 4) return null;
+        const [x0, y0, x1, y1] = box.map(Number);
+        if (![x0, y0, x1, y1].every(Number.isFinite) || x1 <= x0 || y1 <= y0) return null;
+        return { x0, y0, x1, y1 };
+    }
+
+    /**
+     * Home on a box already known, in image pixels: set as soon as the first
+     * item is in the world, and gone to at once, with no glide -- it is the
+     * first view, not a correction of one. Not over a view something else
+     * has set meanwhile (a launch's region, a bookmark): then only Home goes
+     * there. A box that is most of the image frames nothing new: home stays.
+     */
+    function frameKnown(viewer, viewTransform, known, defer) {
+        const world = viewer.world;
+        return new Promise((resolve) => {
+            const go = () => {
+                const item = world.getItemAt(0);
+                const size = item?.source?.dimensions;
+                if (!size || !(size.x > 0) || !(size.y > 0)) {
+                    resolve(null);
+                    return;
+                }
+                const x0 = Math.max(0, known.x0);
+                const y0 = Math.max(0, known.y0);
+                const x1 = Math.min(size.x, known.x1);
+                const y1 = Math.min(size.y, known.y1);
+                const width = x1 - x0;
+                const height = y1 - y0;
+                if (!(width > 0) || !(height > 0) || width * height >= MAX_COVER * size.x * size.y) {
+                    resolve(null);
+                    return;
+                }
+                const margin = MARGIN * Math.max(width, height);
+                const left = Math.max(0, x0 - margin);
+                const top = Math.max(0, y0 - margin);
+                const rect = item.imageToViewportRectangle(left, top,
+                    Math.min(size.x, x1 + margin) - left, Math.min(size.y, y1 + margin) - top);
+                // The image's own home, where OpenSeadragon has just put the
+                // view: anywhere else, something chose that view.
+                const natural = viewTransform._homeTarget?.(null) || null;
+                const untouched = !natural || sameView(natural, viewOf(viewer.viewport));
+                viewTransform.setHomeBox(rect);
+                if (untouched) viewer.viewport.goHome(true);
+                resolve(rect);
+            };
+            if (world.getItemCount() > 0) {
+                defer(go);
+                return;
+            }
+            const onAdd = () => {
+                world.removeHandler("add-item", onAdd);
+                defer(go);
+            };
+            world.addHandler("add-item", onAdd);
+        });
+    }
+
     function attach(viewer, {
-        viewTransform, datasource, imageKind = "", channels = () => [], channelName = () => null,
+        viewTransform, datasource, imageKind = "", knownBox = null, channels = () => [], channelName = () => null,
         loadPlane: load = (url, signal) => loadPlane(url, undefined, signal),
         defer = (fn) => global.setTimeout(fn, 0),
         now = () => Date.now(),
@@ -334,6 +403,15 @@
     } = {}) {
         const world = viewer?.world;
         if (!world || !viewTransform?.setHomeBox || !datasource) return Promise.resolve(null);
+        // Known: any kind of image, and no overview read. A box that frames
+        // nothing new falls back to finding the tissue, as without one.
+        const known = usableBox(knownBox);
+        if (known) {
+            return frameKnown(viewer, viewTransform, known, defer).then((rect) => rect || fromOverview());
+        }
+        return fromOverview();
+
+        function fromOverview() {
         if (["brightfield", "rgb", "blank"].includes(imageKind)) return Promise.resolve(null);
         return new Promise((resolve) => {
             let landedAt = 0;
@@ -423,9 +501,10 @@
             };
             world.addHandler("add-item", onAdd);
         });
+        }
     }
 
-    const TissueFrame = { box, loadPlane, attach, overviewUrl };
+    const TissueFrame = { box, loadPlane, attach, overviewUrl, usableBox };
     global.PlexoraTissueFrame = TissueFrame;
     if (typeof module !== "undefined" && module.exports) {
         module.exports = TissueFrame;

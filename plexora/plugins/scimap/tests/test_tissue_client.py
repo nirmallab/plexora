@@ -251,3 +251,52 @@ def test_the_overlay_spec_decides_the_mask_the_image_and_the_dots():
     assert got["dots"]["seen"][-1] == ["mask", "none"] and got["dots"]["dots"] == ""
     assert ["image", False] in got["cells"]["seen"], "Cells only: no channel tile"
     assert got["image"]["seen"][-1] == ["mask", "none"] and got["image"]["dots"] == "hidden", "the image alone"
+
+
+def test_a_map_of_one_piece_of_a_slide_opens_on_that_piece():
+    """A sample separated from a slide of several shows its whole image (owner, 2026-12-20): the map's home is
+    its cells' part of it, read off the points the map already holds, with a margin; a map whose cells cover
+    the image (or most of it) keeps the whole image, as before. Nothing is fetched to know it."""
+    got = node("""
+        const plain = globalThis.OpenSeadragon;
+        globalThis.OpenSeadragon = Object.assign(function (o) {
+            const v = plain(o);
+            v.viewport.fitBounds = (r, now) => log("fitBounds", r, now);
+            const add = v.addTiledImage;
+            v.addTiledImage = function (opts) {
+                const success = opts.success;
+                return add.call(this, Object.assign({}, opts, { success: (e) => {
+                    e.item.imageToViewportRectangle = (x, y, w, h) => ({ x, y, w, h });
+                    success(e);
+                } }));
+            };
+            return v;
+        }, plain);
+        const homes = () => calls.filter((c) => c[0] === "fitBounds" || c[0] === "goHome");
+        const run = async (bounds) => {
+            calls.length = 0;
+            const cells = Object.assign({}, gl, { bounds });
+            const before = fetches;
+            const layer = T.create({ host, frame, gl: () => cells, tileUrl: () => "t", labelUrl: () => "m" });
+            await settle();
+            const opened = homes();
+            calls.length = 0;
+            layer.camera.fit(true);
+            return { opened, calls: homes(), fetches: fetches - before };
+        };
+        // frame: 2000 x 1000 pixels, pixel = 2 * value + (100, 50).
+        const piece = await run([50, 250, 25, 175]);       // pixels x 200..600, y 100..400
+        const whole = await run([-50, 950, -25, 475]);     // every pixel
+        const none = await run(null);
+        console.log(JSON.stringify({ piece, whole, none }));
+    """)
+    fit = got["piece"]["calls"]
+    assert fit and fit[-1][0] == "fitBounds", fit
+    rect = fit[-1][1]
+    # 6% of the cells' larger side (400 px) round them: 24 px.
+    assert rect == {"x": 176, "y": 76, "w": 448, "h": 348}
+    assert fit[-1][2] is False, "fit(true) animates"
+    assert got["piece"]["opened"] == [["fitBounds", rect, True]], "the map opens there, at once"
+    assert got["piece"]["fetches"] == 0
+    assert got["whole"]["calls"][-1][0] == "goHome"
+    assert got["none"]["calls"][-1][0] == "goHome"

@@ -206,6 +206,11 @@ def _thumbnail_key(name):
         return ''
     image = project.image
     parts = [str(image.src or ''), image.pyramid, image.kind, image.index]
+    # A split piece's card is cut to its tissue (data_model._crop_to_tissue):
+    # a box recorded or changed later must redraw it.
+    box = (project.extra or {}).get('tissueBox')
+    if box:
+        parts.append(list(box))
     binding = project.resource('image')
     if binding is not None and binding.is_node:
         parts += [binding.node, binding.resource_id, dict(binding.fingerprint or {})]

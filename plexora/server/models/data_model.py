@@ -5623,12 +5623,48 @@ def generate_thumbnail(datasource_name, max_size=320):
             rgb=project.image.kind == IMAGE_TYPE_BRIGHTFIELD, index=project.image.index)
     if array is None:
         return None
+    array = _crop_to_tissue(array, project)
 
     image = _thumbnail_image(array)
     image.thumbnail((max_size, max_size))
     file_object = io.BytesIO()
     image.save(file_object, 'WEBP', quality=85, method=6)
     return file_object.getvalue(), 'image/webp'
+
+
+#: How much of a project's image its tissue box (`tissueBox`, recorded for a
+#: split piece -- plugins/scimap/server/pieceprojects.py) may cover and still
+#: be worth a crop, and the margin round it as a share of its larger side. The
+#: viewer's own framing uses the same two (client services/tissueFrame.js), so
+#: the card shows what the viewer opens on.
+_TISSUE_MAX_COVER = 0.9
+_TISSUE_MARGIN = 0.06
+
+
+def _crop_to_tissue(array, project):
+    """`array` (a coarse level of the whole image, `(y, x)` or `(y, x, 3)`)
+    cut to the project's tissue box with a margin, or `array` unchanged when
+    there is no box, no recorded image size, or the box is most of the image.
+    A slice of what is already in hand: nothing more is read."""
+    box = (project.extra or {}).get('tissueBox')
+    width, height = project.image.width, project.image.height
+    if not box or not width or not height or len(box) != 4:
+        return array
+    try:
+        x0, y0, x1, y1 = (float(v) for v in box)
+    except (TypeError, ValueError):
+        return array
+    x0, y0 = max(0.0, x0), max(0.0, y0)
+    x1, y1 = min(float(width), x1), min(float(height), y1)
+    if x1 <= x0 or y1 <= y0 or (x1 - x0) * (y1 - y0) >= _TISSUE_MAX_COVER * width * height:
+        return array
+    pad = _TISSUE_MARGIN * max(x1 - x0, y1 - y0)
+    sx, sy = array.shape[1] / width, array.shape[0] / height
+    left, right = int(max(0.0, x0 - pad) * sx), int(min(float(width), x1 + pad) * sx + 0.999)
+    top, bottom = int(max(0.0, y0 - pad) * sy), int(min(float(height), y1 + pad) * sy + 0.999)
+    if right - left < 2 or bottom - top < 2:
+        return array
+    return array[top:bottom, left:right]
 
 
 #: The `imageData` key a blank frame's tiles are requested under. There is no

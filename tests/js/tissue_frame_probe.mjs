@@ -407,7 +407,59 @@ async function attachCases() {
     check("and quick", ms < 1000, { ms });
 }
 
-attachCases().then(() => {
+// -- a box already known (one piece of a slide: config.tissueBox) ------------
+
+async function knownCases() {
+    const natural = { center: { x: 0.5, y: 0.1 }, zoom: 1 };
+    const transform = (boxes) => ({ setHomeBox: (rect) => boxes.push(rect), _homeTarget: () => natural });
+    {
+        const viewer = makeViewer();
+        const boxes = [];
+        const urls = [];
+        const done = TF.attach(viewer, {
+            viewTransform: transform(boxes), datasource: "piece", imageKind: "brightfield",
+            knownBox: [2000, 100, 2600, 500],
+            loadPlane: async (url) => { urls.push(url); return strip; },
+        });
+        viewer.world.add(channelItem(0));
+        const rect = await done;
+        check("a known box is home at once, no overview read",
+            boxes.length === 1 && urls.length === 0 && rect === boxes[0], { boxes, urls });
+        check("...with a margin round it, in viewport coordinates",
+            rect && rect.x < 2000 / 4000 && rect.x > 1900 / 4000 && rect.x + rect.width > 2600 / 4000
+            && rect.y < 100 / 4000, { rect });
+        check("...gone to at once, not glided to", viewer.calls.goHome.length === 1 && viewer.calls.goHome[0] === true,
+            viewer.calls.goHome);
+        check("...for any kind of image (brightfield here)", boxes.length === 1);
+    }
+    {
+        const viewer = makeViewer({ items: [channelItem(0)] });
+        viewer.state.center = { x: 0.2, y: 0.05 };   // a launch's region, set before
+        const boxes = [];
+        await TF.attach(viewer, { viewTransform: transform(boxes), datasource: "piece", knownBox: [2000, 100, 2600, 500] });
+        check("a view something else set is kept; only Home goes to the box",
+            boxes.length === 1 && viewer.calls.goHome.length === 0, viewer.calls.goHome);
+    }
+    {
+        const viewer = makeViewer({ items: [channelItem(0)] });
+        const boxes = [];
+        const urls = [];
+        const c = clock();
+        const result = await TF.attach(viewer, { viewTransform: transform(boxes), datasource: "piece",
+                                                 now: c.now, timer: c.timer,
+                                                 knownBox: [0, 0, 3990, 800], channelName: () => "DNA",
+                                                 loadPlane: async (url) => { urls.push(url); return strip; } });
+        check("a box that is most of the image falls back to finding the tissue, as without one",
+            urls.length === 1 && boxes.length === 1 && result === boxes[0], { result, boxes, urls });
+    }
+    {
+        check("a box that is not four numbers is not used",
+            TF.usableBox([1, 2, 3]) === null && TF.usableBox([5, 5, 1, 9]) === null
+            && TF.usableBox(["a", 0, 1, 1]) === null && TF.usableBox(null) === null);
+    }
+}
+
+attachCases().then(knownCases).then(() => {
     process.stderr.write(JSON.stringify({ checked, failures }, null, 2));
     process.exitCode = failures.length ? 1 : 0;
 }, (error) => {

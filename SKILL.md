@@ -6978,13 +6978,34 @@ deliberately left out and what should be built next.
   (`views/labelGpu.js` compiles it against `vert.glsl`, unchanged). The live
   label shader, unlike `frag.glsl`'s own `u_tile_fmt == 32` branch, which
   stays dead — see "Validating rendering changes".
+- `services/tissueFrame.js` — the viewer's opening view (home). A project with
+  a `tissueBox` (`[x0, y0, x1, y1]` image pixels in its record's `extra`,
+  flattened into `/config`) is framed on that box with a 6% margin before any
+  tile is asked for (`knownBox`); otherwise Otsu on the overview frames the
+  tissue, else the whole image. A box covering ≥90% of the image is ignored.
+  Only a split piece project records one (`plugins/scimap/server/pieceprojects.py`
+  `frame_pieces`, at the split; a piece split before 2026-12-20 gets one from
+  `frame_once`, a background sweep of every notebook on the server's first
+  request -- `routes.py` `_frame_pieces_once`, skipped under pytest -- and from
+  `_frame_later` when its notebook opens), from two columns of its own CSV. Nothing reads a
+  mask or a table when a viewer opens (owner, 2026-12-20: speed over
+  accuracy). The notebook maps (`scimapTissue.js` `cellsRect`) frame on the
+  cell layer's `bounds` already in memory, and the project card
+  (`data_model._crop_to_tissue`, `/project_thumbnail` keyed on the box) is cut
+  to the same box.
 - `pluginRegistry.js` — `window.Plexora.registerPlugin`, the client half of the
   plugin contract. Documents two optional hooks, `captureCarryState()` /
   `applyCarryState(state)`, for a panel that has something worth carrying to
   the next sample in a dataset (see `services/carryOver.js`). Core names no
-  plugin; gating, cell_explorer and transcripts implement the pair, roi and
-  figure_builder deliberately do not, since their state (a region's geometry,
-  a capture) is inherently about one image. Also documents an optional `help:
+  plugin; gating, cell_explorer, transcripts and roi implement the pair. roi
+  carries only its category names and colours, never regions. No ROI category
+  is stored without an ROI (owner, 2026-12-20): one made in the panel, the
+  default, or a carried one is provisional (`RoiStore.addProvisional`) until
+  its first region (`RoiStore.materialise`, `category.create` with
+  `if_missing`); one left empty, or saved empty before, goes with
+  `category.delete` `orphans: "if_empty"` (`RoiStore.tidy`), which the server
+  applies only if no image of the project uses it. figure_builder does not carry,
+  since a capture is inherently about one image. Also documents an optional `help:
   {summary, notes?, shortcuts?: [{keys, label}]}` — core draws the `?` and the
   modal (`toolLoader.js`'s `attachHelp`, `views/pluginHelp.js`) and adds the
   open/close chord row itself, so a plugin writes only the descriptor. Gating

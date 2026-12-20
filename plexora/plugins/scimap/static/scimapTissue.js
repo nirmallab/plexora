@@ -239,6 +239,11 @@ window.ScimapTissue = (function () {
 
     // -- one map's image layer ------------------------------------------------------------------------------------
 
+    //: A piece whose cells cover more than this share of the image is the image: home frames it all.
+    const PIECE_MAX_COVER = 0.9;
+    //: The margin round a piece's cells, a share of their larger side (the main viewer's tissueFrame.js MARGIN).
+    const PIECE_MARGIN = 0.06;
+
     function create(options) {
         const o = options || {};
         const OSD = window.OpenSeadragon;
@@ -440,6 +445,32 @@ window.ScimapTissue = (function () {
             if (o.onView) o.onView(per);
         }
 
+        /** The cells' part of the image, as a viewport rectangle with a margin, or null: what home frames when the
+         *  map's cells are one piece of the image (a sample separated from a slide of several), not most of it.
+         *  Read off the points the map already holds (the cell layer's `bounds`): nothing is fetched or scanned.
+         *  Zooming out still shows the whole image; without such a piece, home is the whole image, as before. */
+        function cellsRect() {
+            const gl = o.gl && o.gl();
+            const b = gl && gl.n > 0 ? gl.bounds : null;
+            if (!frameItem || !b || !frame.transform) return null;
+            const [ax, bx, ay, by] = frame.transform;
+            const xs = [ax * b[0] + bx, ax * b[1] + bx], ys = [ay * b[2] + by, ay * b[3] + by];
+            const x0 = Math.max(0, Math.min(xs[0], xs[1])), x1 = Math.min(W, Math.max(xs[0], xs[1]));
+            const y0 = Math.max(0, Math.min(ys[0], ys[1])), y1 = Math.min(H, Math.max(ys[0], ys[1]));
+            const w = x1 - x0, h = y1 - y0;
+            if (!(w > 0 && h > 0) || !Number.isFinite(w * h) || w * h >= PIECE_MAX_COVER * W * H) return null;
+            const m = PIECE_MARGIN * Math.max(w, h);
+            const left = Math.max(0, x0 - m), top = Math.max(0, y0 - m);
+            return frameItem.imageToViewportRectangle(left, top, Math.min(W, x1 + m) - left, Math.min(H, y1 + m) - top);
+        }
+
+        /** Home: the cells' piece when they are one (cellsRect), else the whole image. */
+        function home(immediately) {
+            const rect = cellsRect();
+            if (rect) viewer.viewport.fitBounds(rect, immediately);
+            else viewer.viewport.goHome(immediately);
+        }
+
         function capZoom() {
             if (!viewer) return;
             const width = viewer.viewport.getContainerSize().x || 1;
@@ -460,7 +491,7 @@ window.ScimapTissue = (function () {
                     if (destroyed) return;
                     frameItem = e.item;
                     capZoom();
-                    viewer.viewport.goHome(true);
+                    home(true);
                     resolve();
                 },
                 error: () => resolve(),
@@ -514,7 +545,7 @@ window.ScimapTissue = (function () {
             },
             fit(animate) {
                 if (!viewer) return;
-                viewer.viewport.goHome(!animate);
+                home(!animate);
             },
             /** Centre a point of the data (the map's units) at `zoom` screen pixels per image pixel. */
             focusData(x, y, perPixel) {

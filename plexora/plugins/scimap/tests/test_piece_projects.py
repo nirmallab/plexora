@@ -369,3 +369,71 @@ def test_repair_moves_a_pieces_own_gates_with_its_scale(library):
     assert Project.load(piece).log_transformed and "features" in Project.load(piece).confirmed
     assert model.active_gates(api.project_data(piece))["CD3"][0] == pytest.approx(np.log1p(400.0), rel=1e-4)
     assert pieceprojects.repair({piece: parent}) == {}                 # confirmed now: left alone
+
+
+def test_each_piece_project_records_the_box_of_its_cells_for_the_viewer_to_open_on(library):
+    """Every piece project shows its whole image, so it records where its own cells are (owner, 2026-12-20:
+    the viewer opened on every piece of the slide). Four numbers in its record, which /config carries."""
+    parent, frame = _parent(library)
+    # Two pieces apart on the image: s1 on the left, s2 on the right.
+    frame.loc[:119, "X_centroid"] = np.linspace(10, 200, 120)
+    frame.loc[120:, "X_centroid"] = np.linspace(300, 490, 180)
+    path = _working(library, frame)
+    renamed = {"img_s1": "img", "img_s2": "img"}
+    document = {"context": {"kind": "dataset", "name": "Run", "projects": [parent]}}
+    work = {"path": str(path), "images": ["img_s1", "img_s2"], "image_pieces": renamed, "image_column": "imageid",
+            "cell_column": "CellID", "x_column": "X_centroid", "y_column": "Y_centroid",
+            "image_counts": {"img_s1": 120, "img_s2": 180}}
+    made = pieceprojects.make(document, work, renamed)
+    for piece, cells in (("img_s1", frame.iloc[:120]), ("img_s2", frame.iloc[120:])):
+        box = pieceprojects.recorded_box(made[piece])
+        assert box is not None and len(box) == 4
+        assert box[0] == pytest.approx(cells["X_centroid"].min(), abs=1.0)
+        assert box[2] == pytest.approx(cells["X_centroid"].max(), abs=1.0)
+        assert box[1] == pytest.approx(cells["Y_centroid"].min(), abs=2.0)
+        assert box[3] == pytest.approx(cells["Y_centroid"].max(), abs=2.0)
+        assert plexora.get_config()[made[piece]][pieceprojects.BOX] == box     # what the viewer reads
+    assert pieceprojects.recorded_box(parent) is None                  # the image's own project: whole
+
+    # A piece made before boxes were recorded gets one when its notebook is next opened; one it has is kept.
+    pieceprojects._set_box(made["img_s1"], None)
+    pieceprojects._set_box(made["img_s2"], [1.0, 2.0, 3.0, 4.0])
+    table = {p: api.project_info(n)["src"] for p, n in made.items()}
+    done = pieceprojects.frame_pieces({parent: [(made[p], table[p]) for p in made]}, work,
+                                      "X_centroid", "Y_centroid", only_missing=True)
+    assert set(done) == {made["img_s1"]}
+    assert pieceprojects.recorded_box(made["img_s1"])
+    assert pieceprojects.recorded_box(made["img_s2"]) == [1.0, 2.0, 3.0, 4.0]
+
+    # The same off the request, as opening the notebook runs it.
+    import time
+
+    pieceprojects._set_box(made["img_s1"], None)
+    pieceprojects._frame_later(document, {**work, "piece_projects": made})
+    for _ in range(100):
+        if pieceprojects.recorded_box(made["img_s1"]):
+            break
+        time.sleep(0.05)
+    assert pieceprojects.recorded_box(made["img_s1"])
+
+    # Every notebook's pieces at once, as the server's first request runs it: no notebook opened first.
+    from plexora.plugins.scimap.server import store
+
+    pieceprojects._set_box(made["img_s1"], None)
+    store.create({**document, "title": "Split", "working": {**work, "piece_projects": made}})
+    assert set(pieceprojects.frame_every_notebook()) == {made["img_s1"]}
+    assert pieceprojects.recorded_box(made["img_s1"])
+    assert pieceprojects.frame_every_notebook() == {}                           # nothing left to do
+
+
+def test_a_box_is_none_for_a_table_it_cannot_read(tmp_path):
+    bad = tmp_path / "t.csv"
+    bad.write_text("X_centroid,Y_centroid\n")
+    assert pieceprojects._box(bad, "X_centroid", "Y_centroid", (1.0, 1.0)) is None
+    assert pieceprojects._box(tmp_path / "missing.csv", "X_centroid", "Y_centroid", (1.0, 1.0)) is None
+    one = tmp_path / "one.csv"
+    one.write_text("X_centroid,Y_centroid\n5,5\n")
+    assert pieceprojects._box(one, "X_centroid", "Y_centroid", (1.0, 1.0)) is None          # no extent
+    two = tmp_path / "two.csv"
+    two.write_text("X_centroid,Y_centroid\n5,10\n15,30\n")
+    assert pieceprojects._box(two, "X_centroid", "Y_centroid", (2.0, 0.5)) == pytest.approx([10, 5, 30, 15], abs=0.2)

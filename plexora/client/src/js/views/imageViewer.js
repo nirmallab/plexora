@@ -690,6 +690,8 @@ class ImageViewer {
             viewTransform: this.viewTransform,
             datasource: window.flaskVariables?.datasource || "",
             imageKind: this.config?.image_kind || "",
+            // One piece of a slide: its own cells' box, framed before any tile is asked for.
+            knownBox: this.config?.tissueBox || null,
             channels: () => this.getActiveLegendChannels().map((slot) =>
                 this.dataLayer?.getFullChannelName ? this.dataLayer.getFullChannelName(slot.name) : slot.name),
             channelName: (srcIdx) => this.config?.imageData?.[srcIdx]?.fullname || null,
