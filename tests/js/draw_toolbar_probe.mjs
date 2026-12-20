@@ -15,10 +15,10 @@
  *     back, to whatever was in hand before (nothing, on a fresh panel);
  *     folded away, they are inert, out of the tab order;
  *   - a tool on the bar becoming magic select's tool;
- *   - the MODES (what a mark does) as a separate strip of words -- "New ROI",
- *     "Add to <ROI>", "Remove from <ROI>" -- under the bar (or in the owner's
- *     `modeHost`), shown only while the drawer is open; with no target, Add
- *     and Remove named for no ROI, aria-disabled and deaf to clicks; a mode
+ *   - the MODES (what a mark does) as a separate strip of words -- "Add",
+ *     "Extend", "Subtract" (the ROI in their tooltip) -- under the bar (or in the owner's
+ *     `modeHost`), shown only while the drawer is open; with no target, Extend
+ *     and Subtract aria-disabled and deaf to clicks; a mode
  *     clicked becoming magic select's mode;
  *   - a magicBars() handle speaking only for its owner; busy on the wand;
  *   - each button's name under the bar, never a system tooltip;
@@ -299,7 +299,7 @@ check("the modes are a strip of words under the bar, shown while the drawer is o
     assert.equal(strip.hidden, false);
     assert.equal(strip.classList.contains("is-under-bar"), true);
     assert.equal(toolbar.root.classList.contains("has-mode-strip"), true);
-    assert.deepEqual(strip.children.map((b) => b.dataset.mode), ["new", "add", "remove"]);
+    assert.deepEqual(strip.children.slice(1).map((b) => b.dataset.mode), ["new", "add", "remove"]);
     for (const id of ["new", "add", "remove"]) {
         assert.equal(toolbar.modeButtons[id].classList.contains("plx-magic-mode"), true);
         assert.equal(toolbar.modeButtons[id].classList.contains(`is-${id}`), true);
@@ -317,7 +317,7 @@ check("with nothing to change, Add and Remove wait: named for no ROI, and not cl
     const { tools, toolbar } = panel();
     toolbar.show();
     button(toolbar, "magic").click();
-    assert.deepEqual(words(toolbar), { new: "New ROI", add: "Add to ROI", remove: "Remove from ROI" });
+    assert.deepEqual(words(toolbar), { new: "Add", add: "Extend", remove: "Subtract" });
     assert.equal(toolbar.modeButtons.new.getAttribute("aria-disabled"), "false");
     assert.equal(toolbar.modeButtons.add.getAttribute("aria-disabled"), "true");
     assert.equal(toolbar.modeButtons.remove.getAttribute("aria-disabled"), "true");
@@ -326,13 +326,36 @@ check("with nothing to change, Add and Remove wait: named for no ROI, and not cl
     toolbar.hide();
 });
 
-check("a mode on the strip is magic select's mode, each naming the ROI it changes", () => {
+check("the strip is headed by the category a mark goes into, and a new owner starts with none", () => {
     const { tools, toolbar } = panel();
     toolbar.show();
     button(toolbar, "magic").click();
+    assert.equal(toolbar.modeHead.hidden, true);
+    tools.magicBar.setHead({ words: "Tumor", color: "#ff0000" });
+    assert.equal(toolbar.modeHead.hidden, false);
+    assert.equal(toolbar.modeHeadText.textContent, "Tumor");
+    assert.equal(toolbar.modeStrip.children[0], toolbar.modeHead);
+    tools.magicBar.setHead({});
+    assert.equal(toolbar.modeHead.hidden, true);
+    tools.magicBar.setHead({ words: "Tumor" });
+    toolbar.magicBars().show({ owner: {} });
+    assert.equal(toolbar.modeHead.hidden, true);
+    toolbar.hide();
+});
+
+check("a mode on the strip is magic select's mode; the ROI it changes is named in its tooltip", () => {
+    const { tools, toolbar } = panel();
+    toolbar.show();
+    // A selected ROI named Vessel, in Tumor: the one Extend and Subtract change.
+    const vessel = { id: "v", name: "Vessel", category_id: "t" };
+    Object.assign(tools.store, { selected: vessel, selectionId: "v", feature: (id) => (id === "v" ? vessel : null),
+                                 category: (id) => (id === "t" ? { id: "t", label: "Tumor", color: "#f00" } : null) });
+    button(toolbar, "magic").click();
     tools.magicBar.setTarget("Vessel");
-    assert.deepEqual(words(toolbar), { new: "New ROI", add: "Add to Vessel",
-                                       remove: "Remove from Vessel" });
+    assert.deepEqual(words(toolbar), { new: "Add", add: "Extend",
+                                       remove: "Subtract" });
+    assert.equal(toolbar.modeButtons.add.title, "Extend Vessel");
+    assert.equal(toolbar.modeButtons.remove.title, "Subtract from Vessel");
     assert.equal(toolbar.modeButtons.add.getAttribute("aria-disabled"), "false");
     toolbar.modeButtons.add.click();
     assert.equal(tools.magicMode, "add");
@@ -342,7 +365,8 @@ check("a mode on the strip is magic select's mode, each naming the ROI it change
     toolbar.modeButtons.remove.click();
     assert.equal(tools.magicMode, "remove");
     tools.magicBar.setTarget("A very long region name indeed, too long");
-    assert.equal(words(toolbar).add, "Add to A very long region name\u2026");
+    assert.equal(words(toolbar).add, "Extend", "a long name never widens the strip");
+    assert.equal(toolbar.modeButtons.add.title, "Extend A very long region name indeed, too long");
     toolbar.hide();
 });
 
@@ -529,13 +553,37 @@ check("Done is a word with a tick, and puts the pen down through its owner", () 
     const done_ = toolbar.doneButton;
     assert.equal(done_.classList.contains("plx-draw-bar-done"), true);
     assert.equal(done_.children[0].className, "fas fa-check");
-    assert.equal(done_.children[1].textContent, "Done");
+    const word = () => done_.children[1].children.find((w) => w.classList.contains("is-shown")).textContent;
+    assert.equal(word(), "Done");
     toolbar.buttons.freehand.click();
     assert.equal(tools.tool, "freehand");
     done_.click();
     assert.equal(done(), 1);
     assert.equal(tools.tool, "select");
     toolbar.hide();
+});
+
+check("Done says how its save went: busy while it goes, then Saved for a moment, then Done", () => {
+    const { toolbar } = panel();
+    toolbar.show();
+    const done_ = toolbar.doneButton;
+    const word = () => done_.children[1].children.find((w) => w.classList.contains("is-shown")).textContent;
+    timers.length = 0;
+    toolbar.doneState("saving");
+    assert.equal(word(), "Done");
+    assert.equal(done_.dataset.state, "saving");
+    assert.equal(done_.getAttribute("aria-busy"), "true");
+    assert.equal(timers.length, 0, "Saving stays until the save is in");
+    toolbar.doneState("saved");
+    assert.equal(word(), "Saved");
+    assert.equal(done_.dataset.state, "saved");
+    assert.equal(timers.length, 1, "one clock, to put Done back");
+    timers[0]();
+    assert.equal(word(), "Done");
+    assert.equal(done_.getAttribute("aria-busy"), "false");
+    toolbar.doneState("saved");
+    toolbar.hide();
+    assert.equal(word(), "Done", "hidden, the bar comes back saying Done");
 });
 
 check("its note shows under the bar with a tick, and goes by itself", () => {

@@ -152,3 +152,81 @@ class _Null:
 
     def __exit__(self, *exc):
         return False
+
+
+# -- the sheet's ledger: only changed projects are sent, and slow reads are kept ------------------------------------
+
+_REAL_INVENTORY = regions._inventory_of
+
+
+def test_setup_leaves_out_the_projects_the_page_already_has(monkeypatch, newer):
+    from plexora.plugins.scimap.server import notebooks
+
+    monkeypatch.setattr(notebooks, "_embedding_work", lambda notebook_id, cell_id=None: (DOCUMENT, WORK))
+    monkeypatch.setattr(notebooks, "_reading", lambda path: _Null())
+    monkeypatch.setattr(regions, "on_image", lambda *a: {})
+    monkeypatch.setattr(regions, "project_digest", lambda project: {"imgA": "a" * 40, "imgB": "b" * 40}[project])
+    full = regionstep.setup("nb_test")
+    assert full["revisions"] == {"imgA": "a" * 16, "imgB": "b" * 16} and full["kept"] == []
+    assert {r["project"] for r in full["regions"]} == {"imgA", "imgB"}
+    # The page holds imgA as it is, and an older imgB: only imgB is sent.
+    again = regionstep.setup("nb_test", known={"imgA": "a" * 16, "imgB": "old"})
+    assert again["kept"] == ["imgA"]
+    assert {r["project"] for r in again["regions"]} == {"imgB"}
+    assert again["stamp"] == full["stamp"]
+
+
+def test_a_projects_inventory_is_read_once_per_digest(monkeypatch):
+    from plexora.plugins.roi.server import service
+
+    reads = []
+    digest = {"now": "d1"}
+    monkeypatch.setattr(service, "digest", lambda project: digest["now"])
+    monkeypatch.setattr(service, "inventory", lambda project: reads.append(project) or STORE[project])
+    monkeypatch.setattr(regions, "_inventories", {})
+    assert _REAL_INVENTORY("imgA") is STORE["imgA"]
+    _REAL_INVENTORY("imgA")
+    assert reads == ["imgA"]
+    digest["now"] = "d2"
+    _REAL_INVENTORY("imgA")
+    assert reads == ["imgA", "imgA"]
+    # A project with nothing stored is read every time ("" would match any later empty read).
+    digest["now"] = ""
+    _REAL_INVENTORY("imgA")
+    _REAL_INVENTORY("imgA")
+    assert len(reads) == 4
+
+
+def test_the_on_image_shares_are_read_once_per_working_file(monkeypatch, tmp_path):
+    import numpy as np
+
+    store_mod = pytest.importorskip("scimappro._store")
+    from plexora.plugins.roi.server.repository import ROIRepository
+
+    path = tmp_path / "w.h5ad"
+    path.write_bytes(b"x")
+    work = {**WORK, "path": str(path)}
+    opened = []
+
+    class Table:
+        def obsValues(self, name):
+            return {"X_centroid": np.array([1.0, 2.0, 500.0]), "Y_centroid": np.array([1.0, 2.0, 1.0]),
+                    "imageid": np.array(["imgA", "imgA", "imgB"])}[name]
+
+        def hasObs(self, name):
+            return True
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(store_mod, "openTable", lambda *a, **k: opened.append(1) or Table())
+    monkeypatch.setattr(ROIRepository, "image_size", lambda self: (100, 100))
+    monkeypatch.setattr(regions, "_shares", {})
+    made = regions.frames(DOCUMENT, work)
+    first = regions.on_image(DOCUMENT, work, made)
+    assert first == {"imgA": 1.0, "imgB": 0.0}
+    assert regions.on_image(DOCUMENT, work, made) == first and len(opened) == 1
+    # A rewritten working file is read again.
+    path.write_bytes(b"xy")
+    regions.on_image(DOCUMENT, work, made)
+    assert len(opened) == 2

@@ -4617,9 +4617,9 @@ body.sidebar-collapsed .viewer-shell,
 .plx-draw-bar.is-magic .plx-draw-bar-mode:nth-child(4) { transition-delay: calc(var(--duration-fast) * 0.75); }
 .plx-draw-bar.is-magic .plx-draw-bar-mode:nth-child(5) { transition-delay: var(--duration-fast); }
 
-/* Magic select's modes: words, not icons, each naming the ROI it changes
-   ("Add to Vessel"), so what a mark will do is read before it is made. Under
-   the bar (its hover names move below them), or on the owner's map. */
+/* Magic select's modes: [Tumor] Add, Extend, Subtract -- words, not icons, after the category the mark goes
+   into, so what a mark will do is read before it is made. Under the bar (its hover names move below them), or
+   on the owner's map. */
 .plx-magic-modes {
     -webkit-backdrop-filter: blur(18px) saturate(170%);
     backdrop-filter: blur(18px) saturate(170%);
@@ -4640,6 +4640,30 @@ body.sidebar-collapsed .viewer-shell,
 }
 .plx-magic-modes[hidden] { display: none; }
 .plx-magic-modes.is-under-bar { top: calc(100% + 8px); }
+/* The category: its colour and name, a label rather than a control, set off from the modes by a hairline. */
+.plx-magic-head {
+    align-items: center;
+    border-right: 1px solid rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    display: inline-flex;
+    font-size: 12.5px;
+    font-weight: 650;
+    gap: 7px;
+    height: 30px;
+    margin-right: 3px;
+    max-width: 180px;
+    padding: 0 12px 0 11px;
+}
+.plx-magic-head[hidden] { display: none; }
+.plx-magic-head-dot {
+    background: var(--plx-magic-head-color, var(--text-muted));
+    border-radius: 50%;
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.22);
+    flex: none;
+    height: 9px;
+    width: 9px;
+}
+.plx-magic-head-text { overflow: hidden; text-overflow: ellipsis; }
 .plx-draw-bar.has-mode-strip .plx-draw-bar-name { top: calc(100% + 50px); }
 .plx-magic-mode {
     align-items: center;
@@ -4661,9 +4685,31 @@ body.sidebar-collapsed .viewer-shell,
 .plx-magic-mode:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6); outline: none; }
 .plx-magic-mode[aria-disabled="true"] { cursor: default; opacity: 0.42; }
 .plx-magic-mode > :first-child { font-size: 12px; }
-.plx-magic-mode.is-new[aria-checked="true"] { background: rgba(255, 255, 255, 0.92); color: #111827; }
-.plx-magic-mode.is-add[aria-checked="true"] { background: rgba(52, 211, 153, 0.9); color: #052e1f; }
-.plx-magic-mode.is-remove[aria-checked="true"] { background: rgba(248, 113, 113, 0.92); color: #3b0707; }
+/* The mode in force: a soft tint and a hairline ring in its colour, not a solid fill -- it says which mode
+   without outshouting the tissue under it. Remove keeps its red, so a mark that takes away never looks like
+   one that adds. */
+.plx-magic-mode[aria-checked="true"] { color: #ffffff; }
+.plx-magic-mode.is-new[aria-checked="true"] {
+    background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
+}
+.plx-magic-mode.is-add[aria-checked="true"] {
+    background: rgba(52, 211, 153, 0.16); box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.45); color: #d1fae5;
+}
+.plx-magic-mode.is-remove[aria-checked="true"] {
+    background: rgba(248, 113, 113, 0.18); box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.5); color: #fee2e2;
+}
+.plx-magic-mode.is-add[aria-checked="true"] > :first-child { color: #34d399; }
+.plx-magic-mode.is-remove[aria-checked="true"] > :first-child { color: #f87171; }
+
+/* While magic select's options are open, the other shape tools step back: the eye goes to the options just
+   opened. They come back under the pointer, and stay one click away. */
+.plx-draw-bar.is-magic .plx-draw-bar-tools .plx-draw-bar-button:not([data-tool="magic"]) {
+    opacity: 0.38;
+}
+.plx-draw-bar.is-magic .plx-draw-bar-tools .plx-draw-bar-button:not([data-tool="magic"]):hover,
+.plx-draw-bar.is-magic .plx-draw-bar-tools .plx-draw-bar-button:not([data-tool="magic"]):focus-visible {
+    opacity: 1;
+}
 
 .plx-draw-bar.is-magic .plx-draw-bar-mode:active:not(:disabled) {
     transform: scale(0.94);
@@ -4786,6 +4832,22 @@ body.sidebar-collapsed .viewer-shell,
 
 .plx-draw-bar-done .fas {
     font-size: 12px;
+}
+
+/* Done and Saved stacked in one cell, centred: the bar does not move when the word changes. */
+.plx-draw-bar-done-words { display: inline-grid; }
+.plx-draw-bar-done-words > span { grid-area: 1 / 1; text-align: center; visibility: hidden; }
+.plx-draw-bar-done-words > span.is-shown { visibility: visible; }
+.plx-draw-bar-done[data-state="saving"] > :first-child { animation: plx-done-saving 0.9s ease-in-out infinite alternate; }
+.plx-draw-bar-done[data-state="saved"] {
+    background: rgba(52, 211, 153, 0.16);
+    box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.45);
+    color: #d1fae5;
+}
+.plx-draw-bar-done[data-state="saved"] > :first-child { color: #34d399; }
+@keyframes plx-done-saving { from { opacity: 1; } to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) {
+    .plx-draw-bar-done[data-state="saving"] > :first-child { animation: none; opacity: 0.5; }
 }
 
 .plx-draw-bar-done:hover {

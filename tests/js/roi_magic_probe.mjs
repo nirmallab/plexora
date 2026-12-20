@@ -10,8 +10,8 @@
  * remembering that magic select drew it (`flags.method: "sam"`) -- and the
  * mode then turns to Add. An Add or Remove mark is outlined by itself and
  * merged by the server (`base` = the target's outline, `op`, and a lasso's
- * or polygon's `clip`); the answer replaces the region's outline ("Add to
- * ROI (magic select)" / "Remove from ROI (magic select)"). No seed
+ * or polygon's `clip`); the answer replaces the region's outline ("Extend
+ * ROI (magic select)" / "Subtract from ROI (magic select)"). No seed
  * (`maskGeometry`), no refine. What is pinned is where that could go wrong
  * without anything throwing:
  *
@@ -186,6 +186,7 @@ const bar = {
         return { setMode: (m) => bar.log.push(["mode", m]),
                  setTool: (t) => bar.log.push(["tool", t]),
                  setTarget: (name) => bar.log.push(["target", name]),
+                 setHead: (head) => bar.log.push(["head", (head && head.words) || null]),
                  setBusy: (b) => bar.log.push(["busy", b]),
                  hide: () => { bar.log.push(["hide"]); bar.current = null; },
                  isShown: () => bar.current === options };
@@ -393,9 +394,9 @@ await check("'Hold Space to pan' is up while a drawing tool is in hand, and only
         same(renderer.prompts, [{ x: 500, y: 500, label: 1 }]);
     });
 
-    await check("...and, once it lands, the mode is Add: the next mark adds to it", () => {
-        assert.equal(tools.magicMode, "add");
-        same(bar.log.filter(([kind]) => kind === "mode").at(-1), ["mode", "add"]);
+    await check("...and, once it lands, the mode stays New: the next mark makes the next ROI", () => {
+        assert.equal(tools.magicMode, "new");
+        assert.ok(!bar.log.some(([kind, mode]) => kind === "mode" && mode === "add"), JSON.stringify(bar.log));
     });
 
     await check("a second click in New is a second region, wherever it lands", async () => {
@@ -421,7 +422,7 @@ await check("'Hold Space to pan' is up while a drawing tool is in hand, and only
         assert.equal(segment.calls[2].op, "add");
         assert.equal(segment.calls[2].maskGeometry ?? null, null, "no seed: Add is not a refine");
         const entry = store.committed.at(-1);
-        assert.equal(entry.label, "Add to ROI (magic select)");
+        assert.equal(entry.label, "Extend ROI (magic select)");
         same(entry.redo.map((o) => o.op), ["roi.update_geometry"]);
         assert.equal(entry.redo[0].id, made);
         assert.equal(entry.redo[0].flags.method, "sam");
@@ -437,7 +438,7 @@ await check("'Hold Space to pan' is up while a drawing tool is in hand, and only
         same(segment.calls[3].base, added);
         assert.equal(segment.calls[3].op, "add");
         assert.equal(segment.calls[3].usePrevious, true);
-        assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+        assert.equal(store.committed.at(-1).label, "Extend ROI (magic select)");
         assert.equal(store.committed.at(-1).redo[0].id, made);
     });
 
@@ -449,7 +450,7 @@ await check("'Hold Space to pan' is up while a drawing tool is in hand, and only
         same(segment.calls[4].base, now);
         assert.equal(segment.calls[4].op, "remove");
         same(renderer.prompts, [{ x: 510, y: 510, label: 1 }]);
-        assert.equal(store.committed.at(-1).label, "Remove from ROI (magic select)");
+        assert.equal(store.committed.at(-1).label, "Subtract from ROI (magic select)");
         assert.equal(store.committed.at(-1).redo[0].id, made);
     });
 
@@ -468,7 +469,7 @@ await check("'Hold Space to pan' is up while a drawing tool is in hand, and only
         tools.click(click(800, 800));
         await settled();
         assert.equal(segment.calls.length, calls);
-        assert.ok(tools.said.some((m) => m.startsWith("Select an ROI to add to")),
+        assert.ok(tools.said.some((m) => m.startsWith("Select an ROI to extend")),
                   JSON.stringify(tools.said));
     });
 
@@ -532,7 +533,7 @@ await check("Add to a selected region needs no category, and works away from it"
     assert.equal(segment.calls[0].op, "add");
     assert.equal(segment.calls[0].maskGeometry ?? null, null, "no seed");
     assert.equal(store.committed.length, 1);
-    assert.equal(store.committed[0].label, "Add to ROI (magic select)");
+    assert.equal(store.committed[0].label, "Extend ROI (magic select)");
     assert.equal(store.committed[0].redo[0].id, "r-A");
 });
 
@@ -604,7 +605,7 @@ await check("Remove takes what is marked out of the selected region, with no see
     assert.equal(segment.calls[0].op, "remove");
     assert.equal(segment.calls[0].maskGeometry ?? null, null);
     assert.equal(store.committed.at(-1).redo[0].id, "r-A");
-    assert.equal(store.committed.at(-1).label, "Remove from ROI (magic select)");
+    assert.equal(store.committed.at(-1).label, "Subtract from ROI (magic select)");
 });
 
 await check("...and so does a Shift-click in Add", async () => {
@@ -627,7 +628,7 @@ await check("...and a Shift-click in Remove adds", async () => {
     tools.click(click(150, 50, true));
     await settled();
     assert.equal(segment.calls[0].op, "add");
-    assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+    assert.equal(store.committed.at(-1).label, "Extend ROI (magic select)");
 });
 
 await check("Remove with nothing to take from says so and asks nothing", async () => {
@@ -637,7 +638,7 @@ await check("Remove with nothing to take from says so and asks nothing", async (
     tools.click(click(500, 500));
     await settled();
     assert.equal(segment.calls.length, 0);
-    assert.ok(tools.said.some((m) => m.startsWith("Select an ROI to remove from")),
+    assert.ok(tools.said.some((m) => m.startsWith("Select an ROI to subtract from")),
               JSON.stringify(tools.said));
 });
 
@@ -655,7 +656,7 @@ await check("with nothing selected, Add goes to the region in hand", async () =>
     tools.click(click(560, 500));
     await settled();
     same(segment.calls[1].base, before);
-    assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+    assert.equal(store.committed.at(-1).label, "Extend ROI (magic select)");
     assert.equal(store.committed.at(-1).redo[0].id, made);
 });
 
@@ -727,7 +728,7 @@ await check("a box in Add outlines what it holds by itself and adds it to the se
     same(segment.calls[0].points, []);
     same(segment.calls[0].base, SQUARE(0, 0, 100));
     assert.equal(segment.calls[0].op, "add");
-    assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+    assert.equal(store.committed.at(-1).label, "Extend ROI (magic select)");
     assert.equal(store.committed.at(-1).redo[0].id, "r-A");
 });
 
@@ -829,7 +830,7 @@ await check("a paint stroke in Remove takes its part out of the selected region"
     assert.ok(segment.calls[0].points.every((p) => p.label === 1));
     same(segment.calls[0].base, SQUARE(0, 0, 100));
     assert.equal(segment.calls[0].op, "remove");
-    assert.equal(store.committed.at(-1).label, "Remove from ROI (magic select)");
+    assert.equal(store.committed.at(-1).label, "Subtract from ROI (magic select)");
 });
 
 await check("a paint stroke that finds nothing is taken back whole", async () => {
@@ -858,7 +859,7 @@ await check("...and a tap with the brush is one point", async () => {
     same(segment.calls[0].points, [{ x: 700, y: 700, label: 1 }]);
 });
 
-await check("a second paint stroke beside the first adds to it (the mode is Add once it lands); the first's dots go when it lands", async () => {
+await check("with Extend picked after the first lands, a second paint stroke beside it extends it; the first's dots go when it lands", async () => {
     const store = makeStore();
     store.features = [];
     const { tools, renderer, segment } = makeTools(store);
@@ -869,7 +870,8 @@ await check("a second paint stroke beside the first adds to it (the mode is Add 
                  "the stroke's dots show while its outline is on the way");
     await settled();
     assert.equal(renderer.prompts, null, "and go once it lands");
-    assert.equal(tools.magicMode, "add");
+    assert.equal(tools.magicMode, "new", "New stays New once it lands");
+    tools.setMagicMode("add");
     const first = store.committed[0].redo[0].feature;
     const before = JSON.parse(JSON.stringify(first.geometry));
     stroke(tools, 450, 550);
@@ -879,11 +881,11 @@ await check("a second paint stroke beside the first adds to it (the mode is Add 
               JSON.stringify(segment.calls[1].points));
     same(segment.calls[1].base, before);
     assert.equal(segment.calls[1].op, "add");
-    same(store.committed.map((e) => e.label), ["Magic select", "Add to ROI (magic select)"]);
+    same(store.committed.map((e) => e.label), ["Magic select", "Extend ROI (magic select)"]);
     assert.equal(store.committed[1].redo[0].id, first.id);
 });
 
-await check("with New picked again, a box beside the last one is a second region, not a redraw of the first", async () => {
+await check("in New, a box beside the last one is a second region, not a redraw of the first", async () => {
     const store = makeStore();
     store.features = [];
     const { tools, segment } = makeTools(store);
@@ -895,8 +897,7 @@ await check("with New picked again, a box beside the last one is a second region
     await settled();
     const first = store.committed[0].redo[0].feature;
     const before = JSON.stringify(first.geometry);
-    assert.equal(tools.magicMode, "add");
-    tools.setMagicMode("new");
+    assert.equal(tools.magicMode, "new");
     tools.press(at(380, 300));
     tools.dragging(at(460, 380));
     tools.dragEnd(at(460, 380));
@@ -957,7 +958,7 @@ await check("a lasso in Add adds its part to the selected region, kept inside th
     assert.equal(segment.calls[0].clip.type, "Polygon");
     same(segment.calls[0].base, SQUARE(0, 0, 100));
     assert.equal(segment.calls[0].op, "add");
-    assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+    assert.equal(store.committed.at(-1).label, "Extend ROI (magic select)");
 });
 
 await check("in Polygon each click is a corner, a drag pans, and a double-click closes it", async () => {
@@ -1088,7 +1089,7 @@ await check("the bar's modes and tools are magic select's; anything else is refu
     for (const mode of ["add", "remove", "new"]) {
         bar.current.onMode(mode);
         assert.equal(tools.magicMode, mode);
-        same(bar.log.at(-1), ["mode", mode]);
+        same(bar.log.filter((entry) => entry[0] === "mode").at(-1), ["mode", mode]);
     }
     bar.current.onMode("box");
     assert.equal(tools.magicMode, "new");
@@ -1119,6 +1120,21 @@ await check("the bar names the ROI Add and Remove change: the selected one, else
     tools.disarm();
 });
 
+await check("the strip is headed by the category: the active one for New, the changed ROI's for Add and Remove", () => {
+    const store = makeStore();
+    store.categories.push({ id: "s", label: "Stroma", color: "#0f0", visible: true, locked: false });
+    store.features[0].category_id = "s";
+    store.select("r-A");
+    const { tools } = makeTools(store);
+    tools.setTool("magic");
+    const heads = () => bar.log.filter(([kind]) => kind === "head").map(([, words]) => words);
+    assert.equal(heads().at(-1), "Tumor", "New: the active category");
+    bar.current.onMode("add");
+    assert.equal(heads().at(-1), "Stroma", "Add: the selected ROI's category");
+    bar.current.onMode("new");
+    assert.equal(heads().at(-1), "Tumor");
+});
+
 await check("a mode from the bar keeps the outline being made, and Add then builds on it", async () => {
     const store = makeStore();
     const { tools, segment } = makeTools(store);
@@ -1135,7 +1151,7 @@ await check("a mode from the bar keeps the outline being made, and Add then buil
     await settled();
     same(segment.calls[1].points, [{ x: 530, y: 500, label: 1 }]);
     assert.equal(segment.calls[1].op, "add");
-    assert.equal(store.committed.at(-1).label, "Add to ROI (magic select)");
+    assert.equal(store.committed.at(-1).label, "Extend ROI (magic select)");
     assert.equal(store.committed.at(-1).redo[0].id, id);
 });
 

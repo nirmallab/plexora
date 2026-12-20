@@ -162,7 +162,8 @@ function drawEntry(id) {
     check("undo removes the shape locally", store.features.length, 0);
     // Undo is a new edit at a new revision, never a rewind: the conflict check
     // depends on the number only ever going forwards.
-    check("undo sends a new operation", sent[1].ops, ["roi.delete"]);
+    // ...with its category, empty now, tidied away in the same batch.
+    check("undo sends a new operation", sent[1].ops, ["roi.delete", "category.delete"]);
     check("...at the revision the create produced", sent[1].baseRevision, 1);
     check("the revision went up, not back", store.revision, 2);
 
@@ -312,6 +313,83 @@ function drawEntry(id) {
     });
     check("a hidden category hides everything in it, shown or not",
         store.visibleFeatures().length, 0);
+}
+
+// -- no category without an ROI -------------------------------------------
+// Owner, 2026-12-20: no empty ROI categories. One made here (by the user, as
+// the default, or carried from the image before) is written with its first
+// region, as it then stands; one never used is never written; a saved one left
+// empty is taken off the server (only if no other image uses it) and stays on
+// screen, so drawing in it again writes it again.
+
+{
+    sent.length = 0;
+    const api = new FakeApi();
+    const store = newStore(api);
+    await store.load();
+    const queued = () => store.queue.map((o) => o.op + (o.orphans ? ":" + o.orphans : "")
+        + (o.if_missing ? ":if_missing" : ""));
+
+    check("an empty category the project was saved with is tidied away",
+        [store.tidy(), queued()], [true, ["category.delete:if_empty"]]);
+    check("...and stays on screen, unsaved", [Boolean(store.category("uncategorized")),
+        store.isProvisional("uncategorized")], [true, true]);
+    await store.flush();
+    check("...tidied once", store.tidy(), false);
+
+    const tumor = { id: "c-t", label: "Tumor", color: "#f00", visible: true, locked: false, sort_order: 1 };
+    const stroma = { id: "c-s", label: "Stroma", color: "#0f0", visible: true, locked: false, sort_order: 2 };
+    store.addProvisional(tumor);
+    store.addProvisional(stroma);
+    check("carried categories are on screen", store.categories.map((c) => c.id),
+        ["uncategorized", "c-t", "c-s"]);
+    check("...and carrying them saves nothing", [store.queue.length, store.hasUnsavedWork], [0, false]);
+
+    store.commit({
+        label: "New category",
+        redo: [{ op: "category.create", category: { id: "c-u", label: "Mine", color: "#ccc", visible: true, locked: false, sort_order: 3 } }],
+        undo: [{ op: "category.delete", id: "c-u", orphans: "delete" }],
+    });
+    check("a category the user makes saves nothing either", [store.queue.length, store.isProvisional("c-u")], [0, true]);
+
+    store.commit({
+        label: "Edit category",
+        redo: [{ op: "category.update", id: "c-t", changes: { color: "#00f" } }],
+        undo: [{ op: "category.update", id: "c-t", changes: { color: "#f00" } }],
+    });
+    check("recolouring an unused one saves nothing", store.queue.length, 0);
+
+    const draw = {
+        label: "Draw ROI",
+        redo: [{ op: "roi.create", image: "default", feature: { id: "r-1", category_id: "c-t", geometry: TRIANGLE } }],
+        undo: [{ op: "roi.delete", image: "default", id: "r-1" }],
+    };
+    store.commit(draw);
+    check("the first region in one saves the category first", queued(), ["category.create:if_missing", "roi.create"]);
+    check("...as it now stands", store.queue[0].category.color, "#00f");
+    check("...and it is no longer unsaved", [store.isProvisional("c-t"), store.isProvisional("c-s")], [false, true]);
+    await store.flush();
+
+    store.undo();
+    check("its last region gone, the category is tidied away", queued(), ["roi.delete", "category.delete:if_empty"]);
+    check("...and stays on screen", [Boolean(store.category("c-t")), store.isProvisional("c-t")], [true, true]);
+    await store.flush();
+    store.redo();
+    check("a region in it again saves it again", queued(), ["category.create:if_missing", "roi.create"]);
+    await store.flush();
+
+    store.commit({
+        label: "Delete category",
+        redo: [{ op: "category.delete", id: "c-s", orphans: "delete" }],
+        undo: [{ op: "category.create", category: { ...stroma } }],
+    });
+    check("deleting an unused one sends nothing", store.queue.length, 0);
+    store.undo();
+    check("...and undoing that brings it back, unsaved",
+        [store.queue.length, store.isProvisional("c-s"), Boolean(store.category("c-s"))], [0, true, true]);
+
+    await store.load();
+    check("a reload keeps the unsaved ones", [Boolean(store.category("c-s")), store.isProvisional("c-s")], [true, true]);
 }
 
 const report = {

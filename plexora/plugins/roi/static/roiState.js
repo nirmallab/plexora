@@ -76,6 +76,11 @@ class RoiStore {
         //: Counts every local edit queued and every save landed: a `load()`
         //: whose read was overtaken by either must not replace them.
         this._changeSeq = 0;
+        //: Ids of the categories on screen but not saved: made here (by the
+        //: user, as the default, or carried from the image before) and not
+        //: yet used, or left empty. A region put in one saves it
+        //: (materialise); one never used is never written.
+        this.provisional = new Set();
     }
 
     //: How long after the last committed edit the batch goes out. Long enough
@@ -119,6 +124,9 @@ class RoiStore {
     async load() {
         const seq = this._changeSeq;
         const result = await this.api.getState();
+        // Categories not yet saved (no ROI in them) live only here: a reload
+        // keeps them, unless the server now has one of the same name.
+        const carried = this.categories.filter((c) => this.provisional.has(c.id));
         // An edit queued, or a save landed, while the read was on its way:
         // the reply is older than this panel. Taking it would wipe the queue
         // (or put the revision back, so the next save conflicts with itself).
@@ -144,6 +152,13 @@ class RoiStore {
             this.refused = [];
             this.undoStack = [];
             this.redoStack = [];
+            this.provisional.clear();
+            const named = new Set(this.categories.map((c) => RoiStore.labelKey(c.label)));
+            for (const category of carried) {
+                if (named.has(RoiStore.labelKey(category.label))) continue;
+                this.categories.push(category);
+                this.provisional.add(category.id);
+            }
 
             if (!this.categories.some((c) => c.id === this.activeCategoryId)) {
                 this.activeCategoryId = (this.categories[0] || {}).id || null;
@@ -466,8 +481,131 @@ class RoiStore {
 
     // -- saving ----------------------------------------------------------
 
-    enqueue(ops) {
+    /** A category's name as two categories are matched by: case and outer
+     *  spaces ignored. */
+    static labelKey(label) {
+        return String(label || "").trim().toLowerCase();
+    }
+
+    /** Add a category that is not saved until it has an ROI: one carried from
+     *  the image before, or the panel's default. See `provisional`. */
+    addProvisional(category) {
+        if (!category || this.category(category.id)) return false;
+        this.categories.push({ ...category });
+        this.provisional.add(category.id);
+        this.changed();
+        return true;
+    }
+
+    isProvisional(id) {
+        return this.provisional.has(id);
+    }
+
+    /** QC's categories are QC's to make and keep (qcDraw.js); this rule leaves them be. */
+    static isQc(id) {
+        return String(id || "").startsWith("qc_");
+    }
+
+    /**
+     * The ops to send for `ops`: no ROI category is kept without an ROI in it
+     * (owner, 2026-12-20).
+     *
+     * A category made here -- by the user, as the default, or carried from
+     * the image before -- is not sent until a region is put in it; then it
+     * goes first, as it now stands (renamed or recoloured meanwhile, the save
+     * carries that). Edits to one still unused are not sent: they are in the
+     * category on screen already. Deleting one drops it.
+     *
+     * A saved category this image's edits leave empty is taken off the server
+     * (orphans 'if_empty': only if no other image has an ROI in it) and stays
+     * on screen unsaved, so drawing in it again saves it again ('if_missing':
+     * the server may have kept it for another image).
+     */
+    materialise(ops) {
+        const out = [];
+        const need = (id) => {
+            if (!id || !this.provisional.has(id)) return;
+            this.provisional.delete(id);
+            const category = this.category(id);
+            if (category) out.push({ op: "category.create", category: { ...category }, if_missing: true });
+        };
+        for (const op of ops) {
+            switch (op.op) {
+                case "category.create": {
+                    const id = op.category?.id;
+                    if (!RoiStore.isQc(id) && !this.countFor(id)) {
+                        if (this.category(id)) this.provisional.add(id);
+                        continue;
+                    }
+                    this.provisional.delete(id);
+                    break;
+                }
+                case "category.update":
+                    if (this.provisional.has(op.id)) continue;
+                    break;
+                case "category.delete":
+                    if (this.provisional.has(op.id)) {
+                        this.provisional.delete(op.id);
+                        continue;
+                    }
+                    need(op.reassign_to);
+                    break;
+                case "roi.create":
+                    need(op.feature?.category_id);
+                    break;
+                case "roi.bulk_create":
+                    for (const feature of op.features || []) need(feature.category_id);
+                    break;
+                case "roi.update_properties":
+                    need(op.changes?.category_id);
+                    break;
+                default:
+                    break;
+            }
+            out.push(op);
+        }
+        // A region in this batch puts its category to use, whether or not it
+        // is on screen yet.
+        const used = new Set();
+        for (const op of out) {
+            if (op.op === "roi.create") used.add(op.feature?.category_id);
+            else if (op.op === "roi.bulk_create") (op.features || []).forEach((f) => used.add(f.category_id));
+            else if (op.op === "roi.update_properties") used.add(op.changes?.category_id);
+        }
+        out.push(...this.emptied(used));
+        return out;
+    }
+
+    /** Deletes for the saved categories with no ROI on this image, which then
+     *  stay on screen unsaved (materialise). */
+    emptied(used = new Set()) {
+        const ops = [];
+        for (const category of this.categories) {
+            if (RoiStore.isQc(category.id) || this.provisional.has(category.id)) continue;
+            if (used.has(category.id) || this.countFor(category.id)) continue;
+            this.provisional.add(category.id);
+            ops.push({ op: "category.delete", id: category.id, orphans: "if_empty" });
+        }
+        return ops;
+    }
+
+    /** Take the empty categories a project was saved with off the server
+     *  (materialise); they stay on screen for this visit. */
+    tidy() {
+        if (!this.loaded || !this.editable) return false;
+        const ops = this.emptied();
+        if (!ops.length) return false;
+        this.enqueue(ops, { ready: true });
+        return true;
+    }
+
+    enqueue(ops, { ready = false } = {}) {
         if (this._suspended) return;
+        if (!ready) ops = this.materialise(ops);
+        if (!ops.length) {
+            this.changed();
+            return;
+        }
         this._changeSeq += 1;
         this.queue.push(...ops);
         this.setStatus("dirty", "");

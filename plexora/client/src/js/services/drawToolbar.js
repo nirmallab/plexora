@@ -9,21 +9,25 @@
  * notebook's ROI map) draw with one bar, and each owner makes its own.
  *
  * DONE, after the tools, for an owner that passes `onDone`: a word, not a ×,
+ * whose tick pulses while its save goes and that then says "Saved" (`doneState`),
  * so finishing is something the person can see to do. What it does is the
  * owner's (the ROI panel and the notebook go back to Select, QC puts the bar
- * away); the bar only offers `confirm(text)`, a short note under it that says
- * the work is kept -- "ROIs saved" -- and goes by itself.
+ * away); the bar offers that, and `confirm(text)`, a short note under it for
+ * what the button cannot say -- "Not saved yet", "ROIs kept" -- that goes by
+ * itself.
  *
  * Magic select's own choices are not a second bar. They open out of this
  * one, to the right of the wand, while magic select is the tool, in two
- * groups: the mode -- what a mark does: New, Add, Remove -- and the tool --
- * how it is made: Click, Box, Lasso, Polygon, Paint. Any tool works in any
- * mode. The tools open beside the wand; the modes are a strip of words under
- * the bar (or in the owner's `modeHost`), each naming the ROI it changes --
- * "Add to Vessel" -- so what a mark will do is read, not guessed. A second
+ * groups: the mode -- what a mark does: Add, Extend, Subtract -- and the
+ * tool -- how it is made: Click, Box, Lasso, Polygon, Paint. Any tool works in
+ * any mode. The tools open beside the wand; the modes are a strip of short
+ * words under the bar (or in the owner's `modeHost`), headed by the category
+ * the mark goes into (`setHead`); the ROI Extend and Subtract change is
+ * named in their tooltip. The mode ids stay new/add/remove (segmentService
+ * plans by them); only the words say Add, Extend, Subtract. A second
  * click on the wand folds them back in. The owner's magic select drives them
  * through `magicBars()`: show({owner, mode, tool, onMode, onTool, modeHost})
- * returns a handle {setMode, setTool, setTarget, setBusy, hide, isShown} for
+ * returns a handle {setMode, setTool, setTarget, setHead, setBusy, hide, isShown} for
  * that owner alone.
  *
  * The name of the button under the pointer shows under the bar at once
@@ -100,9 +104,9 @@ class PlexoraDrawBar {
     /** Magic select's modes: what a mark does. */
     static get MODES() {
         return [
-            { id: "new", icon: "far fa-square-plus", label: "New ROI" },
-            { id: "add", icon: "fas fa-circle-plus", label: "Add to ROI" },
-            { id: "remove", icon: "fas fa-circle-minus", label: "Remove from ROI" },
+            { id: "new", icon: "far fa-square-plus", label: "Add" },
+            { id: "add", icon: "fas fa-circle-plus", label: "Extend" },
+            { id: "remove", icon: "fas fa-circle-minus", label: "Subtract" },
         ];
     }
 
@@ -231,12 +235,24 @@ class PlexoraDrawBar {
             const glyph = (this.glyph && this.glyph("fas fa-check"))
                 || Object.assign(document.createElement("span"), { className: "fas fa-check" });
             glyph.setAttribute("aria-hidden", "true");
+            // Done and Saved stacked in one cell, so one takes the other's
+            // place without the bar changing width (doneState). Only those
+            // two: a wider word reserved here leaves Done with a gap beside it.
             const words = document.createElement("span");
-            words.textContent = "Done";
+            words.className = "plx-draw-bar-done-words";
+            this.doneWords = {};
+            for (const [state, text] of [["done", "Done"], ["saved", "Saved"]]) {
+                const word = document.createElement("span");
+                word.dataset.state = state;
+                word.textContent = text;
+                words.appendChild(word);
+                this.doneWords[state] = word;
+            }
             done.append(glyph, words);
             done.addEventListener("click", () => this.onDone?.());
             root.appendChild(done);
             this.doneButton = done;
+            this.doneState(null);
         }
 
         // Done's note, under the bar. A live region from the start, empty until
@@ -298,6 +314,7 @@ class PlexoraDrawBar {
         if (!this.root) return;
         this.showName(null);
         this.clearNote();
+        this.doneState(null);
         if (this.modeStrip) this.modeStrip.hidden = true;
         this.root.hidden = true;
         this.root.remove();
@@ -396,6 +413,27 @@ class PlexoraDrawBar {
         if (!busy) this._noteTimer = setTimeout(() => this.clearNote(), PlexoraDrawBar.NOTE_MS * (warn ? 2 : 1));
     }
 
+    /**
+     * Done says how its save went, on the button itself (owner, 2026-12-20):
+     * its tick pulses while the save is on its way, then it says "Saved" for
+     * NOTE_MS, then Done again. null puts Done back at once.
+     */
+    doneState(state) {
+        const button = this.doneButton;
+        if (!button) return;
+        clearTimeout(this._doneTimer);
+        this._doneTimer = null;
+        const shown = state === "saving" || state === "saved" ? state : "done";
+        button.dataset.state = shown;
+        button.setAttribute("aria-busy", shown === "saving" ? "true" : "false");
+        for (const [id, word] of Object.entries(this.doneWords || {})) {
+            word.classList.toggle("is-shown", id === (shown === "saved" ? "saved" : "done"));
+        }
+        if (shown === "saved") {
+            this._doneTimer = setTimeout(() => this.doneState(null), PlexoraDrawBar.NOTE_MS);
+        }
+    }
+
     clearNote() {
         clearTimeout(this._noteTimer);
         this._noteTimer = null;
@@ -460,7 +498,7 @@ class PlexoraDrawBar {
         this.root.dataset.mode = mode;
     }
 
-    /** The modes as words: New ROI, Add to <ROI>, Remove from <ROI>. */
+    /** The modes as words, after the category they mark: [Tumor] Add, Extend, Subtract. */
     buildModeStrip() {
         const strip = document.createElement("div");
         strip.className = "plx-magic-modes";
@@ -468,6 +506,20 @@ class PlexoraDrawBar {
         strip.setAttribute("aria-label", "What magic select does");
         strip.hidden = true;
         this.modeButtons = {};
+        // The category, first: what Add makes an ROI of, and what Extend and
+        // Subtract change. Not a button: it is picked where categories are.
+        const head = document.createElement("span");
+        head.className = "plx-magic-head";
+        head.hidden = true;
+        const dot = document.createElement("span");
+        dot.className = "plx-magic-head-dot";
+        dot.setAttribute("aria-hidden", "true");
+        const name = document.createElement("span");
+        name.className = "plx-magic-head-text";
+        head.append(dot, name);
+        strip.appendChild(head);
+        this.modeHead = head;
+        this.modeHeadText = name;
         for (const mode of PlexoraDrawBar.MODES) {
             const button = document.createElement("button");
             button.type = "button";
@@ -496,19 +548,29 @@ class PlexoraDrawBar {
         return strip;
     }
 
-    /** The ROI Add and Remove change (its name), or null: then they wait for one. */
+    /** The category at the head of the strip, {words, color}; no words hides it. */
+    setHead({ words = "", color = "" } = {}) {
+        if (!this.modeHead) return;
+        this.modeHead.hidden = !words;
+        this.modeHeadText.textContent = words;
+        this.modeHead.title = words ? "Marking " + words : "";
+        this.modeHead.style.setProperty("--plx-magic-head-color", color || "var(--text-muted)");
+    }
+
+    /** The ROI Extend and Subtract change (its name), or null: then they wait for one. The words stay short
+     *  (owner, 2026-12-20); the name is in the tooltip. */
     setTarget(name) {
         this.target = name || null;
         if (!this.modeButtons) return;
-        const short = (t) => (t.length > 24 ? t.slice(0, 23) + "\u2026" : t);
-        const words = { new: "New ROI",
-                        add: this.target ? "Add to " + short(this.target) : "Add to ROI",
-                        remove: this.target ? "Remove from " + short(this.target) : "Remove from ROI" };
+        const words = { new: "Add", add: "Extend", remove: "Subtract" };
+        const verbs = { add: "extend", remove: "subtract from" };
         for (const [id, button] of Object.entries(this.modeButtons)) {
             this.modeText[id].textContent = words[id];
             const waiting = id !== "new" && !this.target;
             button.setAttribute("aria-disabled", waiting ? "true" : "false");
-            button.title = waiting ? "Pick an ROI, or make one with New ROI, to " + id + " to it" : "";
+            button.title = id === "new" ? "Add a new ROI"
+                : waiting ? "Pick an ROI, or add one, to " + verbs[id]
+                : (id === "add" ? "Extend " : "Subtract from ") + this.target;
         }
     }
 
@@ -545,6 +607,7 @@ class PlexoraDrawBar {
                      modeHost = null } = {}) => {
                 if (!this.root) this.build();
                 this.magic = { owner, onMode, onTool, modeHost };
+                this.setHead({});
                 this.setMode(mode);
                 this.setMagicTool(tool);
                 this.setOpen(true);
@@ -553,6 +616,7 @@ class PlexoraDrawBar {
                     setMode: (next) => { if (mine()) this.setMode(next); },
                     setTool: (next) => { if (mine()) this.setMagicTool(next); },
                     setTarget: (name) => { if (mine()) this.setTarget(name); },
+                    setHead: (head) => { if (mine()) this.setHead(head); },
                     setBusy: (busy) => { if (mine()) this.setBusy(busy); },
                     hide: () => {
                         if (!mine()) return;

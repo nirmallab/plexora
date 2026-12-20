@@ -22,7 +22,10 @@ the page asks before and between runs:
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+import threading
+from pathlib import Path
 
 #: The columns a Regions step writes, by default.
 DEFAULT_LABEL = "ROI"
@@ -92,13 +95,45 @@ def digest(document) -> str:
     return hashlib.sha1("|".join(parts).encode()).hexdigest()[:16]
 
 
-def _inventory_of(project) -> dict:
+#: Each project's inventory by its store digest, and each working file's
+#: on-image shares by its stamp: the ROI sheet asks for both on every open, and
+#: a cohort's ROI documents and cell coordinates are slow to read again.
+_cache_lock = threading.Lock()
+_inventories: dict = {}
+_shares: dict = {}
+
+
+def project_digest(project) -> str:
+    """The store digest of one project's regions ("" when it has none)."""
     from plexora.plugins.roi.server import service
 
     try:
-        return service.inventory(project)
+        return service.digest(project)
+    except Exception:  # noqa: BLE001 -- a project that cannot be read has none
+        return ""
+
+
+def _inventory_of(project) -> dict:
+    from plexora.plugins.roi.server import service
+
+    stamp = project_digest(project)
+    if stamp:
+        with _cache_lock:
+            hit = _inventories.get(project)
+        if hit and hit[0] == stamp:
+            return hit[1]
+    try:
+        found = service.inventory(project)
     except Exception:  # noqa: BLE001
         return {"revision": None, "categories": [], "features": []}
+    # Only a stored document is kept: one with none has nothing worth keeping,
+    # and "" would match any later empty read.
+    if stamp:
+        with _cache_lock:
+            if len(_inventories) > 256:
+                _inventories.clear()
+            _inventories[project] = (stamp, found)
+    return found
 
 
 def inventory(document, work) -> dict:
@@ -158,18 +193,19 @@ def selected(params, inv) -> tuple[list, list]:
     return plain, qc
 
 
-def listing(document, work) -> list:
+def listing(document, work, only=None) -> list:
     """Every region of every image, one row each, for the Regions sheet:
     `{id, project, image, name, category, color, qc, method, origin, solid,
     locked, cat_locked}`.
     A region is its project's (ids are unique within a project only), placed
-    on the image value its project's image shows."""
+    on the image value its project's image shows. `only`: the projects to
+    list (the rest are left out), for a page that has the others already."""
     primaries = _primaries(document, work)
     rows = []
     seen = set()
     for image in images_of(document, work):
         project = image["project"]
-        if project in seen:
+        if project in seen or (only is not None and project not in only):
             continue
         seen.add(project)
         shown = primaries.get(project)
@@ -344,6 +380,16 @@ def on_image(document, work, made) -> dict:
     x_col = work.get("x_column") or "X_centroid"
     y_col = work.get("y_column") or "Y_centroid"
     image_col = work.get("image_column") or "imageid"
+    listed = images_of(document, work)
+    sizes = {i["project"]: ROIRepository(i["project"]).image_size() for i in listed}
+    # The same file, mapping and image sizes give the same shares: read the
+    # cells' coordinates once, not on every open of the ROI sheet.
+    key = json.dumps([work_stamp(work), x_col, y_col, image_col, made,
+                      [[i["name"], i["project"], list(sizes[i["project"]] or ())] for i in listed]],
+                     default=str)
+    with _cache_lock:
+        if key in _shares:
+            return dict(_shares[key])
     out = {}
     table = openTable(str(work["path"]), path="")
     try:
@@ -353,12 +399,12 @@ def on_image(document, work, made) -> dict:
                  if table.hasObs(image_col) else np.repeat("", len(xs)))
     finally:
         table.close()
-    for image in images_of(document, work):
+    for image in listed:
         frame = made.get(image["name"]) or {}
         if "xy" not in frame:
             out[image["name"]] = None
             continue
-        width, height = ROIRepository(image["project"]).image_size()
+        width, height = sizes[image["project"]] or (None, None)
         rows = names == image["name"] if names.size and (names != "").any() else np.ones(len(xs), bool)
         if not width or not height or not rows.any():
             out[image["name"]] = None
@@ -368,7 +414,24 @@ def on_image(document, work, made) -> dict:
         py = d * xs[rows] + e * ys[rows] + f
         inside = (px >= 0) & (px <= width) & (py >= 0) & (py <= height)
         out[image["name"]] = float(inside.mean())
+    if work_stamp(work):
+        with _cache_lock:
+            if len(_shares) > 32:
+                _shares.clear()
+            _shares[key] = dict(out)
     return out
+
+
+def work_stamp(work) -> str:
+    """The working file's version: its path, size and modification time ("" when it cannot be read)."""
+    path = (work or {}).get("path")
+    if not path:
+        return ""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return ""
+    return f"{path}|{st.st_size}|{st.st_mtime_ns}"
 
 
 # -- what the working file holds already ----------------------------------------------

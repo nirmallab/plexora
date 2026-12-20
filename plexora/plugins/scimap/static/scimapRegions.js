@@ -196,7 +196,7 @@ window.ScimapRegions = (function () {
 
     // -- the Regions menu ------------------------------------------------------------------------------------------
 
-    /** The Regions sheet, on the image the notebook was last on. Drawing, the viewer and both imports are inside it. */
+    /** The Regions sheet, on the image the notebook was last on. Drawing, the viewer and the file import are inside it. */
     function menu(ws, anchor) {
         if (!ws) return;
         const context = ws.view.notebook.context || {};

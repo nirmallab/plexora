@@ -699,8 +699,8 @@ await check("QcMagic: Add or Remove with nothing to change says to select a regi
         magic.click(qcClick(500, 500));
         await settled();
         assert.equal(segment.calls.length, 0);
-        same(said, ["Select a region to add to, or make one with New",
-                    "Select a region to remove from, or make one with New"]);
+        same(said, ["Select a region to extend, or add one",
+                    "Select a region to subtract from, or add one"]);
     } finally {
         window.PlexoraSegment = RealSegment;
     }

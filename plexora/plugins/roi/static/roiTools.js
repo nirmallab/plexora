@@ -86,7 +86,7 @@ class RoiInteraction {
         this.magic = null;
         this.magicBusy = false;
         this.previousTool = null;
-        //: Magic select's mode -- what a mark does: New ROI, Add to the
+        //: Magic select's mode -- what a mark does: New ROI, Extend the
         //: selected ROI, Remove from it -- and tool -- how it is made: Click,
         //: Box, Lasso, Polygon, Paint (services/drawToolbar.js). Box first: a
         //: drag around the object says "all of this, and nothing past here"
@@ -1358,8 +1358,8 @@ class RoiInteraction {
             case "needCategory":
                 return this.needCategory();
             case "needTarget":
-                return this.notify("Select an ROI to " + (plan.op === "remove" ? "remove from" : "add to")
-                    + ", or make one with New ROI.");
+                return this.notify("Select an ROI to " + (plan.op === "remove" ? "subtract from" : "extend")
+                    + ", or add one.");
             case "new":
                 this.magic = { session: new segment.Session({ box, clip }), snapshot };
                 this.magic.session.addMany(prompts, 1, marks);
@@ -1389,12 +1389,17 @@ class RoiInteraction {
         this.runMagic(this.magic);
     }
 
-    /** The name in "Add to <ROI>": the selected region, else the one in hand. */
+    /** The name in "Extend <ROI>": the selected region, else the one in hand.
+     *  And the category at the head of the strip: the one Add puts a new ROI
+     *  in, or, for Extend and Subtract, the category of the ROI they change. */
     showMagicTarget() {
         if (!this.magicBar) return;
         const id = this.store.selected?.id || this.magic?.session.roiId || null;
         const feature = id ? this.store.feature(id) : null;
         this.magicBar.setTarget?.(feature ? (feature.name || "this ROI") : null);
+        const category = (this.magicMode !== "new" && feature && this.store.category(feature.category_id))
+            || this.store.activeCategory;
+        this.magicBar.setHead?.(category ? { words: category.label, color: category.color } : {});
     }
 
     /** The outline's dots; `pending` while the latest prompt is on its way. */
@@ -1476,6 +1481,7 @@ class RoiInteraction {
         if (!["new", "add", "remove"].includes(mode)) return;
         this.magicMode = mode;
         this.magicBar?.setMode(mode);
+        this.showMagicTarget();
         this.applyCursor();
     }
 
@@ -1557,15 +1563,15 @@ class RoiInteraction {
                 return drop();
             }
             this.commitGeometry(feature, feature.geometry, geometry,
-                                { label: session.op === "remove" ? "Remove from ROI (magic select)"
-                                    : "Add to ROI (magic select)", method: "sam" });
+                                { label: session.op === "remove" ? "Subtract from ROI (magic select)"
+                                    : "Extend ROI (magic select)", method: "sam" });
             this.store.select(feature.id);
         } else {
             const made = this.commitNew(geometry, { label: "Magic select", method: "sam" });
             if (!made) return drop();
             session.roiId = made.id;
-            // A new ROI drawn: the next mark adds to it (the mode strip says so).
-            this.setMagicMode("add");
+            // A new ROI drawn: the mode stays New, so the next mark makes the next ROI (owner, 2026-12-20).
+            // Extend is one click on the strip, which names the ROI it would change.
         }
         session.absorb(result);
         if (flags.touches_edge) {

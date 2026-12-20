@@ -80,6 +80,14 @@ def _category_create(state, op):
     category = schema.normalize_category(raw)
 
     _, existing = schema.find(state["categories"], category["id"])
+    # The panel saving a category it had tidied away (`category.delete`
+    # with orphans='if_empty') that another image's ROIs kept here: the
+    # category as the panel now shows it, rather than a refusal.
+    if existing is not None and op.get("if_missing"):
+        _require_unique_label(state, category["label"], category["id"])
+        for key in ("label", "color", "visible", "locked", "sort_order"):
+            existing[key] = category[key]
+        return
     if existing is not None:
         raise ValueError(f"category {category['id']!r} already exists")
     if len(state["categories"]) >= schema.MAX_CATEGORIES:
@@ -112,11 +120,26 @@ def _category_update(state, op):
 
 
 def _category_delete(state, op):
-    category = _category(state, op.get("id"))
-
     orphans = op.get("orphans")
+
+    # A category left with no ROIs, tidied away by the panel (roiState.js
+    # materialise): the panel holds one image's ROIs and a category spans the
+    # project, so it is removed only if NO image has an ROI in it. Otherwise,
+    # or if it is already gone, nothing changes, and the batch it came in
+    # still lands.
+    if orphans == "if_empty":
+        index, category = schema.find(state["categories"], op.get("id"))
+        if category is None:
+            return
+        used = any(f["category_id"] == category["id"]
+                   for entry in state["images"].values() for f in entry["features"])
+        if not used:
+            state["categories"].pop(index)
+        return
+
+    category = _category(state, op.get("id"))
     if orphans not in ("delete", "reassign"):
-        raise ValueError("category.delete needs orphans='delete' or orphans='reassign'")
+        raise ValueError("category.delete needs orphans='delete', 'reassign' or 'if_empty'")
 
     if orphans == "reassign":
         # Named explicitly, because there is no longer a catch-all to default

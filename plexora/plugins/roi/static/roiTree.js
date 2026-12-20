@@ -289,7 +289,10 @@ class RoiTree {
         row.el.style.setProperty("--roi-cat-color", category.color);
         if (!row.el.classList.contains("is-editing")) {
             row.label.textContent = category.label;
-            row.label.title = `Draw in ${category.label}`;
+            // A category is saved with its first ROI (RoiStore.materialise).
+            row.label.title = this.store.isProvisional?.(category.id)
+                ? `Draw in ${category.label}. Kept once it has an ROI`
+                : `Draw in ${category.label}`;
         }
         row.count.textContent = String(count);
 
@@ -298,6 +301,9 @@ class RoiTree {
         row.el.classList.toggle("is-hidden", hidden);
         row.el.classList.toggle("is-locked", Boolean(category.locked));
         row.el.classList.toggle("is-empty", count === 0);
+        // A ghost until its first ROI: on screen to draw in, not saved, and
+        // gone with the session if nothing is drawn in it (RoiStore.provisional).
+        row.el.classList.toggle("is-ghost", Boolean(this.store.isProvisional?.(category.id)));
 
         row.eye.title = hidden ? "Show this category" : "Hide this category";
         row.remove.disabled = !this.store.editable;

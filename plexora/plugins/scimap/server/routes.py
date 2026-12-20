@@ -1085,7 +1085,13 @@ def subset_count(notebook_id):
 def regions_setup(notebook_id):
     from plexora.plugins.scimap.server import regionstep
 
-    return _ok(setup=regionstep.setup(notebook_id, request.args.get("cell") or None))
+    # `known`: the ROI sheet's ledger, `{project: digest}` as JSON; those projects' regions are not sent again.
+    try:
+        known = json.loads(request.args.get("known") or "null")
+    except ValueError:
+        known = None
+    return _ok(setup=regionstep.setup(notebook_id, request.args.get("cell") or None,
+                                      known if isinstance(known, dict) else None))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/regions/outlines", methods=["GET"])

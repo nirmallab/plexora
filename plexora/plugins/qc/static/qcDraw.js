@@ -682,8 +682,8 @@ class QcMagic {
             case "needCategory":
                 return this.onMessage?.("Pick what you are marking first (the + above).");
             case "needTarget":
-                return this.onMessage?.("Select a region to " + (plan.op === "remove" ? "remove from" : "add to")
-                    + ", or make one with New");
+                return this.onMessage?.("Select a region to " + (plan.op === "remove" ? "subtract from" : "extend")
+                    + ", or add one");
             case "new":
                 this.session = { session: new segment.Session({ box, clip }), snapshot };
                 this.session.session.addMany(prompts, 1, marks);

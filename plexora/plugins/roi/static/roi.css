@@ -407,6 +407,29 @@
     display: none;
 }
 
+/* A GHOST CATEGORY: on screen to draw in, but not saved until its first ROI
+   (RoiStore.provisional) -- carried from the image before, just made, or the
+   default. Faded, its dot a ring in its colour rather than a fill, so an empty
+   name never reads as something kept. Solid the moment an ROI lands in it. */
+.roi-cat.is-ghost .roi-cat-label {
+    color: var(--text-muted);
+    font-style: italic;
+}
+.roi-cat.is-ghost.is-active .roi-cat-label {
+    color: var(--text-secondary, var(--text-muted));
+}
+.roi-cat.is-ghost .roi-cat-color {
+    opacity: 0.55;
+}
+.roi-cat.is-ghost .roi-cat-color > .channel-color-swatch,
+.roi-cat.is-ghost .roi-cat-dot {
+    background: transparent !important;
+    box-shadow: inset 0 0 0 1.5px var(--roi-cat-color, var(--text-muted));
+}
+.roi-cat.is-ghost.is-active::before {
+    opacity: 0.55;
+}
+
 /* THE ACTIVE CATEGORY: where the next stroke lands. Its own colour, as a rule
    down its left edge, plus a pen -- deliberately nothing like the blue that
    marks the selected region, because the two are different questions and a

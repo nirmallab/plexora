@@ -72,6 +72,15 @@ class RoiSidebarController {
         //: Unsubscribes the wait for a clean store, while a reload another
         //: writer asked for is held back behind unsaved work.
         this._remoteWait = null;
+        //: Set once applyCarryState has run: until then a walk's categories
+        //: are on their way, and no default category is made.
+        this._carryTaken = false;
+        //: What follows the user through the dataset this session
+        //: (captureCarryState): the categories used on any image walked
+        //: through -- `_carriedUsed`, the ones that arrived marked so -- and
+        //: the most recently made one, `_recentId`, made here or carried in.
+        this._carriedUsed = new Set();
+        this._recentId = null;
     }
 
     // -- lifecycle -------------------------------------------------------
@@ -119,6 +128,7 @@ class RoiSidebarController {
         // Only while the panel is the one on screen: this is the restore hook,
         // and it runs for every project opened, ROI panel or not.
         if (window.PlexoraToolLoader?.activeTool() === "roi") {
+            this.store.tidy();
             this.ensureDefaultCategory();
             this.takeArrival();
         }
@@ -130,6 +140,7 @@ class RoiSidebarController {
         this.tools.arm();
         this.render();
         this.syncToolbar();
+        this.store.tidy();
         this.ensureDefaultCategory();
         this.takeArrival();
     }
@@ -177,11 +188,18 @@ class RoiSidebarController {
         tools.setTool("select");
         this.renderToolbar();
         const bar = this.toolbar;
-        if (!this.store.inStepWithServer) bar.confirm("Saving\u2026", { busy: true });
+        // The button says how the save went: Saving…, then Saved.
+        if (!this.store.inStepWithServer) bar.doneState("saving");
         const saved = await this.store.settle();
         if (!bar.shown) return;
-        if (!saved) bar.confirm("Not saved yet: see the ROI panel", { warn: true });
-        else bar.confirm(this.store.features.length ? "ROIs saved" : "Done");
+        if (!saved) {
+            bar.doneState(null);
+            bar.confirm("Not saved yet: see the ROI panel", { warn: true });
+        } else {
+            // Always an answer, ROIs or none: a Done that changes nothing on
+            // screen reads as a click that was not heard.
+            bar.doneState("saved");
+        }
     }
 
     /** The tools bar is on the image exactly while the tools are armed: a
@@ -196,12 +214,102 @@ class RoiSidebarController {
         }
     }
 
+    // -- carried from one image of a dataset to the next ----------------------
+
+    /**
+     * What travels to the next image (core services/carryOver.js): this
+     * image's categories, by name and colour, and which one is drawing. Not
+     * QC's, which QC makes per image itself. The regions stay here.
+     */
+    captureCarryState() {
+        const store = this.store;
+        if (!store.loaded) return null;
+        // Owner, 2026-12-20: the categories used anywhere in the dataset this
+        // session, and the most recently made one, follow the user through
+        // it; the rest -- the default, an old empty one, a carried one never
+        // used -- stay behind. Only the tab's session carries them (core
+        // carryOver.js), and none is saved until an ROI is drawn in it.
+        const used = (c) => store.countFor(c.id) > 0 || this._carriedUsed.has(c.id);
+        const kept = store.sortedCategories()
+            .filter((c) => !RoiStore.isQc(c.id) && RoiStore.labelKey(c.label))
+            .filter((c) => used(c) || c.id === this._recentId);
+        if (!kept.length) return null;
+        const active = store.activeCategory;
+        return {
+            categories: kept.map((c) => ({ label: c.label, color: c.color,
+                                           used: used(c), recent: c.id === this._recentId })),
+            active: active && kept.includes(active) ? active.label : null,
+        };
+    }
+
+    /** The categories the walk to this image brought, if any. */
+    carriedCategories() {
+        const loaded = window.PlexoraCarryOver?.current?.()?.components?.tools?.loaded;
+        const entry = Array.isArray(loaded) ? loaded.find((e) => e && e.name === "roi") : null;
+        return Array.isArray(entry?.state?.categories) ? entry.state.categories : [];
+    }
+
+    /**
+     * Take the last image's categories on. One this image already has, by
+     * name, is used as it is; the rest are added unsaved
+     * (RoiStore.addProvisional), and are saved only once an ROI is drawn in
+     * them, so an image walked past keeps no empty categories. The carried
+     * category is the one drawing, with the select tool in hand.
+     */
+    async applyCarryState(state) {
+        this._carryTaken = true;
+        const store = this.store;
+        if (!store.loaded) await store.load();
+        if (!store.loaded || !store.editable) {
+            return { skipped: ["ROI categories: this image cannot be edited"] };
+        }
+        const byName = new Map(store.categories.map((c) => [RoiStore.labelKey(c.label), c]));
+        let order = store.categories.reduce((most, c) => Math.max(most, Number(c.sort_order) || 0), -1) + 1;
+        for (const carried of state?.categories || []) {
+            const key = RoiStore.labelKey(carried?.label);
+            if (!key) continue;
+            const mark = (category) => {
+                if (carried.used) this._carriedUsed.add(category.id);
+                if (carried.recent) this._recentId = category.id;
+            };
+            if (byName.has(key)) {
+                mark(byName.get(key));
+                continue;
+            }
+            const category = {
+                id: RoiStore.newId("c"),
+                label: String(carried.label).trim(),
+                color: carried.color || RoiSidebarController.nextColor(store.categories.length),
+                visible: true,
+                locked: false,
+                sort_order: order++,
+            };
+            if (store.addProvisional(category)) {
+                byName.set(key, category);
+                mark(category);
+            }
+        }
+        const active = byName.get(RoiStore.labelKey(state?.active));
+        if (active) store.setActiveCategory(active.id);
+        // A walk that brought none this image could use.
+        this.ensureDefaultCategory();
+        if (window.PlexoraToolLoader?.activeTool?.() === "roi") {
+            if (!this.tools.armed) this.tools.arm();
+            this.tools.setTool("select");
+            this.syncToolbar();
+        }
+        this.render();
+        return null;
+    }
+
     /**
      * A project with no categories gets one called "Undefined", selected, so
      * the first drag on the image draws a region instead of asking for a name.
      * It is an ordinary category -- renamed, recoloured or deleted like any
-     * other -- and is saved without an undo entry (RoiStore.seed), because it
-     * is where the project starts rather than something the user did.
+     * other -- with no undo entry, because it is where the project starts
+     * rather than something the user did. Like every category it is saved
+     * only with its first ROI (RoiStore.addProvisional), so a project looked
+     * at and left keeps none.
      *
      * Only on a project with none, and only once the server's state is in:
      * a project reopened keeps its categories and its active one untouched.
@@ -209,6 +317,9 @@ class RoiSidebarController {
     ensureDefaultCategory() {
         const store = this.store;
         if (!store.loaded || !store.editable || store.categories.length > 0) return;
+        // Categories are on their way from the image before (applyCarryState,
+        // after this): they are what this image starts with instead.
+        if (!this._carryTaken && this.carriedCategories().length) return;
         const category = {
             id: RoiStore.newId("c"),
             label: RoiSidebarController.DEFAULT_CATEGORY,
@@ -217,9 +328,7 @@ class RoiSidebarController {
             locked: false,
             sort_order: 0,
         };
-        if (store.seed([{ op: "category.create", category }])) {
-            store.setActiveCategory(category.id);
-        }
+        if (store.addProvisional(category)) store.setActiveCategory(category.id);
     }
 
     /**
@@ -606,6 +715,7 @@ class RoiSidebarController {
         });
         // Selected immediately: the reason to make a category is to draw in it.
         this.store.setActiveCategory(category.id);
+        this._recentId = category.id;
         return true;
     }
 

@@ -101,6 +101,32 @@ def test_deleting_a_category_requires_saying_what_happens_to_its_rois():
         apply_operations(after, [{"op": "category.delete", "id": "c-1", "orphans": "maybe"}])
 
 
+def test_an_empty_category_is_tidied_away_only_if_no_image_uses_it():
+    """The panel sees one image's ROIs, and a category spans the project: its
+    "this one is empty now" removes the category only where that is true of
+    every image, and never fails the batch it rides in."""
+    empty = category(state())
+    after = apply_operations(empty, [{"op": "category.delete", "id": "c-1", "orphans": "if_empty"}])
+    assert after["categories"] == []
+
+    elsewhere = roi(category(state()))
+    elsewhere["images"]["other"] = elsewhere["images"].pop("default")
+    after = apply_operations(elsewhere, [{"op": "category.delete", "id": "c-1", "orphans": "if_empty"}])
+    assert [c["id"] for c in after["categories"]] == ["c-1"]
+    assert len(after["images"]["other"]["features"]) == 1
+
+    gone = apply_operations(state(), [{"op": "category.delete", "id": "c-9", "orphans": "if_empty"}])
+    assert gone["categories"] == []
+
+    # ...and the panel saving it again, recoloured meanwhile, updates it.
+    again = apply_operations(after, [{"op": "category.create", "if_missing": True,
+                                      "category": {"id": "c-1", "label": "Tumor", "color": "#00ff00"}}])
+    assert [(c["id"], c["color"]) for c in again["categories"]] == [("c-1", "#00ff00")]
+    with pytest.raises(ValueError, match="already exists"):
+        apply_operations(after, [{"op": "category.create",
+                                  "category": {"id": "c-1", "label": "Tumor", "color": "#00ff00"}}])
+
+
 def test_keeping_the_rois_means_naming_where_they_go():
     """There is no catch-all to default to, so a reassign that does not say
     where would leave the shapes pointing at a category that no longer exists

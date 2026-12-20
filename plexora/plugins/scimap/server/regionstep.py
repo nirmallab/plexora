@@ -16,6 +16,9 @@ is in. This module answers the step's reads and builds the call:
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 from plexora.plugins.scimap.server import regions
 
 #: How a cell inside two regions is labelled, in the form's words.
@@ -31,10 +34,19 @@ def _own_outputs(document, cell_id) -> list:
     return []
 
 
-def setup(notebook_id, cell_id=None) -> dict:
+def setup(notebook_id, cell_id=None, known=None) -> dict:
+    """What the step's form and the ROI sheet read.
+
+    `known`: `{project: digest}` the page already holds the regions of (from an
+    earlier answer's `revisions`). Those projects' regions are not sent again
+    while their digest is unchanged; `kept` names them, and the page keeps its
+    own rows for them. Without `known`, every region is sent."""
     from plexora.plugins.scimap.server import notebooks
 
     document, work = notebooks._embedding_work(notebook_id)
+    projects = list(dict.fromkeys(i["project"] for i in regions.images_of(document, work)))
+    revisions = {p: regions.project_digest(p)[:16] for p in projects}
+    kept = [p for p in projects if isinstance(known, dict) and known.get(p) == revisions[p]]
     inv = regions.inventory(document, work)
     made = regions.frames(document, work)
     with notebooks._reading(work["path"]):
@@ -73,7 +85,12 @@ def setup(notebook_id, cell_id=None) -> dict:
         "digest": regions.digest(document),
         # The Regions sheet: every region, what the step leaves out, and what
         # the installed SCIMAP Pro can do (`why` says what it cannot).
-        "regions": regions.listing(document, work),
+        "regions": regions.listing(document, work, only=set(projects) - set(kept) if kept else None),
+        # The ROI sheet's ledger: each project's regions by digest, and the
+        # working file's version (outlines and cell counts follow both).
+        "revisions": revisions,
+        "kept": kept,
+        "stamp": hashlib.sha1(json.dumps([regions.work_stamp(work), made], default=str).encode()).hexdigest()[:16],
         "skip": {p: sorted(ids) for p, ids in regions.skipped(params).items()},
         "overlap": params.get("overlap") or "combine",
         "step": cell_id,

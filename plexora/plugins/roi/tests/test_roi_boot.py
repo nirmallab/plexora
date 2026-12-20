@@ -82,14 +82,15 @@ def test_a_controller_can_be_built_from_a_plugin_context(report):
 def test_a_project_with_no_categories_is_given_undefined(report):
     """The first drag on a new project draws a region rather than asking for a
     category name. "Undefined" is added once the saved state is in, selected,
-    queued for saving, and left off the undo stack so Ctrl+Z cannot take away
-    the only category there is."""
+    and left off the undo stack so Ctrl+Z cannot take away the only category
+    there is. It is not saved: no ROI category is kept without an ROI (owner,
+    2026-12-20), so it is written with the first region drawn in it."""
     _, data = report
     first = data["firstRun"]
     assert first["beforeLoad"] == []
     assert first["labels"] == ["Undefined"]
     assert first["active"] is True
-    assert first["queued"] == ["category.create"]
+    assert first["queued"] == []
     assert first["undo"] == 0
 
 

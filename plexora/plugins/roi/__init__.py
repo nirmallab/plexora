@@ -24,7 +24,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261203_regionsheet"
+VERSION = "20261220_ghost_categories"
 
 
 def _blueprint():

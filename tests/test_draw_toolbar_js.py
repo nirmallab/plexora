@@ -27,7 +27,8 @@ CHECKS = (
     "a tool on the bar is magic select's tool",
     'the modes are a strip of words under the bar, shown while the drawer is open',
     'with nothing to change, Add and Remove wait: named for no ROI, and not clickable',
-    "a mode on the strip is magic select's mode, each naming the ROI it changes",
+    "the strip is headed by the category a mark goes into, and a new owner starts with none",
+    "a mode on the strip is magic select's mode; the ROI it changes is named in its tooltip",
     "an owner's modeHost holds the strip instead of the bar",
     'a handle speaks only for its owner',
     'the wand clicked again folds them away, back to no tool on a fresh panel',
@@ -41,6 +42,7 @@ CHECKS = (
     'the category asks its owner, Done finishes, and a tool is picked',
     "the ROI panel's bar has no category, and Done after the tools",
     'Done is a word with a tick, and puts the pen down through its owner',
+    'Done says how its save went: busy while it goes, then Saved for a moment, then Done',
     'its note shows under the bar with a tick, and goes by itself',
     "Saving… has no tick and stays; a warning has no tick; a tool's name takes the note's place",
 )

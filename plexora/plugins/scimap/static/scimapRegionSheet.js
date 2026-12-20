@@ -1,11 +1,12 @@
 // Regions: every region of the notebook's images on one sheet, whatever made it.
 //
-// One surface for the four ways in -- regions drawn in the viewer, drawn here over the cells, brought in from
-// Plexora, read from a QuPath or OMERO file -- because they end in one record: the project's ROI store, which the
-// viewer shows too. The sheet edits a working copy (drafts, renames, deletions, the regions left out); nothing is
-// written until Save, which goes through `/regions/save` (server/regionwrite.py) and runs the Regions step.
+// One surface for the three ways in -- regions drawn in the viewer, drawn here over the cells, read from a QuPath
+// or OMERO file -- because they end in one record: the project's ROI store, which the viewer shows too. The
+// viewer's regions are in the list as the sheet opens; nothing has to be imported from Plexora. The sheet edits
+// a working copy (drafts, renames, deletions, the regions left out); nothing is written until Save, which goes
+// through `/regions/save` (server/regionwrite.py) and runs the Regions step.
 //
-// Left: the regions, grouped by image, ticked when the step uses them. Right: the image's cells (WebGL, every
+// Left: the regions of the image on the map, ticked when the step uses them. Right: the image's cells (WebGL, every
 // cell) with the outlines over them; the lasso and polygon draw new ones. Below the list, Review, then Save.
 // A single-image notebook shows no image controls. Unsaved work survives closing the sheet and switching image:
 // it is kept per notebook until saved or discarded.
@@ -25,6 +26,89 @@ window.ScimapRegionSheet = (function () {
     let current = null;
     // Unsaved work per notebook: the sheet can close (Escape, Back) without losing a drawing.
     const kept = new Map();
+
+    // What was read from the server, per notebook, kept across opens of the sheet (the ledger): each project's ROI
+    // rows by its store digest, and each image's outlines and cell counts by that digest. A reopen sends the
+    // digests it holds and is sent only the projects whose ROIs changed; a new working file (its `stamp`) drops
+    // the outlines and counts, which are read through it.
+    // The ledger is kept for the tab (sessionStorage) too: drawing in the viewer and coming back loads the page
+    // again, and that is the trip that adds ROIs. Outlines are the large part; when the tab's storage is full they
+    // are left out and read again.
+    const ledgers = new Map();
+    const LEDGER_KEY = "plexora:scimap-roi-ledger:";
+    function ledgerOf(nbId) {
+        if (!ledgers.has(nbId)) {
+            const L = { setup: null, rows: new Map(), revisions: {}, stamp: null, outlines: new Map(), counts: new Map() };
+            try {
+                const saved = JSON.parse(window.sessionStorage.getItem(LEDGER_KEY + nbId) || "null");
+                if (saved && saved.setup && saved.revisions) {
+                    L.rows = new Map(saved.rows || []);
+                    L.revisions = saved.revisions;
+                    L.stamp = saved.stamp;
+                    L.outlines = new Map(saved.outlines || []);
+                    L.counts = new Map(saved.counts || []);
+                    L.setup = Object.assign({}, saved.setup, { regions: [].concat(...L.rows.values()) });
+                }
+            } catch (err) { /* read again from the server */ }
+            ledgers.set(nbId, L);
+        }
+        return ledgers.get(nbId);
+    }
+    const unsaved = new Set();
+    let saveTimer = null;
+    /** Keep a notebook's ledger for the tab, soon (a burst of counts is one write). */
+    function keepLedger(nbId) {
+        unsaved.add(nbId);
+        if (!saveTimer) saveTimer = setTimeout(flushLedgers, 800);
+    }
+    function flushLedgers() {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+        unsaved.forEach((nbId) => {
+            const L = ledgers.get(nbId);
+            if (!L || !L.setup || !L.revisions || !Object.keys(L.revisions).length) return;
+            const body = { setup: Object.assign({}, L.setup, { regions: [] }), revisions: L.revisions, stamp: L.stamp,
+                rows: [...L.rows], counts: [...L.counts] };
+            for (const withOutlines of [true, false]) {
+                try {
+                    window.sessionStorage.setItem(LEDGER_KEY + nbId, JSON.stringify(withOutlines ? Object.assign({ outlines: [...L.outlines] }, body) : body));
+                    return;
+                } catch (err) { /* too large with the outlines: try without */ }
+            }
+            try { window.sessionStorage.removeItem(LEDGER_KEY + nbId); } catch (err) { /* nothing kept */ }
+        });
+        unsaved.clear();
+    }
+    window.addEventListener("pagehide", flushLedgers);
+
+    /** One answer of `/regions/setup` folded into the ledger; `L.setup` is then the whole setup, every row in it. */
+    function intoLedger(L, setup) {
+        const fresh = new Map();
+        (setup.regions || []).forEach((r) => {
+            if (!fresh.has(r.project)) fresh.set(r.project, []);
+            fresh.get(r.project).push(r);
+        });
+        if (!setup.revisions) {
+            // A server without the ledger: everything every time.
+            L.rows = fresh;
+            L.revisions = {};
+            L.stamp = null;
+            L.outlines.clear();
+            L.counts.clear();
+            L.setup = setup;
+            return;
+        }
+        const kept = new Set(setup.kept || []);
+        const rows = new Map();
+        Object.keys(setup.revisions).forEach((p) => {
+            rows.set(p, kept.has(p) && L.rows.has(p) ? L.rows.get(p) : (fresh.get(p) || []));
+        });
+        if (L.stamp !== setup.stamp) { L.outlines.clear(); L.counts.clear(); }
+        L.rows = rows;
+        L.revisions = Object.assign({}, setup.revisions);
+        L.stamp = setup.stamp;
+        L.setup = Object.assign({}, setup, { regions: [].concat(...rows.values()), kept: [] });
+    }
 
     function base() {
         const r = document.getElementById("sm_workspace");
@@ -67,9 +151,8 @@ window.ScimapRegionSheet = (function () {
     // -- the working copy ------------------------------------------------------------------------------------------
 
     function blank() {
-        // `shown`: Plexora regions brought into this analysis since it was last saved.
         return { drafts: new Map(), edits: new Map(), deleted: new Set(), files: new Map(), staged: new Map(),
-            shown: new Set(), skip: null, label: null, overlap: null, seq: 0, undo: [], redo: [],
+            skip: null, label: null, overlap: null, seq: 0, undo: [], redo: [],
             // A category's colour by label, and its lock per image ("image\0label"): saved with the rest.
             catColor: new Map(), catLock: new Map() };
     }
@@ -130,7 +213,7 @@ window.ScimapRegionSheet = (function () {
 
     /** Is there anything to save? */
     function dirty(W, setup) {
-        if (W.drafts.size || W.edits.size || W.deleted.size || W.staged.size || W.shown.size) return true;
+        if (W.drafts.size || W.edits.size || W.deleted.size || W.staged.size) return true;
         if ((W.catColor && W.catColor.size) || (W.catLock && W.catLock.size)) return true;
         if (W.label || W.overlap) return true;
         if (W.skip) {
@@ -160,13 +243,15 @@ window.ScimapRegionSheet = (function () {
         const nbId = ws.notebookId;
         if (!kept.has(nbId)) kept.set(nbId, blank());
         const W = kept.get(nbId);
+        const L = ledgerOf(nbId);
+        const nbPath = "/api/notebooks/" + encodeURIComponent(nbId);
         if (!W.catColor) W.catColor = new Map();
         if (!W.catLock) W.catLock = new Map();
         const S = { setup: null, image: null, view: "list", search: "", source: "all", focus: null, hover: null,
             tool: o.mode === "draw" ? "freehand" : "select", coords: new Map(), counts: new Map(), loaded: new Set(),
             outlines: new Map(), drawing: null, redraw: null, seq: 0, saving: false, error: null,
             base: new Map(), info: null, colorBy: "", colorData: new Map(), colorSeq: 0, point: readPoint(), cmap: readCmap(),
-            adding: new Set(), mode: readMode(),
+            mode: readMode(),
             // Hidden on this map only (the eye: a viewing aid, as in the viewer's panel; nothing saved).
             hideRoi: new Set(), hideCat: new Set(), magic: null, magicMode: "new", magicTool: "box" };
 
@@ -178,7 +263,11 @@ window.ScimapRegionSheet = (function () {
         const side = h("div.sm-rg-sidebody");
         const drawHost = h("span.sm-rg-drawhost");
         const drawSlot = h("div.sm-rg-drawslot", { role: "toolbar", "aria-label": "Draw ROIs" }, drawHost);
-        const sideCol = h("aside.sm-rg-side", { "aria-label": "ROIs" }, side);
+        // Work the sheet is doing behind the list (reading changed ROIs, counting cells), in one line above it.
+        const busyNode = h("div.sm-rg-busy", { role: "status", hidden: true });
+        const jobs = new Map();
+        let busyTimer = null;
+        const sideCol = h("aside.sm-rg-side", { "aria-label": "ROIs" }, busyNode, side);
         const glCanvas = h("canvas.sm-rg-gl", { "aria-hidden": "true" });
         const ink = h("canvas.sm-rg-ink", { "aria-hidden": "true" });
         // The image under the cells (scimapTissue.js) while the map is an Image overlay: OpenSeadragon draws it,
@@ -251,15 +340,13 @@ window.ScimapRegionSheet = (function () {
                 if (chanUi) chanUi.destroy();
                 if (drawBar) drawBar.destroy();
                 if (S.gl) S.gl.destroy();
+                clearTimeout(busyTimer);
             },
         });
         const api = { go, close, reload, get image() { return S.image; }, get dirty() { return S.setup ? dirty(W, S.setup) : false; } };
-        /** Read the ROIs again (new ones joined from the viewer), keeping the image and the unsaved work. */
+        /** Read the ROIs again (new ones joined from the viewer), keeping the image and the unsaved work: only the
+         *  projects whose ROIs changed are read (the ledger). */
         function reload() {
-            S.base = new Map();
-            S.loaded.clear();
-            S.outlines.clear();
-            S.counts.clear();
             o.image = S.image || o.image;
             load();
         }
@@ -418,7 +505,6 @@ window.ScimapRegionSheet = (function () {
 
         function go(mode) {
             if (mode === "import") { S.view = "import"; paintSide(); return; }
-            if (mode === "plexora") { openPlexora(); return; }
             if (mode === "draw") { S.view = "list"; setTool("freehand"); paintSide(); return; }
             S.view = "list";
             paintSide();
@@ -437,43 +523,125 @@ window.ScimapRegionSheet = (function () {
         }
 
         // -- loading -------------------------------------------------------------------------------------------------
+        /**
+         * Every Plexora ROI of the notebook's images, in the list as the sheet opens. The first open reads them all;
+         * later ones paint at once from the ledger, then ask for the projects whose ROIs changed since, and repaint
+         * only when something did.
+         */
+        let loads = 0;
         async function load() {
-            side.innerHTML = "";
-            side.append(h("div.sm-rg-loading", null, h("span.sm-spin"), "Reading the ROIs…"));
+            // A later load (a reload after ROIs joined from the viewer) wins over one still on its way.
+            const mine = ++loads;
+            const had = Boolean(L.setup);
+            if (had && !S.setup) apply(L.setup, true);
+            if (!S.setup) {
+                side.innerHTML = "";
+                side.append(h("div.sm-rg-loading", null, h("span.sm-spin"), "Reading the ROIs…"));
+            } else {
+                busy("setup", "Checking for new ROIs");
+            }
+            let answer;
             try {
                 const cell = (ws.view.notebook.cells || []).filter((c) => c.tool === "regions").pop();
-                const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/setup" +
-                    (cell ? "?cell=" + encodeURIComponent(cell.id) : ""));
-                S.setup = answer.setup;
+                const q = [];
+                if (cell) q.push("cell=" + encodeURIComponent(cell.id));
+                if (had && Object.keys(L.revisions).length) q.push("known=" + encodeURIComponent(JSON.stringify(L.revisions)));
+                answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/setup" + (q.length ? "?" + q.join("&") : ""));
             } catch (err) {
-                side.innerHTML = "";
-                side.append(h("div.sm-rg-empty", null, icon("warning"), h("p", null, err.message)));
+                if (current !== api || mine !== loads) return;
+                busy("setup", null);
+                if (!S.setup) {
+                    side.innerHTML = "";
+                    side.append(h("div.sm-rg-empty", null, icon("warning"), h("p", null, err.message)));
+                } else {
+                    ws.toast("The ROIs could not be checked for changes: " + err.message);
+                }
                 return;
             }
-            const setup = S.setup;
+            if (current !== api || mine !== loads) return;
+            busy("setup", null);
+            const before = L.setup ? JSON.stringify(L.setup) : null;
+            intoLedger(L, answer.setup);
+            keepLedger(nbId);
+            // The sheet always shows the ledger's last setup: nothing changed, nothing is repainted.
+            if (!S.setup) apply(L.setup, true);
+            else if (JSON.stringify(L.setup) !== before) apply(L.setup, false);
+            else S.setup = L.setup;
+        }
+
+        /** A setup on the sheet: the first time with the image chosen and the map drawn, after that in place. */
+        function apply(setup, first) {
+            S.setup = setup;
             S.single = setup.images.length <= 1;
-            S.colors = new Map((setup.categories || []).map((c) => [c.label, c.color]));
+            // Colours given here to new categories stay; the stored ones are as stored.
+            const colors = new Map((setup.categories || []).map((c) => [c.label, c.color]));
+            if (S.colors) S.colors.forEach((c, label) => { if (!colors.has(label)) colors.set(label, c); });
+            S.colors = colors;
             // Every region, quality-control ones too: those label their own column (`<label>_qc`), by category.
             S.byKey = new Map(setup.regions
                 .map((r) => [r.project + "|" + r.id, Object.assign({ key: r.project + "|" + r.id }, r)]));
-            // What the analysis uses as it opens: the step's choice, or -- before there is a step -- nothing yet:
-            // the viewer's regions come in through "Import from Plexora", where they can be chosen.
+            // What the analysis uses as it opens: the step's choice, or -- before there is a step -- every region but
+            // the quality-control ones, which are listed and left out until ticked.
             S.pick = Boolean(setup.supports && setup.supports.region_pick);
             const qcUsed = new Set(setup.qc_chosen || []);
+            S.base = new Map();
             S.byKey.forEach((r) => {
                 if (!S.base.has(r.project)) S.base.set(r.project, new Set());
                 const out = setup.step ? new Set((setup.skip || {})[r.project] || []).has(r.id) || (r.qc && !qcUsed.has(r.category))
-                    : S.pick || r.qc;
+                    : r.qc;
                 if (out) S.base.get(r.project).add(r.id);
             });
-            S.reopened = dirty(W, setup);
-            const picked = O_image();
             title.setSub(subline());
+            if (first) {
+                S.reopened = dirty(W, setup);
+                const picked = O_image();
+                paintSide();
+                paintDock();
+                loadInfo();
+                if (picked) showImage(picked).then(() => countEvery());
+                if (o.mode === "import") go(o.mode);
+                return;
+            }
+            // In place: only the images whose project's ROIs changed are read again (the ledger no longer has them);
+            // the rest keep their outlines and counts, so nothing unchanged flickers.
+            if (S.focus && !rows().some((r) => r.key === S.focus)) S.focus = null;
+            setup.images.forEach((i) => {
+                if (!ledgerHit(L.outlines, i.name)) S.loaded.delete(i.name);
+                if (!ledgerHit(L.counts, i.name)) S.counts.delete(i.name);
+            });
+            const image = S.image && setup.images.some((i) => i.name === S.image) ? S.image : O_image();
+            paintBars();
+            if (image !== S.image) { showImage(image).then(() => countEvery()); return; }
             paintSide();
-            paintDock();
-            loadInfo();
-            if (picked) showImage(picked).then(() => countEvery());
-            if (o.mode === "import" || o.mode === "plexora") go(o.mode);
+            recolor();
+            paintInk();
+            if (S.image && S.coords.has(S.image)) loadOutlines(S.image, S.seq).then(() => countEvery());
+            else countEvery();
+        }
+
+        /** The line above the list, while `key`'s work runs (`text` null when it is done). Shown after a moment,
+         *  so work the ledger makes quick never flashes it. */
+        function busy(key, text, done, total) {
+            if (text) jobs.set(key, { text, done, total }); else jobs.delete(key);
+            const job = [...jobs.values()].pop();
+            if (!job) {
+                clearTimeout(busyTimer);
+                busyTimer = null;
+                busyNode.hidden = true;
+                return;
+            }
+            const draw = () => {
+                const now = [...jobs.values()].pop();
+                if (!now) return;
+                const part = now.total ? Math.round(100 * (now.done || 0) / now.total) : null;
+                busyNode.replaceChildren(h("span.sm-spin"),
+                    h("span.sm-rg-busy-text", null, now.text + (now.total > 1 ? " · " + n(now.done || 0) + " of " + plural(now.total, "image") : "…")),
+                    h("span.sm-rg-busy-bar" + (part === null ? ".is-indef" : ""), null,
+                        h("span", { style: part === null ? {} : { width: part + "%" } })));
+                busyNode.hidden = false;
+            };
+            if (!busyNode.hidden) draw();
+            else if (!busyTimer) busyTimer = setTimeout(() => { busyTimer = null; draw(); }, 300);
         }
 
         /** The colour-by choices: the working file's labels, metadata and markers (the UMAP's own list). */
@@ -492,18 +660,53 @@ window.ScimapRegionSheet = (function () {
             if (modeSeg.value !== (tissue ? "overlay" : "map")) syncImage();
         }
 
-        /** Every other image's counts, one at a time behind the first, so no row waits for its image to be opened. */
+        /** Every other image's counts, one at a time behind the first, so no image waits for its counts when it is
+         *  shown. Those in the ledger cost nothing; the rest are counted with the progress above the list. */
+        let counting = 0;
         async function countEvery() {
             if (!(S.setup.supports && S.setup.supports.region_counts)) return;
-            const nb = "/api/notebooks/" + encodeURIComponent(nbId);
-            for (const image of S.setup.images.filter((i) => i.regions).map((i) => i.name)) {
-                if (S.counts.has(image) || !current) continue;
+            const mine = ++counting;
+            const todo = S.setup.images.filter((i) => i.regions && !S.counts.has(i.name)).map((i) => i.name);
+            const slow = todo.filter((image) => !ledgerHit(L.counts, image)).length;
+            let done = 0;
+            for (const image of todo) {
+                if (current !== api || mine !== counting) break;
+                if (S.counts.has(image)) continue;
+                const hit = ledgerHit(L.counts, image);
+                if (!hit) busy("counts", "Counting cells in the ROIs", done, slow);
                 try {
-                    const answer = await json(nb + "/regions/counts?image=" + encodeURIComponent(image));
-                    S.counts.set(image, answer.counts.cells || {});
-                    if (S.view === "list") paintSide();
+                    S.counts.set(image, await countsOf(image));
+                    if (S.view === "list" && image === S.image) paintSide();
                 } catch (err) { /* that image's rows keep their dash */ }
+                if (!hit) done += 1;
             }
+            if (mine === counting) busy("counts", null);
+        }
+
+        // -- the ledger's outlines and counts, per image ----------------------------------------------------------
+        /** An image's entry in the ledger, while its project's ROIs are as they were when it was read. */
+        function ledgerHit(map, image) {
+            const rev = L.revisions[projectOf(image)];
+            const hit = map.get(image);
+            return hit && rev !== undefined && hit.rev === rev ? hit : null;
+        }
+        async function countsOf(image) {
+            const hit = ledgerHit(L.counts, image);
+            if (hit) return hit.cells;
+            // Tagged with the digest it was asked under: a change while it is read makes it stale, never wrong.
+            const rev = L.revisions[projectOf(image)];
+            const answer = await json(nbPath + "/regions/counts?image=" + encodeURIComponent(image));
+            const cells = answer.counts.cells || {};
+            if (rev !== undefined) { L.counts.set(image, { rev, cells }); keepLedger(nbId); }
+            return cells;
+        }
+        async function outlinesOf(image) {
+            const hit = ledgerHit(L.outlines, image);
+            if (hit) return hit.outlines;
+            const rev = L.revisions[projectOf(image)];
+            const answer = await json(nbPath + "/regions/outlines?image=" + encodeURIComponent(image));
+            if (rev !== undefined) { L.outlines.set(image, { rev, outlines: answer.outlines }); keepLedger(nbId); }
+            return answer.outlines;
         }
 
         function O_image() {
@@ -533,20 +736,11 @@ window.ScimapRegionSheet = (function () {
             return new Set(S.base.get(project) || []);
         }
 
-        /** In the analysis's list: used when the sheet opened, or brought in from Plexora since. */
-        function listed(r) {
-            return !(S.base.get(r.project) || new Set()).has(r.id) || W.shown.has(r.key) || W.edits.has(r.key);
-        }
-
-        /** Plexora's regions not in the list yet: what "Import from Plexora" offers. */
-        function available() {
-            return [...S.byKey.values()].filter((r) => !W.deleted.has(r.key) && !listed(r));
-        }
-
+        /** Every stored region is in the list (the ones left out unticked), with the drafts and the files' regions. */
         function rows() {
             const out = [];
             S.byKey.forEach((r) => {
-                if (W.deleted.has(r.key) || !listed(r)) return;
+                if (W.deleted.has(r.key)) return;
                 const e = W.edits.get(r.key) || {};
                 out.push(Object.assign({}, r, { name: e.name !== undefined ? e.name : r.name, category: e.category || r.category,
                     geometry: e.geometry || (S.outlines.get(r.key) || {}).geometry || null, edited: Boolean(W.edits.get(r.key)),
@@ -556,6 +750,11 @@ window.ScimapRegionSheet = (function () {
             W.drafts.forEach((d) => out.push(Object.assign({}, d, { kind: "draft", used: true, origin: "notebook" })));
             W.staged.forEach((f) => out.push(Object.assign({}, f, { kind: "file", used: true })));
             return out;
+        }
+
+        /** The rows of the image on the map: what the list shows. */
+        function here() {
+            return rows().filter((r) => r.image === S.image);
         }
 
         // A new category takes the first palette colour no category has yet, and keeps it when saved.
@@ -765,23 +964,16 @@ window.ScimapRegionSheet = (function () {
             drawSlot.hidden = S.view !== "list";
             side.innerHTML = "";
             if (S.view === "import") return paintImport();
-            if (S.view === "plexora") return paintPlexora();
             if (S.view === "review") return paintReview();
             paintList();
         }
 
-        /** The two ways regions come in from elsewhere, side by side above the list. */
+        /** ROI files from other tools, above the list. The viewer's ROIs need no import: they are in the list. */
         function importRow() {
-            const free = available().length;
             return h("div.sm-rg-import", null,
-                h("span.sm-rg-import-label", null, "Import"),
-                h("div.sm-rg-import-btns", null,
-                    h("button.sm-rg-importbtn", { type: "button", onclick: () => go("plexora"),
-                        "data-tooltip": "ROIs drawn in the Plexora viewer, on every image of this analysis" },
-                    icon("map", "xs"), h("span.sm-rg-importtext", null, "From Plexora"), free ? h("span.sm-rg-importn", null, n(free)) : null),
-                    h("button.sm-rg-importbtn", { type: "button", onclick: () => go("import"),
-                        "data-tooltip": "ROI files from other tools" },
-                    icon("upload", "xs"), h("span.sm-rg-importtext", null, "From external tools"))));
+                h("button.sm-rg-importbtn", { type: "button", onclick: () => go("import"),
+                    "data-tooltip": "ROI files from QuPath or OMERO" },
+                icon("upload", "xs"), h("span.sm-rg-importtext", null, "Import from external tools")));
         }
 
         function paintList() {
@@ -793,15 +985,17 @@ window.ScimapRegionSheet = (function () {
             const sourceBtn = h("button.sm-rg-chipbtn" + (S.source !== "all" ? ".is-on" : ""), { type: "button",
                 "aria-haspopup": "listbox", "data-tooltip": "Show ROIs from one source",
                 onclick: (e) => {
-                    const present = [...new Set(rows().map((r) => r.origin || "viewer"))];
+                    const present = [...new Set(here().map((r) => r.origin || "viewer"))];
                     UI().pickList(e.currentTarget, { title: "Source", noun: "sources",
                         items: [{ value: "all", label: "All sources" }].concat(present.map((s) => ({ value: s, label: SOURCES[s] || s }))),
                         value: S.source, onChange: (v) => { S.source = v; paintSide(); } });
                 } }, icon("filter", "xs"), h("span", null, S.source === "all" ? "All" : (SOURCES[S.source] || S.source)));
             side.append(importRow());
+            const problem = (S.setup.images.find((i) => i.name === S.image) || {}).problem;
+            if (problem) side.append(h("p.sm-rg-note.is-warn", null, icon("warning", "xs"), h("span", null, problem)));
             const exportBtn = h("button.sm-icon-btn.sm-rg-export", { type: "button", "aria-label": "Export as GeoJSON",
                 "data-tooltip": "Export these ROIs as GeoJSON", onclick: () => exportGeojson() }, icon("download", "sm"));
-            if (rows().length) side.append(h("div.sm-rg-tools", null, search.node, sourceBtn, exportBtn));
+            if (here().length) side.append(h("div.sm-rg-tools", null, search.node, sourceBtn, exportBtn));
             if (S.reopened && dirty(W, setup)) {
                 // Work left unsaved when the sheet last closed: still here, and said once.
                 side.append(h("p.sm-rg-note", null, icon("history", "xs"),
@@ -816,47 +1010,31 @@ window.ScimapRegionSheet = (function () {
 
             function paintRows() {
                 list.innerHTML = "";
+                // The image on the map only: another image's ROIs are a step of the image picker away.
                 const all = rows();
-                if (!all.length) {
-                    list.append(empty());
+                const items = here();
+                if (!items.length) {
+                    list.append(empty(all.length > 0));
                     paintFoot(foot, all, pick);
                     return;
                 }
                 const q = S.search.trim().toLowerCase();
-                const shown = all.filter((r) => (S.source === "all" || (r.origin || "viewer") === S.source) &&
-                    (!q || (label(r) + " " + r.category + " " + r.image).toLowerCase().includes(q)));
-                const byImage = new Map();
-                S.setup.images.forEach((i) => byImage.set(i.name, []));
-                shown.forEach((r) => { if (!byImage.has(r.image)) byImage.set(r.image, []); byImage.get(r.image).push(r); });
-                list.classList.toggle("is-multi", !S.single);
-                let nth = 0;
-                byImage.forEach((items, image) => {
-                    // An image with nothing in the list yet shows only while it is on the map.
-                    if (!items.length && (q || S.source !== "all" || image !== S.image)) return;
-                    if (!S.single) {
-                        // Images fold too: the first starts open, the rest folded.
-                        const imageOpen = imageIsOpen(image, nth === 0) || Boolean(q);
-                        nth += 1;
-                        list.append(groupHead(image, items, pick, imageOpen));
-                        if (!imageOpen) return;
-                    } else if (items.length && pick) list.append(singleHead(items));
-                    // Each category folds; its ROIs are under it, each one on or off by itself.
-                    categories(items).forEach(([category, members]) => {
-                        const fold = foldKey(image, category);
-                        const open = isOpen(fold, members.length) || Boolean(q);
-                        const stored = members.filter((r) => r.kind === "stored");
-                        const used = stored.filter((r) => r.used).length;
-                        const box = !pick ? null : stored.length ? Kit().checkbox({ label: "Use every ROI of " + category,
-                            checked: used === stored.length, mixed: used > 0 && used < stored.length, onChange: (on) => setUsed(stored, on) })
-                            : Kit().checkbox({ label: category + " is used", checked: true, disabled: true });
-                        const on = members.filter((r) => r.used).length;
-                        list.append(catHead({ fold, open, category, box, members, image, actions: true,
-                            meta: pick ? on + " of " + members.length : String(members.length), off: on === 0 }));
-                        if (open) members.forEach((r, i) => list.append(row(r, pick, unnamed(r, i))));
-                    });
-                    if (!items.length && !S.single) {
-                        list.append(h("div.sm-rg-none", null, "No ROIs on this image"));
-                    }
+                const shown = items.filter((r) => (S.source === "all" || (r.origin || "viewer") === S.source) &&
+                    (!q || (label(r) + " " + r.category).toLowerCase().includes(q)));
+                if (shown.length && pick) list.append(singleHead(shown));
+                // Each category folds; its ROIs are under it, each one on or off by itself.
+                categories(shown).forEach(([category, members]) => {
+                    const fold = foldKey(S.image, category);
+                    const open = isOpen(fold, members.length) || Boolean(q);
+                    const stored = members.filter((r) => r.kind === "stored");
+                    const used = stored.filter((r) => r.used).length;
+                    const box = !pick ? null : stored.length ? Kit().checkbox({ label: "Use every ROI of " + category,
+                        checked: used === stored.length, mixed: used > 0 && used < stored.length, onChange: (on) => setUsed(stored, on) })
+                        : Kit().checkbox({ label: category + " is used", checked: true, disabled: true });
+                    const on = members.filter((r) => r.used).length;
+                    list.append(catHead({ fold, open, category, box, members, image: S.image, actions: true,
+                        meta: pick ? on + " of " + members.length : String(members.length), off: on === 0 }));
+                    if (open) members.forEach((r, i) => list.append(row(r, pick, unnamed(r, i))));
                 });
                 if (!list.children.length) list.append(h("div.sm-rg-none.is-pad", null, "No ROIs match."));
                 paintFoot(foot, all, pick);
@@ -867,10 +1045,11 @@ window.ScimapRegionSheet = (function () {
             }
         }
 
-        function empty() {
+        /** `elsewhere`: other images have ROIs, this one has none. */
+        function empty(elsewhere) {
             return h("div.sm-rg-empty", null,
                 h("span.sm-rg-empty-icon", null, icon("map")),
-                h("strong", null, "No ROIs yet"),
+                h("strong", null, elsewhere ? "No ROIs on this image" : "No ROIs yet"),
                 h("p", null, "Draw around cells on the map with the lasso or polygon, or import ROIs above."),
                 button("Start drawing", { class: "sm-btn-sm", kind: "primary", icon: "lasso", onclick: () => setTool("freehand") }));
         }
@@ -892,40 +1071,6 @@ window.ScimapRegionSheet = (function () {
         }
         const lockMark = (on, inherited) => on ? h("span.sm-rg-lock" + (inherited ? ".is-inherited" : ""),
             { "data-tooltip": inherited ? "Locked by its category" : "Locked: not reshaped, moved or deleted" }, icon("lock", "xs")) : null;
-
-        function imageIsOpen(image, first) {
-            if (!S.folds) S.folds = new Map();
-            const key = "image|" + S.view + "|" + image;
-            return S.folds.has(key) ? S.folds.get(key) : first;
-        }
-
-        function imageFold(image, open) {
-            return h("button.sm-icon-btn.sm-rg-fold" + (open ? ".is-unfolded" : ""), { type: "button", "aria-expanded": String(open),
-                "aria-label": (open ? "Fold " : "Unfold ") + image,
-                onclick: () => { S.folds.set("image|" + S.view + "|" + image, !open); paintSide(); } }, icon("chevR", "xs"));
-        }
-
-        function groupHead(image, items, pick, open) {
-            const info = S.setup.images.find((i) => i.name === image) || {};
-            const stored = items.filter((r) => r.kind === "stored");
-            const used = stored.filter((r) => r.used).length;
-            const fresh = items.length - stored.length;
-            const box = pick && stored.length ? Kit().checkbox({ label: "Use every ROI of " + image,
-                checked: used === stored.length, mixed: used > 0 && used < stored.length,
-                onChange: (on) => setUsed(stored, on) }) : null;
-            const on = image === S.image;
-            return h("div.sm-rg-group" + (on ? ".is-on" : ""), { role: "listitem" },
-                imageFold(image, open),
-                box ? box.node : h("span.sm-rg-gap"),
-                h("button.sm-rg-group-name", { type: "button", "data-tooltip": on ? "On the map" : "Show on the map",
-                    onclick: () => showImage(image) }, icon("image", "xs"), h("span", null, image)),
-                h("span.sm-rg-group-meta", null,
-                    stored.length ? (pick ? used + " of " + stored.length : String(stored.length)) : "",
-                    fresh ? h("span.sm-rg-new", null, "+" + fresh) : null),
-                info.problem ? h("span.sm-rg-warn", { "data-tooltip": info.problem }, icon("warning", "xs")) : null,
-                items.length ? trashBtn("Delete every ROI on " + image, () => removeMany(items, "the ROIs on " + image),
-                    items.every((r) => isLocked(r)) ? "Every ROI on " + image + " is locked" : null) : null);
-        }
 
         function singleHead(items) {
             const stored = items.filter((r) => r.kind === "stored");
@@ -1101,7 +1246,9 @@ window.ScimapRegionSheet = (function () {
             const fresh = all.length - stored.length;
             const has = dirty(W, S.setup);
             const step = Boolean(S.setup.step);
-            const words = [plural(all.length - off, "ROI") + " used"];
+            // The list shows one image; Save covers every image, so the sum says how many it reaches.
+            const reach = new Set(all.filter((r) => r.used).map((r) => r.image)).size;
+            const words = [plural(all.length - off, "ROI") + " used" + (S.single || reach < 2 ? "" : " on " + plural(reach, "image"))];
             if (off) words.push(off + " left out");
             if (fresh) words.push(fresh + " new");
             foot.append(h("div.sm-rg-foot-sum", null, h("span", null, words.join(" · ")),
@@ -1120,120 +1267,7 @@ window.ScimapRegionSheet = (function () {
             changed();
         }
 
-        // -- import from Plexora: the viewer's regions, every image of the cohort -----------------------------------
-        function openPlexora() {
-            // Every region not in the list yet starts ticked: bringing them all in is the common case.
-            S.adding = new Set(available().map((r) => r.key));
-            S.view = "plexora";
-            paintSide();
-            paintInk();
-        }
-
-        function paintPlexora() {
-            const head = h("div.sm-rg-pane-head", null,
-                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the ROIs", onclick: () => back() }, icon("chevL")),
-                h("div", null, h("h2", null, "Import from Plexora"),
-                    h("p", null, S.single ? "ROIs drawn in the viewer on this image" : "ROIs drawn in the viewer, on every image")));
-            side.append(head);
-            const free = available();
-            const inList = [...S.byKey.values()].filter((r) => !W.deleted.has(r.key) && listed(r));
-            if (!free.length) {
-                side.append(h("div.sm-rg-empty", null,
-                    h("span.sm-rg-empty-icon", null, icon("map")),
-                    h("strong", null, inList.length ? "Every Plexora ROI is in the list" : "No ROIs in Plexora yet"),
-                    h("p", null, inList.length ? plural(inList.length, "ROI") + " from the viewer " + (inList.length === 1 ? "is" : "are") + " already here."
-                        : "Draw them in the image viewer, or on the map here."),
-                    inList.length ? button("Back to the list", { class: "sm-btn-sm", onclick: () => back() })
-                        : button("Draw in image viewer", { class: "sm-btn-sm", icon: "external",
-                            onclick: () => window.ScimapRegions.drawInViewer(ws, null, S.image) })));
-                return;
-            }
-            const list = h("div.sm-rg-list.is-pane", { role: "list" });
-            const byImage = new Map();
-            free.forEach((r) => { if (!byImage.has(r.image)) byImage.set(r.image, []); byImage.get(r.image).push(r); });
-            const order = S.setup.images.map((i) => i.name).filter((name) => byImage.has(name));
-            byImage.forEach((_, image) => { if (!order.includes(image)) order.push(image); });
-            list.classList.toggle("is-multi", !S.single);
-            order.forEach((image, nth) => {
-                const items = byImage.get(image);
-                const ticked = items.filter((r) => S.adding.has(r.key)).length;
-                const toggle = (list, on) => { list.forEach((r) => { if (on) S.adding.add(r.key); else S.adding.delete(r.key); }); paintSide(); paintInk(); };
-                const box = Kit().checkbox({ label: "Import every ROI of " + image, checked: ticked === items.length,
-                    mixed: ticked > 0 && ticked < items.length, onChange: (on) => toggle(items, on) });
-                const imageOpen = S.single || imageIsOpen(image, nth === 0);
-                list.append(h("div.sm-rg-group" + (image === S.image ? ".is-on" : ""), { role: "listitem" },
-                    S.single ? null : imageFold(image, imageOpen), box.node,
-                    h("button.sm-rg-group-name", { type: "button", "data-tooltip": image === S.image ? "On the map" : "Show on the map",
-                        onclick: () => showImage(image) }, icon("image", "xs"), h("span", null, image)),
-                    h("span.sm-rg-group-meta", null, ticked + " of " + items.length)));
-                if (!imageOpen) return;
-                categories(items).forEach(([category, members]) => {
-                    const fold = foldKey(image, category);
-                    const open = isOpen(fold, members.length);
-                    const on = members.filter((r) => S.adding.has(r.key)).length;
-                    const box = Kit().checkbox({ label: "Import every ROI of " + category, checked: on === members.length,
-                        mixed: on > 0 && on < members.length, onChange: (v) => toggle(members, v) });
-                    const counted = members.map((r) => Object.assign({}, r, { used: S.adding.has(r.key), cells: (S.counts.get(r.image) || {})[r.id] }));
-                    list.append(catHead({ fold, open, category, box, members: counted, meta: on + " of " + members.length, off: on === 0 }));
-                    if (!open) return;
-                    members.forEach((r, i) => {
-                        const cells = (S.counts.get(r.image) || {})[r.id];
-                        const one = Kit().checkbox({ label: "Import " + label(r), checked: S.adding.has(r.key), onChange: (v) => toggle([r], v) });
-                        list.append(h("div.sm-rg-row.is-child" + (S.adding.has(r.key) ? "" : ".is-off") + (S.focus === r.key ? ".is-on" : ""), {
-                            role: "listitem", onclick: (e) => { if (!e.target.closest(".sm-kit-check, input, label")) peek(r); } },
-                        one.node,
-                        h("span.sm-rg-swatch", { style: { background: r.color || colorOf(r.category) } }),
-                        h("span.sm-rg-text", null, h("span.sm-rg-name", null, unnamed(r, i) || label(r)),
-                            h("span.sm-rg-sub", null, SOURCES[r.origin] || "")),
-                        h("span.sm-rg-count" + (cells === undefined ? ".is-none" : ""), null, cells === undefined ? "–" : n(cells))));
-                    });
-                });
-            });
-            side.append(list);
-            const count = S.adding.size;
-            side.append(h("footer.sm-rg-foot", null,
-                h("div.sm-rg-foot-sum", null, h("span", null, plural(free.length, "ROI") + " in Plexora"
-                    + (S.single ? "" : " on " + plural(order.length, "image")))),
-                button(count ? "Import " + plural(count, "ROI") : "Import ROIs", { kind: "primary", icon: "plus",
-                    disabled: !count || null, onclick: () => addFromPlexora() })));
-        }
-
         function back() {
-            S.view = "list";
-            paintSide();
-            paintInk();
-        }
-
-        /** A region of the Plexora list on the map, before it is imported. */
-        function peek(r) {
-            S.focus = r.key;
-            const show = () => {
-                paintSide();
-                paintInk();
-                const g = (S.outlines.get(r.key) || {}).geometry;
-                if (g) zoomTo(g);
-            };
-            if (r.image !== S.image) showImage(r.image).then(show);
-            else show();
-        }
-
-        function addFromPlexora() {
-            const picked = [...S.adding].map((k) => S.byKey.get(k)).filter(Boolean);
-            if (!picked.length) return;
-            const before = W.skip ? new Map([...W.skip].map(([p, s]) => [p, new Set(s)])) : null;
-            act("import " + plural(picked.length, "ROI") + " from Plexora", () => {
-                if (!W.skip) W.skip = new Map();
-                picked.forEach((r) => {
-                    const set = new Set(skipOf(r.project));
-                    set.delete(r.id);
-                    W.skip.set(r.project, set);
-                    W.shown.add(r.key);
-                });
-            }, () => {
-                W.skip = before ? new Map([...before].map(([p, s]) => [p, new Set(s)])) : null;
-                picked.forEach((r) => W.shown.delete(r.key));
-            });
-            S.adding = new Set();
             S.view = "list";
             paintSide();
             paintInk();
@@ -1485,7 +1519,7 @@ window.ScimapRegionSheet = (function () {
                     c.files.forEach((count, tool) => sum.files.set(tool, (sum.files.get(tool) || 0) + count));
                 });
                 const lines = [];
-                if (sum.on) lines.push(["map", plural(sum.on, "ROI") + " from Plexora", "is-add"]);
+                if (sum.on) lines.push(["eye", plural(sum.on, "ROI") + " used again", "is-add"]);
                 if (sum.drawn) lines.push(["plus", plural(sum.drawn, "ROI") + " drawn here", "is-add"]);
                 sum.files.forEach((count, tool) => lines.push(["upload", plural(count, "ROI") + " from " + (SOURCES[tool] || tool), "is-add"]));
                 if (sum.edited) lines.push(["rename", plural(sum.edited, "ROI") + " renamed or redrawn", ""]);
@@ -1568,7 +1602,7 @@ window.ScimapRegionSheet = (function () {
                 entry.colors[f.category] = colorOf(f.category);
             });
             const step = {};
-            // Before there is a step, every Plexora region not imported is left out, so it is always sent.
+            // Before there is a step, what is left out (the quality-control regions, until ticked) is always sent.
             // Quality-control regions are used by category, in their own column: the categories with one in use.
             const qc = [...new Set(rows().filter((r) => r.qc && r.used).map((r) => r.category))].sort();
             if (qc.length || (S.setup.qc_chosen || []).length) step.qc = qc;
@@ -1642,12 +1676,12 @@ window.ScimapRegionSheet = (function () {
         }
 
         async function loadOutlines(image, mine) {
-            const nb = "/api/notebooks/" + encodeURIComponent(nbId);
             if (!S.loaded.has(image)) {
-                const answer = await json(nb + "/regions/outlines?image=" + encodeURIComponent(image));
-                const project = answer.outlines.project;
-                answer.outlines.features.forEach((f) => S.outlines.set(project + "|" + f.id, f));
-                (answer.outlines.categories || []).forEach((c) => { if (!S.colors.has(c.label)) S.colors.set(c.label, c.color); });
+                const hit = ledgerHit(L.outlines, image);
+                const found = hit ? hit.outlines : await outlinesOf(image);
+                const project = found.project;
+                found.features.forEach((f) => S.outlines.set(project + "|" + f.id, f));
+                (found.categories || []).forEach((c) => { if (!S.colors.has(c.label)) S.colors.set(c.label, c.color); });
                 S.loaded.add(image);
             }
             if (mine !== S.seq) return;
@@ -1658,8 +1692,7 @@ window.ScimapRegionSheet = (function () {
                 const supported = S.setup.supports && S.setup.supports.region_counts;
                 try {
                     if (supported) {
-                        const answer = await json(nb + "/regions/counts?image=" + encodeURIComponent(image));
-                        S.counts.set(image, answer.counts.cells || {});
+                        S.counts.set(image, await countsOf(image));
                     } else {
                         // Without hl.rois.count: the same centre rule over the outlines drawn here.
                         const xy = S.coords.get(image).xy;
@@ -1994,26 +2027,6 @@ window.ScimapRegionSheet = (function () {
                     });
                 });
             }
-            // Import from Plexora: the ticked ROIs on offer, dashed in their colour. Unticked ones are not drawn.
-            if (S.view === "plexora") {
-                available().filter((r) => r.image === S.image && S.adding.has(r.key)).forEach((r) => {
-                    const geometry = (S.outlines.get(r.key) || {}).geometry;
-                    if (!geometry) return;
-                    const color = r.color || colorOf(r.category);
-                    trace(geometry);
-                    g.globalAlpha = r.key === S.focus ? 0.16 : 0.06;
-                    g.fillStyle = color;
-                    g.fill("evenodd");
-                    g.globalAlpha = 1;
-                    g.setLineDash([6, 4]);
-                    g.lineWidth = r.key === S.focus ? 2.6 : 1.6;
-                    g.strokeStyle = color;
-                    g.stroke();
-                    g.setLineDash([]);
-                    g.globalAlpha = 1;
-                    if (r.key === S.focus) labelAt(g, r, color);
-                });
-            }
             // Magic select's outline being made, and its clicks (kept green, taken away red).
             if (S.magic && S.magic.image === S.image && magicReady()) {
                 if (S.magic.geometry) {
@@ -2225,7 +2238,7 @@ window.ScimapRegionSheet = (function () {
         /**
          * Done, after the tools: finished drawing. A shape still waiting for its name -- a polygon with three corners
          * or more, a magic outline not yet an ROI -- opens the namer, as Enter does, and Done waits for it. Else
-         * back to Select, with a note under the bar that says where the ROIs are: saved, or kept on this sheet until
+         * back to Select, with "Saved" on the button, or a note under the bar when the ROIs are kept on this sheet until
          * Review writes them (nothing here is written before Save, and kept work is called kept, never "unsaved").
          */
         function doneDrawing() {
@@ -2246,7 +2259,7 @@ window.ScimapRegionSheet = (function () {
             if (S.setup && dirty(W, S.setup)) {
                 drawBar.confirm("ROIs kept \u00b7 " + (S.setup.step ? "Review changes" : "Review and use") + " saves them");
             } else {
-                drawBar.confirm(rows().length ? "ROIs saved" : "Done");
+                drawBar.doneState("saved");
             }
         }
 
@@ -2418,6 +2431,11 @@ window.ScimapRegionSheet = (function () {
             const r = sel ? rows().find((x) => x.key === sel.id) : null;
             const name = r ? label(r) : m && m.geometry && !m.roiKey ? (m.name || "the new outline") : null;
             magicBar.setTarget(name);
+            // The category at the head of the strip: the changed ROI's for Extend and Subtract, else the one a new
+            // outline is named into (namer's default).
+            const cat = (S.magicMode !== "new" && r && r.category) || (m && m.category) || W.lastCategory
+                || ((S.setup.categories || []).find((c) => !c.qc) || {}).label || "";
+            if (magicBar.setHead) magicBar.setHead(cat ? { words: cat, color: catTint(cat) } : {});
             // Add and Remove with nothing to change (the outline discarded, the ROI gone, nothing picked): back to New.
             if (!name && S.magicMode !== "new") setMagicMode("new");
         }
@@ -2488,7 +2506,7 @@ window.ScimapRegionSheet = (function () {
                     ws.toast("That ROI is locked. Unlock it to change it.");
                     return;
                 case "needTarget":
-                    ws.toast("Pick an ROI to " + (plan.op === "remove" ? "remove from" : "add to") + ", or make one with New ROI.");
+                    ws.toast("Pick an ROI to " + (plan.op === "remove" ? "subtract from" : "extend") + ", or add one.");
                     return;
                 case "new":
                     m = { session: new Seg.Session({ roiId: "new", box, clip }), image: S.image, shot, roiKey: null, geometry: null, geometryPx: null };

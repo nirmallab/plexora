@@ -2494,8 +2494,8 @@ if (window.Plexora) {
                 + "Rectangle and magic select. Click the category on the bar to change "
                 + "it; × when you are done.",
                 "Magic select (the wand, or E): mark an artifact and its outline "
-                + "becomes a region. Under the bar, choose what a mark does: New region, "
-                + "Add to the selected one or Remove from it (Shift swaps Add and Remove). "
+                + "becomes a region. Under the bar, choose what a mark does: Add, "
+                + "Extend the selected one, or Subtract from it (Shift swaps Extend and Subtract). "
                 + "Beside the wand, choose how to mark: Click it, Box (drag round it), "
                 + "Lasso (draw round it), Polygon (click corners round it, double-click "
                 + "to close) or Paint (brush over it). Esc finishes, and the wand again "
