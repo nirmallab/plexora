@@ -294,8 +294,8 @@
          * The folders and projects this view shows, in render order.
          *
          * Three views out of one function, because they differ only in what is
-         * in them: the top level (folders, then loose projects), inside a
-         * folder (its members), and a search (every match, flattened, with no
+         * in them: the top level (datasets and loose projects, one sorted
+         * list), inside a folder (its members), and a search (every match, flattened, with no
          * folders in the project list -- matching folders lead instead).
          */
         function visible() {
@@ -325,12 +325,39 @@
                     flattened: false,
                 };
             }
+            // The top level is one list, datasets among the loose projects in the
+            // sort the page is set to: a dataset opened yesterday sits above a
+            // project opened last week, not at the head because it is a folder.
+            const folders = state.datasets.filter(holds).sort((a, b) => a.name.localeCompare(b.name));
+            const loose = state.projects.filter((p) => inPlace(p) && !p.dataset);
+            const mixed = folders.map((d) => ({ kind: "folder", item: d, name: d.name, time: datasetTime(d) }))
+                .concat(loose.map((p) => ({ kind: "project", item: p, name: shownName(p), time: projectTime(p) })));
+            // Stable: equal times keep datasets first, as before.
+            mixed.sort(state.sort === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.time - a.time);
             return {
-                folders: state.datasets.filter(holds).sort(
-                    (a, b) => a.name.localeCompare(b.name)),
-                projects: sorted(state.projects.filter((p) => inPlace(p) && !p.dataset)),
+                folders: mixed.filter((e) => e.kind === "folder").map((e) => e.item),
+                projects: mixed.filter((e) => e.kind === "project").map((e) => e.item),
+                mixed,
                 flattened: false,
             };
+        }
+
+        function stamp(value) {
+            const t = value ? new Date(value).getTime() : 0;
+            return Number.isFinite(t) ? t : 0;
+        }
+
+        function projectTime(project) {
+            return stamp(project[state.sort]);
+        }
+
+        /** A dataset's place in a date sort: when it was made, or -- Recently
+         *  Opened -- the latest open of any of its samples (shown here). */
+        function datasetTime(dataset) {
+            if (state.sort === "createdAt") return stamp(dataset.createdAt);
+            return state.projects.reduce((latest, p) => (
+                inPlace(p) && p.dataset && p.dataset.id === dataset.id
+                    ? Math.max(latest, stamp(p.lastOpenedAt)) : latest), 0);
         }
 
         // ------------------------------------------------------------------
@@ -618,7 +645,7 @@
                 : countPhrase(total, "sample");
             crumbsEl.innerHTML = crumbsMarkup();
 
-            const { folders, projects: shown, flattened } = visible();
+            const { folders, projects: shown, mixed, flattened } = visible();
             const grouped = !flattened ? sections(folder, shown) : null;
             const projects = grouped ? grouped.flatMap((section) => section.projects) : shown;
             state.order = projects.map((p) => p.name);
@@ -631,8 +658,10 @@
             const row = state.view === "list";
             resultsEl.className = "project-results "
                 + (row ? "project-list" : "project-grid");
-            resultsEl.innerHTML =
-                folders.map((d) => folderMarkup(d, row)).join("")
+            resultsEl.innerHTML = mixed
+                ? mixed.map((e) => (e.kind === "folder" ? folderMarkup(e.item, row)
+                    : projectMarkup(e.item, flattened, row))).join("")
+                : folders.map((d) => folderMarkup(d, row)).join("")
                 + (grouped
                     ? grouped.map((section) => sectionHeadMarkup(section.group, section.projects.length)
                         + section.projects.map((p) => projectMarkup(p, flattened, row)).join("")).join("")
