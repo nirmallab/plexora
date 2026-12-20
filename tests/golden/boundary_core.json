@@ -572,7 +572,7 @@
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
         "/client/src/css/main.css?v=20261214_table_rename",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
-        "/client/src/css/viewer.css?v=20261220_done_always",
+        "/client/src/css/viewer.css?v=20261220_done_inherit",
         "/client/src/css/quickView.css?v=20261211_recent",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold"
@@ -906,7 +906,7 @@
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
         "/client/src/css/main.css?v=20261214_table_rename",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
-        "/client/src/css/viewer.css?v=20261220_done_always",
+        "/client/src/css/viewer.css?v=20261220_done_inherit",
         "/client/src/css/quickView.css?v=20261211_recent",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold"

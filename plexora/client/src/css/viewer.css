@@ -4836,8 +4836,9 @@ body.sidebar-collapsed .viewer-shell,
 
 /* Done and Saved stacked in one cell, centred: the bar does not move when the word changes. */
 .plx-draw-bar-done-words { display: inline-grid; }
-.plx-draw-bar-done-words > span { grid-area: 1 / 1; text-align: center; visibility: hidden; }
-.plx-draw-bar-done-words > span.is-shown { visibility: visible; }
+.plx-draw-bar-done-words > span { grid-area: 1 / 1; text-align: center; }
+/* The word not shown keeps its width (the button never resizes) and is hidden; the shown one inherits. */
+.plx-draw-bar-done-words > span:not(.is-shown) { visibility: hidden; }
 .plx-draw-bar-done[data-state="saving"] > :first-child { animation: plx-done-saving 0.9s ease-in-out infinite alternate; }
 .plx-draw-bar-done[data-state="saved"] {
     background: rgba(52, 211, 153, 0.16);
