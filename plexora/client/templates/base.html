@@ -113,13 +113,13 @@
     {# The cells the user has picked, shared by the notebook, Cell Explorer and
        an embedding window; on every page so a selection survives navigation. #}
     <script src="{{ data.base_url }}/client/src/js/services/cellSelection.js?v=20261127_r4"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/imageViewer.js?v=20261220_piece_frame"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/imageViewer.js?v=20261221_appfixes"></script>
     <script src="{{ data.base_url }}/client/src/js/views/miniMap.js?v=20261114_web7"></script>
     <script src="{{ data.base_url }}/client/src/js/views/rgbImageViewer.js?v=20261012_project_title"></script>
     {# Must precede the two widgets below: both hand their popup to it on construction. #}
     <script src="{{ data.base_url }}/client/src/js/views/popoverPortal.js?v=20261014_import_progressive"></script>
     <script src="{{ data.base_url }}/client/src/js/views/popoverMenu.js?v=20261016_log_brightness"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/searchableSelect.js?v=20261025_contrast5"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/searchableSelect.js?v=20261221_appfixes"></script>
     {# Every native select drawn by Plexora, searchable when long (views/plexoraSelect.js). #}
     <script src="{{ data.base_url }}/client/src/js/views/plexoraSelect.js?v=20261213_dots"></script>
     <script src="{{ data.base_url }}/client/src/js/views/colorSwatchPicker.js?v=20260920_gene_groups_dialog"></script>
@@ -130,12 +130,12 @@
     <script src="{{ data.base_url }}/client/src/js/views/geneGroupModal.js?v=20261027_machine_chip"></script>
     <script src="{{ data.base_url }}/client/src/js/views/viewerControls.js?v=20261029_bucket_datasets"></script>
     <script src="{{ data.base_url }}/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/viewerSidebar.js?v=20261128_marker"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/viewerSidebar.js?v=20261221_appfixes"></script>
     {# After viewerSidebar (whose class it instantiates) and before
        layerManager (which mounts it). Both only have to be PRESENT -- the
        mount happens when a card is built -- but the order is what says so. #}
     <script src="{{ data.base_url }}/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/layerManager.js?v=20261114_audit_leads2"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/layerManager.js?v=20261221_appfixes"></script>
     {# Before the plugin assets at the bottom of this block: a layer section's
        own script may ask PlexoraLayerSections whether it is one. #}
     <script src="{{ data.base_url }}/client/src/js/views/layerSections.js?v=20260919_layer_cards"></script>
@@ -312,7 +312,7 @@
     {# Help > Check for Updates and the rest of the Help menu. After
        confirmDialog and toast, which both use; <dialog>s of their own with
        their CSS in main.css, like importHelp below. #}
-    <script src="{{ data.base_url }}/client/src/js/views/updateDialog.js?v=20261107_website" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/updateDialog.js?v=20261220_launch_prompt" defer></script>
     <script src="{{ data.base_url }}/client/src/js/views/helpMenu.js?v=20261115_feedback" defer></script>
     <script src="{{ data.base_url }}/client/src/js/views/importHelp.js?v=20261112_compressed_pyramids" defer></script>
     {# What kind of address a string is: a web address, a `node://` locator
@@ -344,7 +344,7 @@
        replaces; its jobs run in the host page (services/shell.js). #}
     <script src="{{ data.base_url }}/client/src/js/services/bundleWeb.js?v=20261114_audit_leads2" defer></script>
     {% endif %}
-    <script src="{{ data.base_url }}/client/src/js/views/toolLoader.js?v=20261205_tabs" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/toolLoader.js?v=20261221_appfixes" defer></script>
     {# Not deferred: every page controller below calls PlexoraPage.register at
        the top level of its own file, so the registry has to exist before any of
        them is parsed -- including the ones a routed page loads later. #}
@@ -686,8 +686,8 @@
             {# Help: the version and the way to a newer one, and the things a
                bug report needs. Check for Updates opens views/updateDialog.js;
                the other rows are views/helpMenu.js. The dot on the toggle and
-               on the row is the once-a-day background check finding a newer
-               release (never a pop-up); it is `hidden` until then. The rows
+               on the row is the launch check finding a newer release (which
+               also opens the dialog once per launch); it is `hidden` until then. The rows
                are buttons rather than links because none of them navigates:
                Documentation opens a new tab, which in the desktop app has to
                go through the shell. #}
