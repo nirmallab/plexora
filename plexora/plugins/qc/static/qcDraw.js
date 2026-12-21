@@ -577,10 +577,12 @@ class QcMagic {
         this.dragOrigin = null;
         this.cancelBox();
         if (stroke) {
-            // Paint: points along the stroke. Lasso: its box, the outline kept inside it.
+            // Paint: points along the stroke, and the brush (Subtract takes
+            // away only what it covered). Lasso: its box, the outline kept inside it.
             const segment = window.PlexoraSegment;
             const prompt = stroke.kind === "paint"
-                ? segment?.paintPrompt?.(stroke.points, { spacing: QcMagic.STROKE_SPACING * this.pen.imagePerScreen() })
+                ? segment?.paintPrompt?.(stroke.points, { spacing: QcMagic.STROKE_SPACING * this.pen.imagePerScreen(),
+                                                          width: QcMagic.BRUSH_PX * this.pen.imagePerScreen() })
                 : segment?.ringPrompt?.(stroke.points);
             if (prompt) this.prompt({ ...prompt, shift: stroke.shift });
             return;
@@ -644,6 +646,8 @@ class QcMagic {
 
     /** Screen pixels between the points a scribble becomes. */
     static get STROKE_SPACING() { return 24; }
+    /** The paint brush, in screen px: qcLayers draws it this wide. */
+    static get BRUSH_PX() { return 26; }
 
     /** Screen pixels deep (its radius, if round) a loop must be to have been
      *  drawn round something rather than dabbed on it. */
@@ -655,7 +659,7 @@ class QcMagic {
                  height: bbox.height + 2 * pad };
     }
 
-    prompt({ point = null, box = null, stroke = null, clip = null, shift = false } = {}) {
+    prompt({ point = null, box = null, stroke = null, clip = null, brush = null, shift = false } = {}) {
         const segment = window.PlexoraSegment;
         if (!segment || this.busy) return;
         if (stroke && !stroke.length) return;
@@ -700,7 +704,7 @@ class QcMagic {
                 const base = selected && selected.id === plan.roiId ? selected.geometry : mine?.geometry;
                 const bbox = selected && selected.id === plan.roiId ? selected.bbox : mine?.session.bbox;
                 if (!base || !bbox) return;
-                this.session = { session: new segment.Session({ roiId: plan.roiId, bbox, box, clip, base,
+                this.session = { session: new segment.Session({ roiId: plan.roiId, bbox, box, clip, brush, base,
                                                                 op: plan.kind }), snapshot, geometry: base };
                 this.session.session.addMany(prompts, 1, marks);
                 break;
@@ -756,7 +760,7 @@ class QcMagic {
                 simplifyPx: QcFreehand.SIMPLIFY_PX * this.pen.imagePerScreen() / 2,
                 usePrevious: session.refining,
                 maskGeometry: session.seed,
-                base: session.base, op: session.op, clip: session.clip,
+                base: session.base, op: session.op, clip: session.clip, brush: session.brush,
                 retry: () => {
                     if (this.session !== current || !this.active) return false;
                     const now = window.PlexoraViewSnapshot?.capture({ sample: this.ctx.datasource });

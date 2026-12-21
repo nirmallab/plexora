@@ -104,9 +104,10 @@ each one starts from what the take before it drew. `prep.mjs` does what no take 
     screen". At the 760 px gland view, every click either picked a strip of stroma or
     ran off the screen.
   - Box is the reliable first demo.
-- **Subtract with Lasso, not Paint.** A painted or boxed object is outlined whole and
-  then taken away, so painting over part of a gland subtracts all of it ("taking that
-  away leaves nothing of the outline"). Lasso keeps only the part inside the loop.
+- **Subtract takes the whole object a Click or Box marks.** Lasso keeps only the part
+  inside the loop. Up to 0.0.73, Paint in Subtract also took the whole object, which
+  left "nothing of the outline". From 0.0.74, Paint in Subtract erases only what the
+  brush covered, so the video could show either tool.
 - **Keep every drag inside the image view.** A drag that starts under the navbar or the
   draw bar never reaches the viewer, and nothing says so.
 - **Arm magic select on camera.** Take 120 presses E itself. A setup that clicks the

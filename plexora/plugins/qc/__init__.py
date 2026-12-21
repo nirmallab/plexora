@@ -22,7 +22,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261220_magic_head"
+VERSION = "20261221_paint_erase"
 
 
 def _blueprint():

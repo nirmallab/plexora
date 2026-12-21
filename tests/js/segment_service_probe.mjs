@@ -224,7 +224,7 @@ await check("plan: only a click goes on with the session in hand (same target, s
     assert.equal(Segment.plan({ mode: "add", tool: "click", session: { ...session, op: "new" } }).more, false);
 });
 
-await check("a lasso or polygon prompts with its box and keeps the outline inside it; paint is points", () => {
+await check("a lasso or polygon prompts with its box and keeps the outline inside it; paint is points and its brush", () => {
     const { Segment } = realm();
     const ring = [[10, 10], [110, 20], [100, 90], [20, 80]];
     const prompt = Segment.ringPrompt(ring);
@@ -234,6 +234,9 @@ await check("a lasso or polygon prompts with its box and keeps the outline insid
     assert.equal(Segment.ringPrompt([[0, 0], [10, 10]]), null);
     const paint = Segment.paintPrompt([[0, 0], [100, 0]], { spacing: 25 });
     assert.equal(paint.stroke.length, 5);
+    assert.equal(paint.brush, undefined);
+    const brushed = Segment.paintPrompt([[0, 0], [50, 0], [100, 0]], { spacing: 25, width: 12 });
+    same(brushed.brush, { line: [[0, 0], [50, 0], [100, 0]], width: 12 });
     assert.equal(Segment.paintPrompt([]), null);
 });
 
@@ -474,6 +477,19 @@ await check("describeView turns a snapshot into the view and channels a request 
                                 points: [{ x: 1200, y: 1200, label: 1 }] });
         same(sent()[9].options.combine, { op: "difference", geometry: outline });
         same(sent()[9].options.clip, fence);
+    });
+
+    await check("a Remove sends the brush, so only the painted part goes; an Add does not", async () => {
+        const stroke = { line: [[1100, 1200], [1300, 1200]], width: 30 };
+        await r.Segment.point({ datasource: "s1", snapshot: SNAPSHOT, base: outline, op: "remove", brush: stroke,
+                                points: [{ x: 1200, y: 1200, label: 1 }] });
+        same(sent()[10].options.brush, stroke);
+        await r.Segment.point({ datasource: "s1", snapshot: SNAPSHOT, base: outline, op: "add", brush: stroke,
+                                points: [{ x: 1200, y: 1200, label: 1 }] });
+        assert.equal(sent()[11].options.brush, undefined);
+        await r.Segment.point({ datasource: "s1", snapshot: SNAPSHOT, op: "remove", brush: stroke,
+                                points: [{ x: 1200, y: 1200, label: 1 }] });
+        assert.equal(sent()[12].options.brush, undefined);
     });
 }
 

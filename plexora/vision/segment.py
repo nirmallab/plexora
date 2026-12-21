@@ -329,6 +329,9 @@ def segment(session, project, *, view, points, channels=None, box=None, token=No
     """
     options = dict(options or {})
     started = time.perf_counter()
+    merge = options.get("combine")
+    if options.get("brush") and isinstance(merge, dict) and merge.get("op") == "difference":
+        return erase(options["brush"], merge)
     timing = {}
     xy, labels = parse_points(points)
     if box is not None:
@@ -486,6 +489,57 @@ def clip(geometry, ring) -> dict | None:
     if kept is None or kept.is_empty:
         return None
     return mask_polygon.to_geojson(kept, simplify_px=0)
+
+
+#: The most points of a brush stroke read; a longer one is thinned evenly.
+BRUSH_POINTS = 512
+
+
+def brush_swath(spec):
+    """The ground a paint stroke covered: `spec` is `{"line": [[x, y], ...],
+    "width": w}` in full-resolution pixels, the stroke as drawn and the
+    brush's width; a dab is a disc. A shapely geometry."""
+    from shapely.geometry import LineString, Point
+
+    line = spec.get("line") if isinstance(spec, dict) else None
+    try:
+        width = float(spec.get("width"))
+        points = [(float(p[0]), float(p[1])) for p in line]
+    except (AttributeError, TypeError, ValueError, IndexError):
+        raise SegmentError("invalid_input", "brush needs a line of [x, y] points and a width") from None
+    if not points or not np.isfinite(points).all() or not (np.isfinite(width) and width > 0):
+        raise SegmentError("invalid_input", "brush needs a line of [x, y] points and a width")
+    if len(points) > BRUSH_POINTS:
+        keep = np.linspace(0, len(points) - 1, BRUSH_POINTS).round().astype(int)
+        points = [points[i] for i in keep]
+    path = Point(points[0]) if len(set(points)) == 1 else LineString(points)
+    return path.buffer(width / 2.0)
+
+
+def erase(spec, merge) -> dict:
+    """Subtract with Paint: the region (`merge`, a combine spec whose op is
+    "difference") less what the brush covered (`spec`, see brush_swath). The
+    model is not asked: what to take away is what was painted, and the
+    region's own outline already bounds it -- outlining the object under the
+    stroke would take the whole object (or, for a stroke that strays off
+    it, most of the screen). Answered like an outline, without a token."""
+    from shapely.geometry import mapping
+    from shapely.geometry import shape as shapely_shape
+
+    started = time.perf_counter()
+    geometry = combine(mapping(brush_swath(spec)), merge)
+    shape = shapely_shape(geometry)
+    x0, y0, x1, y1 = shape.bounds
+    return {
+        "geometry": geometry,
+        "area_px2": round(float(shape.area), 1),
+        "area_um2": None,
+        "bbox": {"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0},
+        "flags": {},
+        "erased": True,
+        "timing": {"total_ms": round((time.perf_counter() - started) * 1000, 1)},
+        "provenance": {"method": "brush", "width": float(spec["width"])},
+    }
 
 
 def combine(geometry, spec) -> dict:

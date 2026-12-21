@@ -830,6 +830,8 @@ await check("a paint stroke in Remove takes its part out of the selected region"
     assert.ok(segment.calls[0].points.every((p) => p.label === 1));
     same(segment.calls[0].base, SQUARE(0, 0, 100));
     assert.equal(segment.calls[0].op, "remove");
+    // The stroke as drawn and the brush's width go too: the server erases what it covered.
+    assert.ok(segment.calls[0].brush.line.length > 1 && segment.calls[0].brush.width > 0);
     assert.equal(store.committed.at(-1).label, "Subtract from ROI (magic select)");
 });
 

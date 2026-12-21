@@ -24,8 +24,10 @@
  *   it) -- whatever the tool: Click, Box, Lasso, Polygon or Paint.
  *
  *   **Reading a mark**: a paint stroke over the object is points along it
- *   (`paintPrompt`); a lasso or polygon round it is its box, the outline
- *   kept inside it (`ringPrompt`).
+ *   (`paintPrompt`), and the brush it was painted with: Remove with Paint
+ *   is an eraser -- the server takes away what the brush covered, not the
+ *   whole object under it; a lasso or polygon round it is its box, the
+ *   outline kept inside it (`ringPrompt`).
  *
  * `?segment=stub` in the page URL answers every request with a 24-sided
  * polygon after 300 ms and never downloads anything -- for working on the UI,
@@ -374,7 +376,7 @@
      * "busy", "unavailable" or "error" (with `message`).
      */
     async function point({ datasource, points, box, snapshot, simplifyPx, usePrevious,
-                           maskGeometry, base, op = "add", clip, retry } = {}) {
+                           maskGeometry, base, op = "add", clip, brush, retry } = {}) {
         const prompts = (points || []).map((p) => ({ x: Number(p.x), y: Number(p.y),
                                                      label: p.label ? 1 : 0 }));
         if (stubbed()) return stubAnswer(prompts, box || null);
@@ -407,6 +409,10 @@
         // Extending a region: what was marked is outlined by itself and the
         // server adds it to the region's outline (all of it, on screen or not).
         if (clip) options.clip = clip;
+        // Painting over part of a region to take it away erases what the
+        // brush covered (the server asks no model: the object under the
+        // stroke would be all of it). Add with Paint still adds the object.
+        if (brush && base && op === "remove") options.brush = brush;
         if (base) options.combine = { op: op === "remove" ? "difference" : "union", geometry: base };
         const answer = await request("POST", "segment/v1/segment", {
             datasource, view, channels, points: prompts, box: box || undefined, token,
@@ -423,8 +429,11 @@
             return { ok: false, kind: "error",
                      message: answer.data?.error?.message || "Magic select failed." };
         }
-        cached = { token: answer.data.token, prevKey: answer.data.prev_key, sample: datasource,
-                   view, channels, crop: answer.data.crop, snapshot: snap, imageView };
+        // An erase encodes no picture: the one cached stays good for the next click.
+        if (!answer.data.erased) {
+            cached = { token: answer.data.token, prevKey: answer.data.prev_key, sample: datasource,
+                       view, channels, crop: answer.data.crop, snapshot: snap, imageView };
+        }
         return answer.data;
     }
 
@@ -693,16 +702,20 @@
         return { box, clip: { type: "Polygon", coordinates: [closed] } };
     }
 
-    /** A paint stroke over the object: points spread along it. */
-    function paintPrompt(stroke, { spacing = 1 } = {}) {
+    /** A paint stroke over the object: points spread along it, and with a
+     *  brush `width` (image px) the stroke as drawn (`brush`), which Remove
+     *  takes away as it is (see `point`). */
+    function paintPrompt(stroke, { spacing = 1, width = 0 } = {}) {
         const points = strokePoints(stroke, { spacing });
-        return points.length ? { stroke: points } : null;
+        if (!points.length) return null;
+        const line = cleanLine(stroke).map(([x, y]) => [x, y]);
+        return width > 0 && line.length ? { stroke: points, brush: { line, width } } : { stroke: points };
     }
 
     /** The prompts of one outline being made (points and an optional box). */
     class Session {
         constructor({ roiId = null, bbox = null, box = null, seed = null, base = null, op = "new",
-                      clip = null } = {}) {
+                      clip = null, brush = null } = {}) {
             this.roiId = roiId;
             this.bbox = bbox;
             this.box = box;
@@ -714,6 +727,9 @@
             this.op = op;
             //: A lasso's or polygon's shape: the outline is kept inside it.
             this.clip = clip;
+            //: A paint stroke and its brush ({line, width}): a Remove takes
+            //: away what the brush covered.
+            this.brush = brush;
             this.points = [];
             //: How many points each prompt added, so an undo takes back a
             //: whole scribble, not its last point.

@@ -136,6 +136,8 @@ class RoiInteraction {
     //: Magic select's scribble: screen pixels between the points a line
     //: becomes (at most PlexoraSegment's eight per line).
     static get STROKE_SPACING() { return 24; }
+    /** The paint brush, in screen px: as wide as the renderer draws it. */
+    static get BRUSH_PX() { return typeof RoiRenderer !== "undefined" ? RoiRenderer.BRUSH_PX : 26; }
 
     //: Magic select's scribble: how deep, in screen pixels, a loop must be
     //: (its radius, if round) to have been drawn round something rather
@@ -674,9 +676,11 @@ class RoiInteraction {
                     event.preventDefaultAction = true;
                     const segment = window.PlexoraSegment;
                     // Paint: points along the stroke, spaced by what reads as
-                    // distinct on screen. Lasso: its box, the outline kept inside it.
+                    // distinct on screen, and the brush (Subtract takes away
+                    // only what it covered). Lasso: its box, the outline kept inside it.
                     const prompt = gesture.stroke === "paint"
-                        ? segment?.paintPrompt?.(points, { spacing: this.imageDistance(RoiInteraction.STROKE_SPACING) })
+                        ? segment?.paintPrompt?.(points, { spacing: this.imageDistance(RoiInteraction.STROKE_SPACING),
+                                                           width: this.imageDistance(RoiInteraction.BRUSH_PX) })
                         : segment?.ringPrompt?.(points);
                     if (prompt) this.magicPrompt({ ...prompt, shift: gesture.shift });
                     return;
@@ -1329,7 +1333,7 @@ class RoiInteraction {
      * polygon (`box` + `clip`) or a paint stroke (`stroke`): the mode says
      * what it does (`PlexoraSegment.plan`), then the outline is asked for.
      */
-    magicPrompt({ point = null, box = null, stroke = null, clip = null, shift = false } = {}) {
+    magicPrompt({ point = null, box = null, stroke = null, clip = null, brush = null, shift = false } = {}) {
         const segment = window.PlexoraSegment;
         if (!segment || this.magicBusy) return;
         if (stroke && !stroke.length) return;
@@ -1376,7 +1380,7 @@ class RoiInteraction {
                 const bounds = feature && RoiGeometry.bounds(feature.geometry);
                 if (!bounds) return;
                 this.magic = { session: new segment.Session({
-                    roiId: feature.id, box, clip, base: feature.geometry, op: plan.kind,
+                    roiId: feature.id, box, clip, brush, base: feature.geometry, op: plan.kind,
                     bbox: { x: bounds.minX, y: bounds.minY, width: bounds.maxX - bounds.minX,
                             height: bounds.maxY - bounds.minY } }), snapshot };
                 this.magic.session.addMany(prompts, 1, marks);
@@ -1509,7 +1513,7 @@ class RoiInteraction {
                 simplifyPx: this.imageDistance(RoiInteraction.SIMPLIFY_EPSILON / 2),
                 usePrevious: session.refining,
                 maskGeometry: session.seed,
-                base: session.base, op: session.op, clip: session.clip,
+                base: session.base, op: session.op, clip: session.clip, brush: session.brush,
                 // Remembered while the model sets itself up the first time:
                 // replayed when it is ready, if this is still the outline in
                 // hand and the view has not moved.

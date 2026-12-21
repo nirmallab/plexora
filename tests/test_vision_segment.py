@@ -334,3 +334,42 @@ def test_clip_keeps_the_outline_inside_the_lasso_and_says_none_when_nothing_is()
     # Grown by 1% of the fence's size, so an edge the line ran along is not shaved.
     assert 50 * 50 <= kept.area <= 50.5 * 50.5 + 1
     assert seg.clip(found, _square(500, 500, 20)) is None
+
+
+def test_subtract_with_paint_erases_only_what_the_brush_covered_without_the_model():
+    from shapely.geometry import shape
+
+    from plexora.vision import segment as seg
+
+    region = _square(0, 0, 100)
+    merge = {"op": "difference", "geometry": region}
+    # A stroke across the region and off both sides: a band 20 wide goes, the rest stays.
+    out = seg.erase({"line": [[-20, 50], [120, 50]], "width": 20}, merge)
+    cut = shape(out["geometry"])
+    assert abs(cut.area - 100 * 80) < 25 and cut.geom_type == "MultiPolygon"
+    assert out["erased"] and out["flags"] == {} and out["provenance"]["method"] == "brush"
+    assert abs(out["area_px2"] - cut.area) < 1 and out["bbox"]["width"] == 100
+    dab = shape(seg.erase({"line": [[50, 50]], "width": 10}, merge)["geometry"])
+    assert abs(dab.area - (100 * 100 - 3.14159 * 25)) < 3       # a dab is a disc
+    long_line = [[x % 100, 50] for x in range(5000)]
+    assert seg.brush_swath({"line": long_line, "width": 4}).area > 0
+    with pytest.raises(seg.SegmentError):                        # painted over all of it
+        seg.erase({"line": [[50, -100], [50, 200]], "width": 400}, merge)
+    for bad in ({"line": [], "width": 5}, {"line": [[0, 0]], "width": 0}, {"line": [["a", 0]], "width": 5},
+                {"width": 5}, {"line": [[0, float("nan")]], "width": 5}):
+        with pytest.raises(seg.SegmentError):
+            seg.brush_swath(bad)
+
+
+def test_segment_answers_a_paint_subtract_without_asking_the_model(monkeypatch):
+    from plexora.vision import segment as seg
+
+    def no_model(*args, **kwargs):
+        raise AssertionError("the model was asked")
+
+    monkeypatch.setattr(seg, "_embedding_for", no_model)
+    region = _square(0, 0, 100)
+    out = seg.segment(None, "p", view={"x": 0, "y": 0, "width": 200, "height": 200}, points=[],
+                      options={"brush": {"line": [[-20, 50], [120, 50]], "width": 20},
+                               "combine": {"op": "difference", "geometry": region}})
+    assert out["erased"] and out["geometry"]["type"] == "MultiPolygon"

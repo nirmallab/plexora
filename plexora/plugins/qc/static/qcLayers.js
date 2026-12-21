@@ -175,7 +175,7 @@ class QcRegionOverlay {
             context.lineCap = "round";
             context.globalAlpha = 0.45;
             context.strokeStyle = brush === "remove" ? "#ef4444" : (color || "#fbbf24");
-            context.lineWidth = 26 / zoom;
+            context.lineWidth = (window.QcMagic?.BRUSH_PX ?? 26) / zoom;
             context.stroke();
             context.restore();
             return;
