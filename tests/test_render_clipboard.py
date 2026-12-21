@@ -36,6 +36,9 @@ CHECKS = [
     'a channel is used at most once',
     'a blank row is skipped and an off slot stays off',
     'a window that is not two numbers is dropped, not pasted',
+    "a slot's curve is pasted with its window, Log or linear",
+    'a copy that says nothing of curves pastes none',
+    'a curve that is not a usable asinh pastes as linear',
 ]
 
 
