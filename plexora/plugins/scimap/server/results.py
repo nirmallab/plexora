@@ -746,6 +746,17 @@ def _uns_frame(path, key):
         return _read(f["uns"], key)
 
 
+def _samples_frame(path, label):
+    """`uns[label_samples]` as a DataFrame. SCIMAP Pro stores a table wider than its `WIDE_COLUMNS` as one
+    matrix (a dict), as Spatial distance's is with 17 or more cell types; `asFrame` reads either form."""
+    from scimappro._samples import asFrame
+
+    frame = asFrame(_uns_frame(path, f"{label}_samples"))
+    if frame is None:
+        raise KeyError(f"{label}_samples")
+    return frame
+
+
 def gmm_gate_notes(path, eff) -> list:
     """A Cell types run's notes on the gates pp.rescale fitted by GMM (`eff["gmm_gates"]`, tools.py): a warning
     for those its calls read, with each one's value as the file keeps it in `uns["gates"]` (the median over the
@@ -824,7 +835,7 @@ def distance(path, label, source, work, floor=None, min_cells=None):
     from plexora.plugins.scimap.server import headlines
 
     min_cells = headlines.DISTANCE_MIN_CELLS if min_cells is None else max(0, int(min_cells))
-    frame = _uns_frame(path, f"{label}_samples")
+    frame = _samples_frame(path, label)
     frame = frame.drop(columns=[c for c in frame.columns if "::" not in str(c)], errors="ignore")
     pairs = [str(c).split("::", 1) for c in frame.columns]
     cats = natural(sorted({a for a, _ in pairs} | {b for _, b in pairs}))
@@ -2728,7 +2739,7 @@ def fold_change_summary(path, label, work, eff):
     frame = _uns_frame(path, label)
     params = _uns_dict(path, f"{label}_params")
     try:
-        shares = _uns_frame(path, f"{label}_samples")
+        shares = _samples_frame(path, label)
     except (KeyError, AttributeError):
         shares = None
     k = (eff or {}).get("kwargs") or {}
