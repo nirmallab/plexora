@@ -522,15 +522,15 @@ class RoiSidebarController {
             picker.value = "";  // so re-picking the same file fires again
             if (file) await this.importGeoJSON(file);
         });
-        // A GeoJSON dropped on this panel from Explorer or Finder (desktop
-        // app) is an Import. Anything else dropped here is not this panel's
+        // A GeoJSON or OMERO CSV dropped on this panel from Explorer or
+        // Finder (desktop app) is an Import. Anything else dropped here is not this panel's
         // and goes on to the viewer around it, which knows masks and tables.
         const panel = this.el("roi_panel_section");
         if (panel && typeof attachDropTarget === "function") {
             this._detachDrop?.();
             this._detachDrop = attachDropTarget(panel, {
                 filter: "any", mode: "file", count: "one",
-                accepts: (path, name) => /\.(geo)?json$/i.test(name),
+                accepts: (path, name) => /\.((geo)?json|csv|tsv)$/i.test(name),
                 hint: () => "Import regions",
                 onDrop: async (path) => {
                     let file;
@@ -878,14 +878,32 @@ class RoiSidebarController {
         }
     }
 
+    /**
+     * Import a file of regions: a Plexora export as it always was, and a
+     * QuPath GeoJSON or OMERO CSV through placeExternal (server/external.py,
+     * the same reading the analysis notebook gives these files).
+     */
     async importGeoJSON(file, acceptMismatch = false) {
         if (!acceptMismatch) window.PlexoraTelemetry?.feature("roi.import", "roi");
+        let text;
+        try {
+            text = await file.text();
+        } catch (error) {
+            this.notify("That file could not be read.");
+            return;
+        }
+        if (/\.(csv|tsv|txt)$/i.test(file.name || "")) return this.importExternal(file, text);
         let document;
         try {
-            document = JSON.parse(await file.text());
+            document = JSON.parse(text.replace(/^\uFEFF/, ""));
         } catch (error) {
             this.notify("That file is not valid JSON.");
             return;
+        }
+        // No `plexora` member: another tool's GeoJSON (QuPath's), placed by hand.
+        if (!document || Array.isArray(document) || typeof document.plexora !== "object"
+                || document.plexora === null) {
+            return this.importExternal(file, text);
         }
 
         const result = await this.api.importGeojson(document, this.store.revision, acceptMismatch);
@@ -910,8 +928,17 @@ class RoiSidebarController {
             if (!proceed) return;
             return this.importGeoJSON(file, true);
         }
+        this.applyImported(result);
+    }
+
+    /** An import's answer, replayed here as one undo step. */
+    applyImported(result) {
+        if (!result.ok && result.status === 409) {
+            this.store.setStatus("conflict", "");
+            return;
+        }
         if (!result.ok || !result.data.success) {
-            this.notify(result.data.error || "That file could not be imported.");
+            this.notify(result.data?.error || "That file could not be imported.");
             return;
         }
 
@@ -938,6 +965,125 @@ class RoiSidebarController {
         this.renderer.schedule();
         this.store.changed();
         this.notify(`Imported ${result.data.imported} region${result.data.imported === 1 ? "" : "s"}.`);
+    }
+
+    /**
+     * A QuPath or OMERO file: read on the server, placed here, then imported.
+     *
+     * Neither format says what size of image it was drawn on, so the dialog
+     * asks what the notebook's Import from external tools asks -- a scale
+     * (file pixels per image pixel) and an offset -- and says, as the numbers
+     * change, how many regions land on this image. Regions that fall mostly
+     * off it are left out, as the notebook leaves them out.
+     */
+    async importExternal(file, text) {
+        const read = await this.api.readExternal(file.name, text);
+        if (!read.ok || !read.data?.success) {
+            this.notify(read.data?.error || "That file could not be read.");
+            return;
+        }
+        const info = read.data;
+        const tool = { qupath: "QuPath", omero: "OMERO" }[info.tool] || info.tool;
+        const images = info.images || [];
+        const [width, height] = info.image_size || [null, null];
+        const place = { scale: 1, offset: [0, 0], image: info.image || images[0] || null };
+
+        const make = (tag, className, textContent) => {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (textContent !== undefined) node.textContent = textContent;
+            return node;
+        };
+        const field = (label, input, hint) => {
+            const row = make("label", "roi-import-field");
+            const name = make("span", "roi-import-label", label);
+            if (hint) name.title = hint;
+            row.append(name, input);
+            return row;
+        };
+        const number = (value, step, aria, onChange) => {
+            const input = make("input", "roi-import-number");
+            input.type = "number";
+            input.step = String(step);
+            input.value = String(value);
+            input.setAttribute("aria-label", aria);
+            input.addEventListener("input", () => {
+                const v = parseFloat(input.value);
+                if (Number.isFinite(v)) { onChange(v); update(); }
+            });
+            return input;
+        };
+
+        const content = make("div", "roi-import-place");
+        const skipped = Object.entries(info.skipped || {}).map(([why, n]) => `${n} ${why}`).join(", ");
+        content.append(make("p", "roi-import-file",
+                            `${file.name} · ${info.regions.length} ROI${info.regions.length === 1 ? "" : "s"}`
+                            + (skipped ? ` · skipped ${skipped}` : "")));
+        if (images.length > 1) {
+            const select = make("select", "roi-import-select");
+            images.forEach((name) => {
+                const option = make("option", null, name);
+                option.value = name;
+                select.append(option);
+            });
+            select.value = place.image;
+            select.addEventListener("change", () => { place.image = select.value; update(); });
+            content.append(field("Image", select, "The image in the file these ROIs were drawn on"));
+        }
+        content.append(field("Scale", number(1, 0.05, "Scale: file pixels per image pixel", (v) => {
+            if (v > 0) place.scale = v;
+        }), "File pixels per image pixel: 0.5 when the file was drawn on a half-size image"));
+        const pair = make("span", "roi-import-pair");
+        pair.append(number(0, 1, "Offset x, in file pixels", (v) => { place.offset = [v, place.offset[1]]; }),
+                    number(0, 1, "Offset y, in file pixels", (v) => { place.offset = [place.offset[0], v]; }));
+        content.append(field("Offset", pair, "Where this image's top-left corner is in the file, in file pixels"));
+        const note = make("p", "roi-import-note");
+        content.append(note);
+
+        // Which regions land: on the chosen image, and mostly inside this one.
+        const landing = () => info.regions.filter((r) => {
+            if (images.length > 1 && r.image !== null && r.image !== place.image) return false;
+            if (!width || !height) return true;
+            const [x0, y0, x1, y1] = r.bounds.map((v, i) => (v - place.offset[i % 2]) / place.scale);
+            const area = Math.max(1e-9, (x1 - x0) * (y1 - y0));
+            const inside = Math.max(0, Math.min(x1, width) - Math.max(x0, 0))
+                         * Math.max(0, Math.min(y1, height) - Math.max(y0, 0));
+            return inside / area >= 0.5;
+        });
+        const update = () => {
+            const mine = info.regions.filter((r) => images.length <= 1 || r.image === null
+                                                    || r.image === place.image).length;
+            const lands = landing().length;
+            note.classList.toggle("is-warning", lands < mine);
+            note.textContent = lands === mine
+                ? `All ${mine} land on this image.`
+                : lands === 0
+                    ? `None of the ${mine} land on this image. Check the scale and offset.`
+                    : `${mine - lands} of ${mine} fall mostly off this image and are left out. `
+                      + "Check the scale and offset.";
+        };
+        update();
+
+        const go = await window.PlexoraConfirm.choose({
+            title: `Import from ${tool}`,
+            body: ["Regions are placed in this image's full-resolution pixels."],
+            content,
+            choices: [
+                { value: false, label: "Cancel" },
+                { value: true, label: "Import", kind: "primary", focus: true },
+            ],
+        });
+        if (go !== true) return;
+        const ids = landing().map((r) => r.id);
+        if (!ids.length) {
+            this.notify("None of these ROIs land on this image; check the scale and offset.");
+            return;
+        }
+        const result = await this.api.importExternal({
+            filename: file.name, text, scale: place.scale, offset: place.offset,
+            image: images.length > 1 ? place.image : null, ids,
+        }, this.store.revision);
+        this.applyImported(result);
     }
 
     /**
@@ -1591,7 +1737,7 @@ class RoiSidebarController {
                 text: "Regions are kept with this sample as you work. The buttons at "
                     + "the foot of the panel take them in and out:",
                 points: [
-                    "Import reads a GeoJSON file of regions.",
+                    "Import reads a Plexora GeoJSON, a QuPath GeoJSON or an OMERO CSV.",
                     "Export downloads these regions as a GeoJSON file.",
                     "Save, for an AnnData or SpatialData project, writes them into your "
                         + "file. The first press shows the name and where it will land; "

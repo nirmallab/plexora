@@ -40,6 +40,70 @@
     display: none;
 }
 
+/* -- Import from QuPath / OMERO: where the file's regions land ----------- */
+
+.roi-import-place {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-3);
+}
+
+.roi-import-file {
+    color: var(--text-secondary);
+    font-size: 12px;
+    margin: 0 0 var(--space-1);
+    overflow-wrap: anywhere;
+}
+
+.roi-import-field {
+    align-items: center;
+    display: grid;
+    gap: var(--space-3);
+    grid-template-columns: 56px 1fr;
+    margin: 0;
+}
+
+.roi-import-label {
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
+.roi-import-pair {
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: 1fr 1fr;
+}
+
+.roi-import-number,
+.roi-import-select {
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-size: 13px;
+    height: var(--control-height);
+    min-width: 0;
+    padding: 0 var(--space-2);
+    width: 100%;
+}
+
+.roi-import-number:focus,
+.roi-import-select:focus {
+    border-color: var(--accent-channel);
+    outline: none;
+}
+
+.roi-import-note {
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.45;
+    margin: var(--space-1) 0 0;
+}
+
+.roi-import-note.is-warning {
+    color: var(--accent-warning);
+}
+
 /* -- banners: the two states where saving cannot proceed ---------------- */
 
 .roi-banner {

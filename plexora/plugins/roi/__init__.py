@@ -24,7 +24,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261220_ghost_categories"
+VERSION = "20261220_external_import"
 
 
 def _blueprint():

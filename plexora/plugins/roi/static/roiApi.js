@@ -87,6 +87,28 @@ class RoiApi {
         return this._remember(await this._read(response));
     }
 
+    /** What a QuPath or OMERO file holds (server/external.py), in its own
+     *  pixels, before it is placed on this image. */
+    async readExternal(filename, text) {
+        const response = await fetch(this.url('plugins/roi/api/import/read'), {
+            method: 'POST',
+            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ datasource: this.datasource, filename, text })
+        });
+        return this._read(response);
+    }
+
+    /** Import a QuPath or OMERO file's regions, placed by `source.scale` and
+     *  `source.offset` (`{filename, text, scale, offset, image, ids}`). */
+    async importExternal(source, baseRevision) {
+        const response = await fetch(this.url('plugins/roi/api/import'), {
+            method: 'POST',
+            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ datasource: this.datasource, base_revision: baseRevision, source })
+        });
+        return this._remember(await this._read(response));
+    }
+
     /**
      * Download the server's export.
      *

@@ -25,7 +25,7 @@ from plexora.plugins.roi import VERSION
 # Imported for its side effect as much as for its names: importing it is what
 # registers this plugin's table operations, and the routes below name them. It
 # is import-light on purpose (see the module docstring) so this costs nothing.
-from plexora.plugins.roi.server import geojson, schema, tableops
+from plexora.plugins.roi.server import external, geojson, schema, tableops
 from plexora.plugins.roi.server.repository import (
     ConflictError,
     ImageMismatch,
@@ -218,13 +218,24 @@ def export_geojson():
     )
 
 
-@roi_bp.route('/api/import', methods=['POST'])
-def import_geojson():
-    """Add a GeoJSON document's regions to this project.
+def _image_names(datasource):
+    """The names this project's image may go by in another tool's table."""
+    names = [str(datasource or "")]
+    image_id = _image_id_or_none(datasource)
+    if image_id:
+        names.insert(0, str(image_id))
+    return [n for n in names if n]
 
-    A dimension mismatch comes back as `success: false` with a warning rather
-    than an error: it is a question for the user, and the answer is normally no.
-    Re-post with `accept_dimension_mismatch` to go ahead anyway.
+
+@roi_bp.route('/api/import/read', methods=['POST'])
+def import_read():
+    """What a QuPath or OMERO file holds, before it is placed on this image.
+
+    `{tool, regions: [{id, name, category, color, image, bounds}], skipped,
+    images, image, image_size}`: bounds in the file's pixels, so the page can
+    tell which regions a scale and offset put off the image; `image` is the
+    one of `images` this project is, when one is. A Plexora export answers
+    `tool: "plexora"` and nothing else: the ordinary import reads it.
     """
     try:
         body = _payload()
@@ -233,6 +244,76 @@ def import_geojson():
         return jsonify(success=False, error=str(exc)), 400
     except KeyError:
         return jsonify(success=False, error="Unknown datasource"), 400
+    try:
+        found = external.read(body.get('filename'), body.get('text') or "")
+    except external.NotExternal:
+        return jsonify(success=True, tool="plexora")
+    except ValueError as exc:
+        return jsonify(success=False, error=str(exc)), 400
+    if not found["regions"]:
+        said = ", ".join(f"{n} {why}" for why, n in sorted(found["skipped"].items()))
+        return jsonify(success=False, error=(
+            f"this {external.TOOL_LABELS[found['tool']]} file holds no regions"
+            + (f" (skipped {said})" if said else ""))), 400
+    names = _image_names(body.get('datasource'))
+    image = next((n for n in names if n in found["images"]), None)
+    width, height = repository.image_size()
+    return jsonify(
+        success=True, tool=found["tool"], skipped=found["skipped"], images=found["images"],
+        image=image, image_size=[width, height],
+        regions=[{k: r[k] for k in ("id", "name", "category", "color", "image", "bounds")}
+                 for r in found["regions"]])
+
+
+def _import_external(body, repository):
+    """`(document, None)` from a QuPath or OMERO file placed by the page, or
+    `(None, response)` when it cannot be read."""
+    source = body.get('source') if isinstance(body.get('source'), dict) else {}
+    try:
+        found = external.read(source.get('filename'), source.get('text') or "")
+        offset = source.get('offset') or [0, 0]
+        if not isinstance(offset, (list, tuple)) or len(offset) != 2:
+            raise ValueError("the offset is two numbers, in file pixels")
+        ids = source.get('ids')
+        document = external.to_document(
+            found, source.get('filename'), scale=source.get('scale', 1.0), offset=offset,
+            image=source.get('image') or None,
+            ids=[str(i) for i in ids] if isinstance(ids, list) else None)
+    except external.NotExternal:
+        return None, (jsonify(success=False, error="that file is a Plexora export: import it as one"), 400)
+    except (TypeError, ValueError) as exc:
+        return None, (jsonify(success=False, error=str(exc)), 400)
+    if not document["features"]:
+        return None, (jsonify(success=False, error="none of this file's regions were chosen"), 400)
+    return document, None
+
+
+@roi_bp.route('/api/import', methods=['POST'])
+def import_geojson():
+    """Add a GeoJSON document's regions to this project.
+
+    A dimension mismatch comes back as `success: false` with a warning rather
+    than an error: it is a question for the user, and the answer is normally no.
+    Re-post with `accept_dimension_mismatch` to go ahead anyway.
+
+    With `source` instead of `document` -- `{filename, text, scale, offset,
+    image, ids}` -- the regions come from a QuPath or OMERO file, placed by
+    the scale and offset the page asked for (external.py); the page has
+    already shown where they land, so no dimension question is asked.
+    """
+    try:
+        body = _payload()
+        repository = _repository(body.get('datasource'))
+    except ValueError as exc:
+        return jsonify(success=False, error=str(exc)), 400
+    except KeyError:
+        return jsonify(success=False, error="Unknown datasource"), 400
+
+    if body.get('source') is not None:
+        document, refusal = _import_external(body, repository)
+        if refusal is not None:
+            return refusal
+        return _apply_import(body, repository, document, skipped=0)
 
     document = body.get('document')
     width, height = repository.image_size()
@@ -248,7 +329,11 @@ def import_geojson():
     if warnings.get("dimension_mismatch") and not body.get("accept_dimension_mismatch"):
         return jsonify(success=False, warning="dimension_mismatch",
                        **warnings["dimension_mismatch"])
+    return _apply_import(body, repository, document, skipped)
 
+
+def _apply_import(body, repository, document, skipped):
+    """The document's regions added to this project in one operation."""
     try:
         state = repository.load()
         operation, report = geojson.import_features(state, document)
