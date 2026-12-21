@@ -21,9 +21,13 @@
  * dialog is a native <dialog> in the shape of importHelp.js's (head, close
  * button, body), and its CSS is in main.css for the reason that file gives.
  *
- * Also owns the once-a-day background check and the dot it puts on Help.
- * The check never opens anything: finding an update is not a reason to
- * interrupt someone who is looking at an image.
+ * Also owns the launch check and the dot it puts on Help. Once per launch (a
+ * desktop app run, a browser tab's session) a found update opens this dialog
+ * by itself, on its "available" state. Everything about that check is
+ * allowed to fail quietly: it starts after the page is up, an offline or slow
+ * answer only sets the dot (or nothing), and it never opens over another
+ * dialog or inside an iframe. A launch whose check got no answer tries again
+ * on its next page load.
  */
 window.PlexoraUpdates = (function () {
     "use strict";
@@ -34,13 +38,20 @@ window.PlexoraUpdates = (function () {
     //: start imports the whole scientific stack, which on a network home
     //: directory can take most of a minute.
     const RESTART_TIMEOUT_MS = 90000;
-    //: The background check waits this long after load, so it never competes
+    //: The launch check waits this long after load, so it never competes
     //: with the first tiles.
-    const AUTO_CHECK_DELAY_MS = 8000;
-    //: Desktop only (the server throttles its own check): the last time the
-    //: shell was asked, per browser profile.
+    const AUTO_CHECK_DELAY_MS = 3000;
+    //: An answer slower than this (a captive portal, a stalled network) comes
+    //: too late to open a dialog over whatever the user has started: it only
+    //: sets the dot on Help.
+    const LAUNCH_PROMPT_WINDOW_MS = 20000;
+    //: sessionStorage: this launch has had its answer (and, if there was an
+    //: update, its dialog). sessionStorage lives as long as the app's window
+    //: or the browser tab, which is what "a launch" means here.
+    const LAUNCH_KEY = "plexora.updates.launchChecked";
+    //: Desktop: when the shell was last asked, which Help > Check for Updates
+    //: also records.
     const DESKTOP_CHECK_KEY = "plexora.updates.desktopLastCheck";
-    const DAY_MS = 24 * 3600 * 1000;
 
     let dialog = null;
     let body = null;
@@ -251,7 +262,9 @@ window.PlexoraUpdates = (function () {
         pollTimer = null;
     }
 
-    async function open() {
+    /** The dialog, built and shown. `render` draws its first state; without
+     *  one it checks, as Help > Check for Updates does. */
+    async function open(render) {
         if (dialog) {
             if (!dialog.open) dialog.showModal();
             return;
@@ -259,7 +272,8 @@ window.PlexoraUpdates = (function () {
         dialog = build();
         document.body.appendChild(dialog);
         if (typeof dialog.showModal === "function") dialog.showModal();
-        await check(true);
+        if (render) render();
+        else await check(true);
     }
 
     // -- talking to whichever updater applies -------------------------------
@@ -298,6 +312,11 @@ window.PlexoraUpdates = (function () {
             if (window.PlexoraDesktop) return checkDesktop(info);
             return renderFromBrowserOfApp(info);
         }
+        return renderServer(info);
+    }
+
+    /** The pip server's answer, drawn as the state it calls for. */
+    function renderServer(info) {
         if (info.error) return renderError(info.error);
         setBadge(Boolean(info.available && !info.skipped));
 
@@ -557,6 +576,11 @@ window.PlexoraUpdates = (function () {
             return renderError(String(error?.message || error || "The update server did not answer."));
         }
         rememberDesktopCheck();
+        renderDesktop(info, prefs);
+    }
+
+    /** The shell's answer, with the server's shared preferences. */
+    function renderDesktop(info, prefs) {
         const skipped = info.available && prefs?.skipped_version === info.latest;
         setBadge(Boolean(info.available && !skipped));
         const merged = { ...info, auto_check: prefs?.auto_check !== false, mode: "desktop" };
@@ -638,13 +662,21 @@ window.PlexoraUpdates = (function () {
         try { localStorage.setItem(DESKTOP_CHECK_KEY, String(Date.now())); } catch (error) { /* private window */ }
     }
 
-    function desktopCheckedRecently() {
-        try {
-            const at = Number(localStorage.getItem(DESKTOP_CHECK_KEY) || 0);
-            return at && Date.now() - at < DAY_MS;
-        } catch (error) {
-            return false;
-        }
+    function checkedThisLaunch() {
+        try { return sessionStorage.getItem(LAUNCH_KEY) === "1"; } catch (error) { return false; }
+    }
+
+    function rememberLaunchCheck() {
+        try { sessionStorage.setItem(LAUNCH_KEY, "1"); } catch (error) { /* private window */ }
+    }
+
+    /** Whether an update found by the launch check may open the dialog now:
+     *  in time, in the top window, and not over another dialog. */
+    function mayPrompt(startedAt) {
+        if (Date.now() - startedAt > LAUNCH_PROMPT_WINDOW_MS) return false;
+        try { if (window.top !== window.self) return false; } catch (error) { return false; }
+        if (dialog || document.querySelector("dialog[open]")) return false;
+        return true;
     }
 
     // -- the badge and the background check --------------------------------------
@@ -659,27 +691,40 @@ window.PlexoraUpdates = (function () {
     //: The website is always the current version: nothing to check or install.
     const onTheWebsite = () => window.PlexoraBackend?.kind === "browser";
 
+    /** The launch check: once per launch, never in the way. Any failure --
+     *  no server answer, no network, a slow update server -- ends it quietly;
+     *  Help > Check for Updates still works and says what went wrong. */
     async function autoCheck() {
-        if (onTheWebsite()) return;
+        if (onTheWebsite() || checkedThisLaunch()) return;
+        const startedAt = Date.now();
         let info;
         try {
             info = (await getJSON("update/check?auto=1")).payload;
         } catch (error) {
             return;
         }
-        if (!info || info.disabled || info.error) return;
+        if (!info || info.disabled) { rememberLaunchCheck(); return; }
+        if (info.error) return;  // offline: the next page load of this launch tries again
         if (info.mode === "desktop") {
-            if (!window.PlexoraDesktop || desktopCheckedRecently()) return;
+            if (!window.PlexoraDesktop) return;  // a browser tab of the app: the app's window asks
+            let found;
             try {
-                const found = await window.PlexoraDesktop.checkUpdate();
-                rememberDesktopCheck();
-                setBadge(Boolean(found.available && found.latest !== info.skipped_version));
+                found = await window.PlexoraDesktop.checkUpdate();
             } catch (error) {
-                // Offline: say nothing. The menu item still works.
+                return;  // offline: say nothing
             }
+            rememberDesktopCheck();
+            rememberLaunchCheck();
+            const wanted = Boolean(found.available && found.kind !== "unsupported"
+                                   && found.latest !== info.skipped_version);
+            setBadge(wanted);
+            if (wanted && mayPrompt(startedAt)) open(() => renderDesktop(found, info));
             return;
         }
-        setBadge(Boolean(info.available && !info.skipped));
+        rememberLaunchCheck();
+        const wanted = Boolean(info.available && !info.skipped);
+        setBadge(wanted);
+        if (wanted && mayPrompt(startedAt)) open(() => renderServer(info));
     }
 
     /** A different version answering /health than the one this page first
