@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of the Cell Explorer video.
+       ?part=p1   the opening: a column of the cell table painted onto the tissue (narration a01-a03)
+       ?part=end  the closing line, then the logo card (narration z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and
+     sets every style, so the kit's recorder films it frame by frame like the app.
+     The data are real (make_assets.py): Sample_01's image, and every cell's position
+     and phenotype from its cell table, in Cell Explorer's own default colours.
+     Motion language as in the other Plexora explainers: arrivals on
+     cubic-bezier(.22,1,.36,1), departures on (.4,0,1,1), moves in-out; no overshoot. -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  #vig { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(1300px 820px at 50% 52%, rgba(255,255,255,0.025), rgba(0,0,0,0) 60%),
+                radial-gradient(closest-side at 50% 50%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.6) 100%); }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 104px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .head { font-size: 44px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .tag { font-size: 22px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .mute { color: #9aa4ae; }
+  .note { font-size: 30px; font-weight: 400; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; padding: 12px 22px; border: 1.5px solid rgba(233,194,90,0.7); border-radius: 10px;
+    color: #eef1f4; white-space: nowrap; background: rgba(233,194,90,0.06); }
+  .ph { font-size: 30px; white-space: nowrap; color: #dfe5ec; }
+  .ph b { font-weight: 500; color: #ff6b6b; }
+  .ph em { font-style: normal; color: #eef1f4; font-weight: 500; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 66px; font-weight: 300; letter-spacing: -0.015em; line-height: 1.3; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="vig"></div>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const part = new URLSearchParams(location.search).get("part") || "p1";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+const cx = document.getElementById("cv").getContext("2d");
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+const inout = (t, a, b, d = 0.5, o = 0.35) => dec(t, a, d) * (1 - acc(t, b, o));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+function title(lab, main) {
+  return add($(`<div class="ttl"><div class="lab"><i></i><span>${lab}</span><i></i></div><div class="main">${words(main)}</div></div>`));
+}
+function titleAt(el, t, t0, out) {
+  el.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, t0 - 0.15, 0.5)}px`; });
+  el.querySelector(".lab").style.opacity = String(dec(t, t0 - 0.1, 0.4) * (1 - acc(t, out)));
+  rise(el, t, t0, out);
+  put(el, 960, 520);
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const D = window.DATA;
+const T = {};
+
+
+
+// ---- the tissue square and its cells ------------------------------------------------------
+const SQ = { x: 260, y: 130, w: 820 };                     // where the 2065 px image sits
+const P = ([u, v]) => [SQ.x + u * SQ.w, SQ.y + v * SQ.w];
+function tissue(o) {
+  if (o <= 0) return;
+  cx.save(); cx.globalAlpha = o;
+  cx.drawImage(T.img, SQ.x, SQ.y, SQ.w, SQ.w);
+  cx.strokeStyle = "rgba(255,255,255,0.10)"; cx.lineWidth = 1; cx.strokeRect(SQ.x + 0.5, SQ.y + 0.5, SQ.w - 1, SQ.w - 1);
+  cx.restore();
+}
+// every cell in its type's colour; f 0-1 sweeps them in from the left, focus(k) 0-1 per type
+function cells(f, focus) {
+  if (f <= 0) return;
+  cx.save();
+  for (const [u, v, k] of D.cells) {
+    const e = cl((f * 1.3 - u) / 0.3);
+    if (e <= 0) continue;
+    cx.globalAlpha = 0.92 * e * focus(k);
+    if (cx.globalAlpha <= 0.01) continue;
+    cx.fillStyle = D.types[k].color;
+    const [x, y] = P([u, v]);
+    cx.beginPath(); cx.arc(x, y, 2.5, 0, Math.PI * 2); cx.fill();
+  }
+  cx.restore();
+}
+
+// ================================ opening ===================================
+// Timed by the voice (takes/00-intro/storyboard.js places a01-a03 at the same times).
+const V = { a01: 0.4, a02: 5.6, a03: 10.0, out: 15.0 };
+function buildP1() {
+  T.ttl = title("Plexora · Tools", "Cell Explorer");
+  T.head = lbl("tag gold", "Overlay column · phenotype");
+  T.rows = D.types.map((r) => add($(`<div class="ph" style="display:flex;align-items:center;gap:16px;font-size:27px">
+      <i style="display:block;width:16px;height:16px;border-radius:4px;background:${r.color}"></i>
+      <em style="font-weight:400">${r.name}</em><span class="mute" style="margin-left:auto"></span></div>`)));
+  T.rows.forEach((r) => { r.style.width = "420px"; });
+}
+function p1(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  titleAt(T.ttl, t, 0.3, 4.9);
+  const out = 1 - acc(t, V.out - 0.7, 0.7);
+  tissue(dec(t, 5.1, 0.9) * out);
+  // the CD8 T cells alone while a03 says "where each population sits"
+  const cd8 = D.types.findIndex((r) => r.name === "CD8 T cell");
+  const iso = inout(t, V.a03 + 0.6, V.out - 1.6, 0.7, 0.6);
+  cells(mov(t, 5.8, 2.6) * out, (k) => (k === cd8 ? 1 : L(1, 0.12, iso)));
+  put(T.head, 1240, 190, { o: dec(t, 5.5, 0.5) * out, ax: 0, ay: 0.5 });
+  T.rows.forEach((row, i) => {
+    const t0 = 5.8 + i * 0.12;
+    const o = dec(t, t0, 0.5) * out * (i === cd8 ? 1 : L(1, 0.3, iso));
+    put(row, 1240, 262 + i * 56, { o, ax: 0, ay: 0.5 });
+    const n = Math.round(D.types[i].n * mov(t, t0 + 0.2, 1.6));
+    row.querySelector("span").textContent = t >= t0 ? n.toLocaleString("en-US") : "";
+  });
+}
+
+// ================================ end ===================================
+// z01 at 0.4
+function buildEnd() {
+  T.l1 = lbl("line2", words("Colour by any column, hide what you don't need,"));
+  T.l2 = lbl("line2", words("and check every label on the tissue."));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  put(T.l1, 960, 470); rise(T.l1, t, 0.4, 5.8);
+  put(T.l2, 960, 570); rise(T.l2, t, 2.4, 5.9);
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.5, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 6.7);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 7.4, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 7.65);
+}
+
+const B = { p1: buildP1, end: buildEnd }[part], R = { p1, end }[part];
+T.img = new Image(); T.img.src = A + "tissue.jpg";
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images, T.img].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+window.SCENE_LEN = { p1: 15, end: 11.5 }[part];
+</script>
+</body></html>

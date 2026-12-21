@@ -1,0 +1,10 @@
+{"type": "FeatureCollection",
+ "plexora": {"schema_version": 1, "datasource": "sample_01",
+   "coordinate_space": {"type": "image_pixels", "width": 2065, "height": 2065, "origin": "top-left", "axis_order": "xy"},
+   "categories": [{"id": "c_tumour", "label": "Tumour", "color": "#3b82f6"},
+                  {"id": "c_stroma", "label": "Stroma", "color": "#e9c25a"}]},
+ "features": [
+  {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[1180, 70], [1990, 70], [1990, 640], [1700, 700], [1420, 560], [1180, 420], [1180, 70]]]},
+   "properties": {"name": "Tumour 1", "category_id": "c_tumour", "category": "Tumour"}},
+  {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[220, 1380], [760, 1300], [1020, 1420], [1000, 1940], [260, 1960], [220, 1380]]]},
+   "properties": {"name": "Stroma 1", "category_id": "c_stroma", "category": "Stroma"}}]}
