@@ -1,0 +1,1 @@
+{"name": "130-export", "url": "@APP@/sample_01?tool=roi", "ready": "window.__plexoraReady && document.querySelector(\"#roi_toolbar\")", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}
