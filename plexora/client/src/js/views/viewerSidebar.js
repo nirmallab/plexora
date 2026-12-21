@@ -206,6 +206,9 @@ class ViewerSidebar {
         //: is unmounted whenever its card is removed, and an unbound listener
         //: on a dead instance goes on remapping slots whose DOM is gone.
         this._hdModeListener = null;
+        //: Which domain the slots' ranges are in now: raw units (true) or
+        //: bytes. onHdModeChanged converts only when the mode really moves.
+        this._rangesHd = this.isHdMode();
         if (this.hdModeOverride === undefined) {
             this._hdModeListener = (e) => this.onHdModeChanged(Boolean(e.detail?.enabled));
             window.addEventListener("plexora:hd-mode-changed", this._hdModeListener);
@@ -399,6 +402,14 @@ class ViewerSidebar {
      * on toggle, then updates the slider bounds and repaints.
      */
     onHdModeChanged(enabled) {
+        // The event also repeats a mode already on: setHdMode(true) in HD (an
+        // agent's set_hd_mode, a script) rebuilds the tiles and says so. The
+        // ranges are already in that domain, and converting raw units again as
+        // if they were bytes multiplied each window by qmax/255 -- past the
+        // ceiling, where the slider clamped it to its last step and the
+        // channel drew black.
+        if (enabled === this._rangesHd) return;
+        this._rangesHd = enabled;
         this.channelSlots.forEach((slot) => {
             if (!slot.name) return;
             const packet = this.quantWindow(slot.name);

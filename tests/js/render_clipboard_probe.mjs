@@ -221,4 +221,23 @@ check("a window that is not two numbers is dropped, not pasted", () => {
     assert.equal("range" in plan.entries[1], false);
 });
 
+check("a slot's curve is pasted with its window, Log or linear", () => {
+    const plan = resolve(
+        [{ index: 0, name: "DAPI", range: [10, 900], curve: { kind: "asinh", cofactor: 350 } },
+         { index: 1, name: "CD3", range: [1, 2], curve: null }],
+        ["DAPI", "CD3"]);
+    assert.deepEqual(plan.entries[0].curve, { kind: "asinh", cofactor: 350 });
+    assert.equal(plan.entries[1].curve, null);
+});
+
+check("a copy that says nothing of curves pastes none", () => {
+    const plan = resolve([{ index: 0, name: "DAPI", range: [10, 900] }], ["DAPI"]);
+    assert.equal("curve" in plan.entries[0], false);
+});
+
+check("a curve that is not a usable asinh pastes as linear", () => {
+    const plan = resolve([{ index: 0, name: "DAPI", curve: { kind: "asinh", cofactor: 0 } }], ["DAPI"]);
+    assert.equal(plan.entries[0].curve, null);
+});
+
 console.log(`all checks passed (${passed.length})`);

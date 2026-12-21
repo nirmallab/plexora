@@ -160,10 +160,11 @@ def test_gating_build_installs_its_routes(gating):
     gating_routes = {r.split(" ", 1)[1] for r in gating["routes"] if "gat" in r.lower()}
     assert "/plugins/gating/get_saved_gating_list" in gating_routes
     assert "/plugins/gating/save_gating_list" in gating_routes
-    # Seventeen API routes plus the blueprint's own static route: a plugin serves
-    # its client assets out of its own directory rather than core's. Three
-    # are automatic gating's: provenance, a gate's status, and the viewer's
-    # control over a mirrored session; one is the panel's Clear; one is
+    # Eighteen API routes plus the blueprint's own static route: a plugin serves
+    # its client assets out of its own directory rather than core's. Four
+    # are automatic gating's: provenance, a gate's status, a failed stain
+    # marked by hand, and the viewer's control over a mirrored session; one
+    # is the panel's Clear; one is
     # Propagate gates (propagate.py); three are the
     # gate versions (save one, list them, download them). Nineteen more
     # are the Single Cell Classifier's: seventeen under classifier/ (adopt and
@@ -174,8 +175,9 @@ def test_gating_build_installs_its_routes(gating):
     assert {"/plugins/gating/classifier/adopt", "/plugins/gating/classifier/discard"} <= classifier
     assert {"/plugins/gating/jobs/<job_id>", "/plugins/gating/jobs/<job_id>/cancel"} \
         <= gating_routes
-    assert len(gating_routes) == 18 + 19
+    assert len(gating_routes) == 19 + 19
     assert {"/plugins/gating/get_gate_provenance", "/plugins/gating/set_gate_status",
+            "/plugins/gating/mark_failed_stain",
             "/plugins/gating/agent_session/<session_id>/control",
             "/plugins/gating/clear_gates", "/plugins/gating/propagate"} <= gating_routes
     assert "/plugins/gating/static/<path:filename>" in gating_routes

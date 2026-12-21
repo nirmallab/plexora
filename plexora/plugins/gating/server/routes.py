@@ -351,6 +351,34 @@ def set_gate_status():
     return api.json_response({"marker": marker, "status": after, "previous": before})
 
 
+@gating_bp.route('/mark_failed_stain', methods=['POST'])
+def mark_failed_stain():
+    """The panel's "Failed stain" switch. On: the marker's gate, which the
+    panel has just saved at its maximum, is recorded as a failed stain and
+    excluded from automatic runs (`provenance.mark_failed`). Off: that record
+    is dropped; the panel then clears the gate. The user's act, so nothing
+    refuses it."""
+    from plexora.plugins.gating.server import provenance
+
+    post_data = json.loads(request.data or b"{}")
+    datasource = post_data.get('datasource')
+    marker = post_data.get('marker')
+    if not datasource or not marker:
+        abort(400)
+    if not post_data.get('failed', True):
+        before = provenance.forget(datasource, marker)
+        return api.json_response({"marker": marker, "failed": False,
+                                  "previous": (before or {}).get("method")})
+    row = next((r for r in gating_model.get_saved_gating_list(datasource) or []
+                if r.get("channel") == marker), None)
+    if row is None:
+        return api.json_response({"error": f"{marker} has no saved gate"}), 400
+    before, _ = provenance.mark_failed(datasource, marker, row["gate_start"], row["gate_end"],
+                                       principal="viewer")
+    return api.json_response({"marker": marker, "failed": True,
+                              "previous": (before or {}).get("method")})
+
+
 @gating_bp.route('/agent_session/<session_id>/control', methods=['POST'])
 def agent_session_control(session_id):
     """The viewer's pause / resume / take-over / detach / attach for a gating session that is

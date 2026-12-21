@@ -163,7 +163,7 @@ window.PlexoraRenderClipboard = (function () {
      * @param slots   the copied `rendering.slots`
      * @param columns this image's channel names, as the slots use them
      * @returns {{entries, matched, skipped}} entries in applyLaunchChannels'
-     *   shape: `{ name, enabled, color?, range? }`, range in raw units.
+     *   shape: `{ name, enabled, color?, range?, curve? }`, range in raw units.
      */
     function resolveSlots(slots, columns) {
         const names = Array.isArray(columns) ? columns : [];
@@ -192,6 +192,15 @@ window.PlexoraRenderClipboard = (function () {
             if (Array.isArray(range) && range.length === 2
                     && Number.isFinite(range[0]) && Number.isFinite(range[1])) {
                 entry.range = [range[0], range[1]];
+            }
+            // The curve the window is drawn with (Log's asinh, or null for
+            // linear): the same window on another curve is another look. Only
+            // when the copy says, so a copy made before it was kept pastes as
+            // it always did.
+            if ("curve" in slot) {
+                const curve = slot.curve;
+                entry.curve = curve && curve.kind === "asinh" && Number(curve.cofactor) > 0
+                    ? { kind: "asinh", cofactor: Number(curve.cofactor) } : null;
             }
             entries.push(entry);
         }

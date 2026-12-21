@@ -90,7 +90,10 @@ class SearchableSelect {
         // menu hangs off. They are the same element for an input trigger and
         // deliberately different for a button one, which is the whole of the
         // difference between the two shapes.
-        this.field.addEventListener("input", () => this.filter(this.field.value));
+        this.field.addEventListener("input", () => {
+            this.typed = true;
+            this.filter(this.field.value);
+        });
         this.field.addEventListener("keydown", (event) => this.handleKeydown(event));
         this.field.addEventListener("blur", () => {
             window.setTimeout(() => {
@@ -192,9 +195,22 @@ class SearchableSelect {
 
     setOptions(names) {
         this.options = [...names];
-        if (this.isOpen) {
+        if (!this.isOpen) return;
+        // An input trigger opens with its value in the field, selected but not
+        // typed: filtering by it here would shrink the open list to that one
+        // name whenever the caller refreshes the options. Only a query
+        // somebody typed filters; otherwise the full list stays where it was.
+        const scroll = this.list.scrollTop;
+        const active = this.filtered[this.activeIndex];
+        if (this.typed || this.trigger === "button") {
             this.filter(this.field.value);
+        } else {
+            this.filtered = this.match ? this.match("") : [...this.options];
+            const kept = this.filtered.indexOf(active);
+            this.activeIndex = kept >= 0 ? kept : this.nextEnabled(-1, 1);
+            this.renderMenu();
         }
+        this.list.scrollTop = scroll;
     }
 
     setValue(name) {
@@ -225,6 +241,7 @@ class SearchableSelect {
 
     open(reset) {
         if (reset) {
+            this.typed = false;
             this.filtered = this.match ? this.match(this.field?.value || "") : [...this.options];
             this.activeIndex = this.match
                 ? this.nextEnabled(-1, 1)

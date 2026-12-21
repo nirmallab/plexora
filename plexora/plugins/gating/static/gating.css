@@ -1287,6 +1287,7 @@
 #gate_marker_section[data-gate-mode="classifier"] > .slider-auto-row,
 #gate_marker_section[data-gate-mode="classifier"] #gate_distribution_plot,
 #gate_marker_section[data-gate-mode="classifier"] #gate_plane_readout,
+#gate_marker_section[data-gate-mode="classifier"] #gate_count,
 #gate_marker_section[data-gate-mode="classifier"] #gate_qc_note,
 #gate_marker_section[data-gate-mode="classifier"] #gate_provenance,
 #gate_marker_section[data-gate-mode="classifier"] #gate_ai_evidence,

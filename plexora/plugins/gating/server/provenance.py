@@ -218,6 +218,34 @@ def mark_rolled_back(name, marker, *, operation_id=None):
         return row
 
 
+def mark_failed(name, marker, low, high, *, principal=None) -> tuple:
+    """(row before, row after) for a person's "failed stain": a fresh row,
+    the method automatic gating writes for one (`failed_marker`), at the empty
+    gate the caller has already saved (`low == high` at the maximum, so every
+    cell reads negative), and `excluded`, so automatic runs leave it alone.
+    Nothing an earlier run recorded for the marker is kept."""
+    with _lock(name):
+        rows = read(name)
+        before = rows.get(marker)
+        row = {"marker": marker, "status": "excluded", "method": "failed_marker",
+               "state": "technically_failed", "value_low": low, "value_high": high,
+               "written_low": low, "written_high": high, "principal": principal,
+               "timestamp": _now(), "detail": {"reason": "Marked by hand"}}
+        rows[marker] = row
+        _write(name, rows)
+        return before, row
+
+
+def forget(name, marker) -> dict | None:
+    """Drop one marker's row whatever its status; the row dropped, or None."""
+    with _lock(name):
+        rows = read(name)
+        row = rows.pop(marker, None)
+        if row is not None:
+            _write(name, rows)
+        return row
+
+
 def protected(name) -> dict:
     """{marker: status} for every marker an agent may not write."""
     return {m: r["status"] for m, r in read(name).items() if r.get("status") in PROTECTED}

@@ -652,21 +652,19 @@ class ImageViewer {
             // guaranteed under the canvas drawer (OSD 6's WebGL drawer has no
             // documented custom-shader hook as of this writing).
             drawer: "canvas",
-            // Brightfield only, and it fixes a seam that is drawing rather
-            // than data. A tile whose edge lands on a fractional device pixel
-            // is drawn antialiased; the next tile's edge is drawn over it with
-            // `source-over`, so the two partial coverages do not add up to one
-            // and the canvas's own transparency shows through as a pale
-            // hairline down every tile boundary. Invisible on black, which is
-            // where every other Plexora layer is drawn. Very visible as a grid
-            // over pink tissue -- and the tile bytes themselves join exactly,
-            // measured against the source, so there is nothing to fix upstream
-            // of here. Rounding tile placement to whole pixels removes the
-            // fractional edge and the seam with it.
-            subPixelRoundingForTransparency:
-                config.image_kind === "brightfield"
-                    ? OpenSeadragon.SUBPIXEL_ROUNDING_OCCURRENCES.ALWAYS
-                    : null,
+            // A seam that is drawing rather than data. A tile whose edge lands
+            // on a fractional device pixel is drawn antialiased; the next
+            // tile's edge is drawn over it with `source-over`, so the two
+            // partial coverages do not add up to one and the canvas's own
+            // transparency shows through as a hairline down every tile
+            // boundary: pale over pink tissue on a brightfield slide, and a
+            // dark line through bright nuclei on a fluorescence one (measured
+            // on an Orion crop in HD: a column 8 grey levels under both its
+            // neighbours at 1.37x, gone with this). The tile bytes themselves
+            // join exactly, measured against the source, so there is nothing
+            // to fix upstream of here. Rounding tile placement to whole pixels
+            // removes the fractional edge and the seam with it.
+            subPixelRoundingForTransparency: OpenSeadragon.SUBPIXEL_ROUNDING_OCCURRENCES.ALWAYS,
         };
 
         // Instantiate the real OpenSeadragon viewer

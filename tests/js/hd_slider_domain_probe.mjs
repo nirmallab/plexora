@@ -239,4 +239,32 @@ const REAL_STATS = { image_min: 1, image_max: 1313, qmin: 0, qmax: 17500 };
     console.log("an instance with no viewer to ask can pin HD mode for itself");
 }
 
+// -- 7. a repeated HD event leaves raw windows alone ---------------------------
+// setHdMode(true) while HD is already on (an agent's set_hd_mode, a script)
+// fires plexora:hd-mode-changed again. Converting then took a raw window for
+// bytes, multiplied it by qmax/255 past the ceiling, and the slider clamped it
+// to its last step: the channel drew black.
+{
+    const methods = new Function(`return {\n${["onHdModeChanged", "byteToRawRange", "rawToByteRange"]
+        .map((name) => extractMethod(afterSource, name)).join(",\n")}\n};`)();
+    const slot = { name: "CD45", index: 0, range: [4127, 11416], userRangeChanged: false };
+    const sidebar = {
+        ...methods,
+        channelSlots: [slot],
+        quantWindow: () => ({ qmin: 0, qmax: 36864 }),
+        setSlotRange: () => {},
+        syncChannelSlider: () => {},
+        _rangesHd: true,
+    };
+    sidebar.onHdModeChanged(true);
+    assert.deepEqual([...slot.range], [4127, 11416], "a repeated HD-on converted a raw window again");
+    sidebar.onHdModeChanged(false);
+    assert.ok(slot.range[1] <= 255, "a real switch to bytes still converts");
+    sidebar.onHdModeChanged(false);
+    const bytes = [...slot.range];
+    sidebar.onHdModeChanged(false);
+    assert.deepEqual([...slot.range], bytes, "a repeated HD-off converted a byte window again");
+    console.log("a repeated HD event leaves the windows as they are");
+}
+
 console.log("\nall HD slider domain checks passed");

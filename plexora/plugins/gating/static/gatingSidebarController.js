@@ -164,9 +164,14 @@ class GatingSidebarController {
         //: meanwhile gets no onShow to clear it.
         this._onViewerHidden = () => { this._viewerCovered = true; };
         this._onViewerShown = () => { this._viewerCovered = false; };
+        //: The count under the plot follows the gate the layer drew.
+        this._onCellGate = (event) => {
+            if ((event.detail || {}).layer === this.layerName()) this.paintGateCount();
+        };
         this.ctx.onCleanup?.(() => {
             window.removeEventListener("plexora:viewer-hidden", this._onViewerHidden);
             window.removeEventListener("plexora:viewer-shown", this._onViewerShown);
+            window.removeEventListener("plexora:cell-gate-changed", this._onCellGate);
             this.disarmKeys();
             this._plotResize?.disconnect?.();
             window.cancelAnimationFrame?.(this._plotRedrawFrame);
@@ -216,7 +221,7 @@ class GatingSidebarController {
                 label: "Clear all gates…",
                 title: "Every marker back to never gated: its full range, and no record of who set it",
                 onSelect: () => this.onClearAllClick(),
-            }, ...(this.propagation?.in_dataset ? [{ separator: true }, {
+            }, ...this.markerMenuItems(), ...(this.propagation?.in_dataset ? [{ separator: true }, {
                 // Propagate gates (server/propagate.py), on an image in a dataset only.
                 label: "Propagate gates",
                 checkbox: true,
@@ -294,6 +299,7 @@ class GatingSidebarController {
         // Whether the next onShow is the panel opening (see _viewerCovered).
         window.addEventListener("plexora:viewer-hidden", this._onViewerHidden);
         window.addEventListener("plexora:viewer-shown", this._onViewerShown);
+        window.addEventListener("plexora:cell-gate-changed", this._onCellGate);
 
         // No resize listener. d3-simple-slider had to be handed a width in
         // pixels and rebuilt whenever the sidebar changed size; a
@@ -795,6 +801,7 @@ class GatingSidebarController {
         this.paintConsistency();
         this.paintProvenance();
         this.paintQcNote();
+        this.paintGateCount();
         // The plane on screen's cells, read for this marker.
         this.planes?.follow();
         // The classifier's examples and calls for this marker, in that mode.
@@ -1009,10 +1016,13 @@ class GatingSidebarController {
 
     /** `quiet`: not counted as a brush or a commit (an agent's look playing
      *  a frame at a time, gatingAgentShow.js). */
-    setGateRange(values, eventName, { quiet = false } = {}) {
+    setGateRange(values, eventName, { quiet = false, exact = false } = {}) {
         this.agentPreview = null;
         const fullName = this.dataLayer.getFullChannelName(this.gateMarker);
-        const normalized = this.normalizeGateRange(values, this.getGateRange(this.gateMarker));
+        // `exact`: the values as given, off the slider's grid -- an empty gate
+        // at the column's maximum, which rounding would open by a step.
+        const normalized = exact ? [...values]
+            : this.normalizeGateRange(values, this.getGateRange(this.gateMarker));
         this.gatingList.gating_channels[fullName] = normalized;
         this.gatingList.selections = {};
         this.gatingList.selections[fullName] = normalized;
@@ -1252,6 +1262,52 @@ class GatingSidebarController {
     /** This plugin's cell layer: the name core registered it under. */
     layerName() {
         return this.gatingList?.pluginName || "gating";
+    }
+
+    /**
+     * "Positive cells: 1,234 / 6,257" -- the whole image, by the gate the
+     * layer drew (ImageViewer.updateSegmentationFilter): its `gateCount` when
+     * the gate was evaluated here, else the size of the server's id list.
+     * Hidden until that gate is this marker's, so a count never belongs to
+     * the marker before. Repainted on `plexora:cell-gate-changed`.
+     */
+    paintGateCount() {
+        const node = document.getElementById("gate_count");
+        if (!node) return;
+        const viewer = this.ctx.viewer;
+        const layer = viewer?.getCellLayer?.(this.layerName());
+        const fullName = this.gateMarker ? this.dataLayer.getFullChannelName(this.gateMarker) : null;
+        const current = Boolean(fullName && layer?.lastGates && fullName in layer.lastGates);
+        const positive = !current ? null
+            : Number.isFinite(layer.gateCount) && layer.gateMask ? layer.gateCount
+                : layer.filterIds instanceof Set ? layer.filterIds.size : null;
+        const total = this.cellTotal(viewer?.ids);
+        if (positive === null || !total) {
+            node.hidden = true;
+            node.replaceChildren();
+            return;
+        }
+        const format = (n) => Number(n).toLocaleString();
+        const strong = document.createElement("strong");
+        strong.textContent = format(positive);
+        node.replaceChildren("Positive cells: ", strong, ` / ${format(total)}`);
+        node.title = `${(100 * positive / total).toFixed(1)}% of the image's cells`;
+        node.hidden = false;
+    }
+
+    /** How many distinct cells the table has: one id can have several rows. */
+    cellTotal(ids) {
+        if (!ids?.length) return 0;
+        if (this._cellTotal?.ids === ids) return this._cellTotal.n;
+        let max = 0;
+        for (let i = 0; i < ids.length; i += 1) if (ids[i] > max) max = ids[i];
+        const seen = new Uint8Array(max + 1);
+        let n = 0;
+        for (let i = 0; i < ids.length; i += 1) {
+            if (!seen[ids[i]]) { seen[ids[i]] = 1; n += 1; }
+        }
+        this._cellTotal = { ids, n };
+        return n;
     }
 
     /**
@@ -2110,6 +2166,74 @@ class GatingSidebarController {
         if (dismissed) this._reviewDismissed.add(key);
         else this._reviewDismissed.delete(key);
         this.paintProvenance();
+    }
+
+    /** The marker on screen's provenance row, or null. */
+    provenanceRow(name) {
+        if (!name || !this.provenance) return null;
+        return this.provenance[this.dataLayer.getFullChannelName(name)] || this.provenance[name] || null;
+    }
+
+    /**
+     * The More menu's two switches for the marker on screen, both the user's
+     * decision about the marker rather than a gate:
+     *
+     * - Failed stain: the stain did not work, so no cell can be called
+     *   positive. The gate goes to the column's maximum (every cell negative,
+     *   as automatic gating writes a failed marker) and the record says why,
+     *   so a downstream reader can tell missing data from a true negative.
+     * - Skip in automatic gating: a channel that is not a marker to gate --
+     *   DNA, autofluorescence, a technical channel. Automatic runs leave it.
+     *
+     * Neither is offered on a locked gate: the lock keeps the gate as it is.
+     */
+    markerMenuItems() {
+        const marker = this.gateMarker;
+        if (!marker) return [];
+        const row = this.provenanceRow(marker);
+        const locked = row?.status === "locked";
+        const failed = row?.method === "failed_marker";
+        return [{ separator: true }, {
+            label: `${marker}: failed stain`,
+            checkbox: true,
+            checked: failed,
+            disabled: locked,
+            title: failed ? "Not a failed stain: clear the gate"
+                : "No cell can be called positive: gate at the maximum, recorded as a failed stain",
+            onSelect: () => this.onFailedStainClick(!failed),
+        }, {
+            label: `${marker}: skip in automatic gating`,
+            checkbox: true,
+            checked: row?.status === "excluded",
+            disabled: locked || failed,
+            title: "For DNA, autofluorescence and technical channels",
+            onSelect: () => this.onStatusClick(row?.status === "excluded" ? "included" : "excluded"),
+        }];
+    }
+
+    async onFailedStainClick(failed) {
+        const marker = this.gateMarker;
+        if (!marker) return;
+        try {
+            if (failed) {
+                const top = this.getGateRange(marker)[1];
+                this.setGateRange([top, top], CSVGatingList.events.SELECTION_CHANGED, { exact: true });
+                this.syncGateSlider();
+                // Saved now, not on the debounce: the record is of the saved gate.
+                window.clearTimeout(this._saveGatingTimer);
+                this._saveGatingTimer = null;
+                await (this._gatingSaveChain || Promise.resolve());
+                await this.persistGatingList();
+                await this.api.markFailedStain(marker, true);
+            } else {
+                await this.api.markFailedStain(marker, false);
+                await this.clearGates([marker]);
+            }
+        } catch (error) {
+            window.PlexoraToast?.show?.({ title: "Could not change the failed-stain flag",
+                                         note: String(error.message || error), lines: [] });
+        }
+        await this.loadProvenance();
     }
 
     async onStatusClick(status) {

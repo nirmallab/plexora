@@ -116,6 +116,17 @@ class GatingApi {
         return response.json();
     }
 
+    /** Record the marker's saved gate as a failed stain (`failed`), or drop that record. */
+    async markFailedStain(marker, failed) {
+        const response = await fetch(this.url('plugins/gating/mark_failed_stain'), {
+            method: 'POST',
+            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ datasource: this.datasource, marker, failed }),
+        });
+        if (!response.ok) throw new Error(`could not mark ${marker} (HTTP ${response.status})`);
+        return response.json();
+    }
+
     /**
      * Put markers back to never gated -- full range, no provenance --
      * every marker when `markers` is null. Answers `{cleared, kept}`, `kept`

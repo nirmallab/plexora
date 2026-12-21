@@ -341,3 +341,24 @@ assert.equal(overSelect.menu.parentNode, shell,
     "and closing it falls back to the fullscreen element, not to <body>");
 setFullscreen(null);
 console.log("ok - a modal dialog outranks a fullscreen element, and falls back to it on close");
+
+// ---------------------------------------------------------------------------
+// A list refreshed while it is open (the gating panel re-reads its markers'
+// dots whenever provenance lands) keeps every option: the field holds the
+// current value, selected, not a search. Only what was typed filters it.
+// ---------------------------------------------------------------------------
+{
+    const field = runInContext(
+        `new SearchableSelect(__mount, { options: ["DAPI", "CD3", "CD8", "CD163"], value: "CD163" })`,
+        Object.assign(ctx, { __mount: row.appendChild(makeNode()) }));
+    field.open(true);
+    assert.equal(field.field.value, "CD163", "sanity: the field shows the current value");
+    field.setOptions(["DAPI", "CD3", "CD8", "CD163"]);
+    assert.deepEqual([...field.filtered], ["DAPI", "CD3", "CD8", "CD163"],
+        "a refresh of an open list narrowed it to the value in the field");
+    field.field.value = "CD1";
+    (field.field.handlers.input || []).forEach((fn) => fn());
+    field.setOptions(["DAPI", "CD3", "CD8", "CD163"]);
+    assert.deepEqual([...field.filtered], ["CD163"], "a typed search still filters a refreshed list");
+    console.log("ok - refreshing an open list filters by what was typed, not by the value shown");
+}

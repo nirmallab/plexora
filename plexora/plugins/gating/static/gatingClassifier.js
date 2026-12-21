@@ -1070,7 +1070,7 @@ class GateClassifierControl {
     async onClearExamples() {
         const which = await window.PlexoraConfirm?.choose?.({
             title: "Clear training examples",
-            body: ["Runs already made are kept; the wand needs new examples to run again."],
+            body: ["Runs already made are kept. Train needs new examples; the wand picks its own."],
             choices: [
                 { value: null, label: "Cancel", focus: true },
                 { value: "all", label: "Every marker", kind: "danger" },

@@ -566,6 +566,18 @@ want(card("rotate") && card("rotate").querySelector(".tool-card-remove") !== nul
 want(card("gating").querySelector(".tool-card-eye") !== null,
     "a tool that does draw lost its eye to the one that does not");
 
+// -- a layer card opening beside the active tool ----------------------------
+// layerManager folds the tool cards when one of its cards opens. The active
+// tool's stays open: the Image card is opened to add a channel for context,
+// and folding Thresholding there hid the gate being set.
+
+await open("gating");
+const loader = ctx.PlexoraToolLoader || ctx.window?.PlexoraToolLoader;
+want(typeof loader?.collapseAllCards === "function", "the loader has no collapseAllCards");
+loader?.collapseAllCards?.();
+want(!collapsed("gating"),
+    "opening a layer card folded the active tool's card, hiding its controls");
+
 const report = {
     source: SOURCE.replace(REPO + "/", ""),
     cards: cardNames(),

@@ -258,6 +258,11 @@
        drawn -- shaded under the line above and counted by the gate's calls:
        "z 12 . 41 of 312 positive". Painted by gatingPlanes.js. #}
     <div id="gate_plane_readout" class="gate-plane-readout" hidden></div>
+    {# HOW MANY CELLS THE GATE CALLS POSITIVE, in the whole image: "Positive
+       cells: 1,234 / 6,257", the classifier summary's wording. Read off the
+       cell layer's gate as drawn (layer.gateCount) by paintGateCount, so it
+       moves with the outlines; hidden until the layer has a gate. #}
+    <div id="gate_count" class="clf-summary gate-count" role="status" hidden></div>
     {# WHICH CELLS AUTO FITTED, when QC has been run on the image: "QC-passed
        cells only . 2,318 left out by QC", the counts in full in its tooltip.
        The cells QC failed

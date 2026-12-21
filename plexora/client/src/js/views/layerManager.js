@@ -1563,7 +1563,20 @@ window.PlexoraLayerManager = (function () {
                 notify("No matching channels", "Nothing copied fits this image.");
                 return;
             }
-            await bar.applyLaunchChannels(plan.entries, { silent: false });
+            // The image's Log or Linear goes with the curves pasted, as a
+            // restore sets it (restoreRendering): left as it was, Log curves
+            // drew on an image whose menu said Linear, and pressing Log then
+            // swapped each pasted curve for this image's own.
+            const curves = plan.entries.filter((entry) => "curve" in entry);
+            if (curves.length) {
+                bar.curveMode = curves.some((entry) => entry.curve) ? "asinh" : "linear";
+                if (bar.curveMode === "asinh") bar.ensureHdForCurve?.();
+            }
+            // A pasted window is chosen for this image, whoever set it on the
+            // image it came from: marked the user's, so Log, Auto on mode
+            // change and a late fit keep it rather than refitting this image.
+            await bar.applyLaunchChannels(plan.entries.map((entry) => (entry.range
+                ? { ...entry, source: "user" } : entry)), { silent: false });
             if (Number.isFinite(snap.opacity)) {
                 stack?.setOpacity(baseId(), snap.opacity);
                 persist(baseId(), { render: { opacity: snap.opacity } });
@@ -1919,7 +1932,8 @@ window.PlexoraLayerManager = (function () {
      * The panel holds a card per layer and a card per loaded tool, each with a
      * body of controls; expanded together on a 300px column they are a single
      * scroll several screens long, and the thing the user came for is
-     * somewhere in the middle of it. Opening one therefore folds the rest.
+     * somewhere in the middle of it. Opening one therefore folds the rest,
+     * except the active tool's card (see toolLoader's collapseAllCards).
      *
      * The tool cards are somebody else's list -- toolLoader's -- and it does
      * the mirror of this when one of ITS cards opens. Reached through the

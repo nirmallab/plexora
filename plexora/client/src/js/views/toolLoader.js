@@ -624,13 +624,18 @@ window.PlexoraToolLoader = (function () {
         }
     }
 
-    /** Fold every tool card. layerManager's half of the rule above calls this
-     *  when a layer card opens. Repaints only if something actually moved, so
-     *  opening a layer card with no tools loaded costs nothing. */
+    /** Fold every tool card but the active tool's. layerManager's half of the
+     *  rule above calls this when a layer card opens. The active tool stays
+     *  open: its layer is on the image being edited, and a channel added for
+     *  context is only useful with the tool's controls still in reach (opening
+     *  the Image card to add one used to hide the gate being set). Repaints
+     *  only if something actually moved, so opening a layer card with no tools
+     *  loaded costs nothing. */
     function collapseAllCards() {
         let moved = false;
-        loadedTools.forEach((entry) => {
+        loadedTools.forEach((entry, name) => {
             if (entry.collapsed) return;
+            if (name === activeToolName || isCoexisting(name)) return;
             entry.collapsed = true;
             moved = true;
         });
