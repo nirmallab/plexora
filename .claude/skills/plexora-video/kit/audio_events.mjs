@@ -7,14 +7,16 @@ let cfg = null;
 const st = {};
 const PV = {
   story: (d) => { cfg = d; }, state: st, clamp01: (x) => Math.max(0, Math.min(1, x)),
-  tap: (t, sel, { move = 1.1, pause = 0.25, ring = false } = {}) =>
+  // the same timing as pv.js's tap(); a press (shown, not sent) clicks too
+  tap: (t, sel, { move = 1.1, pause = 0.3 } = {}) =>
     [[t, { do: "move", to: sel, dur: move }], [t + move + pause, { do: "click" }]],
 };
 new Function("PV", "window", "document", "OpenSeadragon", fs.readFileSync(file, "utf8"))(PV, {}, {}, {});
 const ev = [];
 for (const [t, id] of cfg.voice || []) ev.push({ t, kind: "voice", id });
 for (const [t, kind] of cfg.sfx || []) ev.push({ t, kind });
-for (const [t, c] of cfg.cues) if (c.do === "click") ev.push({ t, kind: "click" });
+// a click for every click, shown press, drag press and key press
+for (const [t, c] of cfg.cues || []) if (["click", "press", "down", "key"].includes(c.do)) ev.push({ t, kind: "click" });
 // image-camera flights with a bump: a soft whoosh over the flight
 const K = cfg.imageCam || [];
 for (let i = 1; i < K.length; i++) if ((K[i][2] || 0) >= 1.0) ev.push({ t: K[i - 1][0], kind: "whoosh", dur: K[i][0] - K[i - 1][0] });

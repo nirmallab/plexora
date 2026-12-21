@@ -1,0 +1,1 @@
+{ "name": "60-dataset-page", "url": "@APP@/open_project?dataset=@DATASET@", "storyboard": "storyboard.js", "stubs": "stubs.mjs" }

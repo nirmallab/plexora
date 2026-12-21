@@ -1,0 +1,1 @@
+{ "name": "85-paste", "url": "@APP@/sample_02", "ready": "window.__plexoraReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs" }

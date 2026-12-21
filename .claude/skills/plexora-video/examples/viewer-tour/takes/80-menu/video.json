@@ -1,0 +1,1 @@
+{ "name": "80-menu", "url": "@APP@/sample_01", "ready": "window.__plexoraReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs" }

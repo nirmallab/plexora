@@ -1,0 +1,79 @@
+[
+  ["a01", "Part one. Thresholding and gating."],
+  ["a02", "Before you can name cell types, every marker needs a decision. Is this cell positive, or not?"],
+  ["a03", "A gate marks the lowest level of genuine expression, above the background."],
+  ["a04", "Set it too low, and background cells count as positive. Set it too high, and real cells are lost."],
+  ["a05", "No threshold is perfect. You are always balancing false positives against false negatives."],
+  ["a06", "So gate the same way across markers and samples. These gates decide the cell types downstream."],
+
+  ["b01", "Open Thresholding from the Tools menu."],
+  ["b02", "The first time, Plexora checks the cell table: the cell ID, the X and Y coordinates, and which columns are markers."],
+  ["b03", "Turn on log normalisation. Log values spread dim and bright cells apart, so a gate is easier to place."],
+  ["b04", "Continue, and the gating panel opens."],
+
+  ["c01", "Start with a strong marker. Pan C K stains the tumour epithelium."],
+  ["c02", "The histogram shows two groups: unstained cells on the left, and the epithelium in the long tail to the right."],
+  ["c03", "Auto threshold fits the two groups and puts the gate between them. Treat it as a starting point."],
+  ["c04", "Positive cells get white outlines. Zoom in, and check them against the stain."],
+  ["c05", "Press T to hide the outlines, and look at the stain underneath."],
+  ["c06", "Some cells beside the glands only catch a little signal from their neighbours. Raise the gate until the outlines sit on stained cells."],
+  ["c07", "The gate is saved as soon as you let go."],
+
+  ["d01", "The slider over the image is the display contrast. It is the same setting as this channel's slider in the image panel."],
+  ["d02", "Move it, and the image gets brighter or darker, but the outlines stay where they are. Contrast changes what you see, never the gate."],
+  ["d03", "Set it so faint staining shows and the background stays dark, then judge the gate."],
+
+  ["e01", "Weak markers are harder. C D four is bright on helper T cells, and dim on macrophages."],
+  ["e02", "Its histogram is one hump with a tail. Auto threshold has no valley to find, and calls nearly every cell positive."],
+  ["e03", "Add context from the image panel. C D three marks the T cells."],
+  ["e04", "Raise the gate until the unstained cells drop out, but keep the dim macrophages. They carry C D four too."],
+  ["e05", "You can also type a value, or nudge the gate one step with the arrows."],
+  ["e06", "When you are done, switch the context marker off again."],
+
+  ["f01", "Some stains vary across the tissue. P D L one is bright in this immune cluster, and faint at the tumour edge."],
+  ["f02", "A gate that looks right in one place can be wrong in another. Check it in more than one region before you trust it."],
+  ["f03", "Here, the gate keeps the faint membrane staining, and leaves out the haze between cells."],
+
+  ["g01", "Background is the other trap. C D one sixty-three has a haze across the stroma."],
+  ["g02", "Auto threshold puts the gate inside that haze, so most cells come out positive."],
+  ["g03", "Raise the gate above the background. When in doubt, lean towards fewer false positives."],
+
+  ["h01", "Press X and Z to step through the markers. A dot marks each marker you have gated."],
+  ["h02", "Gate every marker you will use downstream. Leave out DNA, autofluorescence, and other technical channels, like Hoechst, A F one and Argo five fifty."],
+
+  ["i01", "On a second sample, C D twenty finds no B cells at all."],
+  ["i02", "Before any gate, every cell counts as positive. Auto threshold still proposes a gate, because a fit always finds two groups. But nothing on the tissue is stained."],
+  ["i03", "When there are no genuine positives, move the gate to the top, so no cell is called positive."],
+  ["i04", "If the antibody failed, rather than the cells being absent, record that separately. A failed stain is missing data, not a negative result."],
+
+  ["j01", "Gates are saved with the project, never in your original files."],
+  ["j02", "Save gate version keeps a snapshot you can return to."],
+  ["j03", "Download Gates exports every gate as a table, and Load Gates reads one back."],
+  ["j04", "The eraser clears one marker's gate. Clear all gates starts the image again."],
+
+  ["k01", "Part two. The single cell classifier."],
+  ["k02", "A threshold calls each cell on one number: its mean intensity for the marker."],
+  ["k03", "Some markers have no clean threshold. The staining is dim, the background is high, or signal spills over from the cell next door."],
+  ["k04", "The classifier learns from cells you label. It looks at each cell's intensity, its pixels and its neighbours, and then calls every other cell."],
+
+  ["l01", "Back on the first sample, C D sixty-eight marks macrophages. Their processes wrap around the cells beside them, and those cells pick up the signal too."],
+  ["l02", "A threshold cannot tell them apart. Press the cog, and switch the card to Single Cell Classifier."],
+  ["l03", "The wand picks forty clear positives and forty clear negatives across the image, trains, and calls every cell."],
+  ["l04", "Positive cells are outlined in white. Amber cells are uncertain: the models trained on resampled examples disagree about them."],
+  ["l05", "Hover over a cell to see its score, and how many of those models agree."],
+
+  ["m01", "Check the calls on the tissue, as you would a gate. These cells are outlined, but the stain belongs to the macrophage beside them."],
+  ["m02", "Press Negative, and click them. Click a cell again to remove its label."],
+  ["m03", "Positive works the same way, for real cells the calls have missed."],
+
+  ["n01", "Review uncertain cells takes you to the amber cells, one at a time."],
+  ["n02", "Press P for positive, N for negative, or S to skip."],
+
+  ["o01", "Press play to train again, with your labels."],
+  ["o02", "Fewer cells are called positive now, and the outlines leave the neighbours alone. Repeat until the calls match the tissue."],
+  ["o03", "A filled dot in the marker list means the classifier, not a threshold, decides this marker."],
+  ["o04", "Download Cells exports the calls and scores for downstream analysis, and your training examples to reuse."],
+  ["o05", "The eraser gives the marker back to its threshold, and keeps your examples."],
+
+  ["z01", "Gate what has a clean threshold. Teach the classifier what does not."]
+]

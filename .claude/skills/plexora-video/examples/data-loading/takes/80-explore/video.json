@@ -1,0 +1,1 @@
+{ "name": "80-explore", "url": "@APP@/Sample_02", "ready": "window.__plexoraReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs" }

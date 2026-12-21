@@ -1,0 +1,1 @@
+{ "name": "50-names", "url": "@APP@/new_image", "ready": "window.__plexoraReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs" }

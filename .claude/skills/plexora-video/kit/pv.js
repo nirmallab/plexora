@@ -31,6 +31,23 @@
   const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
   const lerp = (a, b, t) => a + (b - a) * t;
+  // CSS cubic-bezier(x1, y1, x2, y2) as a function of 0..1 (Newton on x, then y)
+  function bezier(x1, y1, x2, y2) {
+    const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+    const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+    return (x) => {
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      let t = x;
+      for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+      return f(y1, y2, clamp01(t));
+    };
+  }
+  // The motion language of the cards (motion-art-direction, calm + sharp): an
+  // emphasised deceleration for everything that arrives, an acceleration for
+  // everything that leaves; no overshoot.
+  const decel = bezier(0.22, 1, 0.36, 1);
+  const accel = bezier(0.4, 0, 1, 1);
   // [[start, dur, from, to], ...] -> value at s (later entries win once started)
   function track(list, s, base) {
     let v = base;
@@ -49,7 +66,7 @@
   // ---- storyboard -------------------------------------------------------------------
   let S = null;
   const st = { cur: [1300, 720], cursorOn: false, cursorFade: null, move: null, clickAt: -1, typing: null,
-               rings: [], win: null, firedUpTo: -1, hold: null, held: [], lastN: 0, swaps: {} };
+               rings: [], ripples: [], win: null, firedUpTo: -1, hold: null, held: [], lastN: 0, swaps: {} };
 
   function story(def) {
     S = Object.assign({ duration: 30, hd: true, fadeIn: 1.0, fadeOut: 1.2, cues: [], captions: [],
@@ -84,11 +101,15 @@
   // Image camera: [cx, cy, visibleWidth] in full-resolution image px; the third
   // key entry ("bump") lifts the zoom mid-flight so long pans pass over tissue
   // at a coarse level instead of streaming black tiles.
+  // A key whose pose is "free" hands the view back to the app from then on (the
+  // camera stops fitting it every frame): for app navigation the take films, such as
+  // a saved view flying back or the overview map moving the view. Returns null there.
   function icamAt(s) {
     const K = S.imageCam, P = S.imagePoses;
     let i = 0;
     while (i < K.length - 1 && s >= K[i + 1][0]) i++;
-    if (i >= K.length - 1 || s < K[0][0]) return P[K[i][1]];
+    if (K[i][1] === "free" && s >= K[i][0]) return null;
+    if (i >= K.length - 1 || s < K[0][0] || K[i + 1][1] === "free") return P[K[i][1]];
     const [t0, a] = K[i], [t1, b, bump = 0] = K[i + 1];
     const A = P[a], B = P[b];
     const e = ease(clamp01((s - t0) / (t1 - t0)));
@@ -101,8 +122,8 @@
   // zoom with it). #pv-out is a 1920x1080 box laid over the current crop and
   // scaled by 1/zoom, so everything in it is in OUTPUT pixels: captions, HUD,
   // title, end card and fades stay put whatever the screen camera does.
-  let pageL, outL, cursor, dim, black, cap, hud, title, endc;
-  const rings = [];
+  let pageL, outL, cursor, dim, black, cap, hud, title, endc, stepEl, stepShown = null;
+  const rings = [], ripples = [];
   const div = (id, cls, parent, html = "") => {
     const d = document.createElement("div");
     if (id) d.id = id;
@@ -130,7 +151,51 @@
       + '<span class="h-sep"></span><span class="h-prog"></span><span class="h-sep h-tsep"></span><span class="h-time"></span></div><div class="h-bar"><i></i></div>');
     if (S.titleCard) title = card(outL, "pv-title", S.titleCard);
     if (S.endCard) endc = card(outL, "pv-end", S.endCard);
+    if (S.stepCards) stepEl = div("pv-step", null, outL);
     black = div("pv-black", null, outL);
+    // The app's dialogs open with showModal(), which puts them in the browser's
+    // top layer, above every z-index: the cursor went behind them. Both layers
+    // are manual popovers, so they live in the top layer too; raise() puts
+    // them back on top whenever a dialog or popover opens after them.
+    for (const l of [pageL, outL]) { l.setAttribute("popover", "manual"); l.showPopover(); }
+  }
+  let topSig = "";
+  function raise() {
+    const open = [...document.querySelectorAll("dialog:modal, :popover-open")].filter((e) => e !== pageL && e !== outL);
+    const sig = open.length + ":" + open.map((e) => e.id || e.className).join("|");
+    if (sig === topSig) return;
+    topSig = sig;
+    for (const l of [pageL, outL]) { try { l.hidePopover(); l.showPopover(); } catch (e) {} }
+  }
+  function rippleEl(i) {
+    while (ripples.length <= i) { const r = div(null, "pv-ripple", pageL); pageL.insertBefore(r, cursor); ripples.push(r); }
+    return ripples[i];
+  }
+  // What the cursor is pressing: the control under it (our layers take no pointer events).
+  function pressedRect() {
+    const el = document.elementFromPoint(st.cur[0], st.cur[1]);
+    const c = el && (el.closest("button, a, [role=button], [role=radio], [role=tab], input, label, summary, .plx-explorer-row, tr") || el);
+    const b = c?.getBoundingClientRect();
+    return b && b.width && b.width < 1200 ? { l: b.left, t: b.top, w: b.width, h: b.height, el: c } : { l: st.cur[0] - 14, t: st.cur[1] - 14, w: 28, h: 28 };
+  }
+  // Is this control hidden under something the click opened? Our layers sit
+  // above the top layer, so a ring or ripple left on a covered control floats
+  // over the dialog and reads as a click that went behind it. A modal dialog's
+  // backdrop covers the whole page at once, from the frame showModal() runs,
+  // even while the dialog itself is still fading in (it takes no hits yet).
+  function covered(el) {
+    if (!el || !el.isConnected) return false;
+    const modals = [...document.querySelectorAll("dialog:modal")];
+    if (modals.length && !modals.some((d) => d.contains(el))) return true;
+    const b = el.getBoundingClientRect();
+    const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+    for (const d of modals) {
+      if (d.contains(el)) continue;
+      const r = d.getBoundingClientRect();
+      if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return true;
+    }
+    const hit = document.elementFromPoint(cx, cy);
+    return !!(hit && !el.contains(hit) && !hit.contains(el));
   }
   function ringEl(i) {
     while (rings.length <= i) { const r = div(null, "pv-ring", pageL); pageL.insertBefore(r, cursor); rings.push(r); }
@@ -155,11 +220,19 @@
         st.move = { from: st.cur.slice(), to, n0: n, n1: n + Math.max(1, F(c.dur ?? 1.0)) };
         break;
       }
-      case "click": st.clickAt = n; out.click = { at: st.cur.slice(), button: c.button || "left", count: c.count || 1 }; break;
+      case "click": st.clickAt = n; st.ripples.push({ n0: n, r: pressedRect() }); out.click = { at: st.cur.slice(), button: c.button || "left", count: c.count || 1 }; break;
+      // A press shown, not sent: for a click that would open another page (the
+      // recorder holds one document per take), the next take films that page.
+      case "press": st.clickAt = n; st.ripples.push({ n0: n, r: pressedRect() }); break;
+      // A real drag: "down" presses the left button where the cursor is, later
+      // "move" cues carry it (the recorder moves the real mouse every frame),
+      // "up" lets go. For sliders and handles that react to pointer events.
+      case "down": st.clickAt = n; st.ripples.push({ n0: n, r: pressedRect() }); out.down = true; break;
+      case "up": out.up = true; break;
       case "type": st.typing = { text: c.text, n0: n, cps: c.cps || 15, sent: 0 }; break;
       case "key": out.key = c.key; break;                       // e.g. "Enter", "Escape"
       case "files": out.files = { sel: c.sel, paths: c.paths }; break;   // <input type=file>: no native dialog
-      case "ring": st.rings.push({ sel: c.sel, n0: n, n1: n + F(c.dur ?? 1.6) }); break;
+      case "ring": st.rings.push({ sel: c.sel, n0: n, n1: n + F(c.dur ?? 1.6), focus: c.focus ?? true }); break;
       case "call": { const r = c.fn(h, n); if (r && typeof r.then === "function") out.pending.push(r); break; }
       case "wait": st.hold = c; out.hold = { max: c.max ?? 600, label: c.label || "" }; break;
       case "channels":
@@ -187,8 +260,9 @@
   function frame(n, out) {
     const s = n / FPS;
     const h = H();
-    if (S.imageCam && h.osd) {
-      const [cx, cy, w] = icamAt(s);
+    const icam = S.imageCam && h.osd ? icamAt(s) : null;
+    if (icam) {
+      const [cx, cy, w] = icam;
       const cs = h.osd.viewport.getContainerSize();
       const hh = w * cs.y / cs.x;
       window.PlexoraViewerScene.fitRegion(h.iv, { x: cx - w / 2, y: cy - hh / 2, width: w, height: hh }, { immediately: true });
@@ -229,13 +303,28 @@
       const el = target(r.sel);
       const b = el?.getBoundingClientRect();
       if (!b || !b.width) continue;
+      // a control the click just covered (a dialog opened over it) loses its ring
+      if (covered(el)) continue;
       const fade = Math.min(clamp01((n - r.n0) / F(0.3)), 1 - clamp01((n - r.n1) / F(0.3)));
+      // focus: the ring closes in on the control (18 px -> 4 px), drawing the eye to it
+      const pad = r.focus ? lerp(18, 4, easeOut(clamp01((n - r.n0) / F(0.45)))) : 4;
       const ring = ringEl(k++);
-      Object.assign(ring.style, { left: `${b.left - 4}px`, top: `${b.top - 4}px`, width: `${b.width + 8}px`,
-                                  height: `${b.height + 8}px`, opacity: String(0.85 * fade) });
+      Object.assign(ring.style, { left: `${b.left - pad}px`, top: `${b.top - pad}px`, width: `${b.width + 2 * pad}px`,
+                                  height: `${b.height + 2 * pad}px`, opacity: String(0.85 * fade) });
     }
     for (; k < rings.length; k++) rings[k].style.opacity = "0";
+    // press ripple: a ring leaves the pressed control outward and fades (0.5 s)
+    let q = 0;
+    for (const p of st.ripples) {
+      const e = (n - p.n0) / F(0.5);
+      if (e < 0 || e > 1 || covered(p.r.el)) continue;
+      const pad = lerp(3, 20, easeOut(e)), el = rippleEl(q++);
+      Object.assign(el.style, { left: `${p.r.l - pad}px`, top: `${p.r.t - pad}px`, width: `${p.r.w + 2 * pad}px`,
+                                height: `${p.r.h + 2 * pad}px`, opacity: String(0.9 * (1 - e)) });
+    }
+    for (; q < ripples.length; q++) ripples[q].style.opacity = "0";
 
+    raise();
     // screen camera -> the recorder's crop; the output layer rides on it
     out.scam = scamAt(s);
     const [x, y, z] = cropOf(out.scam);
@@ -248,6 +337,7 @@
     const tc = S.titleCard, ec = S.endCard;
     if (tc && tc.dim) dv = Math.min(track([[tc.at, 0.8, 0, tc.dim]], s, 0), tc.dim * (1 - clamp01((s - (tc.at + tc.dur)) / 0.8)));
     if (ec) dv = Math.max(dv, track([[ec.at - 0.6, 1.4, 0, ec.dim ?? 0.84]], s, 0));
+    dv = Math.max(dv, paintStep(s));
     dim.style.opacity = String(dv);
     black.style.opacity = String(track([[0, S.fadeIn, 1, 0], [S.duration - S.fadeOut, S.fadeOut, 0, 1]], s, 1));
   }
@@ -304,6 +394,38 @@
     const tEl = hud.querySelector(".h-time");
     if (H_.clock) tEl.textContent = fmt(clockAt(H_.clock, s));
     tEl.style.display = hud.querySelector(".h-tsep").style.display = H_.clock ? "" : "none";
+  }
+
+  // Step card: stepCards: [[at, dur, label, text]], e.g. [0, 2.2, "Step 2", "Open an image"].
+  // The scene dims, a gold rule draws out either side of the label, the words of
+  // the title rise one after another through a mask (60 ms apart), hold, and
+  // leave upward as the scene comes back. Returns the dim it wants.
+  function paintStep(s) {
+    if (!stepEl) return 0;
+    const c = S.stepCards.find(([at, dur]) => s >= at && s < at + dur);
+    if (!c) { stepEl.style.opacity = "0"; return 0; }
+    const [at, dur, label, text] = c;
+    if (stepShown !== c) {
+      stepShown = c;
+      stepEl.innerHTML = `<div class="s-label"><i></i><span>${label}</span><i></i></div><div class="s-main">`
+        + text.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join("") + "</div>";
+    }
+    const u = s - at, out = clamp01((u - (dur - 0.45)) / 0.3);    // 0 -> 1 as it leaves
+    stepEl.style.opacity = "1";
+    const lineE = decel(clamp01((u - 0.1) / 0.5));
+    for (const i of stepEl.querySelectorAll(".s-label i")) i.style.width = `${56 * lineE}px`;
+    const lab = stepEl.querySelector(".s-label span"), le = decel(clamp01((u - 0.2) / 0.4));
+    lab.style.opacity = String(le * (1 - accel(out)));
+    lab.style.transform = `translateY(${(1 - le) * 12 - accel(out) * 10}px)`;
+    stepEl.querySelector(".s-label").style.opacity = String(1 - accel(out));
+    [...stepEl.querySelectorAll(".w > span")].forEach((w, i) => {
+      const e = decel(clamp01((u - 0.28 - i * 0.06) / 0.5));
+      const x = accel(clamp01((u - (dur - 0.45) - i * 0.03) / 0.3));
+      w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+      w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+    });
+    const inD = decel(clamp01(u / 0.4)), outD = 1 - clamp01((u - (dur - 0.4)) / 0.4);
+    return 0.72 * Math.min(inD, outD);
   }
 
   // Title / end card: {at, dur, brand, main, sub, stats:[[value, label, "time"|"int"]]}
@@ -398,14 +520,17 @@
              autoLeveling: (h.sb?.channelSlots || []).some((s) => s.autoLeveling) };
   }
 
-  // Storyboard sugar: move to a control, pause, click it.
-  function tap(t, sel, { move = 1.1, pause = 0.25, ring = false } = {}) {
-    const c = [[t, { do: "move", to: sel, dur: move }], [t + move + pause, { do: "click" }]];
-    if (ring) c.push([t + move * 0.4, { do: "ring", sel, dur: move * 0.6 + pause + 0.4 }]);
+  // Every click gets the focus ring (closing in on the control) and a press
+  // ripple, so the eye lands on what is pressed. press: true shows the press
+  // without sending it (a click that would open another page).
+  function tap(t, sel, { move = 1.1, pause = 0.3, ring = true, count = 1, press = false } = {}) {
+    const c = [[t, { do: "move", to: sel, dur: move }],
+               [t + move + pause, press ? { do: "press" } : { do: "click", count }]];
+    if (ring) c.push([t + move * 0.45, { do: "ring", sel, dur: move * 0.55 + pause + 0.5 }]);
     return c;
   }
 
-  window.PV = { story, tap, H, F, FPS, ease, easeOut, lerp, clamp01, track, count, fmt, state: st };
+  window.PV = { story, tap, H, F, FPS, ease, easeOut, decel, accel, bezier, lerp, clamp01, track, count, fmt, state: st };
   window.__promo = {
     prepare, step, probe, holdCheck, held, acct,
     get TOTAL() { return F(S.duration); }, FPS,

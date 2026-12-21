@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of the viewer tour.
+       ?part=intro  the title, the tour's three parts and nine steps, then the
+                    question the tour follows, 11.6 s
+       ?part=end    the logo and "Explore and analyse spatial biology."
+     Everything is a pure function of time: window.renderScene(t) sets every
+     style, so the kit's recorder films it frame by frame like the app. The
+     background is real: Sample_01's cell positions (make_assets.py), nucleus
+     blue, tumour (Pan-CK) green, immune (CD45) red.
+     Motion language (calm + sharp, as in the data-loading video): arrivals on
+     cubic-bezier(.22,1,.36,1), departures on (.4,0,1,1), moves on screen
+     in-out; base unit 0.4 s; 60 ms staggers; no overshoot. -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  #vig { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(1300px 820px at 50% 52%, rgba(255,255,255,0.025), rgba(0,0,0,0) 60%),
+                radial-gradient(closest-side at 50% 50%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.6) 100%); }
+  canvas#field { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+
+  #big { width: 1920px; text-align: center; }
+  #big .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  #big .lab span { margin-right: -0.36em; }
+  #big .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  #big .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+
+  #parts { width: 1500px; height: 300px; }
+  #parts .ln { position: absolute; left: 0; top: 0; height: 1.5px; width: 0; background: rgba(233,194,90,0.45); }
+  #parts .pt { position: absolute; top: 34px; width: 440px; }
+  #parts .pt .n { font-size: 19px; font-weight: 600; letter-spacing: 0.3em; text-transform: uppercase; color: #e9c25a; }
+  #parts .pt .h { margin-top: 12px; font-size: 40px; font-weight: 400; letter-spacing: -0.01em; color: #f1f4f7; }
+  #parts .pt ul { list-style: none; margin: 22px 0 0; padding: 0; }
+  #parts .pt li { font-size: 25px; color: #aab4bf; margin-top: 12px; display: flex; gap: 14px; align-items: baseline; }
+  #parts .pt li b { font-weight: 500; color: #6f7883; font-variant-numeric: tabular-nums; width: 22px; }
+
+  #q { width: 1920px; text-align: center; }
+  #q .main { font-size: 84px; font-weight: 300; letter-spacing: -0.015em; line-height: 1.12; }
+  #q .main .im { color: #ff5a5a; }
+  #q .main .tu { color: #46ef86; }
+
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tag { font-size: 50px; font-weight: 300; color: #dfe5ec; letter-spacing: -0.005em; }
+</style></head>
+<body>
+<canvas id="field" width="1920" height="1080"></canvas>
+<div id="vig"></div>
+<div id="stage"></div>
+<script src="../scenes-assets/table.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const part = new URLSearchParams(location.search).get("part") || "intro";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px)`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+
+// ---- the background: Sample_01's real cells, drifting; `hot` lifts tumour and immune ----
+const fctx = document.getElementById("field").getContext("2d");
+const COL = ["rgba(86,120,210,", "rgba(46,232,107,", "rgba(255,60,60,"];
+const CELLS = (window.TABLE.cells || []).map(([x, y, c], i) => ({ x, y, c, r: ((i * 7919) % 1000) / 1000 }));
+function field(t, { o = 1, hot = 0 } = {}) {
+  fctx.clearRect(0, 0, 1920, 1080);
+  if (o <= 0.001) return;
+  const size = 2000 * (1 + 0.004 * t);
+  const ang = -0.1 + 0.004 * t, ca = Math.cos(ang), sa = Math.sin(ang);
+  const cx = 960 + 14 * Math.sin(t * 0.07), cy = 540 + 10 * Math.cos(t * 0.05);
+  for (let k = 0; k < 3; k++) {
+    const base = k ? 0.38 : 0.30, a0 = k ? L(base, 0.85, hot) : L(base, 0.16, hot);
+    fctx.fillStyle = COL[k] + a0 * o + ")";
+    fctx.beginPath();
+    for (const p of CELLS) {
+      if (p.c !== k) continue;
+      const dx = (p.x - 0.5) * size, dy = (p.y - 0.5) * size;
+      const x = cx + dx * ca - dy * sa, y = cy + dx * sa + dy * ca;
+      const rad = Math.hypot(x - 960, y - 540) / 1100;
+      const a = cl((t - 0.1 - rad * 0.9 - p.r * 0.3) / 0.5);
+      if (a <= 0 || x < -10 || x > 1930 || y < -10 || y > 1090) continue;
+      const r = (k ? L(1.9, 2.8, hot) : 1.9) * a;
+      fctx.moveTo(x + r, y);
+      fctx.arc(x, y, r, 0, 6.2832);
+    }
+    fctx.fill();
+  }
+}
+
+// ================================ intro ===================================
+// v00 at 0.4 (4.9 s): "Here's how to find your way around the Plexora viewer,
+// starting with the tools you'll use most." v01 at 6.6 (3.6 s): "We'll follow
+// one question: where are the immune cells in this tumour?"
+const T = {};
+const PARTS = [
+  ["Part 1", "See your markers", ["Select a channel", "Add a channel", "Search for a channel", "Adjust contrast"]],
+  ["Part 2", "See your cells", ["Segmentation mask", "Channel names"]],
+  ["Part 3", "Move around and keep your look", ["Saved views", "Overview map", "Image menu"]],
+];
+async function buildIntro() {
+  T.big = add($(`<div id="big"><div class="lab"><i></i><span>Plexora</span><i></i></div><div class="main">${words("Getting around the viewer")}</div></div>`));
+  let k = 0;
+  T.parts = add($(`<div id="parts"><div class="ln"></div>${PARTS.map(([n, h, steps], i) =>
+    `<div class="pt" style="left:${i * 530}px"><div class="n">${n}</div><div class="h">${h}</div>
+     <ul>${steps.map((s) => `<li><b>${++k}</b>${s}</li>`).join("")}</ul></div>`).join("")}</div>`));
+  // the question, word by word; "immune cells" in the immune red, "tumour" in the tumour green
+  T.q = add($(`<div id="q"><div class="main"></div></div>`));
+  T.q.querySelector(".main").innerHTML = [
+    ["Where", ""], ["are", ""], ["the", ""], ["immune", "im"], ["cells", "im"], ["<br>"], ["in", ""], ["this", ""], ["tumour?", "tu"],
+  ].map(([w, c]) => (w === "<br>" ? "<br>" : `<span class="w"><span class="${c}">${w}</span></span>`)).join(" ");
+  await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
+}
+function intro(t) {
+  const out1 = 5.7;                                          // title and parts leave
+  T.big.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.25, 0.5)}px`; });
+  T.big.querySelector(".lab").style.opacity = String(dec(t, 0.3, 0.4) * (1 - acc(t, out1)));
+  rise(T.big, t, 0.4, out1);
+  put(T.big, 960, L(500, 300, mov(t, 1.6, 0.8)));
+  put(T.parts, 960, 690);
+  T.parts.querySelector(".ln").style.width = `${1500 * mov(t, 2.0, 1.2)}px`;
+  T.parts.querySelector(".ln").style.opacity = String(1 - acc(t, out1, 0.4));
+  [...T.parts.querySelectorAll(".pt")].forEach((pt, i) => {
+    const e = dec(t, 2.1 + i * 0.35, 0.5), x = acc(t, out1 + i * 0.04, 0.35);
+    pt.style.opacity = String(e * (1 - x));
+    pt.style.transform = `translateY(${(1 - e) * 16 - x * 10}px)`;
+    [...pt.querySelectorAll("li")].forEach((li, j) => {
+      const f = dec(t, 2.35 + i * 0.35 + j * 0.06, 0.45);
+      li.style.opacity = String(f);
+      li.style.transform = `translateY(${(1 - f) * 10}px)`;
+    });
+  });
+  // the question, while the tumour and immune cells light up behind it
+  put(T.q, 960, 540);
+  rise(T.q, t, 6.5, 10.7);
+  const hot = dec(t, 6.4, 1.2) * (1 - acc(t, 10.6, 0.8));
+  field(t, { o: 1 - acc(t, 10.8, 0.8), hot });
+}
+
+// ================================ end card ===================================
+// v29 at 0.5: "Plexora." (~0.5-1.2) "Explore and analyse spatial biology." (~1.4-3.6)
+async function buildEnd() {
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tag">${words("Explore and analyse spatial biology.")}</div></div>`));
+  await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
+}
+function end(t) {
+  field(0, { o: 0 });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 0.2, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 0.4);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 1.1, 0.6)}px`;
+  rise(T.end.querySelector(".tag"), t, 1.35);
+}
+
+window.sceneReady = (part === "end" ? buildEnd() : buildIntro()).then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => (part === "end" ? end(t) : intro(t));
+window.SCENE_LEN = part === "end" ? 6.4 : 11.6;
+</script>
+</body></html>

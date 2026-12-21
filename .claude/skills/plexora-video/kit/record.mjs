@@ -150,6 +150,8 @@ for (let n = 0; n <= TO; n++) {
   const capture = n >= FROM;
   const fx = await page.evaluate((k) => window.__promo.step(k), n);
   if (fx.mouse) await page.mouse.move(fx.mouse[0], fx.mouse[1]);
+  if (fx.down) await page.mouse.down();
+  if (fx.up) await page.mouse.up();
   if (fx.click) await page.mouse.click(fx.click.at[0], fx.click.at[1], { button: fx.click.button, clickCount: fx.click.count });
   if (fx.type) await page.keyboard.type(fx.type);
   if (fx.key) await page.keyboard.press(fx.key);

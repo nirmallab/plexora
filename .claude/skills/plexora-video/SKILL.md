@@ -14,7 +14,22 @@ from one kit, so a 40 s tutorial on adding an image and a 70 s AI promo look
 like the same product.
 
 `kit/` is the tooling (copy it per video). `examples/ai-gating-promo/` is
-the first video, kept as shipped.
+the first video, kept as shipped. `examples/data-loading/` is a multi-take
+tutorial that rebuilds from scratch with one command (`build.sh`): copy its
+shape for any video that crosses pages. It is also the narrated-explainer
+pattern: the script (`vo_script.json`) is voiced first, each take's storyboard
+places its own lines on its own clock, and `join.py --vo` moves them onto the
+joined timeline, mixes and muxes them and writes a `.vtt`.
+
+**Explainers.** Plan them with the explainer-video and motion-art-direction
+skills of github.com/iart-ai/motion-skills (read from a clone; the user asked
+for them on the data-loading video): a brief with one message and three mood
+words, problem → how (one step per scene) → payoff, script first and timing
+from the voice, one sample followed through the whole film, one motion
+language (arrivals `cubic-bezier(.22,1,.36,1)`, departures `(.4,0,1,1)`,
+base unit 0.4 s, 60 ms staggers, no overshoot), one "wow" moment, key words
+beside the action instead of sentence captions. `pv.js` exports `PV.decel`,
+`PV.accel` and `PV.bezier` for scenes.
 
 ---
 
@@ -102,8 +117,13 @@ At most nucleus + marker + one reference in a close-up.
 - **caption**: lower third, one short sentence (≤ 12 words), optional gold step label ("Step 2");
 - **HUD**: top right, fixed size in the output whatever the camera does: label · current chapter · "k of N" · optional real clock · progress bar;
 - **title card** (tutorials, at the start, over the dimmed app) and **end card** (always): brand line, main line, rule, sub line, optional counting stats;
-- **ring**: 1.5 px gold rounded rectangle around the control being used, 0.3 s fade in/out;
-- **cursor**: white arrow with a dark edge, eased moves on a slight arc, a 5-frame press on click.
+- **step card** (`stepCards`, a tutorial's steps): the scene dims to 0.72, a gold label ("Step 2") between two rules that draw out, the title's words rising one by one through a mask (60 ms apart), then leaving upward as the scene comes back (2.3–2.5 s);
+- **ring**: 1.5 px gold rounded rectangle around the control being used, 0.3 s fade in/out; by default it closes in on the control (18 → 4 px padding over 0.45 s) so the eye lands there (`focus: false` for a static ring around a result);
+- **cursor**: white arrow with a dark edge, eased moves on a slight arc, a 5-frame press on click;
+- **ripple**: on every click or press, a 1 px gold outline leaves the pressed control and fades (0.5 s).
+- A ring or ripple is dropped the moment its control is **covered** (a modal dialog open that it is not inside, or something else on top of it). Our layers sit above the top layer, so a ring left on the button that opened a dialog floats over the dialog and reads as a click that went behind it (the user's note at 0:16 of the data-loading draft).
+
+Every click is marked: `PV.tap` rings the control as the cursor arrives and the press leaves a ripple. The user asked for this on the data-loading video ("guide the eye to the button").
 
 **Motion.** Cubic ease-in-out for everything. Screen-camera zoom moves in log
 space; long image-camera flights lift ("bump") over coarse tissue. Fade from
@@ -209,7 +229,11 @@ then lay the timeline on `vo/durations.json`.
 - **One document per take.** A navigation (project list → viewer) reloads
   the page and wipes the runtime; the recorder stops with an error. Split
   into takes (one `video.json` + storyboard each) and join them with
-  ffmpeg's concat demuxer (same encode settings, so `-c copy` works).
+  ffmpeg's concat demuxer (same encode settings, so `-c copy` works), or
+  crossfade them (`examples/data-loading/join.py`). The click that opens
+  the next page is a `press` (`PV.tap(..., {press: true})`): shown, not
+  sent. Do the work it would do with a small unfilmed Playwright script
+  between takes (`examples/data-loading/prep.mjs`), then film the next page.
 - **Real AI work happens before filming**, through the MCP against the real
   install, and the video replays its decisions. MCP `viewer_*` calls are
   instant jumps with no duration, so a live MCP session cannot be filmed
@@ -227,12 +251,13 @@ then lay the timeline on `vo/durations.json`.
 | `setup(h)` | async, before frame 0, not filmed: opening channels, tool, state. `h = {X, sb, vc, iv, osd, ctrl}` |
 | `screenPoses`, `screenCam` | `{NAME: [cx, cy, zoom]}` in page px (`F` = full window is built in); keys `[[t, "NAME"], ...]` -- hold = two keys on the same pose |
 | `imagePoses`, `imageCam` | `{name: [cx, cy, visibleWidth]}` in full-res image px; keys `[[t, "name", bump?]]`; bump ≈ 3 for flights across empty slide |
-| `cues` | `[[t, cue]]`, fired once in order: `cursor {show}`, `move {to: sel|fn (an element, or a page point [x, y])|[x,y], dur}`, `click`, `type {text, cps}`, `key {key}`, `files {sel, paths}`, `ring {sel, dur}`, `channels {list:[[name,color,[lo,hi]]]}`, `windows {slots:{k:[lo,hi]}, dur, from?}`, `wait {until, label, max}`, `call {fn(h, n)}` (may return a promise; it is counted, never awaited) |
-| `PV.tap(t, sel, {move, pause, ring})` | spread into `cues`: move, pause, click (+ ring) |
+| `cues` | `[[t, cue]]`, fired once in order: `cursor {show}`, `move {to: sel|fn (an element, or a page point [x, y])|[x,y], dur}`, `click`, `down` / `up` (a real drag: press where the cursor is, carry it with a `move`, release), `type {text, cps}`, `key {key}`, `files {sel, paths}`, `press` (the click shown, not sent), `ring {sel, dur, focus?}`, `channels {list:[[name,color,[lo,hi]]]}`, `windows {slots:{k:[lo,hi]}, dur, from?}`, `wait {until, label, max}`, `call {fn(h, n)}` (may return a promise; it is counted, never awaited) |
+| `PV.tap(t, sel, {move, pause, ring, count, press})` | spread into `cues`: move, pause, click (or `press`), with the focus ring on by default; `count: 2` double-clicks |
 | `tracks(s, n, h, out)` | anything continuous the kit does not do (a gate slider sweep) -- a pure function of time |
 | `captions` | `[[t0, t1, text or fn(state), stepLabel?]]` |
 | `hud` | `{label, from, to, chapters:[[t, name]], total?, progress?(s), clock?:{start, end, seconds} or {segments:[[videoT, realS], ...]}}` -- the clock maps video time onto real time, so its last number is true; `segments` keeps it true at every key (a compressed bulk beat) |
 | `titleCard`, `endCard` | `{at, dur?, dim?, brand, main, sub?, stats?:[[value, label, "int"|"time"]]}` |
+| `stepCards` | `[[at, dur, label, text]]`, e.g. `[0, 2.3, "Step 2", "Open an image"]`: the step card over the dimmed scene. Put the step's narration line at `at + 0.3` |
 | `voice`, `sfx` | soundtrack only (the recorder ignores them; section 7a): `[[t, "v01"], ...]` narration line ids; `[[t, "reveal_exclude"|"reveal_warn"|"reveal_all"|"card"|"done"|"end"], ...]` |
 
 Interface poses: render a draft, open a preview frame, read the control's
@@ -317,6 +342,10 @@ short temp path (or set `PV_ESPEAK_DATA`).
   bump the zoom out on the way (bump 3.0 for half-slide flights).
 - The HUD, captions and cards ride on the crop (`#pv-out`) so they stay
   fixed and sharp; the cursor and rings belong to the page and zoom with it.
+- **Modal dialogs are in the browser's top layer** (`showModal()`, popovers):
+  above any z-index, so the cursor went behind Plexora's dialogs and the
+  explorer. The kit's layers are manual popovers and `pv.js` re-shows them
+  whenever the set of open modals changes, so they stay on top.
 
 **The app**
 - `PlexoraViewerScene.fitRegion(iv, rect, {immediately:true})` takes the

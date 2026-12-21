@@ -1,0 +1,1 @@
+{ "name": "75-switch-arrow", "url": "@APP@/Sample_03", "ready": "window.__plexoraReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs" }

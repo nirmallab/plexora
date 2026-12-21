@@ -2,7 +2,12 @@
    pv.js; nothing here transitions or animates on its own. Change the look
    here, once, for every video -- not per storyboard. */
 #pv-page, #pv-out { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 2147483000; }
-#pv-page { inset: 0; }
+#pv-page { inset: 0; width: 100vw; height: 100vh; }
+/* both layers are manual popovers (top layer, above the app's modal dialogs):
+   undo the UA popover box */
+#pv-page[popover], #pv-out[popover] { margin: 0; border: 0; padding: 0; background: transparent;
+  color: inherit; overflow: visible; }
+#pv-out[popover] { inset: auto; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; color: #f2f5f9; }
 #pv-out { width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden;
           font-family: inherit; color: #f2f5f9; }
 
@@ -14,6 +19,11 @@
 .pv-ring {
   position: absolute; border: 1.5px solid rgba(240, 196, 64, 0.95);
   border-radius: 7px; opacity: 0; box-sizing: border-box;
+}
+/* press ripple: same gold, thinner, leaves the control outward */
+.pv-ripple {
+  position: absolute; border: 1px solid rgba(240, 196, 64, 0.9);
+  border-radius: 9px; opacity: 0; box-sizing: border-box;
 }
 
 #pv-dim { position: absolute; inset: 0; background: #04070c; opacity: 0; }
@@ -55,3 +65,15 @@
 .pv-card .c-stat { display: flex; flex-direction: column; align-items: center; opacity: 0; }
 .pv-card .c-stat b { font-size: 40px; font-weight: 300; font-variant-numeric: tabular-nums; }
 .pv-card .c-stat span { font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; color: #8d99a8; margin-top: 6px; }
+
+/* step card (stepCards): a gold label between two rules, the title below it,
+   word by word through a mask; the scene behind is dimmed by #pv-dim */
+#pv-step { position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; opacity: 0; text-align: center; }
+#pv-step .s-label { display: flex; align-items: center; gap: 18px; margin-bottom: 26px;
+  font-size: 22px; font-weight: 600; letter-spacing: 0.32em; text-transform: uppercase; color: #e9c25a; }
+#pv-step .s-label span { display: inline-block; margin-right: -0.32em; }
+#pv-step .s-label i { display: block; width: 0; height: 1.5px; background: rgba(233, 194, 90, 0.85); }
+#pv-step .s-main { display: flex; gap: 0.27em; font-size: 96px; font-weight: 300; letter-spacing: -0.015em; line-height: 1.1; }
+#pv-step .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; }
+#pv-step .w > span { display: inline-block; will-change: transform, opacity; }

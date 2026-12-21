@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of the data-loading explainer.
+       ?part=intro  the hook (one image, its mask, its cell table) and Step 1
+                    (a folder per sample; folders make a dataset), 25 s
+       ?part=end    the logo and "Explore and analyse spatial biology."
+     Everything is a pure function of time: window.renderScene(t) sets every
+     style, so the kit's recorder (pv.js + record.mjs) films it frame by frame
+     like the app. Assets come from make_assets.py (real data of Sample_01:
+     its channels, mask, table rows and cell positions).
+     Motion language (motion-art-direction, calm + sharp): arrivals on
+     cubic-bezier(.22,1,.36,1), departures on (.4,0,1,1), moves that stay on
+     screen on an in-out curve; base unit 0.4 s; 60 ms staggers; no overshoot;
+     only the background drifts linearly. One hero per beat. -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  #vig { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(1300px 820px at 50% 52%, rgba(255,255,255,0.025), rgba(0,0,0,0) 60%),
+                radial-gradient(closest-side at 50% 50%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.55) 100%); }
+  canvas#field { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; transform-origin: 0 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+  /* title (hook) */
+  #title { width: 1920px; text-align: center; }
+  #title .lab { display: inline-flex; align-items: center; gap: 18px; font-size: 20px; font-weight: 600;
+    letter-spacing: 0.34em; text-transform: uppercase; color: #e9c25a; }
+  #title .lab span { margin-right: -0.34em; }
+  #title .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  #title .main { margin-top: 18px; font-size: 78px; font-weight: 300; letter-spacing: -0.015em; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+
+  /* the opening title and the five-step roadmap */
+  #big { width: 1920px; text-align: center; }
+  #big .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  #big .lab span { margin-right: -0.36em; }
+  #big .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  #big .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  #road { width: 1560px; height: 120px; }
+  #road .ln { position: absolute; left: 156px; top: 21px; height: 1.5px; width: 0; background: rgba(233,194,90,0.55); }
+  #road .st { position: absolute; top: 0; width: 312px; margin-left: -156px; text-align: center; }
+  #road .st b { display: inline-grid; place-items: center; width: 42px; height: 42px; box-sizing: border-box; border-radius: 50%;
+    border: 1.5px solid rgba(233,194,90,0.9); background: #050607; color: #e9c25a; font-size: 19px; font-weight: 600; }
+  #road .st span { display: block; margin-top: 16px; font-size: 25px; color: #dfe5ec; white-space: nowrap; }
+
+  /* the three pieces of a sample */
+  .card { --a: 1; width: 500px; box-sizing: border-box; padding: 18px 20px 16px;
+    background: linear-gradient(180deg, rgba(24,27,32,calc(0.96 * var(--a))), rgba(15,17,20,calc(0.96 * var(--a))));
+    border: 1.5px solid rgba(255,255,255,0.09); border-radius: 18px; }
+  .card .lab { display: flex; align-items: baseline; justify-content: space-between; height: 40px; }
+  .card .lab b { font-size: 30px; font-weight: 600; }
+  .card .lab span { font-size: 17px; color: #8e98a4; }
+  .card .vis { width: 460px; height: 460px; border-radius: 10px; overflow: hidden; position: relative; background: #000; }
+  .card .vis img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .card .vis img.ch { mix-blend-mode: screen; }
+  .card .fn { margin-top: 12px; height: 26px; font-size: 18px; color: #9aa4b0; }
+  #legend { display: flex; gap: 26px; font-size: 21px; color: #c9d0d8; white-space: nowrap; }
+  #legend span { display: inline-flex; align-items: center; gap: 9px; }
+  #legend i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  #wipe { position: absolute; top: -40px; bottom: -40px; width: 2px; background: rgba(255,255,255,0.85); }
+  table.cells { border-collapse: collapse; width: 100%; font-size: 17px; }
+  table.cells th { text-align: right; font-weight: 600; color: #8e98a4; padding: 10px 6px; font-size: 13px;
+    letter-spacing: 0.04em; border-bottom: 1px solid rgba(255,255,255,0.14); }
+  table.cells td { text-align: right; padding: 9.5px 6px; color: #dde3ea; border-bottom: 1px solid rgba(255,255,255,0.05);
+    font-variant-numeric: tabular-nums; }
+  table.cells th:first-child, table.cells td:first-child { text-align: left; }
+  .datavis { background: #0b0d10 !important; padding: 8px 12px; box-sizing: border-box; }
+  .count { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: baseline; gap: 10px; }
+  .count b { font-size: 40px; font-weight: 300; font-variant-numeric: tabular-nums; }
+  .count span { font-size: 17px; color: #8e98a4; }
+  .chips { display: flex; gap: 10px; }
+  .chip { font-size: 17px; padding: 5px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); color: #dde3ea; }
+
+  /* folder head, tree lines, dataset */
+  .fhead { display: flex; align-items: center; gap: 18px; white-space: nowrap; }
+  .fhead .nm { font-size: 48px; font-weight: 600; letter-spacing: -0.01em; position: relative; }
+  .fhead .nm i { font-style: normal; color: #6f7883; font-weight: 400; }
+  .fhead .ul { position: absolute; left: 0; bottom: -8px; height: 2px; width: 0; background: #e9c25a; }
+  .tile { width: 420px; box-sizing: border-box; padding: 22px 26px 20px;
+    background: linear-gradient(180deg, rgba(24,27,32,0.96), rgba(15,17,20,0.96));
+    border: 1.5px solid rgba(255,255,255,0.09); border-radius: 16px; }
+  .tile .fhead .nm { font-size: 34px; }
+  .tile .row { display: flex; align-items: center; gap: 14px; margin: 15px 0 0 6px; font-size: 22px; color: #dde3ea; }
+  .tile .row .fn { margin-left: auto; font-size: 15px; color: #7f8893; }
+  #dsh .nm { font-size: 44px; }
+  #dsh .n { font-size: 22px; color: #8e98a4; margin-left: 8px; }
+
+  /* end card */
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tag { font-size: 50px; font-weight: 300; color: #dfe5ec; letter-spacing: -0.005em; }
+</style></head>
+<body>
+<canvas id="field" width="1920" height="1080"></canvas>
+<div id="vig"></div>
+<div id="stage"></div>
+<script src="../scenes-assets/table.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";                     // make_assets.py output, in the work dir
+const part = new URLSearchParams(location.search).get("part") || "intro";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el, parent = stage) => { el.classList.add("abs"); parent.appendChild(el); return el; };
+
+// ---- maths: the same curves as the kit's step cards (pv.js) ----
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));      // arrive
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));      // leave
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));      // move on screen
+function put(el, x, y, { s = 1, o = 1, ax = 0.5, ay = 0.5 } = {}) {
+  // anchor (ax, ay) of el at stage point (x, y)
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.transformOrigin = `${w * ax}px ${h * ay}px`;
+  el.style.opacity = String(cl(o));
+}
+const words = (text) => text.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {                  // words up through their masks, 60 ms apart
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+
+// ---- the background: real cell positions of Sample_01, drifting (texture tier) ----
+const fctx = document.getElementById("field").getContext("2d");
+const COL = ["rgba(86,120,210,", "rgba(46,232,107,", "rgba(255,60,60,", "rgba(34,211,238,"];
+const CELLS = (window.TABLE.cells || []).map(([x, y, c], i) => ({ x, y, c, r: ((i * 7919) % 1000) / 1000 }));
+function field(t, { o = 1, push = null } = {}) {
+  fctx.clearRect(0, 0, 1920, 1080);
+  if (o <= 0.001) return;
+  const size = 2100 * (1 + 0.004 * t);                    // a slow, linear drift: ambient only
+  const ang = -0.12 + 0.004 * t, ca = Math.cos(ang), sa = Math.sin(ang);
+  const cx = 960 + 14 * Math.sin(t * 0.07), cy = 540 + 10 * Math.cos(t * 0.05);
+  for (let k = 0; k < 4; k++) {
+    fctx.fillStyle = COL[k] + (k ? 0.40 : 0.34) * o + ")";
+    fctx.beginPath();
+    for (const p of CELLS) {
+      if (p.c !== k) continue;
+      const dx = (p.x - 0.5) * size, dy = (p.y - 0.5) * size;
+      let x = cx + dx * ca - dy * sa, y = cy + dx * sa + dy * ca;
+      if (push) { x = push.x + (x - push.x) * push.s; y = push.y + (y - push.y) * push.s; }
+      // fade in from the centre outward over the first second
+      const rad = Math.hypot(x - 960, y - 540) / 1100;
+      const a = cl((t - 0.1 - rad * 0.9 - p.r * 0.3) / 0.5);
+      if (a <= 0 || x < -10 || x > 1930 || y < -10 || y > 1090) continue;
+      const r = 1.9 * a;
+      fctx.moveTo(x + r, y);
+      fctx.arc(x, y, r, 0, 6.2832);
+    }
+    fctx.fill();
+  }
+}
+
+// ---- icons: neutral line glyphs (no generic blue) ----
+const ICON = {
+  folder: (s = 52) => `<svg width="${s}" height="${s * 0.8}" viewBox="0 0 60 48" fill="none" stroke="#cfd5dc" stroke-width="2.6" stroke-linejoin="round"><path d="M4 9a4 4 0 0 1 4-4h14l6 6h24a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path d="M4 17h52" opacity="0.5"/></svg>`,
+  image: (s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="#cfd5dc" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="m2.5 12 9.5 5 9.5-5"/><path d="m2.5 16 9.5 5 9.5-5"/></svg>`,
+  mask: (s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="#cfd5dc" stroke-width="1.8"><circle cx="8" cy="8" r="4.5"/><circle cx="16.5" cy="9.5" r="3.5"/><circle cx="11" cy="17" r="4.5"/></svg>`,
+  data: (s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="#cfd5dc" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9.5 4v16"/></svg>`,
+};
+
+// ============================ intro: hook + Step 1 ============================
+// Narration (vo/durations.json): v01 1.0, v02 4.3, v03 9.1 (step card 8.9-11.2),
+// v04 11.3 (8.3 s: folder 11.3, "the image" ~13.6, "its mask" ~14.4, "the cell
+// data" ~15.1, CSV ~16.4, H5AD ~17.1, SpatialData ~18.3), v05 20.2.
+const T = {};
+const X3 = [420, 960, 1500], Y3 = 610;
+async function buildIntro() {
+  const tab = window.TABLE;
+  T.big = add($(`<div id="big"><div class="lab"><i></i><span>Plexora</span><i></i></div><div class="main">${words("How to load your data")}</div></div>`));
+  const STEPS = ["Prepare your data", "Open an image", "Add mask and cell data", "Build a dataset", "Switch between images"];
+  T.road = add($(`<div id="road"><div class="ln"></div>${STEPS.map((n, i) => `<div class="st" style="left:${156 + i * 312}px"><b>${i + 1}</b><span>${n}</span></div>`).join("")}</div>`));
+  T.title = add($(`<div id="title"><div class="lab"><i></i><span>Plexora</span><i></i></div><div class="main">${words("How to load your data")}</div></div>`));
+  const card = (name, sub, vis, fn) => add($(`<div class="card"><div class="lab"><b>${name}</b><span>${sub}</span></div>${vis}<div class="fn mono">${fn}</div></div>`));
+  const CH = [["dna_6", "DNA", "#5a7ff2"], ["ecad", "ECAD", "#2ee86b"], ["cd45", "CD45", "#ff3b3b"], ["sma", "SMA", "#22d3ee"]];
+  T.img = card("Image", "multiplexed", `<div class="vis">${CH.map(([f]) => `<img class="ch" src="${A}ch_${f}.png">`).join("")}<img class="ol" src="${A}outlines.png"></div>`, "Sample_01.ome.tif");
+  T.ch = [...T.img.querySelectorAll("img.ch")];
+  T.ol = T.img.querySelector("img.ol");
+  T.legend = add($(`<div id="legend">${CH.map(([, n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join("")}</div>`));
+  T.mask = card("Mask", "segmentation", `<div class="vis"><img src="${A}mask.png"><div id="wipe"></div></div>`, "Sample_01_mask.ome.tif");
+  const heads = ["Cell", "X", "Y", "CD45", "ECAD", "SMA"];
+  T.data = card("Cell data", "one row per cell",
+    `<div class="vis datavis"><table class="cells mono"><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr>`
+    + tab.rows.map((r) => `<tr>${r.map((v) => `<td>${v}</td>`).join("")}</tr>`).join("")
+    + `</table><div class="count"><b class="n">0</b><span>cells · ${tab.n_cols} columns</span></div></div>`, "Sample_01.csv");
+  T.rows = [...T.data.querySelectorAll("tr")];
+  T.n = T.data.querySelector(".count b"); T.nTo = tab.n_cells;
+  T.chips = add($(`<div class="chips mono"><span class="chip">CSV</span><span class="chip">H5AD</span><span class="chip">SpatialData</span></div>`));
+  // the outlines that leave the mask for the image (the one "wow")
+  T.fly = add($(`<div style="width:460px;height:460px"><img src="${A}outlines.png" style="width:100%;height:100%"></div>`));
+  T.head = add($(`<div class="fhead">${ICON.folder(56)}<span class="nm">Sample_01<i>/</i><span class="ul"></span></span></div>`));
+  T.tree = add($(`<svg width="1920" height="1080" style="overflow:visible"><path fill="none" stroke="rgba(207,213,220,0.38)" stroke-width="2"/></svg>`));
+  const tile = (n) => add($(`<div class="tile"><div class="fhead">${ICON.folder(42)}<span class="nm">Sample_0${n}<i>/</i></span></div>
+     <div class="row">${ICON.image()}Image<span class="fn mono">Sample_0${n}.ome.tif</span></div>
+     <div class="row">${ICON.mask()}Mask<span class="fn mono">…_mask.ome.tif</span></div>
+     <div class="row">${ICON.data()}Cell data<span class="fn mono">Sample_0${n}.csv</span></div></div>`));
+  T.tiles = [tile(1), tile(2), tile(3)];
+  T.ds = add($(`<svg width="1920" height="1080" style="overflow:visible"><rect x="225" y="365" width="1470" height="420" rx="26" fill="rgba(233,194,90,0.025)" stroke="rgba(233,194,90,0.8)" stroke-width="1.5"/></svg>`));
+  T.dsr = T.ds.querySelector("rect"); T.dsLen = 2 * (1470 + 420);
+  T.dsh = add($(`<div class="fhead" id="dsh">${ICON.folder(50)}<span class="nm">Dataset<i>/</i></span><span class="n">3 samples</span></div>`));
+  await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
+}
+
+function hl(card, t, t0, t1, a = 1) {                       // a gold edge while the voice names it
+  const v = Math.min(dec(t, t0, 0.4), 1 - acc(t, t1, 0.4));
+  card.style.borderColor = `rgba(${L(255, 233, v)},${L(255, 194, v)},${L(255, 90, v)},${L(0.09 * a, 0.85, v)})`;
+}
+
+// The opening (0-5 s): the title alone, then the five steps draw in beneath it;
+// narration v00 "How to load your data into Plexora, in five steps." at 0.4.
+// Everything after it runs on its own clock, u = t - OFF.
+const OFF = 5.0;
+function intro(t) {
+  T.big.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.25, 0.5)}px`; });
+  T.big.querySelector(".lab").style.opacity = String(dec(t, 0.3, 0.4) * (1 - acc(t, 4.4)));
+  rise(T.big, t, 0.4, 4.4);
+  const up = mov(t, 1.5, 0.8);                               // the title makes room for the roadmap
+  put(T.big, 960, L(500, 410, up));
+  put(T.road, 960, 690);
+  T.road.querySelector(".ln").style.width = `${1248 * mov(t, 1.9, 1.4)}px`;
+  [...T.road.querySelectorAll(".st")].forEach((st, i) => {
+    const e = dec(t, 1.9 + i * 0.28, 0.5), x = acc(t, 4.45 + i * 0.04, 0.35);
+    st.style.opacity = String(e * (1 - x));
+    st.style.transform = `translateY(${(1 - e) * 14 - x * 10}px)`;
+  });
+  T.road.querySelector(".ln").style.opacity = String(1 - acc(t, 4.45, 0.4));
+  sample(t - OFF, t);
+}
+
+function sample(t, tAll) {
+  // camera: the push into Sample_01 at the end (in-out), the stage fading with it
+  const push = mov(t, 23.6, 1.3), pushS = L(1, 2.3, push), px = 500, py = 575;
+  stage.style.transform = `translate(${px * (1 - pushS)}px, ${py * (1 - pushS)}px) scale(${pushS})`;
+  stage.style.opacity = String(1 - acc(t, 24.2, 0.7));
+  field(tAll, { o: (1 - 0.35 * dec(t, 3.9, 0.8)) * (1 - acc(t, 24.0, 0.9)), push: push > 0 ? { x: px, y: py, s: pushS } : null });
+
+  // --- hook: the image builds channel by channel (the title of the first cut
+  // stayed over it; the opening above now carries the title on its own)
+  T.title.style.opacity = "0";
+  // the image: big in the hook, then the left of three
+  const toThree = mov(t, 3.9, 0.8);
+  const inS = dec(t, 0.7, 0.6);
+  put(T.img, L(960, X3[0], toThree), L(560, Y3, toThree), { s: L(1.25, 1, toThree) * L(0.96, 1, inS), o: inS });
+  [0.9, 1.5, 2.05, 2.6].forEach((t0, i) => { T.ch[i].style.opacity = String(dec(t, t0, 0.5)); });
+  const chrome = dec(t, 4.3, 0.5);
+  for (const q of [T.img.querySelector(".lab"), T.img.querySelector(".fn")]) q.style.opacity = String(chrome);
+  T.img.style.setProperty("--a", String(chrome));
+  // the legend under the image, one name per channel as it lands
+  [...T.legend.children].forEach((sp, i) => {
+    const e = dec(t, [0.9, 1.5, 2.05, 2.6][i], 0.5);
+    sp.style.opacity = String(e * (1 - acc(t, 3.7)));
+    sp.style.transform = `translateY(${(1 - e) * 12}px)`;
+  });
+  put(T.legend, 960, 1002);
+  // mask and cell data join it
+  const mIn = dec(t, 4.35, 0.6), dIn = dec(t, 4.6, 0.6);
+  put(T.mask, X3[1] + (1 - mIn) * 24, Y3, { s: L(0.96, 1, mIn), o: mIn });
+  put(T.data, X3[2] + (1 - dIn) * 24, Y3, { s: L(0.96, 1, dIn), o: dIn });
+  // the mask sweeps in left to right, a thin bright edge leading
+  const sw = dec(t, 4.75, 0.9);
+  T.mask.querySelector("img").style.clipPath = `inset(0 ${100 - sw * 100}% 0 0)`;
+  const wipe = T.mask.querySelector("#wipe");
+  wipe.style.left = `${sw * 460}px`;
+  wipe.style.opacity = String(sw > 0 && sw < 1 ? 0.9 * Math.sin(Math.PI * sw) : 0);
+  // rows stream in; the cell count settles on the real number
+  T.rows.forEach((r, i) => {
+    const e = dec(t, 5.3 + i * 0.06, 0.45);
+    r.style.opacity = String(e);
+    r.style.transform = `translateX(${(1 - e) * 16}px)`;
+  });
+  const nE = DEC(cl((t - 5.6) / 1.2));
+  T.n.textContent = Math.round(T.nTo * nE).toLocaleString("en-US");
+  T.data.querySelector(".count").style.opacity = String(dec(t, 5.6, 0.4));
+
+  // --- Step 1 (the kit's step card covers 8.9-11.2): a folder holds the three pieces
+  const hIn = dec(t, 10.6, 0.6), fold = mov(t, 19.8, 0.8);
+  put(T.head, 960, L(232, 214, hIn), { o: hIn * (1 - fold) });
+  T.head.querySelector(".ul").style.width = `${T.head.querySelector(".nm").offsetWidth * dec(t, 11.5, 0.6)}px`;
+  const g = dec(t, 10.9, 0.9) * (1 - fold);
+  const yb = 300, y0 = 262, y1 = Y3 - 290;
+  T.tree.querySelector("path").setAttribute("d",
+    `M960 ${y0} V${L(y0, yb, Math.min(1, g * 2))} M${L(960, X3[0], g)} ${yb} H${L(960, X3[2], g)} `
+    + X3.map((x) => `M${x} ${yb} V${L(yb, y1, cl(g * 1.5 - 0.5))}`).join(" "));
+  T.tree.style.opacity = String(g);
+  // the voice names each piece: a gold edge on it
+  hl(T.img, t, 13.5, 14.3, chrome); hl(T.mask, t, 14.3, 15.6); hl(T.data, t, 15.1, 19.3);
+  // the wow: the outlines lift off the mask and land on the cells of the image
+  const fl = mov(t, 14.6, 1.0);
+  const fx = L(X3[1], X3[0], fl), fy = Y3 + 7 - Math.sin(Math.PI * fl) * 70;
+  const landed = t >= 15.6;
+  put(T.fly, fx, fy, { s: 1 - Math.sin(Math.PI * fl) * 0.04, o: (t >= 14.6 && !landed ? 1 : 0) * (1 - fold) });
+  T.ol.style.opacity = String(landed ? 0.85 : 0);
+  // CSV, H5AD, SpatialData as the voice says them
+  [...T.chips.children].forEach((c, i) => {
+    const e = dec(t, [16.4, 17.1, 18.2][i], 0.45);
+    c.style.opacity = String(e * (1 - fold));
+    c.style.transform = `translateY(${(1 - e) * 10}px)`;
+  });
+  put(T.chips, X3[2], Y3 + 330, { o: 1 });
+  // the three cards fold back into the folder
+  [T.img, T.mask, T.data].forEach((c, i) => {
+    if (fold <= 0) return;
+    const f2 = mov(t, 19.8 + i * 0.06, 0.7);
+    put(c, L(X3[i], 960, f2), L(Y3, 300, f2), { s: L(1, 0.2, f2), o: 1 - acc(t, 20.05 + i * 0.06, 0.4) });
+  });
+
+  // --- folders side by side make a dataset
+  const TX = [500, 960, 1420];
+  T.tiles.forEach((tl, i) => {
+    if (i === 0) {
+      const e = dec(t, 20.2, 0.6), sl = mov(t, 20.6, 0.8);
+      put(tl, L(960, TX[0], sl), L(L(300, 575, e), 575, sl), { s: L(0.6, 1, e), o: e });
+    } else {
+      const e = dec(t, 21.15 + (i - 1) * 0.12, 0.6);
+      put(tl, TX[i] + (1 - e) * 60, 575, { o: e });
+    }
+  });
+  const dr = mov(t, 21.6, 1.0);
+  T.dsr.setAttribute("stroke-dasharray", `${T.dsLen}`);
+  T.dsr.setAttribute("stroke-dashoffset", `${T.dsLen * (1 - dr)}`);
+  T.dsr.setAttribute("fill", `rgba(233,194,90,${0.025 * dec(t, 22.2, 0.6)})`);
+  T.ds.style.opacity = String(dr > 0 ? 1 : 0);
+  const dh = dec(t, 22.1, 0.6);
+  put(T.dsh, 960, L(318, 302, dh), { o: dh });
+  T.dsh.querySelector(".n").style.opacity = String(dec(t, 22.5, 0.4));
+}
+
+// ================================ end card ===================================
+// v21 at 0.5: "Plexora." (~0.5-1.2) "Explore and analyse spatial biology." (~1.4-3.6)
+async function buildEnd() {
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tag">${words("Explore and analyse spatial biology.")}</div></div>`));
+  await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
+}
+function end(t) {
+  field(0, { o: 0 });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 0.2, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 0.4);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 1.1, 0.6)}px`;
+  rise(T.end.querySelector(".tag"), t, 1.35);
+}
+
+window.sceneReady = (part === "end" ? buildEnd() : buildIntro()).then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => (part === "end" ? end(t) : intro(t));
+window.SCENE_LEN = part === "end" ? 6.4 : 30.0;
+</script>
+</body></html>

@@ -1,0 +1,114 @@
+[
+ [
+  "v00",
+  "How to load your data into Plexora, in five steps."
+ ],
+ [
+  "v01",
+  "A multiplexed image rarely travels alone."
+ ],
+ [
+  "v02",
+  "Each sample comes with a segmentation mask, and a table of its cells."
+ ],
+ [
+  "v03",
+  "Step one. Prepare your data."
+ ],
+ [
+  "v04",
+  "Give each sample its own folder: the image, its mask, and the cell data, as a CSV, H five A D, or Spatial Data file."
+ ],
+ [
+  "v05",
+  "Sample folders, side by side, make a dataset."
+ ],
+ [
+  "v06",
+  "Step two. Open an image."
+ ],
+ [
+  "v07a",
+  "Click Browse,"
+ ],
+ [
+  "v07b",
+  "find the image,"
+ ],
+ [
+  "v07c",
+  "and open it."
+ ],
+ [
+  "v08",
+  "It opens on its own, ready to view."
+ ],
+ [
+  "v09",
+  "Step three. Add the mask and cell data."
+ ],
+ [
+  "v10a",
+  "Pick the segmentation mask,"
+ ],
+ [
+  "v10b",
+  "then the cell table,"
+ ],
+ [
+  "v10c",
+  "and save."
+ ],
+ [
+  "v11a",
+  "Now every cell has a position,"
+ ],
+ [
+  "v11b",
+  "and an outline from the mask."
+ ],
+ [
+  "v12",
+  "Everything you open is kept under File, Samples."
+ ],
+ [
+  "v13",
+  "Step four. Build a dataset."
+ ],
+ [
+  "v14",
+  "Choose the dataset folder."
+ ],
+ [
+  "v15",
+  "Plexora pairs each image with its mask and its data."
+ ],
+ [
+  "v16",
+  "Create the dataset, and open it."
+ ],
+ [
+  "v17",
+  "Step five. Switch between images."
+ ],
+ [
+  "v18",
+  "Pick any sample from the list,"
+ ],
+ [
+  "v19a",
+  "or step through them with the arrows."
+ ],
+ [
+  "v19b",
+  "Your channels come with you."
+ ],
+ [
+  "v20",
+  "Zoom in to single cells, and change channels as you go."
+ ],
+ [
+  "v21",
+  "Plexora. Explore and analyse spatial biology."
+ ]
+]

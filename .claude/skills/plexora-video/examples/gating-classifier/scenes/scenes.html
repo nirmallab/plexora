@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of the gating + classifier video.
+       ?part=p1   Part 1: what a gate is (34.5 s; narration a01-a06)
+       ?part=p2   Part 2: what the classifier adds (26.8 s; k01-k04)
+       ?part=end  the closing line, then the logo card (11 s; z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and
+     sets every style, so the kit's recorder films it frame by frame like the app.
+     The data are real (make_assets.py): Sample_01's cells at the gland edge take 20
+     zooms into (their Pan-CK, log1p), and the histograms and reviewed gates of four
+     markers on both samples.
+     Motion language as in the other Plexora explainers: arrivals on
+     cubic-bezier(.22,1,.36,1), departures on (.4,0,1,1), moves in-out; no overshoot. -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  #vig { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(1300px 820px at 50% 52%, rgba(255,255,255,0.025), rgba(0,0,0,0) 60%),
+                radial-gradient(closest-side at 50% 50%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.6) 100%); }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 104px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .head { font-size: 44px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .tag { font-size: 22px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .mute { color: #9aa4ae; }
+  .note { font-size: 30px; font-weight: 400; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; padding: 12px 22px; border: 1.5px solid rgba(233,194,90,0.7); border-radius: 10px;
+    color: #eef1f4; white-space: nowrap; background: rgba(233,194,90,0.06); }
+  .ph { font-size: 30px; white-space: nowrap; color: #dfe5ec; }
+  .ph b { font-weight: 500; color: #ff6b6b; }
+  .ph em { font-style: normal; color: #eef1f4; font-weight: 500; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 66px; font-weight: 300; letter-spacing: -0.015em; line-height: 1.3; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="vig"></div>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const part = new URLSearchParams(location.search).get("part") || "p1";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+const cx = document.getElementById("cv").getContext("2d");
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+const inout = (t, a, b, d = 0.5, o = 0.35) => dec(t, a, d) * (1 - acc(t, b, o));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+function title(lab, main) {
+  return add($(`<div class="ttl"><div class="lab"><i></i><span>${lab}</span><i></i></div><div class="main">${words(main)}</div></div>`));
+}
+function titleAt(el, t, t0, out) {
+  el.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, t0 - 0.15, 0.5)}px`; });
+  el.querySelector(".lab").style.opacity = String(dec(t, t0 - 0.1, 0.4) * (1 - acc(t, out)));
+  rise(el, t, t0, out);
+  put(el, 960, 520);
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const D = window.DATA;
+const E0 = D.edges[0], E1 = D.edges[1];
+
+// ---- drawing --------------------------------------------------------------------------------
+// a cell: nucleus blue, cytoplasm red by its marker value (log1p), white outline when called
+function drawCell(x, y, r, v, { lit = 1, called = 0, amber = 0, alpha = 1, spill = 0 } = {}) {
+  const k = cl((v - 5.3) / 1.6) * lit;
+  cx.globalAlpha = alpha;
+  if (k > 0.02) {
+    const g = cx.createRadialGradient(x, y, r * 0.35, x, y, r * 1.05);
+    g.addColorStop(0, `rgba(255,43,43,${0.15 * k})`); g.addColorStop(1, `rgba(255,43,43,${0.95 * k})`);
+    cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r, 0, 6.2832); cx.fill();
+  }
+  cx.fillStyle = "rgba(70,105,200,0.9)"; cx.beginPath(); cx.arc(x, y, r * 0.55, 0, 6.2832); cx.fill();
+  if (called > 0.01) { cx.strokeStyle = `rgba(255,255,255,${0.95 * called})`; cx.lineWidth = 2.4; cx.beginPath(); cx.arc(x, y, r + 1.5, 0, 6.2832); cx.stroke(); }
+  if (amber > 0.01) { cx.strokeStyle = `rgba(245,170,40,${0.95 * amber})`; cx.lineWidth = 2.4; cx.beginPath(); cx.arc(x, y, r + 1.5, 0, 6.2832); cx.stroke(); }
+  cx.globalAlpha = 1;
+}
+// the gland-edge cells in a box; gate (log1p) decides the outlines
+function field(box, gate, { o = 1, outl = 1, t = 0 } = {}) {
+  if (o <= 0.001) return;
+  const [bx, by, bw, bh] = box, s = bw / D.stripWH[0];
+  for (const [u, v, val, r] of D.strip) {
+    const x = bx + u * bw, y = by + v * bh;
+    drawCell(x, y, Math.max(4, r * s * 0.78), val, { called: (val > gate ? 1 : 0) * outl, alpha: o });
+  }
+}
+// a histogram from DATA.hist; gate line in gold; bars above the gate red
+function histo(key, box, { o = 1, grow = 1, gate = null, gateO = 1, label = null, axis = true, lw = 2 } = {}) {
+  if (o <= 0.001) return;
+  const H = D.hist[key].h, [x0, y0, w, h] = box, n = H.length, mx = Math.max(...H.slice(2));
+  const bw = w / n;
+  cx.globalAlpha = o;
+  for (let i = 0; i < n; i++) {
+    const v = E0 + (i + 0.5) * (E1 - E0) / n, bh = Math.sqrt(Math.min(1, H[i] / mx)) * h * cl(grow * 1.3 - i / n * 0.3);
+    cx.fillStyle = gate != null && v > gate ? "rgba(255,70,70,0.9)" : "rgba(150,165,185,0.55)";
+    cx.fillRect(x0 + i * bw + 1, y0 + h - bh, bw - 2, bh);
+  }
+  if (axis) { cx.fillStyle = "rgba(200,210,220,0.35)"; cx.fillRect(x0, y0 + h + 2, w, 1.5); }
+  if (gate != null && gateO > 0.01) {
+    const gx = x0 + (gate - E0) / (E1 - E0) * w;
+    cx.globalAlpha = o * gateO; cx.fillStyle = "#e9c25a"; cx.fillRect(gx - lw / 2, y0 - 10, lw, h + 14);
+  }
+  cx.globalAlpha = 1;
+}
+const gx = (box, g) => box[0] + (g - E0) / (E1 - E0) * box[2];
+
+// ================================ part 1 ===================================
+// a01 0.4 (2.1) title; a02 3.0 (5.9) "every marker needs a decision";
+// a03 9.3 (4.3) gate = lowest genuine expression above background; a04 14.1 (6.3)
+// too low / too high; a05 20.9 (5.9) no threshold is perfect; a06 27.2 (5.8)
+// consistent across markers and samples, gates decide the cell types.
+const T = {};
+function buildP1() {
+  T.title = title("Part 1", "Thresholding and gating");
+  T.q = lbl("head", words("Is this cell positive, or not?"));
+  T.bg = lbl("tag mute", "background");
+  T.ge = lbl("tag", "genuine expression");
+  T.gt = lbl("tag gold", "gate");
+  T.fp = lbl("note", words("Too low: background counts as positive"));
+  T.fn = lbl("note", words("Too high: real cells are lost"));
+  T.np = lbl("head", words("No threshold is perfect"));
+  T.bal = lbl("note mute", `<span>fewer false negatives</span><span style="display:inline-block;width:420px"></span><span>fewer false positives</span>`);
+  T.cols = [lbl("tag mute", "Sample 1"), lbl("tag mute", "Sample 2")];
+  T.rows = ["Pan-CK", "CD45", "CD3e", "CD68"].map((m) => lbl("tag", m));
+  T.ph = [
+    lbl("ph", `<b>Pan-CK</b>+ &nbsp;→&nbsp; <em>Tumour</em>`),
+    lbl("ph", `<b>CD45</b>+ <b>CD3e</b>+ &nbsp;→&nbsp; <em>T cell</em>`),
+    lbl("ph", `<b>CD45</b>+ <b>CD68</b>+ &nbsp;→&nbsp; <em>Macrophage</em>`),
+  ];
+  T.same = lbl("head", words("The same way, every marker, every sample"));
+}
+function p1(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  titleAt(T.title, t, 0.4, 2.7);
+  // the field: centred (a02), then to the left beside the histogram (a03-a05), then away (a06)
+  const toSide = mov(t, 9.0, 1.0), away = acc(t, 26.9, 0.5);
+  const big = [460, 300, 1000, 577], side = [110, 290, 760, 438];
+  const box = big.map((v, i) => L(v, side[i], toSide));
+  // the gate: 6.11 (the reviewed gate), too low 5.55, too high 6.95, back, then a slow wobble
+  let g = 6.11;
+  g = L(g, 5.55, mov(t, 14.7, 1.3)); g = L(g, 6.95, mov(t, 17.3, 1.6)); g = L(g, 6.11, mov(t, 20.9, 1.2));
+  g += 0.18 * Math.sin((t - 22.4) * 1.6) * inout(t, 22.4, 26.2, 0.8, 0.6);
+  const fo = dec(t, 3.1, 0.8) * (1 - away);
+  field(box, g, { o: fo, outl: dec(t, 11.6, 0.6) });
+  put(T.q, 960, 205, { o: 1 }); rise(T.q, t, 3.6, 8.9);
+  // the histogram of Pan-CK on Sample_01, with the gate
+  const hb = [1010, 330, 780, 400], ho = dec(t, 9.5, 0.6) * (1 - away);
+  histo("Sample_01:Pan-CK", hb, { o: ho, grow: dec(t, 9.6, 1.2), gate: g, gateO: dec(t, 11.4, 0.4) });
+  put(T.bg, gx(hb, 5.45), 300, { o: inout(t, 10.2, 14.4) });
+  put(T.ge, gx(hb, 7.4), 580, { o: inout(t, 10.8, 14.4) });
+  put(T.gt, gx(hb, g), 780, { o: dec(t, 11.6, 0.4) * (1 - away) });
+  put(T.fp, 960, 880, { o: 1 }); rise(T.fp, t, 14.9, 17.2);
+  put(T.fn, 960, 880, { o: 1 }); rise(T.fn, t, 17.6, 20.6);
+  put(T.np, 960, 880, { o: 1 }); rise(T.np, t, 21.2, 26.6);
+  put(T.bal, gx(hb, 6.11), 930, { o: inout(t, 22.6, 26.4, 0.6, 0.4) });
+  // a06: four markers x two samples, each with its gate; then the cell types they make
+  const gridIn = (i) => dec(t, 27.5 + i * 0.07, 0.6) * (1 - acc(t, 33.6, 0.5));
+  const G0 = [250, 250], cw = 330, rh = 150;
+  ["Pan-CK", "CD45", "CD3e", "CD68"].forEach((m, r) => {
+    ["Sample_01", "Sample_02"].forEach((s, c) => {
+      const k = r * 2 + c, o = gridIn(k);
+      histo(`${s}:${m}`, [G0[0] + c * (cw + 50), G0[1] + r * rh, cw, rh - 46], { o, grow: dec(t, 27.6 + k * 0.07, 0.9), gate: D.hist[`${s}:${m}`].gate, gateO: dec(t, 28.4 + k * 0.07, 0.4) });
+    });
+    put(T.rows[r], G0[0] - 30, G0[1] + r * rh + 52, { o: gridIn(r * 2), ax: 1 });
+  });
+  T.cols.forEach((e, c) => put(e, G0[0] + c * (cw + 50) + cw / 2, G0[1] - 40, { o: gridIn(c) }));
+  put(T.same, 960, 150, { o: 1 }); rise(T.same, t, 27.6, 33.6);
+  T.ph.forEach((e, i) => {
+    const o = dec(t, 30.0 + i * 0.35, 0.6) * (1 - acc(t, 33.6, 0.5));
+    put(e, 1230, 390 + i * 150, { o, ax: 0 });
+    e.style.transform += ` translateX(${(1 - o) * 24}px)`;
+  });
+  // arrows from the grid to the cell types
+  const ao = dec(t, 29.6, 0.6) * (1 - acc(t, 33.6, 0.5));
+  if (ao > 0.01) {
+    cx.strokeStyle = `rgba(233,194,90,${0.7 * ao})`; cx.lineWidth = 1.5;
+    const x0 = G0[0] + 2 * cw + 80, x1 = L(x0, 1200, mov(t, 29.6, 0.8));
+    cx.beginPath(); cx.moveTo(x0, 540); cx.lineTo(x1, 540); cx.stroke();
+  }
+}
+
+// ================================ part 2 ===================================
+// k01 0.4 (2.4) title; k02 3.2 (4.6) one number; k03 8.2 (8.1) dim / background /
+// spill-over; k04 16.7 (8.6) labelled examples, intensity + pixels + neighbours, every cell.
+function buildP2() {
+  T.title = title("Part 2", "Single cell classifier");
+  T.one = lbl("head", words("A threshold: one number per cell"));
+  T.mi = lbl("tag mute", "mean intensity");
+  T.cases = ["Dim staining", "High background", "Spill-over"].map((s) => lbl("tag", s));
+  T.hard = lbl("head", words("No clean threshold"));
+  T.ex = lbl("head", words("The classifier learns from examples"));
+  T.chips = ["Intensity", "Pixels: membrane, texture", "Neighbours"].map((s) => lbl("chip", s));
+  T.all = lbl("note", words("…and calls every other cell"));
+}
+function p2(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  titleAt(T.title, t, 0.4, 2.9);
+  // k02: cells on a number line, a gate tick
+  const o1 = dec(t, 3.3, 0.6) * (1 - acc(t, 8.0, 0.4));
+  put(T.one, 960, 330, { o: 1 }); rise(T.one, t, 3.4, 7.9);
+  put(T.mi, 960, 760, { o: o1 });
+  if (o1 > 0.01) {
+    cx.globalAlpha = o1; cx.fillStyle = "rgba(200,210,220,0.4)"; cx.fillRect(460, 640, 1000, 1.5);
+    const vals = D.strip.slice(0, 120);
+    vals.forEach(([, , v, r], i) => {
+      const x = 460 + cl((v - 5.2) / 2.4) * 1000, y = 610 - ((i * 37) % 7) * 16;
+      const e = dec(t, 3.6 + (i % 30) * 0.02, 0.6);
+      drawCell(x, L(520, y, e), 10, v, { called: (v > 6.11 ? 1 : 0) * dec(t, 5.6, 0.5), alpha: e * o1 });
+    });
+    const g = 460 + cl((6.11 - 5.2) / 2.4) * 1000;
+    cx.fillStyle = `rgba(233,194,90,${dec(t, 5.4, 0.4)})`; cx.fillRect(g - 1, 520, 2, 140);
+    cx.globalAlpha = 1;
+  }
+  // k03: three small scenes, each with a gate that cannot separate the cells
+  const o2 = (k) => dec(t, 9.0 + k * 2.2, 0.6) * (1 - acc(t, 16.4, 0.4));
+  put(T.hard, 960, 230, { o: 1 }); rise(T.hard, t, 8.4, 16.3);
+  [0, 1, 2].forEach((k) => {
+    const o = o2(k), X = 420 + k * 540, Y = 560;
+    put(T.cases[k], X, 790, { o });
+    if (o < 0.01) return;
+    cx.globalAlpha = o;
+    cx.strokeStyle = "rgba(255,255,255,0.12)"; cx.lineWidth = 1.5; cx.strokeRect(X - 200, Y - 180, 400, 360);
+    if (k === 1) { const g = cx.createRadialGradient(X, Y, 20, X, Y, 210); g.addColorStop(0, "rgba(255,43,43,0.32)"); g.addColorStop(1, "rgba(255,43,43,0.12)"); cx.fillStyle = g; cx.fillRect(X - 200, Y - 180, 400, 360); }
+    const pts = [[-110, -90], [10, -110], [120, -70], [-130, 30], [-20, 0], [100, 40], [-80, 120], [40, 120], [140, 130]];
+    pts.forEach(([dx, dy], i) => {
+      let v = 5.4;
+      if (k === 0) v = i === 4 || i === 6 ? 5.95 : 5.4;          // two dim real cells
+      if (k === 1) v = i === 2 ? 6.7 : 5.75;                     // haze everywhere, one real cell
+      if (k === 2) v = i === 4 ? 7.3 : (i === 1 || i === 5 ? 6.0 : 5.4);
+      drawCell(X + dx, Y + dy, 30, v, { alpha: o });
+    });
+    if (k === 2) {                                               // the macrophage's processes over its neighbours
+      cx.strokeStyle = `rgba(255,60,60,${0.75 * o})`; cx.lineWidth = 9; cx.lineCap = "round";
+      cx.beginPath(); cx.moveTo(X - 20, Y); cx.quadraticCurveTo(X + 10, Y - 70, X + 10, Y - 100); cx.stroke();
+      cx.beginPath(); cx.moveTo(X - 20, Y); cx.quadraticCurveTo(X + 70, Y + 10, X + 95, Y + 30); cx.stroke();
+    }
+    cx.globalAlpha = 1;
+  });
+  // k04: labelled examples, what the classifier reads, then every cell called
+  const o3 = dec(t, 16.9, 0.6) * (1 - acc(t, 26.4, 0.4));
+  put(T.ex, 960, 200, { o: 1 }); rise(T.ex, t, 17.0, 26.3);
+  if (o3 > 0.01) {
+    const box = [280, 300, 800, 462];
+    const ex = new Set([3, 17, 40, 77, 120, 150, 190, 230]);
+    const callE = dec(t, 22.4, 1.0);
+    D.strip.forEach(([u, v, val, r], i) => {
+      const x = box[0] + u * box[2], y = box[1] + v * box[3];
+      const unc = Math.abs(val - 6.05) < 0.07;
+      drawCell(x, y, Math.max(4, r * 1.2), val, { alpha: o3, called: (val > 6.05 && !unc ? 1 : 0) * callE, amber: unc ? callE : 0 });
+      if (ex.has(i)) {
+        const e = dec(t, 17.6 + (i % 7) * 0.12, 0.4) * o3, pos = val > 6.05;
+        cx.strokeStyle = pos ? `rgba(46,232,107,${e})` : `rgba(255,80,80,${e})`; cx.lineWidth = 3.5;
+        cx.beginPath(); cx.arc(x, y, r * 1.2 + 7, 0, 6.2832); cx.stroke();
+        cx.fillStyle = cx.strokeStyle; cx.font = "700 26px system-ui"; cx.textAlign = "center"; cx.fillText(pos ? "+" : "−", x, y - r * 1.2 - 14);
+      }
+    });
+  }
+  T.chips.forEach((c, i) => put(c, 1400, 400 + i * 110, { o: dec(t, 19.4 + i * 0.6, 0.5) * (1 - acc(t, 26.4, 0.4)), ax: 0.5 }));
+  put(T.all, 680, 830, { o: 1 }); rise(T.all, t, 22.6, 26.3);
+}
+
+// ================================ end ===================================
+// z01 0.4 (4.1): "Gate what has a clean threshold. Teach the classifier what does not."
+function buildEnd() {
+  T.l1 = lbl("line2", words("Gate what has a clean threshold."));
+  T.l2 = lbl("line2", words("Teach the classifier what does not."));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  put(T.l1, 960, 470); rise(T.l1, t, 0.4, 5.3);
+  put(T.l2, 960, 570); rise(T.l2, t, 2.3, 5.4);
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.0, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 6.2);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 6.9, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 7.15);
+}
+
+const B = { p1: buildP1, p2: buildP2, end: buildEnd }[part], R = { p1, p2, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+window.SCENE_LEN = { p1: 34.5, p2: 26.8, end: 11 }[part];
+</script>
+</body></html>

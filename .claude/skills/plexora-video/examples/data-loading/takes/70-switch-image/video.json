@@ -1,0 +1,1 @@
+{ "name": "70-switch-image", "url": "@APP@/Sample_01", "ready": "window.__plexoraReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs" }

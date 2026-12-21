@@ -1,0 +1,1 @@
+{ "name": "88-log", "url": "@APP@/sample_01", "ready": "window.__plexoraReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs" }

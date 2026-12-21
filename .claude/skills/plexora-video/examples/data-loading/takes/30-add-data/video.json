@@ -1,0 +1,1 @@
+{ "name": "30-add-data", "url": "@APP@/edit_config/sample_01", "storyboard": "storyboard.js", "stubs": "stubs.mjs" }

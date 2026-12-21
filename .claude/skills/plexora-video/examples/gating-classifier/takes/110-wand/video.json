@@ -1,0 +1,1 @@
+{ "name": "110-wand", "url": "@APP@/sample_01?tool=gating", "ready": "window.__plexoraReady && window.__plexora.plugins?.get?.(\"gating\")?.sidebarController?.gateMarker", "storyboard": "storyboard.js", "stubs": "stubs.mjs" }
