@@ -385,6 +385,7 @@ excluded:
   plexora.api.plugin.UNRELEASED_KEYS: Validation table behind normalize_shortcut; its effect is documented there.
   plexora.api.plugin.UNRELEASED_SHIFT_KEYS: Validation table behind normalize_shortcut; its effect is documented there.
   plexora.api.plugin.COORDINATES_KEY: Same value as plexora.api.manifest.COORDINATES_KEY, kept for the host.
+  plexora.api.plugin.cell_colours_for: Lookup the host and other plugins use to reach a plugin's cell_colours_factory; plugins declare the factory on Plugin.
   plexora.api.manifest.manifest: Returns the raw status map the host serves; summary() is the plugin-facing view.
   plexora.api.manifest.layers: Host helper for the setup prompt; use plexora.api.layers.
   plexora.api.manifest.never_confirmed: Host helper for the setup prompt.
