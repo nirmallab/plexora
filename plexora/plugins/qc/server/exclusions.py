@@ -98,6 +98,23 @@ def _rederive(ds):
     calls.write_for_active(_call_for(ds), ds.name)
 
 
+def refresh_if_stale(ds) -> bool:
+    """Derive the active result's cells again when what they read has changed
+    since (a Segmentation QC run or clear: `DIRECT` inputs), as the gating
+    provider would on its next estimate. The ROI QC panel reads the stored
+    calls only, so without this a run's flags stayed out of its tree until
+    some region was drawn. A result whose cells were never derived is left
+    alone. True when the cells were derived again."""
+    document = results.load(ds.name)
+    result = results.active(document)
+    if result is None or "n" not in (result.get("cells") or {}):
+        return False
+    if not _stale(ds, result, roi_revision(ds.name)):
+        return False
+    _rederive(ds)
+    return True
+
+
 def _stale(ds, result, roi_rev, now=None) -> bool:
     from plexora.plugins.qc.server.cells import inputs as cell_inputs
 

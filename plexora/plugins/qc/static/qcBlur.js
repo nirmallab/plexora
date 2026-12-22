@@ -913,9 +913,15 @@ class QcBlurQc {
         const global = names((entry) => entry.result.summary.global_blur?.possible
                                          && entry.result.summary.status === "ok");
         const stale = names((entry) => entry.result.stale);
+        // A run that could not score a channel said so only in a tooltip, so
+        // Run looked as if it had done nothing.
+        const unjudged = names((entry) => entry.result.summary.status
+                                          && entry.result.summary.status !== "ok");
         if (this.error && !running) {
             text = this.error;
             error = true;
+        } else if (!running && unjudged.length) {
+            text = `Not enough evaluable tissue to judge focus on ${unjudged.join(", ")}`;
         } else if (!running && stale.length) {
             text = `Stale: the image changed (${stale.join(", ")})`;
         } else if (!running && global.length) {

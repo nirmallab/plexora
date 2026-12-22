@@ -211,6 +211,31 @@ await check("pg-qc-static-7: segmentation QC's cells are fetched once while in f
         assert.equal(asked, 1);
     });
 
+await check("segmentation QC: a run that re-derived the cell calls reloads the ROI tree",
+    async () => {
+        let reloads = 0;
+        const tool = Object.assign(Object.create(window.QcSegmentationQc.prototype), {
+            job: null, host: { reload() { reloads += 1; }, message() {} },
+            refresh: async () => {}, render() {},
+        });
+        const answers = [{ status: "done", result: { cells_refreshed: true } },
+                         { status: "done", result: { cells_refreshed: false } }];
+        tool.api = { job: async () => ({ ok: true, data: { job: answers.shift() } }) };
+        tool.follow("job_1");
+        await timers.shift()();
+        await flush();
+        assert.equal(reloads, 1, "the tree did not reload after the run re-derived the calls");
+        tool.follow("job_2");
+        await timers.shift()();
+        await flush();
+        assert.equal(reloads, 1, "a run that changed no call reloaded the tree");
+        // A run made elsewhere (the agent bridge's event) does the same.
+        tool.onEvent("qc.segmentation", { event: "done", cells_refreshed: true });
+        assert.equal(reloads, 2);
+        tool.onEvent("qc.segmentation", { event: "done", cells_refreshed: false });
+        assert.equal(reloads, 2);
+    });
+
 await check("pg-qc-static-7: a blur map and mask are fetched once while in flight",
     async () => {
         const maps = deferred(), masks = deferred();

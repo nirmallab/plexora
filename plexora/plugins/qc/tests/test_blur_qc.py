@@ -146,6 +146,30 @@ def test_an_unknown_channel_is_refused(tmp_path):
     assert caught.value.code == "invalid_input"
 
 
+def test_stroma_called_glass_is_not_taken_as_the_noise_floor(tmp_path, monkeypatch):
+    """A window cut from inside the tissue has no glass, and the tissue mask
+    calls its sparse stroma glass. Its texture as the noise floor left no tile
+    evaluable (every Orion tutorial crop read "insufficient"); textured
+    "glass" is refused and the tiles are scored without a floor."""
+    from plexora.plugins.qc.server import blur
+
+    _project(tmp_path, artifacts=())
+    real = blur._tissue
+
+    def half_glass(source, context, grid):
+        fraction, method = real(source, context, grid)
+        fraction = np.array(fraction, dtype=np.float64)
+        rows = fraction.shape[0] // 2
+        fraction[:rows] = np.where(fraction[:rows] >= blur.BACKGROUND_TISSUE, 0.0, fraction[:rows])
+        return fraction, method
+
+    monkeypatch.setattr(blur, "_tissue", half_glass)
+    summary, _ = _run()
+    assert summary["noise"]["source"] == "none"
+    assert summary["status"] == "ok" and summary["n_evaluable"] > 0
+    assert blur.evaluation("qcsynth", blur.label_of(summary["channel"]))["blurred_pct"] < 2.0
+
+
 def test_too_little_tissue_is_insufficient_not_blurred(tmp_path):
     from plexora.plugins.qc.server import blur
 

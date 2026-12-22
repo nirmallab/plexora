@@ -2205,7 +2205,13 @@ class QcSidebarController {
         } else if (!s.summary) {
             this.status("none", "No QC yet");
         } else if (provenance.origin === "manual" && !provenance.session_id) {
-            this.status("manual", "Marked by hand");
+            // No session: what made the regions says where they came from. A
+            // check's regions (the Artifact Detector's, Blur's) are not "by hand".
+            const regions = this.regionData.regions || [];
+            const byHand = regions.some((r) => r.created_by === "user");
+            const byChecks = regions.some((r) => r.created_by && r.created_by !== "user");
+            this.status("manual", byChecks && byHand ? "From the checks and by hand"
+                : byChecks ? "From the checks" : "Marked by hand");
         } else {
             this.status("done", "QC complete");
         }

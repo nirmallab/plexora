@@ -105,6 +105,11 @@ AUTO_FLOOR = 0.35
 #: Cells with less tissue than this are glass, where the noise is measured.
 BACKGROUND_TISSUE = 0.05
 MIN_NOISE_CELLS = 30
+#: [cal] "glass" whose coarse energy reaches this share of the tissue's is not
+#: glass: in a window cut from inside the tissue (no slide edge), the tissue
+#: mask calls sparse stroma "glass", and its texture taken as the noise floor
+#: left no tile evaluable. Real glass sits near 1 % of the tissue's energy.
+GLASS_MAX_ENERGY_SHARE = 0.2
 HISTOGRAM_BINS = 50
 MAX_REGIONS = 200
 MIN_REGION_TILES = 4
@@ -565,7 +570,13 @@ def run_steps(session, project, fp, context, *, progress=None, check_cancelled=N
     tissue_fraction = np.asarray(tissue_fraction, dtype=np.float64)
     # The glass's energy at each scale: the noise floor every cell carries.
     glass = (tissue_fraction < BACKGROUND_TISSUE) & (valid_fraction > 0.5)
-    if int(glass.sum()) >= MIN_NOISE_CELLS:
+    tissue_cells = (tissue_fraction >= params["min_tissue"]) & \
+        (valid_fraction >= params["min_valid_fraction"])
+    tissue_energy = float(np.median(np.nan_to_num(mean_e[-1])[tissue_cells])) \
+        if tissue_cells.any() else 0.0
+    glass_energy = float(np.median(np.nan_to_num(mean_e[-1])[glass])) if glass.any() else 0.0
+    if int(glass.sum()) >= MIN_NOISE_CELLS and \
+            not (tissue_energy > 0 and glass_energy >= GLASS_MAX_ENERGY_SHARE * tissue_energy):
         noise_e = np.array([float(np.median(mean_e[k][glass])) for k in range(n_scales)])
         noise_source = "glass"
     else:

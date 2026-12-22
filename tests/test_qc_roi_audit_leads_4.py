@@ -93,6 +93,7 @@ CHECKS = (
     "pg-qc-static-6: the session follow stops when the tool closes",
     "pg-qc-static-7: the detector's objects are fetched once while in flight",
     "pg-qc-static-7: segmentation QC's cells are fetched once while in flight",
+    "segmentation QC: a run that re-derived the cell calls reloads the ROI tree",
     "pg-qc-static-7: a blur map and mask are fetched once while in flight",
     "pg-roi-11: the tree walks the features once, not once per category",
     "pg-roi-11: a region's bounds are measured once, not every frame",

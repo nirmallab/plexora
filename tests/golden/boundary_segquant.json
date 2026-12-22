@@ -605,18 +605,18 @@
           "tool_panel_slot": "segquant/panel.html"
         },
         "active_tool_scripts": [
-          "/plugins/segquant/static/segquantApi.js?v=20261215_segquant27",
-          "/plugins/segquant/static/segquantModels.js?v=20261215_segquant27",
-          "/plugins/segquant/static/segquantGrid.js?v=20261215_segquant27",
-          "/plugins/segquant/static/segquantPages.js?v=20261215_segquant27",
-          "/plugins/segquant/static/segquantLicence.js?v=20261215_segquant27",
-          "/plugins/segquant/static/segquantEdit.js?v=20261215_segquant27",
-          "/plugins/segquant/static/segquantTrain.js?v=20261215_segquant27",
-          "/plugins/segquant/static/segquantSidebarController.js?v=20261215_segquant27"
+          "/plugins/segquant/static/segquantApi.js?v=20261221_segquant29",
+          "/plugins/segquant/static/segquantModels.js?v=20261221_segquant29",
+          "/plugins/segquant/static/segquantGrid.js?v=20261221_segquant29",
+          "/plugins/segquant/static/segquantPages.js?v=20261221_segquant29",
+          "/plugins/segquant/static/segquantLicence.js?v=20261221_segquant29",
+          "/plugins/segquant/static/segquantEdit.js?v=20261221_segquant29",
+          "/plugins/segquant/static/segquantTrain.js?v=20261221_segquant29",
+          "/plugins/segquant/static/segquantSidebarController.js?v=20261221_segquant29"
         ],
         "active_tool_styles": [
-          "/plugins/segquant/static/segquant.css?v=20261215_segquant27",
-          "/plugins/segquant/static/segquantEdit.css?v=20261215_segquant27"
+          "/plugins/segquant/static/segquant.css?v=20261221_segquant29",
+          "/plugins/segquant/static/segquantEdit.css?v=20261221_segquant29"
         ],
         "ask_tool": "",
         "available_tools": [
@@ -881,14 +881,14 @@
         "/client/src/js/views/toolLoader.js?v=20261221_appfixes",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261204_openspeed",
-        "/plugins/segquant/static/segquantApi.js?v=20261215_segquant27",
-        "/plugins/segquant/static/segquantModels.js?v=20261215_segquant27",
-        "/plugins/segquant/static/segquantGrid.js?v=20261215_segquant27",
-        "/plugins/segquant/static/segquantPages.js?v=20261215_segquant27",
-        "/plugins/segquant/static/segquantLicence.js?v=20261215_segquant27",
-        "/plugins/segquant/static/segquantEdit.js?v=20261215_segquant27",
-        "/plugins/segquant/static/segquantTrain.js?v=20261215_segquant27",
-        "/plugins/segquant/static/segquantSidebarController.js?v=20261215_segquant27",
+        "/plugins/segquant/static/segquantApi.js?v=20261221_segquant29",
+        "/plugins/segquant/static/segquantModels.js?v=20261221_segquant29",
+        "/plugins/segquant/static/segquantGrid.js?v=20261221_segquant29",
+        "/plugins/segquant/static/segquantPages.js?v=20261221_segquant29",
+        "/plugins/segquant/static/segquantLicence.js?v=20261221_segquant29",
+        "/plugins/segquant/static/segquantEdit.js?v=20261221_segquant29",
+        "/plugins/segquant/static/segquantTrain.js?v=20261221_segquant29",
+        "/plugins/segquant/static/segquantSidebarController.js?v=20261221_segquant29",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
         "/client/src/js/services/firstView.js?v=20261111_first_load",
         "/client/src/js/services/viewSnapshot.js?v=20261004_magic_select",
@@ -959,8 +959,8 @@
         "/client/src/css/quickView.css?v=20261211_recent",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
-        "/plugins/segquant/static/segquant.css?v=20261215_segquant27",
-        "/plugins/segquant/static/segquantEdit.css?v=20261215_segquant27"
+        "/plugins/segquant/static/segquant.css?v=20261221_segquant29",
+        "/plugins/segquant/static/segquantEdit.css?v=20261221_segquant29"
       ],
       "tool_mounts": [
         [

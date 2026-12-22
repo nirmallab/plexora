@@ -30,6 +30,7 @@ CHECKS = (
     "a click on a cell with only a marker flagged puts its channel up and lights no row",
     "the details popup lists the provenance, the threshold's source included",
     "the download menu offers the provenance and the findings",
+    "without a session the status says what made the regions: the checks, a hand, or both",
 )
 
 node = shutil.which("node")

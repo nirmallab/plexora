@@ -390,3 +390,20 @@ check("the download menu offers the provenance and the findings", () => {
     items(QcTree._popup.el).find((b) => text(b) === "Findings (CSV)").click();
     same(c.drawn, ["findings.csv"]);
 });
+
+check("without a session the status says what made the regions: the checks, a hand, or both", () => {
+    const said = (regions) => {
+        const c = controller();
+        c.el = () => null;
+        c.renderMode = () => {};
+        c.state = { summary: { regions: {} }, provenance: { origin: "manual", session_id: null } };
+        c.regionData = { regions };
+        let out = null;
+        c.status = (state, text) => { out = [state, text]; };
+        c.renderStatus();
+        return out;
+    };
+    same(said([{ created_by: "artifacts" }]), ["manual", "From the checks"]);
+    same(said([{ created_by: "user" }]), ["manual", "Marked by hand"]);
+    same(said([{ created_by: "user" }, { created_by: "blur" }]), ["manual", "From the checks and by hand"]);
+});

@@ -618,22 +618,22 @@
           "tool_panel_slot": "qc/panel.html"
         },
         "active_tool_scripts": [
-          "/plugins/qc/static/qcApi.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcTree.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcLayers.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcDraw.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcHover.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcRegistration.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcBlur.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcArtifacts.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcSegmentation.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcStack.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcStaining.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcSidebarController.js?v=20261221_paint_erase",
-          "/plugins/qc/static/qcAgentBridge.js?v=20261221_paint_erase"
+          "/plugins/qc/static/qcApi.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcTree.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcLayers.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcDraw.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcHover.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcRegistration.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcBlur.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcArtifacts.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcSegmentation.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcStack.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcStaining.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcSidebarController.js?v=20261222_qc_checks_status",
+          "/plugins/qc/static/qcAgentBridge.js?v=20261222_qc_checks_status"
         ],
         "active_tool_styles": [
-          "/plugins/qc/static/qc.css?v=20261221_paint_erase"
+          "/plugins/qc/static/qc.css?v=20261222_qc_checks_status"
         ],
         "ask_tool": "",
         "available_tools": [
@@ -1017,19 +1017,19 @@
         "/client/src/js/views/toolLoader.js?v=20261221_appfixes",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261204_openspeed",
-        "/plugins/qc/static/qcApi.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcTree.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcLayers.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcDraw.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcHover.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcRegistration.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcBlur.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcArtifacts.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcSegmentation.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcStack.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcStaining.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcSidebarController.js?v=20261221_paint_erase",
-        "/plugins/qc/static/qcAgentBridge.js?v=20261221_paint_erase",
+        "/plugins/qc/static/qcApi.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcTree.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcLayers.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcDraw.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcHover.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcRegistration.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcBlur.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcArtifacts.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcSegmentation.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcStack.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcStaining.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcSidebarController.js?v=20261222_qc_checks_status",
+        "/plugins/qc/static/qcAgentBridge.js?v=20261222_qc_checks_status",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
         "/client/src/js/services/firstView.js?v=20261111_first_load",
         "/client/src/js/services/viewSnapshot.js?v=20261004_magic_select",
@@ -1100,7 +1100,7 @@
         "/client/src/css/quickView.css?v=20261211_recent",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
-        "/plugins/qc/static/qc.css?v=20261221_paint_erase"
+        "/plugins/qc/static/qc.css?v=20261222_qc_checks_status"
       ],
       "tool_mounts": [
         [

@@ -445,3 +445,41 @@ def test_the_density_map_follows_the_view(tmp_path):
     assert client.get(f"{base}&box=1,1,1,1").status_code == 400
     groups = client.get("/plugins/qc/segmentation/cells?datasource=qcsynth").get_json()
     assert groups["max_id"] >= max(max(g["ids"] or [0]) for g in groups["groups"])
+
+
+def test_a_run_after_the_cells_were_called_puts_its_flags_in_the_roi_tree(tmp_path):
+    """The ROI QC panel reads the stored cell calls. A Segmentation QC run made
+    after they were derived (a region drawn first) derives them again, so the
+    tree lists its flags at once -- not only after the next region is drawn --
+    and says so, for the panel to reload."""
+    import plexora
+    from plexora.agent import AgentSession, jobs
+    from plexora.plugins.roi.server import service
+
+    _project(tmp_path)
+    client = plexora.app.test_client()
+    made = client.post("/plugins/qc/categories", data=json.dumps(
+        {"datasource": "qcsynth", "category": "tissue_acquisition"})).get_json()
+    service.create_roi(AgentSession().image_data("qcsynth"), category=made["label"],
+                       points=[[40, 40], [200, 40], [200, 200], [40, 200]])
+    assert client.post("/plugins/qc/refresh",
+                       data=json.dumps({"datasource": "qcsynth"})).get_json()["ok"]
+    before = client.get("/plugins/qc/cells?datasource=qcsynth").get_json()
+    assert before["available"]
+    assert not [g for g in before["groups"] if g.get("category") == "segmentation"]
+
+    started = client.post("/plugins/qc/segmentation/run",
+                          data=json.dumps({"datasource": "qcsynth"})).get_json()
+    jobs.store().wait(started["job_id"], 60)
+    job = client.get(f"/plugins/qc/jobs/{started['job_id']}").get_json()["job"]
+    assert job["status"] == "done", job
+    assert job["result"]["cells_refreshed"] is True
+    after = client.get("/plugins/qc/cells?datasource=qcsynth").get_json()
+    seg = [g for g in after["groups"] if g.get("category") == "segmentation"]
+    assert seg and sum(g["count"] for g in seg) > 0
+    # Nothing changed since: the same run again leaves the calls as they are.
+    again = client.post("/plugins/qc/segmentation/run",
+                        data=json.dumps({"datasource": "qcsynth"})).get_json()
+    jobs.store().wait(again["job_id"], 60)
+    job = client.get(f"/plugins/qc/jobs/{again['job_id']}").get_json()["job"]
+    assert job["status"] == "done" and job["result"]["cells_refreshed"] is False

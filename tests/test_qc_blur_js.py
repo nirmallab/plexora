@@ -25,6 +25,7 @@ CHECKS = (
     "a line's select swaps its channel in place",
     "a line's remove takes only that channel off the list",
     "the heatmap, the regions and each channel's eye are toggled independently",
+    "a channel the run could not judge says so under the list, not only in a tooltip",
 )
 
 node = shutil.which("node")

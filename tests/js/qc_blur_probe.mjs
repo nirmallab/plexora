@@ -319,3 +319,16 @@ await check("the heatmap, the regions and each channel's eye are toggled indepen
     assert.equal(blur.rows.get("DNA_3").nodes.row.classList.contains("is-hidden"), true);
     assert.equal(blur.rows.get("DNA_1").nodes.row.classList.contains("is-hidden"), false);
 });
+
+await check("a channel the run could not judge says so under the list, not only in a tooltip", () => {
+    const entry = blur.rows.get("DNA_1");
+    const was = entry.result.summary.status;
+    entry.result.summary.status = "insufficient";
+    blur.renderNote(false);
+    const note = elements.qc_blur_status;
+    assert.equal(note.hidden, false);
+    assert.equal(note.textContent, "Not enough evaluable tissue to judge focus on DNA_1");
+    entry.result.summary.status = was;
+    blur.renderNote(false);
+    assert.equal(note.hidden, true);
+});

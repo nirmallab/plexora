@@ -22,7 +22,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261221_paint_erase"
+VERSION = "20261222_qc_checks_status"
 
 
 def _blueprint():

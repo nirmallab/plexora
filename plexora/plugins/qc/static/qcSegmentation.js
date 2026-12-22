@@ -474,6 +474,7 @@ class QcSegmentationQc {
      *  here or anywhere else. */
     onEvent(kind, payload) {
         if (kind === "qc.segmentation" || (payload && payload.after)) this.refresh();
+        if (payload && payload.cells_refreshed) this.host.reload?.();
     }
 
     maskAvailable() {
@@ -541,6 +542,8 @@ class QcSegmentationQc {
             if (job.status === "done") {
                 this.job = null;
                 await this.refresh();
+                // The run's flags were added to the ROI QC cell calls: its tree follows.
+                if (job.result && job.result.cells_refreshed) this.host.reload?.();
                 // A Guided Tutorial's step waits on this (plugins/qc/tutorials/).
                 if (typeof CustomEvent === "function") {
                     window.dispatchEvent?.(new CustomEvent("plexora:qc-check-finished",

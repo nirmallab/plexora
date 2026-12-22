@@ -324,6 +324,21 @@ def _seg_notify(call, project, payload):
         return False
 
 
+def _seg_cells_follow(call, project) -> bool:
+    """The ROI QC cell calls read Segmentation QC's flags: derived again
+    once a run or a clear changes them. Never fails the run."""
+    try:
+        from plexora.plugins.qc.server import exclusions
+
+        return exclusions.refresh_if_stale(call.session.data(project))
+    except Exception as exc:  # noqa: BLE001 -- the run's own result still stands
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "segmentation QC: cell calls not derived again: %s", exc)
+        return False
+
+
 def run_segmentation(call, inp):
     seg = _segqc()
     params = inp.params.model_dump(exclude_none=True) if inp.params else None
@@ -337,9 +352,11 @@ def run_segmentation(call, inp):
     finally:
         if call.job is not None:
             seg.note_running(inp.project, None)
+    cells = _seg_cells_follow(call, inp.project)
     _seg_notify(call, inp.project, {"event": "done", "fingerprint": summary["fingerprint"],
-                                    "reused": reused})
+                                    "reused": reused, "cells_refreshed": cells})
     return {"project": inp.project, "reused": reused, "fingerprint": summary["fingerprint"],
+            "cells_refreshed": cells,
             "summary": {k: v for k, v in summary.items() if k != "mask"},
             "next": "get_segmentation_qc for the summary; the open viewer shows the "
                     "under / over overlays"}
@@ -361,12 +378,13 @@ def clear_segmentation(call, inp):
     seg = _segqc()
     before = seg.current_fingerprint(inp.project)
     changed = seg.clear(inp.project)
+    cells = _seg_cells_follow(call, inp.project)
     receipt = make_receipt(call, changed=changed, before={"fingerprint": before},
                            after={"fingerprint": None}, persistent_state=STATE,
                            reversible=True,
                            undo_hint={"tool": "run_segmentation_qc",
                                       "arguments": {"project": inp.project}})
-    _seg_notify(call, inp.project, {"event": "cleared"})
+    _seg_notify(call, inp.project, {"event": "cleared", "cells_refreshed": cells})
     return {"receipt": receipt.model_dump(mode="json"), "cleared": changed}
 
 
