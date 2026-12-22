@@ -548,6 +548,7 @@
   {"class": "python", "endpoint": "gating.job_state", "methods": ["GET"], "pattern": "^\\/plugins\\/gating\\/jobs\\/([^/]+)$"},
   {"class": "python", "endpoint": "qc.download", "methods": ["GET"], "pattern": "^\\/plugins\\/qc\\/download\\/([^/]+)$"},
   {"class": "python", "endpoint": "gcloud_vm_status", "methods": ["GET"], "pattern": "^\\/settings\\/remotes\\/([^/]+)\\/vm$"},
+  {"class": "python", "endpoint": "tutorials_thumbnail", "methods": ["GET"], "pattern": "^\\/tutorials\\/([^/]+)\\/thumbnail$"},
   {"class": "python", "endpoint": "ai_v1.control_run", "methods": ["POST"], "pattern": "^\\/ai\\/v1\\/runs\\/([^/]+)\\/control$"},
   {"class": "python", "endpoint": "dataset_scan_plan", "methods": ["POST"], "pattern": "^\\/datasets\\/scan\\/([^/]+)\\/plan$"},
   {"class": "python", "endpoint": "dataset_scan_spec", "methods": ["GET"], "pattern": "^\\/datasets\\/scan\\/([^/]+)\\/spec$"},

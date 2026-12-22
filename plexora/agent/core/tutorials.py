@@ -38,9 +38,11 @@ def search(call, inp):
         item = listed.get(hit["id"]) or {}
         out.append({**hit, "summary": item.get("summary", ""), "level": item.get("level"),
                     "available": item.get("available", False), "reason": item.get("reason", ""),
-                    "minutes": item.get("minutes")})
+                    "minutes": item.get("minutes"), "video": bool(item.get("video")),
+                    "tour": item.get("tour", True)})
     return {"tutorials": out,
             "hint": "Open one with viewer.start_tutorial (tutorial, and step to land on it). "
+                    "One with tour false is a video only: start_tutorial shows its card to play. "
                     "Say what it will show; it does not act for the user."}
 
 

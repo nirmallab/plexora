@@ -1310,6 +1310,25 @@ window.PlexoraLayerManager = (function () {
         return Boolean(stagedFor(layer)?.querySelector?.("[data-layer-opacity-slot]"));
     }
 
+    //: The viewer's guide (video and tour), on the card that holds the channels.
+    const VIEWER_GUIDE = "core.getting-started";
+    let guideButton = null;
+
+    /** The compass on the channels' card: the viewer guide's card, video first. */
+    function guideButtonFor() {
+        if (guideButton) return guideButton;
+        guideButton = PlexoraCardList.iconButton(
+            "layer-card-guide",
+            "Guide: the viewer",
+            "fas fa-compass",
+            (event) => {
+                event?.stopPropagation?.();
+                window.PlexoraTutorials?.open?.(VIEWER_GUIDE);
+            });
+        guideButton.dataset.guide = "tutorials.entry";
+        return guideButton;
+    }
+
     function renderMenuFor(layer) {
         const held = menus.get(layer.id);
         if (held) return held;
@@ -1630,7 +1649,9 @@ window.PlexoraLayerManager = (function () {
         // become the body, and appending them to the header moves them out.
         const extras = [].concat(extrasFor(layer) || []);
         if (hasGroundDot(layer)) extras.unshift(groundDotFor(layer));
-        // Last, so the header reads: ground dot, `•••`, eye, lock.
+        // The channels live on the base card, so its header carries the viewer's guide.
+        if (base) extras.push(guideButtonFor());
+        // Last, so the header reads: ground dot, compass, `•••`, eye, lock.
         if (hasRenderMenu(layer)) extras.push(renderMenuFor(layer));
         else if (hasRoleMenu(layer)) extras.push(roleMenuFor(layer));
         return PlexoraCardList.buildCard({

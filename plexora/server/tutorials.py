@@ -66,7 +66,13 @@ CORE_SKIPS = frozenset({"sample"})
 COMPLETE_ON = ("click", "input", "open")
 
 TUTORIAL_KEYS = {"id", "title", "summary", "level", "version", "minutes", "icon", "tool", "page", "order",
-                 "listed_when", "requires", "questions", "related", "docs", "stages", "about", "listed", "end"}
+                 "listed_when", "requires", "questions", "related", "docs", "stages", "about", "listed", "end",
+                 "video"}
+#: The tutorial's video (views/tutorialAbout.js plays it in the card): a YouTube id, its length, where this
+#: tutorial's part starts, and a thumbnail that ships beside the YAML, so nothing reaches YouTube until Play.
+VIDEO_KEYS = {"youtube", "seconds", "start", "thumbnail"}
+_YOUTUBE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_THUMBNAIL = re.compile(r"^[a-z0-9][a-z0-9_-]*\.(jpg|jpeg|png|webp)$")
 #: The card a tool's tutorial opens with (views/tutorialAbout.js): what the tool is for, in a sentence or
 #: two, a picture, and a few notes on using it well.
 ABOUT_KEYS = {"purpose", "notes", "picture"}
@@ -346,7 +352,7 @@ def _check_step(c, step, at, stage_hosts):
 
 def _check(raw, name, owner):
     c = _Checker(name, owner)
-    if not c.keys(raw, TUTORIAL_KEYS, ("id", "title", "summary", "level", "version", "stages"), "tutorial"):
+    if not c.keys(raw, TUTORIAL_KEYS, ("id", "title", "summary", "level", "version"), "tutorial"):
         return c.errors, []
     tid = raw.get("id")
     if not isinstance(tid, str) or not _TUTORIAL_ID.match(tid):
@@ -391,8 +397,24 @@ def _check(raw, name, owner):
             c.err(f"about.notes is a list of at most 4 notes, each at most {ABOUT_NOTE_MAX} characters")
         if "picture" in about and about["picture"] not in PICTURES:
             c.err(f"about.picture must be one of {', '.join(PICTURES)}")
+    video = raw.get("video")
+    if video is not None and c.keys(video, VIDEO_KEYS, ("youtube", "seconds", "thumbnail"), "video"):
+        if not isinstance(video.get("youtube"), str) or not _YOUTUBE.match(video["youtube"]):
+            c.err("video.youtube is the video's 11-character id")
+        seconds = video.get("seconds")
+        if not isinstance(seconds, int) or isinstance(seconds, bool) or seconds <= 0:
+            c.err("video.seconds is the video's length in whole seconds")
+            seconds = None
+        start = video.get("start", 0)
+        if not isinstance(start, int) or isinstance(start, bool) or start < 0 or (seconds and start >= seconds):
+            c.err("video.start is a whole number of seconds inside the video")
+        if not isinstance(video.get("thumbnail"), str) or not _THUMBNAIL.match(video["thumbnail"]):
+            c.err("video.thumbnail is an image file name beside the YAML (.jpg, .png or .webp)")
     stages = raw.get("stages")
     includes = []
+    # A video with no tour yet: the card plays it, and a tour is added later as `stages`.
+    if stages is None and video is not None:
+        return c.errors, includes
     if not isinstance(stages, list) or not stages:
         c.err("stages must be a non-empty list")
         return c.errors, includes
@@ -440,6 +462,8 @@ class _Catalogue:
         self.owner = {}
         self.order = []
         self.errors = []
+        #: Where each tutorial's YAML is: its video thumbnail sits beside it.
+        self.path = {}
 
 
 def _build(app) -> _Catalogue:
@@ -454,11 +478,14 @@ def _build(app) -> _Catalogue:
         tid = raw.get("id") if isinstance(raw, dict) else None
         if not errors and tid in out.tutorials:
             errors = [f"{owner}/{path.name}: tutorial id {tid!r} is used twice"]
+        if not errors and raw.get("video") and not (path.parent / raw["video"]["thumbnail"]).is_file():
+            errors = [f"{owner}/{path.name}: video.thumbnail {raw['video']['thumbnail']!r} is not beside it"]
         if errors:
             out.errors.extend(errors)
             continue
         out.tutorials[tid] = raw
         out.owner[tid] = owner
+        out.path[tid] = path
         pending.append((tid, path, includes))
     # Includes and related names resolve only once every file is read; a tutorial whose include is
     # missing is left out (its stages would be a hole), a related name that is missing is dropped.
@@ -473,6 +500,8 @@ def _build(app) -> _Catalogue:
                 continue
             if target is None or source == tid:
                 bad.append(f"{out.owner[tid]}/{path.name}: {at}.include: no tutorial {source!r}")
+            elif not target.get("stages"):
+                bad.append(f"{out.owner[tid]}/{path.name}: {at}.include: {source} is a video, with no tour")
             elif stage and not any(s.get("id") == stage for s in target["stages"]):
                 bad.append(f"{out.owner[tid]}/{path.name}: {at}.include: {source} has no stage {stage!r}")
             elif any("include" in s for s in target["stages"]):
@@ -744,14 +773,14 @@ def _stages_of(tid, cat):
     """The tutorial's stages with includes expanded: `[(stage_def, source_tutorial_id)]`."""
     raw = cat.tutorials[tid]
     out = []
-    for stage in raw["stages"]:
+    for stage in raw.get("stages") or []:
         if "include" not in stage:
             out.append((stage, tid))
             continue
         source, _, only = stage["include"].partition("#")
         if source not in cat.tutorials:
             continue
-        for inner in cat.tutorials[source]["stages"]:
+        for inner in cat.tutorials[source].get("stages") or []:
             if only and inner["id"] != only:
                 continue
             merged = dict(inner)
@@ -772,6 +801,25 @@ def _definition(tid, cat):
 def _default_host(raw):
     page = raw.get("page")
     return page if isinstance(page, str) else "viewer"
+
+
+def _video(raw):
+    """The page's view of a tutorial's video, or None. Its thumbnail is `GET /tutorials/<id>/thumbnail`."""
+    video = raw.get("video")
+    if not video:
+        return None
+    return {"youtube": video["youtube"], "seconds": video["seconds"], "start": video.get("start", 0)}
+
+
+def thumbnail_path(tid, app=None):
+    """The file of a tutorial's video thumbnail, or None."""
+    cat = load(app)
+    raw = cat.tutorials.get(tid)
+    path = cat.path.get(tid)
+    if not raw or not raw.get("video") or path is None:
+        return None
+    file = path.parent / raw["video"]["thumbnail"]
+    return file if file.is_file() else None
 
 
 def resolve(tid, ctx, cat=None) -> dict:
@@ -796,12 +844,15 @@ def resolve(tid, ctx, cat=None) -> dict:
                 "version": raw["version"], "docs": _docs(raw.get("docs")), "labels": dict(LABELS),
                 "level": raw["level"], "owner": cat.owner.get(tid, "core"),
                 "related": [r for r in raw.get("related") or [] if r in cat.tutorials],
-                "end": raw.get("end", "list"), "stages": stages}
+                "end": raw.get("end", "list"), "stages": stages, "tour": bool(raw.get("stages"))}
     about = raw.get("about")
     if about:
         resolved["about"] = {"purpose": _fill(about["purpose"], table),
                              "notes": [_fill(n, table) for n in about.get("notes") or []],
                              "picture": about.get("picture") or ""}
+    video = _video(raw)
+    if video:
+        resolved["video"] = video
     resolved["plan"] = hashlib.sha1(json.dumps(resolved, sort_keys=True, default=str).encode()).hexdigest()[:12]
     return resolved
 
@@ -855,7 +906,8 @@ def _summary_entry(tid, raw, cat, ctx, progress, table):
         "id": tid, "owner": cat.owner.get(tid, "core"), "title": _fill(raw["title"], table),
         "summary": _fill(raw["summary"], table), "level": raw["level"], "version": raw["version"],
         "minutes": raw.get("minutes"), "icon": raw.get("icon") or "", "tool": raw.get("tool") or None,
-        "page": raw.get("page") or None, "order": raw.get("order", 100),
+        "page": raw.get("page") or None, "order": raw.get("order", 100), "video": _video(raw),
+        "tour": bool(raw.get("stages")),
         "related": [r for r in raw.get("related") or [] if r in cat.tutorials],
         "questions": questions, "docs": _docs(raw.get("docs")),
         "available": why is None, "reason": why[0] if why else "", "need": why[1] if why else None,

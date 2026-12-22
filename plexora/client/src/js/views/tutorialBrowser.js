@@ -11,6 +11,9 @@
  *     and offers the sample image when opening data would answer it,
  *   - the one switch for automatic offers.
  *
+ * A tutorial with a video shows its thumbnail and a Watch button, which opens its card with the video
+ * playing (views/tutorialAbout.js); All / With video / Tour only narrows the list.
+ *
  * Classic script: `window.PlexoraTutorialBrowser.open({api, query})`.
  */
 (function (global) {
@@ -84,8 +87,15 @@
         return null;
     }
 
+    /** 402 -> "6:42". */
+    function clock(seconds) {
+        const s = Math.max(0, Math.round(Number(seconds) || 0));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    }
+
     function meta(item) {
         const parts = [];
+        if (item.video) parts.push(`Video ${clock(item.video.seconds)}`);
         if (item.minutes) parts.push(`About ${item.minutes} min`);
         const p = item.progress || {};
         if (p.total) parts.push(`${p.total} steps`);
@@ -106,6 +116,17 @@
     function actions(item) {
         const out = el("div", "plx-tutorial-row-actions");
         const api = state.api;
+        // The video needs no data, so it is offered even where the tour cannot run yet.
+        const videoOnly = item.tour === false;
+        if (item.video && typeof api.watch === "function") {
+            const watch = button(`plx-tutorial-row-button${videoOnly ? " is-primary" : ""}`, "",
+                () => { close(); api.watch(item.id); });
+            watch.append(icon("play", "plx-tutorial-row-button-icon"), doc().createTextNode("Watch"));
+            watch.setAttribute("aria-label", `Watch the video: ${item.title}`);
+            out.appendChild(watch);
+        }
+        // A video with no tour yet: Watch is all it has.
+        if (videoOnly) return out;
         if (!item.available) {
             if (item.need === "data" && api.sample && api.sample.available()) {
                 out.appendChild(button("plx-tutorial-row-button", "Open an example", () => {
@@ -139,8 +160,18 @@
         if (!item.available) li.classList.add("is-blocked");
         if (item.status === "done") li.classList.add("is-done");
         li.dataset.tutorial = item.id;
-        const mark = el("span", "plx-tutorial-row-icon");
+        let mark = el("span", "plx-tutorial-row-icon");
         mark.appendChild(icon(item.icon));
+        if (item.video && typeof state.api.thumbnail === "function") {
+            // The video's own thumbnail (shipped with Plexora), its length over it.
+            mark = el("span", "plx-tutorial-row-thumb");
+            const img = el("img");
+            img.src = state.api.thumbnail(item.id);
+            img.alt = "";
+            img.loading = "lazy";
+            img.addEventListener("error", () => img.remove());
+            mark.append(img, el("span", "plx-tutorial-row-thumb-time", clock(item.video.seconds)));
+        }
         const text = el("div", "plx-tutorial-row-words");
         const title = el("div", "plx-tutorial-row-title");
         title.appendChild(el("span", null, item.title));
@@ -201,8 +232,10 @@
         }
         let shown = 0;
         let i = 0;
+        const show = state.show || "all";
         for (const shelf of SHELVES) {
-            let picked = items.filter((t) => t.level === shelf.level);
+            let picked = items.filter((t) => t.level === shelf.level
+                && (show === "all" || (show === "video") === Boolean(t.video)));
             if (query) {
                 picked = picked.map((t) => [score(t, query), t]).filter(([s]) => s > 0)
                     .sort((a, b) => b[0] - a[0]).map(([, t]) => t);
@@ -231,7 +264,11 @@
             list.appendChild(empty);
         }
         state.count.textContent = query ? `${shown} found` : "";
+        for (const chip of state.chips) chip.setAttribute("aria-pressed", String(chip.dataset.show === show));
     }
+
+    //: Every Plexora video.
+    const VIDEOS = "https://www.youtube.com/@biocognia";
 
     const SUB = "Short walkthroughs that point at the real controls and wait while you use them.";
 
@@ -263,6 +300,20 @@
         count.setAttribute("aria-live", "polite");
         searchWrap.append(search, count);
 
+        // All, With video, Tour only.
+        const filter = el("div", "plx-tutorials-filter");
+        filter.setAttribute("role", "group");
+        filter.setAttribute("aria-label", "Show");
+        const chips = [["all", "All"], ["video", "With video"], ["tour", "Tour only"]].map(([key, text]) => {
+            const chip = button("plx-tutorials-filter-chip", text, () => { state.show = key; render(); });
+            chip.dataset.show = key;
+            chip.setAttribute("aria-pressed", String(key === "all"));
+            filter.appendChild(chip);
+            return chip;
+        });
+        const tools = el("div", "plx-tutorials-tools");
+        tools.append(searchWrap, filter);
+
         const list = el("div", "plx-tutorials-list");
 
         const foot = el("footer", "plx-tutorials-foot");
@@ -272,15 +323,27 @@
         toggle.className = "plx-tutorials-switch";
         auto.append(toggle, el("span", null, "Offer a tutorial the first time I open a tool"));
         toggle.addEventListener("change", () => state.api.setAuto(toggle.checked).catch(() => {}));
-        foot.append(auto, el("span", "plx-guide-spacer"), button("plx-button", "Close", close));
+        const channel = el("a", "plx-tutorials-videos", "All videos on YouTube");
+        channel.href = VIDEOS;
+        channel.target = "_blank";
+        channel.rel = "noopener noreferrer";
+        channel.appendChild(icon("arrow-up-right-from-square", "plx-tutorials-videos-icon"));
+        channel.addEventListener("click", (event) => {
+            const desktop = global.PlexoraDesktop;
+            if (desktop && typeof desktop.openUrl === "function") {
+                event.preventDefault();
+                Promise.resolve(desktop.openUrl(VIDEOS)).catch(() => {});
+            }
+        });
+        foot.append(auto, el("span", "plx-guide-spacer"), channel, button("plx-button", "Close", close));
 
-        d.append(head, searchWrap, list, foot);
+        d.append(head, tools, list, foot);
         search.addEventListener("input", render);
         d.addEventListener("close", () => { state = state ? { ...state, open: false } : state; });
         // A click on the backdrop closes it, as every Plexora dialog does.
         d.addEventListener("click", (event) => { if (event.target === d) close(); });
         doc().body.appendChild(d);
-        return { d, search, list, count, toggle, sub };
+        return { d, search, list, count, toggle, sub, chips, show: "all" };
     }
 
     async function open(opts = {}) {

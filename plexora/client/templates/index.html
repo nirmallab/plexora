@@ -4,8 +4,8 @@
 {% block title %}{% if data.datasource %}<title>{{ project_title or data.datasource }}</title>{% endif %}{% endblock %}
 
 {% block style %}
-<link rel="stylesheet" href="{{ data.base_url }}/client/src/css/viewer.css?v=20261220_done_inherit">
-<link rel="stylesheet" href="{{ data.base_url }}/client/src/css/quickView.css?v=20261211_recent">
+<link rel="stylesheet" href="{{ data.base_url }}/client/src/css/viewer.css?v=20261221_guide_video">
+<link rel="stylesheet" href="{{ data.base_url }}/client/src/css/quickView.css?v=20261221_guide_video">
 <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/agentPanel.css?v=20261124_parallel_looks">
 <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/chatPanel.css?v=20261011_fold">
 {% endblock %}
@@ -641,7 +641,7 @@
 {# Plexora AI chat (/ai/v1/conversations): a launcher chip and a non-modal
    panel in the viewer's lower-left corner. #}
 <script src="{{ data.base_url }}/client/src/js/views/chatPanel.js?v=20261123_chat_hidden" defer></script>
-<script src="{{ data.base_url }}/client/src/js/services/agentBridge.js?v=20261127_tutorials" defer></script>
+<script src="{{ data.base_url }}/client/src/js/services/agentBridge.js?v=20261222_guide_video" defer></script>
 {# What a launch link asked this page to show beyond its channels -- a colour-by
    column, cells, regions, a viewport (page_routes.launch_from_dict). After
    agentBridge.js: it applies them through the bridge's own handlers. #}
@@ -776,6 +776,11 @@
                 <button type="button" class="quick-view-help" id="quick_view_help" aria-haspopup="dialog">
                     <span class="fas fa-circle-question" aria-hidden="true"></span>
                     <span>What&rsquo;s supported</span>
+                </button>
+                {# The import guide's card: its video, then the tour (services/tutorials.js). #}
+                <button type="button" class="quick-view-help" id="quick_view_guide" aria-haspopup="dialog">
+                    <span class="fas fa-compass" aria-hidden="true"></span>
+                    <span>Guide</span>
                 </button>
             </div>
         </section>

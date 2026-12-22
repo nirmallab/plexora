@@ -124,7 +124,8 @@ RELAY_URL = "wss://relay.plexoraapp.com"
 #: over https, WebSockets over wss (the relay), and to the loopback (a relay
 #: under `wrangler dev` too); images also from the loopback (a node's tiles);
 #: inline styles allowed (the app sets them everywhere); no plugins; the site
-#: framed by nobody but itself. Cloudflare's Web Analytics beacon, which
+#: framed by nobody but itself, and framing nothing but itself and a guide's
+#: YouTube player (youtube-nocookie.com, views/tutorialAbout.js). Cloudflare's Web Analytics beacon, which
 #: Cloudflare adds to viewer.plexoraapp.com's pages, is the one script from
 #: elsewhere (it reports over https, which connect-src already allows).
 CSP = "; ".join((
@@ -136,7 +137,7 @@ CSP = "; ".join((
     "media-src 'self' blob: data:",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
-    "frame-src 'self' blob:",
+    "frame-src 'self' blob: https://www.youtube-nocookie.com",
     "frame-ancestors 'self'",
     "object-src 'none'",
     "base-uri 'self'",

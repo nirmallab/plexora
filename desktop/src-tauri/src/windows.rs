@@ -90,6 +90,12 @@ fn navigation_for(target: &url::Url, built: &url::Origin, server: Option<&str>) 
     if ours {
         return Navigation::Allow;
     }
+    // A guide's video player (views/tutorialAbout.js). WebKit asks this guard about every frame's
+    // navigation, not only the window's, so without this the player's frame would open the browser.
+    // Nothing in the app links a window to it.
+    if target.scheme() == "https" && target.host_str() == Some("www.youtube-nocookie.com") {
+        return Navigation::Allow;
+    }
     match target.scheme() {
         // Documentation, a paper, a bucket's web page: the user's browser,
         // not a Plexora window that cannot go back.
@@ -200,5 +206,16 @@ mod tests {
         assert_eq!(navigation_for(&page("about:blank"), &built, now), Navigation::Allow);
         assert_eq!(navigation_for(&page("data:text/html,hi"), &built, now), Navigation::Allow);
         assert_eq!(navigation_for(&page("file:///etc/passwd"), &built, now), Navigation::Refuse);
+    }
+
+    #[test]
+    fn a_guide_video_plays_in_its_frame_and_youtube_itself_opens_outside() {
+        let built = page("http://127.0.0.1:8420/").origin();
+        let now = Some("http://127.0.0.1:8420");
+        let player = page("https://www.youtube-nocookie.com/embed/Nd2Mxzo80D4?autoplay=1&start=264");
+        assert_eq!(navigation_for(&player, &built, now), Navigation::Allow);
+        let watch = page("https://www.youtube.com/watch?v=Nd2Mxzo80D4");
+        assert_eq!(navigation_for(&watch, &built, now), Navigation::External);
+        assert_eq!(navigation_for(&page("http://www.youtube-nocookie.com/embed/x"), &built, now), Navigation::External);
     }
 }

@@ -253,8 +253,9 @@ PYTHON = (
     "get_view_transform", "put_view_transform", "get_viewer_prefs", "put_viewer_prefs",
     # Whether a guided analysis is offered by itself (services/guide.js).
     "get_guide_prefs", "put_guide_prefs",
-    # Guided Tutorials (plexora/server/tutorials.py): the catalogue, one tutorial, progress, search.
-    "tutorials_catalog", "tutorials_find", "tutorials_one", "tutorials_save",
+    # Guided Tutorials (plexora/server/tutorials.py): the catalogue, one tutorial, progress, search,
+    # and a video's thumbnail, which ships in the wheel beside its YAML.
+    "tutorials_catalog", "tutorials_find", "tutorials_one", "tutorials_save", "tutorials_thumbnail",
     # The sample project: its status is Python's; on the website the page fetches the file itself and
     # imports it through the bundle dialog, so install and cancel are never asked for there.
     "samples_status", "samples_install", "samples_cancel",

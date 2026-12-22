@@ -2,6 +2,7 @@
 
     GET  /tutorials?ds=<project>             the catalogue for this page, with the user's standing
     GET  /tutorials/<id>?ds=<project>        one tutorial resolved for this page, its progress and state
+    GET  /tutorials/<id>/thumbnail           its video thumbnail (shipped beside its YAML)
     PUT  /tutorials        {ops: [...]}       progress (settings.json), merged under the settings lock
     GET  /tutorials/find?q=...&ds=<project>  tutorials and steps that answer a question (Plexora AI)
     /samples/v1/...                          the sample project a tutorial can open (below)
@@ -10,7 +11,7 @@
 mask stage on a project with no mask, or say what is missing.
 """
 
-from flask import jsonify, request
+from flask import jsonify, request, send_file
 
 from plexora import app
 from plexora.server import tutorials
@@ -39,6 +40,15 @@ def tutorials_one(tutorial_id):
         return jsonify(success=False, error=f"no tutorial {tutorial_id!r}"), 404
     progress = tutorials.read_progress()
     return jsonify(guide=resolved, progress=progress, state=tutorials.static_state(resolved, ctx))
+
+
+@app.route('/tutorials/<tutorial_id>/thumbnail', methods=['GET'])
+def tutorials_thumbnail(tutorial_id):
+    """The tutorial's video thumbnail, which ships beside its YAML: the card shows it without asking YouTube."""
+    path = tutorials.thumbnail_path(tutorial_id, app)
+    if path is None:
+        return jsonify(success=False, error=f"no thumbnail for {tutorial_id!r}"), 404
+    return send_file(path, max_age=86400)
 
 
 @app.route('/tutorials', methods=['PUT'])

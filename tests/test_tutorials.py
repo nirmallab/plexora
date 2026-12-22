@@ -31,7 +31,7 @@ def client():
 
 
 def _all_steps(raw):
-    for stage in raw["stages"]:
+    for stage in raw.get("stages") or []:  # a video-only guide has none
         for step in stage.get("steps") or []:
             yield stage, step
 
@@ -207,7 +207,20 @@ def test_related_names_only_tutorials_that_exist(catalogue):
 def test_tutorials_ship_with_the_package():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"tutorials/*.yaml"' in text and '"plugins/*/tutorials/*.yaml"' in text
-    assert "recursive-include plexora/tutorials *.yaml" in (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
+    # A video's thumbnail ships beside its YAML.
+    assert '"tutorials/*.jpg"' in text and '"plugins/*/tutorials/*.jpg"' in text
+    manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
+    assert "recursive-include plexora/tutorials *.yaml *.jpg" in manifest
+    assert "recursive-include plexora/plugins/*/tutorials *.yaml *.jpg" in manifest
+
+
+def test_every_shipped_video_has_its_thumbnail(catalogue, client):
+    videos = [tid for tid in catalogue.order if catalogue.tutorials[tid].get("video")]
+    assert {"core.getting-started", "core.import", "gating.thresholding", "roi.regions"} <= set(videos)
+    for tid in videos:
+        answer = client.get(f"/tutorials/{tid}/thumbnail")
+        assert answer.status_code == 200 and answer.mimetype.startswith("image/"), tid
+    assert client.get("/tutorials/core.keyboard/thumbnail").status_code == 404
 
 
 def test_reduced_motion_covers_the_tutorial_surfaces():
@@ -270,6 +283,79 @@ def test_a_tutorial_resolves_to_the_engines_shape(own_dir):
     assert b["complete"]["detail"] == {"x": 1}
     assert resolved["labels"]["kicker"] == "Guided tutorial" and resolved["labels"]["compact"] is True
     assert a["title"] == "" and a["skip"] == "sample" and b["skip"] is None
+
+
+def test_a_video_comes_with_the_tutorial_and_its_catalogue_entry(own_dir):
+    (own_dir / "basic.jpg").write_bytes(b"\xff\xd8\xff")
+    _write(own_dir, "basic.yaml", BASIC.replace("minutes: 3\n",
+                                               "minutes: 3\nvideo: {youtube: Nd2Mxzo80D4, seconds: 402, "
+                                               "start: 264, thumbnail: basic.jpg}\n"))
+    assert tutorials.validate_all(None) == []
+    ctx = tutorials.Context(None, None)
+    want = {"youtube": "Nd2Mxzo80D4", "seconds": 402, "start": 264}
+    assert tutorials.resolve("core.basic", ctx)["video"] == want
+    assert tutorials.catalog(ctx)["tutorials"][0]["video"] == want
+    assert tutorials.thumbnail_path("core.basic") == own_dir / "basic.jpg"
+
+
+VIDEO_ONLY = """
+id: core.watch
+title: Watch
+summary: A video with no tour yet.
+level: feature
+version: 1
+video: {youtube: Nd2Mxzo80D4, seconds: 402, thumbnail: basic.jpg}
+"""
+
+
+def test_a_video_may_come_before_its_tour(own_dir):
+    (own_dir / "basic.jpg").write_bytes(b"\xff\xd8\xff")
+    _write(own_dir, "watch.yaml", VIDEO_ONLY)
+    _write(own_dir, "basic.yaml", BASIC)
+    assert tutorials.validate_all(None) == []
+    ctx = tutorials.Context(None, None)
+    resolved = tutorials.resolve("core.watch", ctx)
+    assert resolved["tour"] is False and resolved["stages"] == []
+    listed = {t["id"]: t for t in tutorials.catalog(ctx)["tutorials"]}
+    assert listed["core.watch"]["tour"] is False
+    assert listed["core.watch"]["progress"] == {"done": 0, "total": 0}
+    assert listed["core.basic"]["tour"] is True
+
+
+def test_without_a_video_a_tutorial_needs_its_stages(own_dir):
+    _write(own_dir, "watch.yaml", VIDEO_ONLY.replace("video: {youtube: Nd2Mxzo80D4, seconds: 402, "
+                                                     "thumbnail: basic.jpg}\n", ""))
+    assert any("stages must be a non-empty list" in e for e in tutorials.validate_all(None))
+
+
+def test_a_video_with_no_tour_cannot_be_included(own_dir):
+    (own_dir / "basic.jpg").write_bytes(b"\xff\xd8\xff")
+    _write(own_dir, "watch.yaml", VIDEO_ONLY)
+    _write(own_dir, "flow.yaml", """
+id: core.flow
+title: Flow
+summary: One borrowed.
+level: advanced
+version: 1
+stages:
+  - {id: first, include: core.watch}
+""")
+    assert any("is a video, with no tour" in e for e in tutorials.validate_all(None))
+
+
+@pytest.mark.parametrize("video, words", [
+    ("{youtube: short, seconds: 10, thumbnail: basic.jpg}", "11-character id"),
+    ("{youtube: Nd2Mxzo80D4, seconds: 0, thumbnail: basic.jpg}", "length in whole seconds"),
+    ("{youtube: Nd2Mxzo80D4, seconds: 10, start: 10, thumbnail: basic.jpg}", "inside the video"),
+    ("{youtube: Nd2Mxzo80D4, seconds: 10, thumbnail: ../x.jpg}", "beside the YAML"),
+    ("{youtube: Nd2Mxzo80D4, seconds: 10, thumbnail: missing.jpg}", "is not beside it"),
+    ("{youtube: Nd2Mxzo80D4, seconds: 10, thumbnail: basic.jpg, url: x}", "unknown key 'url'"),
+])
+def test_a_bad_video_is_refused(own_dir, video, words):
+    (own_dir / "basic.jpg").write_bytes(b"\xff\xd8\xff")
+    _write(own_dir, "basic.yaml", BASIC.replace("minutes: 3\n", f"minutes: 3\nvideo: {video}\n"))
+    errors = tutorials.validate_all(None)
+    assert any(words in e for e in errors), errors
 
 
 @pytest.mark.parametrize("text, words", [

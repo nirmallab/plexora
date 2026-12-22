@@ -6,6 +6,7 @@ summary: Set a marker's threshold on its distribution and check the call on the 
 level: feature
 version: 3
 minutes: 5
+video: {youtube: Nd2Mxzo80D4, seconds: 402, thumbnail: gating.jpg}
 icon: sliders
 order: 20
 tool: gating

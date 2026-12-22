@@ -1,14 +1,21 @@
 /**
- * tutorialAbout.js -- the card a tool's tutorial opens with: what the tool is for, in a sentence or
- * two, a small picture of it, and a few notes on using it well. Centred, in the guide's lavender
- * (main.css, "Plexora Guide"), before the first step points at anything.
+ * tutorialAbout.js -- the card a guide opens with: its video, when it has one, to play right here, and
+ * Show me how for the in-app tour. Without a video it shows a small picture of the tool instead. Then
+ * what the tool is for, in a sentence or two, and a few tips folded under "Tips". Centred, in the
+ * guide's lavender (main.css, "Plexora Guide"), before the first step points at anything.
  *
- *   PlexoraTutorialAbout.show({title, about: {purpose, notes, picture}, offer})
- *       -> Promise<"start" | "later" | "never">
+ *   PlexoraTutorialAbout.show({title, summary, about: {purpose, notes, picture}, video: {youtube,
+ *                              seconds, start}, thumbnail, minutes, offer, play, tour})
+ *       -> Promise<"start" | "later" | "never" | "guides">
  *
  * `offer`: shown because the tool was opened for the first time, so it carries "Don't show again"
- * and "Not now"; otherwise (the user asked for the tutorial) it carries Cancel. Escape or the × is
- * "later". Loaded by services/tutorials.js on first use, like the tutorials browser.
+ * and "Not now"; otherwise (the user asked for it) it carries "All guides" and Close. Escape or the
+ * x is "later". `play` starts the video at once (Help > Guides, Watch). `tour: false` is a video with
+ * no in-app tour yet: no Show me how.
+ *
+ * Nothing reaches YouTube until Play: the thumbnail is Plexora's own (GET /tutorials/<id>/thumbnail),
+ * and the player is youtube-nocookie.com's, made on the click. Offline, the card says so and the tour
+ * still runs. Loaded by services/tutorials.js on first use, like the tutorials browser.
  */
 (function (global) {
     "use strict";
@@ -174,9 +181,108 @@
         return node;
     };
 
+    const svg = (markup) => {
+        const span = el("span", "plx-tutorial-about-icon");
+        span.setAttribute("aria-hidden", "true");
+        span.innerHTML = markup;
+        return span;
+    };
+
+    const ICONS = {
+        close: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+        play: '<svg viewBox="0 0 24 24" width="30" height="30"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>',
+        external: '<svg viewBox="0 0 16 16" width="12" height="12"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3 7 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+        chevron: '<svg viewBox="0 0 16 16" width="12" height="12"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        compass: '<svg viewBox="0 0 20 20" width="15" height="15"><circle cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12.9 7.1 11.1 11.1 7.1 12.9 8.9 8.9z" fill="currentColor"/></svg>',
+        offline: '<svg viewBox="0 0 24 24" width="28" height="28"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M12 19h.01M3 3l18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    };
+
+    /** 402 -> "6:42". */
+    function clock(seconds) {
+        const s = Math.max(0, Math.round(Number(seconds) || 0));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    }
+
+    function watchUrl(video) {
+        const at = video.start ? `&t=${video.start}s` : "";
+        return `https://www.youtube.com/watch?v=${encodeURIComponent(video.youtube)}${at}`;
+    }
+
+    function embedUrl(video) {
+        const at = video.start ? `&start=${video.start}` : "";
+        return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(video.youtube)}`
+            + `?autoplay=1&rel=0&modestbranding=1&playsinline=1${at}`;
+    }
+
+    /** The user's browser opens it; in the desktop app the shell does (a window has no back button). */
+    function openOutside(event, href) {
+        const desktop = global.PlexoraDesktop;
+        if (desktop && typeof desktop.openUrl === "function") {
+            event.preventDefault();
+            Promise.resolve(desktop.openUrl(href)).catch(() => {});
+        }
+    }
+
+    /** The video's frame: Plexora's thumbnail with a play button, then YouTube's player on the click. */
+    function videoFrame(video, title, thumbnail, autoplay, tour) {
+        const frame = el("div", "plx-tutorial-about-video");
+        const offline = () => global.navigator && global.navigator.onLine === false;
+
+        function showOffline() {
+            frame.replaceChildren();
+            frame.classList.add("is-offline");
+            if (thumbnail) {
+                const img = el("img");
+                img.src = thumbnail;
+                img.alt = "";
+                frame.appendChild(img);
+            }
+            const note = el("div", "plx-tutorial-about-video-note");
+            note.append(svg(ICONS.offline), el("strong", null, "The video needs an internet connection"));
+            if (tour) note.appendChild(el("span", null, "Show me how works offline."));
+            frame.appendChild(note);
+        }
+
+        function play() {
+            if (offline()) { showOffline(); return; }
+            const player = el("iframe");
+            player.src = embedUrl(video);
+            player.title = title;
+            player.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+            player.allowFullscreen = true;
+            player.referrerPolicy = "strict-origin-when-cross-origin";
+            frame.replaceChildren(player);
+            frame.classList.add("is-playing");
+        }
+
+        if (offline()) {
+            showOffline();
+            return { frame, play: showOffline };
+        }
+        const button = el("button", "plx-tutorial-about-video-play");
+        button.type = "button";
+        button.setAttribute("aria-label", `Play the video, ${clock(video.seconds)}`);
+        if (thumbnail) {
+            const img = el("img");
+            img.src = thumbnail;
+            img.alt = "";
+            // A thumbnail that does not load leaves the play button on the guide's own ground.
+            img.addEventListener("error", () => img.remove());
+            button.appendChild(img);
+        }
+        const dot = el("span", "plx-tutorial-about-video-dot");
+        dot.appendChild(svg(ICONS.play));
+        button.append(dot, el("span", "plx-tutorial-about-video-time", clock(video.seconds)));
+        if (video.start) button.appendChild(el("span", "plx-tutorial-about-video-from", `From ${clock(video.start)}`));
+        button.addEventListener("click", play);
+        frame.appendChild(button);
+        if (autoplay) play();
+        return { frame, play, button };
+    }
+
     let open = null;
 
-    function show({ title, about, offer } = {}) {
+    function show({ title, summary, about, video, thumbnail, minutes, offer, play, tour = true } = {}) {
         if (open) open.finish("later");
         return new Promise((resolve) => {
             const d = el("dialog", "plx-dialog plx-tutorial-about");
@@ -187,22 +293,52 @@
             const close = el("button", "plx-tutorial-about-close");
             close.type = "button";
             close.setAttribute("aria-label", "Close");
-            close.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+            close.innerHTML = ICONS.close;
             head.appendChild(close);
+
+            const body = el("div", "plx-tutorial-about-body");
             const heading = el("h2", "plx-tutorial-about-title", title || "");
             heading.id = "plx_tutorial_about_title";
-            const art = picture(about && about.picture);
-            const purpose = el("p", "plx-tutorial-about-purpose", (about && about.purpose) || "");
-            const body = el("div", "plx-tutorial-about-body");
-            body.append(heading);
-            if (art) body.appendChild(art);
-            body.appendChild(purpose);
+            body.appendChild(heading);
+
+            let media = null;
+            if (video && video.youtube) {
+                media = videoFrame(video, title || "Video", thumbnail, Boolean(play), tour);
+                body.appendChild(media.frame);
+                const meta = el("div", "plx-tutorial-about-meta");
+                meta.appendChild(el("span", null, `Video \u00b7 ${clock(video.seconds)}`));
+                const link = el("a", "plx-tutorial-about-link", "Open on YouTube");
+                link.href = watchUrl(video);
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                link.appendChild(svg(ICONS.external));
+                link.addEventListener("click", (event) => openOutside(event, link.href));
+                meta.appendChild(link);
+                body.appendChild(meta);
+            } else {
+                const art = picture(about && about.picture);
+                if (art) body.appendChild(art);
+            }
+            const purpose = (about && about.purpose) || summary || "";
+            if (purpose) body.appendChild(el("p", "plx-tutorial-about-purpose", purpose));
             const notes = (about && about.notes) || [];
             if (notes.length) {
+                const toggle = el("button", "plx-tutorial-about-tips");
+                toggle.type = "button";
+                toggle.setAttribute("aria-expanded", "false");
+                toggle.append(svg(ICONS.chevron), document.createTextNode(`Tips (${notes.length})`));
                 const list = el("ul", "plx-tutorial-about-notes");
+                list.id = "plx_tutorial_about_notes";
+                list.hidden = true;
+                toggle.setAttribute("aria-controls", list.id);
                 for (const note of notes) list.appendChild(el("li", null, note));
-                body.appendChild(list);
+                toggle.addEventListener("click", () => {
+                    list.hidden = !list.hidden;
+                    toggle.setAttribute("aria-expanded", String(!list.hidden));
+                });
+                body.append(toggle, list);
             }
+
             const foot = el("footer", "plx-tutorial-about-foot");
             const button = (text, cls, answer) => {
                 const b = el("button", `plx-tutorial-about-btn ${cls || ""}`.trim(), text);
@@ -211,10 +347,17 @@
                 return b;
             };
             if (offer) foot.appendChild(button("Don't show again", "is-quiet", "never"));
+            else foot.appendChild(button("All guides", "is-quiet is-link", "guides"));
             foot.appendChild(el("span", "plx-tutorial-about-spacer"));
-            foot.appendChild(button(offer ? "Not now" : "Cancel", "", "later"));
-            const go = button("Show me how", "is-primary", "start");
-            foot.appendChild(go);
+            const later = button(offer ? "Not now" : "Close", "", "later");
+            foot.appendChild(later);
+            let go = later;
+            if (tour) {
+                go = button("", "is-primary", "start");
+                go.append(svg(ICONS.compass), document.createTextNode("Show me how"));
+                if (minutes) go.appendChild(el("span", "plx-tutorial-about-btn-meta", `\u00b7 ${minutes} min`));
+                foot.appendChild(go);
+            }
             d.append(head, body, foot);
 
             let done = false;
@@ -223,6 +366,7 @@
                 done = true;
                 open = null;
                 d.classList.add("is-leaving");
+                // The player goes with the card: nothing keeps playing behind the tour.
                 global.setTimeout(() => { try { d.close(); } catch (error) { /* gone */ } d.remove(); }, 180);
                 resolve(answer);
             }
@@ -233,9 +377,10 @@
             document.body.appendChild(d);
             open = { finish };
             d.showModal();
-            go.focus({ preventScroll: true });
+            const first = media && media.button && !play ? media.button : go;
+            first.focus({ preventScroll: true });
         });
     }
 
-    global.PlexoraTutorialAbout = { show, pictures: Object.keys(PICTURES) };
+    global.PlexoraTutorialAbout = { show, pictures: Object.keys(PICTURES), _internal: { clock, embedUrl, watchUrl } };
 })(typeof window !== "undefined" ? window : globalThis);

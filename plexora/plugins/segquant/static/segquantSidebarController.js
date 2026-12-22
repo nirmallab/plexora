@@ -13,6 +13,8 @@
     "use strict";
     // Dismissed once, gone on this browser: the machine does not grow a GPU.
     const NO_GPU_KEY = "segquant.noGpuNoticeDismissed";
+    // Set up on this machine, as last seen: the tour's setup step is passed over before the tool has asked.
+    const READY_KEY = "segquant.setupReady";
 
     const POLL_MS = 1000;
 
@@ -231,6 +233,7 @@
             } catch (error) {
                 this.state.status = { ready: false, error: error.message };
             }
+            try { localStorage.setItem(READY_KEY, this.state.status?.ready ? "1" : "0"); } catch (_) { /* private mode */ }
             try {
                 this.state.project = await this.api.project();
             } catch (error) {
@@ -778,6 +781,8 @@
                 s.focus = entry.key;
                 this.save();
                 this.loadImages();
+                // Guided Tutorials (tutorials/segment.yaml) waits for a preview.
+                window.dispatchEvent(new CustomEvent("plexora:segquant-previewed", { detail: { key: entry.key } }));
             } catch (error) {
                 if (this.licenceRefused(error)) return;
                 if (error.kind !== "Superseded" && error.kind !== "Cancelled") s.previewError = error.message;
@@ -1274,6 +1279,9 @@
                         this.overlay?.invalidate?.();
                     }
                     this.render();
+                    if (finished) {
+                        window.dispatchEvent(new CustomEvent("plexora:segquant-run-finished", { detail: { job: next.id, kind: next.kind || "segment" } }));
+                    }
                 } catch (_) { /* try again */ }
                 this.poll();
             }, document.hidden ? POLL_MS * 3 : POLL_MS);
@@ -1347,4 +1355,47 @@
             },
         });
     }
+
+    // Guided Tutorials (../tutorials/segment.yaml): a step page opened on the way in, setup done as a
+    // fact, and the controls the pages build in script, by name. Guarded: core's tutorials.js and
+    // guide.js may not be on the page.
+    const live = () => window.__plexora?.plugins?.get?.("segquant")?.sidebarController || null;
+    const shown = (node) => Boolean(node && !node.hidden && node.getClientRects().length);
+    const onPage = (selector) => () => Array.from(document.querySelectorAll(`.sq-page ${selector}`)).find(shown) || null;
+    const tutorials = window.PlexoraTutorials;
+    if (tutorials && typeof tutorials.reveal === "function") {
+        const page = (step) => () => { const c = live(); if (c && c.state.step !== step) c.go(step); };
+        tutorials.reveal("segquant.model", page("model"));
+        tutorials.reveal("segquant.preview", page("preview"));
+        tutorials.reveal("segquant.run", page("run"));
+        tutorials.reveal("segquant.review", page("review"));
+    }
+    if (tutorials && typeof tutorials.fact === "function") {
+        tutorials.fact("segquant.ready", () => {
+            const status = live()?.state?.status;
+            if (status) return Boolean(status.ready);
+            try { return localStorage.getItem(READY_KEY) === "1"; } catch (_) { return false; }
+        });
+    }
+    (window.PlexoraGuideReady = window.PlexoraGuideReady || []).push((guide) => {
+        guide.anchors("*", {
+            // Set up, only while setup is needed (the footer's primary button is Preview after).
+            "segquant.setup": () => (live()?.state?.status && !live().state.status.ready
+                ? onPage(".sq-page-foot .sq-button.is-primary")() : null),
+            "segquant.model": onPage(".sq-model-row"),
+            "segquant.inputs": onPage(".sq-inputs"),
+            "segquant.find": onPage(".sq-find"),
+            "segquant.pixel": onPage(".sq-page-foot .sq-foot-meta"),
+            "segquant.preview-go": onPage(".sq-hero-button"),
+            "segquant.optimise": onPage(".sq-opt-go"),
+            // Run's Measure card: the one that holds "Intensity, position, size".
+            "segquant.measure": () => Array.from(document.querySelectorAll(".sq-page .sq-list"))
+                .find((list) => shown(list) && list.querySelector(".sq-switch-track")) || null,
+            "segquant.save": onPage(".sq-save"),
+            "segquant.run-go": onPage(".sq-page-foot .sq-button.is-primary"),
+            "segquant.result": onPage(".sq-hero"),
+            "segquant.editbar": "#sq_edit_bar",
+            "segquant.next": onPage(".sq-next"),
+        });
+    });
 })();

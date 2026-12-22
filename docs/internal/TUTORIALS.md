@@ -50,6 +50,9 @@ about:                                   # a tool's tutorial opens with this car
   picture: threshold                     # threshold|classifier|qc|regions|explorer|figure|video|transcripts|bins
   purpose: "What the tool is for, in one or two sentences."   # <= 320 characters
   notes: ["A note on using it well."]   # at most 4, each <= 200 characters
+video: {youtube: Nd2Mxzo80D4, seconds: 402, start: 264, thumbnail: gating.jpg}
+                                         # optional: the card plays it; `start` (seconds) points into a longer
+                                         # video; the thumbnail (640x360 .jpg) sits beside this YAML
 listed: false                            # optional: never in the browser or search (a helper started by code)
 end: quiet                               # optional: finishing opens nothing (default `list`: the tutorials list)
 stages:
@@ -173,9 +176,23 @@ teaching, the card says what to do.
 
 ## About cards and the first questions
 
-A tool's tutorial with `about:` opens with a centred card (what the tool is for, a picture, a few notes):
+A tool's tutorial with `about:` or `video:` opens with a centred card (its video, or else a picture; what
+the tool is for; a few tips folded under "Tips"):
 as the first-open offer (Show me how / Not now / Don't show again) and before a start from the browser,
-the tool menu or an entry button -- not on a resume. `core.tool-setup` (unlisted, `end: quiet`) walks a
+the tool menu or an entry button -- not on a resume, except from a compass, which always opens it.
+
+A video is the guide's own YouTube upload. Its thumbnail ships with Plexora (`GET /tutorials/<id>/thumbnail`),
+so nothing reaches YouTube until Play; the player is youtube-nocookie.com's, allowed by the website's CSP
+(`static_build.CSP`) and the desktop app's navigation guard (`desktop/src-tauri/src/windows.rs`). Adding a
+video to a tutorial, a plugin's included, needs only the `video:` line and the thumbnail. Compasses that open
+a card: each tool card's header, the channels card (`core.getting-started`), the home page's Guide and the
+import dialog (`core.import`); Help > Guided Tutorials has Watch on every row with a video.
+
+A tutorial with `video:` may leave out `stages`: a video with no in-app tour yet. Its
+card has no Show me how, its row has Watch only, a start (a compass, Plexora AI) shows the card, and no other
+tutorial may include it. The catalogue and `resolve` say `tour: false`. A tour is added later as `stages`.
+
+`core.tool-setup` (unlisted, `end: quiet`) walks a
 first-time user through the "Before this tool can open" form the first time it appears
 (`plexora:requirements-shown`), ends with it when the form is closed, and hands on to the tool and its own
 tutorial.
