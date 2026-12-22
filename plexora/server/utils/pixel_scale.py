@@ -138,7 +138,9 @@ def pixel_size(project) -> dict | None:
     if manual is not None:
         value = to_microns(manual["value"], manual["unit"])
         if value is not None:
-            return {"value": value, "unit": "µm", "source": "manual",
+            # The record's own source: a size the import read from the file
+            # and wrote into the project is still the file's, not typed.
+            return {"value": value, "unit": "µm", "source": manual["source"],
                     "raw": {"value": manual["value"], "unit": manual["unit"]}}
 
     if project.image.is_blank:

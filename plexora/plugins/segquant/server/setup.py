@@ -37,6 +37,12 @@ from pathlib import Path
 #: The first SCIMAP Pro with sm.im. Installed when this Python has none.
 MIN_SCIMAPPRO = "0.1.40"
 DEFAULT_MODEL = "instanseg-fluorescence"
+#: torch 2.16 no longer has `torch.jit.load`, through which SCIMAP Pro loads
+#: InstanSeg's TorchScript weights: a setup that took the newest torch
+#: finished, then every preview failed with "module 'torch.jit' has no
+#: attribute 'load'" (2026-12-21). Asked for beside the extra until SCIMAP
+#: Pro loads the weights without it.
+TORCH_CAP = "torch<2.16"
 STAGES = (
     ("install", "Install PyTorch and SCIMAP Pro's segmentation"),
     ("check", "Check that it loads"),
@@ -93,8 +99,8 @@ def requirements() -> list[str]:
     if _has_im_here():
         extra = _segment_extra()
         if extra:
-            return extra
-    return [f"scimappro[segment]>={MIN_SCIMAPPRO}"]
+            return [*extra, TORCH_CAP]
+    return [f"scimappro[segment]>={MIN_SCIMAPPRO}", TORCH_CAP]
 
 
 def pip_command(target: Path, specs: list[str]) -> list[str]:

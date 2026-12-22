@@ -229,7 +229,10 @@ def test_a_hover_names_the_cell_and_its_row_of_the_table(client):  # noqa: F811
     wait_mask(c, done["id"])
     cell = c.get(f"/plugins/segquant/api/edit/{done['id']}/cell?x={INSIDE_1[0]}&y={INSIDE_1[1]}").get_json()
     assert cell["id"] == 1 and cell["inTable"] is True
-    assert cell["area"] == 144 and abs(cell["x"] - 7.5) < 1 and abs(cell["y"] - 7.5) < 1
+    # The table's Area is in pixels (144 px², a 12 px square); the card shows µm² through
+    # the run's own pixel size (0.5 µm), never the pixel count under a µm² label.
+    assert cell["units"] == "um" and cell["area"] == 144 * 0.5 * 0.5
+    assert abs(cell["x"] - 7.5) < 1 and abs(cell["y"] - 7.5) < 1
     # Every cell has 1.0 in every marker: all tie at the middle, so the table's order stays.
     assert [name for name, _, _ in cell["markers"]] == done.get("markers", [n for n, _, _ in cell["markers"]])
     assert {place for _, _, place in cell["markers"]} <= {0.5}

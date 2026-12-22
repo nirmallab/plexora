@@ -581,6 +581,8 @@
             if (step === "measure") this.loadDatasetMasks();
             this.save();
             this.render();
+            // The previews are drawn on every step but Review and Measure.
+            this.overlay?.invalidate?.();
             // Corrections are on while Review shows (segquantEdit.js), off elsewhere.
             this.edit?.sync();
         }
@@ -1001,6 +1003,9 @@
             const g = opts.context;
             // While Fine-tune is open its boxes are what is drawn (segquantTrain.js).
             if (!g || this.train?.open) return;
+            // Review shows the run's own cells (and its corrections); a preview patch
+            // drawn over them reads as part of the result. Measure has no previews.
+            if (this.state.step === "review" || this.state.step === "measure") return;
             const current = this.previewKeySettings();
             const px = opts.px || 1;
             // While an Auto-optimise result is up, its area shows the trial
@@ -1250,6 +1255,10 @@
                 if (job.attached.state === "attached" && this.state.used !== job.id) {
                     this.state.used = job.id;
                     this.save();
+                    // Corrections were asked about when the run finished, before
+                    // it was added: ask again, or the page says "not in the
+                    // project" under "Added to this project" until a reload.
+                    this.edit?.load?.(true);
                     this.render();
                 }
                 return;
@@ -1262,6 +1271,7 @@
                     if (finished) {
                         this.state.step = "review";
                         this.save();
+                        this.overlay?.invalidate?.();
                     }
                     this.render();
                 } catch (_) { /* try again */ }

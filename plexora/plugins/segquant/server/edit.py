@@ -891,7 +891,15 @@ def cell_at(job_id: str, x: float, y: float) -> dict:
         return {"id": None}
     out = {"id": int(found["id"]), "box": found.get("box")}
     files = job.get("files") or {}
-    out["units"] = "px" if (files.get("pixel") or {}).get("units") == "px" else "um"
+    # The table's areas are in pixels (the preview's median is converted the same
+    # way, outlines.stats): in µm² only through the run's own micrometre size.
+    # Labelled µm² as they were, a 433 px² cell read as 433 µm² (filmed 2026-12-21).
+    pixel = files.get("pixel") or {}
+    try:
+        size = float(pixel.get("value")) if pixel.get("units") != "px" and pixel.get("value") else None
+    except (TypeError, ValueError):
+        size = None
+    out["units"] = "um" if size else "px"
     path = files.get("table")
     if not path or not os.path.exists(path):
         return out
@@ -907,6 +915,8 @@ def cell_at(job_id: str, x: float, y: float) -> dict:
         if column in table["columns"]:
             value = table["columns"][column][row]
             out[key] = float(value) if np.isfinite(value) else None
+            if size and key in ("area", "nucleusArea") and out[key] is not None:
+                out[key] = round(out[key] * size * size, 2)
     # Every marker, ranked by where this cell sits among the image's cells: with
     # 50 channels the card's first lines are what sets this cell apart, not the
     # table's first columns. The page shows the first few.
