@@ -1,0 +1,1 @@
+{"name": "10-capture", "url": "@APP@/sample_01", "ready": "window.__plexoraReady && window.__plexora?.viewerSidebar", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

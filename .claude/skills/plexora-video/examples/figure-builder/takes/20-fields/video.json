@@ -1,0 +1,1 @@
+{"name": "20-fields", "url": "@APP@/sample_01?tool=figure_builder", "ready": "window.__plexoraReady && window.__plexora?.viewerSidebar", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

@@ -1,0 +1,1 @@
+{"name": "60-label", "url": "@APP@/plugins/figure_builder/figure/@FIG@", "ready": "new Promise((r) => { const f = () => (document.querySelector('#fb_title') && document.querySelector('.fb-panel, .fb-bin-card img') ? setTimeout(r, 1500) : setTimeout(f, 200)); f(); })", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of the Figure Builder video.
+       ?part=p1      the opening: frames drawn on the tissue fly onto a page, which lays
+                     itself out as the figure the video builds (narration a01-a03)
+       ?part=result  the page the app exported, then a zoom into one panel (narration i01)
+       ?part=end     the closing line, then the logo card (narration z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and
+     sets every style, so the kit's recorder films it frame by frame like the app.
+     The data are real (make_assets.py): Sample_01's image in the three channels the app
+     takes show, and every cell's position and phenotype from its cell table; the result
+     part shows the page the app's own exporter wrote (prep.mjs page).
+     Motion language as in the other Plexora explainers: arrivals on
+     cubic-bezier(.22,1,.36,1), departures on (.4,0,1,1), moves in-out; no overshoot. -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  #vig { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(1300px 820px at 50% 52%, rgba(255,255,255,0.025), rgba(0,0,0,0) 60%),
+                radial-gradient(closest-side at 50% 50%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.6) 100%); }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 104px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .head { font-size: 44px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .tag { font-size: 22px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .mute { color: #9aa4ae; }
+  .note { font-size: 30px; font-weight: 400; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; padding: 12px 22px; border: 1.5px solid rgba(233,194,90,0.7); border-radius: 10px;
+    color: #eef1f4; white-space: nowrap; background: rgba(233,194,90,0.06); }
+  .ph { font-size: 30px; white-space: nowrap; color: #dfe5ec; }
+  .ph b { font-weight: 500; color: #ff6b6b; }
+  .ph em { font-style: normal; color: #eef1f4; font-weight: 500; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .slab { font-size: 24px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; color: #e9c25a; white-space: nowrap; }
+  .step { display: flex; align-items: center; gap: 14px; font-size: 34px; font-weight: 300; color: #eef1f4; white-space: nowrap; }
+  .step b { font-weight: 600; font-size: 20px; color: #0b0e13; background: #e9c25a; border-radius: 50%; width: 34px; height: 34px;
+    display: inline-flex; align-items: center; justify-content: center; }
+  .sep { width: 46px; height: 1.5px; background: rgba(233,194,90,0.55); }
+  .line2 { width: 1920px; text-align: center; font-size: 66px; font-weight: 300; letter-spacing: -0.015em; line-height: 1.3; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="vig"></div>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script src="../scenes-assets/page.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const part = new URLSearchParams(location.search).get("part") || "p1";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+const cx = document.getElementById("cv").getContext("2d");
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+const inout = (t, a, b, d = 0.5, o = 0.35) => dec(t, a, d) * (1 - acc(t, b, o));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+function title(lab, main) {
+  return add($(`<div class="ttl"><div class="lab"><i></i><span>${lab}</span><i></i></div><div class="main">${words(main)}</div></div>`));
+}
+function titleAt(el, t, t0, out) {
+  el.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, t0 - 0.15, 0.5)}px`; });
+  el.querySelector(".lab").style.opacity = String(dec(t, t0 - 0.1, 0.4) * (1 - acc(t, out)));
+  rise(el, t, t0, out);
+  put(el, 960, 520);
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const D = window.DATA;
+const T = {};
+
+
+
+// ================================ opening ===================================
+// Timed by the voice (takes/00-intro/storyboard.js places a01-a03 at the same times).
+const V = { a01: 0.4, a02: 5.0, a03: 10.6, out: 16.0 };
+const S = 2065;                                            // the image, px
+const SQ = { x: 150, y: 150, w: 780 };                     // where the image sits
+const PG = { x: 1190, y: 172, w: 520 };                    // the A4 page; px per mm below
+const MM = PG.w / 210, PH = 297 * MM;
+// The fields the app takes capture (ui.js FIELDS), image px: [x, y, w]
+const F = { whole: [0, 0, 2065], edge: [1460, 820, 560], stroma: [1140, 1140, 560], close: [1520, 910, 560] };   // close: take 30's frame, 560 px centred on (1800, 1190)
+// Top + 3 in mm on the page (10 mm margins, 3 mm gaps), as the app lays it out
+const SLOT = [[10, 10, 186], [10, 199, 60], [73, 199, 60], [136, 199, 60]];
+// [field, drawn at, with cell types, slot]: the capture ticked when the figure is made
+// (the newest, the close-up) arrives first and is A; the others follow as B-D
+const CAPS = [["whole", 5.3, false, 1], ["edge", 6.4, false, 2], ["stroma", 7.4, false, 3], ["close", 8.4, false, 0]];
+const onTissue = ([x, y, w]) => [SQ.x + x / S * SQ.w, SQ.y + y / S * SQ.w, w / S * SQ.w];
+const onPage = ([x, y, w]) => [PG.x + x * MM, PG.y + y * MM, w * MM];
+function crop(field, [X, Y, W], o, types) {
+  const [x, y, w] = F[field], k = T.img.naturalWidth / S;
+  cx.save(); cx.globalAlpha = o;
+  cx.drawImage(T.img, x * k, y * k, w * k, w * k, X, Y, W, W);
+  if (types) {                                             // Cell Explorer: CD8 T cells and the tumour
+    cx.beginPath(); cx.rect(X, Y, W, W); cx.clip();
+    for (const [u, v, t] of D.cells) {
+      const name = D.types[t].name;
+      if (name !== "CD8 T cell" && name !== "Epithelial") continue;
+      const px = (u * S - x) / w, py = (v * S - y) / w;
+      if (px < 0 || px > 1 || py < 0 || py > 1) continue;
+      cx.globalAlpha = o * 0.85; cx.fillStyle = D.types[t].color;
+      cx.beginPath(); cx.arc(X + px * W, Y + py * W, Math.max(1.6, W / 70), 0, Math.PI * 2); cx.fill();
+    }
+  }
+  cx.restore();
+}
+function frameBox([X, Y, W], e, o) {                       // a gold frame drawing itself
+  if (o <= 0 || e <= 0) return;
+  cx.save(); cx.globalAlpha = o; cx.strokeStyle = "#e9c25a"; cx.lineWidth = 2.5;
+  const per = 4 * W; cx.setLineDash([per * e, per]); cx.strokeRect(X, Y, W, W); cx.restore();
+}
+function buildP1() {
+  T.ttl = title("Plexora · Tools", "Figure Builder");
+  T.letters = ["A", "B", "C", "D"].map((l) => lbl("tag", l));
+  T.letters.forEach((l) => { l.style.cssText += ";font-size:15px;color:#fff;letter-spacing:0;font-weight:700"; });
+  T.chlab = lbl("tag", '<span style="color:#7f9ad6">Hoechst</span><br><span style="color:#2ee86b">Pan-CK</span><br><span style="color:#ff5050">CD8a</span>');
+  T.chlab.style.cssText += ";font-size:11px;letter-spacing:0.04em;line-height:1.25;font-weight:600;text-transform:none";
+  T.heading = lbl("tag", "CD8 T cells at the tumour edge");
+  T.heading.style.cssText += ";font-size:19px;color:#111;letter-spacing:0;text-transform:none;font-weight:600";
+  T.steps = ["Capture", "Arrange", "Label", "Export"].map((w, i) => lbl("step", `<b>${i + 1}</b>${w}`));
+  T.seps = [0, 1, 2].map(() => lbl("sep", ""));
+}
+function p1(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  titleAt(T.ttl, t, 0.3, 4.3);
+  const out = 1 - acc(t, V.out - 0.8, 0.8);
+  const lift = mov(t, V.a03 - 0.2, 0.9);                   // the scene rises to make room for the steps
+  cx.save(); cx.translate(0, -60 * lift);
+  // the tissue, and the frames drawn on it
+  const [tx, ty, tw] = [SQ.x, SQ.y, SQ.w], ti = dec(t, 4.5, 0.9) * out;
+  cx.globalAlpha = ti; cx.drawImage(T.img, tx, ty, tw, tw); cx.globalAlpha = 1;
+  cx.strokeStyle = `rgba(255,255,255,${0.1 * ti})`; cx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, tw - 1);
+  // the page
+  const po = dec(t, 4.9, 0.7) * out;
+  cx.save(); cx.globalAlpha = po; cx.fillStyle = "#fbfbfa";
+  cx.shadowColor = "rgba(0,0,0,0.45)"; cx.shadowBlur = 40; cx.shadowOffsetY = 12;
+  cx.fillRect(PG.x, PG.y + (1 - po) * 24, PG.w, PH); cx.restore();
+  CAPS.forEach(([field, t0, types, slot]) => {
+    const src = onTissue(F[field]), dst = onPage(SLOT[slot]);
+    // drawn on the tissue, a beat, then carried onto its slot
+    const draw = dec(t, t0, 0.45), fly = mov(t, t0 + 0.6, 0.85);
+    const onT = (1 - acc(t, t0 + 0.55, 0.25)) * out;
+    if (field !== "whole") frameBox(src.map((v, k) => (k < 2 ? v + 1 : v - 2)), draw, onT);
+    else frameBox([src[0] + 6, src[1] + 6, src[2] - 12], draw, onT);
+    if (t < t0 + 0.6) return;
+    const r = src.map((v, k) => L(v, dst[k], fly));
+    if (fly < 1) {                                          // in flight: a light shadow under it
+      cx.save(); cx.shadowColor = "rgba(0,0,0,0.5)"; cx.shadowBlur = 24; cx.fillStyle = "#000";
+      cx.globalAlpha = out; cx.fillRect(r[0], r[1], r[2], r[2]); cx.restore();
+    }
+    crop(field, r, out, types);
+  });
+  cx.restore();
+  // the page's furniture, in page px (moves with the lift)
+  const fur = dec(t, 9.3, 0.5) * out, dy = -60 * lift;
+  T.letters.forEach((el, i) => {
+    const [x, y] = onPage(SLOT[i]);
+    put(el, x + 7, y + 6 + dy, { o: dec(t, 9.3 + i * 0.08, 0.4) * out, ax: 0, ay: 0 });
+  });
+  put(T.chlab, onPage(SLOT[0])[0] + 7, onPage(SLOT[0])[1] + 28 + dy, { o: dec(t, 9.7, 0.4) * out, ax: 0, ay: 0 });
+  cx.save(); cx.translate(0, dy); cx.globalAlpha = fur; cx.fillStyle = "#fff";
+  SLOT.forEach((s, i) => {                                 // scale bars, 50 um, from the pixel size (0.325 um/px)
+    const [x, y, w] = onPage(s), field = F[CAPS.find((c) => c[3] === i)[0]], bar = (50 / 0.325) / field[2] * w;
+    const e = dec(t, 9.6 + i * 0.08, 0.5);
+    cx.fillRect(x + w - 8 - bar * e, y + w - 9, bar * e, 2.5);
+  });
+  cx.restore();
+  put(T.heading, PG.x + 10 * MM, PG.y + 272 * MM + dy, { o: dec(t, 10.0, 0.5) * out, ax: 0, ay: 0.5 });
+  // the four steps, across the bottom, as a03 names them
+  const sx = [520, 800, 1080, 1340], at = [10.7, 11.6, 12.4, 13.0];
+  const total = 1360, x0 = 960 - total / 2;
+  T.steps.forEach((el, i) => {
+    const e = dec(t, at[i], 0.5);
+    put(el, x0 + i * 372, 990 + (1 - e) * 14, { o: e * out, ax: 0, ay: 0.5 });
+  });
+  T.seps.forEach((el, i) => put(el, x0 + i * 372 + 268, 990, { o: dec(t, at[i + 1] - 0.15, 0.4) * out, ax: 0, ay: 0.5 }));
+}
+
+// ================================ result ===================================
+// The page the app exported (prep.mjs page: a PNG at 300 DPI and where each panel is),
+// whole; then into panel C (the tumour edge: 560 source px printed ~710 px wide, so cells,
+// not dots) to 1:1. i01 at 0.5.
+function buildResult() {
+  T.tag = lbl("slab", "Exported · 300 DPI");
+  T.zoom = lbl("slab", "");
+  T.zoom.style.color = "#dfe5ec";
+  for (const el of [T.tag, T.zoom]) Object.assign(el.style, {   // they sit over the page once it fills the screen
+    padding: "10px 16px", borderRadius: "10px", background: "rgba(9, 13, 20, 0.82)" });
+}
+function result(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  const P = window.PAGE, pw = T.page.naturalWidth, ph = T.page.naturalHeight;
+  const fitH = 960, s0 = fitH / ph;                         // screen px per page px, whole page
+  const b = P.panels.find((p) => p.letter === "C") || P.panels[2];
+  const k = pw / P.w_mm;                                    // page px per mm
+  const bx = (b.x_mm + b.w_mm / 2) * k, by = (b.y_mm + b.h_mm / 2) * k;
+  const s1 = 1;                    // to 1:1: one screen pixel per exported pixel, no further (B is ~710 px)
+  const z = mov(t, 3.2, 4.2);
+  const sc = Math.exp(L(Math.log(s0), Math.log(s1), z));
+  const cxp = L(pw / 2, bx, z), cyp = L(ph / 2, by, z);
+  const o = dec(t, 0.2, 0.8) * (1 - acc(t, 10.2, 0.8));
+  cx.save(); cx.globalAlpha = o;
+  cx.shadowColor = "rgba(0,0,0,0.5)"; cx.shadowBlur = 50 * (1 - z); cx.shadowOffsetY = 14 * (1 - z);
+  cx.imageSmoothingQuality = "high";
+  cx.drawImage(T.page, 960 - cxp * sc, 540 - cyp * sc, pw * sc, ph * sc);
+  cx.restore();
+  put(T.tag, 70, 60, { o: dec(t, 0.6, 0.5) * (1 - acc(t, 10.0, 0.5)), ax: 0, ay: 0.5 });
+  // how many exported pixels each screen pixel shows, as it goes in
+  const r = 1 / sc;
+  T.zoom.textContent = r > 1.05 ? `1 screen px = ${r.toFixed(1)} page px` : "1 screen px = 1 page px";   // r ends at 1
+  put(T.zoom, 1850, 60, { o: dec(t, 3.4, 0.5) * (1 - acc(t, 10.0, 0.5)), ax: 1, ay: 0.5 });
+}
+
+// ================================ end ===================================
+// z01 at 0.4
+function buildEnd() {
+  T.l1 = lbl("line2", words("Capture, arrange, label, export."));
+  T.l2 = lbl("line2", words("From the image to the page."));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  put(T.l1, 960, 470); rise(T.l1, t, 0.4, 4.9);
+  put(T.l2, 960, 570); rise(T.l2, t, 2.2, 5.0);
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 5.6, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 5.8);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 6.5, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 6.75);
+}
+
+// the vignette darkens the corners; over a white page it reads as a grey stain
+if (part !== "end") document.getElementById("vig").style.display = "none";
+const B = { p1: buildP1, result: buildResult, end: buildEnd }[part], R = { p1, result, end }[part];
+T.img = new Image(); T.img.src = A + "tissue.jpg";
+T.page = new Image(); T.page.src = part === "result" ? A + "page.png" : A + "tissue.jpg";
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images, T.img, T.page].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+window.SCENE_LEN = { p1: 16, result: 11, end: 10 }[part];
+</script>
+</body></html>

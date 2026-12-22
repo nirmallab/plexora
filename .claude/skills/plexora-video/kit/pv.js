@@ -65,7 +65,7 @@
 
   // ---- storyboard -------------------------------------------------------------------
   let S = null;
-  const st = { cur: [1300, 720], cursorOn: false, cursorFade: null, move: null, clickAt: -1, typing: null,
+  const st = { cur: [1300, 720], caps: [], cursorOn: false, cursorFade: null, move: null, clickAt: -1, typing: null,
                rings: [], ripples: [], win: null, firedUpTo: -1, hold: null, held: [], lastN: 0, swaps: {} };
 
   function story(def) {
@@ -122,7 +122,7 @@
   // zoom with it). #pv-out is a 1920x1080 box laid over the current crop and
   // scaled by 1/zoom, so everything in it is in OUTPUT pixels: captions, HUD,
   // title, end card and fades stay put whatever the screen camera does.
-  let pageL, outL, cursor, dim, black, cap, hud, title, endc, stepEl, stepShown = null;
+  let pageL, outL, cursor, dim, black, cap, hud, title, endc, stepEl, stepShown = null, capsEl;
   const rings = [], ripples = [];
   const div = (id, cls, parent, html = "") => {
     const d = document.createElement("div");
@@ -152,6 +152,7 @@
     if (S.titleCard) title = card(outL, "pv-title", S.titleCard);
     if (S.endCard) endc = card(outL, "pv-end", S.endCard);
     if (S.stepCards) stepEl = div("pv-step", null, outL);
+    capsEl = div("pv-keycap", null, outL);
     black = div("pv-black", null, outL);
     // The app's dialogs open with showModal(), which puts them in the browser's
     // top layer, above every z-index: the cursor went behind them. Both layers
@@ -230,7 +231,7 @@
       case "down": st.clickAt = n; st.ripples.push({ n0: n, r: pressedRect() }); out.down = true; break;
       case "up": out.up = true; break;
       case "type": st.typing = { text: c.text, n0: n, cps: c.cps || 15, sent: 0 }; break;
-      case "key": out.key = c.key; break;                       // e.g. "Enter", "Escape"
+      case "key": out.key = c.key; if (c.cap) st.caps.push({ label: c.cap, n0: n }); break;   // e.g. "Enter"; cap: show a keycap
       case "files": out.files = { sel: c.sel, paths: c.paths }; break;   // <input type=file>: no native dialog
       case "ring": st.rings.push({ sel: c.sel, n0: n, n1: n + F(c.dur ?? 1.6), focus: c.focus ?? true }); break;
       case "call": { const r = c.fn(h, n); if (r && typeof r.then === "function") out.pending.push(r); break; }
@@ -338,6 +339,7 @@
     if (tc && tc.dim) dv = Math.min(track([[tc.at, 0.8, 0, tc.dim]], s, 0), tc.dim * (1 - clamp01((s - (tc.at + tc.dur)) / 0.8)));
     if (ec) dv = Math.max(dv, track([[ec.at - 0.6, 1.4, 0, ec.dim ?? 0.84]], s, 0));
     dv = Math.max(dv, paintStep(s));
+    paintCaps(n);
     dim.style.opacity = String(dv);
     black.style.opacity = String(track([[0, S.fadeIn, 1, 0], [S.duration - S.fadeOut, S.fadeOut, 0, 1]], s, 1));
   }
@@ -376,8 +378,12 @@
     const H_ = S.hud;
     if (!H_) { hud.style.opacity = "0"; return; }
     const vis = clamp01((s - H_.from) / 0.5) * (1 - clamp01((s - H_.to) / 0.6));
-    hud.style.opacity = String(vis);
-    if (vis <= 0) return;
+    // hud.off: [[t0, t1], ...] spans where it fades out of the way of a close-up
+    const away = (H_.off || []).reduce((m, [a, b]) => Math.max(m, clamp01((s - a) / 0.4) * (1 - clamp01((s - b) / 0.4))), 0);
+    const vis2 = vis * (1 - away);
+    hud.style.opacity = String(vis2);
+    hud.classList.toggle("bl", H_.at === "bottom-left");
+    if (vis2 <= 0) return;
     let idx = -1;
     (H_.chapters || []).forEach(([t], i) => { if (s >= t) idx = i; });
     const name = idx >= 0 ? H_.chapters[idx][1] : (H_.idle || "");
@@ -394,6 +400,27 @@
     const tEl = hud.querySelector(".h-time");
     if (H_.clock) tEl.textContent = fmt(clockAt(H_.clock, s));
     tEl.style.display = hud.querySelector(".h-tsep").style.display = H_.clock ? "" : "none";
+  }
+
+  // Keycap: a key cue with `cap: "C"` shows the key, bottom centre above the
+  // caption, for 1.3 s: it rises in, presses down once, and fades. Later ones
+  // replace earlier ones.
+  function paintCaps(n) {
+    const c = st.caps.length ? st.caps[st.caps.length - 1] : null;
+    const u = c ? (n - c.n0) / FPS : 99;
+    if (!c || u > 1.3) { capsEl.style.opacity = "0"; return; }
+    if (capsEl.dataset.label !== c.label) {
+      capsEl.dataset.label = c.label;
+      capsEl.innerHTML = c.label.split("+").map((k) => `<kbd>${k}</kbd>`).join("<span>+</span>");
+    }
+    const inE = decel(clamp01(u / 0.18)), outE = accel(clamp01((u - 1.0) / 0.3));
+    const press = Math.sin(Math.PI * clamp01((u - 0.12) / 0.2));
+    capsEl.style.opacity = String(inE * (1 - outE));
+    capsEl.style.transform = `translateX(-50%) translateY(${(1 - inE) * 10}px)`;
+    for (const k of capsEl.querySelectorAll("kbd")) {
+      k.style.transform = `translateY(${press * 3}px)`;
+      k.style.boxShadow = `0 ${4 - press * 3}px 0 rgba(255,255,255,0.18)`;
+    }
   }
 
   // Step card: stepCards: [[at, dur, label, text]], e.g. [0, 2.2, "Step 2", "Open an image"].

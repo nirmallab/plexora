@@ -251,11 +251,11 @@ then lay the timeline on `vo/durations.json`.
 | `setup(h)` | async, before frame 0, not filmed: opening channels, tool, state. `h = {X, sb, vc, iv, osd, ctrl}` |
 | `screenPoses`, `screenCam` | `{NAME: [cx, cy, zoom]}` in page px (`F` = full window is built in); keys `[[t, "NAME"], ...]` -- hold = two keys on the same pose |
 | `imagePoses`, `imageCam` | `{name: [cx, cy, visibleWidth]}` in full-res image px; keys `[[t, "name", bump?]]`; bump ≈ 3 for flights across empty slide |
-| `cues` | `[[t, cue]]`, fired once in order: `cursor {show}`, `move {to: sel|fn (an element, or a page point [x, y])|[x,y], dur}`, `click`, `down` / `up` (a real drag: press where the cursor is, carry it with a `move`, release), `type {text, cps}`, `key {key}`, `files {sel, paths}`, `press` (the click shown, not sent), `ring {sel, dur, focus?}`, `channels {list:[[name,color,[lo,hi]]]}`, `windows {slots:{k:[lo,hi]}, dur, from?}`, `wait {until, label, max}`, `call {fn(h, n)}` (may return a promise; it is counted, never awaited) |
+| `cues` | `[[t, cue]]`, fired once in order: `cursor {show}`, `move {to: sel|fn (an element, or a page point [x, y])|[x,y], dur}`, `click`, `down` / `up` (a real drag: press where the cursor is, carry it with a `move`, release), `type {text, cps}`, `key {key, cap?}` (`cap`: show the key as a keycap, e.g. "C" or "⌘+A"), `files {sel, paths}`, `press` (the click shown, not sent), `ring {sel, dur, focus?}`, `channels {list:[[name,color,[lo,hi]]]}`, `windows {slots:{k:[lo,hi]}, dur, from?}`, `wait {until, label, max}`, `call {fn(h, n)}` (may return a promise; it is counted, never awaited) |
 | `PV.tap(t, sel, {move, pause, ring, count, press})` | spread into `cues`: move, pause, click (or `press`), with the focus ring on by default; `count: 2` double-clicks |
 | `tracks(s, n, h, out)` | anything continuous the kit does not do (a gate slider sweep) -- a pure function of time |
 | `captions` | `[[t0, t1, text or fn(state), stepLabel?]]` |
-| `hud` | `{label, from, to, chapters:[[t, name]], total?, progress?(s), clock?:{start, end, seconds} or {segments:[[videoT, realS], ...]}}` -- the clock maps video time onto real time, so its last number is true; `segments` keeps it true at every key (a compressed bulk beat) |
+| `hud` | `{label, from, to, chapters:[[t, name]], total?, progress?(s), at?: "bottom-left" (when the app holds the top right), off?: [[t0, t1]] (fades out of a close-up's way), clock?:{start, end, seconds} or {segments:[[videoT, realS], ...]}}` -- the clock maps video time onto real time, so its last number is true; `segments` keeps it true at every key (a compressed bulk beat) |
 | `titleCard`, `endCard` | `{at, dur?, dim?, brand, main, sub?, stats?:[[value, label, "int"|"time"]]}` |
 | `stepCards` | `[[at, dur, label, text]]`, e.g. `[0, 2.3, "Step 2", "Open an image"]`: the step card over the dimmed scene. Put the step's narration line at `at + 0.3` |
 | `voice`, `sfx` | soundtrack only (the recorder ignores them; section 7a): `[[t, "v01"], ...]` narration line ids; `[[t, "reveal_exclude"|"reveal_warn"|"reveal_all"|"card"|"done"|"end"], ...]` |
@@ -405,3 +405,8 @@ short temp path (or set `PV_ESPEAK_DATA`).
   short voice sample (4 voices, one line each) before the first draft.
 - Captions over a hover card collide: drop the caption for that beat;
   the voice carries it.
+- **A recorded drag on the image can lose OpenSeadragon's pointer capture**
+  (the same storyboard drew in one draft and left a 1 px dot in the next).
+  After the press, capture for the viewer's `innerTracker.element` only when
+  nothing took the pointer; an app element that captured it itself (a frame
+  being moved) must keep it. See `drag()` in `examples/figure-builder/ui.js`.
