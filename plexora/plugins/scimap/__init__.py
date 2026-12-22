@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261222_contrast_row"
+VERSION = "20261222_sample_details"
 
 
 def _blueprint():

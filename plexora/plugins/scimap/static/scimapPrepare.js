@@ -331,9 +331,13 @@ window.ScimapPrepare = (function () {
             edit = button("Edit data settings", { kind: "quiet", icon: "sliders", onclick: () => window.ScimapSettings.open(ws, {}) });
             edit.setAttribute("data-tooltip", "Positions, image matching and unmeasured values, without preparing again");
         }
+        // The sample details sheet stays reachable once the data is prepared (owner, 2026-12-22): the same
+        // way in as Compare groups' "Add sample details" fix, the setup's Data step with the sheet open.
+        const samples = button("Sample details", { kind: "quiet", icon: "list", onclick: () => ctx.openSetup("samples") });
+        samples.setAttribute("data-tooltip", "Condition, patient or any detail per image, without preparing again");
         const card = ctx.view.data_card ? dataCard(cell, ctx, ctx.view.data_card) : null;
         return [h("div.sm-prep-done", null, card, facts, checks, reading ? readingCard(cell, ctx, reading) : null),
-            window.ScimapCells.stepBar(cell, ctx, { quiet: edit ? [edit] : null, next: false, skip: false })];
+            window.ScimapCells.stepBar(cell, ctx, { quiet: [samples].concat(edit ? [edit] : []), next: false, skip: false })];
     }
 
     // -- "Here is your data" (server/datacard.py, mock-up M8) ----------------

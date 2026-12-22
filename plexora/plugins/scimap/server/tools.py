@@ -1586,15 +1586,80 @@ def column_roles(document, work) -> dict:
 
 
 def sample_columns(document) -> list:
-    """The sample metadata columns of the notebook's data, with at least one value."""
+    """The sample metadata columns of the notebook's data, with at least one value: the sample details' own,
+    then the data's columns that hold one value per image (`image_level_columns`)."""
     try:
         from plexora.plugins.scimap.server import samples
 
         table = samples.get(document.get("context") or {}) or {}
     except Exception:  # noqa: BLE001 -- no context, no table
-        return []
+        table = {}
     rows = table.get("rows") or {}
-    return [c for c in table.get("columns") or [] if any((r or {}).get(c) for r in rows.values())]
+    named = [c for c in table.get("columns") or [] if any((r or {}).get(c) for r in rows.values())]
+    return named + [c for c in image_level_columns(document) if c not in named]
+
+
+#: `{(path, mtime, image column, made): {column: {image: value}}}`, the last few working files read.
+_IMAGE_LEVEL: dict = {}
+
+
+def image_level_columns(document) -> dict:
+    """`{column: {image: value}}`: the categorical columns that came with the data (no step wrote them) holding
+    one value per image and two values or more across the images -- a condition or patient the person brought
+    in their own table. Sample columns as the sample details' are, so Compare groups and the other sample
+    steps offer them without the details being typed again (the user, 2026-12-22)."""
+    import os
+
+    work = (document or {}).get("working") or {}
+    path = work.get("path")
+    if not path:
+        return {}
+    image = work.get("image_column") or "imageid"
+    made = set()
+    for cell in (document or {}).get("cells") or []:
+        run = cell.get("run") or {}
+        for each in (run, run.get("previous") or {}):
+            if (each.get("effective") or {}).get("label"):
+                made.add(each["effective"]["label"])
+            for spec in each.get("outputs") or []:
+                kind, _, name = str(spec).partition(":")
+                if kind == "obs":
+                    made.add(name)
+    try:
+        key = (str(path), os.stat(path).st_mtime_ns, image, tuple(sorted(made)))
+    except OSError:
+        return {}
+    if key in _IMAGE_LEVEL:
+        return _IMAGE_LEVEL[key]
+    found = {}
+    try:
+        from plexora.plugins.scimap.server import working
+
+        info = working.describe(path, image_column=image)
+        n_images = len(info.get("images") or ())
+        names = [c["name"] for c in info.get("columns") or []
+                 if c.get("kind") == "category" and c["name"] != image and c["name"] not in made
+                 and 2 <= int(c.get("n") or 0) <= max(n_images, 2)]
+        if names and n_images >= 2:
+            frame = working.obs_columns(path, [image, *names])
+            if image in frame.columns:
+                keys = frame[image].astype(str)
+                for name in names:
+                    if name not in frame.columns:
+                        continue
+                    values = frame[name].astype(str).where(frame[name].notna(), "")
+                    per = values.groupby(keys, observed=True).nunique()
+                    if len(per) and int(per.max()) == 1:
+                        first = values.groupby(keys, observed=True).first()
+                        mapping = {str(k): str(v) for k, v in first.items() if str(v) not in ("", "nan")}
+                        if len(set(mapping.values())) >= 2:
+                            found[str(name)] = mapping
+    except Exception:  # noqa: BLE001 -- a guess at roles never stops the page
+        found = {}
+    if len(_IMAGE_LEVEL) > 8:
+        _IMAGE_LEVEL.clear()
+    _IMAGE_LEVEL[key] = found
+    return found
 
 
 #: Samples each group needs before Compare groups tests it (SCIMAP Pro's own
@@ -1605,12 +1670,7 @@ MIN_SAMPLES = 3
 def too_few_samples(document, columns) -> str:
     """Why no sample column can be compared yet, or "" when one can: each of
     two groups or more needs MIN_SAMPLES images."""
-    try:
-        from plexora.plugins.scimap.server import samples
-
-        rows = (samples.get(document.get("context") or {}) or {}).get("rows") or {}
-    except Exception:  # noqa: BLE001
-        return ""
+    rows = _sample_rows(document)
     worst = None
     tallies = []
     for column in columns:
@@ -3932,12 +3992,24 @@ def unpinned_use(cell) -> str | None:
 
 
 def _sample_rows(document) -> dict:
+    """`{image: {column: value}}`: the sample details, with the data's own per-image columns
+    (`image_level_columns`) where the details leave them blank."""
     try:
         from plexora.plugins.scimap.server import samples
 
-        return (samples.get(document.get("context") or {}) or {}).get("rows") or {}
+        rows = (samples.get(document.get("context") or {}) or {}).get("rows") or {}
     except Exception:  # noqa: BLE001 -- no context, no table
-        return {}
+        rows = {}
+    level = image_level_columns(document)
+    if not level:
+        return rows
+    merged = {k: dict(v or {}) for k, v in rows.items()}
+    for column, per in level.items():
+        for img, value in per.items():
+            row = merged.setdefault(str(img), {})
+            if not str(row.get(column) or "").strip():
+                row[column] = value
+    return merged
 
 
 #: Sample columns named for the unit of replication, not a condition.
