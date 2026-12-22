@@ -484,6 +484,38 @@ def test_a_z_stack_view_is_not_reported_as_an_unrendered_overlay(figure):
     assert "plane z 3" in text
 
 
+def test_core_centroid_dots_are_not_reported_as_an_unrendered_overlay(figure):
+    """The stack keeps `__centroids__` visible whatever the cell display shows;
+    reported from there, every panel's export dialog named an internal id,
+    even for a panel captured with no cells drawn."""
+    document = repository.load(figure)
+    panel = document["panels"]["pnl_1"]
+    panel["scene"]["core_overlays"] = {
+        "cell_layers": [{"name": "Sample", "mode": "none", "visible": True}],
+        "layers": [{"id": "__image__", "visible": True},
+                   {"id": "__centroids__", "visible": True}]}
+    with render.SourceImage("demo") as source:
+        report = render.panel_report(source, panel["scene"], 40, 300)
+    assert report["missing_overlays"] == []
+
+
+def test_core_mask_layer_is_not_reported_as_an_unrendered_overlay(figure):
+    """`__mask__` stays visible in the stack with the cell display off, so a
+    panel with no cells drawn named it in the export dialog; with a tool
+    colouring the cells it was listed again beside the tool's own name."""
+    document = repository.load(figure)
+    panel = document["panels"]["pnl_1"]
+    stack = [{"id": "__image__", "visible": True}, {"id": "__mask__", "visible": True}]
+    panel["scene"]["core_overlays"] = {
+        "cell_layers": [{"name": "Sample", "mode": "none", "visible": True}], "layers": stack}
+    with render.SourceImage("demo") as source:
+        assert render.panel_report(source, panel["scene"], 40, 300)["missing_overlays"] == []
+    panel["scene"]["plugins"] = {"cell_explorer": {"version": "2", "state": {}}}
+    with render.SourceImage("demo") as source:
+        report = render.panel_report(source, panel["scene"], 40, 300)
+    assert report["missing_overlays"] == ["cell_explorer"]
+
+
 def test_the_provenance_page_states_every_panel_it_could_not_draw_faithfully(figure):
     """Missing sources, stale planes and 3-D panels taken from the viewer's
     picture are export warnings; the page appended to the PDF said none of it.

@@ -243,8 +243,12 @@ def panel_report(source, scene, width_mm, dpi):
     for layer in core.get("layers") or []:
         if not layer.get("visible") or layer.get("id") == "__image__":
             continue
-        # The mask already arrives through cell_layers, under the plugin's name.
-        if layer.get("id") == "__mask__" and overlays:
+        # Core's mask and centroid dots are the cell display (Outlines, Filled,
+        # Centroids), which cell_layers above reports when it is on, and a
+        # tool colouring the cells reports under its own name below. The stack
+        # keeps both layers visible whatever the mode, so read here they named
+        # an internal id for a panel that showed no cells at all.
+        if layer.get("id") in ("__mask__", "__centroids__"):
             continue
         overlays.append(layer.get("label") or layer.get("id"))
     # Not `volume`: that is core's record of which plane or projection of a

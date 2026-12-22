@@ -274,13 +274,30 @@ def _panel_furniture(document, panel, index, label_style, style):
     out = []
 
     label = panel["label"]["text"] if not panel["label"]["auto"] else label_for(index, label_style)
+    reserved = {}
     if panel["label"]["visible"] and label:
         out.extend(_panel_letter(panel["label"], label, place, style, family))
+        reserved = letter_room(panel["label"], style)
 
     out.extend(_scalebar_instructions(document, panel, place, style, family))
     out.extend(_colorbar_instructions(panel, place, style, family))
-    out.extend(_panel_label_instructions(panel, place, style, family))
+    out.extend(_panel_label_instructions(panel, place, style, family, reserved))
     return out
+
+
+def letter_room(own, style):
+    """{corner: mm} the panel's letter takes from the captions sent to its corner.
+
+    Captions stack in a corner one line apart; the letter is the first line of
+    its corner, so captions there start below it (above it at the bottom). With
+    no room kept, "Add channel labels" wrote "Hoechst" straight through the "A"
+    in the default top-left corner, on the canvas and in every export.
+    `FigureCanvas.letterRoom` is the mirror.
+    """
+    size_pt = own.get("size_pt") or style["label_size_pt"]
+    pad = LETTER_GROUND_PAD_MM if own.get("background") else 0.0
+    height = size_pt * textmetrics.MM_PER_PT + 2 * pad
+    return {own.get("position") or "top_left": height + PANEL_LABEL_GAP_MM}
 
 
 #: The padding round a panel letter's ground, when it has one.
@@ -572,7 +589,7 @@ def _ramp(colour, stops):
     return out
 
 
-def _panel_label_instructions(panel, place, style, family):
+def _panel_label_instructions(panel, place, style, family, reserved=None):
     """The free captions a user has put on the image.
 
     Two sent to the same corner STACK, one line apart, in storage order. They
@@ -584,10 +601,11 @@ def _panel_label_instructions(panel, place, style, family):
 
     Bottom anchors stack UPWARD so the first caption stays exactly where a lone
     one would sit and the block grows into the panel rather than off its edge.
-    `FigureCanvas.panelLabelsMarkup` is the mirror.
+    `reserved` is room already taken in a corner (the panel's letter:
+    `letter_room`). `FigureCanvas.panelLabelsMarkup` is the mirror.
     """
     out = []
-    used = {}
+    used = dict(reserved or {})
     for entry in panel.get("labels") or []:
         if not entry["text"]:
             continue

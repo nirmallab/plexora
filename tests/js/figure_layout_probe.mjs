@@ -732,6 +732,25 @@ check("by the same distance either way",
     Math.round((stacked[1] - stacked[0]) * 1000),
     Math.round((stacked[2] - stacked[3]) * 1000));
 
+// The letter is the first line of its corner: channel labels go top-left by
+// default, where the "A" is, and wrote straight through it. With the letter's
+// room kept (`FigureCanvas.letterRoom`, `compose.letter_room`), a caption there
+// starts below it, and one in another corner does not move.
+const lettered = run(`
+    const panel = canvas.state.document.panels.pnl_b;
+    const style = canvas.state.document.settings.style;
+    panel.labels = ${JSON.stringify(stackFixture.slice(0, 1))};
+    const tops = (reserved) => Array.from(canvas.panelLabelsMarkup(panel, panel.placement, reserved)
+        .matchAll(/top:(-?[0-9.]+)px/g)).map((m) => Number(m[1]));
+    const room = FigureCanvas.letterRoom({ position: "top_left" }, style);
+    return { bare: tops(null)[0], lettered: tops(room)[0],
+             elsewhere: tops(FigureCanvas.letterRoom({ position: "top_right" }, style))[0],
+             room: room.top_left, gap: canvas.toPx(room.top_left) };
+`);
+check("a caption in the letter's corner starts below the letter",
+    Math.round((lettered.lettered - lettered.bare) * 1000), Math.round(lettered.gap * 1000));
+check("a letter in another corner does not move it", lettered.elsewhere, lettered.bare);
+
 // -- landing a tray panel does not select it -------------------------------
 //
 // It used to. `placePanels` ended with `select(...)`, which looks helpful and

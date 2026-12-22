@@ -342,18 +342,21 @@ class FigureCaptureBinGrid {
         return Array.isArray(capture && capture.used_in) && capture.used_in.length > 0;
     }
 
-    /** The figure's own images, shown under "Previously used" only: being in
-     *  the figure, they have been used. */
+    /** The figure's own images. Those off the page are waiting to be placed,
+     *  so they show in the default list too: captures sent here from the
+     *  viewer arrive as the figure's own images, and hiding them behind
+     *  "Previously used" left the page and the list both empty. "Previously
+     *  used" adds a search's matches on the page. */
     shownExtras() {
         if (this.byPlacement) {
             return this.extras.filter((item) => Boolean(item.placed) === this.showUsed);
         }
-        return this.showUsed ? this.extras : [];
+        return this.showUsed ? this.extras : this.extras.filter((item) => !item.placed);
     }
 
     shownTotal() {
         if (this.byPlacement) return this.showUsed ? this.extrasSplit.on : this.extrasSplit.off;
-        return this.showUsed ? this.extrasTotal : 0;
+        return this.extrasTotal;
     }
 
     /** The figure's own images for this grid (see `extras`). A ticked one

@@ -656,7 +656,8 @@ class FigureCanvas {
             ${this.borderMarkup(panel)}
             ${this.scaleBarMarkup(panel, source, place)}
             ${this.colorBarMarkup(panel, place)}
-            ${this.panelLabelsMarkup(panel, place)}
+            ${this.panelLabelsMarkup(panel, place, panel.label.visible && label
+                ? FigureCanvas.letterRoom(panel.label, this.state.document.settings.style) : null)}
             ${panel.label.visible && label ? this.panelLetterMarkup(panel.label, label, place) : ""}
             ${status !== "ok"
                 ? `<span class="fb-panel-badge fb-panel-badge-${status}"
@@ -1055,12 +1056,12 @@ class FigureCanvas {
      * always did and the block grows into the panel rather than off its edge.
      * `compose._panel_label_instructions` is the mirror, gap for gap.
      */
-    panelLabelsMarkup(panel, place) {
+    panelLabelsMarkup(panel, place, reserved = null) {
         const entries = panel.labels || [];
         if (!entries.length) return "";
         const style = this.state.document.settings.style;
         const local = FigureCanvas.localPlace(place);
-        const used = new Map();
+        const used = new Map(Object.entries(reserved || {}));
         return entries.filter((entry) => entry.text).map((entry) => {
             const sizePt = this.sizePt(entry.size_pt, style.label_size_pt);
             const heightMm = sizePt * FigureSchema.MM_PER_INCH / 72;
@@ -1080,6 +1081,19 @@ class FigureCanvas {
                                  color:${FigureSchema.escapeHtml(entry.color)}"
                     >${FigureSchema.escapeHtml(entry.text)}</span>`;
         }).join("");
+    }
+
+    /**
+     * {corner: mm} the panel's letter takes from the captions sent to its
+     * corner: they start below it (above it at the bottom), so channel labels
+     * added to the default top-left corner no longer write through the "A".
+     * `compose.letter_room` is the mirror.
+     */
+    static letterRoom(own, style) {
+        const sizePt = own.size_pt || style.label_size_pt;
+        const pad = own.background ? 0.5 : 0;
+        const height = sizePt * FigureSchema.MM_PER_INCH / 72 + 2 * pad;
+        return { [own.position || "top_left"]: height + FigureCanvas.LABEL_GAP_MM };
     }
 
     /** Between two captions sent to the same corner, in millimetres.

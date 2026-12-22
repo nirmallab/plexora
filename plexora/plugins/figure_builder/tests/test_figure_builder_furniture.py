@@ -480,14 +480,39 @@ def test_captions_in_one_corner_stack_instead_of_overprinting():
         compose._pt_to_mm(10) + compose.PANEL_LABEL_GAP_MM)
 
 
+def test_captions_in_the_letters_corner_start_below_the_letter():
+    """Channel labels go to the top-left corner by default, which is where the
+    panel letter is: "Hoechst" was written straight through the "A", on the
+    canvas and in the file. The letter is the first line of its corner now.
+    `FigureCanvas.letterRoom` is the mirror (tests/js/figure_layout_probe.mjs)."""
+    doc = document()
+    caption = {"label_id": "l1", "text": "DNA", "position": "top_left", "size_pt": 10}
+    lettered = furniture(doc, panel(labels=[caption]))
+    at = {item["runs"][0]["text"]: item["y"] for item in of_kind(lettered, "text")}
+    letter_pt = doc["settings"]["style"]["label_size_pt"]
+    assert at["DNA"] - at["A"] == pytest.approx(
+        compose._pt_to_mm(letter_pt) + compose.PANEL_LABEL_GAP_MM
+        + (compose._pt_to_mm(10) - compose._pt_to_mm(letter_pt)) * compose.FURNITURE_ASCENT_EM)
+
+    # No letter shown: the caption has the corner to itself, as before.
+    bare = furniture(doc, panel(labels=[caption], label={"visible": False}))
+    alone = {item["runs"][0]["text"]: item["y"] for item in of_kind(bare, "text")}
+    assert alone["DNA"] < at["DNA"]
+
+    # Another corner is not moved by the letter.
+    right = furniture(doc, panel(labels=[{**caption, "position": "top_right"}]))
+    assert {i["runs"][0]["text"]: i["y"] for i in of_kind(right, "text")}["DNA"] == pytest.approx(alone["DNA"])
+
+
 def test_captions_in_different_corners_do_not_stack_on_each_other():
     """The offset is per ANCHOR. One caption top-left and one top-right are two
-    lone captions, and nudging either would move something a user placed."""
+    lone captions, and nudging either would move something a user placed.
+    (The letter is hidden here: it is the first line of its own corner.)"""
     doc = document()
     stacked = furniture(doc, panel(labels=[
         {"label_id": "l1", "text": "left", "position": "top_left", "size_pt": 10},
         {"label_id": "l2", "text": "right", "position": "top_right", "size_pt": 10},
-    ]))
+    ], label={"visible": False}))
     at = {item["runs"][0]["text"]: item["y"] for item in of_kind(stacked, "text")}
     assert at["left"] == pytest.approx(at["right"])
 
