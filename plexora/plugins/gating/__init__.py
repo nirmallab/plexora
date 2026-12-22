@@ -14,7 +14,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261221_appfixes"
+VERSION = "20261222_gate_handoff_scope"
 
 
 def _blueprint():

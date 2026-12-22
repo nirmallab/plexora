@@ -414,6 +414,24 @@ def review_subset(document, cell_id, label=None):
 # -- apply -------------------------------------------------------------------------
 
 
+#: Steps that stay on their own data when Passed quality is made: Prepare and Subset make data, and Regions from
+#: the viewer labels the data itself (it starts on all cells, as notebooks.add_cell keeps it).
+_STAYS = ("prepare", "subset", "regions", "quality")
+
+
+def steps_after(document, cell_id) -> list:
+    """The ids of the steps after `cell_id` that read the data it read: those Passed quality moves onto."""
+    from plexora.plugins.scimap.server import notebooks
+
+    cells = document.get("cells") or []
+    at = next((i for i, c in enumerate(cells) if c["id"] == cell_id), None)
+    if at is None:
+        return []
+    checked = notebooks.data_id_of(document, cells[at])
+    return [c["id"] for c in cells[at + 1:]
+            if c.get("tool") not in _STAYS and notebooks.data_id_of(document, c) == checked]
+
+
 def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, switch=None) -> dict:
     """Make or update the "Passed quality" step from the decisions, and run it.
 
@@ -472,6 +490,11 @@ def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, s
     if markers is not None:
         params["markers"] = markers
     made = {}
+    if not switch and existing is None:
+        # The analysis goes on on the cells that passed: every step after Check quality on the data it checked
+        # moves onto Passed quality when it is first made (the user, 2026-12-22: after QC the steps stayed on every
+        # cell). A later Apply leaves a step moved back by hand where it is.
+        switch = steps_after(document, cell_id)
 
     def change(doc):
         target = notebooks._find(doc, cell_id)  # noqa: SLF001

@@ -34,6 +34,59 @@
             (document.body && document.body.dataset && document.body.dataset.plexoraDatasource) || "";
     }
 
+    // Gating opened from a notebook offers the markers the notebook analyses: those left out at Prepare
+    // (`markers_left_out`, carried by noteGating and the Gate step's handoff) are not rows in its list
+    // (csvGatingList.js asks here). Read when the list is built, so it holds whenever this script loads.
+    const GATE_HANDOFF_KEY = "plexora:gating-handoff";
+    const NOTE_AGE = 6 * 60 * 60 * 1000;
+    // Notebooks a note here names that have since been deleted: their notes are dropped, so a project
+    // imported again under the same name is not greeted with a deleted notebook's card or its scope.
+    const gone = new Set();
+
+    /** Whether the notebook a note names still exists. Unknown (no answer) counts as yes: a server that
+     *  does not answer is no reason to lose the way back. */
+    async function stillThere(id) {
+        if (!id) return true;
+        if (gone.has(id)) return false;
+        try {
+            const response = await fetch(url("/plugins/scimap/api/notebooks/" + encodeURIComponent(id) + "/exists"));
+            if (!response.ok) return true;
+            const answer = await response.json();
+            if (answer && answer.exists === false) {
+                gone.add(id);
+                return false;
+            }
+        } catch (err) { /* unknown: kept */ }
+        return true;
+    }
+
+    /** Drops the notes of deleted notebooks; run as the page loads, before a tool builds anything. */
+    async function pruneNotes() {
+        for (const key of [GATING_KEY, DRAW_KEY]) {
+            let note = null;
+            try { note = JSON.parse(window.sessionStorage.getItem(key) || "null"); } catch (err) { note = null; }
+            if (note && note.notebook_id && !(await stillThere(note.notebook_id))) {
+                try { window.sessionStorage.removeItem(key); } catch (err) { /* it expires */ }
+            }
+        }
+    }
+    const pruned = pruneNotes();
+
+    window.PlexoraGatingScope = window.PlexoraGatingScope || {};
+    window.PlexoraGatingScope.hidden = function () {
+        const here = project();
+        for (const key of [GATING_KEY, GATE_HANDOFF_KEY]) {
+            let note = null;
+            try { note = JSON.parse(window.sessionStorage.getItem(key) || "null"); } catch (err) { note = null; }
+            if (!note || Date.now() - (note.at || 0) > NOTE_AGE) continue;
+            if (note.notebook_id && gone.has(note.notebook_id)) continue;
+            const on = key === GATING_KEY ? (note.projects || []).indexOf(here) >= 0 : note.project === here;
+            const left = (note.markers_left_out || []).map(String);
+            if (on && left.length) return { markers: left, by: note.title || "the notebook" };
+        }
+        return null;
+    };
+
     function whenReady(timeout) {
         const deadline = Date.now() + (timeout || 30000);
         return new Promise((resolve) => {
@@ -681,6 +734,8 @@
         // The image last open in the viewer: the notebook's tissue plots start
         // on it when it belongs to their data (scimapImagePick.js).
         try { window.localStorage.setItem("plexora.scimap.viewerProject", here); } catch (err) { /* a preference */ }
+        // A deleted notebook's notes are gone before either card is considered.
+        await pruned;
         // Sent here from the notebook to draw regions: the way back, whether or not a step is being viewed.
         let drawing = null;
         try { drawing = JSON.parse(window.sessionStorage.getItem(DRAW_KEY) || "null"); } catch (err) { drawing = null; }

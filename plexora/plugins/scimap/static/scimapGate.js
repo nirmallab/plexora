@@ -2190,6 +2190,7 @@ window.ScimapGate = (function () {
         try {
             window.sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({
                 project: projectOf(target), marker: g.p.marker, markerB: g.p.markerB, images: shown, at: Date.now(),
+                markers_left_out: (ctx.working() || {}).markers_left_out || [],
             }));
         } catch (err) { /* the viewer opens on its own marker */ }
         const body = { project: projectOf(target), tool: "gating" };

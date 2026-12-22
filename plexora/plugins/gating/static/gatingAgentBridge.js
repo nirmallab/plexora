@@ -370,7 +370,19 @@
         }
         const here = window.flaskVariables?.datasource || document.body?.dataset?.plexoraDatasource || "";
         if (note.project && here && note.project !== here) return;
-        try { window.sessionStorage.removeItem(HANDOFF_KEY); } catch (err) { /* ignore */ }
+        // The marker is taken once; the notebook's left-out markers stay for
+        // the gating list (PlexoraGatingScope), which is built later, once the
+        // dataset description arrives.
+        try {
+            const left = Array.isArray(note.markers_left_out) ? note.markers_left_out : [];
+            if (left.length) {
+                window.sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({
+                    project: note.project, at: note.at, markers_left_out: left,
+                }));
+            } else {
+                window.sessionStorage.removeItem(HANDOFF_KEY);
+            }
+        } catch (err) { /* ignore */ }
         const marker = String(note.marker);
         const deadline = Date.now() + 30000;
         // The panel restores its own saved marker once its list arrives, which

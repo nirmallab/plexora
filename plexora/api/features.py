@@ -125,6 +125,68 @@ def sample(project, source, n, seed=0) -> dict:
     return {k: np.asarray(v, dtype=np.float32) for k, v in values.items()}
 
 
+#: Cells sampled per matrix when describing it to a person (`stored_values`).
+DESCRIBE_CELLS = 2000
+
+
+def _number(value) -> str:
+    """A value as a person reads it: 65,535 / 717 / 10.4 / 0.25."""
+    value = float(value)
+    if abs(value) >= 100:
+        return f"{value:,.0f}"
+    if abs(value) >= 1:
+        return f"{value:.1f}".removesuffix(".0")
+    return f"{value:.2g}"
+
+
+def source_label(project, source) -> str:
+    """Where `source`'s numbers come from, in a few words: the file's name,
+    and for AnnData/SpatialData the matrix inside it (`X`, `layers["log"]`)."""
+    src = str(project.dataset.src or "") if project.dataset else ""
+    name = src.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    parts = [name] if name else []
+    if project.columns_are_structural:
+        if project.source_kind == "spatialdata" and project.dataset.table:
+            parts.append(str(project.dataset.table))
+        layer = (parse_source(source) or {}).get("layer")
+        parts.append(f'layers["{layer}"]' if layer else "X")
+    return " · ".join(parts)
+
+
+def stored_values(project, source=None, n=DESCRIBE_CELLS) -> dict:
+    """What one matrix holds AS STORED (never log1p'd), for a person deciding
+    the log switch: `{source, kind, min, p50, max, says}`.
+
+    `kind` is `values_kind`'s word (`raw`, `logged`, `scaled`, `unclear`), or
+    None when the file cannot be read here (a data node's); `says` is the one
+    line the requirements modal shows under the switch, None then too."""
+    from plexora.agent import expression
+    from plexora.api.records import values_kind
+
+    source = source or project.feature_source
+    out = {"source": source_label(project, source), "kind": None,
+           "min": None, "p50": None, "max": None, "says": None}
+    try:
+        samples = sample(project, source, n)
+        stats = expression.classify_markers(samples) if samples else {}
+    except Exception:  # noqa: BLE001 -- a description that cannot be made is left out
+        return out
+    if not stats.get("n"):
+        return out
+    kind = values_kind(samples)
+    low, mid, high = stats["min"], stats["p50"], stats["max"]
+    out.update(kind=kind, min=low, p50=mid, max=high)
+    span = f"{_number(low)}–{_number(high)}"
+    out["says"] = {
+        "raw": f"Values as stored look raw: median {_number(mid)}, up to {_number(high)}",
+        "logged": f"Values as stored look already logged: {span}",
+        # " to ", not a dash: the low end is negative here.
+        "scaled": f"Values as stored look scaled (some negative): "
+                  f"{_number(low)} to {_number(high)}",
+    }.get(kind, f"Values as stored: median {_number(mid)}, {span}")
+    return out
+
+
 def apply(name, features_layer=None, features_log=None, *, confirm=False, data_root=None):
     """Point project `name` at a matrix and/or switch log1p, in one write;
     confirm the `features` requirement when asked. Returns (before, after,

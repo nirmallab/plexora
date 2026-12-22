@@ -13138,3 +13138,9 @@ select.fb-dd-native {
 .fb-samples-captures.is-list .fb-bin-thumb { grid-row: 1 / span 2; height: 64px; width: 96px; }
 .fb-samples-captures.is-list .fb-bin-name { align-self: end; }
 .fb-samples-captures.is-list .fb-bin-meta { align-self: start; }
+
+/* Figure Builder is one fixed box under the bar; nothing scrolls at the window level (desktop app scrollbars,
+   2026-12-22). Core's main.css does the same for the viewer. */
+html:has(#fb_workspace) {
+    overflow: hidden;
+}

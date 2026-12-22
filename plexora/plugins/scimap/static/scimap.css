@@ -12065,3 +12065,10 @@ button.sm-dva-st:hover, .sm-dva-st.is-open { background: var(--surface-2, #f2f4f
 .sm-dva-pairs.is-warn { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
 .sm-dva-pairs.is-warn .sm-ic { opacity: 1; }
 .sm-dva-pairs.is-warn:hover, .sm-dva-pairs.is-warn:focus-visible { background: var(--sm-warn-edge); }
+
+/* The notebook is one fixed box under the bar; its panels scroll inside it. Nothing scrolls at the window level,
+   so a stray pixel on <body> gave the window scrollbars (desktop app, 2026-12-22). Core's main.css does the same
+   for the viewer. */
+html:has(#sm_workspace) {
+    overflow: hidden;
+}

@@ -29,6 +29,7 @@ from plexora.plugins.scimap.server import errors, install, licence, notebooks, o
 # Registers the notebook's table operations here too (a data node imports the module alone).
 from plexora.plugins.scimap.server import tableops  # noqa: F401
 from plexora.plugins.scimap.server.adapter import RunError
+from plexora.plugins.scimap.server import context as ctx
 from plexora.plugins.scimap.server.context import ContextError
 
 scimap_bp = Blueprint("scimap", __name__, template_folder="../templates",
@@ -222,6 +223,14 @@ def patch_notebook(notebook_id):
     created = [op.get("_created") for op in ops if op.get("_created")]
     replaced = [op.get("_replaced") for op in ops if op.get("_replaced")]
     return _ok(view=view, created=created, replaced=replaced)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/exists", methods=["GET"])
+@_guarded
+def notebook_exists(notebook_id):
+    """`{exists}`, nothing read: whether a note a viewer page holds (the way back from gating, drawing)
+    still names a notebook. A deleted one's note is dropped there (scimapViewerReturn.js)."""
+    return _ok(exists=bool(store.exists(notebook_id)))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/delete_plan", methods=["GET"])
@@ -1856,7 +1865,13 @@ def notebook_page():
     """Open the right notebook for what was asked: `?notebook=`, a context
     (`?project=` / `?dataset=`) -- its latest notebook, made if it has none --
     or the project the viewer has loaded. With none of those, the page offers
-    a project or a dataset."""
+    a project or a dataset.
+
+    A project in a dataset of several opens the dataset's notebook: the viewer's
+    Tools row (and `/<project>/tools/scimap`) name the image on screen, and the
+    viewer walks its dataset (owner, 2026-12-13: an image of a dataset opens the
+    whole dataset's notebook). `&only=1` is a project picked for itself (the
+    notebook's own Open project…, New notebook on this data): that project alone."""
     if _on_the_website():
         return render_template("scimap/workspace.html",
                                data=_page_data(notebook_id="", handoff=_website_notice()))
@@ -1876,6 +1891,13 @@ def notebook_page():
         loaded = _loaded_datasource()
         if loaded:
             kind, ref = "project", loaded
+    if kind == "project" and request.args.get("only") != "1":
+        try:
+            held = ctx.dataset_of(ref)
+        except Exception:  # noqa: BLE001 -- no datasets to read: the project alone, as before
+            held = None
+        if held:
+            kind, ref = "dataset", held["id"]
     if kind:
         try:
             existing = notebooks.for_context(kind, ref)

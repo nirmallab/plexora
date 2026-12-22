@@ -110,6 +110,13 @@ window.PlexoraRouter = (function () {
 
     let navigating = false;
 
+    //: The address (path, query and hash) of the page on screen, as this file
+    //: last put it there: the document's own at first, then every page or
+    //: viewer `go()` lands on. Back or Forward to this same address is a
+    //: page's own history entry, not a navigation (the popstate listener).
+    const addressOf = (url) => url.pathname + (url.search || "") + (url.hash || "");
+    let shown = addressOf(window.location);
+
     //: The last destination asked for while another was still being fetched.
     //: One slot, not a queue: the intermediate pages of a burst of Back presses
     //: are places the user went THROUGH, and rendering each in turn would be
@@ -425,6 +432,7 @@ window.PlexoraRouter = (function () {
             // null means showPage handed off to a real navigation; the address
             // bar is about to be the browser's business, not ours.
             if (landed === null) handedOff = true;
+            if (landed) shown = addressOf(landed);
             if (landed && (!options || options.push !== false)) {
                 window.history.pushState({ plexora: true }, "",
                     landed.pathname + landed.search + landed.hash);
@@ -486,7 +494,18 @@ window.PlexoraRouter = (function () {
 
     // Back and forward through everything pushed above. `push: false` because
     // the entry being restored is already the current one.
+    //
+    // An entry for the page already on screen is not a navigation. A page may
+    // push one of its own for something Back should close -- the SCIMAP
+    // notebook's sheets do (scimapSheet.js), and their close goes Back over
+    // it -- and fetching and mounting the page again there tore the notebook
+    // down under the closing sheet: the Cell types builder then opened blank.
+    // A page's own listener cannot answer first: this one was registered
+    // before any page's script ran, and a capturing listener on window runs in
+    // registration order. While another page is still being fetched the
+    // entry is held as before (`queued`), since that page will cover this one.
     window.addEventListener("popstate", () => {
+        if (!navigating && addressOf(window.location) === shown) return;
         go(window.location.href, { push: false });
     });
 

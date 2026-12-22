@@ -614,6 +614,10 @@ window.ScimapQc = (function () {
                 const imp = answer.impact || S.imp;
                 sheet.close();
                 if (answer.view) ws.apply(answer.view);
+                // The top bar names the selected step's data: Check quality, still selected from opening the
+                // review, read "All cells" after Apply (2026-12-22, once closing a sheet stopped remounting the
+                // page). Passed quality selected names its cells as soon as it is made, as the Subset sheet's use().
+                if (answer.subset && typeof ws.select === "function") ws.select(answer.subset);
                 ws.toast(answer.subset
                     ? "Passed quality: " + n(imp.kept) + " cells. The next steps use them."
                     : "Every cell kept. The flags stay in the data for Color by.");

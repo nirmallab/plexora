@@ -110,7 +110,18 @@ class CSVGatingList {
         // off the feature-table column. Any correspondence to a specific image
         // channel (if ever needed) would be positional (marker i <-> image
         // channel i), not by matching names.
-        this.columns = [...this.dataset.table.markers];
+        //
+        // Less whatever the page that opened gating left out of its analysis:
+        // a SCIMAP notebook's Prepare can leave a marker out, and gating
+        // opened from that notebook offers only the markers it analyses
+        // (`window.PlexoraGatingScope.hidden()`, set by the plugin that sent
+        // the user here). Never every row: a scope that would hide them all
+        // is ignored.
+        const scope = window.PlexoraGatingScope && typeof window.PlexoraGatingScope.hidden === "function"
+            ? window.PlexoraGatingScope.hidden() : null;
+        const hidden = new Set((scope && scope.markers) || []);
+        const kept = this.dataset.table.markers.filter((marker) => !hidden.has(marker));
+        this.columns = kept.length ? kept : [...this.dataset.table.markers];
         _.each(this.columns, (column, index) => {
 
             let channelID = `channel_${index}`;

@@ -38,8 +38,9 @@ window.ScimapSheet = (function () {
     let current = null;
     let swallow = 0;   // our own history.back() calls still to arrive as popstate
 
-    // Back closes the sheet. The router routes every popstate (it would remount the notebook), so the sheet's
-    // entry is answered here first: a capture listener on window runs before the router's listener there.
+    // Back closes the sheet. The router's listener runs before this one (listeners on window run in the order
+    // they were added, capturing or not), and it leaves a popstate to the page already on screen alone
+    // (appRouter.js): the sheet's entry has the notebook's own address, so this one answers it.
     window.addEventListener("popstate", (e) => {
         if (swallow > 0) { swallow -= 1; e.stopImmediatePropagation(); return; }
         if (current && current.pushed && current.el.isConnected) {
@@ -49,9 +50,33 @@ window.ScimapSheet = (function () {
         }
     }, true);
 
+    // Every animation a sheet starts, by the element it runs on, so it can be cancelled by reference: once that
+    // element is out of the document (a notebook drawn again under a closing sheet) its getAnimations() is empty,
+    // though a fade with fill: forwards still holds it at opacity 0 and comes back with it.
+    const started = new WeakMap();
+
     function anim(el, frames, options) {
         if (!el || !el.animate) return null;
-        try { return el.animate(frames, options); } catch (error) { return null; }
+        let a;
+        try { a = el.animate(frames, options); } catch (error) { return null; }
+        if (!started.has(el)) started.set(el, new Set());
+        const list = started.get(el);
+        list.add(a);
+        if (a && a.addEventListener) {
+            const forget = () => list.delete(a);
+            a.addEventListener("cancel", forget);
+            a.addEventListener("remove", forget);   // replaced by a later one: no longer held
+        }
+        return a;
+    }
+
+    /** Cancel every animation left on `el`: the ones a sheet started (found even out of the document), then any
+     *  other the document still lists for it. */
+    function clearFades(el) {
+        if (!el) return;
+        const list = started.get(el);
+        if (list) { [...list].forEach((a) => { try { a.cancel(); } catch (error) { /* gone */ } }); list.clear(); }
+        if (el.getAnimations) el.getAnimations().forEach((a) => a.cancel());
     }
 
     // Whatever must happen when an animation ends never waits on its finish event alone (a background tab may hold
@@ -108,6 +133,9 @@ window.ScimapSheet = (function () {
         // One sheet in place of another (the Automatic graph into the builder): the new one keeps the old one's
         // history entry (a history.back() now would land after the pushState below and take the new entry with
         // it), and only its contents change.
+        // A sheet still on its way out (Done, then a click on the step at once) is not replaced: it is
+        // finished now, and this one opens as any first sheet does.
+        if (current && current.closing) current.close({ instant: true });
         const replacing = !!current;
         let inherited = false;
         if (current) {
@@ -115,7 +143,8 @@ window.ScimapSheet = (function () {
             current.pushed = false;
             current.close({ instant: true });
         }
-        const root = (ws && ws.root) || document.querySelector("#sm_workspace") || document.body;
+        // A notebook drawn again since `ws` was handed out has a new root: the sheet goes on the one on screen.
+        const root = (ws && ws.root && ws.root.isConnected ? ws.root : null) || document.querySelector("#sm_workspace") || document.body;
         const body = root.querySelector(".sm-body");
         const top = headerBottom(root);
         const opener = document.activeElement;
@@ -123,15 +152,17 @@ window.ScimapSheet = (function () {
 
         const head = h("header.sm-sheet-head", null, ...(o.head || []));
         const inner = o.body || h("div");
-        // A body kept between opens (the builder's) must not carry the last close's fade (fill: forwards).
-        if (inner.getAnimations) inner.getAnimations().forEach((a) => a.cancel());
         const el = h("section.sm-sheet" + (o.cls ? "." + o.cls.split(/\s+/).join(".") : ""),
             { role: "dialog", "aria-modal": "true", "aria-label": o.label || "Sheet", style: { top: top + "px" } }, head, inner);
         const scrim = h("div.sm-sheet-scrim", { style: { top: top + "px" } });
         root.append(scrim, el);
+        // A body kept between opens (the builder's) must not carry the last close's fade (fill: forwards): it
+        // left the builder blank on its next open. Read only now it is in the document: out of it (where the
+        // builder keeps its body between opens) getAnimations() finds nothing, though the fade is still there.
+        clearFades(inner);
         if (body) body.inert = true;
 
-        const s = { el, head, body: inner, grew: !!from, pushed: false, closing: false, closed: false, close };
+        const s = { el, head, body: inner, grew: !!from, pushed: false, closing: false, closed: false, close, finish: null };
         current = s;
         if (inherited) s.pushed = true;
         else {
@@ -202,7 +233,9 @@ window.ScimapSheet = (function () {
 
         // -- out ------------------------------------------------------------------------------------------------
         function close(how) {
-            if (s.closing || s.closed) return;
+            if (s.closed) return;
+            // Already closing: an instant close (the page going, another sheet opening) finishes it now.
+            if (s.closing) { if (how && how.instant && s.finish) s.finish(); return; }
             s.closing = true;
             document.removeEventListener("keydown", onKey, true);
             window.removeEventListener("resize", onResize);
@@ -227,21 +260,27 @@ window.ScimapSheet = (function () {
             const done = () => {
                 if (s.closed) return;
                 s.closed = true;
-                // Cancelled, not left filled: a node moved into the next sheet would stay faded out.
-                [el, scrim, head, inner].forEach((x) => { if (x.getAnimations) x.getAnimations().forEach((a) => a.cancel()); });
+                // Cancelled, not left filled: a node moved into the next sheet would stay faded out. By reference,
+                // so it holds when the sheet was taken out of the document before its fade ended.
+                [el, scrim, head, inner].forEach(clearFades);
                 el.remove();
                 scrim.remove();
-                if (body) body.inert = false;
-                // The page may have been drawn again under the sheet (it is kept over the new one): that body too.
-                const now = root.querySelector(".sm-body");
-                if (now && now !== body) now.inert = false;
+                // Another sheet opened since this one began to close owns the page now: its inert body and its focus.
+                const other = current && current !== s;
+                if (!other) {
+                    if (body) body.inert = false;
+                    // The page may have been drawn again under the sheet (it is kept over the new one): that body too.
+                    const now = root.querySelector(".sm-body");
+                    if (now && now !== body) now.inert = false;
+                }
                 if (current === s) current = null;
-                const back = opener && opener.isConnected && !el.contains(opener) ? opener : (o.returnFocus && o.returnFocus());
+                const back = other ? null : opener && opener.isConnected && !el.contains(opener) ? opener : (o.returnFocus && o.returnFocus());
                 if (back && back.focus) back.focus({ preventScroll: true });
                 if (o.onClosed) {
                     try { o.onClosed(); } catch (error) { console.error(error); }
                 }
             };
+            s.finish = done;
             if ((how && how.instant) || !el.animate) { done(); return; }
             el.getAnimations().forEach((a) => a.cancel());
             if (RM.matches) {

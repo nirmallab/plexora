@@ -210,6 +210,25 @@ def _dtype_of(frame, name, dtype) -> str:
 _SPATIAL_OBSM_KEYS = ("spatial", "X_spatial", "spatial_centroid")
 
 
+def propose_coordinates(inspection: dict) -> dict:
+    """Where this file keeps each cell's position, or {} when nothing says.
+
+    A well-known `obsm` array first, then a pair of `obs` columns named like
+    coordinates (`X_centroid`/`Y_centroid`, `x`/`y`, ...). The one rule every
+    importer uses, so a folder of samples and a single file dropped on the
+    import page cannot come to different answers about the same `.h5ad`.
+    """
+    obsm_keys = inspection.get("obsm_keys") or []
+    obsm_key = next((k for k in _SPATIAL_OBSM_KEYS if k in obsm_keys), None)
+    if obsm_key:
+        return {"source": "obsm", "obsm_key": obsm_key}
+    names = [c.get("name") for c in inspection.get("obs_columns") or [] if c.get("name")]
+    guessed = classify.guess_roles(names)
+    if guessed.get("x") and guessed.get("y"):
+        return {"source": "obs", "x_column": guessed["x"], "y_column": guessed["y"]}
+    return {}
+
+
 def propose_read_spec(inspection: dict) -> dict:
     """How to read this file, worked out from its own structure.
 
@@ -228,21 +247,10 @@ def propose_read_spec(inspection: dict) -> dict:
     An unresolved coordinate source is NOT an error here. It leaves the x/y
     roles unset, and whatever first needs them asks for them.
     """
-    obsm_keys = inspection.get("obsm_keys") or []
     obs_columns = inspection.get("obs_columns") or []
-    names = [c.get("name") for c in obs_columns if c.get("name")]
-
-    coordinates = {}
-    obsm_key = next((k for k in _SPATIAL_OBSM_KEYS if k in obsm_keys), None)
-    if obsm_key:
-        coordinates = {"source": "obsm", "obsm_key": obsm_key}
-    else:
-        guessed = classify.guess_roles(names)
-        if guessed.get("x") and guessed.get("y"):
-            coordinates = {"source": "obs", "x_column": guessed["x"], "y_column": guessed["y"]}
 
     return {
-        "coordinates": coordinates,
+        "coordinates": propose_coordinates(inspection),
         "features": {"source": "X"},
         "ambiguous": [
             c["name"] for c in obs_columns if c.get("likely_multi_image_identifier")
@@ -410,6 +418,43 @@ def source_obsm(spec) -> list[dict]:
                 adata.file.close()
     except Exception:
         return []
+
+
+def coordinate_inputs(src, data_type="anndata", table=None) -> dict:
+    """`{obsm_keys, obs_columns}` -- the names `propose_coordinates` reads, and
+    nothing else.
+
+    No values: the full inspection counts every obs column's distinct values,
+    which on a 5M-cell table is seconds paid for the one question (which
+    image?) a caller that already answered it does not ask. An inspection
+    already remembered for this file version is used as it stands.
+    """
+    from .anndata_adapter import _is_zarr_source, open_anndata_zarr
+
+    if data_type == "spatialdata":
+        from .spatialdata_adapter import open_table_group
+
+        return _names_of(open_table_group(src, table))
+    if _is_zarr_source(src):
+        return _names_of(open_anndata_zarr(src))
+    key = _file_key(src)
+    if key is not None:
+        with _INSPECTED_LOCK:
+            known = _INSPECTED.get(key)
+        if known is not None:
+            return {"obsm_keys": list(known.get("obsm_keys") or []),
+                    "obs_columns": [{"name": c.get("name")}
+                                    for c in known.get("obs_columns") or []]}
+    import h5py
+
+    with h5py.File(src, "r") as handle:
+        return _names_of(handle)
+
+
+def _names_of(group) -> dict:
+    obsm = _describe_obsm_mapping(_child(group, "obsm")) or probed_obsm(group)
+    return {"obsm_keys": [entry["name"] for entry in obsm],
+            "obs_columns": [{"name": str(name)} for name in _LazyObs(group).columns]}
 
 
 def inspect_spatialdata_table(store, table) -> dict:

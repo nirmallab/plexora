@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="{{ data.base_url }}/client/src/img/apple-touch-icon.png">
     <!-- Styles -->
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/tokens.css?v=20261027_sidebar_radius">
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261221_guide_video">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261222_values_source">
     {# Here and not in a page block: the explorer opens from every page, and
        appRouter.adoptStyles turns page stylesheets off on navigation. #}
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/explorer.css?v=20261110_file_or_folder">
@@ -204,7 +204,7 @@
        connectionModal.js, which it reads and opens. #}
     <script src="{{ data.base_url }}/client/src/js/views/machineChip.js?v=20261027_machine_chip" defer></script>
     <script src="{{ data.base_url }}/client/src/js/services/dataLocation.js?v=20261027_machine_chip" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/views/dataSourceField.js?v=20261014_import_progressive" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/dataSourceField.js?v=20261222_import_coordinates" defer></script>
     {# "Which file, and which machine is it on?" as one row, for the dialogs
        that ask it. After placePicker, connectionModal, fileLocation and
        dataLocation, all of which it calls into, and after browsePicker, whose
@@ -225,7 +225,7 @@
          modal both draw through it, so it is listed before either. -->
     <script src="{{ data.base_url }}/client/src/js/views/jobProgress.js?v=20261014_import_progressive" defer></script>
     <script src="{{ data.base_url }}/client/src/js/views/tableProgress.js?v=20261014_import_progressive" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/views/requirementsModal.js?v=20261214_log_help" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/requirementsModal.js?v=20261222_values_source" defer></script>
     {# Core's own short-question dialog (ask / tell / choose / prompt). In
        base.html and not on the one page that uses it today, because a modal
        that only existed on one page would be one more thing every other page
@@ -352,7 +352,7 @@
     {# Deferred, because it looks for the viewer's own root element (#container)
        to decide whether this document has anything worth preserving -- and that
        element is in the content block, below. #}
-    <script src="{{ data.base_url }}/client/src/js/services/appRouter.js?v=20261204_openspeed" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/appRouter.js?v=20261222_scroll_router" defer></script>
 
     {# Assets of the plugin this page opened with, plus those of every plugin
        that is a LAYER section on this sample -- page_routes folds the two

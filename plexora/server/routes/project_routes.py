@@ -1064,7 +1064,9 @@ def _apply_edit(project, payload):
         narrowed = data_wanted and spec is not None and (
             (payload.get("table") or None) != (spec.table or None)
             or ((payload.get("subset_column") or None)
-                != ((spec.subset or {}).get("column") or None)))
+                != ((spec.subset or {}).get("column") or None))
+            # Where the cells are, for a file that names nothing like it.
+            or ("coordinates" in spec.unresolved and bool(payload.get("coordinates"))))
         new_data = bool((data_wanted or None) != (current or None) or narrowed)
 
     # Every refusal before anything is applied: a mask recorded (and its

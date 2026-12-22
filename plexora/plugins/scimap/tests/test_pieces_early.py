@@ -90,6 +90,39 @@ def test_the_look_runs_in_the_background_and_finds_what_prepare_finds(nb):
     assert piecesearly.status("nb_e", start=False)["status"] == "done"
 
 
+def _quantified(path, imageid):
+    """A Segment & Quantify table: one image, its pieces far apart, its own `imageid`."""
+    rng = np.random.default_rng(7)
+    obs = pd.concat([_blob(rng, "x", 0, 0, 500, 200), _blob(rng, "x", 3000, 0, 500, 200)],
+                    ignore_index=True).drop(columns="sample")
+    obs["imageid"] = pd.Categorical([imageid] * len(obs))
+    obs.index = obs.index.astype(str)
+    anndata.AnnData(X=rng.gamma(2, 30, (len(obs), 2)).astype(np.float32), obs=obs).write_h5ad(path)
+    return path
+
+
+def _h5ad_info(src):
+    return {"project": "P", "has_table": True, "type": "anndata", "src": str(src), "file": src.name,
+            "subset": {}, "on_node": False, "single_image": False, "image_name": "P",
+            "roles": {"x": "X_centroid", "y": "Y_centroid", "image_id": None}}
+
+
+def test_an_h5ad_naming_its_one_image_as_prepare_does_is_looked_at(tmp_path, monkeypatch):
+    """Its pieces are on the setup's step before Prepare: the look used to skip any .h5ad with
+    an `imageid`, so a Segment & Quantify sample's pieces were never asked about."""
+    info = _h5ad_info(_quantified(tmp_path / "q.h5ad", "P"))
+    monkeypatch.setattr(context, "anndata_path", lambda i: i["src"])
+    image, x, y = piecesearly._read(info)  # noqa: SLF001
+    assert len(x) == 1000 and set(image) == {"P"}
+
+
+def test_an_h5ad_naming_other_images_still_waits_for_prepare(tmp_path, monkeypatch):
+    info = _h5ad_info(_quantified(tmp_path / "q.h5ad", "slide_7"))
+    monkeypatch.setattr(context, "anndata_path", lambda i: i["src"])
+    with pytest.raises(LookupError, match="names its own images"):
+        piecesearly._read(info)  # noqa: SLF001
+
+
 def test_a_change_to_the_columns_looks_again(nb):
     piecesearly.status("nb_e")
     sig = piecesearly.status("nb_e")["pieces"]["stamp"]
