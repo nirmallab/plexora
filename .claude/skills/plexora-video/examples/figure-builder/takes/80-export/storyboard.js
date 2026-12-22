@@ -3,7 +3,7 @@
 // from the image, and Download appears. Narration h01-h03.
 PV.story({
   duration: 17.0, hd: false,
-  hud: hud(LABEL, N, [[0.4, 4, "Export"]], 17.0),
+  hud: hud(LABEL, N, [[0.4, 6, "Export"]], 17.0),
   screenPoses: { TOP: [1640, 200, 2.0], DLG: [960, 600, 1.6] },
   screenCam: [[0, "F"], [5.0, "F"], [5.6, "TOP"], [6.6, "TOP"], [7.3, "DLG"], [16.2, "DLG"], [17.0, "DLG"]],
   voice: [[0.5, "h01"], [5.4, "h02"], [11.2, "h03"]],

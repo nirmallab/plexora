@@ -226,6 +226,8 @@ then lay the timeline on `vo/durations.json`.
   `{do:"wait", until:(h)=>..., label, max}` cue stops the timeline, runs the
   clock in real time, films nothing, then carries on: a clean cut.
   `PV.state.lastHeld` is the real wait in ms for the caption.
+- **`ready` has a 2-minute limit**: a condition that never comes true fails the take
+  (it once hung three hours on a class name the app did not set). Probe it first.
 - **One document per take.** A navigation (project list → viewer) reloads
   the page and wipes the runtime; the recorder stops with an error. Split
   into takes (one `video.json` + storyboard each) and join them with
@@ -234,6 +236,11 @@ then lay the timeline on `vo/durations.json`.
   the next page is a `press` (`PV.tap(..., {press: true})`): shown, not
   sent. Do the work it would do with a small unfilmed Playwright script
   between takes (`examples/data-loading/prep.mjs`), then film the next page.
+  Each take is a fresh browser profile. When a tool keeps its state in
+  localStorage (a chosen model, a step), set `"storage": "<path>.json"` in
+  every take's `video.json`: record.mjs loads it if present and saves the
+  context's storage there at the end, so the next take starts where the last
+  left off (`examples/segmentation`). Delete the file at the start of a build.
 - **Real AI work happens before filming**, through the MCP against the real
   install, and the video replays its decisions. MCP `viewer_*` calls are
   instant jumps with no duration, so a live MCP session cannot be filmed
@@ -252,7 +259,7 @@ then lay the timeline on `vo/durations.json`.
 | `screenPoses`, `screenCam` | `{NAME: [cx, cy, zoom]}` in page px (`F` = full window is built in); keys `[[t, "NAME"], ...]` -- hold = two keys on the same pose |
 | `imagePoses`, `imageCam` | `{name: [cx, cy, visibleWidth]}` in full-res image px; keys `[[t, "name", bump?]]`; bump ≈ 3 for flights across empty slide |
 | `cues` | `[[t, cue]]`, fired once in order: `cursor {show}`, `move {to: sel|fn (an element, or a page point [x, y])|[x,y], dur}`, `click`, `down` / `up` (a real drag: press where the cursor is, carry it with a `move`, release), `type {text, cps}`, `key {key, cap?}` (`cap`: show the key as a keycap, e.g. "C" or "⌘+A"), `files {sel, paths}`, `press` (the click shown, not sent), `ring {sel, dur, focus?}`, `channels {list:[[name,color,[lo,hi]]]}`, `windows {slots:{k:[lo,hi]}, dur, from?}`, `wait {until, label, max}`, `call {fn(h, n)}` (may return a promise; it is counted, never awaited) |
-| `PV.tap(t, sel, {move, pause, ring, count, press})` | spread into `cues`: move, pause, click (or `press`), with the focus ring on by default; `count: 2` double-clicks |
+| `PV.tap(t, sel, {move, pause, ring, count, press, mod})` | spread into `cues`: move, pause, click (or `press`), with the focus ring on by default; `count: 2` double-clicks; `mod: "Meta"` holds a modifier for the click (⌘-click) |
 | `tracks(s, n, h, out)` | anything continuous the kit does not do (a gate slider sweep) -- a pure function of time |
 | `captions` | `[[t0, t1, text or fn(state), stepLabel?]]` |
 | `hud` | `{label, from, to, chapters:[[t, name]], total?, progress?(s), at?: "bottom-left" (when the app holds the top right), off?: [[t0, t1]] (fades out of a close-up's way), clock?:{start, end, seconds} or {segments:[[videoT, realS], ...]}}` -- the clock maps video time onto real time, so its last number is true; `segments` keeps it true at every key (a compressed bulk beat) |

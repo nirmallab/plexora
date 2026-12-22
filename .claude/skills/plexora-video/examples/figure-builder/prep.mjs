@@ -6,6 +6,10 @@
 //   attach <Folder>          /edit_config/<folder>: <Folder>_mask.ome.tif + <Folder>.csv, Save
 //   warm <url> ...           open each viewer once: a project's first open after it is
 //                            created can reload the page, and a take must not meet that
+//   cex <url>                open Cell Explorer (⌘E) once and answer its first-open setup
+//                            dialog (Continue), so take 75 meets the panel, not the dialog
+//   pending <figure> <letter> print the note the canvas leaves for the viewer when a
+//                            panel is opened there (Open Viewer): take 75 starts from it
 //   figure                   print the id of the newest figure (the one take 30 made)
 //   page <figure> <out dir>  the app's own exporter, PNG at 300 DPI, as page.png; and
 //                            page.js: window.PAGE = {w_mm, h_mm, panels: [{letter, x_mm,
@@ -54,6 +58,26 @@ if (step === "open") {
   if (!(await page.locator("#cell_mode_outlines").count())) throw new Error(`attach ${F}: no cell modes after Save`);
 } else if (step === "warm") {
   for (const u of args) await ready(u);
+} else if (step === "cex") {
+  await ready(args[0]);
+  await page.mouse.move(1100, 600);
+  await page.keyboard.press("Meta+e");
+  const cont = page.locator("dialog[open] button", { hasText: /^Continue$/ });
+  await cont.first().waitFor({ timeout: 30000 }).then(() => cont.first().click(), () => console.log("cex: no setup dialog"));
+  await page.waitForTimeout(4000);
+  if (await cont.count()) throw new Error("cex: the Cell Explorer setup dialog is still open");
+} else if (step === "pending") {
+  const [fig, letter] = args;
+  const doc = (await (await fetch(`${APP}/plugins/figure_builder/api/figures/${fig}`)).json()).document;
+  const placed = Object.values(doc.panels).filter((q) => q.placement)
+    .sort((a, b) => (Math.abs(a.placement.y_mm - b.placement.y_mm) > 2 ? a.placement.y_mm - b.placement.y_mm
+      : a.placement.x_mm - b.placement.x_mm));
+  const q = placed["ABCDEFGH".indexOf(letter)];
+  if (!q) throw new Error(`pending: no panel ${letter}`);
+  process.stdout.write(JSON.stringify({ figure_id: fig, panel_id: q.panel_id, mode: "update",
+    aspect: q.placement.w_mm / q.placement.h_mm, return_to: "canvas" }) + "\n");
+  await b.close();
+  process.exit(0);
 } else if (step === "figure") {
   const r = await (await fetch(`${APP}/plugins/figure_builder/api/figures`)).json();
   const f = (r.figures || []).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0];

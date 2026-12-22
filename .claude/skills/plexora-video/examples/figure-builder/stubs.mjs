@@ -8,6 +8,15 @@
 export const DEMO = process.env.PLEXORA_DEMO_DIR || "/Users/Shared/PlexoraFigures";
 
 export default async function stubs(page) {
+  // Take 75 starts where Open Viewer on the canvas lands: the viewer, with the note the
+  // canvas left in sessionStorage (prep.mjs pending). Set once, before the app boots.
+  if (process.env.PV_PENDING) {
+    await page.addInitScript((note) => {
+      if (sessionStorage.getItem("pv-pending-set")) return;
+      sessionStorage.setItem("pv-pending-set", "1");
+      sessionStorage.setItem("plexora:figure-builder-pending", note);
+    }, process.env.PV_PENDING);
+  }
   await page.route("**/fs_places*", async (route) => {
     const r = await route.fetch();
     const j = await r.json();

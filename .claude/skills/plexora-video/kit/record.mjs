@@ -46,6 +46,10 @@ const browser = await chromium.launch({
 const context = await browser.newContext({
   viewport: { width: 1920, height: 1080 }, deviceScaleFactor: DSF, colorScheme: "dark",
   reducedMotion: "no-preference", serviceWorkers: "block",
+  // "storage": a JSON file that carries cookies and localStorage from one take to the
+  // next (an app that keeps its state in localStorage, e.g. Segment & Quantify's step,
+  // choices and run). Read when it exists; written when the take ends.
+  ...(CFG.storage && fs.existsSync(CFG.storage) ? { storageState: CFG.storage } : {}),
 });
 const page = await context.newPage();
 page.on("pageerror", (e) => console.log("PAGEERR", e.message));
@@ -59,7 +63,12 @@ await page.clock.install({ time: new Date("2026-01-01T09:00:00Z") });
 await page.addInitScript({ path: path.join(HERE, "pv.js") });
 await page.addInitScript({ path: path.resolve(DIR, CFG.storyboard || "storyboard.js") });
 await page.goto(CFG.url);
-if (CFG.ready) await page.evaluate(`(async () => { await (${CFG.ready}); })()`);
+// A ready condition that never comes true fails the take instead of hanging it (one
+// waited three hours on a class the app did not set). The clock still runs here.
+if (CFG.ready) await Promise.race([
+  page.evaluate(`(async () => { await (${CFG.ready}); })()`),
+  sleep(120000).then(() => { throw new Error(`ready never came true: ${String(CFG.ready).slice(0, 160)}`); }),
+]);
 await sleep(1500);
 await page.addStyleTag({ path: path.join(HERE, "pv.css") });
 console.log("prepare", JSON.stringify(await page.evaluate(() => window.__promo.prepare())));
@@ -152,7 +161,11 @@ for (let n = 0; n <= TO; n++) {
   if (fx.mouse) await page.mouse.move(fx.mouse[0], fx.mouse[1]);
   if (fx.down) await page.mouse.down();
   if (fx.up) await page.mouse.up();
-  if (fx.click) await page.mouse.click(fx.click.at[0], fx.click.at[1], { button: fx.click.button, clickCount: fx.click.count });
+  if (fx.click) {
+    if (fx.click.mod) await page.keyboard.down(fx.click.mod);
+    await page.mouse.click(fx.click.at[0], fx.click.at[1], { button: fx.click.button, clickCount: fx.click.count });
+    if (fx.click.mod) await page.keyboard.up(fx.click.mod);
+  }
   if (fx.type) await page.keyboard.type(fx.type);
   if (fx.key) await page.keyboard.press(fx.key);
   if (fx.files) await page.setInputFiles(fx.files.sel, fx.files.paths.map((p) => path.resolve(DIR, p)));
@@ -193,6 +206,7 @@ for (let n = 0; n <= TO; n++) {
 }
 if (ff) { ff.stdin.end(); await new Promise((r) => ff.on("close", r)); }
 log.end();
+if (CFG.storage) await context.storageState({ path: CFG.storage });
 await context.close();
 await browser.close();
 console.log(`done ${NAME} ${((Date.now() - started) / 1000).toFixed(0)} s, ${bad} unsettled frame(s)`);

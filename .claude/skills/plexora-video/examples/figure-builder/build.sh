@@ -54,11 +54,14 @@ mkdir -p "$W/scenes"; ln -sf "$X/scenes/scenes.html" "$W/scenes/scenes.html"
 
 rec1() {   # one recording of a take; its full output goes to takes/<take>.log
   bash "$X/stage_take.sh" "$W" "$1"
+  rm -f "$W/takes/$1/out/$1-1080p.mp4"   # an earlier run's video must not pass for this one
   (cd "$W" && node record.mjs --config "takes/$1/video.json" --dsf $DSF --preview $PREV) > "$W/takes/$1.log" 2>&1 || true
   grep -E "held|done|Error|PAGEERR|not settled" "$W/takes/$1.log" || true
   [ -f "$W/takes/$1/out/$1-1080p.mp4" ]
 }
 rec() {   # rec <take>: once; a state-changing take is never recorded twice
+  # take 75 opens where Open Viewer lands: with the note the canvas leaves for panel C
+  if [ "$1" = 75-viewer ]; then export PV_PENDING=$(cd "$W" && node prep.mjs pending "$PV_FIG" C); else unset PV_PENDING; fi
   rec1 "$1" || { echo "take $1 failed (takes/$1.log)"; exit 1; }
 }
 recs() {  # recs <scene take>: a scene changes nothing, so a failure is recorded once more
@@ -78,7 +81,7 @@ fi
 # --- the app: a fresh data root and the project, made the way a user makes it
 # (Browse -> image -> Open; then the mask and cell table on the edit page).
 APPV=(10-capture 20-fields 30-again)
-APPC=(50-arrange 60-label 70-annotate 80-export)
+APPC=(50-arrange 60-label 70-annotate 72-adjust 74-open 75-viewer 76-back 80-export)
 prep() { (cd "$W" && node prep.mjs "$@"); }
 canvas() {   # the figure take 30 made, for the canvas takes
   export PV_FIG=$(prep figure | head -1); echo "figure $PV_FIG"
@@ -88,7 +91,7 @@ result() {   # the exported page, then the scene that shows it
 }
 if [ $APPS = 1 ] && [ -z "$FROM" ]; then
   bash "$X/reset_demo.sh" "$W"; bash "$X/serve.sh" "$W" fig
-  prep open Sample_01; prep attach Sample_01; prep warm "$APP/sample_01"
+  prep open Sample_01; prep attach Sample_01; prep cex "$APP/sample_01"; prep warm "$APP/sample_01"
   for t in "${APPV[@]}"; do rec "$t"; done
   canvas
   for t in "${APPC[@]}"; do rec "$t"; done
@@ -100,7 +103,7 @@ elif [ -n "$FROM" ]; then
     [ "$t" = "$FROM" ] && on=1
     [ $on = 1 ] || continue
     case $t in
-      50-arrange|60-label|70-annotate|80-export) [ -n "${PV_FIG:-}" ] || canvas; rec "$t" ;;
+      50-arrange|60-label|70-annotate|72-adjust|74-open|75-viewer|76-back|80-export) [ -n "${PV_FIG:-}" ] || canvas; rec "$t" ;;
       90-result) [ -n "${PV_FIG:-}" ] || canvas; result ;;
       *) rec "$t" ;;
     esac

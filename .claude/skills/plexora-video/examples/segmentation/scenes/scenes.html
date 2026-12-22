@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of the Segment & Quantify video.
+       ?part=p1   the opening: the title; a raw field of Sample_01; a scan line turns its
+                  pixels into the cells the run found while the cell table fills beside
+                  it; the four steps (narration a01-a03)
+       ?part=end  the closing line, then the logo card (narration z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and
+     sets every style, so the kit's recorder films it frame by frame like the app.
+     The data are real (make_assets.py): the field in the channels the app takes show,
+     the outlines of the cell mask the filmed run wrote, and rows of the table it wrote.
+     Motion language as in the other Plexora explainers: arrivals on
+     cubic-bezier(.22,1,.36,1), departures on (.4,0,1,1), moves in-out; no overshoot. -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  #vig { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(1300px 820px at 50% 52%, rgba(255,255,255,0.025), rgba(0,0,0,0) 60%),
+                radial-gradient(closest-side at 50% 50%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.6) 100%); }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 104px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .tag { font-size: 22px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; white-space: nowrap; color: #e9c25a; }
+  .count { font-size: 64px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .count small { font-size: 26px; color: #9aa4ae; margin-left: 14px; letter-spacing: 0; }
+  table.tb { border-collapse: collapse; font-size: 19px; font-variant-numeric: tabular-nums; color: #dfe5ec; }
+  table.tb th { font-weight: 600; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; color: #9aa4ae;
+    text-align: right; padding: 0 0 12px 26px; border-bottom: 1.5px solid rgba(233,194,90,0.55); white-space: nowrap; }
+  table.tb td { text-align: right; padding: 9px 0 9px 26px; border-bottom: 1px solid rgba(255,255,255,0.07); white-space: nowrap; }
+  table.tb th:first-child, table.tb td:first-child { padding-left: 0; text-align: left; }
+  table.tb tr.dots td { color: #6b7580; border-bottom: none; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .step { display: flex; align-items: center; gap: 14px; font-size: 34px; font-weight: 300; color: #eef1f4; white-space: nowrap; }
+  .step b { font-weight: 600; font-size: 20px; color: #0b0e13; background: #e9c25a; border-radius: 50%; width: 34px; height: 34px;
+    display: inline-flex; align-items: center; justify-content: center; }
+  .sep { width: 46px; height: 1.5px; background: rgba(233,194,90,0.55); }
+  .line2 { width: 1920px; text-align: center; font-size: 66px; font-weight: 300; letter-spacing: -0.015em; line-height: 1.3; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="vig"></div>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const part = new URLSearchParams(location.search).get("part") || "p1";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+const cx = document.getElementById("cv").getContext("2d");
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+function title(lab, main) {
+  return add($(`<div class="ttl"><div class="lab"><i></i><span>${lab}</span><i></i></div><div class="main">${words(main)}</div></div>`));
+}
+function titleAt(el, t, t0, out) {
+  el.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, t0 - 0.15, 0.5)}px`; });
+  el.querySelector(".lab").style.opacity = String(dec(t, t0 - 0.1, 0.4) * (1 - acc(t, out)));
+  rise(el, t, t0, out);
+  put(el, 960, 520);
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const D = window.DATA;
+const T = {};
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+
+// ================================ opening ===================================
+// Timed by the voice (takes/00-intro/storyboard.js places a01 0.4, a02 6.0, a03 12.6).
+const SQ = { x: 140, y: 120, w: 760 };                      // where the field sits
+const SCAN = [6.4, 10.4];                                   // the scan line crosses the field
+function buildP1() {
+  T.ttl = title("Plexora · Tools", "Segment &amp; Quantify");
+  T.pix = lbl("tag", "Pixels");
+  T.cel = lbl("tag", "Cells");
+  T.count = lbl("count", `<span>0</span><small>cells × ${D.markers} markers</small>`);
+  // A unit stays as written: uppercase would turn µm² into "MM²".
+  const head = ["Cell", ...D.columns].map((c) => { const [n, u] = c.split(" "); return `<th>${n}${u ? ` <span style="text-transform:none">${u}</span>` : ""}</th>`; }).join("");
+  const rows = D.rows.map((r) => `<tr>${r.map((v) => `<td>${v}</td>`).join("")}</tr>`).join("");
+  T.table = lbl("", `<table class="tb"><tr>${head}</tr>${rows}<tr class="dots">${D.columns.concat([""]).map(() => "<td>⋮</td>").join("")}</tr></table>`);
+  T.steps = ["Model", "Preview", "Run", "Review"].map((w, i) => lbl("step", `<b>${i + 1}</b>${w}`));
+  T.seps = [0, 1, 2].map(() => lbl("sep", ""));
+}
+function p1(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  titleAt(T.ttl, t, 0.3, 4.6);
+  const out = 1 - acc(t, 18.0, 0.8);
+  const lift = mov(t, 12.4, 0.9);                          // rises to make room for the steps
+  const dy = -50 * lift;
+  const { x, y, w } = SQ, Y = y + dy;
+  // the raw field
+  const fi = dec(t, 4.8, 0.9) * out;
+  cx.globalAlpha = fi; cx.drawImage(T.img, x, Y, w, w); cx.globalAlpha = 1;
+  cx.strokeStyle = `rgba(255,255,255,${0.1 * fi})`; cx.strokeRect(x + 0.5, Y + 0.5, w - 1, w - 1);
+  // the scan: behind the line, the cells' outlines
+  const s = mov(t, SCAN[0], SCAN[1] - SCAN[0]);
+  if (s > 0) {
+    const sx = x + w * s;
+    cx.save(); cx.globalAlpha = out; cx.beginPath(); cx.rect(x, Y, sx - x, w); cx.clip();
+    cx.drawImage(T.out, x, Y, w, w); cx.restore();
+    if (s < 1) {
+      cx.save(); cx.globalAlpha = out;
+      const g = cx.createLinearGradient(sx - 60, 0, sx, 0);
+      g.addColorStop(0, "rgba(233,194,90,0)"); g.addColorStop(1, "rgba(233,194,90,0.22)");
+      cx.fillStyle = g; cx.fillRect(sx - 60, Y, 60, w);
+      cx.fillStyle = "#e9c25a"; cx.fillRect(sx - 1, Y, 2, w); cx.restore();
+    }
+  }
+  put(T.pix, x, Y - 34, { o: dec(t, 5.0, 0.5) * (1 - acc(t, SCAN[0] + 0.6, 0.4)) * out, ax: 0, ay: 0.5 });
+  put(T.cel, x, Y - 34, { o: dec(t, SCAN[0] + 1.0, 0.5) * out, ax: 0, ay: 0.5 });
+  // the table, filling as the scan goes
+  const tx = 1000, ty = 250 + dy;
+  put(T.count, tx, ty - 90, { o: dec(t, SCAN[0] + 0.2, 0.5) * out, ax: 0, ay: 0.5 });
+  T.count.firstChild.textContent = fmt(D.cells * s);
+  put(T.table, tx, ty, { o: dec(t, SCAN[0] + 0.3, 0.5) * out, ax: 0, ay: 0 });
+  [...T.table.querySelectorAll("tr")].forEach((r, i) => {
+    const e = i === 0 ? dec(t, SCAN[0] + 0.3, 0.5) : dec(t, SCAN[0] + 0.5 + i * 0.32, 0.45);
+    r.style.opacity = String(e);
+    r.style.transform = `translateY(${(1 - e) * 10}px)`;
+  });
+  // the four steps, across the bottom, as a03 names them
+  const at = [12.9, 13.6, 14.3, 15.0], total = 1120, x0 = 960 - total / 2;
+  T.steps.forEach((el, i) => {
+    const e = dec(t, at[i], 0.5);
+    put(el, x0 + i * 300, 990 + (1 - e) * 14, { o: e * out, ax: 0, ay: 0.5 });
+  });
+  T.seps.forEach((el, i) => put(el, x0 + i * 300 + 214, 990, { o: dec(t, at[i + 1] - 0.15, 0.4) * out, ax: 0, ay: 0.5 }));
+}
+
+// ================================ end ===================================
+// z01 at 0.4
+function buildEnd() {
+  T.l1 = lbl("line2", words("Choose, preview, run, review."));
+  T.l2 = lbl("line2", words("From pixels to cells."));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  put(T.l1, 960, 470); rise(T.l1, t, 0.4, 4.9);
+  put(T.l2, 960, 570); rise(T.l2, t, 2.2, 5.0);
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 5.6, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 5.8);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 6.5, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 6.75);
+}
+
+const B = { p1: buildP1, end: buildEnd }[part], R = { p1, end }[part];
+T.img = new Image(); T.img.src = A + "field.jpg";
+T.out = new Image(); T.out.src = A + "outlines.png";
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images, T.img, T.out].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+window.SCENE_LEN = { p1: 19, end: 10 }[part];
+</script>
+</body></html>

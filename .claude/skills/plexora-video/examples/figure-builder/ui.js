@@ -56,6 +56,25 @@ const UI = {
   choice: (text) => vis(".fb-choice-option", text),
   addLabel: vis('[data-act="add_label"]'),
   scaleLength: vis("input[aria-label='Scale bar length'], input[title='Scale bar length']"),
+  labelSize: vis('input[data-field="new_label_size"]'),
+  lineWidth: vis("#fb_line_width"),
+  shapeWidth: vis("#fb_shape_width"),
+  quickEdit: vis('button[data-act="quick_edit"]'),
+  openViewer: vis('button[data-act="viewer"]'),
+  rendering: vis("button", /^Rendering/),
+  copyRendering: vis('[data-act="copy_rendering"]'),
+  applyRendering: vis('[data-act="apply_rendering"]'),
+  // Quick Edit
+  qeAdd: "#fbqe_add_channel_button",
+  qeLastName: () => [...document.querySelectorAll("#fbqe_channel_slot_list .channel-slot")].pop()
+    ?.querySelector(".marker-combobox-input"),
+  qeOption: (name) => () => [...document.querySelectorAll(".marker-combobox-menu.is-open .marker-combobox-option")]
+    .find((e) => e.textContent.trim() === name),
+  qeHigh: "#fb_quickedit_contrast input.is-high",
+  qeDone: "#fb_quickedit_done",
+  // viewer, editing a panel
+  editUpdate: vis('[data-role="editUpdate"]'),
+  cellMode: (m) => `#cell_mode_${m}`,
   preview: "#fb_preview",
   backToEditing: vis("button", "Back to editing"),
   exportOpen: "#fb_export_open",
@@ -118,7 +137,7 @@ function hud(label, total, chapters, duration, off) {
            chapters: chapters.map(([t, , name]) => [t, name]),
            progress: (s) => { let k = 0; for (const [t, n] of chapters) if (s >= t) k = n; return k; } };
 }
-const LABEL = "Figure Builder", N = 4;
+const LABEL = "Figure Builder", N = 6;
 
 // The look, in raw 16-bit units (C34's own percentiles; scenes/make_assets.py draws the same)
 const HOECHST = ["Hoechst", "#3a5596", [2000, 14000]];

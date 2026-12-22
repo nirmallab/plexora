@@ -32,15 +32,20 @@ pictures while looking, then build the page, label it, export it.
 | 20-fields | Capture | close in on the tumour edge; C, a square frame, S; C again, the same frame dragged onto the stroma, S | c01-c02 |
 | 30-again | Capture | capture 2 clicked in the strip goes back to it (and arms capture mode; Esc leaves it); onto the CD8 T cells at the edge, C (the frame opens centred, the last size), S; Figure Canvas -> Create new figure (a soft route, so no cut) | d01-d04 |
 | 50-arrange | Arrange | the title typed; all four assets added; ⌘A, Layouts -> Top + 3: A on top, B-D below | e01-e03 |
-| 60-label | Label | Channel labels -> Channels -> + on all panels; Scale bars -> 50 µm on all | f01-f02 |
-| 70-annotate | Label | a click on the empty canvas clears the selection; an arrow on panel A; a heading under B-D | g01-g02 |
+| 60-label | Label | label size 14 pt typed first; Channel labels -> Channels -> + on all panels; Scale bars -> 50 µm on all | f01-f02 |
+| 70-annotate | Label | a click on the empty canvas clears the selection; an arrow on panel A, clicked (a drawn object is not selected) and set to 2 pt; a box framing the cells it points to, its top edge clicked, 2 pt; a heading under B-D | g01, g03, g02 |
+| 72-adjust | Adjust | ⌘-click selects panel D alone; Quick Edit: Add channel -> CD68, its contrast; Done; Rendering -> Copy, ⌘A, Rendering -> Apply | j01-j04 |
+| 74-open | Overlays | ⌘-click panel C; Open Viewer pressed (shown, not sent: it reloads the page) | k01 |
+| 75-viewer | Overlays | the viewer editing panel C (outline + dock); ⌘E Cell Explorer (phenotype); Cells -> Outlines; Update panel | k02-k04 |
+| 76-back | Overlays | the canvas: panel C now drawn with its cell types | k05 |
 | 80-export | Export | P previews the page; Export: PDF, 300 DPI, provenance; rendered; Download | h01-h03 |
 | 90-result | (scene) | the page the app exported for this figure, then a zoom to 1:1 in panel C (the tumour edge) | i01 |
 | 190-end | (scene) | "Capture, arrange, label, export." -> logo card | z01 |
 
-Left out: bookmarks (M), Quick Edit and the Layers tab. Not Cell Explorer: the exporter
-re-renders the image channels only, so a capture coloured by a tool prints without its
-colours (the export dialog says so); the video would show a canvas the export does not keep.
+Left out: bookmarks (M) and the Layers tab. The overlay goes on after Quick Edit and Apply
+rendering, because those redraw a panel's preview from its channels only. The exporter
+draws cell overlays (Cell Explorer's colours, outlines/filled/centroids) since 0cfaa99c,
+so the result scene shows panel C's cell types.
 
 ## Data
 
@@ -65,6 +70,12 @@ and the figure (30), which takes 50-80 open by id (`@FIG@`, from `prep.mjs figur
 Captures live on the server, so they survive the route to the canvas. `prep.mjs` does
 what no take films:
 - `open` and `attach` set up the project; `warm` loads the tiles.
+- `cex` opens Cell Explorer once and clicks Continue on its one-time setup dialog, so take
+  75 goes straight to the overlay.
+- `pending <fig> C` prints the note the canvas leaves in sessionStorage for Open Viewer;
+  `build.sh` passes it as `PV_PENDING` and `stubs.mjs` sets it before the app boots, so
+  take 75 starts in the viewer's edit mode without the reload. Take 75 stubs
+  `PlexoraRouter.go` (Update panel's trip back); take 76 opens the canvas.
 - `figure` and `page` find the figure and export its page for the result scene.
 
 ## UI the takes use
@@ -80,3 +91,15 @@ what no take films:
   `input[aria-label='Scale bar length']`, `#fb_preview`, and the export dialog
   (`#fb_export_format`, `#fb_export_dpi`, `#fb_export_start`, `#fb_export_download`).
 - Key presses that matter show a keycap (`key(t, k, cap)` in `ui.js`, kit `pv.js`).
+
+## Traps
+
+- A click on a panel selects its whole layout group; ⌘-click (`PV.tap(..., {mod: "Meta"})`)
+  selects one panel, which the single-panel inspector (Quick Edit, Open Viewer) needs.
+- A newly drawn arrow or box is not selected: click its midpoint or an edge before
+  setting its width. Clear the selection (empty canvas) before drawing, or the drag moves
+  the selected objects.
+- The kit `type` cue does not reach Quick Edit's marker combobox: open it, scroll the
+  option into view with a `call`, click it.
+- Take 75's ready waits for `.fb-viewfinder.is-framing` (or `is-pinned`): edit mode opens
+  the outline framing, not pinned.

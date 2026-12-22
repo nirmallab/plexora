@@ -1,14 +1,16 @@
 // Chapter 3, on: a click on the empty canvas clears the selection (a drag on a selected
-// panel would move it); Annotate -> Arrow, drawn on panel A onto the CD8 T cells at the edge;
-// Annotate -> Add a heading, a box drawn under the panels, the heading typed.
-// Narration g01-g02.
+// panel would move it, and a drawn shape is not selected when it lands). Annotate ->
+// Arrow on panel A onto the CD8 T cells at the edge; the arrow clicked, its thickness 2 pt.
+// Annotate -> Rectangle round the cells it points to; the box clicked on its top edge,
+// outline 2 pt. Annotate -> Add a heading under B-D, typed. Narration g01, g03, g02.
 PV.story({
-  duration: 13.5, hd: false,
-  hud: hud(LABEL, N, [[0.4, 3, "Label"]], 13.5),
-  screenPoses: { MENU: [1080, 300, 1.6], PAGE: [950, 600, 1.5] },
-  screenCam: [[0, "F"], [0.3, "F"], [0.9, "MENU"], [2.5, "MENU"], [3.1, "PAGE"], [4.9, "PAGE"], [5.4, "MENU"],
-              [7.1, "MENU"], [7.7, "PAGE"], [12.6, "PAGE"], [13.5, "PAGE"]],
-  voice: [[0.5, "g01"], [4.4, "g02"]],
+  duration: 24.6, hd: false,
+  hud: hud(LABEL, N, [[0.4, 3, "Label"]], 24.6),
+  screenPoses: { MENU: [1080, 300, 1.6], PAGE: [950, 600, 1.5], INSP: [1690, 300, 1.8] },
+  screenCam: [[0, "F"], [0.3, "F"], [0.9, "MENU"], [2.5, "MENU"], [3.1, "PAGE"], [5.9, "PAGE"], [6.4, "INSP"],
+              [7.8, "INSP"], [8.4, "MENU"], [10.5, "MENU"], [11.1, "PAGE"], [13.7, "PAGE"], [14.2, "INSP"],
+              [15.7, "INSP"], [16.3, "MENU"], [18.4, "MENU"], [19.0, "PAGE"], [24.6, "PAGE"]],
+  voice: [[0.5, "g01"], [7.4, "g03"], [15.6, "g02"]],
   cues: [
     [0, { do: "cursor", show: true }],
     [0.2, { do: "move", to: [1400, 640], dur: 0.4 }],
@@ -16,11 +18,28 @@ PV.story({
     ...PV.tap(0.7, UI.annotate, { move: 0.7 }),
     ...PV.tap(1.8, UI.menuItem("line:arrow"), { move: 0.5 }),
     ...drag(2.9, UI.inPanel(0, 0.2, 0.14), UI.inPanel(0, 0.42, 0.34), { move: 0.6, carry: 0.8 }),
-    ...PV.tap(5.0, UI.annotate, { move: 0.7 }),
-    ...PV.tap(6.1, UI.menuItem("text:heading"), { move: 0.5 }),
-    ...drag(7.2, UI.inPanel(1, 0.02, 1.18), UI.inPanel(3, 0.98, 1.3), { move: 0.6, carry: 0.7 }),
-    [9.0, { do: "type", text: "CD8 T cells at the tumour edge", cps: 17 }],
-    [11.2, { do: "key", key: "Escape" }],
-    [11.4, { do: "move", to: [1400, 900], dur: 0.9 }],
+    ...PV.tap(5.0, UI.inPanel(0, 0.31, 0.24), { move: 0.5, ring: false }),
+    ...PV.tap(6.1, UI.lineWidth, { move: 0.7 }),
+    [7.2, { do: "key", key: "Meta+a" }],
+    [7.3, { do: "type", text: "2", cps: 8 }],
+    [7.6, { do: "key", key: "Enter" }],
+    [7.9, { do: "move", to: [1400, 640], dur: 0.5 }],
+    [8.5, { do: "click" }],
+    ...PV.tap(8.7, UI.annotate, { move: 0.7 }),
+    ...PV.tap(9.8, UI.menuItem("shape:rect"), { move: 0.5 }),
+    ...drag(10.9, UI.inPanel(0, 0.45, 0.37), UI.inPanel(0, 0.66, 0.58), { move: 0.6, carry: 0.8 }),
+    ...PV.tap(12.8, UI.inPanel(0, 0.555, 0.37), { move: 0.5, ring: false }),
+    ...PV.tap(13.9, UI.shapeWidth, { move: 0.7 }),
+    [15.0, { do: "key", key: "Meta+a" }],
+    [15.1, { do: "type", text: "2", cps: 8 }],
+    [15.4, { do: "key", key: "Enter" }],
+    [15.8, { do: "move", to: [1400, 640], dur: 0.5 }],
+    [16.4, { do: "click" }],
+    ...PV.tap(16.6, UI.annotate, { move: 0.7 }),
+    ...PV.tap(17.7, UI.menuItem("text:heading"), { move: 0.5 }),
+    ...drag(18.8, UI.inPanel(1, 0.02, 1.18), UI.inPanel(3, 0.98, 1.3), { move: 0.6, carry: 0.7 }),
+    [20.7, { do: "type", text: "CD8 T cells at the tumour edge", cps: 17 }],
+    [22.8, { do: "key", key: "Escape" }],
+    [23.0, { do: "move", to: [1400, 900], dur: 0.9 }],
   ],
 });

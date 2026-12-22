@@ -25,10 +25,10 @@ from pathlib import Path
 
 # crossfade (s) INTO a take: out of and into the motion-graphics scenes longer,
 # between app takes (the same viewer) short
-FADE_INTO = {"10-capture": 0.7, "50-arrange": 0.5, "90-result": 0.7, "190-end": 0.8}
+FADE_INTO = {"10-capture": 0.7, "50-arrange": 0.5, "75-viewer": 0.5, "76-back": 0.5, "90-result": 0.7, "190-end": 0.8}
 FADE = 0.3
 # narration spelled for the voice -> as written, for the subtitles
-WRITTEN = {"C D eight": "CD8", "P D F": "PDF", "P N G": "PNG", "TIFF": "TIFF"}
+WRITTEN = {"C D eight": "CD8", "C D sixty-eight": "CD68", "P D F": "PDF", "P N G": "PNG", "TIFF": "TIFF"}
 FPS = 30
 
 work, out = Path(sys.argv[1]), Path(sys.argv[2])

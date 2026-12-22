@@ -1,26 +1,138 @@
 [
-  ["a01", "You've found something in the tissue. Now it needs to become a figure."],
-  ["a02", "Figure Builder takes you from the image to a print-ready page, without leaving Plexora."],
-  ["a03", "Capture the views, arrange them, label them, and export."],
-  ["b01", "Open it from the Tools menu. The capture dock sits at the top right."],
-  ["b02", "Press C to start capturing, and drag a frame over what you want. Here, the whole section."],
-  ["b03", "Press S. The view lands in the dock, with its channels and contrast, at full resolution."],
-  ["c01", "Now zoom in on the tumour edge, where the C D eight T cells gather, and draw a smaller frame."],
-  ["c02", "Capture it. Then drag the same frame into the stroma beside it. Same size, so the panels match."],
-  ["d01", "Click a capture to go back to it. The frame locks onto that exact region."],
-  ["d02", "Move onto the C D eight T cells at the edge, and press C. The frame opens in the middle of the view, the size of the last one."],
-  ["d03", "Press S, and it joins the others."],
-  ["d04", "That's everything for this figure. Press Figure Canvas, and start a new one."],
-  ["e01", "Your captures are waiting in Assets. First, give the figure a name."],
-  ["e02", "Tick them all, and add them to the page."],
-  ["e03", "Select all four, and choose a layout. Top plus three puts the newest capture large on top, and letters the panels A to D."],
-  ["f01", "Channel labels name each channel in its own colour, on every panel at once."],
-  ["f02", "Scale bars come from the image's pixel size. Give them all one length."],
-  ["g01", "Point to what matters with an arrow,"],
-  ["g02", "and add a heading. Text stays editable in the P D F."],
-  ["h01", "Press P to see the page exactly as it will export."],
-  ["h02", "Then Export. Choose P D F, TIFF or P N G, and the resolution."],
-  ["h03", "Every panel is drawn again from the original image, at print resolution."],
-  ["i01", "So this is not a screenshot. Zoom in on the exported page, and every cell is there."],
-  ["z01", "Capture, arrange, label, export. From the image to the page."]
+ [
+  "a01",
+  "You've found something in the tissue. Now it needs to become a figure."
+ ],
+ [
+  "a02",
+  "Figure Builder takes you from the image to a print-ready page, without leaving Plexora."
+ ],
+ [
+  "a03",
+  "Capture the views, arrange them, label them, and export."
+ ],
+ [
+  "b01",
+  "Open it from the Tools menu. The capture dock sits at the top right."
+ ],
+ [
+  "b02",
+  "Press C to start capturing, and drag a frame over what you want. Here, the whole section."
+ ],
+ [
+  "b03",
+  "Press S. The view lands in the dock, with its channels and contrast, at full resolution."
+ ],
+ [
+  "c01",
+  "Now zoom in on the tumour edge, where the C D eight T cells gather, and draw a smaller frame."
+ ],
+ [
+  "c02",
+  "Capture it. Then drag the same frame into the stroma beside it. Same size, so the panels match."
+ ],
+ [
+  "d01",
+  "Click a capture to go back to it. The frame locks onto that exact region."
+ ],
+ [
+  "d02",
+  "Move onto the C D eight T cells at the edge, and press C. The frame opens in the middle of the view, the size of the last one."
+ ],
+ [
+  "d03",
+  "Press S, and it joins the others."
+ ],
+ [
+  "d04",
+  "That's everything for this figure. Press Figure Canvas, and start a new one."
+ ],
+ [
+  "e01",
+  "Your captures are waiting in Assets. First, give the figure a name."
+ ],
+ [
+  "e02",
+  "Tick them all, and add them to the page."
+ ],
+ [
+  "e03",
+  "Select all four, and choose a layout. Top plus three puts the newest capture large on top, and letters the panels A to D."
+ ],
+ [
+  "f01",
+  "Channel labels name each channel in its own colour. Make them larger first, fourteen points, then add them to every panel at once."
+ ],
+ [
+  "f02",
+  "Scale bars come from the image's pixel size. Give them all one length."
+ ],
+ [
+  "g01",
+  "Point to what matters with an arrow, and make it thicker, two points, so it holds up in print."
+ ],
+ [
+  "g03",
+  "Boxes come from the same menu. Frame the cells the arrow points to, at the same weight."
+ ],
+ [
+  "g02",
+  "Then add a heading. Text stays editable in the P D F."
+ ],
+ [
+  "j01",
+  "Want a different look for one panel? Quick Edit changes its channels and contrast, right on the canvas."
+ ],
+ [
+  "j02",
+  "Add a channel, C D sixty-eight for the macrophages, and set its contrast."
+ ],
+ [
+  "j03",
+  "Done redraws the panel."
+ ],
+ [
+  "j04",
+  "To give every panel the same look, copy the rendering, select them all, and apply. Channels are matched by name."
+ ],
+ [
+  "k01",
+  "Overlays, like cell types, are added in the main viewer. Select a panel, and open it there."
+ ],
+ [
+  "k02",
+  "The viewer opens on exactly the view the panel was captured from, outlined in amber."
+ ],
+ [
+  "k03",
+  "Open Cell Explorer, and colour the cells by phenotype. Outlines keep the stain visible underneath."
+ ],
+ [
+  "k04",
+  "Then press Update panel."
+ ],
+ [
+  "k05",
+  "Back on the canvas, the panel carries the cell types, and the export draws them again at full resolution."
+ ],
+ [
+  "h01",
+  "Press P to see the page exactly as it will export."
+ ],
+ [
+  "h02",
+  "Then Export. Choose P D F, TIFF or P N G, and the resolution."
+ ],
+ [
+  "h03",
+  "Every panel is drawn again from the original image, at print resolution."
+ ],
+ [
+  "i01",
+  "So this is not a screenshot. Zoom in on the exported page, and every cell is there, with its cell type."
+ ],
+ [
+  "z01",
+  "Capture, arrange, label, export. From the image to the page."
+ ]
 ]

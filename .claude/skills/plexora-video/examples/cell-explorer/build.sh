@@ -51,6 +51,7 @@ mkdir -p "$W/scenes"; ln -sf "$X/scenes/scenes.html" "$W/scenes/scenes.html"
 
 rec1() {   # one recording of a take; its full output goes to takes/<take>.log
   bash "$X/stage_take.sh" "$W" "$1"
+  rm -f "$W/takes/$1/out/$1-1080p.mp4"   # an earlier run's video must not pass for this one
   (cd "$W" && node record.mjs --config "takes/$1/video.json" --dsf $DSF --preview $PREV) > "$W/takes/$1.log" 2>&1 || true
   grep -E "held|done|Error|PAGEERR|not settled" "$W/takes/$1.log" || true
   [ -f "$W/takes/$1/out/$1-1080p.mp4" ]

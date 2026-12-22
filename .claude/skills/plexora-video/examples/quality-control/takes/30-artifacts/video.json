@@ -1,0 +1,1 @@
+{"name": "30-artifacts", "url": "@APP@/sample_01?tool=qc", "ready": "window.__plexoraReady && window.__plexora?.viewerSidebar && document.querySelector('#qc_blur_run')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

@@ -221,7 +221,7 @@
         st.move = { from: st.cur.slice(), to, n0: n, n1: n + Math.max(1, F(c.dur ?? 1.0)) };
         break;
       }
-      case "click": st.clickAt = n; st.ripples.push({ n0: n, r: pressedRect() }); out.click = { at: st.cur.slice(), button: c.button || "left", count: c.count || 1 }; break;
+      case "click": st.clickAt = n; st.ripples.push({ n0: n, r: pressedRect() }); out.click = { at: st.cur.slice(), button: c.button || "left", count: c.count || 1, mod: c.mod || null }; break;   // mod: "Meta", "Shift" ... held through the click
       // A press shown, not sent: for a click that would open another page (the
       // recorder holds one document per take), the next take films that page.
       case "press": st.clickAt = n; st.ripples.push({ n0: n, r: pressedRect() }); break;
@@ -550,9 +550,9 @@
   // Every click gets the focus ring (closing in on the control) and a press
   // ripple, so the eye lands on what is pressed. press: true shows the press
   // without sending it (a click that would open another page).
-  function tap(t, sel, { move = 1.1, pause = 0.3, ring = true, count = 1, press = false } = {}) {
+  function tap(t, sel, { move = 1.1, pause = 0.3, ring = true, count = 1, press = false, mod = null } = {}) {
     const c = [[t, { do: "move", to: sel, dur: move }],
-               [t + move + pause, press ? { do: "press" } : { do: "click", count }]];
+               [t + move + pause, press ? { do: "press" } : { do: "click", count, mod }]];
     if (ring) c.push([t + move * 0.45, { do: "ring", sel, dur: move * 0.55 + pause + 0.5 }]);
     return c;
   }

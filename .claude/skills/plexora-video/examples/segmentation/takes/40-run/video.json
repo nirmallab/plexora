@@ -1,0 +1,1 @@
+{"name": "40-run", "url": "@APP@/sample_01?tool=segquant", "ready": "window.__plexoraReady && window.__plexora?.viewerSidebar", "storyboard": "storyboard.js", "stubs": "stubs.mjs", "storage": "@DIR@/storage.json"}
