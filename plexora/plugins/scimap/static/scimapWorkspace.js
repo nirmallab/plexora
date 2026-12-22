@@ -2727,6 +2727,9 @@ window.ScimapWorkspace = (function () {
                     // Done recomputes (scimapViewerReturn.js, then afterRegate here).
                     marker: o.marker || null, marker_project: o.marker ? o.project || null : null,
                     cell: o.cell || null, cell_name: o.cellName || null,
+                    // Left out of analysis at Prepare: not offered as gates there (scimapViewerReturn.js's
+                    // PlexoraGatingScope), as the notebook's own Gate step does not offer them.
+                    markers_left_out: ((this.view && this.view.working) || {}).markers_left_out || [],
                 }));
             } catch (err) { /* the viewer opens without its card */ }
         }
@@ -2792,8 +2795,11 @@ window.ScimapWorkspace = (function () {
             this.menu(anchor, items, { scroll: true });
         }
 
+        // A project chosen here is chosen for itself: `only=1` keeps the server from opening the
+        // dataset it is in, as it does for the viewer's Tools row (routes.notebook_page).
         openContext(kind, ref) {
-            window.location.href = this.base + "/notebook?" + kind + "=" + encodeURIComponent(ref);
+            window.location.href = this.base + "/notebook?" + kind + "=" + encodeURIComponent(ref)
+                + (kind === "project" ? "&only=1" : "");
         }
 
         goNotebook(id) {
@@ -3054,7 +3060,8 @@ window.ScimapWorkspace = (function () {
                     // New notebook: the data page, to choose or add data (owner, 2026-12-11); the same data has
                     // its own line.
                     { label: "New notebook…", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?new=1"; } },
-                    { label: "New notebook on this data", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?" + nb.context.kind + "=" + encodeURIComponent(nb.context.id) + "&new=1"; } },
+                    // `only=1`: this notebook's own project, never widened to its dataset (routes.notebook_page).
+                    { label: "New notebook on this data", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?" + nb.context.kind + "=" + encodeURIComponent(nb.context.id) + "&new=1&only=1"; } },
                     { label: "Rename", icon: "rename", onSelect: () => { this.titleInput.focus(); this.titleInput.select(); } },
                     { label: "Duplicate", icon: "copy", onSelect: async () => {
                         const made = await API.duplicate(nb.id);

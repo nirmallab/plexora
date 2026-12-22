@@ -63,11 +63,13 @@ def parents_of(document, work, parents) -> dict:
     return {e["value"]: e["project"] for e in images.build(document, plain)["entries"] if e["project"]}
 
 
-def write_table(path, piece, image_column, cell_column, x_column, y_column, markers, out) -> tuple:
+def write_table(path, piece, image_column, cell_column, x_column, y_column, markers, out, parent=None) -> tuple:
     """The piece's cells as a CSV at `out`: cell id, X, Y, the image value and each marker's raw intensity,
     the values its image's project holds: Prepare keeps them as the `raw` layer (`adata.raw` in an older
     file; X only where the file has neither). `(cells, markers written)`: the markers are those of `markers`
-    the file has, so the project declares no marker its table lacks (Prepare leaves DNA and AF out)."""
+    the file has, so the project declares no marker its table lacks (Prepare leaves DNA and AF out).
+    `parent`: the image value the piece was cut from, to read a cell's mask label from its name when the file
+    has no cell id column (the table then carries it as `CellID`, or as `cell_column` when one is named)."""
     import anndata as ad
     import numpy as np
     import pandas as pd
@@ -93,6 +95,14 @@ def write_table(path, piece, image_column, cell_column, x_column, y_column, mark
     for column in (cell_column, x_column, y_column):
         if column and column in obs.columns:
             lead[column] = obs[column].to_numpy()
+    if cell_column not in lead:
+        # No cell id column (an .h5ad keyed by its index, as Segment & Quantify writes it): the mask label is in
+        # each cell's name, `<image>_<label>` (with `-<image>` after it once Prepare joined the images). Without
+        # it the piece's table had no cell id and gating asked for one (2026-12-22).
+        labels = labels_from_names(obs.index, parent)
+        if labels is not None:
+            cell_column = cell_column or "CellID"
+            lead = {cell_column: labels, **lead}
     ids = lead.get(cell_column)
     if ids is not None and ids.dtype.kind == "f" and np.isfinite(ids).all() and np.all(ids == np.round(ids)):
         # Cell ids as the image's table writes them (55948, never 55948.0): the viewer matches them as text.
@@ -101,6 +111,35 @@ def write_table(path, piece, image_column, cell_column, x_column, y_column, mark
     frame = pd.concat([pd.DataFrame(lead), pd.DataFrame(matrix, columns=keep)], axis=1)
     frame.to_csv(out, index=False)
     return int(rows.size), keep
+
+
+def labels_from_names(names, parent=None):
+    """The mask label of each cell name, as int64, or None when any name does not carry one. A name is
+    `<image>_<label>`, with `-<key>` after it when the file was joined from several (anndata's concat); with
+    `parent`, the image the cells came from, its own `_` and `-` are not mistaken for the label's."""
+    import re
+
+    import numpy as np
+
+    out = np.empty(len(names), dtype=np.int64)
+    tail = re.compile(r"_(\d+)$")
+    for i, raw in enumerate(names):
+        name = str(raw)
+        if parent:
+            if name.endswith("-" + str(parent)):
+                name = name[: -len(str(parent)) - 1]
+            if name.startswith(str(parent) + "_") and name[len(str(parent)) + 1:].isdigit():
+                out[i] = int(name[len(str(parent)) + 1:])
+                continue
+        found = tail.search(name)
+        if found is None and "-" in name:
+            found = tail.search(name.rsplit("-", 1)[0])
+        if found is None:
+            return None
+        out[i] = int(found.group(1))
+    if len(out) and len(np.unique(out)) != len(out):
+        return None
+    return out
 
 
 def _dataset_for(document, projects) -> None:
@@ -609,9 +648,19 @@ def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
             with tempfile.TemporaryDirectory(prefix="plexora-piece-") as tmp:
                 part = Path(tmp) / table.name
                 _n, written = write_table(work["path"], piece, image_column, cell_column, x_column, y_column,
-                                          list(info.get("markers") or []), part)
+                                          list(info.get("markers") or []), part, parent=renamed[piece])
+                with open(part, encoding="utf-8") as fh:
+                    header = fh.readline().strip().split(",")
                 part.replace(table)
-            roles = {k: v for k, v in (info.get("roles") or {}).items() if k in ("cell_id", "x", "y") and v}
+            # The piece's own columns: an .h5ad image's roles name its internal table ('id', 'X', 'Y').
+            roles = {k: v for k, v in (info.get("roles") or {}).items()
+                     if k in ("cell_id", "x", "y") and v and v in header}
+            lead = header[0] if header else None
+            if "cell_id" not in roles and lead and lead in (cell_column, "CellID"):
+                roles["cell_id"] = lead
+            for role, column in (("x", x_column), ("y", y_column)):
+                if role not in roles and column in header:
+                    roles[role] = column
             api.update_project(name, table_src=str(table), roles=roles or None,
                                markers=written, metadata=[image_column], single_image=True)
             try:

@@ -309,6 +309,16 @@ def dataset(dataset_id) -> dict:
     raise ContextError("That dataset no longer exists.", "unknown_dataset")
 
 
+def dataset_of(project) -> dict | None:
+    """The dataset holding `project` when it holds other projects too, else None. An image of a
+    dataset opens the whole dataset's notebook, not this image alone (owner, 2026-12-13; as
+    segquant's Next card does): the viewer walks the dataset, and setup checks every image."""
+    for found in datasets():
+        if project in found["projects"] and len(found["projects"]) > 1:
+            return found
+    return None
+
+
 def resolve(kind, ref) -> dict:
     """`{kind, id, name, projects}` for a project name or a dataset id."""
     if kind == "project":

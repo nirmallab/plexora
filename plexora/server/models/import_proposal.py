@@ -1697,10 +1697,14 @@ def _detect_directory(path, answers, declared=None):
             layers, nested_questions, bundle, nested_warnings = \
                 _detect_directory(nested, answers, declared)
             return layers + panels, nested_questions, bundle, nested_warnings
-        if not found and not declared:
+        if not declared:
             # Nothing at the top and folders below it -- `Sample01/ ...` or
             # `registration/ + segmentation/ + quantification/`: a cohort, as
             # the home page reads it and as a bucket's folder already says.
+            # A `markers.csv` beside the sample folders is still a cohort --
+            # the run's channel list, which New Dataset applies to every
+            # sample (`dataset_scan`) -- and used to be read as the folder's
+            # one file, refused with "lists channel names".
             folders = _subfolders(path)
             if folders:
                 return [], [], None, [FolderOfSamples(

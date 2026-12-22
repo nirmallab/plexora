@@ -301,3 +301,22 @@ def test_with_the_lost_cells_kept_the_cycles_flags_are_the_images_left_out_alone
     assert int(qcreview.excluded_cells(ledger, arrays, off).sum()) == qcledger.impact(ledger, off)["excluded"]
     on = {qcfindings.CYCLES: {**off[qcfindings.CYCLES], "lost": True}}
     assert int(qcreview.excluded_cells(ledger, arrays, on).sum()) == qcledger.impact(ledger, on)["excluded"]
+
+
+def test_the_steps_after_move_onto_passed_quality_when_it_is_first_made(nb):
+    """2026-12-22: after the QC review's Apply the analysis stayed on every cell. The steps after Check quality on
+    its data now wait for Passed quality (`switch_after`), and move once it is made (`_register_subset`)."""
+    regions = {"id": "r", "tool": "regions", "params": {}}
+    elsewhere = {"id": "o", "tool": "cluster", "params": {}, "data_id": "other"}
+    nb["doc"]["cells"] += [regions, elsewhere]
+    made = qcreview.apply("nb_r", "q", {}, use_suggestions=True)
+    step = next(c for c in nb["doc"]["cells"] if c["id"] == made["subset"])
+    assert step["switch_after"] == ["c"]
+    assert qcreview.steps_after(nb["doc"], "q") == ["c"]
+    assert qcreview.steps_after(nb["doc"], "nope") == []
+
+
+def test_an_empty_switch_asks_for_the_default(nb):
+    made = qcreview.apply("nb_r", "q", {}, use_suggestions=True, switch=[])
+    step = next(c for c in nb["doc"]["cells"] if c["id"] == made["subset"])
+    assert step["switch_after"] == ["c"]   # an empty list asks for the default

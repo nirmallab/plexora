@@ -1612,9 +1612,10 @@ class AnnDataAdapter:
         if source is None:
             if not has_obsm('spatial'):
                 raise ValueError(
-                    "No coordinate source specified and adata.obsm['spatial'] "
-                    "is absent -- set dataSource.coordinates (coordinate_source"
-                    "='obsm'/'obs' plus the relevant keys/columns) explicitly."
+                    "Could not tell where each cell is: this table has no "
+                    "obsm['spatial'] and no obs columns named like X and Y. "
+                    "Choose the columns that hold them (coordinate_source='obs' "
+                    "with x=/y=, or 'obsm' with obsm_key=)."
                 )
             source, obsm_key = 'obsm', 'spatial'
         else:

@@ -120,11 +120,16 @@ def _read(info):
     obs = working.obs_columns(ctx.anndata_path(info), [n for n in names if n])
     if x not in obs.columns or y not in obs.columns:
         raise LookupError("Prepare data finds the cell positions of " + info["project"] + "; it looks for the pieces then.")
-    if not own_image and working.IMAGE_COLUMN in obs.columns:
-        # The file names its own images, and may be read in place under those names: Prepare looks.
-        raise LookupError("Tissue pieces are found when the data is prepared: " + info["project"] + " names its own images.")
     if subset.get("column") in obs.columns and subset.get("value") is not None:
         obs = obs[obs[subset["column"]].astype(str) == str(subset["value"])]
+    if not own_image and working.IMAGE_COLUMN in obs.columns:
+        # The file names its own images, and may be read in place under those names: Prepare looks.
+        # Unless both readings agree -- one image, named what Prepare names it -- as a Segment &
+        # Quantify table's `imageid` is: its file's one image, under the project's name.
+        named = obs[working.IMAGE_COLUMN].astype(str).unique()
+        if not (len(named) == 1 and named[0] == str(info.get("image_name") or info["project"])):
+            raise LookupError("Tissue pieces are found when the data is prepared: " + info["project"]
+                              + " names its own images.")
     image = (obs[roles["image_id"]].astype(str).to_numpy() if own_image and roles["image_id"] in obs.columns
              else np.full(len(obs), info.get("image_name") or info["project"], dtype=object))
     return image, obs[x].to_numpy(dtype=float), obs[y].to_numpy(dtype=float)

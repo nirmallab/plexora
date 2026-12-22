@@ -36,7 +36,8 @@ def test_view_data_opens_on_the_sheet_and_keeps_no_overlay_of_its_own():
 
 def test_the_sheet_keeps_focus_back_escape_and_motion():
     js = _read("scimapSheet.js")
-    # Back closes it: its history entry is answered before the router's popstate listener can remount the page.
+    # Back closes it: its history entry (the notebook's own address, which the router leaves alone) is answered
+    # here. In Chrome, through the router: tests/test_browser_scimap_sheet.py.
     assert re.search(r'addEventListener\("popstate",[\s\S]*?stopImmediatePropagation[\s\S]*?\},\s*true\)', js)
     assert "history.pushState" in js and "history.back()" in js
     # The notebook under it is inert while it is open, and live again after.

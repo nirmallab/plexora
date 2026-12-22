@@ -588,13 +588,17 @@
             // go only with a changed path, since that is the only thing they
             // describe.
             const data = dataField?.value();
-            if (data && data.data !== (project.data?.src || "")) {
+            // A coordinate answer comes from the field only when the file names
+            // nothing like a position, so it goes with the path even when the
+            // path is the stored one: it is what makes that path readable.
+            if (data && (data.data !== (project.data?.src || "") || data.coordinates)) {
                 payload.data = data.data;
                 if (data.table) payload.table = data.table;
                 if (data.subset_column) {
                     payload.subset_column = data.subset_column;
                     payload.subset_value = data.subset_value;
                 }
+                if (data.coordinates) payload.coordinates = data.coordinates;
             }
             if (Object.keys(state.roles).length) payload.roles = state.roles;
             if (state.columns) payload.columns = state.columns;

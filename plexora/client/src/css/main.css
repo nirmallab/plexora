@@ -69,8 +69,21 @@ input[type="number"]::-webkit-inner-spin-button {
     position: relative;
     margin: 0;
     top: 0;
-    width: 100vw;
+    /* 100%, not 100vw: 100vw counts the vertical scrollbar, so on any page
+       tall enough to scroll the bar was that scrollbar's width too wide and
+       the window grew a horizontal scrollbar as well. */
+    width: 100%;
     z-index: 101;
+}
+
+/* The viewer is one fixed 95vh box under the bar: nothing to scroll at the
+   window level, its panels scroll inside themselves. 5vh + 95vh is the window
+   to the pixel, so a stray pixel from anything parked on <body> gave the
+   window a scrollbar; clip it there instead. Pages that do scroll (Settings,
+   Home on a short window) do not match. The SCIMAP notebook and Figure Builder
+   do the same in their own stylesheets. */
+html:has(> body > #container:not(.plexora-view-hidden)) {
+    overflow: hidden;
 }
 
 #title {
@@ -1889,6 +1902,40 @@ html.is-native-dragging.has-drop-target body::after {
 .requirement-help:hover,
 .requirement-help:focus-visible {
     color: var(--text-primary);
+}
+
+/* Under the "Expression values" row: which file (and matrix) the numbers come
+   from, as a chip, and one line on what they look like as stored -- what the
+   log switch beside it is a question about. In the control's column. */
+.requirement-values {
+    grid-column: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.requirement-values[hidden],
+.requirement-values > [hidden] {
+    display: none;
+}
+
+.requirement-values-source {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 55%;
+    padding: 1px var(--space-2);
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.requirement-values-says {
+    min-width: 0;
 }
 
 /* The coordinate control (coordinateField.js): a source radio stacked over
