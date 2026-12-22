@@ -929,6 +929,19 @@ class Plugin:
     #: `capabilities_factory` is one.
     cell_annotations_factory: Any = None
 
+    #: Zero-argument callable returning `colours(ds, state) -> dict | None`:
+    #: the colour this plugin's cell layer gives each cell, rebuilt from the
+    #: `state` it recorded into a figure scene (`plexora:figure-capture-state`)
+    #: against `ds`, a `ProjectData` whose table reads must not go through
+    #: `data_model`. Answer `{ids: uint32 (N,), rgba: uint8 (N, 4), notes:
+    #: [str]}` -- alpha 0 is "not drawn" -- or None for nothing to draw; raise
+    #: when the cells cannot be coloured. How Figure Builder draws a coloured
+    #: cell layer into an export at print resolution without importing the
+    #: plugin that coloured it (`cell_colours_for`). Core draws the cells;
+    #: this answers only their colours. A factory for the same reason
+    #: `capabilities_factory` is one.
+    cell_colours_factory: Any = None
+
     #: Zero-argument callable returning `hook(project, before, after) -> dict
     #: | None`: told when a project's expression matrix or its log1p switch
     #: changed (`plexora.api.features`), after the record is written and
@@ -1138,3 +1151,32 @@ class Plugin:
 #: The old private spelling. Kept because it reads better at the call sites
 #: inside this module and because plugin tests reference it.
 _requirement = requirement
+
+
+def cell_colours_for(name: str):
+    """`colours(ds, state)` from the plugin called `name`
+    (`Plugin.cell_colours_factory`), or None when that plugin is not active in
+    this build, declares none, or fails to load one.
+
+    By name, so a caller -- Figure Builder's export, drawing the cell layer a
+    panel was captured with -- reaches the plugin that owns the layer without
+    importing it, and a build without that plugin answers None rather than
+    failing.
+    """
+    from plexora.server import plugins as plugin_registry
+
+    if not name or not _SAFE_NAME.match(str(name)):
+        return None
+    wanted = plugin_registry.requested()
+    if wanted is not None and name not in wanted:
+        return None
+    if name not in plugin_registry.available_names():
+        return None
+    plugin = plugin_registry.load(name)
+    factory = getattr(plugin, "cell_colours_factory", None) if plugin else None
+    if factory is None:
+        return None
+    try:
+        return factory()
+    except Exception:  # pragma: no cover - a broken third-party plugin
+        return None

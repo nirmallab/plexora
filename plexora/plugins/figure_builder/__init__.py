@@ -38,7 +38,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261221_figure_captures"
+VERSION = "20261221_figure_edit_session"
 
 
 def _blueprint():

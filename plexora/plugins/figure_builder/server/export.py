@@ -71,6 +71,9 @@ def export(document, out_dir, options, progress=None, cancelled=None):
     # routinely eight panels from one slide, and reopening a pyramidal TIFF
     # eight times is eight directory walks for the same answer.
     sources = {}
+    # The cell tables, masks and colours the panels' cell layers are drawn
+    # from, read once for the whole export and never through `data_model`.
+    cells = render.cell_layers.CellReader()
     try:
         rendered_pages = []
         for page in pages:
@@ -84,7 +87,7 @@ def export(document, out_dir, options, progress=None, cancelled=None):
                     return {"cancelled": True}
                 if progress:
                     progress(done, total, f"Rendering panel {done + 1} of {total}")
-                image, result = _render_one(document, panel, sources, dpi)
+                image, result = _render_one(document, panel, sources, dpi, cells)
                 drawn[panel["panel_id"]] = image
                 results.append((panel, result))
                 done += 1
@@ -115,6 +118,7 @@ def export(document, out_dir, options, progress=None, cancelled=None):
         for source in sources.values():
             if source is not None:
                 source.close()
+        cells.close()
 
     # PNG and TIFF have no pages, so a figure of several is several files, and
     # the dialog has one Download link. Handing it page 1 would leave the rest
@@ -147,6 +151,7 @@ def preflight(document, options):
     dpi = int(options.get("dpi") or document["settings"]["dpi_default"])
     sources = {}
     reports = []
+    providers = {}
     try:
         for page in _pages(document):
             for panel in page["panels"]:
@@ -178,7 +183,7 @@ def preflight(document, options):
                                             "missing_channels": [], "missing_overlays": []}))
                     continue
                 report = render.panel_report(
-                    source, _shown_scene(panel), panel["placement"]["w_mm"], dpi)
+                    source, _shown_scene(panel), panel["placement"]["w_mm"], dpi, providers)
                 reports.append((panel, {**report, "stale_view": True} if stale else report))
     finally:
         for source in sources.values():
@@ -385,12 +390,12 @@ def _mirrored(image, place):
     return image
 
 
-def _render_one(document, panel, sources, dpi):
-    image, report = _render_unflipped(document, panel, sources, dpi)
+def _render_one(document, panel, sources, dpi, cells=None):
+    image, report = _render_unflipped(document, panel, sources, dpi, cells)
     return _mirrored(image, panel["placement"]), report
 
 
-def _render_unflipped(document, panel, sources, dpi):
+def _render_unflipped(document, panel, sources, dpi, cells=None):
     from PIL import Image
 
     width_px, height_px = compose.panel_pixels(
@@ -423,10 +428,17 @@ def _render_unflipped(document, panel, sources, dpi):
                 {"missing_source": True, "missing_channels": [], "missing_overlays": [],
                  "effective_dpi": 0, "requested_dpi": dpi})
 
-    report = render.panel_report(source, _shown_scene(panel), panel["placement"]["w_mm"], dpi)
+    report = render.panel_report(source, _shown_scene(panel), panel["placement"]["w_mm"], dpi,
+                                 cells.providers if cells is not None else None)
     if stale:
         report = {**report, "stale_view": True}
-    image, detail = render.render_panel(source, _shown_scene(panel), width_px, height_px)
+    image, detail = render.render_panel(source, _shown_scene(panel), width_px, height_px,
+                                        dpi=dpi, cells=cells)
+    if detail.get("overlays_failed"):
+        # A cell layer the report expected to draw whose table or mask could
+        # not be read: missing after all, and said so with the reason.
+        report = {**report, "missing_overlays": sorted(
+            set(report["missing_overlays"]) | set(detail["overlays_failed"]))}
     return image, {**report, **detail}
 
 
@@ -503,11 +515,28 @@ def _warnings(results, fonts=()):
     overlays = sorted({name for _, report in results
                        for name in report.get("missing_overlays") or []})
     if overlays:
+        # Cell layers coloured by a tool that gives its colours (Cell
+        # Explorer), and core's own outlines, are drawn; these are what is
+        # left: other tools' overlays, layers whose data could not be read.
+        notes = sorted({note for _, report in results
+                        for note in report.get("overlay_notes") or []
+                        if note.split(":", 1)[0] in overlays})
         out.append({
             "kind": "overlays_not_rendered", "panels": overlays,
-            "message": "Overlays drawn by a tool (" + ", ".join(overlays) + ") are not "
-                       "re-rendered at export resolution. The provenance page says so.",
+            "message": "Some overlays (" + ", ".join(overlays) + ") are not in the "
+                       "export: they appear only in the on-screen preview. The "
+                       "provenance page says so."
+                       + (" " + " ".join(note.rstrip(".") + "." for note in notes)
+                          if notes else ""),
         })
+    # Said of a layer that WAS drawn: categories an older capture holds no
+    # colour for, left undrawn.
+    partial = sorted({note for _, report in results
+                      for note in report.get("overlay_notes") or []
+                      if note.split(":", 1)[0] not in overlays})
+    if partial:
+        out.append({"kind": "overlays_partial", "notes": partial,
+                    "message": " ".join(note.rstrip(".") + "." for note in partial)})
     return out
 
 

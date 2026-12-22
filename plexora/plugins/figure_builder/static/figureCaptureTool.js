@@ -265,6 +265,12 @@ class FigureCaptureTool {
         //: FRAMING outline for that panel rather than a shutter -- see
         //: setFraming.
         this.framing = false;
+        //: Another tool is in front while the frame is still on screen -- a
+        //: panel being edited keeps its outline while the user opens Cell
+        //: Explorer to add an overlay. The outline is then a picture only: it
+        //: takes no pointer and no key, so the clicks and shortcuts belong to
+        //: the tool in front. See setPassive.
+        this.passive = false;
         this.pinLabel = "";
         this._pinWatch = null;
 
@@ -341,6 +347,7 @@ class FigureCaptureTool {
     disarm() {
         if (!this.armed) return;
         this.armed = false;
+        this.passive = false;
         this.dragging = false;
         this.drawing = null;
         this.anchor = null;
@@ -467,6 +474,7 @@ class FigureCaptureTool {
         const pinned = Boolean(this.pinned) && !this.drawing;
         this.element.classList.toggle("is-pinned", pinned);
         this.element.classList.toggle("is-framing", this.framing);
+        this.element.classList.toggle("is-passive", this.passive);
         const shutter = this.element.querySelector(".fb-shutter");
         if (shutter) shutter.hidden = this.framing;
         if (shutter && !this.framing) {
@@ -505,6 +513,32 @@ class FigureCaptureTool {
      */
     setFraming(on) {
         this.framing = Boolean(on);
+        this.paint();
+    }
+
+    /**
+     * Keep the frame on screen but out of the way.
+     *
+     * For the one session that outlives switching tools: editing a panel. The
+     * dock tells the user to adjust overlays "as usual" and then update the
+     * panel, and the overlays are other tools -- so the outline showing where
+     * the panel's edges are has to stay while they are in front. Disarming
+     * would take it off the image, and leaving it fully live would let a click
+     * meant for a cell move the frame, or Esc in another tool's search box
+     * take it away.
+     */
+    setPassive(on) {
+        this.passive = Boolean(on);
+        if (this.passive) {
+            this.dragging = false;
+            this.drawing = null;
+            this._pointer = null;
+            this.spaceHeld = false;
+            this.element?.classList.remove("is-transparent");
+        }
+        // The crosshair says "drag to draw a frame", which is not true while
+        // another tool owns the pointer.
+        if (this.armed) this.setCursor(this.passive ? "" : "crosshair");
         this.paint();
     }
 
@@ -717,7 +751,7 @@ class FigureCaptureTool {
     // -- moving and resizing the frame -----------------------------------
 
     framePointerDown(event) {
-        if (!this.armed || this.spaceHeld || !this.box) return;
+        if (!this.armed || this.passive || this.spaceHeld || !this.box) return;
         if (event.target.closest('[data-role="shutter"]')) return;
         const corner = event.target.closest(".fb-vf-handle")?.dataset.corner || null;
         this._pointer = {
@@ -934,7 +968,7 @@ class FigureCaptureTool {
     }
 
     press(event) {
-        if (!this.armed || this.spaceHeld || !this.canRedraw()) return;
+        if (!this.armed || this.passive || this.spaceHeld || !this.canRedraw()) return;
         const origin = this.toImage(event.position);
         if (!origin) return;
         event.preventDefaultAction = true;
@@ -1014,7 +1048,7 @@ class FigureCaptureTool {
     }
 
     keyDown(event) {
-        if (!this.armed) return;
+        if (!this.armed || this.passive) return;
         if (event.key === "Escape") {
             // A drag first, the mode second: Esc during a redraw should put the
             // frame back, not throw the user out of capture mode as well.

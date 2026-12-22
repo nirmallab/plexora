@@ -6224,6 +6224,17 @@
     pointer-events: none;
 }
 
+/* A panel's outline left on the image while another tool is in front: a
+   picture of where the panel's edges are, not something to grab. Clicks go to
+   the image and the tool the user just opened. */
+.fb-viewfinder.is-passive,
+.fb-viewfinder.is-passive * {
+    pointer-events: none;
+}
+.fb-viewfinder.is-passive {
+    cursor: default;
+}
+
 /* Locked onto a capture: the shutter will take THAT region and not whatever
    the frame is over, so the frame stops being a dashed rectangle you moved and
    becomes the solid one already on the image -- the same sky as a selected

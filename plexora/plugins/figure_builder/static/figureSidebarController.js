@@ -247,6 +247,8 @@ class FigureBuilderSidebarController {
     }
 
     onShow() {
+        // Back in front: a panel outline left passive by onHide is live again.
+        this.capture.setPassive(false);
         // The library may have changed on another page since this tool was
         // last looked at -- a figure created there, or deleted.
         this.mount();
@@ -287,9 +289,17 @@ class FigureBuilderSidebarController {
      * user glanced at ROI would be a tool nobody trusted with an hour of it.
      * Figure Builder leaves the page when its own Close is pressed, and that is
      * the only time.
+     *
+     * A panel being EDITED keeps its outline too, passive. The dock tells the
+     * user to adjust channels, contrast and overlays as usual and then update
+     * the panel -- and overlays are other tools, so opening one is part of the
+     * edit, not the end of it. Disarming here took the panel's edges off the
+     * image the moment Cell Explorer opened; passive keeps them drawn while
+     * every click and key goes to the tool in front.
      */
     onHide() {
-        this.capture.disarm();
+        if (this.editing && this.capture.active) this.capture.setPassive(true);
+        else this.capture.disarm();
         this.renderDock();
     }
 
@@ -338,7 +348,17 @@ class FigureBuilderSidebarController {
      * status in the dock, all for a figure nobody asked for.
      */
     adopt(pending) {
-        const requested = pending ? pending.figure_id : null;
+        // No request is no instruction. Both applyOrDefault (core's boot
+        // lifecycle) and onShow read the canvas's note, in whichever order the
+        // page happens to settle, and only the first finds it. The second used
+        // to adopt(null) -- which cleared figureId and pendingPanelId while the
+        // first was still opening the figure, so the edit the canvas asked for
+        // never started (or, if it had, lost the figure it was writing to).
+        if (!pending) {
+            this.render();
+            return;
+        }
+        const requested = pending.figure_id;
         const exists = Boolean(requested)
             && this.figures.some((figure) => figure.figure_id === requested);
         this.figureId = exists ? requested : null;
@@ -976,6 +996,10 @@ class FigureBuilderSidebarController {
             // second panel of a borrowed scene.
             this.capture.setFraming(true);
             this.capture.lockOn(rect, FigureSchema.panelCaption(panel) || "this panel");
+            // The viewer settles after the restore, and another tool may have
+            // been opened over this one meanwhile: the outline then arrives
+            // passive, as onHide would have left it.
+            if (!this.capture.canRedraw()) this.capture.setPassive(true);
             this.renderDock();
         });
     }
@@ -1122,7 +1146,9 @@ class FigureBuilderSidebarController {
     /** Everything the dock draws, in one place, from one read of the state. */
     renderDock() {
         this.dock.render({
-            armed: this.capture.active,
+            // A passive outline (a panel edit with another tool in front) is
+            // not a mode the user is in: no "drag the frame" instructions.
+            armed: this.capture.active && !this.capture.passive,
             meta: this.metaLine(),
             error: this.failure,
             editing: this.editing ? this.editSession() : null,

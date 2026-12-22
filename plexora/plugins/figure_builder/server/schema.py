@@ -898,6 +898,11 @@ def normalize_scene(raw):
                        if isinstance(layer, dict) and clean_text(layer.get("id"))],
             "hd_tiles": bool(overlays.get("hd_tiles", False)),
             "scalebar_visible": bool(overlays.get("scalebar_visible", False)),
+            # Core's own cell display, recorded only while no plugin layer is
+            # registered (figureSceneSnapshot.coreCellDisplay), and whether
+            # the cells were hidden. Kept only when recorded, so a scene
+            # captured before them reads back exactly as it was written.
+            **_cell_display_keys(overlays),
         },
         # Opaque by contract: only the plugin that wrote a subtree reads it
         # back. Figure Builder stores the name, the version and the blob, and
@@ -1043,6 +1048,26 @@ def normalize_cell_layer(raw):
         "opacity": clamp(as_float(raw.get("opacity"), 1.0), 0.0, 1.0),
         "visible": bool(raw.get("visible", True)),
         "z": as_int(raw.get("z"), 0),
+    }
+
+
+def _cell_display_keys(overlays):
+    out = {}
+    display = normalize_cell_display(overlays.get("cell_display"))
+    if display is not None:
+        out["cell_display"] = display
+    if overlays.get("cells_muted"):
+        out["cells_muted"] = True
+    return out
+
+
+def normalize_cell_display(raw):
+    if not isinstance(raw, dict):
+        return None
+    return {
+        "mode": clean_text(raw.get("mode"), 20),
+        "opacity": clamp(as_float(raw.get("opacity"), 1.0), 0.0, 1.0),
+        "filtered": bool(raw.get("filtered", False)),
     }
 
 

@@ -113,9 +113,11 @@ def lines(document, results, options):
             "",
             "  These are stated rather than omitted. Except for the panels",
             "  named here, the panels above were re-rendered from the source",
-            "  image at the resolution requested; an overlay listed here was",
-            "  drawn by a tool whose data a figure does not store, and appears",
-            "  only in the on-screen preview.",
+            "  image at the resolution requested, with the cell layers listed",
+            "  under each; an overlay listed here was drawn by a tool that",
+            "  cannot redraw it from what a figure stores, or its cell data",
+            "  could not be read at export time, and appears only in the",
+            "  on-screen preview.",
         ]
     return out
 
@@ -173,6 +175,10 @@ def _panel_lines(document, panel, result):
                 out.append(f"      view    {view}")
             continue
         out.append(f"      overlay {name} {contribution['version']}")
+    for layer in result.get("overlays_drawn") or []:
+        # Drawn from the source at this resolution, so stated as drawn.
+        out.append(f"      cells   {layer['name']} drawn as {layer['mode']}, "
+                   f"opacity {layer['opacity']:g}")
     return out
 
 
@@ -202,8 +208,10 @@ def _limitations(results):
     if channels:
         out.append("channels no longer present in the source: " + ", ".join(sorted(channels)))
     if overlays:
-        out.append("overlays drawn by a tool rather than by the image: "
+        out.append("overlays shown only in the on-screen preview: "
                    + ", ".join(sorted(overlays)))
+    notes = sorted({note for _, result in results for note in result.get("overlay_notes") or []})
+    out.extend(f"  {note}" for note in notes)
     return out
 
 

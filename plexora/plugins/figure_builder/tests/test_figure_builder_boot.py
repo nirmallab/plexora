@@ -162,6 +162,33 @@ def test_capture_mode_stays_down_while_a_panels_view_is_borrowed(report):
     assert data["armed"]["whileEditing"] is False
 
 
+def test_open_in_main_viewer_survives_both_readers_of_the_note(report):
+    """The canvas's "Open in Main Viewer" leaves a note; core's boot lifecycle
+    (applyOrDefault) and onShow both read it, in either order, and only the
+    first finds it. The second must not clear the figure and panel the first
+    is still opening -- that lost the edit on every run after the first."""
+    _, data = report
+    for order in ("bootFirst", "showFirst"):
+        got = data["pending"][order]
+        assert got == {"opened": 1, "figureId": "fig_abc", "panelId": "pnl_1",
+                       "returnTo": "canvas"}, order
+
+
+def test_opening_another_tool_keeps_the_panel_edit_and_its_outline(report):
+    """Adding a Cell Explorer overlay is part of editing a panel, so opening
+    that tool keeps the edit and the panel's outline -- passive, so clicks and
+    Esc go to the tool in front -- and coming back makes it live again."""
+    _, data = report
+    hidden = data["hidden"]
+    assert hidden["hidden"]["editing"] is True
+    assert hidden["hidden"]["armed"] is True and hidden["hidden"]["passive"] is True
+    assert hidden["hidden"]["dockArmed"] is False
+    assert hidden["hidden"]["afterEsc"] is True
+    assert hidden["hidden"]["grabbed"] is False and hidden["hidden"]["boxKept"] is True
+    assert hidden["shown"] == {"editing": True, "armed": True, "passive": False}
+    assert hidden["plain"]["armed"] is False
+
+
 def test_a_strip_of_captures_becomes_one_batch_of_panels(report):
     """Each capture gets its own id, none of them places itself on a page, and
     every scene is joined to the figure's source. The ids matter most: a batch

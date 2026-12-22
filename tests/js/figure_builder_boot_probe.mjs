@@ -948,6 +948,115 @@ if (booted) {
         problems.push(`capture mode threw: ${error.message}`);
     }
 
+    // "Open in Main Viewer" from the figure canvas leaves a note and comes
+    // here. Core's boot lifecycle (applyOrDefault) and onShow BOTH read the
+    // note, in whichever order the page settles, and only the first finds it.
+    // The second used to adopt(null), clearing the figure and the panel while
+    // the first was still opening the figure -- so the edit the canvas asked
+    // for never started. Both orders, because the race goes either way.
+    try {
+        runInContext(
+            "globalThis.__pending = (() => {"
+            + " const NOTE = 'plexora:figure-builder-pending';"
+            + " const run = (first) => {"
+            + "   const c = new FigureBuilderSidebarController({ url: (p) => '/' + p,"
+            + "     datasource: 'demo', config: { width: 4000, height: 3000 },"
+            + "     viewer: null, onCleanup() {} });"
+            + "   c.figures = [{ figure_id: 'fig_abc', readable: true }];"
+            + "   c.loadCaptures = () => Promise.resolve();"
+            // The figure never finishes opening inside this check: the race
+            // is the second reader arriving while it is still loading.
+            + "   const opened = []; c.openFigure = (id) => { opened.push(id); };"
+            + "   window.sessionStorage.setItem(NOTE, JSON.stringify({ figure_id: 'fig_abc',"
+            + "     panel_id: 'pnl_1', mode: 'update', return_to: 'canvas' }));"
+            + "   const showSide = () => { const p = c.takePendingEdit(); if (p) c.adopt(p); else c.render(); };"
+            + "   if (first === 'boot') { c.applyOrDefault(); showSide(); }"
+            + "   else { showSide(); c.applyOrDefault(); }"
+            + "   return { opened: opened.length, figureId: c.figureId,"
+            + "     panelId: c.pendingPanelId, returnTo: c.pendingEdit && c.pendingEdit.return_to }; };"
+            + " return { bootFirst: run('boot'), showFirst: run('show') }; })();",
+            ctx);
+        const pending = ctx.__pending;
+        for (const [order, got] of Object.entries(pending)) {
+            if (got.opened !== 1 || got.figureId !== "fig_abc" || got.panelId !== "pnl_1"
+                    || got.returnTo !== "canvas") {
+                problems.push(`the canvas's edit request was lost (${order}): `
+                              + JSON.stringify(got));
+            }
+        }
+        report.pending = pending;
+    } catch (error) {
+        problems.push(`the pending edit threw: ${error.message}`);
+    }
+
+    // Editing a panel, then opening another tool over Figure Builder -- Cell
+    // Explorer, to add the overlay the dock tells the user to adjust "as
+    // usual". The edit must survive, the panel's outline must stay on the
+    // image, and the outline must take no click or key meant for that tool.
+    try {
+        runInContext(
+            "globalThis.__hidden = (() => {"
+            + " const handlers = {};"
+            + " const osd = { addHandler(n, f) { (handlers[n] = handlers[n] || []).push(f); },"
+            + "   removeHandler(n, f) { handlers[n] = (handlers[n] || []).filter((h) => h !== f); },"
+            + "   canvas: { style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) } };"
+            + " const c = new FigureBuilderSidebarController({ url: (p) => '/' + p,"
+            + "   datasource: 'demo', config: { width: 4000, height: 3000 },"
+            + "   viewer: { viewer: osd }, onCleanup() {} });"
+            + " c.loadCaptures = () => Promise.resolve();"
+            + " c.fetchSaved = () => Promise.resolve([]);"
+            + " let dockArmed = null; const render = c.dock.render.bind(c.dock);"
+            + " c.dock.render = (state) => { dockArmed = state.armed; return render(state); };"
+            + " c.editing = { panelId: 'pnl_1', returnTo: 'canvas' };"
+            + " c.capture.arm(); c.capture.setFraming(true);"
+            + " c.capture.box = { x: 100, y: 100, width: 200, height: 200 };"
+            + " c.onHide();"
+            + " const hidden = { editing: Boolean(c.editing), armed: c.capture.active,"
+            + "   passive: c.capture.passive, dockArmed, handlers: (handlers['canvas-press'] || []).length };"
+            + " c.capture.keyDown({ key: 'Escape', code: 'Escape', preventDefault() {} });"
+            + " hidden.afterEsc = c.capture.active;"
+            + " const box = JSON.stringify(c.capture.box);"
+            + " c.capture.framePointerDown({ target: { closest: () => null }, pointerId: 1,"
+            + "   clientX: 150, clientY: 150, preventDefault() {} });"
+            + " hidden.grabbed = Boolean(c.capture._pointer);"
+            + " hidden.boxKept = JSON.stringify(c.capture.box) === box;"
+            + " c.onShow();"
+            + " const shown = { editing: Boolean(c.editing), armed: c.capture.active,"
+            + "   passive: c.capture.passive };"
+            // Not editing: hiding still stands the frame down, as before.
+            + " c.editing = null; c.onHide();"
+            + " const plain = { armed: c.capture.active };"
+            + " return { hidden, shown, plain }; })();",
+            ctx);
+        const hidden = ctx.__hidden;
+        if (!hidden.hidden.editing) {
+            problems.push("opening another tool ended the panel edit");
+        }
+        if (!hidden.hidden.armed || !hidden.hidden.passive) {
+            problems.push("the panel's outline left the image when another tool opened: "
+                          + JSON.stringify(hidden.hidden));
+        }
+        if (hidden.hidden.dockArmed !== false) {
+            problems.push("the dock still described capture mode with another tool in front");
+        }
+        if (!hidden.hidden.afterEsc) {
+            problems.push("Esc meant for the tool in front took the panel's outline away");
+        }
+        if (hidden.hidden.grabbed || !hidden.hidden.boxKept) {
+            problems.push("a click meant for the tool in front grabbed the panel's outline");
+        }
+        if (!hidden.shown.editing || !hidden.shown.armed || hidden.shown.passive) {
+            problems.push("coming back to Figure Builder did not make the outline live again: "
+                          + JSON.stringify(hidden.shown));
+        }
+        if (hidden.plain.armed) {
+            problems.push("hiding Figure Builder outside an edit left capture mode on");
+        }
+        report.hidden = hidden;
+    } catch (error) {
+        problems.push(`switching tools during an edit threw: ${error.message}`);
+    }
+
     // Going back to a capture. Two claims, and the second one is the whole
     // reason the first is useful: the viewer moves to the region, and NOTHING
     // about the rendering is put back. A "go back" that restored the captured

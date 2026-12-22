@@ -22,13 +22,16 @@
  * must never do. So they are reported rather than applied, and the figure says
  * which part the live viewer is not reproducing.
  *
- * It used to compute a LEGEND here too -- a row per visible category, or a
- * sampled ramp -- stored with the panel so an export on a machine without this
- * plugin still carried the right labels. Figure Builder no longer keeps them:
- * its export re-renders channels from the source and cannot reproduce a cell
- * colouring at all, so those rows keyed a picture the exported figure does not
- * contain. What survives is what the blob was always for -- putting this
- * panel's view back on the screen.
+ * ## What an export reads
+ *
+ * Figure Builder's export draws this layer itself, at print resolution, from
+ * a colour per cell that `server/figure.py` rebuilds out of this state
+ * (`Plugin.cell_colours_factory`). So the state carries the colours as they
+ * were RESOLVED -- `categorical.resolved`, every visible category's colour,
+ * palette ones included, the way `CellExplorerColors.buildLUT` assigned them,
+ * and `continuous.domain`, the range actually drawn -- and the server never
+ * re-derives the palette's position-based assignment. Panels captured before
+ * these existed export with the colours the user chose and nothing else.
  */
 (function () {
     const PLUGIN_NAME = "cell_explorer";
@@ -39,6 +42,33 @@
 
     function controller() {
         return record()?.sidebarController || null;
+    }
+
+    /**
+     * Every visible category's colour, exactly as `_fillCategorical` picks it:
+     * a valid chosen colour, else the palette colour of its legend position;
+     * `Unassigned` (cells with no value) unless that row is hidden.
+     */
+    // PlexoraColorRamps.parseHex's test, here so the bridge reads no ramp.
+    const isHex = (value) => /^#[0-9a-f]{6}$/i.test(String(value || "").trim());
+
+    function resolvedColours(state, column) {
+        const entry = state.categorical(column);
+        const chosen = entry.colors || {};
+        const hidden = new Set(entry.hidden || []);
+        const out = {};
+        (state.descriptor?.(column)?.categories || []).forEach((category, index) => {
+            const label = category.value;
+            if (hidden.has(label)) return;
+            out[label] = isHex(chosen[label])
+                ? chosen[label] : CellExplorerColors.defaultCategoryColor(index);
+        });
+        const unassigned = CellExplorerColors.UNASSIGNED_LABEL;
+        if (!hidden.has(unassigned)) {
+            out[unassigned] = isHex(chosen[unassigned])
+                ? chosen[unassigned] : CellExplorerColors.UNASSIGNED;
+        }
+        return out;
     }
 
     window.addEventListener("plexora:figure-capture-state", (event) => {
@@ -54,11 +84,14 @@
                 column: column,
                 kind: kind,
                 display: { ...state.settings.display },
-                // The per-column preferences, carried so a future build can
-                // apply them somewhere they are not the project's own state --
-                // a server-side export render, for one.
-                categorical: kind === "categorical" ? { ...state.categorical(column) } : null,
-                continuous: kind === "continuous" ? { ...state.continuous(column) } : null,
+                // The per-column preferences, and the colours they resolved
+                // to, for the export's server-side render (see the header).
+                categorical: kind === "categorical"
+                    ? { ...state.categorical(column), resolved: resolvedColours(state, column) }
+                    : null,
+                continuous: kind === "continuous"
+                    ? { ...state.continuous(column), domain: state.domainFor(column) }
+                    : null,
             },
         });
     });

@@ -28,13 +28,21 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261212_arrowsworker"
+VERSION = "20261221_figure_colours"
 
 
 def _blueprint():
     from plexora.plugins.cell_explorer.server.routes import cell_explorer_bp
 
     return cell_explorer_bp
+
+
+def _figure_colours():
+    # Figure Builder's export asks for this by name (`api.plugin.
+    # cell_colours_for`); imported only when an export draws this layer.
+    from plexora.plugins.cell_explorer.server.figure import colours
+
+    return colours
 
 
 PLUGIN = Plugin(
@@ -114,6 +122,9 @@ PLUGIN = Plugin(
     # switches this layer off; its card's eye turns it back on, and the two then
     # stack: gated cells over the phenotype map.
     owns_cell_layer=True,
+    # The colour per cell a figure panel was captured with, so an export can
+    # draw this layer at print resolution (server/figure.py).
+    cell_colours_factory=_figure_colours,
     # Guided Tutorials (docs/internal/TUTORIALS.md): cell_explorer.explore.
     tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

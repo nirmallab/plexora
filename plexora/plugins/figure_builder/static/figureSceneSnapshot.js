@@ -102,7 +102,7 @@ const FigureScene = {
             visible: Boolean(layer.visible),
             z: index,
         }));
-        return {
+        const out = {
             cell_layers: layers,
             // The layer STACK: what was on screen, in what order, at what
             // strength, and where each one was registered. Structure only --
@@ -120,6 +120,33 @@ const FigureScene = {
             })),
             hd_tiles: Boolean(document.getElementById("viewer_controls_hd")?.checked),
             scalebar_visible: Boolean(viewer?.show_scalebar),
+        };
+        // Core's OWN cell display -- the white outlines, fill or yellow dots
+        // drawn while no plugin has registered a layer -- which `cell_layers`
+        // cannot hold, being the plugins' registry. Only then: with a plugin
+        // layer, core's steps aside entirely (ImageViewer.maskDrawList). The
+        // export draws it (server/cells.py); `filtered` when a gate, a
+        // selection or "only cells in the table" limited which cells it drew,
+        // since the export would draw every cell and so reports it instead.
+        if (!layers.length) out.cell_display = this.coreCellDisplay(viewer);
+        // The overlay key's "hide the cells" (ImageViewer.setOverlayMuted):
+        // every cell layer was off the picture while it held.
+        if (viewer?.overlayMuted) out.cells_muted = true;
+        return out;
+    },
+
+    /** `{mode, opacity, filtered}` of core's own cell display. */
+    coreCellDisplay(viewer) {
+        const controls = window.__plexora?.viewerControls;
+        const muted = Boolean(viewer?.overlayMuted);
+        const mode = muted ? "none" : String(controls?.mode || "none");
+        const opacity = Number(viewer?.cellDisplayOpacity);
+        return {
+            mode: mode,
+            opacity: Number.isFinite(opacity) ? opacity : 1,
+            filtered: Boolean(viewer?.segmentationFilterIds || viewer?.segmentationGateMask
+                || viewer?.tableMask
+                || Object.keys(viewer?.centroidFilter || {}).length),
         };
     },
 
