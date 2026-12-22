@@ -7,6 +7,7 @@ summary: Open an image, move around, set up channels and find the tools.
 level: start
 version: 6
 minutes: 3
+video: {youtube: TDfqOZhzxuk, seconds: 140, thumbnail: getting-started.jpg}
 icon: compass
 order: 1
 page: viewer

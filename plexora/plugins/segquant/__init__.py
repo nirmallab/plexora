@@ -15,9 +15,11 @@ Not `segmentation` (the removed Cellpose plugin's name, still counted in
 telemetry) and not `segment` (core's magic select owns `/segment/v1`).
 """
 
+from pathlib import Path
+
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261221_segquant29"
+VERSION = "20261222_segquant30"
 
 
 def _blueprint():
@@ -61,4 +63,6 @@ PLUGIN = Plugin(
     owns_cell_layer=True,
     # Deleting a project removes the masks and tables its runs wrote (server/cleanup.py).
     project_deleted_factory=_project_deleted,
+    # Guided Tutorials: the tool's video (tutorials/segment.yaml).
+    tutorials=(str(Path(__file__).parent / "tutorials"),),
 )

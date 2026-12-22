@@ -6,6 +6,8 @@ summary: Call a marker from labelled example cells when it has no clean threshol
 level: feature
 version: 3
 minutes: 5
+# The gating video's "Single-cell classifier" chapter.
+video: {youtube: Nd2Mxzo80D4, seconds: 402, start: 264, thumbnail: gating.jpg}
 icon: wand-magic-sparkles
 order: 21
 page: viewer

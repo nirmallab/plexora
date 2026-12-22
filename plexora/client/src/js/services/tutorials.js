@@ -47,6 +47,8 @@
     const FIRST_RUN = "core.getting-started";
     //: The walk through a tool's first questions (requirementsModal.js), started when that form first shows.
     const TOOL_SETUP = "core.tool-setup";
+    //: Bring in your data: the home page's Guide and the import dialog's compass open its card.
+    const IMPORT_GUIDE = "core.import";
     const OFFER_DELAY_MS = 1200;
     const FACT_POLL_MS = 1000;
     const SNAPSHOT_KEY = "plexora:tutorial-view";
@@ -901,18 +903,26 @@
         return aboutLoading;
     }
 
-    /** The tutorial's about card, when it has one: "start", "later", "never", or null (no card). */
-    async function askAbout(id, offerIt) {
+    /** The tutorial's card, when it has an about or a video: "start", "later", "never", "guides", or null
+     *  (no card). `opts.play` starts its video at once. */
+    async function askAbout(id, offerIt, opts = {}) {
         let resolved = null;
         try {
             resolved = (await request("GET", withDs(`tutorials/${encodeURIComponent(id)}`))).guide;
         } catch (error) {
             return null;
         }
-        if (!resolved || !resolved.about) return null;
+        if (!resolved || (!resolved.about && !resolved.video)) return null;
+        const item = await catalogItem(id).catch(() => null);
         try {
             const about = await loadAbout();
-            return await about.show({ title: resolved.title, about: resolved.about, offer: offerIt });
+            return await about.show({
+                title: resolved.title, summary: resolved.summary, about: resolved.about || null,
+                video: resolved.video || null,
+                thumbnail: resolved.video ? url(`tutorials/${encodeURIComponent(id)}/thumbnail`) : "",
+                minutes: item && item.minutes, offer: offerIt, play: Boolean(opts.play),
+                tour: resolved.tour !== false,
+            });
         } catch (error) {
             console.error("tutorials: the about card", error);
             return null;
@@ -923,14 +933,23 @@
         if (!guide) return false;
         closeEnd();
         closeDiscover();
-        // A tool's tutorial opens with what the tool is for -- the first time, not on a resume.
+        const item = await catalogItem(id);
+        // A video with no tour yet: its card is all there is.
+        if (item && item.tour === false) {
+            if ((await askAbout(id, false)) === "guides") browse();
+            return false;
+        }
+        // A tool's tutorial opens with its card (video, what the tool is for) -- the first time, and
+        // whenever the user asks for it by its compass (`ask`), not on a plain resume.
         if (!opts.at && !opts.skipAbout) {
-            const item = await catalogItem(id);
-            if (!item || item.status !== "active") {
+            if (opts.ask || !item || item.status !== "active") {
                 const answer = await askAbout(id, false);
+                if (answer === "guides") { browse(); return false; }
                 if (answer && answer !== "start") return false;
             }
         }
+        // What asked for the guide steps aside for the tour (the import dialog covers the home page).
+        if (typeof opts.beforeStart === "function") quiet(() => opts.beforeStart());
         rememberView();
         const ok = await guide.start(PROVIDER, REF, id, opts.at ? { at: opts.at } : {});
         if (ok) {
@@ -943,8 +962,9 @@
 
     async function offer(id) {
         if (!guide || guide.session() || dialogOpen()) return false;
+        let item = null;
         try {
-            const item = await catalogItem(id);
+            item = await catalogItem(id);
             if (!item || !item.available || item.never || item.offered || item.status) return false;
         } catch (error) {
             return false;
@@ -970,7 +990,8 @@
             catalogCache = null;
             return true;
         }
-        if (guide.session() || dialogOpen()) return false;
+        // A video with no tour has no small offer card to fall back to.
+        if (item.tour === false || guide.session() || dialogOpen()) return false;
         const ok = await guide.offer(PROVIDER, REF, id);
         if (ok) {
             // Shown is offered: it is never offered again, whatever the answer.
@@ -1290,6 +1311,24 @@
         return browserLoading;
     }
 
+    /** A compass: the tour if it is running for this guide, else the guide's card. */
+    function openGuide(id, opts = {}) {
+        const s = guide && guide.session();
+        if (s && s.provider === PROVIDER && s.guide === id) return guide.show();
+        return start(id, { ask: true, beforeStart: opts.beforeStart });
+    }
+
+    /** Watch: the guide's card with its video playing; Show me how from there starts the tour. */
+    async function watch(id) {
+        if (!guide) return false;
+        closeEnd();
+        closeDiscover();
+        const answer = await askAbout(id, false, { play: true });
+        if (answer === "start") return start(id, { skipAbout: true });
+        if (answer === "guides") browse();
+        return false;
+    }
+
     async function browse(opts = {}) {
         closeDiscover();
         const browser = await loadBrowser();
@@ -1310,9 +1349,7 @@
         button.appendChild(icon);
         button.addEventListener("click", (event) => {
             event.stopPropagation();
-            const s = guide && guide.session();
-            if (s && s.provider === PROVIDER && s.guide === id) guide.show();
-            else start(id);
+            openGuide(id);
         });
         mount.appendChild(button);
         return button;
@@ -1551,6 +1588,8 @@
         });
         const help = doc().getElementById("nav_tutorials");
         if (help) help.addEventListener("click", () => browse());
+        const homeGuide = doc().getElementById("quick_view_guide");
+        if (homeGuide) homeGuide.addEventListener("click", () => openGuide(IMPORT_GUIDE));
         const home = doc().getElementById("home_tutorial_start");
         if (home) home.addEventListener("click", () => start(FIRST_RUN));
         const homeSample = doc().getElementById("home_tutorial_sample");
@@ -1571,6 +1610,10 @@
 
     const publicApi = {
         start,
+        open: openGuide,
+        watch,
+        /** Where a tutorial's video thumbnail is served (it ships beside the tutorial's YAML). */
+        thumbnail: (id) => url(`tutorials/${encodeURIComponent(id)}/thumbnail`),
         browse,
         offer,
         catalog,

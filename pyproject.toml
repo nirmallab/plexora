@@ -366,7 +366,9 @@ plexora = [
     "plugins/scimap/server/graph.yaml",
     # Guided Tutorials: core's and each plugin's (plexora/server/tutorials.py).
     "tutorials/*.yaml",
+    "tutorials/*.jpg",
     "plugins/*/tutorials/*.yaml",
+    "plugins/*/tutorials/*.jpg",
     # The agents' scientific skills and their manifest (plexora/ai).
     "ai/skill_manifest.yaml",
     "ai/skills/**/*.md",

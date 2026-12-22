@@ -162,6 +162,11 @@ window.PlexoraImportSample = (function () {
                     <p class="plx-import-subtitle" data-role="subtitle"></p>
                 </div>
                 <div class="plx-import-head-actions">
+                    <button class="plx-picker-close plx-import-guide" type="button"
+                            data-role="guide" title="Guide: bring in your data"
+                            aria-label="Guide: bring in your data">
+                        <span class="fas fa-compass" aria-hidden="true"></span>
+                    </button>
                     <button class="plx-picker-close plx-import-help" type="button"
                             data-role="help" title="How importing works"
                             aria-label="How importing works" aria-haspopup="dialog">
@@ -186,6 +191,14 @@ window.PlexoraImportSample = (function () {
                 </button>
             </div>`;
         node.querySelector('[data-role="close"]').addEventListener("click", close);
+        // The import guide's card (video, then the tour) opens over this dialog; the tour, which
+        // points at the home page, closes it first.
+        node.querySelector('[data-role="guide"]').addEventListener("click", () => {
+            const tutorials = window.PlexoraTutorials;
+            if (tutorials && typeof tutorials.open === "function") {
+                tutorials.open("core.import", { beforeStart: () => { if (dialog && dialog.open) close(); } });
+            }
+        });
         // The `?`. Opens on Formats when something on screen was not
         // recognised, because that is the question actually being asked --
         // "what DOES it read?" -- and on Overview otherwise.

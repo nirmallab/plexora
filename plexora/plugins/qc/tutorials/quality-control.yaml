@@ -6,6 +6,7 @@ summary: Run an image check, mark artifacts as regions, and review what QC flags
 level: feature
 version: 3
 minutes: 5
+video: {youtube: _9UMRr52vsE, seconds: 246, thumbnail: quality-control.jpg}
 icon: clipboard-check
 order: 10
 tool: qc

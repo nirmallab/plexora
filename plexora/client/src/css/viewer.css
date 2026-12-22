@@ -617,6 +617,7 @@
 .layer-card-eye,
 .layer-card-lock,
 .layer-card-menu,
+.layer-card-guide,
 .layer-card-remove {
     background: none;
     border: 0;
@@ -633,6 +634,7 @@
 .layer-card-eye:hover,
 .layer-card-lock:hover,
 .layer-card-menu:hover,
+.layer-card-guide:hover,
 .layer-card-menu[aria-expanded="true"],
 .layer-card-remove:hover {
     background: rgba(255, 255, 255, 0.12);

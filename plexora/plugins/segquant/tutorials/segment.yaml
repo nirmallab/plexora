@@ -1,0 +1,122 @@
+# Segment & Quantify: set up once, choose a model, preview it on a region, run the whole image, review the
+# cells. Offered on the first open of the tool. Targets: data-guide on the card (templates/segquant/panel.html);
+# anchors for the step pages, the segquant.ready fact and the segquant.<step> reveals at the foot of
+# static/segquantSidebarController.js. Events: plexora:segquant-previewed and -run-finished (same file).
+id: segquant.segment
+title: Segment and quantify cells
+summary: Segment every cell, measure each marker inside it, and review the cells.
+level: feature
+version: 1
+minutes: 5
+video: {youtube: XQjIgB0OjoY, seconds: 288, thumbnail: segment.jpg}
+icon: shapes
+order: 5
+tool: segquant
+page: viewer
+listed_when: {plugin: segquant}
+requires: {project: true}
+questions:
+  - How do I segment cells?
+  - How do I measure markers in each cell?
+  - How do I make a cell table from an image?
+  - How do I quantify from a mask I already have?
+  - How do I fix a cell that was segmented wrong?
+related: [qc.quality-control, gating.thresholding]
+about:
+  purpose: "Segment & Quantify finds every cell in the image, draws its outline and measures every marker inside it. The masks and the cell table it writes become this project's own."
+  notes:
+    - "Preview a typical region before the whole image: it runs exactly what the full run does, there."
+    - "Use a nuclear stain and markers that outline the cells as inputs."
+    - "Check the outlines on the tissue before you gate or cluster the cells."
+stages:
+  - id: model
+    title: Choose a model
+    steps:
+      - id: steps
+        target: {guide: segquant.panel}
+        reveal: ["tool:segquant"]
+        prefer: right
+        text: Four steps, from a model to the cells. Each step's page opens beside the image.
+      - id: setup
+        target: {anchor: segquant.setup}
+        reveal: ["tool:segquant", segquant.model]
+        prefer: left
+        text: The first time, the tool installs PyTorch and InstanSeg in a folder of Plexora's own. Press **Set up**; you can keep working meanwhile.
+        complete: {fact: segquant.ready}
+      - id: mask
+        target: {guide: segquant.measure-entry}
+        prefer: right
+        text: Already have a mask from another tool? This link skips segmentation and measures every cell of it.
+      - id: model
+        target: {anchor: segquant.model}
+        reveal: [segquant.model]
+        prefer: left
+        text: InstanSeg finds nuclei and whole cells in one pass. Add other models from **Add models…**, after checking each one's licence.
+      - id: inputs
+        target: {anchor: segquant.inputs}
+        prefer: left
+        text: Inputs are the channels the model reads, suggested from your marker names. Use a nuclear stain and markers that outline the cells.
+      - id: find
+        target: {anchor: segquant.find}
+        prefer: left
+        text: "**Both** gives every cell and its nucleus, with the same id. With no good membrane marker, find **Nuclei** and grow each one into a cell."
+      - id: pixel
+        target: {anchor: segquant.pixel}
+        prefer: left
+        text: The pixel size tells the model how large the cells are. If the file has none, click here and type it.
+
+  - id: preview
+    title: Preview a region
+    steps:
+      - id: go
+        target: {anchor: segquant.preview-go}
+        reveal: ["tool:segquant", segquant.preview]
+        prefer: left
+        text: Zoom to a typical area, then press **Preview this view**. It runs exactly what the full run does, on this part only.
+        complete: {event: "plexora:segquant-previewed"}
+      - id: look
+        title: Check the outlines
+        target: {anchor: viewer.canvas}
+        text: Nuclei are drawn in yellow and cells in blue. Zoom in and look for merged neighbours, split cells and missed faint ones.
+      - id: optimise
+        target: {anchor: segquant.optimise}
+        reveal: [segquant.preview]
+        prefer: left
+        text: If cells are missed or merged, **Auto-optimize settings** tries several on this area, side by side. You choose which to use.
+
+  - id: run
+    title: Run the whole image
+    steps:
+      - id: measure
+        target: {anchor: segquant.measure}
+        reveal: ["tool:segquant", segquant.run]
+        prefer: left
+        text: Intensity, position and size are always measured. **Cell compartments** also splits each marker into nucleus, cytoplasm and membrane.
+      - id: save
+        target: {anchor: segquant.save}
+        prefer: left
+        text: The masks and the table are saved next to the image, named after it. Click the folder or the name to change them.
+      - id: run
+        target: {anchor: segquant.run-go}
+        prefer: left
+        writes: true
+        text: Press **Run**. When it finishes, the masks and the cell table are added to this project.
+        complete: {event: "plexora:segquant-run-finished"}
+
+  - id: review
+    title: Review the cells
+    steps:
+      - id: result
+        target: {anchor: segquant.result}
+        reveal: ["tool:segquant", segquant.review]
+        prefer: left
+        text: Every cell now has an outline in the mask and a row in the table. Hover a cell to see its area and markers.
+      - id: correct
+        target: {anchor: segquant.editbar}
+        prefer: right
+        writes: true
+        text: If a few cells are wrong, delete, merge, split or draw them here. **Done** measures the changed cells again.
+      - id: next
+        target: {anchor: segquant.next}
+        prefer: left
+        text: The cell table now feeds every other tool, such as Thresholding and Single-cell analysis.

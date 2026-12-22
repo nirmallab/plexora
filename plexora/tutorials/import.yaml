@@ -4,6 +4,7 @@ summary: Open an image, add its mask and cell table, and open projects others sh
 level: start
 version: 2
 minutes: 3
+video: {youtube: n73SMz1K8G0, seconds: 113, thumbnail: import.jpg}
 icon: file-import
 order: 2
 page: home

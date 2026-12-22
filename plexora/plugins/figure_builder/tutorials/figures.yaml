@@ -9,6 +9,7 @@ summary: Capture views, arrange them on a page, label them and export at print r
 level: feature
 version: 3
 minutes: 5
+video: {youtube: u9JKluzjjbQ, seconds: 218, thumbnail: figures.jpg}
 icon: images
 order: 50
 tool: figure_builder

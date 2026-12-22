@@ -2511,8 +2511,15 @@ window.PlexoraAgentBridge = (function () {
             if (!tutorials || typeof tutorials.start !== "function") {
                 throw unsupported("this tab has no guided tutorials");
             }
-            const started = await tutorials.start(String(args.tutorial || ""),
-                                                  args.step ? { at: String(args.step) } : {});
+            const id = String(args.tutorial || "");
+            // A video with no tour yet: its card, left for the user to play or close.
+            const all = typeof tutorials.catalog === "function" ? await tutorials.catalog().catch(() => null) : null;
+            const item = all && (all.tutorials || []).find((t) => t.id === id);
+            if (item && item.tour === false) {
+                tutorials.open(id);
+                return { started: false, video: true, tutorial: id, step: null };
+            }
+            const started = await tutorials.start(id, args.step ? { at: String(args.step) } : {});
             if (!started) throw new Error(`the tutorial ${args.tutorial} could not be opened`);
             const session = tutorials.session();
             return { started: true, tutorial: args.tutorial, step: session ? session.step : null };

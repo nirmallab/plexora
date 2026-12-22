@@ -979,6 +979,11 @@
     color: var(--accent-channel);
 }
 
+/* The import guide (video, then the tour) sits beside "What's supported". */
+.quick-view-help + .quick-view-help {
+    margin-left: 6px;
+}
+
 /* -- The machine menu -------------------------------------------------- */
 
 .quick-view-menu {

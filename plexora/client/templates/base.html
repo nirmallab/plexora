@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="{{ data.base_url }}/client/src/img/apple-touch-icon.png">
     <!-- Styles -->
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/tokens.css?v=20261027_sidebar_radius">
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261214_table_rename">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/main.css?v=20261221_guide_video">
     {# Here and not in a page block: the explorer opens from every page, and
        appRouter.adoptStyles turns page stylesheets off on navigation. #}
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/explorer.css?v=20261110_file_or_folder">
@@ -135,7 +135,7 @@
        layerManager (which mounts it). Both only have to be PRESENT -- the
        mount happens when a card is built -- but the order is what says so. #}
     <script src="{{ data.base_url }}/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/layerManager.js?v=20261221_appfixes"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/layerManager.js?v=20261221_guide_video"></script>
     {# Before the plugin assets at the bottom of this block: a layer section's
        own script may ask PlexoraLayerSections whether it is one. #}
     <script src="{{ data.base_url }}/client/src/js/views/layerSections.js?v=20260919_layer_cards"></script>
@@ -293,7 +293,7 @@
        engine -- the provider, the hosts, offers and entry points. Inert on
        load apart from deciding whether to offer one, from flaskVariables;
        the browser (views/tutorialBrowser.js) is loaded on first use. #}
-    <script src="{{ data.base_url }}/client/src/js/services/tutorials.js?v=20261204_newcomer" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/tutorials.js?v=20261222_guide_video" defer></script>
     {# The Pro-feature modal and badge (PlexoraPro). After confirmDialog,
        which it opens. Inert until a locked feature is asked for: no banner,
        no timer, no request at load. #}
@@ -328,7 +328,7 @@
        primary button, the viewer's "+ Add Layer" and the requirements modal's
        layer row all open it, and none of those three shares a stylesheet.
        After datasetPicker.js, whose picker is this dialog's Dataset row. #}
-    <script src="{{ data.base_url }}/client/src/js/views/importSample.js?v=20261126_import_stay" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/importSample.js?v=20261221_guide_video" defer></script>
     <!-- New Dataset: a dataset from a folder (scan, match, create). After
        importSample.js, whose dialog styles it reuses. -->
     <script src="{{ data.base_url }}/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2" defer></script>

@@ -57,7 +57,9 @@
             "pages": {
               "samples": "core.samples"
             },
-            "tools": {}
+            "tools": {
+              "segquant": "segquant.segment"
+            }
           },
           "never": [],
           "offered": [],
@@ -183,7 +185,7 @@
         "/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil",
         "/client/src/js/views/viewerSidebar.js?v=20261221_appfixes",
         "/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands",
-        "/client/src/js/views/layerManager.js?v=20261221_appfixes",
+        "/client/src/js/views/layerManager.js?v=20261221_guide_video",
         "/client/src/js/views/layerSections.js?v=20260919_layer_cards",
         "/client/src/js/services/simpleEventHandler.js?v=20261114_audit",
         "/client/src/js/services/keyboardShortcuts.js?v=20260924_shortcuts_clipboard",
@@ -228,7 +230,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav9",
         "/client/src/js/services/guide.js?v=20261128_lav9",
-        "/client/src/js/services/tutorials.js?v=20261204_newcomer",
+        "/client/src/js/services/tutorials.js?v=20261222_guide_video",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -237,7 +239,7 @@
         "/client/src/js/views/importHelp.js?v=20261112_compressed_pyramids",
         "/client/src/js/views/locators.js?v=20261020_sftp_files",
         "/client/src/js/services/orbDriver.js?v=20261108_loader_orb",
-        "/client/src/js/views/importSample.js?v=20261126_import_stay",
+        "/client/src/js/views/importSample.js?v=20261221_guide_video",
         "/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2",
         "/client/src/js/views/projectExport.js?v=20261112_approximate_bundles",
         "/client/src/js/views/projectImport.js?v=20261114_audit_leads2",
@@ -250,7 +252,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261214_table_rename",
+        "/client/src/css/main.css?v=20261221_guide_video",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/openProject.css?v=20261217_split_mark"
       ],
@@ -301,7 +303,9 @@
             "pages": {
               "samples": "core.samples"
             },
-            "tools": {}
+            "tools": {
+              "segquant": "segquant.segment"
+            }
           },
           "never": [],
           "offered": [],
@@ -455,7 +459,7 @@
         "/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil",
         "/client/src/js/views/viewerSidebar.js?v=20261221_appfixes",
         "/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands",
-        "/client/src/js/views/layerManager.js?v=20261221_appfixes",
+        "/client/src/js/views/layerManager.js?v=20261221_guide_video",
         "/client/src/js/views/layerSections.js?v=20260919_layer_cards",
         "/client/src/js/services/simpleEventHandler.js?v=20261114_audit",
         "/client/src/js/services/keyboardShortcuts.js?v=20260924_shortcuts_clipboard",
@@ -500,7 +504,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav9",
         "/client/src/js/services/guide.js?v=20261128_lav9",
-        "/client/src/js/services/tutorials.js?v=20261204_newcomer",
+        "/client/src/js/services/tutorials.js?v=20261222_guide_video",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -509,7 +513,7 @@
         "/client/src/js/views/importHelp.js?v=20261112_compressed_pyramids",
         "/client/src/js/views/locators.js?v=20261020_sftp_files",
         "/client/src/js/services/orbDriver.js?v=20261108_loader_orb",
-        "/client/src/js/views/importSample.js?v=20261126_import_stay",
+        "/client/src/js/views/importSample.js?v=20261221_guide_video",
         "/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2",
         "/client/src/js/views/projectExport.js?v=20261112_approximate_bundles",
         "/client/src/js/views/projectImport.js?v=20261114_audit_leads2",
@@ -573,17 +577,17 @@
         "/client/src/js/views/timeline.js?v=20261115_timeline",
         "/client/src/js/views/agentPanel.js?v=20261124_parallel_looks",
         "/client/src/js/views/chatPanel.js?v=20261123_chat_hidden",
-        "/client/src/js/services/agentBridge.js?v=20261127_tutorials",
+        "/client/src/js/services/agentBridge.js?v=20261222_guide_video",
         "/client/src/js/services/launchContext.js?v=20261005_bridge",
         "/client/src/js/main.js?v=20261215_ask_tool"
       ],
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261214_table_rename",
+        "/client/src/css/main.css?v=20261221_guide_video",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
-        "/client/src/css/viewer.css?v=20261220_done_inherit",
-        "/client/src/css/quickView.css?v=20261211_recent",
+        "/client/src/css/viewer.css?v=20261221_guide_video",
+        "/client/src/css/quickView.css?v=20261221_guide_video",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold"
       ],
@@ -605,18 +609,18 @@
           "tool_panel_slot": "segquant/panel.html"
         },
         "active_tool_scripts": [
-          "/plugins/segquant/static/segquantApi.js?v=20261221_segquant29",
-          "/plugins/segquant/static/segquantModels.js?v=20261221_segquant29",
-          "/plugins/segquant/static/segquantGrid.js?v=20261221_segquant29",
-          "/plugins/segquant/static/segquantPages.js?v=20261221_segquant29",
-          "/plugins/segquant/static/segquantLicence.js?v=20261221_segquant29",
-          "/plugins/segquant/static/segquantEdit.js?v=20261221_segquant29",
-          "/plugins/segquant/static/segquantTrain.js?v=20261221_segquant29",
-          "/plugins/segquant/static/segquantSidebarController.js?v=20261221_segquant29"
+          "/plugins/segquant/static/segquantApi.js?v=20261222_segquant30",
+          "/plugins/segquant/static/segquantModels.js?v=20261222_segquant30",
+          "/plugins/segquant/static/segquantGrid.js?v=20261222_segquant30",
+          "/plugins/segquant/static/segquantPages.js?v=20261222_segquant30",
+          "/plugins/segquant/static/segquantLicence.js?v=20261222_segquant30",
+          "/plugins/segquant/static/segquantEdit.js?v=20261222_segquant30",
+          "/plugins/segquant/static/segquantTrain.js?v=20261222_segquant30",
+          "/plugins/segquant/static/segquantSidebarController.js?v=20261222_segquant30"
         ],
         "active_tool_styles": [
-          "/plugins/segquant/static/segquant.css?v=20261221_segquant29",
-          "/plugins/segquant/static/segquantEdit.css?v=20261221_segquant29"
+          "/plugins/segquant/static/segquant.css?v=20261222_segquant30",
+          "/plugins/segquant/static/segquantEdit.css?v=20261222_segquant30"
         ],
         "ask_tool": "",
         "available_tools": [
@@ -657,7 +661,9 @@
             "pages": {
               "samples": "core.samples"
             },
-            "tools": {}
+            "tools": {
+              "segquant": "segquant.segment"
+            }
           },
           "never": [],
           "offered": [],
@@ -820,7 +826,7 @@
         "/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil",
         "/client/src/js/views/viewerSidebar.js?v=20261221_appfixes",
         "/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands",
-        "/client/src/js/views/layerManager.js?v=20261221_appfixes",
+        "/client/src/js/views/layerManager.js?v=20261221_guide_video",
         "/client/src/js/views/layerSections.js?v=20260919_layer_cards",
         "/client/src/js/services/simpleEventHandler.js?v=20261114_audit",
         "/client/src/js/services/keyboardShortcuts.js?v=20260924_shortcuts_clipboard",
@@ -865,7 +871,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav9",
         "/client/src/js/services/guide.js?v=20261128_lav9",
-        "/client/src/js/services/tutorials.js?v=20261204_newcomer",
+        "/client/src/js/services/tutorials.js?v=20261222_guide_video",
         "/client/src/js/services/proFeature.js?v=20261030_account",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -874,21 +880,21 @@
         "/client/src/js/views/importHelp.js?v=20261112_compressed_pyramids",
         "/client/src/js/views/locators.js?v=20261020_sftp_files",
         "/client/src/js/services/orbDriver.js?v=20261108_loader_orb",
-        "/client/src/js/views/importSample.js?v=20261126_import_stay",
+        "/client/src/js/views/importSample.js?v=20261221_guide_video",
         "/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2",
         "/client/src/js/views/projectExport.js?v=20261112_approximate_bundles",
         "/client/src/js/views/projectImport.js?v=20261114_audit_leads2",
         "/client/src/js/views/toolLoader.js?v=20261221_appfixes",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261204_openspeed",
-        "/plugins/segquant/static/segquantApi.js?v=20261221_segquant29",
-        "/plugins/segquant/static/segquantModels.js?v=20261221_segquant29",
-        "/plugins/segquant/static/segquantGrid.js?v=20261221_segquant29",
-        "/plugins/segquant/static/segquantPages.js?v=20261221_segquant29",
-        "/plugins/segquant/static/segquantLicence.js?v=20261221_segquant29",
-        "/plugins/segquant/static/segquantEdit.js?v=20261221_segquant29",
-        "/plugins/segquant/static/segquantTrain.js?v=20261221_segquant29",
-        "/plugins/segquant/static/segquantSidebarController.js?v=20261221_segquant29",
+        "/plugins/segquant/static/segquantApi.js?v=20261222_segquant30",
+        "/plugins/segquant/static/segquantModels.js?v=20261222_segquant30",
+        "/plugins/segquant/static/segquantGrid.js?v=20261222_segquant30",
+        "/plugins/segquant/static/segquantPages.js?v=20261222_segquant30",
+        "/plugins/segquant/static/segquantLicence.js?v=20261222_segquant30",
+        "/plugins/segquant/static/segquantEdit.js?v=20261222_segquant30",
+        "/plugins/segquant/static/segquantTrain.js?v=20261222_segquant30",
+        "/plugins/segquant/static/segquantSidebarController.js?v=20261222_segquant30",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
         "/client/src/js/services/firstView.js?v=20261111_first_load",
         "/client/src/js/services/viewSnapshot.js?v=20261004_magic_select",
@@ -946,21 +952,21 @@
         "/client/src/js/views/timeline.js?v=20261115_timeline",
         "/client/src/js/views/agentPanel.js?v=20261124_parallel_looks",
         "/client/src/js/views/chatPanel.js?v=20261123_chat_hidden",
-        "/client/src/js/services/agentBridge.js?v=20261127_tutorials",
+        "/client/src/js/services/agentBridge.js?v=20261222_guide_video",
         "/client/src/js/services/launchContext.js?v=20261005_bridge",
         "/client/src/js/main.js?v=20261215_ask_tool"
       ],
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261214_table_rename",
+        "/client/src/css/main.css?v=20261221_guide_video",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
-        "/client/src/css/viewer.css?v=20261220_done_inherit",
-        "/client/src/css/quickView.css?v=20261211_recent",
+        "/client/src/css/viewer.css?v=20261221_guide_video",
+        "/client/src/css/quickView.css?v=20261221_guide_video",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
-        "/plugins/segquant/static/segquant.css?v=20261221_segquant29",
-        "/plugins/segquant/static/segquantEdit.css?v=20261221_segquant29"
+        "/plugins/segquant/static/segquant.css?v=20261222_segquant30",
+        "/plugins/segquant/static/segquantEdit.css?v=20261222_segquant30"
       ],
       "tool_mounts": [
         [
@@ -974,7 +980,7 @@
       ]
     }
   },
-  "route_count": 338,
+  "route_count": 339,
   "routes": [
     "DELETE /nodes/<name>/resources/<resource_id>",
     "DELETE /project/<string:name>/layers/<path:layer_id>",
@@ -1121,6 +1127,7 @@
     "GET /telemetry/status",
     "GET /tutorials",
     "GET /tutorials/<tutorial_id>",
+    "GET /tutorials/<tutorial_id>/thumbnail",
     "GET /tutorials/find",
     "GET /update/check",
     "GET /update/install/status",

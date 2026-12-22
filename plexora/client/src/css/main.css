@@ -17994,6 +17994,111 @@ html.plx-reduced-motion .plx-guide-pointer-ripple {
     box-shadow: 0 0 0 3px var(--accent-channel-tint);
 }
 
+/* The search and All / With video / Tour only, on one line (two on a narrow window). */
+.plx-tutorials-tools {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin: 0 var(--space-5) var(--space-3);
+}
+
+.plx-tutorials-tools .plx-tutorials-search {
+    flex: 1 1 260px;
+    margin: 0;
+}
+
+.plx-tutorials-filter {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+}
+
+.plx-tutorials-filter-chip {
+    background: none;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    height: 30px;
+    padding: 0 10px;
+    white-space: nowrap;
+}
+
+.plx-tutorials-filter-chip:hover {
+    color: var(--text-primary);
+}
+
+.plx-tutorials-filter-chip[aria-pressed="true"] {
+    background: var(--surface-1);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+    color: var(--text-primary);
+}
+
+.plx-tutorials-filter-chip:focus-visible {
+    box-shadow: 0 0 0 3px var(--accent-channel-soft);
+    outline: none;
+}
+
+/* A tutorial with a video: its thumbnail where the icon would be, its length over it. */
+.plx-tutorial-row-thumb {
+    background: #14101f;
+    border-radius: 8px;
+    flex: none;
+    height: 54px;
+    overflow: hidden;
+    position: relative;
+    width: 96px;
+}
+
+.plx-tutorial-row-thumb img {
+    display: block;
+    height: 100%;
+    object-fit: cover;
+    width: 100%;
+}
+
+.plx-tutorial-row-thumb-time {
+    background: rgba(10, 8, 18, 0.8);
+    border-radius: 4px;
+    bottom: 4px;
+    color: #fff;
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    padding: 1px 5px;
+    position: absolute;
+    right: 4px;
+}
+
+.plx-tutorial-row-button-icon {
+    font-size: 9px;
+    margin-right: 6px;
+}
+
+.plx-tutorials-videos {
+    align-items: center;
+    color: var(--accent-channel);
+    display: inline-flex;
+    font-size: 12.5px;
+    font-weight: 600;
+    gap: 6px;
+    text-decoration: none;
+}
+
+.plx-tutorials-videos:hover {
+    text-decoration: underline;
+}
+
+.plx-tutorials-videos-icon {
+    font-size: 10px;
+}
+
 .plx-tutorials-search input {
     background: none;
     border: 0;
@@ -19093,9 +19198,11 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
     color: var(--plx-tut-body);
     color-scheme: light;
     font: 400 14px/1.55 Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    max-height: calc(100vh - 32px);
     max-width: calc(100vw - 32px);
+    overflow: auto;
     padding: 0;
-    width: 480px;
+    width: 720px;
 }
 
 .plx-dialog.plx-tutorial-about::backdrop {
@@ -19137,7 +19244,190 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
 }
 
 .plx-tutorial-about-body {
-    padding: 10px 24px 4px;
+    padding: 6px 24px 0;
+}
+
+.plx-tutorial-about-icon {
+    display: inline-flex;
+    flex: none;
+}
+
+/* The video: Plexora's own thumbnail and a play button, then YouTube's player in the same frame. */
+.plx-tutorial-about-video {
+    aspect-ratio: 16 / 9;
+    background: #14101f;
+    border-radius: 14px;
+    overflow: hidden;
+    position: relative;
+    width: 100%;
+}
+
+.plx-tutorial-about-video img,
+.plx-tutorial-about-video iframe {
+    border: 0;
+    display: block;
+    height: 100%;
+    inset: 0;
+    object-fit: cover;
+    position: absolute;
+    width: 100%;
+}
+
+.plx-tutorial-about-video-play {
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    inset: 0;
+    padding: 0;
+    position: absolute;
+}
+
+.plx-tutorial-about-video-play::after {
+    background: rgba(20, 16, 36, 0.18);
+    content: "";
+    inset: 0;
+    position: absolute;
+    transition: background-color 160ms ease;
+}
+
+.plx-tutorial-about-video-play:hover::after {
+    background: rgba(20, 16, 36, 0.06);
+}
+
+.plx-tutorial-about-video-play:focus-visible {
+    box-shadow: inset 0 0 0 3px var(--plx-tut-spot);
+    outline: none;
+}
+
+.plx-tutorial-about-video-dot {
+    align-items: center;
+    background: rgba(255, 255, 255, 0.94);
+    border-radius: 50%;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    color: var(--plx-tut-brand);
+    display: flex;
+    height: 76px;
+    justify-content: center;
+    left: 50%;
+    padding-left: 4px;
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    transition: transform 160ms var(--plx-tut-ease);
+    width: 76px;
+    z-index: 1;
+}
+
+.plx-tutorial-about-video-play:hover .plx-tutorial-about-video-dot {
+    transform: translate(-50%, -50%) scale(1.06);
+}
+
+.plx-tutorial-about-video-time,
+.plx-tutorial-about-video-from {
+    border-radius: 6px;
+    bottom: 12px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    padding: 3px 8px;
+    position: absolute;
+    z-index: 1;
+}
+
+.plx-tutorial-about-video-time {
+    background: rgba(10, 8, 18, 0.78);
+    color: #fff;
+    right: 12px;
+}
+
+.plx-tutorial-about-video-from {
+    background: rgba(255, 255, 255, 0.92);
+    border-radius: 999px;
+    color: var(--plx-tut-ink);
+    left: 12px;
+    padding: 4px 10px;
+}
+
+.plx-tutorial-about-video.is-offline img {
+    filter: grayscale(0.6);
+    opacity: 0.35;
+}
+
+.plx-tutorial-about-video-note {
+    align-items: center;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    inset: 0;
+    justify-content: center;
+    position: absolute;
+    text-align: center;
+}
+
+.plx-tutorial-about-video-note strong {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.plx-tutorial-about-video-note span:last-child {
+    color: rgba(255, 255, 255, 0.82);
+    font-size: 13px;
+}
+
+.plx-tutorial-about-meta {
+    align-items: center;
+    color: var(--plx-tut-body);
+    display: flex;
+    font-size: 12.5px;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.plx-tutorial-about-link {
+    align-items: center;
+    color: var(--plx-tut-brand);
+    display: inline-flex;
+    font-weight: 600;
+    gap: 4px;
+    text-decoration: none;
+}
+
+.plx-tutorial-about-link:hover {
+    color: var(--plx-tut-primary-hover);
+    text-decoration: underline;
+}
+
+.plx-tutorial-about-tips {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    color: var(--plx-tut-brand);
+    cursor: pointer;
+    display: inline-flex;
+    font: 600 13px/1 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    gap: 6px;
+    height: 32px;
+    margin: 4px 0 0 -8px;
+    padding: 0 8px;
+}
+
+.plx-tutorial-about-tips:hover {
+    background: rgba(98, 84, 140, 0.08);
+}
+
+.plx-tutorial-about-tips .plx-tutorial-about-icon {
+    transition: transform 160ms ease;
+}
+
+.plx-tutorial-about-tips[aria-expanded="true"] .plx-tutorial-about-icon {
+    transform: rotate(90deg);
+}
+
+.plx-tutorial-about-tips:focus-visible {
+    box-shadow: 0 0 0 3px rgba(129, 112, 178, 0.38);
+    outline: none;
 }
 
 .plx-tutorial-about-title {
@@ -19153,7 +19443,7 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
     background: rgba(255, 255, 255, 0.5);
     border: 1px solid var(--plx-tut-border);
     border-radius: 14px;
-    margin: 0 0 14px;
+    margin: 0;
     padding: 10px 12px 6px;
 }
 
@@ -19167,7 +19457,7 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
     color: var(--plx-tut-ink);
     font-size: 15px;
     line-height: 1.55;
-    margin: 0 0 10px;
+    margin: 14px 0 0;
 }
 
 .plx-tutorial-about-notes {
@@ -19175,8 +19465,12 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
     flex-direction: column;
     gap: 6px;
     list-style: none;
-    margin: 0;
+    margin: 4px 0 0;
     padding: 0;
+}
+
+.plx-tutorial-about-notes[hidden] {
+    display: none;
 }
 
 .plx-tutorial-about-notes li {
@@ -19200,9 +19494,12 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
 
 .plx-tutorial-about-foot {
     align-items: center;
+    background: var(--plx-tut-bg-raised);
+    border-top: 1px solid var(--plx-tut-border);
     display: flex;
-    gap: 8px;
-    padding: 16px 24px 20px;
+    gap: 10px;
+    margin-top: 16px;
+    padding: 14px 24px 18px;
 }
 
 .plx-tutorial-about-spacer {
@@ -19216,7 +19513,7 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
     color: var(--plx-tut-body);
     cursor: pointer;
     font: 500 13.5px/1 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    height: 36px;
+    height: 40px;
     padding: 0 16px;
     transition: background-color 150ms ease, border-color 150ms ease;
 }
@@ -19226,10 +19523,18 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
 }
 
 .plx-tutorial-about-btn.is-primary {
+    align-items: center;
     background: var(--plx-tut-primary);
     border-color: transparent;
     color: var(--plx-tut-on-primary);
+    display: inline-flex;
     font-weight: 600;
+    gap: 8px;
+}
+
+.plx-tutorial-about-btn-meta {
+    font-weight: 500;
+    opacity: 0.8;
 }
 
 .plx-tutorial-about-btn.is-primary:hover {
@@ -19240,6 +19545,11 @@ html.plx-reduced-motion .plx-guide-card .plx-guide-dot {
     border-color: transparent;
     color: var(--plx-tut-muted);
     padding: 0 6px;
+}
+
+.plx-tutorial-about-btn.is-link {
+    color: var(--plx-tut-brand);
+    font-weight: 600;
 }
 
 .plx-tutorial-about-btn:focus-visible,
