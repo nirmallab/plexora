@@ -40,8 +40,9 @@ DEFAULT_MODEL = "instanseg-fluorescence"
 #: torch 2.16 no longer has `torch.jit.load`, through which SCIMAP Pro loads
 #: InstanSeg's TorchScript weights: a setup that took the newest torch
 #: finished, then every preview failed with "module 'torch.jit' has no
-#: attribute 'load'" (2026-12-21). Asked for beside the extra until SCIMAP
-#: Pro loads the weights without it.
+#: attribute 'load'" (2026-12-21). SCIMAP Pro reads TorchScript on 2.16 from
+#: scimappro a631318 (2026-12-22, after 0.1.45): once a release with it is
+#: out, raise MIN_SCIMAPPRO to that release and drop this cap.
 TORCH_CAP = "torch<2.16"
 STAGES = (
     ("install", "Install PyTorch and SCIMAP Pro's segmentation"),
