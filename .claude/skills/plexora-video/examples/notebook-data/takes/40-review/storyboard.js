@@ -1,0 +1,31 @@
+// Step 2, Review: the summary and its Edit (Markers opens Preprocess alone, the breadcrumb, Cancel);
+// Output and Images; Prepare data (real; the wait cue cuts the run); the first-time chooser,
+// Custom. Narration g01-g05.
+PV.story({
+  duration: 30.0, hd: false, fadeIn: 0.01, fadeOut: 0.01,
+  hud: hud(2, 30.0, 0.2),
+  async setup() { await openStep("review"); },
+  screenPoses: { SUM: [760, 560, 1.45], RAIL: [830, 300, 1.4], OUT: [1280, 560, 1.6], IMG: [830, 860, 1.4], FOOT: [1160, 960, 1.5],
+                 DLG: [960, 540, 1.45] },
+  screenCam: [[0, "F"], [0.6, "F"], [1.4, "SUM"], [6.2, "SUM"], [6.8, "RAIL"], [9.8, "RAIL"], [10.6, "OUT"], [13.6, "OUT"],
+              [14.2, "IMG"], [17.2, "IMG"], [17.8, "FOOT"], [22.4, "FOOT"], [23.2, "F"], [24.4, "F"], [25.2, "DLG"], [29.2, "DLG"], [30.0, "DLG"]],
+  voice: [[0.3, "g01"], [5.0, "g02"], [10.6, "g03"], [17.6, "g04"], [24.6, "g05"]],
+  captions: [[0.5, 4.4, "A CSV table  ·  Review"], [19.0, 22.6, "Prepare data  ·  ⌘↵"]],
+  cues: [
+    [0.2, { do: "cursor", show: true }],
+    [1.4, { do: "ring", sel: () => document.querySelector("main.sm-setup .is-summary"), dur: 2.0, focus: false }],
+    ...PV.tap(4.8, UI.sumEdit("Markers"), { move: 0.9 }),
+    [6.8, { do: "ring", sel: () => document.querySelector(".sm-setup-crumbs"), dur: 1.8, focus: false }],
+    [8.0, { do: "ring", sel: UI.done, dur: 0.9 }],
+    ...PV.tap(8.4, UI.cancel, { move: 0.7 }),
+    [10.8, { do: "ring", sel: () => [...document.querySelectorAll("main.sm-setup section.sm-kit-card")].find((c) => c.textContent.trim().startsWith("Output")), dur: 2.6, focus: false }],
+    [11.0, { do: "move", to: [1300, 700], dur: 0.8 }],
+    [14.4, { do: "ring", sel: () => document.querySelector("main.sm-setup .is-images"), dur: 2.6, focus: false }],
+    [18.0, { do: "ring", sel: near("your files are not changed", null, ".sm-setup-foot, main.sm-setup"), dur: 2.2 }],
+    ...PV.tap(20.2, vis("main.sm-setup button.sm-setup-go", /Prepare data/), { move: 0.8 }),
+    [21.5, { do: "move", to: [1180, 860], dur: 0.3 }],
+    [21.6, { do: "wait", until: () => !!document.querySelector(UI.modeCard("custom")), label: "Prepare data", max: 180 }],
+    [25.0, { do: "ring", sel: UI.modeDialog, dur: 1.8, focus: false }],
+    ...PV.tap(26.6, UI.modeCard("custom"), { move: 0.9 }),
+  ],
+});

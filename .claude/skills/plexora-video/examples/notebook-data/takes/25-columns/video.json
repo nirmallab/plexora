@@ -1,0 +1,1 @@
+{"name": "25-columns", "url": "@APP@/plugins/scimap/notebook/@CRC@", "ready": "document.readyState === 'complete' && !!document.querySelector('main.sm-setup [data-guide^=\"setup.step:\"]')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

@@ -1,0 +1,1 @@
+{"name": "50-h5ad-setup", "url": "@APP@/plugins/scimap/notebook/@H5@", "ready": "document.readyState === 'complete' && !!window.__scimap && !!document.querySelector('.sm-cell[data-cell]')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

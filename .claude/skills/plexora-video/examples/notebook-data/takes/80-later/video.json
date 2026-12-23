@@ -1,0 +1,1 @@
+{"name": "80-later", "url": "@APP@/plugins/scimap/notebook/@CRC@", "ready": "document.readyState === 'complete' && !!window.__scimap && !!document.querySelector('.sm-cell[data-cell]')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

@@ -1,0 +1,1 @@
+{"name": "45-h5ad", "url": "@APP@/plugins/scimap/notebook?new=1", "ready": "document.readyState === 'complete' && !!document.querySelector('input.sm-start-input')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

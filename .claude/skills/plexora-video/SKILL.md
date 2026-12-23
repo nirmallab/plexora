@@ -415,6 +415,17 @@ short temp path (or set `PV_ESPEAK_DATA`).
   - A press on a bar opens a drill menu, so pin a plot on its title row.
   - Clicking a step head toggles its collapse, and that state persists.
   - A new subset is used for analysis as soon as its editor's Done is pressed.
+  - Data loading (`examples/notebook-data`): a CSV opens Prepare data's setup, but an `.h5ad`
+    beside its results folder is used in place and opens on the notebook (its Prepare step's
+    button opens the setup). Work on copies: Prepare writes into that `.h5ad`.
+  - A fresh browser profile opens the setup on Columns (the page is in sessionStorage); open the
+    take's page in `setup()`.
+  - A new notebook's Guided/Custom chooser opens when the setup closes, or not, by a race. A take
+    that doesn't film it answers it first (`notebook-data/prep.mjs mode`).
+  - Tissue pieces needs well-separated tissue (the IMC mosaic gives one piece; the CODEX tonsil two).
+  - Undo after removing a project re-adds it at the end of the list.
+- **The HUD sits bottom-left over a zoomed page.** Keep content clear of it: on a centred page
+  ~1040 px wide, zoom ≤ 1.4 and centre x ≈ 830.
 - Opening a tool does a `pushState`; the recorder now tolerates
   same-document navigations and fails only on a real reload.
 
