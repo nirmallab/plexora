@@ -489,6 +489,14 @@ window.ScimapEmbed = (function () {
         return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
     }
 
+    /** A map at one lightness throughout (Near to far: red near, blue far) has no dark start to cut: cutting
+     *  it at LIFT_LUMINANCE dropped its red and purple and left only the far blue. server/pairs.py `evenly_lit`. */
+    function evenlyLit(stops) {
+        const lum = stops.map(luminance);
+        const lo = Math.min(...lum), hi = Math.max(...lum);
+        return lo >= LIFT_LUMINANCE / 2 && hi < 2 * lo;
+    }
+
     let colorProbe = null;
     /** Any CSS colour as `{rgb: [r, g, b], a}`. */
     function colorOf(str) {
@@ -550,6 +558,7 @@ window.ScimapEmbed = (function () {
 
     /** A colour map's stops from the first one light enough to read on a dark image (at least three kept). */
     function lighterStops(stops) {
+        if (evenlyLit(stops)) return stops;
         let k = 0;
         while (k < stops.length - 3 && luminance(stops[k]) < LIFT_LUMINANCE) k += 1;
         return stops.slice(k);
@@ -712,12 +721,26 @@ window.ScimapEmbed = (function () {
     const DENSITY_BINS = 110;
     const DENSITY_SIGMA = 1.6;
     const DENSITY_FROM = 0.12;
+    //: A distance pair's Near within when the view sets none (server/views.py NEAR_DEFAULT).
+    const NEAR_DEFAULT = 20;
     // Under a pair the image steps back (owner, 2026-12-11): to 55% under the cell types, 38% under distances.
     const PAIR_IMAGE = 0.55;
     const PAIR_IMAGE_DISTANCE = 0.38;
     //: A distance pair's To cells, against the From cells' full strength.
     const PAIR_TO_ALPHA = 0.5;
     const DENSITY_STOPS = [[255, 237, 160], [254, 178, 76], [240, 59, 32], [189, 0, 38]];
+
+    /** A distance pair's density counts (owner, 2026-12-22): 1 for each From cell (flag bit 1) whose nearest To is
+     *  at most `near` away, else 0. `near` is in µm when the distances can be read in µm (`um_per_unit`), else in
+     *  their own unit. server/pairs.py `near_count` is the same rule. */
+    function nearCounts(meta, flag, value, near) {
+        if (!flag || !value) return null;
+        const per = Number(meta && meta.um_per_unit) > 0 ? Number(meta.um_per_unit) : 0;
+        const cut = per ? near / per : near;
+        const out = new Uint16Array(flag.length);
+        for (let i = 0; i < flag.length; i += 1) if ((flag[i] & 1) && value[i] <= cut) out[i] = 1;
+        return out;
+    }
 
     /** Neighbor pairs per area: each cell's partner count (the edges it is the From end of) summed in bins,
      *  blurred, one hue from clear to deep red. `{image, x0, y0, bin, nx, ny, peak}` or null. */
@@ -2016,6 +2039,9 @@ window.ScimapEmbed = (function () {
                     : "A line from each cell to the nearest cell of the type measured to"));
             if (interaction) box.append(one("pair_density", "Density", Boolean(spec.density),
                 "Neighbor pairs per area under the cells: a count, it follows how crowded the tissue is"));
+            else if (spec.to) box.append(one("pair_density", "Density", Boolean(spec.density),
+                "Cells within " + (Number(spec.near) > 0 ? Number(spec.near) : NEAR_DEFAULT) + " " + this.nearUnit() + " of the nearest " + spec.to
+                    + ", per area: a count, it follows how crowded the tissue is"));
         }
 
         /** Under a pair the image steps back, so the colours read; as it was once the pair is gone. */
@@ -2097,22 +2123,39 @@ window.ScimapEmbed = (function () {
             return rgba;
         }
 
-        /** The density surface of an interaction pair (`spec.density`): the partner counts, summed and blurred. */
+        /** A distance pair's Near within (`spec.near`), in the unit `nearUnit` names. */
+        pairNear() {
+            const v = Number(this.pair && this.pair.spec && this.pair.spec.near);
+            return v > 0 ? v : NEAR_DEFAULT;
+        }
+
+        /** The unit Near within is read in: µm when the distances can be (`um_per_unit`), else theirs. */
+        nearUnit() {
+            const m = (this.pair && this.pair.meta) || {};
+            return m.unit === "µm" || Number(m.um_per_unit) > 0 ? "µm" : (m.unit || "px");
+        }
+
+        /** The density surface of a pair (`spec.density`), summed and blurred: an interaction's partner counts, a
+         *  distance's near cells (`nearCounts`). */
         loadPairDensity() {
             const p = this.pair;
-            const want = Boolean(p && p.spec.density && p.count && this.gl && p.count.length === this.gl.n);
+            const distance = Boolean(p && p.meta && p.meta.tool === "distance");
+            const counts = !p || !p.spec.density ? null
+                : distance ? (p.spec.to ? nearCounts(p.meta, p.flag, p.value, this.pairNear()) : null) : p.count;
+            const want = Boolean(counts && this.gl && counts.length === this.gl.n);
             if (!want) {
                 if (this.pairHeat) { this.pairHeat = false; this.heat = null; this.heatKey.hidden = true; this.toggleHeatPanel(false); this.paintHeat(); }
                 return;
             }
-            this.heat = densitySurface(this.gl.xy, this.gl.n, this.gl.extent, p.count);
+            this.heat = densitySurface(this.gl.xy, this.gl.n, this.gl.extent, counts);
             this.pairHeat = true;
             const per = Number((this.coordMeta || {}).microns_per_unit) || 0;
             const area = this.heat ? this.heat.bin * this.heat.bin * (per ? per * per : 1) : 1;
             // Summed counts to the key's unit: pairs per 100 × 100 µm, or per 100 × 100 of the coordinates' own unit
             // (pixels) when their size is not known (per unit area would read 0.0 to 0.0).
             this.heatUnit = 10000 / area;
-            this.heatLabel = "Neighbor pairs per 100 × 100 " + (per ? "µm" : ((this.coordMeta || {}).unit || "px"));
+            this.heatLabel = (distance ? "Near cells per 100 × 100 " : "Neighbor pairs per 100 × 100 ")
+                + (per ? "µm" : ((this.coordMeta || {}).unit || "px"));
             this.paintPairHeat();
         }
 
@@ -2254,6 +2297,8 @@ window.ScimapEmbed = (function () {
             } else if (b) {
                 lines.push(h("b", null, (a ? "Each " + a : "Every cell") + " colored by its distance to the nearest " + b),
                     ", as the step stored it" + (m.median !== null && m.median !== undefined ? ": median " + len(m.median) + " in " + m.image : "") + ".");
+                if (p.spec.density) lines.push(h("br"), "Density counts the cells within " + this.pairNear() + " " + this.nearUnit()
+                    + " of a " + b + ", per area: it follows how crowded the tissue is.");
             } else {
                 const shares = (m.shares || []).map((v, k) => [v, k]).filter(([v]) => v).sort((x, y) => y[0] - x[0]).slice(0, 4);
                 const total = (m.shares || []).reduce((x, y) => x + y, 0) || 1;
@@ -4859,7 +4904,8 @@ window.ScimapEmbed = (function () {
                 delete body.column;
                 delete body.focus;
                 body.pair = { from: pair.from || null, to: pair.to || null, links: Boolean(pair.links),
-                    density: Boolean(pair.density), scale: (this.scatter && this.scatter.scale) || "linear",
+                    density: Boolean(pair.density), near: pair.near || null,
+                    scale: (this.scatter && this.scatter.scale) || "linear",
                     range: this.colorRange((meta && meta.kind === "number" && meta.range) || this.pair.meta.range || null),
                     stops: this.rampStops() };
             }
@@ -5340,5 +5386,5 @@ window.ScimapEmbed = (function () {
     }
 
     return { Embed, Data, mount, forget, find, create: (options) => new Embed(options), unpack, bitmaskBase64, fillLegend,
-             IMAGE_DOTS: { floor: IMAGE_DOT_FLOOR, fill: IMAGE_DOT_FILL }, viewNoteOf, densitySurface };
+             IMAGE_DOTS: { floor: IMAGE_DOT_FLOOR, fill: IMAGE_DOT_FILL }, viewNoteOf, densitySurface, nearCounts };
 })();

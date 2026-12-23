@@ -533,7 +533,7 @@ def related_entry(spec, data, c) -> dict:
         # Related neighborhoods by make-up: each neighborhood's share of each cell type (SCIMAP Pro's barplot).
         source = kw["source"]
         body = related.kinds_payload(data, column, source, shown=kw.get("shown"),
-                                     tree_from=kw.get("tree_from") or "default", counts=counts)
+                                     tree_from=kw.get("tree_from") or "default", counts=counts, pick=kw.get("pick"))
         body["reads"] = f"each neighborhood's share of each cell type ({source})"
         call = (f"shares = sm.pl.barplot(adata, xAxis={column!r}, yAxis={source!r}, method='percent', "
                 f"returnData=True)  # each neighborhood's share of each cell type\n"
@@ -541,7 +541,8 @@ def related_entry(spec, data, c) -> dict:
                 f"distance, scipy average linkage")
         return {"related": body, "call": call}
     body = related.payload(data, column, list(c.markers), layer=layer, log=log, logged=logged, image=c.image,
-                           shown=kw.get("shown"), tree_from=kw.get("tree_from") or "default", counts=counts)
+                           shown=kw.get("shown"), tree_from=kw.get("tree_from") or "default", counts=counts,
+                           pick=kw.get("pick"))
     if c.tool == "neighborhoods":
         body["words"] = related.WORDS["neighborhoods"]
     body["reads"] = views.reads_text(c, layer or "X", log)

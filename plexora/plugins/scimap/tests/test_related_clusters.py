@@ -126,7 +126,8 @@ def test_the_tree_is_correlation_and_average_linkage(clustered):
 def test_adding_markers_moves_the_tree_only_under_markers_shown(clustered):
     path, markers, _ = clustered
     counts = related.counts_of(path, "km")
-    kw = dict(layer="raw", log=True, logged=True, counts=counts)
+    # Show: Differing, the few that set the clusters apart (All, the default since 2026-12-22, has every marker).
+    kw = dict(layer="raw", log=True, logged=True, counts=counts, pick="differing")
     first = related.payload(path, "km", markers, **kw)
     assert first["shown"] == first["default"] and first["tree_from"] == "default"
     assert sum(first["cells"]) == 3000
@@ -169,7 +170,9 @@ def test_the_view_is_offered_on_a_clustering_and_drawn_from_the_file(clustered):
     assert not any(v.id == "related" for v in views.offered("name_groups", views.context("name_groups", eff, work)))
     cat = views.catalogue("cluster", c)
     view = next(v for v in cat["views"] if v["id"] == "related")
-    assert view["kind"] == "related" and view["controls"] == ["related_markers", "tree_from"]
+    assert view["kind"] == "related" and view["controls"] == ["related_markers", "related_pick", "tree_from"]
+    # Markers and Show are drawn beside Cut the tree into, not in the sidebar (owner, 2026-12-22).
+    assert view["on_plot"] == ["related_markers", "related_pick"]
     assert cat["controls"]["tree_from"]["choices"][0] == {"value": "default", "label": "Default markers"}
     assert cat["controls"]["related_markers"]["defaulted"] is True
     entry = figures.draw("cluster", eff, str(path), work, "related", {"tree_from": "shown", "cut": 30.0})

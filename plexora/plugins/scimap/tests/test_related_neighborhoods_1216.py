@@ -69,7 +69,9 @@ def test_the_view_is_offered_on_neighborhoods_and_switches_comparison(neighborho
     cat = views.catalogue("neighborhoods", c)
     view = next(v for v in cat["views"] if v["id"] == "related")
     assert view["name"] == "Related neighborhoods"
-    assert view["controls"] == ["compare_by", "related_kinds", "related_markers", "tree_from"]
+    assert view["controls"] == ["compare_by", "related_kinds", "related_markers", "related_pick", "tree_from"]
+    # The cell types, markers and Show are drawn beside Cut the tree into (owner, 2026-12-22).
+    assert view["on_plot"] == ["related_kinds", "related_markers", "related_pick"]
     assert cat["controls"]["compare_by"]["choices"][0] == {"value": "kinds", "label": "Cell types"}
     assert cat["controls"]["related_kinds"]["choices"] == KINDS
 

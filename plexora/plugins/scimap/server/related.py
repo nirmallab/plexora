@@ -9,9 +9,11 @@ written to the data, and nothing is reclustered.
   pick reads, figures.top_markers), on the layer and log of the heatmap's reading (`views.resolve`). SCIMAP Pro
   reads the file in chunks when it is large (its `streamData="auto"`); the page gets one number per cluster and
   marker, never a cell.
-- Default markers: each cluster's top marker against the rest (the log-scale difference of its mean over the
-  mean of the other clusters, `topmarkers.folds`, from markers at least `topmarkers.PREVALENCE` of its cells
-  express), then the second markers they share most, `MOST_DEFAULT` at most. Never every marker.
+- Default markers, by the plot's Show (`pick`, owner 2026-12-22): All, every marker, the default for a panel of
+  `ALL_MOST` or fewer; or Differing, each cluster's top marker against the rest (the log-scale difference of its
+  mean over the mean of the other clusters, `topmarkers.folds`, from markers at least `topmarkers.PREVALENCE` of
+  its cells express), then the second markers they share most, `MOST_DEFAULT` at most -- the only choice on a
+  larger panel (spatial RNA).
 - Tree: the cluster means of the tree's markers, z-scored per marker across the clusters, correlation distance
   (1 - Pearson between two clusters' profiles), average linkage (scipy). The tree's markers are the default ones
   ("Default markers", the default), or the markers shown ("Markers shown").
@@ -31,8 +33,20 @@ from pathlib import Path
 
 import numpy as np
 
-#: The most default markers.
+#: The most differing markers (Show: Differing).
 MOST_DEFAULT = 16
+#: A panel of up to this many features opens on every one (Show: All, owner 2026-12-22); a larger one (spatial RNA)
+#: shows its differing ones only.
+ALL_MOST = 100
+#: What Show offers: every feature, or those that set the groups apart.
+PICKS = ("all", "differing")
+
+
+def pick_of(pick, n) -> str:
+    """Show as asked (`all` or `differing`), else All; always Differing above ALL_MOST features."""
+    if n > ALL_MOST:
+        return "differing"
+    return pick if pick in PICKS else "all"
 #: Up to this many markers the page gets every marker's mean (for "most different inside" a group); above it, the
 #: shown, default and each cluster's leading markers only.
 SEND_ALL = 300
@@ -102,8 +116,8 @@ def _effects(means, share, logged):
 
 
 def default_markers(means, share=None, logged=True, most=MOST_DEFAULT) -> list:
-    """Each cluster's top marker against the rest, then the second markers the clusters share most (ties: the
-    marker panel's order), `most` at most, in the panel's order."""
+    """The differing markers (Show: Differing): each cluster's top marker against the rest, then the second
+    markers the clusters share most (ties: the marker panel's order), `most` at most, in the panel's order."""
     if means is None or not means.shape[0] or not means.shape[1]:
         return []
     effect = _effects(means, share, logged)
@@ -174,12 +188,13 @@ def _leading(means, share, logged, k=LEADING) -> list:
 
 
 def payload(path, column, markers, *, layer=None, log=False, logged=True, image=None, shown=None,
-            tree_from="default", counts=None) -> dict:
-    """What the page draws: clusters (natural order) with their cell counts, the default markers, the markers
-    shown (`shown`, else the default), the tree from the default markers or from the shown ones, and the means
-    (plus their z-scores) of the markers the page needs."""
+            tree_from="default", counts=None, pick=None) -> dict:
+    """What the page draws: clusters (natural order) with their cell counts, the default markers (every one, or
+    the differing ones: `pick`, `pick_of`), the markers shown (`shown`, else the default), the tree from the
+    default markers or from the shown ones, and the means (plus their z-scores) of the markers the page needs."""
     means, share = cluster_means(path, column, markers, layer=layer, log=log, image=image)
-    defaults = default_markers(means, share, logged)
+    pick = pick_of(pick, means.shape[1])
+    defaults = [str(m) for m in means.columns] if pick == "all" else default_markers(means, share, logged)
     picked = [m for m in (shown or []) if m in set(means.columns)]
     shown = picked or list(defaults)
     from_shown = tree_from == "shown" and bool(picked)
@@ -201,13 +216,14 @@ def payload(path, column, markers, *, layer=None, log=False, logged=True, image=
         "z": np.round(z_all[:, [index[m] for m in sent]], 3).tolist() if sent else [[] for _ in clusters],
         "logged": bool(logged), "tree_from": "shown" if from_shown else "default",
         "tree": built, "compare": "markers", "control": "related_markers", "words": WORDS["clusters"],
+        "pick": pick, "picks": len(every) <= ALL_MOST,
     }
 
 
 #: The words the page writes for each kind of tree (scimapRelated.js `words`).
-#: What the tree views send, versioned on its own (notebooks._view_key). 2: neighborhoods by cell type or marker,
-#: the words of each (2026-12-16).
-VERSION = 2
+#: What the tree views send, versioned on its own (notebooks._view_key). 3: Show, every feature by default or the
+#: differing ones (2026-12-22); 2: neighborhoods by cell type or marker, the words of each (2026-12-16).
+VERSION = 3
 
 WORDS = {
     "clusters": {"group": "cluster", "groups": "clusters", "feature": "marker", "features": "markers",
@@ -248,7 +264,7 @@ def kind_shares(path, column, source):
     return shares
 
 
-def kinds_payload(path, column, source, *, shown=None, tree_from="default", counts=None) -> dict:
+def kinds_payload(path, column, source, *, shown=None, tree_from="default", counts=None, pick=None) -> dict:
     """`payload` for groups compared by their cell-type make-up: the shares stand for the means, the default
     features are each group's leading cell type against the rest (never one under PREVALENCE of it), and the
     tree is built from their profiles as a clustering's from its markers."""
@@ -256,7 +272,8 @@ def kinds_payload(path, column, source, *, shown=None, tree_from="default", coun
     from plexora.plugins.scimap.server import topmarkers
 
     floor = (shares >= topmarkers.PREVALENCE).astype(float)
-    defaults = default_markers(shares, floor, logged=False)
+    pick = pick_of(pick, shares.shape[1])
+    defaults = [str(k) for k in shares.columns] if pick == "all" else default_markers(shares, floor, logged=False)
     picked = [k for k in (shown or []) if k in set(shares.columns)]
     shown = picked or list(defaults)
     from_shown = tree_from == "shown" and bool(picked)
@@ -271,6 +288,7 @@ def kinds_payload(path, column, source, *, shown=None, tree_from="default", coun
         "z": np.round(zscores(shares), 3).tolist(),
         "logged": False, "tree_from": "shown" if from_shown else "default", "tree": built,
         "compare": "kinds", "control": "related_kinds", "words": WORDS["kinds"],
+        "pick": pick, "picks": len(every) <= ALL_MOST,
     }
 
 

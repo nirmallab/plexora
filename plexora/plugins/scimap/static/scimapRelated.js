@@ -23,6 +23,8 @@ window.ScimapRelated = (function () {
 
     //: Where the tree is cut when no one moved the slider: under half its height.
     const DEFAULT_CUT = 45;
+    //: From this many markers (or cell types) the list picker is two columns with a search.
+    const LARGE_PANEL = 10;
     // The colour strip of each proposed group, in turn.
     const GROUP_INK = ["#2F6DB5", "#C2621B", "#3B8C6E", "#8E5BB5", "#B8860B", "#1F7A8C", "#A14A76", "#5B6B2F"];
     // The stability check's words (the Suggested names table's Stable column) and their dots.
@@ -387,14 +389,19 @@ window.ScimapRelated = (function () {
             const n = clusters.length;
             const value = groupsAt(root, local.opts.cut === undefined ? DEFAULT_CUT : local.opts.cut);
             const mount = h("div.sm-related-slider");
+            // The typed count after "more", not between the track and it (owner, 2026-12-22): fewer —o— more  5 groups.
+            const count = h("span.sm-related-count");
             const set = (v) => {
                 const k = Math.min(n, Math.max(1, Math.round(Number(v) || 1)));
                 if (groupsAt(root, local.opts.cut === undefined ? DEFAULT_CUT : local.opts.cut) === k) return;
                 keep({ cut: cutFor(root, k) });
                 paint();
             };
-            if (typeof window.PlexoraSlider === "function") {
-                new window.PlexoraSlider(mount, { min: 1, max: n, step: 1, integer: true, value, unit: "groups", fitFields: { high: 3, low: 3 },
+            const slotted = typeof window.PlexoraSlider === "function";
+            if (slotted) {
+                const digits = String(n).length;
+                new window.PlexoraSlider(mount, { min: 1, max: n, step: 1, integer: true, value, unit: "groups",
+                    fitFields: { high: digits, low: digits }, fieldsSlot: count,
                     ariaLabel: "Groups the tree is cut into", onInput: (v) => set(v), onChange: (v) => set(v) });
             } else {
                 const range = h("input.sm-range", { type: "range", min: 1, max: n, step: 1, value: String(value),
@@ -402,7 +409,37 @@ window.ScimapRelated = (function () {
                 mount.append(range);
             }
             return h("div.sm-related-cut", null, h("span.sm-section-label", null, "Cut the tree into"),
-                h("span.sm-section-note", null, "fewer"), mount, h("span.sm-section-note", null, "more"));
+                h("span.sm-section-note", null, "fewer"), mount, h("span.sm-section-note", null, "more"),
+                slotted ? count : null, featureRow());
+        }
+
+        // -- the markers (or cell types) shown, beside the cut (owner, 2026-12-22) ------------------------------
+        // Show: every one (the default) or those that set the groups apart; the list opens to pick them by hand.
+        // Both ask the server again (`args.set`); a new Show starts from its own set, so a hand-picked list goes.
+        function featureRow() {
+            if (typeof args.set !== "function") return null;
+            const control = payload.control || "related_markers";
+            const items = (payload.markers || []).map(String);
+            const shown = (payload.shown || []).map(String);
+            const defaults = (payload.default || []).map(String);
+            const pick = payload.pick === "differing" ? "differing" : "all";
+            const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+            const seg = payload.picks && U && U.segmented ? U.segmented({ label: "Show", value: pick,
+                choices: [{ value: "all", label: "All", tip: "Every " + WORDS.feature },
+                    { value: "differing", label: "Differing", tip: Cap(WORDS.features) + " that set the " + WORDS.groups + " apart" }],
+                onChange: (v) => args.set({ related_pick: v, [control]: null }) }).node : null;
+            const total = Number(payload.all) || items.length;
+            const choose = button(shown.length + " of " + total, { class: "sm-btn-sm sm-related-choose", icon: "list",
+                onclick: (e) => {
+                    if (!U || !U.pickList) return;
+                    // A large panel: two columns and a search (owner, 2026-12-22); a few stay one column.
+                    const large = items.length >= LARGE_PANEL;
+                    U.pickList(e.currentTarget, { title: Cap(WORDS.features), noun: WORDS.features, items, multiple: true,
+                        columns: large ? 2 : 1, search: large,
+                        value: shown, onChange: (values) => args.set({ [control]: same(values.map(String), defaults) ? null : values }) });
+                } });
+            choose.setAttribute("aria-label", "Choose the " + WORDS.features + " shown");
+            return h("div.sm-related-feats", null, h("span.sm-section-label", null, Cap(WORDS.features)), seg, choose);
         }
 
         // -- the tree and the matrix --------------------------------------------------------------------------
@@ -563,7 +600,10 @@ window.ScimapRelated = (function () {
             return h("div.sm-related-legend", null,
                 h("span.sm-related-key", null, WORDS.scale, h("i.sm-related-ramp"), "low → high"),
                 dots,
-                h("span.sm-related-key", null, "Tree from " + (fromShown ? "the " + WORDS.features + " shown" : "the " + tf.length + " default " + WORDS.features)
+                h("span.sm-related-key", null, "Tree from " + (fromShown ? "the " + WORDS.features + " shown"
+                    : payload.pick === "all" ? "all " + tf.length + " " + WORDS.features
+                        : payload.pick === "differing" ? "the " + tf.length + " differing " + WORDS.features
+                            : "the " + tf.length + " default " + WORDS.features)
                     + ": correlation, average linkage"),
                 payload.reads ? h("span.sm-related-key", null, "Reads " + payload.reads) : null);
         }

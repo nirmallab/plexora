@@ -129,6 +129,9 @@ class Ctx:
     mode: str | None = None
     #: The coordinates' unit as printed: "µm" or "px".
     unit: str = "px"
+    #: Micrometres per pixel, when the coordinates are pixels of one known size (a distance's Near within is set in
+    #: µm then); None otherwise.
+    um_per_px: float | None = None
     #: What each matrix holds, from the reader record: `{layer: counts|log|intensity}`.
     matrix: dict = field(default_factory=dict)
     x_logged: bool = False
@@ -313,7 +316,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
             layers=[str(v) for v in (work.get("layers") or (["raw", "X"] if raw else ["X"])) if v not in (None, "None", "")],
             color=(display or {}).get("color"),
             linked=bool((display or {}).get("linked")),
-            mode=work.get("data_mode"), unit=unit_of(work),
+            mode=work.get("data_mode"), unit=unit_of(work), um_per_px=_um_per_px(work),
             matrix=dict(work.get("matrix") or {}), x_logged=bool(work.get("x_logged")),
             colors={name: dict(info.get("colors") or {}) for name, info in columns.items()},
             names={name: dict(info["names"]) for name, info in columns.items() if info.get("names")},
@@ -508,6 +511,25 @@ def unit_of(work) -> str:
     return "µm" if unit == "um" or converted else "px"
 
 
+def _um_per_px(work) -> float | None:
+    """Micrometres per pixel when the coordinates are pixels of one known size (`microns_per_unit`), else None."""
+    try:
+        v = float((work or {}).get("microns_per_unit"))
+    except (TypeError, ValueError):
+        return None
+    return v if v > 0 and v == v else None
+
+
+#: A distance pair's density counts the From cells whose nearest To is this close (owner, 2026-12-22), in µm; in
+#: pixels when their size is not known.
+NEAR_DEFAULT = 20.0
+
+
+def near_unit(c) -> str:
+    """The unit a distance's Near within is set in: µm when the distances can be read in µm, else the pixels'."""
+    return "µm" if c.unit == "µm" or c.um_per_px else c.unit
+
+
 # -- the one reading every panel shares (proposal A8) ---------------------------
 
 
@@ -626,8 +648,12 @@ def controls(c: Ctx) -> dict:
         # the tree is built from.
         "related_markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers,
                             "noun": "markers", "defaulted": True,
-                            "note": "Default: each cluster's top marker against the rest, then the second markers "
-                                    "they share."},
+                            "note": "Default: every marker (Show: All), or each cluster's top marker against the "
+                                    "rest, then the second markers they share (Show: Differing)."},
+        # Related clusters' and neighborhoods' Show (owner, 2026-12-22): on the plot, beside Cut the tree into.
+        "related_pick": {"label": "Show", "section": "data", "type": "segment",
+                         "choices": _seg(("all", "All"), ("differing", "Differing")),
+                         "note": "All: every one. Differing: those that set the groups apart."},
         # Related neighborhoods (`RELATED_NEIGHBORHOODS`, owner 2026-12-16): compared by cell-type make-up or by
         # marker means; the cell types its matrix shows when by make-up.
         "compare_by": {"label": "Compare by", "section": "data", "type": "segment",
@@ -636,8 +662,9 @@ def controls(c: Ctx) -> dict:
                                "found from. Markers: each neighborhood's mean of each marker."},
         "related_kinds": {"label": "Cell types", "section": "data", "type": "multi", "choices": c.kinds,
                           "noun": "cell types", "defaulted": True,
-                          "note": "Compare by Cell types only. Default: each neighborhood's leading cell type "
-                                  "against the rest, then the second ones they share."},
+                          "note": "Compare by Cell types only. Default: every cell type (Show: All), or each "
+                                  "neighborhood's leading cell type against the rest, then the second ones they "
+                                  "share (Show: Differing)."},
         "tree_from": {"label": "Tree from", "section": "data", "type": "segment",
                       "choices": _seg(("default", "Default markers"), ("shown", "Markers shown")),
                       "note": "Default markers: the groups do not move while you add markers to look at. Markers "
@@ -749,7 +776,13 @@ def controls(c: Ctx) -> dict:
                   "A line from each cell to the nearest cell of the kind measured to, drawn when zoomed in."},
         "pair_density": {"label": "Density", "section": "style", "type": "toggle",
                          "note": "Neighbor pairs per area under the cells. A count: it follows how crowded the "
-                                 "tissue is, not the score against chance."},
+                                 "tissue is, not the score against chance." if c.tool == "interaction" else
+                                 "Cells near the type measured to, per area under the cells. A count: it follows "
+                                 "how crowded the tissue is."},
+        # A distance's density: the From cells whose nearest To is at most this far (owner, 2026-12-22).
+        "near": {"label": "Near within", "section": "style", "type": "range", "min": 5, "max": 100, "step": 5,
+                 "unit": near_unit(c), "requires": "pair_density",
+                 "note": "A cell counts as near when the nearest cell of the type measured to is this close."},
         # Cell polarization: the pair shown (a marker, what it points toward, the cells it is read in), the number a
         # heatmap shows, and on its tissue map what is drawn and how each arrow is colored.
         "polar_marker": {"label": "Marker", "section": "data", "type": "one", "choices": c.features or c.markers},
@@ -1284,8 +1317,17 @@ def pair_spec(c, o) -> dict:
     """What the page draws for a pair (scimapEmbed.js `pair`): the step, the two sides, the lines and the
     density, read on the page from `cells/<id>/pair.bin` (server/pairs.py)."""
     return {"tool": c.tool, "from": pair_value(c, o, "pair_from"), "to": pair_value(c, o, "pair_to"),
-            "links": bool(o.get("links")), "density": c.tool == "interaction" and bool(o.get("pair_density")),
-            "unit": c.unit}
+            "links": bool(o.get("links")), "density": c.tool in PAIR_TOOLS and bool(o.get("pair_density")),
+            "unit": c.unit, **({"near": near_of(o)} if c.tool == "distance" else {})}
+
+
+def near_of(o) -> float:
+    """A distance's Near within as set (`near`), else NEAR_DEFAULT; never 0 or less."""
+    try:
+        v = float((o or {}).get("near"))
+    except (TypeError, ValueError):
+        return NEAR_DEFAULT
+    return v if v > 0 and v == v else NEAR_DEFAULT
 
 
 def _pair_title(c, o):
@@ -1386,12 +1428,15 @@ def _related_kw(c, o):
     (`compare`, related.kinds_payload over `source`) unless Compare by says Markers."""
     r = resolve(c, o)
     tree_from = o.get("tree_from") if o.get("tree_from") in ("default", "shown") else "default"
+    # Show: every feature (the default) or the differing ones (owner, 2026-12-22; related.pick_of).
+    pick = o.get("related_pick") if o.get("related_pick") in ("all", "differing") else None
     if c.tool == "neighborhoods" and o.get("compare_by") != "markers" and c.source:
         shown = [k for k in (_clean(o, "related_kinds") or []) if k in c.kinds]
-        return dict(column=c.group, compare="kinds", source=c.source, shown=shown or None, tree_from=tree_from)
+        return dict(column=c.group, compare="kinds", source=c.source, shown=shown or None, tree_from=tree_from,
+                    pick=pick)
     shown = [m for m in (_clean(o, "related_markers") or []) if m in c.markers]
     return dict(column=c.group, layer=r["layer"], log=r["log"], shown=shown or None, tree_from=tree_from,
-                compare="markers")
+                compare="markers", pick=pick)
 
 
 #: Clustering's clusters ordered by a tree of their mean expression, a small heatmap of the markers that set them
@@ -1399,7 +1444,9 @@ def _related_kw(c, o):
 #: naming them in Name the clusters, never by reclustering). Drawn by the page (scimapRelated.js) from
 #: `related.payload`.
 RELATED = View("related", "Related clusters", "Which clusters look alike, and which to merge", "tree", None,
-               _related_kw, "Related clusters", controls=("related_markers", "tree_from"),
+               _related_kw, "Related clusters", controls=("related_markers", "related_pick", "tree_from"),
+               # Markers and Show sit beside Cut the tree into, on the plot (owner, 2026-12-22).
+               on_plot=("related_markers", "related_pick"),
                defaults={"tree_from": "default"}, kind="related",
                when=lambda c: c.tool == "cluster" and bool(c.group) and len(c.groups) > 1 and bool(c.markers))
 
@@ -1407,7 +1454,8 @@ RELATED = View("related", "Related clusters", "Which clusters look alike, and wh
 #: cell-type make-up (default) or their marker means, merged by naming them in Name the neighborhoods.
 RELATED_NEIGHBORHOODS = View("related", "Related neighborhoods", "Which neighborhoods look alike, and which to merge",
                              "tree", None, _related_kw, "Related neighborhoods",
-                             controls=("compare_by", "related_kinds", "related_markers", "tree_from"),
+                             controls=("compare_by", "related_kinds", "related_markers", "related_pick", "tree_from"),
+                             on_plot=("related_kinds", "related_markers", "related_pick"),
                              defaults={"tree_from": "default", "compare_by": "kinds"}, kind="related",
                              when=lambda c: c.tool == "neighborhoods" and bool(c.group) and len(c.groups) > 1
                              and (bool(c.source) or bool(c.markers)))
@@ -1571,11 +1619,14 @@ CATALOGUE = {
         # cells in their own colour (server/pairs.py, scimapEmbed.js `pair`).
         View("tissue", "Tissue map", "One pair on the tissue: each cell by its distance to the nearest of a type",
              "map", "spatialScatterPlot", _distance_map, _pair_title,
-             controls=("pair_from", "pair_to", "image", "scale", "links", "points"),
-             quick=("pair_from", "pair_to", "image", "scale"), on_plot=("pair_from", "pair_to", "scale", "links"),
-             # Nearest links on (owner, 2026-12-11): drawn once they can be told apart, as interaction's are.
+             controls=("pair_from", "pair_to", "image", "scale", "links", "pair_density", "near", "points"),
+             quick=("pair_from", "pair_to", "image", "scale"),
+             on_plot=("pair_from", "pair_to", "scale", "links", "pair_density"),
+             # Nearest links on (owner, 2026-12-11): drawn once they can be told apart, as interaction's are. Density
+             # (near cells per area, owner 2026-12-22) opens off: its heat under the cells reads against red-near.
              defaults={"points": 1.0, "pair_from": ALL_KINDS, "pair_to": lambda c: c.kinds[0] if c.kinds else ALL_KINDS,
-                       "links": True, "scale": "log", "cmap": "nearness"},
+                       "links": True, "scale": "log", "cmap": "nearness", "pair_density": False,
+                       "near": NEAR_DEFAULT},
              kind="embedding", when=lambda c: bool(c.images) and bool(c.source)),
     ),
     "interaction": (
@@ -2505,12 +2556,12 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          # Related clusters (`RELATED`): its markers and tree, and what the page keeps of its cut -- where the tree
          # is cut (0 to 100), the clusters kept apart, those added to another's group, the names typed for groups,
          # and the names a merge replaced (for its undo).
-         "related_markers", "related_kinds", "compare_by", "tree_from", "cut", "apart", "joined", "group_names",
+         "related_markers", "related_kinds", "related_pick", "compare_by", "tree_from", "cut", "apart", "joined", "group_names",
          "prior", "made",
          # An Image overlay's (`_overlay`).
          "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines",
          # A pair on the tissue (`pair_spec`).
-         "pair_from", "pair_to", "pair_density",
+         "pair_from", "pair_to", "pair_density", "near",
          # Cell polarization's tissue map (`polar_spec`): the marker, what is drawn and how it is colored, and the
          # arrows' length, opacity and the weakest strength drawn, set on the plot's own panel.
          "polar_marker", "polar_toward", "polar_group", "polar_image", "polar_value", "polar_layers", "polar_color", "polar_scale",

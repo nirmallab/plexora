@@ -116,7 +116,7 @@ def change_pair(changes) -> dict | None:
     if pair.get("from") != record["pair"].get("from") or pair.get("to") != record["pair"].get("to"):
         # A colour range set for one pair says nothing about another.
         pair["range"] = None
-    if pair.get("tool") != "interaction":
+    if pair.get("tool") not in ("interaction", "distance"):
         pair["density"] = False
     if not (pair.get("from") or pair.get("to")):
         return None
@@ -542,11 +542,13 @@ def _pair_layers(record, ds) -> list:
                     "label": "Neighbor links" if tool == "interaction" else "Nearest links",
                     "note": ("A line for each neighbor pair the step counted." if tool == "interaction" else
                              "A line from each cell to the nearest cell it was measured to.")})
-    if tool == "interaction" and (spec.get("from") or spec.get("to")):
+    if tool in ("interaction", "distance") and (spec.get("from") or spec.get("to")):
         out.append({"id": "density", "kind": "density", "url": url("density"), "on": bool(spec.get("density")),
                     "switch": False,
                     "label": "Density",
-                    "note": "Neighbor pairs per area: it follows how crowded the tissue is, not chance."})
+                    "note": ("Neighbor pairs per area: it follows how crowded the tissue is, not chance."
+                             if tool == "interaction" else
+                             "Cells near the type measured to, per area: it follows how crowded the tissue is.")})
     return out
 
 
@@ -582,7 +584,12 @@ def pair_layer(ds, layer) -> bytes:
     # Working-file row -> the loaded table's row (-1: not there).
     where = np.full(mine.size, -1, dtype=np.int64)
     where[np.flatnonzero(mine)] = rows
-    _, arrays = state
+    meta, arrays = state
+    if layer == "density" and meta.get("tool") == "distance" and "value" in arrays:
+        # A distance's density: its near cells (owner, 2026-12-22), the page's own rule (pairs.near_count).
+        from plexora.plugins.scimap.server import pairs as _pairs, views as _views
+
+        arrays = {**arrays, "count": _pairs.near_count(meta, arrays, _views.near_of(record.get("pair")))}
     if layer == "links":
         pairs = arrays["pairs"]
         if not len(pairs):

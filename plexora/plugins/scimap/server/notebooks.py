@@ -5274,7 +5274,10 @@ def _polar_record(record, work, effective, column, polar) -> dict:
 
 
 def _pair_request(pair) -> dict | None:
-    """The page's pair, checked: two sides (a type, or None for every type), the layers, the colour scale."""
+    """The page's pair, checked: two sides (a type, or None for every type), the layers, the colour scale, and a
+    distance's Near within (its density)."""
+    from plexora.plugins.scimap.server import views as _views
+
     if not isinstance(pair, dict):
         return None
     side = lambda v: str(v)[:200] if isinstance(v, str) and v and v != "*" else None  # noqa: E731
@@ -5286,7 +5289,7 @@ def _pair_request(pair) -> dict | None:
         rng = None
     return {"from": side(pair.get("from")), "to": side(pair.get("to")), "links": bool(pair.get("links")),
             "density": bool(pair.get("density")), "scale": "log" if pair.get("scale") == "log" else "linear",
-            "range": rng, "stops": stops or None}
+            "range": rng, "stops": stops or None, "near": _views.near_of(pair)}
 
 
 def _project_with_most_selected(record, projects, project_of=None):

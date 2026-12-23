@@ -559,6 +559,8 @@
             toggle("links", distance ? "Nearest links" : "Neighbor links", p.links,
                 distance ? "A line from each cell to the nearest cell it was measured to" : "A line for each neighbor pair the step counted"));
         if (!distance) bar.append(toggle("density", "Density", p.density, "Neighbor pairs per area: it follows how crowded the tissue is"));
+        else if (p.to) bar.append(toggle("density", "Density", p.density,
+            "Cells near the nearest " + p.to + ", per area: it follows how crowded the tissue is"));
         if (distance && p.to) {
             const seg = document.createElement("span");
             seg.className = "sm-r-seg";

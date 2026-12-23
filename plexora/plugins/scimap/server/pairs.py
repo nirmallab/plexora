@@ -352,6 +352,18 @@ def distance(work, eff, image, source=None, target=None, *, box=None, lines=Fals
     return meta, {"flag": flag, "value": value, "near": near, "pairs": pairs}
 
 
+def near_count(meta, arrays, near) -> np.ndarray:
+    """A distance pair's density counts (owner, 2026-12-22): 1 for each From cell whose nearest To is at most
+    `near` away, else 0. `near` is in µm when the distances can be read in µm (`um_per_unit`), else in their own
+    unit (pixels of unknown size). scimapEmbed.js `nearCounts` is the same rule."""
+    per = _positive(meta.get("um_per_unit"))
+    cut = float(near) / per if per else float(near)
+    value = arrays["value"]
+    with np.errstate(invalid="ignore"):
+        hit = ((arrays["flag"] & FROM) > 0) & np.isfinite(value) & (value <= cut)
+    return hit.astype(np.uint16)
+
+
 def nearest_rows(work, params, image, codes, measured, target, near):
     """Each measured cell's nearest target cell, by SCIMAP Pro's rule (`sp.spatialDistance`), per image group:
     `(cell rows, target rows)`. `target` None: each cell's own nearest type (`near`)."""
@@ -417,10 +429,19 @@ def _luminance(hex_color) -> float:
     return 0.2126 * lin(((n >> 16) & 255) / 255) + 0.7152 * lin(((n >> 8) & 255) / 255) + 0.0722 * lin((n & 255) / 255)
 
 
+def evenly_lit(stops) -> bool:
+    """A map at one lightness throughout (`nearness`: red near, blue far) has no dark start to cut: cutting it
+    at LIFT_LUMINANCE dropped its red and purple and left only the far blue. scimapEmbed.js `evenlyLit`."""
+    lum = [_luminance(s) for s in stops]
+    return bool(lum) and min(lum) >= LIFT_LUMINANCE / 2 and max(lum) < 2 * min(lum)
+
+
 def lighter_stops(stops) -> list:
     """A colour map's stops from the first one light enough to read over the image (at least three kept): the
     viewer always draws over it, so a record whose stops were sent dark (an older page) is lifted here too."""
     good = [s for s in stops or [] if isinstance(s, str) and len(s.lstrip("#")) == 6]
+    if evenly_lit(good):
+        return good
     k = 0
     while k < len(good) - 3 and _luminance(good[k]) < LIFT_LUMINANCE:
         k += 1

@@ -11591,6 +11591,17 @@ body .color-swatch-popover { z-index: 1300; }
     padding-bottom: 8px;
 }
 .sm-related-slider { flex: 0 1 260px; min-width: 160px; }
+/* The count after "more": the box and its unit as one short label. */
+.sm-related-count { align-items: baseline; display: inline-flex; margin-left: 4px; }
+.sm-related-count .plx-number-group { gap: 4px; }
+.sm-related-count .plx-number-unit { color: var(--text-muted); font-size: 12px; }
+/* The markers (or cell types) shown, on the cut's row (owner, 2026-12-22): Show All | Differing, and the list. */
+.sm-related-feats {
+    align-items: center; border-left: 1px solid var(--sm-rule); display: inline-flex; gap: 8px; margin-left: auto;
+    padding-left: 12px;
+}
+.sm-related-feats .sm-ui-seg { width: 160px; }
+.sm-related-choose { font-variant-numeric: tabular-nums; }
 .sm-related-slider .sm-range { width: 100%; }
 .sm-related-plot { max-width: 100%; overflow-x: auto; }
 .sm-related-svg { display: block; height: auto; max-width: 100%; }

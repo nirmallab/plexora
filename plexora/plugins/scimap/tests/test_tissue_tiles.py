@@ -420,10 +420,11 @@ def test_every_family_with_cells_in_place_has_an_overlay_and_each_reads_its_own_
                   linked=True)
     overlay = next(v for v in views.CATALOGUE["distance"] if v.id == "overlay")
     spec = views.spec("distance", overlay, c, {"pair_from": "T", "pair_to": "B"})
-    # Nearest links on as a distance pair opens (owner, 2026-12-11); density is not offered for distance.
+    # Nearest links on as a distance pair opens (owner, 2026-12-11); its Density (near cells, owner 2026-12-22) is
+    # offered on the plot, off as it opens.
     assert spec["scatter"]["pair"]["links"] is True and spec["scatter"]["pair"]["density"] is False
     shown = next(v for v in views.catalogue("distance", c)["views"] if v["id"] == "overlay")
-    assert set(shown["on_plot"]) == {"pair_from", "pair_to", "scale", "links"}
+    assert set(shown["on_plot"]) == {"pair_from", "pair_to", "scale", "links", "pair_density"}
 
 
 def test_a_16_bit_plane_is_rescaled_whatever_its_byte_order_or_layout():
@@ -450,6 +451,18 @@ def test_the_viewers_distance_colours_skip_the_darkest_stops():
     assert lifted[0] != "#000004" and all(pairs._luminance(s) >= pairs.LIFT_LUMINANCE for s in lifted[:1])
     assert pairs.lighter_stops(lifted) == lifted
     assert len(pairs.lighter_stops(["#000000", "#010101", "#020202", "#030303"])) == 3
+
+
+def test_near_to_far_keeps_its_red_over_the_image():
+    """Near to far sits at one lightness (0.09-0.13), all under LIFT_LUMINANCE: the cut kept only its last four
+    blue stops, so a distance over the image had no red for near (owner, 2026-12-22). An evenly lit map is whole."""
+    from plexora.plugins.scimap.server import pairs, views
+
+    stops = list(views.NEARNESS_STOPS)
+    assert pairs.evenly_lit(stops)
+    assert pairs.lighter_stops(stops) == stops
+    viridis = ["#440154", "#3b528b", "#21918c", "#5ec962", "#fde725"]
+    assert not pairs.evenly_lit(viridis) and pairs.lighter_stops(viridis)[0] != "#440154"
 
 
 def test_an_interaction_pair_map_opens_on_the_most_enriched_pair(tmp_path):

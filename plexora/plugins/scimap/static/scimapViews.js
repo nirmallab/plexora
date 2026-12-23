@@ -262,6 +262,19 @@ window.ScimapViews = (function () {
         update(cellId, panelId, { opts });
     }
 
+    /** Several settings at once, then the view drawn again once (Related clusters' Show and Markers: Show
+     *  starts from its default set, so a hand-picked list goes with it). An empty value is removed. */
+    function setOpts(cellId, panelId, patch) {
+        const p = panelOf(step(cellId), panelId);
+        if (!p) return;
+        const opts = Object.assign({}, p.opts);
+        Object.entries(patch || {}).forEach(([k, v]) => {
+            if (v === null || v === undefined || (Array.isArray(v) && !v.length)) delete opts[k];
+            else opts[k] = v;
+        });
+        update(cellId, panelId, { opts });
+    }
+
     /** Several of a view's own settings at once, kept with the notebook and never redrawn here (Related
      *  clusters' cut, the clusters kept apart or added, the names typed): the view repaints itself. An empty
      *  value is removed. */
@@ -719,8 +732,10 @@ window.ScimapViews = (function () {
                 caption(reg, entry.title || view.name, entry.related.reads
                     ? (entry.related.compare === "kinds" ? entry.related.reads.charAt(0).toUpperCase() + entry.related.reads.slice(1)
                         : "Means of " + entry.related.reads) : "");
+                // `set`: the plot's own Markers and Show (on_plot, owner 2026-12-22) change what the server sends.
                 host.append(s.hooks.related({ payload: entry.related, opts: p.opts,
-                    keep: (patch) => keep(s.cell.id, p.id, patch) }));
+                    keep: (patch) => keep(s.cell.id, p.id, patch),
+                    set: (patch) => setOpts(s.cell.id, p.id, patch) }));
                 notify();
             }).catch((err) => {
                 if (token !== reg.token) return;
