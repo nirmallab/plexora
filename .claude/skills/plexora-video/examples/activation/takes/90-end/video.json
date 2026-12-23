@@ -1,0 +1,1 @@
+{"name": "90-end", "url": "@WORK@/scenes/scenes.html?part=end", "ready": "window.sceneReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs", "work": "@DIR@"}

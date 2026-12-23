@@ -196,7 +196,9 @@
       if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return true;
     }
     const hit = document.elementFromPoint(cx, cy);
-    return !!(hit && !el.contains(hit) && !hit.contains(el));
+    // an element inside a shadow root hits as its host: walk up through hosts
+    const holds = (a, b) => { for (let x = b; x; x = x.parentNode || x.host) if (x === a) return true; return false; };
+    return !!(hit && !el.contains(hit) && !holds(hit, el));
   }
   function ringEl(i) {
     while (rings.length <= i) { const r = div(null, "pv-ring", pageL); pageL.insertBefore(r, cursor); rings.push(r); }

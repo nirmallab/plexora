@@ -1,0 +1,1 @@
+{"name": "31-signin", "url": "@PORTAL@/portal/login?next=%2Fportal%2Factivate%3Fcode%3D@CODE@", "ready": "document.readyState === 'complete'", "storyboard": "storyboard.js", "stubs": "stubs.mjs", "work": "@DIR@", "portal": false}

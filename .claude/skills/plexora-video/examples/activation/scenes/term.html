@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<!-- A neutral terminal window, typed and answered as a pure function of time.
+       ?part=cli   conda env, pip install scimappro, both `license activate`, both `license status`
+       ?part=fp    both `license fingerprint --out ...` (the offline chapter)
+     What the licence commands print is what the code printed (capture.py runs the real
+     `plexora license` and `scimappro license` against a stand-in platform; build.sh writes
+     <work>/scenes-assets/term-data.js from capture/cli/*.txt). conda's and pip's output is
+     their real format, trimmed: a line that is only "…" stands for lines left out.
+     The script (SCRIPT below) is the takes' timeline: each step is [t, kind, ...]:
+       [t, "type", text]   typed at CPS characters a second after the prompt
+       [t, "paste", text]  appears at once (the key, pasted)
+       [t, "enter"]        the line ends; the next output starts on the next line
+       [t, "out", lines, dur]  lines printed over dur seconds
+       [t, "mark", re]     gold underline on output text matching re (the point of a step)
+     window.renderScene(t) draws the screen; window.keyLine() is the line holding the
+     last paste, for the takes' keycap and ring. -->
+<html lang="en"><head><meta charset="utf-8"><title>Terminal</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #07090c;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; }
+  #win { position: absolute; left: 110px; top: 56px; width: 1700px; height: 968px; border-radius: 14px;
+    background: #0d1014; border: 1px solid #262c35; overflow: hidden; }
+  #bar { height: 44px; display: flex; align-items: center; padding: 0 18px; gap: 9px; background: #161a20;
+    border-bottom: 1px solid #222831; }
+  #bar i { width: 13px; height: 13px; border-radius: 50%; background: #3a414b; display: inline-block; }
+  #bar span { flex: 1; text-align: center; margin-right: 60px; font-size: 15px; color: #8b95a3; }
+  #screen { position: absolute; left: 0; right: 0; top: 45px; bottom: 0; overflow: hidden; }
+  #text { position: absolute; left: 34px; right: 34px; top: 22px; font: 400 23px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    color: #d5dbe3; white-space: pre; will-change: transform; }
+  .p { color: #7fd17f; } .p b { font-weight: 400; color: #8ab4ff; }
+  .cmd { color: #f1f4f8; }
+  .o { color: #b9c2cd; }
+  .gap { color: #5d6773; }
+  .mk { color: #e9c25a; border-bottom: 2px solid rgba(233,194,90,0.9); }
+  .cur { display: inline-block; width: 0.6em; height: 1.15em; vertical-align: -0.2em; background: #d5dbe3; }
+</style></head>
+<body>
+<div id="win"><div id="bar"><i></i><i></i><i></i><span>alex — zsh</span></div>
+  <div id="screen"><div id="text"></div></div></div>
+<script src="../scenes-assets/term-data.js"></script>
+<script>
+"use strict";
+const part = new URLSearchParams(location.search).get("part") || "cli";
+const O = window.TERM || {};
+const lines = (name) => (O[name] || `(missing ${name})`).replace(/\n+$/, "").split("\n");
+const KEY_P = "BIOC-7Q2M-K4TD-9WXP-3HNA", KEY_S = "BIOC-R8VN-2HCF-6JTK-Q5ME";
+const CONDA = ["Channels:", " - defaults", "Platform: osx-arm64", "Collecting package metadata (repodata.json): done",
+  "Solving environment: done", "", "## Package Plan ##", "", "  environment location: /Users/alex/miniconda3/envs/plexora", "",
+  "  added / updated specs:", "    - python=3.13", "", "The following NEW packages will be INSTALLED:", "", "  …", ""];
+const CONDA2 = ["", "Downloading and Extracting Packages:", "", "Preparing transaction: done", "Verifying transaction: done",
+  "Executing transaction: done", "#", "# To activate this environment, use", "#", "#     $ conda activate plexora", "#",
+  "# To deactivate an active environment, use", "#", "#     $ conda deactivate", ""];
+const PIP = ["Collecting scimappro", "  Downloading scimappro-0.1.46-cp313-cp313-macosx_12_0_arm64.whl",
+  "Collecting plexora<0.1,>=0.0.66 (from scimappro)", "  Downloading plexora-0.0.75-py3-none-any.whl", "…",
+  "Installing collected packages: …", "Successfully installed … plexora-0.0.75 … scimappro-0.1.46 …"];
+// [t, kind, ...]: the takes' storyboards place the voice on the same clock
+const SCRIPTS = {
+  cli: [
+    [3.0, "prompt", "base"], [3.2, "type", "conda create -n plexora python=3.13"], [5.7, "enter"],
+    [5.9, "out", CONDA, 0.9], [6.9, "ask", "Proceed ([y]/n)? "], [7.3, "type", "y"], [7.6, "enter"], [7.7, "out", CONDA2, 0.7],
+    [8.6, "prompt", "base"], [8.8, "type", "conda activate plexora"], [10.4, "enter"],
+    [10.6, "prompt", "plexora"], [10.9, "type", "pip install scimappro"], [12.5, "enter"],
+    [12.7, "out", PIP, 2.4], [15.3, "mark", /plexora-0\.0\.75|scimappro-0\.1\.46/g],
+    [16.0, "prompt", "plexora"],
+    [21.0, "type", "plexora license activate "], [22.9, "paste", KEY_P], [23.5, "enter"],
+    [23.8, "out", lines("plexora-activate"), 0.5], [24.8, "mark", /Plan: Pro/g],
+    [25.4, "prompt", "plexora"], [25.8, "type", "scimappro license activate "], [27.9, "paste", KEY_S], [28.5, "enter"],
+    [28.8, "out", lines("scimappro-activate"), 0.4], [29.6, "mark", /SCIMAP Pro: Licensed \(Academic\)/g],
+    [30.6, "prompt", "plexora"], [31.4, "type", "plexora license status"], [33.2, "enter"],
+    [33.4, "out", lines("plexora-status"), 0.3],
+    [34.0, "prompt", "plexora"], [34.4, "type", "scimappro license status"], [36.3, "enter"],
+    [36.5, "out", lines("scimappro-status"), 0.2],
+    [37.0, "prompt", "plexora"],
+  ],
+  fp: [
+    [0.0, "prompt", "plexora"], [0.6, "type", "plexora license fingerprint --out fp.json"], [3.6, "enter"],
+    [3.8, "out", lines("plexora-fingerprint"), 0.1], [4.0, "mark", /fp\.json/g],
+    [4.2, "prompt", "plexora"], [4.8, "type", "scimappro license fingerprint --out device.json"], [8.2, "enter"],
+    [8.4, "out", lines("scimappro-fingerprint"), 0.1], [8.6, "mark", /device\.json/g],
+    [8.8, "prompt", "plexora"],
+  ],
+};
+const SCRIPT = SCRIPTS[part];
+const CPS = 15;
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const promptHtml = (env) => `<span class="p">(${env}) alex@demo <b>~</b> %</span> `;
+const text = document.getElementById("text"), screen = document.getElementById("screen");
+const LH = 23 * 1.5;
+let lastPasteLine = -1;
+
+function build(t) {
+  // the screen as a list of html lines, and which line the caret is on
+  const out = []; let cur = null; let marks = [];
+  lastPasteLine = -1;
+  const close = () => { if (cur !== null) { out.push(cur); cur = null; } };
+  for (const [at, kind, a, b] of SCRIPT) {
+    if (at > t) break;
+    if (kind === "prompt") { close(); cur = promptHtml(a); }
+    else if (kind === "ask") { close(); cur = `<span class="o">${esc(a)}</span>`; }
+    else if (kind === "type") { const n = Math.min(a.length, Math.floor((t - at) * CPS)); cur += `<span class="cmd">${esc(a.slice(0, n))}</span>`; }
+    else if (kind === "paste") { cur += `<span class="cmd">${esc(a)}</span>`; lastPasteLine = out.length; }
+    else if (kind === "enter") close();
+    else if (kind === "out") {
+      close();
+      const n = b > 0 ? Math.min(a.length, Math.floor((t - at) / b * a.length) + 1) : a.length;
+      for (const l of a.slice(0, n)) out.push(`<span class="${l.trim() === "…" ? "gap" : "o"}">${esc(l)}</span>`);
+    } else if (kind === "mark") marks.push(a);
+  }
+  close();
+  // the marks: gold underline on the newest output that matches
+  for (const re of marks) {
+    for (let i = out.length - 1; i >= Math.max(0, out.length - 16); i--) {
+      if (out[i].startsWith('<span class="o">')) { const before = out[i]; out[i] = out[i].replace(re, (m) => `<span class="mk">${m}</span>`); if (out[i] !== before) break; }
+    }
+  }
+  return out;
+}
+
+window.renderScene = (t) => {
+  const out = build(t);
+  const blinkOn = Math.floor(t * 1.8) % 2 === 0;
+  const typing = SCRIPT.some(([at, k, a]) => k === "type" && t >= at && t < at + a.length / CPS + 0.4);
+  if (out.length) out[out.length - 1] += `<span class="cur" style="opacity:${typing || blinkOn ? 1 : 0}"></span>`;
+  text.innerHTML = out.join("\n");
+  // scroll so the caret's line stays in view, as a terminal does (a jump per line)
+  const rows = Math.floor((screen.clientHeight - 44) / LH);
+  const need = Math.max(0, out.length - rows);
+  text.style.transform = `translateY(${-need * LH}px)`;
+};
+window.keyLine = () => {
+  const spans = text.querySelectorAll(".cmd");
+  return spans.length ? spans[spans.length - 1] : null;
+};
+window.sceneReady = Promise.resolve(true).then(() => { window.renderScene(0); return true; });
+</script>
+</body></html>

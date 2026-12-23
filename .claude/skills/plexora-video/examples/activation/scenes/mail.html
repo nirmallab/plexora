@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<!-- A neutral mail reader (no real mail client's look) holding the two seat emails.
+       ?open=plexora | scimappro   the message open at the start (none: the list only)
+     The message bodies are the platform's own HTML (scenes/mail_render.ts writes
+     <work>/scenes-assets/mail-*.html; mail-data.js wraps them), shown in a shadow root so
+     their styles stay theirs. Clicking a row opens it, as in any mail reader.
+     window.selectKey() marks the open message's key as selected (the copy beat);
+     window.keyBox() is the key's code box, for the takes' cursor and ring. -->
+<html lang="en"><head><meta charset="utf-8"><title>Inbox</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0e1116;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #dfe4ea; }
+  .top { position: absolute; left: 0; right: 0; top: 0; height: 64px; display: flex; align-items: center;
+    gap: 18px; padding: 0 28px; border-bottom: 1px solid #1f252e; background: #12161c; box-sizing: border-box; }
+  .top .app { font-size: 19px; font-weight: 600; color: #e8ecf1; width: 212px; display: flex; align-items: center; gap: 12px; }
+  .top .app span { width: 26px; height: 20px; border: 2px solid #8b95a3; border-radius: 4px; position: relative; display: inline-block; }
+  .top .app span::after { content: ""; position: absolute; left: 3px; right: 3px; top: 3px; height: 8px;
+    border-left: 2px solid #8b95a3; border-bottom: 2px solid #8b95a3; transform: skewY(0) rotate(-45deg) scale(0.75); transform-origin: center; }
+  .search { flex: 0 0 560px; height: 40px; border-radius: 10px; background: #1a2029; color: #7d8794; font-size: 16px;
+    display: flex; align-items: center; padding: 0 16px; box-sizing: border-box; }
+  .me { margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 15px; color: #aab3bf; }
+  .me b { width: 36px; height: 36px; border-radius: 50%; background: #2c3a4f; color: #dbe6f5; font-size: 14px;
+    display: inline-flex; align-items: center; justify-content: center; font-weight: 600; }
+  .side { position: absolute; left: 0; top: 64px; bottom: 0; width: 240px; padding: 22px 14px; box-sizing: border-box;
+    border-right: 1px solid #1f252e; background: #0f1318; }
+  .side div { display: flex; justify-content: space-between; padding: 10px 14px; border-radius: 8px; font-size: 16px; color: #b5bec9; }
+  .side div.on { background: #1b2430; color: #eef2f6; font-weight: 600; }
+  .list { position: absolute; left: 240px; top: 64px; bottom: 0; width: 520px; border-right: 1px solid #1f252e; background: #10141a; }
+  .list h2 { margin: 0; padding: 22px 24px 14px; font-size: 22px; font-weight: 600; color: #eef2f6; }
+  .row { padding: 16px 24px 18px; border-top: 1px solid #1a2028; cursor: default; position: relative; }
+  .row .who { display: flex; justify-content: space-between; font-size: 16px; color: #e8ecf1; }
+  .row .who span { font-size: 14px; color: #8b95a3; font-weight: 400; }
+  .row .sub { margin-top: 5px; font-size: 15.5px; color: #dfe4ea; }
+  .row .pre { margin-top: 4px; font-size: 14.5px; color: #8b95a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.unread .who, .row.unread .sub { font-weight: 600; }
+  .row.unread::before { content: ""; position: absolute; left: 9px; top: 24px; width: 7px; height: 7px; border-radius: 50%; background: #4f8ff7; }
+  .row.open { background: #1a2433; }
+  .read { position: absolute; left: 760px; right: 0; top: 64px; bottom: 0; overflow: hidden; background: #0e1116; }
+  .read .empty[hidden] { display: none; }
+  .read .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #5d6773; font-size: 17px; }
+  .head { padding: 26px 40px 18px; border-bottom: 1px solid #1a2028; }
+  .head h1 { margin: 0 0 14px; font-size: 26px; font-weight: 600; color: #eef2f6; }
+  .head .meta { display: flex; align-items: center; gap: 14px; font-size: 15px; color: #aab3bf; }
+  .head .meta b { width: 40px; height: 40px; border-radius: 50%; background: #05070a; border: 1px solid #2a3340;
+    display: inline-flex; align-items: center; justify-content: center; color: #7dd3fc; font-size: 15px; }
+  .head .meta .from { color: #e8ecf1; font-weight: 600; }
+  .head .meta .when { margin-left: auto; color: #8b95a3; }
+  #body { height: 100%; }
+</style></head>
+<body>
+<div class="top"><div class="app"><span></span>Mail</div><div class="search">Search mail</div>
+  <div class="me">alex@example.org <b>AR</b></div></div>
+<div class="side"><div class="on">Inbox <span>2</span></div><div>Starred</div><div>Sent</div><div>Drafts</div><div>Archive</div></div>
+<div class="list"><h2>Inbox</h2>
+  <div class="row unread" data-msg="scimappro"><div class="who">BioCognia <span>9:42 AM</span></div>
+    <div class="sub">Your SCIMAP Pro licence key</div><div class="pre">Your SCIMAP Pro seat is ready (Pro, until 2027-12-23). Your licence key:</div></div>
+  <div class="row unread" data-msg="plexora"><div class="who">BioCognia <span>9:41 AM</span></div>
+    <div class="sub">Your Plexora licence key</div><div class="pre">Your Plexora seat is ready (Pro, until 2027-12-23). Your licence key:</div></div>
+</div>
+<div class="read"><div class="empty">No message selected</div><div id="view" hidden>
+  <div class="head"><h1 id="subj"></h1><div class="meta"><b>B</b><div><div class="from">BioCognia <span style="font-weight:400;color:#8b95a3">&lt;accounts@biocognia.com&gt;</span></div>
+    <div>to Alex Rivera &lt;alex@example.org&gt;</div></div><div class="when" id="when"></div></div></div>
+  <div id="body"></div></div></div>
+<script src="../scenes-assets/mail-data.js"></script>
+<script>
+"use strict";
+const SUBJ = { plexora: "Your Plexora licence key", scimappro: "Your SCIMAP Pro licence key" };
+const WHEN = { plexora: "9:41 AM", scimappro: "9:42 AM" };
+const host = document.getElementById("body");
+const root = host.attachShadow({ mode: "open" });
+function open(id) {
+  document.querySelectorAll(".row").forEach((r) => {
+    r.classList.toggle("open", r.dataset.msg === id);
+    if (r.dataset.msg === id) r.classList.remove("unread");
+  });
+  document.querySelector(".empty").hidden = true;
+  document.getElementById("view").hidden = false;
+  document.getElementById("subj").textContent = SUBJ[id];
+  document.getElementById("when").textContent = `Tue 22 Dec, ${WHEN[id]}`;
+  // the message's own document: its <style> and its <body>'s content, base for its logo
+  const doc = new DOMParser().parseFromString(window.MAIL[id], "text/html");
+  root.innerHTML = "";
+  doc.querySelectorAll("style").forEach((s) => root.appendChild(s));
+  const wrap = document.createElement("div");
+  wrap.className = "bc-page";
+  wrap.style.cssText = "background:#05070a;min-height:100%";
+  wrap.innerHTML = doc.body.innerHTML.replace(/src="(biocognia-email-lockup-[0-9a-f]+\.png)"/g, 'src="../scenes-assets/$1"');
+  root.appendChild(wrap);
+  const ex = document.querySelector(".side .on span");
+  ex.textContent = String(document.querySelectorAll(".row.unread").length || "");
+}
+document.querySelectorAll(".row").forEach((r) => r.addEventListener("click", () => open(r.dataset.msg)));
+// the key's code box: the first one, the line that is only the key
+window.keyBox = () => [...root.querySelectorAll("td, div, p, code, pre")]
+  .filter((e) => /^BIOC-[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$/.test(e.textContent.trim())).pop() || null;
+window.selectKey = () => {
+  const box = window.keyBox();
+  if (!box) return;
+  const range = document.createRange();
+  range.selectNodeContents(box);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+};
+const first = new URLSearchParams(location.search).get("open");
+if (first && first !== "none") open(first);
+window.sceneReady = Promise.all([...document.images, ...root.querySelectorAll("img")].map((i) => i.decode().catch(() => {}))).then(() => true);
+</script>
+</body></html>

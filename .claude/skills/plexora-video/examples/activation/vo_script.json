@@ -1,0 +1,52 @@
+[
+ ["a01", "How to activate Plexora and Sky-map Pro."],
+ ["a02", "Each product has its own licence key."],
+ ["a03", "Paste it in Settings, or sign in instead. Use the command line, or, with no internet, an offline file."],
+
+ ["b01", "When you get a seat, BioCognia emails you its licence key."],
+ ["b02", "Plexora and Sky-map Pro each send their own email, with their own key."],
+ ["b03", "Open the Plexora email, and copy the key."],
+
+ ["c01", "In Plexora, open Settings from the File menu."],
+ ["c02", "Choose Account."],
+ ["c03", "Your plan says Free."],
+ ["c04", "Under Add a licence, choose Licence key."],
+ ["c05", "Paste the key, and click Activate."],
+ ["c06", "The plan is now Pro, and your account shows above it."],
+ ["c07", "Sky-map Pro has its own key. Copy it from its own email."],
+ ["c08", "Back in Settings, Sky-map Pro has its own card, just below Plexora's."],
+ ["c09", "Paste its key there, and click Activate."],
+ ["c10", "Both products are now activated on this computer."],
+
+ ["d01", "You can also connect this computer by signing in, with no key to copy."],
+ ["d02", "Under Add a licence, choose Connect, then click Connect this device."],
+ ["d03", "Plexora shows a short code, and opens account dot biocognia dot com in your browser."],
+ ["d04", "Sign in with your email."],
+ ["d05", "Check that the code is yours, and click Approve."],
+ ["d06", "The device is connected."],
+ ["d07", "Back in Plexora, the plan is Pro."],
+ ["d08", "Connecting also adds the Sky-map Pro seat your account holds."],
+
+ ["e01", "On a server or a cluster, use the command line."],
+ ["e02", "Create a conda environment, and activate it."],
+ ["e03", "Install Sky-map Pro with pip. It brings Plexora with it, so one environment holds both."],
+ ["e04", "Installing Plexora on its own does not add Sky-map Pro."],
+ ["e05", "Activate Plexora with its key."],
+ ["e06", "Then Sky-map Pro, with its own key."],
+ ["e07", "License status shows each product's plan."],
+
+ ["f01", "If this computer has no internet, or activation is blocked, use an offline licence file."],
+ ["f02", "Choose Offline file. It says what to run."],
+ ["f03", "On this computer, write a device report."],
+ ["f04", "Sky-map Pro needs its own report."],
+ ["f05", "On a computer with internet, open Licenses and devices at account dot biocognia dot com."],
+ ["f06", "Under the Plexora seat, open Offline licence file, and choose the report."],
+ ["f07", "Get licence file saves a dot B I O C file."],
+ ["f08", "Do the same on the Sky-map Pro seat, with its own report."],
+ ["f09", "Bring the files back. In Offline file, choose Plexora's, and click Install."],
+ ["f10", "The plan is Pro, from the offline licence."],
+ ["f11", "For Sky-map Pro, click Licence file on its card, and choose its file."],
+ ["f12", "Both work without a connection, until the date the file gives."],
+
+ ["z01", "One key per product. Paste it in Settings, sign in, use the command line, or an offline file."]
+]

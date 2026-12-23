@@ -241,6 +241,19 @@ then lay the timeline on `vo/durations.json`.
   every take's `video.json`: record.mjs loads it if present and saves the
   context's storage there at the end, so the next take starts where the last
   left off (`examples/segmentation`). Delete the file at the start of a build.
+- **Licences and accounts** (`examples/activation`): the filming Mac holds the
+  owner's real licences and Settings > Account shows their name. Start the
+  scratch server with a scratch `HOME` and no `BIOCOGNIA_DIR` (both products
+  share the store under `$HOME/Library/Application Support/biocognia`), point
+  `BIOCOGNIA_SERVER` at a dead port, and film every Free -> Pro change from
+  stubs that serve payloads the real code produced against
+  `biocognia.testing.FakeService`. Check the real `license.json` mtimes after.
+- **Outside pages** (an email, a terminal, the account portal): a neutral
+  scene page of our own for mail and shell, never a look-alike of a real
+  product; text that comes from the real code (the platform's email
+  template, the CLIs' output); the portal itself under `wrangler dev` with a
+  local D1 and a demo account. Block every non-loopback request in the
+  stubs, and make `window.open` a no-op.
 - **Real AI work happens before filming**, through the MCP against the real
   install, and the video replays its decisions. MCP `viewer_*` calls are
   instant jumps with no duration, so a live MCP session cannot be filmed
@@ -399,6 +412,9 @@ short temp path (or set `PV_ESPEAK_DATA`).
   marker/progress/elapsed indicator, stats on the title card).
 - The HUD clock shows **real** elapsed time compressed onto the video, so
   the number it ends on is true. Say so when asked.
+- Kokoro (espeak) mispronounces product names ("SCIMAP" -> "sih-map"): spell
+  them for the voice ("Sky-map") and map them back in `join.py`'s `WRITTEN`
+  for the captions, as for URLs ("account dot biocognia dot com").
 - zsh splits words differently and has no `timeout`: drive multi-step
   shell work from Python or `bash -c`.
 - A `wait` hold advances the page clock with the wall clock, so the app's

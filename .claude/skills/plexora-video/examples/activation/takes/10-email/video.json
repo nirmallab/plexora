@@ -1,0 +1,1 @@
+{"name": "10-email", "url": "@WORK@/scenes/mail.html?open=none", "ready": "window.sceneReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs", "work": "@DIR@"}
