@@ -3575,8 +3575,11 @@
     /** Why this device cannot say who it is signed in as, or "" when it can:
      *  only a device connected to the platform has someone to ask about. */
     function accountUnavailable(info) {
-        if (!["cache", "token"].includes(info.source) || info.state === "invalid") {
-            return info.source === "file"
+        // an offline file installed here is stored like a connected licence ("cache"):
+        // only its renewal says it came from a file and has no account to ask
+        const fromFile = info.source === "file" || info.validity?.renew === "file";
+        if (fromFile || !["cache", "token"].includes(info.source) || info.state === "invalid") {
+            return fromFile
                 ? "This licence came from an offline file. Your account shows here on a device "
                   + "connected to account.biocognia.com."
                 : `Connect this ${window.PlexoraBackend?.kind === "browser" ? "browser" : "device"} below to see your account here.`;

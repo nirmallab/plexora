@@ -245,6 +245,19 @@ await check("an account that cannot be read says why", async () => {
     assert.equal(el("settings_account_icon").hidden, false);
 });
 
+await check("an offline file installed here says it has no account here, and asks neither the account nor the balance", async () => {
+    const OFFLINE = { ...PRO, state: "offline_valid", last_validated: null,
+                      validity: { renew: "file", renew_by: 1813539545 } };
+    const { routes } = accountPage({ status: OFFLINE });
+    const { el, asked, tick } = sandbox(routes, { ai: true });
+    await ticks(tick);
+    assert.equal(el("settings_account").dataset.state, "none");
+    assert.equal(el("settings_account_name").textContent, "Not signed in");
+    assert.match(el("settings_account_note").textContent, /came from an offline file/);
+    assert.equal(el("settings_account_credits").hidden, true);
+    assert.ok(!asked.includes("settings/license/account") && !asked.includes("ai/v1/balance"), asked.join());
+});
+
 await check("AI credits show the balance and the member's limit; Add credits opens the portal; "
     + "coming back to the window asks again, and a failed ask keeps the number", async () => {
     const { routes, state } = accountPage({ balance: { body: { success: true, available_credits: 2000.4,

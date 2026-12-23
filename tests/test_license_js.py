@@ -72,6 +72,7 @@ CONNECT_CHECKS = (
     "Account shows who is signed in: initials, name, email, organisation and Manage account",
     "on Free the account says how to connect, and neither the account nor the balance is asked",
     "an account that cannot be read says why",
+    "an offline file installed here says it has no account here, and asks neither the account nor the balance",
     "AI credits show the balance and the member's limit; Add credits opens the portal; "
     "coming back to the window asks again, and a failed ask keeps the number",
 )
