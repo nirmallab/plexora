@@ -1392,7 +1392,14 @@ def tauri_build(ctx, sign=False, debug=False):
         cmd.append("--debug")
     if ctx.verbose or os.environ.get("CI"):
         cmd.append("--verbose")  # otherwise a bundler failure has no reason
-    run(cmd, cwd=DESKTOP, env=_cargo_env(ctx), ctx=ctx)
+    env = _cargo_env(ctx)
+    if ctx.os_word == "macos":
+        # With CI=true (the local Mac recipe sets it) Tauri passes create-dmg
+        # --skip-jenkins, which skips the Finder AppleScript that lays out the
+        # disk image window: no background, icons in Finder's default places.
+        # Finder runs on a local Mac and on GitHub's macOS runners.
+        env["TAURI_BUNDLER_DMG_IGNORE_CI"] = "true"
+    run(cmd, cwd=DESKTOP, env=env, ctx=ctx)
 
 
 def bundle_dir(ctx, debug=False) -> Path:

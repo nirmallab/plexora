@@ -55,7 +55,14 @@
       "minimumSystemVersion": "12.0",
       "entitlements": "entitlements.plist",
       "signingIdentity": "-",
-      "hardenedRuntime": true
+      "hardenedRuntime": true,
+      "dmg": {
+        "background": "dmg/background.tiff",
+        "windowSize": { "width": 660, "height": 400 },
+        "windowPosition": { "x": 400, "y": 200 },
+        "appPosition": { "x": 180, "y": 170 },
+        "applicationFolderPosition": { "x": 480, "y": 170 }
+      }
     },
     "linux": {
       "deb": {
