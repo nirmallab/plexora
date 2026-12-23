@@ -1433,7 +1433,33 @@ window.ScimapWorkspace = (function () {
                 return Boolean(n && n.smAfter && n.smAfter.querySelector(".sm-wf-nextblock"));
             };
             let lastNextId = null;
+            // A route stage's lasting card (Name the cell types): at its place in the guide's order, drawn again
+            // only when what it says changes.
+            const Flow = window.ScimapWorkflow;
+            const cards = Flow && Flow.stageCards ? Flow.stageCards(this) : [];
+            if (!this.stageCardNodes) this.stageCardNodes = new Map();
+            this.stageCardNodes.forEach((v, id) => {
+                if (!cards.some((c) => c.id === id)) { v.node.remove(); this.stageCardNodes.delete(id); }
+            });
+            const cardNode = (c) => {
+                let v = this.stageCardNodes.get(c.id);
+                if (!v || v.key !== c.key) {
+                    const node = Flow.stageCard(this, c.id);
+                    if (v) v.node.remove();
+                    if (!node) { this.stageCardNodes.delete(c.id); return null; }
+                    v = { key: c.key, node };
+                    this.stageCardNodes.set(c.id, v);
+                }
+                return v.node;
+            };
+            const placeCard = (c) => {
+                const node = cardNode(c);
+                if (!node) return;
+                if (anchor.nextSibling !== node) anchor.after(node);
+                anchor = node;
+            };
             nb.cells.forEach((cell) => {
+                cards.filter((c) => c.before === cell.id).forEach(placeCard);
                 const signature = this.signature(cell);
                 // v1-edit came or went (a merge, its undo, History's switch): the step's result and plots are
                 // another column's now, under the same run (owner 2026-12-16).
@@ -1466,6 +1492,7 @@ window.ScimapWorkspace = (function () {
                 }
                 if (guidedNext(cell)) lastNextId = cell.id;
             });
+            cards.filter((c) => !c.before).forEach(placeCard);
             nb.cells.forEach((cell) => {
                 const n = this.cellNodes.get(cell.id);
                 if (n && n.smAfter && guidedNext(cell)) n.smAfter.hidden = cell.id !== lastNextId;

@@ -74,7 +74,7 @@ That is what tells New from Already here, Update and Changed on both.
 **Import** (`preview` then `apply`) checks every member first (only listed
 paths; no absolute paths, `..`, drive letters, backslashes or links; no member
 that inflates more than MAX_RATIO times; room on the disk), unpacks into
-`<root>/.importing-<bundle id>/`, renames the rows of every database table
+`<root>/.importing-<bundle id, first 12>/`, renames the rows of every database table
 keyed by `datasource` when the project's name changes, replaces the tokens,
 moves the files into place, merges datasets, captures and figures, and writes
 the registry last. A failure or a cancel undoes all of it.
@@ -2232,6 +2232,12 @@ def rename_rows(db_path, old: str, new: str) -> int:
     connection = sqlite3.connect(str(db_path), timeout=10)
     changed = 0
     try:
+        # A staged copy, thrown away whole if the import fails: no rollback journal on disk. Its file name is
+        # the database's own plus "-journal", and a staged database deep in a long data root can be just under
+        # Windows' 260-character path limit while its journal is over it: every write then failed with
+        # "unable to open database file", and the copies Separate samples makes of a project with them
+        # (2026-12-22).
+        connection.execute("PRAGMA journal_mode=MEMORY")
         with connection:
             tables = [row[0] for row in connection.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
@@ -2512,7 +2518,8 @@ def _apply(opened, manifest, decided, chosen, wanted, root, bundle_id, *, progre
     module = _project_module()
     me = sources.app_key()
     placed = placed or {}
-    stage_dir = Path(root) / f".importing-{bundle_id}"
+    # Short: every staged path sits under it, and Windows refuses a path of 260 characters or more.
+    stage_dir = Path(root) / f".importing-{bundle_id[:12]}"
     meter = _Progress(sum(int(record.get("size") or 0) for record in wanted), progress, cancel)
     roots = _search_roots()
     undo: list = []

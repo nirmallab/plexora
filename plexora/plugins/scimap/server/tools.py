@@ -22,6 +22,8 @@ fast, said explicitly rather than left to defaults that may change:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 
 from plexora.plugins.scimap.server import units
@@ -2937,6 +2939,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     across_n = None
     gates_revision = None
     gate_thresholds = None
+    gated_key = None
     gmm_gates = None
     read_as = None
     cluster_graph = None
@@ -3183,6 +3186,14 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs = install.classic_kwargs(rules_frame(rules, used), gate=0.5, label=label, imageId=image,
                                             layer=GATED_LAYER, recompute=True)
         gates_revision = _gates.revision(document)
+        # What the rescaled layer is made from: every gate in every project (pp.rescale reads them all, not only
+        # the rules' markers), the reads and the rescale as called, and the markers left to GMM. The same key
+        # and the same layer still in the file: the run reuses the layer instead of reading the gates and
+        # rescaling again (notebooks._gated_reuse; owner, 2026-12-22).
+        gated_key = hashlib.sha1(json.dumps({"calls": [[b["key"], b["kwargs"]] for b in before],
+                                             "gates": _gates.thresholds(document, None), "gmm": gmm_gates,
+                                             "ungated": p.get("ungated")},
+                                            sort_keys=True, default=str).encode()).hexdigest()[:20]
         # The thresholds themselves, stored with the run (proposal A6).
         # The Automatic route names no markers: it reads every gate, so it keeps every one.
         gate_thresholds = _gates.thresholds(document, used or None)
@@ -3638,6 +3649,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             **({"checks": quality, "check": "position"} if quality is not None else {}),
             **({"gates": gates_revision} if gates_revision else {}),
             **({"gate_thresholds": gate_thresholds} if gate_thresholds is not None else {}),
+            **({"gated_key": gated_key} if gated_key else {}),
             # The gates pp.rescale fitted by GMM, not the person's: {read: {marker: [image]}, unread: {...}}.
             **({"gmm_gates": gmm_gates} if gmm_gates and (gmm_gates["read"] or gmm_gates["unread"]) else {}),
             # Marker names a rule wrote otherwise than the panel ("Ki-67 as KI67"), said on the step (QA-R5-02).

@@ -167,6 +167,8 @@
  background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2)}
 #sm_viewer_return .sm-r-back:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.3)}
 #sm_viewer_return .sm-r-back:active{transform:scale(.98)}
+#sm_viewer_return .sm-r-back.is-quiet{background:transparent;border-color:transparent;color:var(--text-secondary,#aab3c2)}
+#sm_viewer_return .sm-r-back.is-quiet:hover{background:rgba(255,255,255,.1);color:var(--text-primary,#eef1f6)}
 #sm_viewer_return .sm-r-close{width:30px;height:30px;border-radius:999px;border:0;background:transparent;color:var(--text-secondary,#aab3c2)}
 #sm_viewer_return .sm-r-close:hover{background:rgba(255,255,255,.1);color:var(--text-primary,#eef1f6)}
 #sm_viewer_return button:focus-visible{outline:2px solid var(--accent-channel,#38bdf8);outline-offset:2px}
@@ -302,7 +304,23 @@
             rest.textContent = "";
             node.append(bar);
         }
-        node.append(back, close);
+        // Gating has both ways back (owner, 2026-12-22): Done says the gating is finished; Back to analysis
+        // only goes back, the gating left as it is, as every other trip to the viewer goes back.
+        let leave = null;
+        if (gating) {
+            leave = document.createElement("button");
+            leave.type = "button";
+            leave.className = "sm-r-back is-quiet";
+            leave.innerHTML = BACK + "<span>Back to analysis</span>";
+            leave.title = "Back to the notebook; gating stays open";
+            leave.addEventListener("click", () => {
+                const href = backHref(overlay);
+                remove(false);
+                if (window.PlexoraRouter && typeof window.PlexoraRouter.go === "function") window.PlexoraRouter.go(href);
+                else window.location.href = href;
+            });
+        }
+        node.append(...[leave, back, close].filter(Boolean));
         node.prepend(grip(node));
         document.body.appendChild(node);
         place(node);

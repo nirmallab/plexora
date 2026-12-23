@@ -43,3 +43,32 @@ def test_the_piece_table_leads_with_cellid(tmp_path):
     assert cells == 3 and markers == ["CD3", "CD20"]
     assert list(frame.columns)[0] == "CellID"
     assert frame["CellID"].tolist() == [11, 12, 20]
+
+
+def test_labels_are_read_when_the_join_key_is_the_project_name():
+    """Images joined under their projects' names (`<image>_2` when a second dataset holds the same files): the
+    name is `<image>_<label>-<image>_2`, and the label is still the number after the image (2026-12-22)."""
+    img = "L712_8176_ImageFullTif"
+    names = [f"{img}_{k}-{img}_2" for k in (1, 2, 17)]
+    assert pp.labels_from_names(names, img).tolist() == [1, 2, 17]
+
+
+def test_the_files_own_cellid_column_is_used_when_none_was_named(tmp_path):
+    """Prepare named no cell column, but the file keeps one in obs: the piece's table carries it as it is,
+    never relabelled from the cells' names (2026-12-22: the names' join key hid the label, so no CellID)."""
+    img = "img-A"
+    n = 4
+    obs = pd.DataFrame({
+        "X_centroid": np.arange(n, dtype=float), "Y_centroid": np.arange(n, dtype=float),
+        "CellID": [101.0, 102.0, 205.0, 206.0],
+        "imageid": ["img-A_s1"] * 2 + ["img-A_s2"] * 2,
+    }, index=[f"cell{k}" for k in range(n)])
+    adata = ad.AnnData(np.ones((n, 1), dtype=np.float32), obs=obs, var=pd.DataFrame(index=["CD3"]))
+    path = tmp_path / "work.h5ad"
+    adata.write_h5ad(path)
+    out = tmp_path / "piece.csv"
+    cells, _ = pp.write_table(path, "img-A_s2", "imageid", None, "X_centroid", "Y_centroid", ["CD3"], out,
+                              parent=img)
+    frame = pd.read_csv(out)
+    assert cells == 2 and list(frame.columns)[0] == "CellID"
+    assert frame["CellID"].tolist() == [205, 206]

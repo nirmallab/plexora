@@ -11,7 +11,7 @@
  * one of its own (`panelHost`): the notebook's dialog and toast, its look (the
  * `.sm-workspace` scope, sized to the panel), and its way to a notebook.
  *
- * Public: ScimapLibrary.mount(host), ScimapLibrary.confirmDelete(ws, nb, onDone) */
+ * Public: ScimapLibrary.mount(host), ScimapLibrary.confirmDelete(ws, nb, onDone, onStart) */
 window.ScimapLibrary = (function () {
     "use strict";
 
@@ -170,7 +170,7 @@ window.ScimapLibrary = (function () {
             select: { onAll: (on) => { if (on) shownNow.forEach((nb) => selected.add(nb.id)); else selected.clear(); paint(); } },
             bulk: [{ label: "Delete…", icon: "trash", danger: true, onClick: () => {
                 const chosen = all.filter((nb) => selected.has(nb.id));
-                if (chosen.length) confirmDelete(ws, chosen, gone);
+                if (chosen.length) confirmDelete(ws, chosen, gone, going);
             } }],
             search: { placeholder: "Search notebooks…", onInput: (q) => { query = q; paint(); } },
             locations: { options: [], onChange: (v) => { place = v; paint(); } },
@@ -183,6 +183,21 @@ window.ScimapLibrary = (function () {
             all = all.filter((x) => !dead.has(x.id));
             dead.forEach((id) => selected.delete(id));
             paint();
+        };
+        /** The cards go the moment the delete is confirmed (2026-12-22): a notebook deleted with its data
+         *  (piece projects, the working file, its imported tables) takes the server a while, and its card stood
+         *  there with the dialog closed and nothing said until the page was reloaded. Returns the way back,
+         *  for a delete that failed. */
+        const going = (ids) => {
+            const leaving = new Set(ids);
+            const held = all.filter((x) => leaving.has(x.id));
+            all = all.filter((x) => !leaving.has(x.id));
+            paint();
+            return () => {
+                const here = new Set(all.map((x) => x.id));
+                all = all.concat(held.filter((x) => !here.has(x.id)));
+                paint();
+            };
         };
         const paint = () => {
             const q = query.trim().toLowerCase();
@@ -208,7 +223,7 @@ window.ScimapLibrary = (function () {
             h("span.fas.fa-check"));
             const flip = () => { if (selected.has(nb.id)) selected.delete(nb.id); else selected.add(nb.id); paint(); };
             const trash = h("a.project-action.project-action-danger", { href: "#", title: "Delete", "aria-label": "Delete " + nb.title,
-                onclick: (e) => { e.preventDefault(); e.stopPropagation(); confirmDelete(ws, nb, gone); } }, h("span.fas.fa-trash"));
+                onclick: (e) => { e.preventDefault(); e.stopPropagation(); confirmDelete(ws, nb, gone, going); } }, h("span.fas.fa-trash"));
             // The data's name leads: most notebooks are called "Analysis" or "Dataset analysis".
             return h("div.project-" + kind + (on ? ".is-selected" : ""), { role: "listitem" }, tick,
                 h("a.project-" + kind + "-link", { href: ws.base + "/notebook/" + encodeURIComponent(nb.id),
@@ -291,7 +306,9 @@ window.ScimapLibrary = (function () {
      *  records and results), then a card for its data files -- off unless chosen -- and a card for each
      *  other notebook on the same data. The button says what it will delete; focus starts on Cancel. A
      *  file a remaining notebook uses is kept and said. */
-    async function confirmDelete(ws, which, onDone) {
+    /** `onStart(ids)`, when given, is called as the delete is sent, with every notebook it deletes; what it
+     *  returns is called if the delete fails. */
+    async function confirmDelete(ws, which, onDone, onStart) {
         // One notebook, or several chosen in the list (one delete for all of them).
         const many = Array.isArray(which) ? which : [which];
         const nb = many[0];
@@ -375,6 +392,7 @@ window.ScimapLibrary = (function () {
             ws.toast(deletedText(out));
             if (onDone) onDone(out);
         };
+        const started = () => (onStart ? onStart([...many.map((x) => x.id), ...also]) : null);
         if (ws.samples && window.PlexoraConfirm && typeof window.PlexoraConfirm.choose === "function") {
             // The Samples page: core's own dialog, as Projects', Figures' and Captures' deletes are, with the
             // choices inside it.
@@ -397,9 +415,11 @@ window.ScimapLibrary = (function () {
             });
             const yes = await asked;
             if (!yes) return null;
+            const back = started();
             try {
                 finish(await API.remove(nb.id, { data: withData, also: [...many.slice(1).map((x) => x.id), ...also] }));
             } catch (err) {
+                if (back) back();
                 ws.toast(err.message);
             }
             return null;
@@ -411,11 +431,13 @@ window.ScimapLibrary = (function () {
                 go.disabled = true;
                 cancel.disabled = true;
                 go.textContent = "Deleting…";
+                const back = started();
                 try {
                     const out = await API.remove(nb.id, { data: withData, also: [...many.slice(1).map((x) => x.id), ...also] });
                     done();
                     finish(out);
                 } catch (err) {
+                    if (back) back();
                     go.disabled = false;
                     cancel.disabled = false;
                     paint();
