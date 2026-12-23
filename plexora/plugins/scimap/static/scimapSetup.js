@@ -1,7 +1,7 @@
-// Prepare data as a guided setup: a full page in four steps (the data, its
+// Prepare data as a guided setup: a full page of steps (the data, its
 // columns, how the values are read, a review) before the working AnnData is
-// made, and a fifth, Tissue pieces, before Review once Prepare has found an
-// image of more than one piece (it lands there right after such a run).
+// made, with Tissue pieces before Review once Prepare has found an image of
+// more than one piece (it lands there right after such a run).
 //
 // Until the data is prepared the notebook is this page; afterwards the
 // Prepare step's cog opens it again on Review. It opens on Columns, the first
@@ -34,7 +34,10 @@ window.ScimapSetup = (function () {
     const TABLE_NAME = /\.(csv|tsv|txt|parquet|pq|h5ad)$/i;
     const UPLOADABLE = /\.(csv|tsv|txt|parquet|pq)$/i;
     const UPLOAD_LIMIT = 512 * 1024 * 1024;
-    const ROLE_WORDS = { cell_id: "Cell ID", x: "X", y: "Y", image_id: "Image ID", celltype: "Cell type" };
+    // The roles the Columns step maps. No Cell type: a column of labels from another tool stays metadata
+    // (scimapColumns.js ROLES), so Review lists only these four.
+    const MAPPED = ["cell_id", "x", "y", "image_id"];
+    const ROLE_WORDS = { cell_id: "Cell ID", x: "X", y: "Y", image_id: "Image ID" };
     const STORE_KEY = "plexora.scimap.setup.";
 
     /** A sample sheet compared by what it says: its columns, and each image's filled values (an emptied
@@ -896,13 +899,14 @@ window.ScimapSetup = (function () {
         paintTop() {
             if (!this.top) return;
             const context = this.nb.context;
-            const w = this.ws.view.working || {};
+            // Prepared, not "a working file exists": an AnnData used in place has one before it is prepared.
+            const again = this.prepared();
             this.top.innerHTML = "";
             this.top.append(
                 Kit.tile("layers"),
                 h("div.sm-setup-heading", null,
                     h("h1", null, "Prepare data"),
-                    h("p", null, w.exists ? "Change how the data is read, then prepare it again. Steps you ran stay until you rerun them."
+                    h("p", null, again ? "Change how the data is read, then prepare it again. Steps you ran stay until you rerun them."
                         : "Turn " + (context.kind === "dataset" ? "your tables" : "your table") + " into the file SCIMAP Pro analyzes.")),
                 h("button.sm-icon-btn.sm-setup-x", { type: "button", "aria-label": "Close setup", "data-tooltip": "Close  Esc",
                     onclick: () => this.close() }, icon("x")));
@@ -2284,19 +2288,28 @@ window.ScimapSetup = (function () {
                 const group = this.groups()[0];
                 const draft = group && this.state.drafts[group.key];
                 const first = draft ? Object.assign({}, tables[0], { roles: draft.roles, metadata: draft.metadata }) : tables[0];
-                const roles = ["cell_id", "x", "y", "image_id", "celltype"];
+                // A cell-type column is metadata here as on Columns: counted with it, not mapped.
+                const roles = MAPPED;
                 const metaCount = TABULAR.includes(first.type)
                     ? Math.max(0, (first.metadata || []).length - roles.filter((r) => first.roles && first.roles[r]).length)
                     : (first.metadata || []).length;
                 line("tag", "Metadata", h("span", null, h("strong.sm-setup-num", null, n(metaCount)), h("span.sm-muted", null, metaCount === 1 ? " column" : " columns")), edit("columns"), "metadata");
                 if (first.type !== "xenium") {
                     const map = h("div.sm-setup-map");
-                    roles.forEach((r) => {
+                    // What Columns asks, and no more: an AnnData keeps its own cell names (no Cell ID to choose),
+                    // and a file split into one project per image has no Image ID to choose either.
+                    const shown = ANNDATA.includes(first.type)
+                        ? ["x", "y"].concat((first.subset || {}).column ? [] : ["image_id"]) : roles;
+                    // An AnnData's positions left empty are read from the file (its obsm), as Columns says.
+                    const ownXY = ANNDATA.includes(first.type);
+                    shown.forEach((r) => {
                         const v = first.roles && first.roles[r];
+                        const xy = r === "x" || r === "y";
                         map.append(h("span.sm-setup-map-pair", null, h("span.sm-setup-map-k", null, ROLE_WORDS[r]),
                             v ? h("code.sm-setup-map-v", { title: v }, v)
-                                : h("span.sm-setup-map-v.is-none" + (r === "x" || r === "y" ? ".is-missing" : ""), null,
-                                    r === "image_id" ? "One image" : r === "cell_id" ? "Numbered 1…n" : r === "x" || r === "y" ? "Not chosen" : "None")));
+                                : h("span.sm-setup-map-v.is-none" + (xy && !ownXY ? ".is-missing" : ""), null,
+                                    r === "image_id" ? "One image" : r === "cell_id" ? "Numbered 1…n"
+                                        : xy ? (!ownXY ? "Not chosen" : first.no_positions ? "None" : "From the file") : "None")));
                     });
                     line("table", "Column mapping", map, edit("columns"), "mapping");
                 }
@@ -2387,6 +2400,8 @@ window.ScimapSetup = (function () {
                     if (this.state.step === "review" && !this.running && this.main) {
                         paintOut(this.plan);
                         if ((this.plan.problems || []).length) { this.paintStage(); this.paintFoot(); }
+                        // The footer says whether files change, which only the plan knows (an AnnData used in place).
+                        else if (this.plan.mode === "in_place") this.paintFoot();
                     }
                 }).catch(() => null);
             }

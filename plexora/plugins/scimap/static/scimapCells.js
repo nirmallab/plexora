@@ -174,8 +174,9 @@ window.ScimapCells = (function () {
             onclick: () => ctx.viewInViewer(cell.id, imageBody()),
         }, icon("tv"));
         if (tv) parts.push(tv);
-        // Prepare's head carries the data settings (coordinates, image matching): they set the data it prepared.
-        if (cell.tool === "prepare" && ctx.work.exists && cell.state !== "running" && cell.state !== "queued") {
+        // Prepare's head carries the data settings (coordinates, image matching): they set the data it prepared,
+        // so not before it ran (an AnnData used in place has a working file before it is prepared).
+        if (cell.tool === "prepare" && ctx.work.exists && cell.run && cell.state !== "running" && cell.state !== "queued") {
             const ds = h("button.sm-chip-btn.sm-data-settings", { type: "button", "aria-label": "Data settings",
                 "data-tooltip": "Coordinates and image matching",
                 onclick: (e) => { e.stopPropagation(); if (window.__scimap) window.__scimap.openDataSettings(); } },

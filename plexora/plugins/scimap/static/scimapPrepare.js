@@ -177,7 +177,9 @@ window.ScimapPrepare = (function () {
                     else if (e.key === "Escape") { e.preventDefault(); name.value = c; name.blur(); }
                     else if (e.key === "ArrowDown") { e.preventDefault(); renameColumn(i, name.value); focusAt(0, i, true); }
                 });
-                name.addEventListener("change", () => renameColumn(i, name.value));
+                // A name changed by clicking into a cell: rename once that cell has the focus, so the redraw puts it
+                // back there (renamed at once, the redraw dropped the clicked cell and what was typed next was lost).
+                name.addEventListener("change", () => { const value = name.value; setTimeout(() => renameColumn(i, value), 0); });
                 headRow.append(h("span.sm-meta-colhead", { role: "columnheader" }, name,
                     h("button.sm-meta-remove", { type: "button", "aria-label": "Remove the column " + c, title: "Remove the column",
                         onclick: () => removeColumn(i) }, icon("x", "xs"))));

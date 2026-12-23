@@ -93,8 +93,8 @@ window.ScimapPieces = (function () {
         const all1 = multi.length && !(P.missing || []).length && used.length === 1 ? used[0] : null;
         const others = all.length - multi.length;
         const counts = {
-            separate: plural(all.length, "image") + " become " + plural(others + pieceCount, "sample"),
-            same: plural(all.length, "image") + " stay " + plural(all.length, "sample"),
+            separate: plural(all.length, "image") + (all.length === 1 ? " becomes " : " become ") + plural(others + pieceCount, "sample"),
+            same: plural(all.length, "image") + (all.length === 1 ? " stays " : " stay ") + plural(all.length, "sample"),
             one: "No change",
         };
         const lead = h("p.sm-qr-short", null, plural(multi.length, "image") + " of " + n(all.length)

@@ -412,7 +412,8 @@ window.ScimapDom = (function () {
     function tildePath(path, home) {
         if (!path) return "";
         if (home && path.indexOf(home) === 0) return "~" + path.slice(home.length);
-        return path.replace(/^\/Users\/[^/]+/, "~").replace(/^\/home\/[^/]+/, "~");
+        // macOS's /Users/Shared is everyone's folder, not a home: it is said as it is.
+        return path.replace(/^\/Users\/(?!Shared(?:\/|$))[^/]+/, "~").replace(/^\/home\/[^/]+/, "~");
     }
 
     // Change what a node holds and slide its height from the old size to the

@@ -336,6 +336,14 @@ def _zarr(path: Path, entry: dict) -> None:
     if kind == "anndata":
         entry["cells"], entry["columns"] = _zarr_shape(path / "X")
         _anndata_images(path, entry)
+    elif kind == "spatialdata":
+        # The table the notebook reads (context.anndata_path): "table", else the store's first one.
+        tables = path / "tables"
+        names = sorted(p.name for p in tables.iterdir() if p.is_dir()) if tables.is_dir() else []
+        name = "table" if "table" in names else (names[0] if names else None)
+        if name:
+            entry["cells"], entry["columns"] = _zarr_shape(tables / name / "X")
+            _anndata_images(tables / name, entry)
 
 
 def _zarr_shape(array: Path):
