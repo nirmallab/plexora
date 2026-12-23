@@ -1055,12 +1055,15 @@
                         <h3 class="license-add-title" id="settings_license_add_title">Add a licence</h3>
                         <div class="license-switch" role="group" aria-label="How to add a licence">
                             <button type="button" class="license-switch-option is-active"
-                                    data-license-mode="connect" aria-pressed="true">Connect</button>
+                                    data-license-mode="connect" aria-pressed="true"
+                                    data-guide="settings.license-connect-tab">Connect</button>
                             <button type="button" class="license-switch-option"
-                                    data-license-mode="key" aria-pressed="false">Licence key</button>
+                                    data-license-mode="key" aria-pressed="false"
+                                    data-guide="settings.license-key-tab">Licence key</button>
                             {% if not website %}
                             <button type="button" class="license-switch-option"
-                                    data-license-mode="file" aria-pressed="false">Offline file</button>
+                                    data-license-mode="file" aria-pressed="false"
+                                    data-guide="settings.license-file-tab">Offline file</button>
                             {% endif %}
                         </div>
                     </div>
@@ -1107,7 +1110,7 @@
                             <button type="button" class="license-quiet-button"
                                     id="settings_license_connect_cancel" hidden>Cancel</button>
                             <button type="button" class="btn btn-primary license-go"
-                                    id="settings_license_connect">{% if website %}Connect this browser{% else %}Connect this device{% endif %}</button>
+                                    id="settings_license_connect" data-guide="settings.license-connect">{% if website %}Connect this browser{% else %}Connect this device{% endif %}</button>
                         </div>
                     </div>
 
@@ -1115,7 +1118,7 @@
                         <label class="license-label" for="settings_license_key">
                             Licence key
                         </label>
-                        <div class="license-key-field">
+                        <div class="license-key-field" data-guide="settings.license-key">
                             <span class="fas fa-key" aria-hidden="true"></span>
                             <input type="text" id="settings_license_key" class="license-input license-input-key"
                                    placeholder="BIOC-XXXX-XXXX-XXXX-XXXX" autocomplete="off"
@@ -1143,19 +1146,19 @@
                             </label>
                             {% endif %}
                             <button type="button" class="btn btn-primary license-go"
-                                    id="settings_license_activate">Activate</button>
+                                    id="settings_license_activate" data-guide="settings.license-activate">Activate</button>
                         </div>
                     </div>
 
                     {% if not website %}
                     <div class="license-mode" data-license-mode="file" hidden>
-                        <p class="license-help license-help-lead">
+                        <p class="license-help license-help-lead" data-guide="settings.license-fingerprint">
                             For a computer with no internet access. Run
                             <code>plexora license fingerprint --out fp.json</code> there,
                             upload it at account.biocognia.com, then choose or paste the
                             <code>.bioc</code> file here.
                         </p>
-                        <label class="license-drop" for="settings_license_file">
+                        <label class="license-drop" for="settings_license_file" data-guide="settings.license-drop">
                             <span class="fas fa-file-arrow-up" aria-hidden="true"></span>
                             <span class="license-drop-text">
                                 <strong id="settings_license_file_name">Choose a .bioc file</strong>

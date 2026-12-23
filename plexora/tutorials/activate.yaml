@@ -1,0 +1,106 @@
+id: core.activate
+title: Activate Plexora and SCIMAP Pro
+summary: Add your licence keys from the email, by signing in, from the command line, or with an offline file.
+level: start
+version: 1
+minutes: 3
+icon: key
+order: 3
+page: settings
+questions:
+  - How do I activate Plexora?
+  - Where do I paste my licence key?
+  - How do I activate SCIMAP Pro?
+  - How do I activate from the command line?
+  - How do I activate without internet?
+related: [core.getting-started]
+about:
+  picture: licence
+  purpose: "Plexora and SCIMAP Pro each come with a licence key by email. This guide shows where the keys go, and the other ways to activate."
+  notes:
+    - Your keys are also under Licences at account.biocognia.com.
+    - Signing in instead activates every product your account holds.
+    - A computer with no internet, or where activation is blocked, uses an offline licence file.
+stages:
+  - id: key
+    title: Paste your licence key
+    steps:
+      - id: email
+        title: Start from the email
+        text: Each product's email from BioCognia holds a key like `BIOC-XXXX-XXXX-XXXX-XXXX`. Copy the Plexora key.
+      - id: account
+        target: {anchor: settings.account}
+        text: Click **Account**.
+        complete: {on: click}
+      - id: key-tab
+        reveal: ["license"]
+        target: {guide: settings.license-key-tab}
+        text: Click **Licence key**.
+        complete: {on: click}
+      - id: paste
+        reveal: ["license:key"]
+        target: {guide: settings.license-key}
+        text: Paste the Plexora key from your email here.
+        complete: {on: input}
+      - id: activate
+        reveal: ["license:key"]
+        target: {guide: settings.license-activate}
+        text: Click **Activate**. The plan card above then shows **Pro**.
+        complete: {on: click}
+      - id: scimap
+        title: SCIMAP Pro
+        when: {all: [{plugin: scimap}, {not: {backend: website}}]}
+        reveal: ["license"]
+        target: {anchor: settings.products}
+        text: SCIMAP Pro has its own key, from its own email. Paste it in this card and click **Activate**.
+  - id: connect
+    title: Or sign in
+    steps:
+      - id: connect-tab
+        reveal: ["license"]
+        target: {guide: settings.license-connect-tab}
+        text: No key at hand? Click **Connect** to sign in instead.
+        complete: {on: click}
+      - id: connect
+        reveal: ["license:connect"]
+        target: {guide: settings.license-connect}
+        text: Click **Connect this device**, sign in at account.biocognia.com and approve the code shown here. It adds SCIMAP Pro too.
+        variants:
+          - when: {backend: website}
+            text: Click **Connect this browser**, sign in at account.biocognia.com and approve the code shown here.
+  - id: terminal
+    title: From the command line
+    when: {not: {backend: website}}
+    steps:
+      - id: env
+        title: From the command line
+        text: In a terminal, run `conda create -n plexora python=3.13`, then `conda activate plexora`.
+      - id: install
+        text: Run `pip install scimappro`. It installs Plexora as well, so this one environment holds both.
+      - id: activate-cli
+        text: Run `plexora license activate <key>` with the Plexora key, then `scimappro license activate <key>` with the SCIMAP Pro key.
+      - id: status
+        text: Check both with `plexora license status` and `scimappro license status`.
+  - id: offline
+    title: No internet
+    when: {not: {backend: website}}
+    steps:
+      - id: file-tab
+        reveal: ["license"]
+        target: {guide: settings.license-file-tab}
+        text: No internet, or activation blocked? Click **Offline file**.
+        complete: {on: click}
+      - id: fingerprint
+        reveal: ["license:file"]
+        target: {guide: settings.license-fingerprint}
+        text: Run `plexora license fingerprint --out fp.json`, then upload fp.json at account.biocognia.com under **Licences** › **Offline licence file**.
+      - id: install-file
+        reveal: ["license:file"]
+        target: {guide: settings.license-drop}
+        text: Choose the **.bioc** file you get back, then click **Install**.
+      - id: scimap-file
+        title: SCIMAP Pro
+        when: {plugin: scimap}
+        reveal: ["license"]
+        target: {anchor: settings.product-file}
+        text: For SCIMAP Pro, run `scimappro license fingerprint --out device.json` and upload it the same way. Add its **.bioc** file with **Licence file**.

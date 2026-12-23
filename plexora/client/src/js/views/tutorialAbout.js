@@ -161,6 +161,36 @@
             }
             return out + label(180, 130, "each square counts the RNA under it", "middle", BRAND);
         },
+
+        // The licence email, one key per product, and the Plexora key going into Settings.
+        licence: () => {
+            const mono = 'font-family="ui-monospace, SFMono-Regular, Menlo, monospace"';
+            const key = (y, name, value, copy) => `
+                <text x="26" y="${y + 13}" fill="${INK}" font-size="10" font-weight="600">${name}</text>
+                <rect x="96" y="${y}" width="100" height="19" rx="4" fill="${SOFT}"/>
+                <text x="102" y="${y + 13}" fill="${BRAND}" font-size="9.5" font-weight="600" ${mono}>${value}</text>
+                ${copy ? `<rect x="184" y="${y + 5}" width="7" height="8" rx="1.5" fill="none" stroke="${BRAND}" stroke-width="1.2"/>
+                <rect x="181" y="${y + 7}" width="7" height="8" rx="1.5" fill="${SOFT}" stroke="${BRAND}" stroke-width="1.2"/>` : ""}`;
+            return `
+                <rect x="14" y="8" width="192" height="108" rx="6" fill="#fff" stroke="${OFF}"/>
+                <rect x="26" y="19" width="14" height="10" rx="1.5" fill="none" stroke="${BRAND}" stroke-width="1.4"/>
+                <path d="M26.5 19.8 L33 25 L39.5 19.8" fill="none" stroke="${BRAND}" stroke-width="1.4"/>
+                <text x="46" y="28" fill="${INK}" font-size="11" font-weight="700">BioCognia</text>
+                <text x="194" y="28" text-anchor="end" fill="${MUTED}" font-size="9.5">Your licence keys</text>
+                <rect x="26" y="38" width="150" height="4" rx="2" fill="${OFF}"/>
+                <rect x="26" y="47" width="112" height="4" rx="2" fill="${OFF}"/>
+                ${key(60, "Plexora", "BIOC-7K2Q-…", true)}
+                ${key(86, "SCIMAP Pro", "BIOC-R8TW-…", false)}
+                <defs><marker id="plxAboutKeyArrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+                    <path d="M0 0 L8 4 L0 8 Z" fill="${BRAND}"/></marker></defs>
+                <path d="M212 69 L 246 69" stroke="${BRAND}" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#plxAboutKeyArrow)"/>
+                <text x="254" y="44" fill="${MUTED}" font-size="10" font-weight="600">Licence key</text>
+                <rect x="254" y="50" width="94" height="22" rx="4" fill="#fff" stroke="${ON}" stroke-width="1.5"/>
+                <text x="261" y="65" fill="${INK}" font-size="9.5" ${mono}>BIOC-7K2Q-…</text>
+                <rect x="290" y="80" width="58" height="20" rx="4" fill="${BRAND}"/>
+                <text x="319" y="94" text-anchor="middle" fill="#fff" font-size="10" font-weight="600">Activate</text>
+                ${label(180, 130, "one key per product, sent by email", "middle", BRAND)}`;
+        },
     };
 
     function picture(name) {
