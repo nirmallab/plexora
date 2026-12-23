@@ -104,3 +104,23 @@ def test_the_regions_css_stays_inside_the_notebook():
         for part in selector.split(","):
             first = part.strip().split()[0]
             assert first.startswith(".sm-"), part
+
+
+def test_done_and_saved_share_one_cell_on_the_notebook_page():
+    """2026-12-23: the ROI sheet's Done button read "DoneSaved": drawToolbar.js puts both words in one cell and
+    viewer.css stacks them, but viewer.css is not on the notebook page. scimapRegions.css stacks them there."""
+    css = (STATIC / "scimapRegions.css").read_text(encoding="utf-8")
+    assert ".sm-rg-drawslot .plx-draw-bar-done-words { display: inline-grid; }" in css
+    assert ".sm-rg-drawslot .plx-draw-bar-done-words > span { grid-area: 1 / 1;" in css
+    assert ".sm-rg-drawslot .plx-draw-bar-done-words > span:not(.is-shown) { visibility: hidden; }" in css
+
+
+def test_a_subset_values_long_name_ends_in_an_ellipsis():
+    """2026-12-23: in a subset's value list (Cell type or cluster), "Macrophage" showed as "Macropha": the name was
+    bare text in a flex row, which cannot end in an ellipsis. It sits in its own span now, the whole name on hover,
+    and the share bar is narrower so more of the name shows."""
+    js = (STATIC / "scimapSubsetBrowser.js").read_text(encoding="utf-8")
+    assert 'h("span.sbb-rname", { title: v }, colors[v] ? h("i.sbb-swatch", { style: { background: colors[v] } }) : null, h("span.sbb-rtext", null, v))' in js
+    css = (STATIC / "scimapSubsets.css").read_text(encoding="utf-8")
+    assert ".sm-workspace .sbb-valrow .sbb-rtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }" in css
+    assert "grid-template-columns: 14px minmax(0, 1fr) 64px 56px !important;" in css

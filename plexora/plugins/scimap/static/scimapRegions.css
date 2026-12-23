@@ -513,6 +513,18 @@
 .sm-rg-drawslot .plx-draw-bar-done:hover { background: var(--sm-hover); }
 .sm-rg-drawslot .plx-draw-bar-done:active { transform: scale(0.96); }
 .sm-rg-drawslot .plx-draw-bar-done:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+/* Done and Saved share one cell (drawToolbar.js doneState); viewer.css, which stacks them, is not on this page, so
+   without these the button read "DoneSaved". The word not shown keeps its width, hidden. */
+.sm-rg-drawslot .plx-draw-bar-done-words { display: inline-grid; }
+.sm-rg-drawslot .plx-draw-bar-done-words > span { grid-area: 1 / 1; text-align: center; }
+.sm-rg-drawslot .plx-draw-bar-done-words > span:not(.is-shown) { visibility: hidden; }
+.sm-rg-drawslot .plx-draw-bar-done[data-state="saving"] > :first-child { animation: sm-rg-done-saving 0.9s ease-in-out infinite alternate; }
+.sm-rg-drawslot .plx-draw-bar-done[data-state="saved"] { box-shadow: inset 0 0 0 1px rgba(5, 150, 105, 0.45); color: #047857; }
+.sm-rg-drawslot .plx-draw-bar-done[data-state="saved"] > :first-child { color: #059669; }
+@keyframes sm-rg-done-saving { from { opacity: 1; } to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) {
+    .sm-rg-drawslot .plx-draw-bar-done[data-state="saving"] > :first-child { animation: none; opacity: 0.5; }
+}
 /* Done's note (drawToolbar.js `confirm`): where a button's name shows, on the tooltip's dark ground, with a green tick;
    in with a small drop, out with a fade. Amber when something still waits (a shape to name). */
 .sm-rg-drawslot .plx-draw-bar-note {

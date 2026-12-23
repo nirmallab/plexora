@@ -154,6 +154,29 @@ def test_a_row_is_its_name_only(world):
         assert gone not in workspace and gone not in (STATIC / "scimap.css").read_text(encoding="utf-8")
 
 
+def test_a_dimmed_rows_reason_is_the_fast_tooltip():
+    """2026-12-23: the reason a row is dimmed is said nowhere else, and the browser's own `title` shows only
+    after a second's rest, so a pointer passing over the list read nothing. A blocked row's reason, and a
+    "Not for this data" row's, are `data-tooltip` (tooltip.js, at once); an open row keeps its summary as
+    the plain title."""
+    workspace = _js("scimapWorkspace.js")
+    tip = workspace[workspace.index("rowTip(t, a) {"):workspace.index("paintToolList(list) {")]
+    assert '!a.enabled && a.reason ? { "data-tooltip": text } : { title: text }' in tip
+    rows = workspace[workspace.index("paintToolList(list) {"):workspace.index("/** A blocked row's way forward")]
+    assert "this.rowTip(t, a)" in rows and "title: this.rowTitle(t, a)" not in rows
+    assert '".sm-tool.is-not-for", Object.assign({ "data-tool": t.id, "data-tooltip": title }' in rows
+
+
+def test_an_automatic_values_note_is_not_said_twice():
+    """2026-12-23: Expression values showed "Automatic: log, written by Prepare" and then its help,
+    "Automatic: Prepare's log layer, ...", side by side. With the automatic note shown, help that only
+    explains "Automatic" is left out."""
+    cells = _js("scimapCells.js")
+    row = cells[cells.index("function fieldRow(f, cell, ctx, values, refresh) {"):cells.index("const control = fieldControl(")]
+    assert "!(auto && /^Automatic\\b/.test(String(said)))" in row
+    assert tools.LAYER_HELP.startswith("Automatic")
+
+
 def test_ux_10_tools_this_data_is_not_for_fold_at_the_foot_with_the_reason(world):
     one_image = {**IMAGING, "images": ["a"]}
     rows = _rows({"cells": [], "context": {}}, one_image, hidden=("normalize",))

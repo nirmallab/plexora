@@ -744,7 +744,9 @@ window.ScimapCells = (function () {
         const current = values[f.name] ?? f.default;
         const chosen = f.choice_help && f.choice_help[String(current)];
         const said = (cell.field_notes && cell.field_notes[f.name]) || chosen || f.help;
-        let help = said ? helpLine(id, said) : null;
+        // An automatic value already says what it resolves to; help that only explains "Automatic" again would
+        // sit beside it saying the same thing twice (2026-12-23).
+        let help = said && !(auto && /^Automatic\b/.test(String(said))) ? helpLine(id, said) : null;
         const control = fieldControl(f, cell, ctx, values, refresh);
         if (help && cell.field_notes && cell.field_notes[f.name] && cell.field_basis) {
             // The note follows the value as it is typed (owner 2026-12-16): the server's words, worked out here.

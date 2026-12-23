@@ -577,7 +577,8 @@ window.ScimapSubsetBrowser = (function () {
                             const node = h("button.sbb-row.sbb-checkrow.sbb-valrow" + (picked2.has(v) ? ".is-on" : ""), { type: "button", role: "checkbox",
                                 onclick: () => { if (picked2.has(v)) picked2.delete(v); else picked2.add(v); leaf[key] = known.filter((x) => picked2.has(x)); node.classList.toggle("is-on"); ask(); } },
                             h("i.sbb-check", null, icon("check", "xs")),
-                            h("span.sbb-rname", null, colors[v] ? h("i.sbb-swatch", { style: { background: colors[v] } }) : null, v),
+                            // The name in its own span: a flex row's bare text cannot end in an ellipsis, so a long name was cut mid-letter.
+                            h("span.sbb-rname", { title: v }, colors[v] ? h("i.sbb-swatch", { style: { background: colors[v] } }) : null, h("span.sbb-rtext", null, v)),
                             h("span.sbb-vbar", null, h("i", { style: { width: c ? Math.round(100 * c.kept / max) + "%" : "0%" } })),
                             h("span.sbb-rsub", null, c ? c.kept.toLocaleString() : ""));
                             list.append(node);

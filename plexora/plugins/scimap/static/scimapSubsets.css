@@ -464,8 +464,9 @@
 .sm-workspace .sbb-ops .sbb-seg { height: 28px; padding: 0 11px; font-size: 12px; border-radius: 14px; }
 .sm-workspace .sbb-link.is-on { color: var(--sm-fail-ink); }
 .sm-workspace .sbb-value { display: flex; flex-direction: column;}
-.sm-workspace .sbb-valrow { grid-template-columns: 14px minmax(0, 1fr) 90px 56px !important; }
+.sm-workspace .sbb-valrow { grid-template-columns: 14px minmax(0, 1fr) 64px 56px !important; }
 .sm-workspace .sbb-valrow .sbb-rname { display: flex; align-items: center; gap: 6px; }
+.sm-workspace .sbb-valrow .sbb-rtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-workspace .sbb-swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .sm-workspace .sbb-vbar { height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
 .sm-workspace .sbb-vbar i { display: block; height: 100%; background: #b6bfcc; }

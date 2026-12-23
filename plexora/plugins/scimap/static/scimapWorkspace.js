@@ -1215,6 +1215,14 @@ window.ScimapWorkspace = (function () {
             return a.reason + (a.fix && a.fix.action ? ". Click: " + a.fix.label : "");
         }
 
+        /** A row's hover text. A blocked row's reason is the only place it is said, so it is the fast tooltip
+         *  (tooltip.js), up at once; the browser's own takes a second, and a row passed over says nothing.
+         *  An open row's summary stays the plain title. */
+        rowTip(t, a) {
+            const text = this.rowTitle(t, a);
+            return !a.enabled && a.reason ? { "data-tooltip": text } : { title: text };
+        }
+
         paintToolList(list) {
             list.innerHTML = "";
             const q = this.search.trim().toLowerCase();
@@ -1240,10 +1248,10 @@ window.ScimapWorkspace = (function () {
                     if (t.id === "prepare" && a.done) tail.push(h("span.sm-tool-tail.is-done", { title: "Done" }, icon("check", "sm")));
                     if (t.id === "prepare" && a.start) tail.push(h("span.sm-tag", null, "Start here"));
                     if (t.viewer) tail.push(h("span.sm-tool-tail", null, "Viewer", icon("external", "xs")));
-                    list.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), {
-                        type: "button", "aria-disabled": String(!a.enabled), title: this.rowTitle(t, a), "data-guide": "tool:" + t.id,
+                    list.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), Object.assign({
+                        type: "button", "aria-disabled": String(!a.enabled), "data-guide": "tool:" + t.id,
                         "data-tool": t.id, onclick: () => this.pickTool(t.id),
-                    }, icon(t.icon),
+                    }, this.rowTip(t, a)), icon(t.icon),
                     h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name)),
                     tail));
                     const notice = this.rowNotices && this.rowNotices[t.id];
@@ -1267,7 +1275,7 @@ window.ScimapWorkspace = (function () {
                     const instead = !usable && off.instead && this.tools[off.instead] && (avail[off.instead] || {}).enabled ? off.instead : null;
                     // Name only; the reason, and the tool to use instead, are the tooltip.
                     const title = (off.reason || "") + (instead ? ". Use " + this.tools[instead].name + " instead" : "");
-                    return h((usable ? "button" : "div") + ".sm-tool.is-not-for", Object.assign({ "data-tool": t.id, title },
+                    return h((usable ? "button" : "div") + ".sm-tool.is-not-for", Object.assign({ "data-tool": t.id, "data-tooltip": title },
                         usable ? { type: "button", onclick: () => this.pickTool(t.id) } : {}), icon(t.icon),
                         h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name)));
                 }));
