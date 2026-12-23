@@ -180,7 +180,7 @@ def test_rc_7_a9a_the_exported_script_reproduces_every_step(client, tmp_path):
     assert script.index("value='rest'") < script.index("yAxis='hand'")
     assert "value='oops'" not in script
     # POWER-USER-01: PCA's neighbors with the run's own arguments, its scale and pca before it.
-    assert "sm.pp.neighbors(adata, nNeighbors=15, randomState=0, recompute=True)" in script
+    assert "sm.pp.neighbors(adata, nNeighbors=15, randomState=0)" in script
     assert "nComps" not in script.split("sm.pp.neighbors(")[1].split(")")[0]
 
     _exec(script, tmp_path / "run1", client.table)

@@ -313,7 +313,9 @@
             leave.className = "sm-r-back is-quiet";
             leave.innerHTML = BACK + "<span>Back to analysis</span>";
             leave.title = "Back to the notebook; gating stays open";
-            leave.addEventListener("click", () => {
+            leave.addEventListener("click", async () => {
+                leave.disabled = true;
+                await undoRoute(overlay);
                 const href = backHref(overlay);
                 remove(false);
                 if (window.PlexoraRouter && typeof window.PlexoraRouter.go === "function") window.PlexoraRouter.go(href);
@@ -793,8 +795,31 @@
 
     /** The gating card's Done: the notebook's guided step of gating marked done (workflow op `done`), so its
      *  Next moves on. The way back works whatever the server says; the step's own Done gating is there too. */
+    /** Back to analysis with no gate changed since the viewer route was chosen on the way here: the stage's
+     *  route goes back to what it was (scimapWorkflow `rememberRoute`). Gates changed: the route stays. */
+    const ROUTE_UNDO = "plexora:scimap-route-undo";
+    async function undoRoute(overlay) {
+        let note = null;
+        try {
+            note = JSON.parse(window.sessionStorage.getItem(ROUTE_UNDO) || "null");
+            window.sessionStorage.removeItem(ROUTE_UNDO);
+        } catch (err) { return; }
+        if (!note || !overlay || note.notebook !== overlay.notebook_id || (overlay.stage && note.stage !== overlay.stage)
+            || Date.now() - (note.at || 0) > NOTE_AGE) return;
+        try {
+            const r = await fetch(url("/plugins/scimap/api/stamp?notebook=" + encodeURIComponent(note.notebook)));
+            if ((await r.json()).gates !== note.gates) return;
+            const ops = [{ op: "choose", stage: note.stage, option: note.was }];
+            if (note.was && note.done) ops.push({ op: "done", stage: note.stage });
+            await fetch(url("/plugins/scimap/api/notebooks/" + encodeURIComponent(note.notebook) + "/workflow"), {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ops }),
+            });
+        } catch (err) { /* the route stays chosen; the stage card still offers every way */ }
+    }
+
     async function gatingDone(overlay) {
         try { window.sessionStorage.removeItem(GATING_KEY); } catch (err) { /* it expires */ }
+        try { window.sessionStorage.removeItem(ROUTE_UNDO); } catch (err) { /* it expires */ }
         if (overlay.cell && overlay.notebook_id) {
             // From a Cell types step's Edit gates: the notebook recomputes that step (scimapWorkspace.afterRegate).
             try {

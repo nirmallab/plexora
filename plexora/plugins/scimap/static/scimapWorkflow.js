@@ -219,6 +219,7 @@ window.ScimapWorkflow = (function () {
         if (st.choose && !st.choose.chosen) {
             let option = o.option ? st.choose.options.find((x) => x.id === o.option) : null;
             if (option) {
+                if (option.id === "viewer") await rememberRoute(ws, st);
                 try {
                     await send(ws, [{ op: "choose", stage: st.id, option: option.id }]);
                 } catch (err) {
@@ -370,6 +371,7 @@ window.ScimapWorkflow = (function () {
                         h("p", null, st.choose.prompt || "Choose how to do this step.")),
                     iconButton("x", "Close", close)),
                     h("div.sm-dialog-body", null, routeCards(ws, st, async (opt) => {
+                        if (opt.id === "viewer") await rememberRoute(ws, st);
                         try {
                             await send(ws, [{ op: "choose", stage: st.id, option: opt.id }]);
                             picked = opt;
@@ -863,12 +865,30 @@ window.ScimapWorkflow = (function () {
 
     /** Go by route `o` of `st`: the viewer's gating, the Gate step (the one there is, else a new one), or the
      *  route's own step. A route other than the one chosen becomes the chosen one first. */
+    /** Before the viewer route is chosen on the way to the viewer: what the stage had, and the gates as they
+     *  are, so Back to analysis with no gate changed puts the stage back (scimapViewerReturn `undoRoute`;
+     *  2026-12-22: a look in the viewer and back left "Gate in the image viewer" as the route in use). */
+    const ROUTE_UNDO = "plexora:scimap-route-undo";
+    async function rememberRoute(ws, st) {
+        let gates = null;
+        try {
+            const r = await fetch(ws.base + "/api/stamp?notebook=" + encodeURIComponent(ws.notebookId));
+            gates = (await r.json()).gates;
+        } catch (err) { return; }
+        if (gates === undefined || gates === null) return;
+        try {
+            window.sessionStorage.setItem(ROUTE_UNDO, JSON.stringify({ notebook: ws.notebookId, stage: st.id,
+                was: (st.choose && st.choose.chosen) || null, done: st.status === "done", gates, at: Date.now() }));
+        } catch (err) { /* the route stays chosen, as before */ }
+    }
+
     async function useRoute(ws, st, o, from) {
         if (o.route.locked) {
             const missing = wf(ws).images_missing || [];
             if (missing.length) linkImage(ws, missing[0]);
             return;
         }
+        if (o.id === "viewer" && st.choose.chosen !== "viewer") await rememberRoute(ws, st);
         if (st.choose.chosen !== o.id) {
             try {
                 await send(ws, [{ op: "choose", stage: st.id, option: o.id }]);

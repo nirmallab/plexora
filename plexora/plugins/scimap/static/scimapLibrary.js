@@ -242,7 +242,8 @@ window.ScimapLibrary = (function () {
             : "/project_thumbnail/" + encodeURIComponent(project));
         const thumb = (ctxOf, row) => {
             const dataset = ctxOf.kind === "dataset";
-            const projects = (ctxOf.projects || []).filter(Boolean);
+            // `thumbs`: a slide split into tissue pieces is pictured by its pieces (the server's list).
+            const projects = (ctxOf.thumbs || ctxOf.projects || []).filter(Boolean);
             // The icon only when there is no picture: behind the tiles it shows through their seams.
             const glyph = () => h("span.fas.project-thumb-icon" + (dataset ? ".fa-layer-group" : ".fa-chart-simple"));
             const node = h("span.project-thumb.sm-lib-thumb");

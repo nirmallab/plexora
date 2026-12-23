@@ -2825,8 +2825,11 @@ window.ScimapWorkspace = (function () {
         // A project chosen here is chosen for itself: `only=1` keeps the server from opening the
         // dataset it is in, as it does for the viewer's Tools row (routes.notebook_page).
         openContext(kind, ref) {
+            // From "New notebook…" (the start page at ?new=1): a new notebook, never the one
+            // the data already has (2026-12-22: it opened the existing notebook).
+            const fresh = new URLSearchParams(window.location.search).get("new") === "1";
             window.location.href = this.base + "/notebook?" + kind + "=" + encodeURIComponent(ref)
-                + (kind === "project" ? "&only=1" : "");
+                + (kind === "project" ? "&only=1" : "") + (fresh ? "&new=1" : "");
         }
 
         goNotebook(id) {

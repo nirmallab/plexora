@@ -152,7 +152,8 @@ def test_each_markers_gate_threshold_and_who_set_it(monkeypatch):
     monkeypatch.setattr(model, "gate_rows", lambda ds: [{"channel": "stored"}])
     monkeypatch.setattr(provenance, "read", lambda p: {"CD3": {"method": "gmm", "status": "approved"}} if p == "a" else {})
     out = gates.marker_status({"context": {"projects": ["a", "b"]}})
-    assert out["CD3"] == {"gated": ["a", "b"], "missing": [], "low": 0.4, "by": "automatic", "status": "approved"}
+    assert out["CD3"] == {"gated": ["a", "b"], "missing": [], "low": 0.4, "by": "automatic", "status": "approved",
+                          "auto": ["a"]}
     assert out["CD45"]["gated"] == ["a"] and out["CD45"]["missing"] == ["b"] and out["CD45"]["by"] == "set by hand"
     assert out["CD8"]["gated"] == [] and out["CD8"]["low"] is None
 

@@ -1657,7 +1657,7 @@ function renderComposer() {
       if (k) chips.unshift({ t: "Knowledge base", ic: "book", a: () => submit("") });
       break; }
     case "next":
-      q = esc(name); ph = `Subtype of ${name}…`;
+      q = esc(name); ph = "Next cell type…";
       chips = [{ t: "Add subtype", ic: "sub", kind: "cmd", a: () => { C.mode = "add"; renderComposer(); $("cIn").focus(); } },
         { t: "Add sibling", ic: "plus", kind: "cmd", a: () => { const p = find(C.target).p; S.sel = p ? p.uid : null; C.target = S.sel; C.mode = "add"; refresh(true); $("cIn").focus(); } },
         { t: "Done", kind: "end", a: () => select(null) }];
@@ -1724,6 +1724,7 @@ function acContext() {
     const ci = v.indexOf(":");
     if (ci < 0 || pos <= ci) c.inName = true; else { c.ruleStart = ci + 1; c.name = v.slice(0, ci).trim(); }
     if (C.mode === "edit") { c.inh = tgt ? inherited(tgt.n.uid) : []; c.parentUid = tgt && tgt.p ? tgt.p.uid : null; }
+    else if (C.mode === "next") { c.parentUid = tgt && tgt.p ? tgt.p.uid : null; c.inh = tgt && tgt.p ? [...inherited(tgt.p.uid), effRule(tgt.p)].filter(Boolean) : []; }
     else if (tgt) c.inh = [...inherited(tgt.n.uid), effRule(tgt.n)].filter(Boolean);
   } else return null;
   return c;
@@ -1838,7 +1839,10 @@ function submit(text) {
   const v = (text != null ? text : $("cIn").value).replace(/\s+$/, "");
   if (C.mode === "add" || C.mode === "next") {
     if (!v.trim()) return;
-    const parent = C.target;
+    // After a type is added the next one typed is its sibling; "Add subtype" goes a level down
+    // (2026-12-22: every next type was nested under the one just added).
+    const at = C.mode === "next" && C.target ? find(C.target) : null;
+    const parent = at ? (at.p ? at.p.uid : null) : C.target;
     if (v.includes("\n")) { commit(); const br = parseIndented(v.replace(/\t/g, "    ")); const conv = (x) => ({ uid: uid(), name: x.name, rule: x.rule, children: x.children.map(conv) });
       br.map(conv).forEach((x) => addUnder(parent, x)); toast(`Added ${count(br)} cell types`); C.draft = ""; select(parent); return; }
     let [name, rule] = splitLine(v);

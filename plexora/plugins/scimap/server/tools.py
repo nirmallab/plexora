@@ -93,6 +93,8 @@ STAT_TOOLS = frozenset({"compare", "association", "survival"})
 LOG_LAYER = "log"
 #: The layer PCA reads on imaging: the logged values, scaled per marker.
 SCALED_LAYER = "scaled"
+#: Up to this many cells PCA & neighbors lets SCIMAP Pro's ledger reuse an unchanged PCA (its UNS_RESULT_LIMIT).
+PCA_REUSE_CELLS = 1_000_000
 #: The scaled counts Normalize writes on the way.
 NORMALIZED_LAYER = "normalized"
 
@@ -2400,11 +2402,12 @@ def logged_matrix(work, chosen=None) -> tuple[dict, list]:
     from plexora.plugins.scimap.server import install
 
     source = None if layer == "X" else "raw"
+    # No `recompute`: SCIMAP Pro's ledger fingerprints the source layer and the method, so an unchanged log
+    # layer is kept instead of rebuilt on every step that reads it (2026-12-22).
     if install.has_function("pp.transform"):
-        call = {"key": "pp.transform", "kwargs": {"method": "log1p", "layer": source,
-                                                  "targetLayer": LOG_LAYER, "recompute": True}}
+        call = {"key": "pp.transform", "kwargs": {"method": "log1p", "layer": source, "targetLayer": LOG_LAYER}}
     else:
-        call = {"key": "pp.log1p", "kwargs": {"layer": source, "targetLayer": LOG_LAYER, "recompute": True}}
+        call = {"key": "pp.log1p", "kwargs": {"layer": source, "targetLayer": LOG_LAYER}}
     return {"layer": LOG_LAYER}, [{**call, "label": None, "writes": [f"layers:{LOG_LAYER}"]}]
 
 
@@ -3494,21 +3497,29 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         layer = matrix["layer"]
         if p.get("scale", True):
             before.append({"key": "pp.scale", "label": None, "writes": [f"layers:{SCALED_LAYER}"],
-                           "kwargs": {"layer": layer, "targetLayer": SCALED_LAYER, "maxValue": 10.0,
-                                      "recompute": True}})
+                           "kwargs": {"layer": layer, "targetLayer": SCALED_LAYER, "maxValue": 10.0}})
             layer = SCALED_LAYER
         markers = _markers(p.get("markers"), work)
         n_markers = len(markers) if markers is not None else len(work.get("markers") or [])
         _two_features("PCA & neighbors", n_markers, work)
         # QA-R5-13: never more components than features minus one.
         n_comps = max(1, min(int(p.get("components", 30)), n_markers - 1))
+        # SCIMAP Pro's ledger decides whether scaling, PCA and the graph run again: their settings and what
+        # they read are fingerprinted, so an unchanged rerun reuses them (2026-12-22: every run redid all
+        # three). PCA is still forced on a large or unknown cell count: above 1,000,000 cells a ledger match
+        # with Batch correction's uncorrected PCA is kept as a pointer, and nothing writes obsm["X_pca"].
+        try:
+            n_cells = int(work.get("n_cells"))
+        except (TypeError, ValueError):
+            n_cells = None
         pca = {"layer": layer, "nComps": n_comps, "useHighlyVariable": False,
-               "randomState": int(p.get("seed", 0)), "recompute": True}
+               "randomState": int(p.get("seed", 0))}
+        if n_cells is None or n_cells > PCA_REUSE_CELLS:
+            pca["recompute"] = True
         if markers is not None:
             pca["subsetMarkers"] = markers
         before.append({"key": "pp.pca", "label": None, "kwargs": pca})
-        kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "randomState": int(p.get("seed", 0)),
-                  "recompute": True}
+        kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "randomState": int(p.get("seed", 0))}
         label = None
     elif tool_id == "pca":
         layer = expression_layer(work)["layer"]

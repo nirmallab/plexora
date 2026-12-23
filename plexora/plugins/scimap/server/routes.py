@@ -167,8 +167,35 @@ def list_notebooks():
     notebooks.reconcile_all()
     kind, ref = request.args.get("kind"), request.args.get("ref")
     if kind and ref:
-        return _ok(notebooks=notebooks.for_context(kind, ref))
-    return _ok(notebooks=store.list_all())
+        return _ok(notebooks=_with_thumbs(notebooks.for_context(kind, ref)))
+    return _ok(notebooks=_with_thumbs(store.list_all()))
+
+
+def _with_thumbs(items):
+    """Each notebook's `context.thumbs`: the projects its card pictures, a slide split into tissue pieces as
+    its pieces. The whole slide is a wide strip whose middle, all a 4:3 tile shows of it, is background
+    (2026-12-22: the Samples cards were black)."""
+    from plexora.plugins.scimap.server import pieceprojects
+
+    seen = {}
+
+    def pictures(project):
+        if project not in seen:
+            try:
+                split = pieceprojects.split_of(project) or {}
+            except Exception:  # noqa: BLE001 -- the slide itself, as before
+                split = {}
+            seen[project] = [p["project"] for p in split.get("pieces") or []] or [project]
+        return seen[project]
+
+    out = []
+    for nb in items or []:
+        context = nb.get("context") if isinstance(nb, dict) else None
+        if isinstance(context, dict):
+            thumbs = [p for q in context.get("projects") or [] if q for p in pictures(q)]
+            nb = {**nb, "context": {**context, "thumbs": thumbs}}
+        out.append(nb)
+    return out
 
 
 @scimap_bp.route("/api/notebooks", methods=["POST"])

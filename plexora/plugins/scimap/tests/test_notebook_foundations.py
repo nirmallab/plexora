@@ -232,8 +232,10 @@ def test_pca_on_imaging_logs_and_scales_and_never_selects_variable_genes():
     assert "pp.highlyVariableGenes" not in keys
     assert keys == ["pp.transform", "pp.scale", "pp.pca"]
     transform, scale, pca = made["before"]
-    assert transform["kwargs"] == {"method": "log1p", "layer": None, "targetLayer": "log", "recompute": True}
+    # No `recompute` (2026-12-22): SCIMAP Pro's ledger keeps an unchanged log layer, scaling and graph.
+    assert transform["kwargs"] == {"method": "log1p", "layer": None, "targetLayer": "log"}
     assert scale["kwargs"]["layer"] == "log" and scale["kwargs"]["targetLayer"] == tools.SCALED_LAYER
+    assert "recompute" not in scale["kwargs"] and "recompute" not in made["kwargs"]
     assert pca["kwargs"]["layer"] == tools.SCALED_LAYER
     assert pca["kwargs"]["useHighlyVariable"] is False
     assert pca["kwargs"]["nComps"] == 3  # four markers: at most three components

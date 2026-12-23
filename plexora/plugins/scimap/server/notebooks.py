@@ -3084,10 +3084,19 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
         # sample of at most STABILITY_CELLS cells, before the step shows done,
         # so its verdict is in the first headline the page draws.
         try:
-            job.say("Checking stability")
-            work = work_for(store.load(notebook_id), cell_id)
-            with working.reading(work["path"]):
-                found = results.stability_check(work["path"], effective, work)
+            # A run that reused an earlier clustering (same call, same inputs, its labels still in the file)
+            # keeps that run's check: the same labels, sample and seeds give the same verdict (2026-12-22:
+            # the check ran again on every run). A check that failed is tried again.
+            kept = None
+            if done["result_of"] != run_id:
+                kept = store.get_result(notebook_id, STABILITY_KEY.format(run_id=done["result_of"]))
+            if isinstance(kept, dict) and kept.get("verdict") != "failed":
+                found = kept
+            else:
+                job.say("Checking stability")
+                work = work_for(store.load(notebook_id), cell_id)
+                with working.reading(work["path"]):
+                    found = results.stability_check(work["path"], effective, work)
             store.put_result(notebook_id, STABILITY_KEY.format(run_id=run_id), found)
         except Exception:  # noqa: BLE001 -- the check is offered on the step instead
             import logging
@@ -3120,6 +3129,8 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     return {"run_id": run_id}
 
 
+#: Said when a Cell types run keeps the rescaled values, on its progress line and on its result.
+REUSED_NOTE = "Gates unchanged since the last run: the rescaled values were reused."
 #: The calls that make Cell types' rescaled layer: the gates read out of the viewer, then pp.rescale.
 _GATED_CALLS = frozenset({"hl.syncFromViewer", "pp.rescale"})
 #: What pp.rescale read to make it (its ledger's `reads`): a later call that wrote one of them makes it stale.
@@ -3200,7 +3211,7 @@ def _calls(work, effective, document, run_id, job, calls_made):
     if reused:
         effective["gated_stamp"] = reused
         effective["gated_reused"] = True
-        job.say("Gates unchanged since the last run: reusing the rescaled values")
+        job.say(REUSED_NOTE)
     for step in effective.get("before") or []:
         if job.cancel_requested:
             raise runner.Cancelled()
@@ -3232,6 +3243,7 @@ def _calls(work, effective, document, run_id, job, calls_made):
                 if isinstance(r, dict) and r.get("status") not in ("written", "unchanged"):
                     r["why"] = gatestep.plain_reason(r)
                 receipts.append(r)
+            gatestep.record_written(ran.get("returned") or [], step.get("fitted") or ())
         if step.get("viewer_done"):
             # The last write to the viewer: a page waiting to show
             # the gates there goes now (the rest is the notebook's).
@@ -4300,6 +4312,14 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
         found = None
     if found:
         body = {**body, "check": found}
+    try:
+        # A Cell types run that kept the rescaled values: said on the result, where it stays (the run's own
+        # progress line was replaced at once, 2026-12-22).
+        ran = ((_shown_run(shown) or {}).get("effective") or {}) if document else {}
+    except Exception:  # noqa: BLE001
+        ran = {}
+    if ran.get("gated_reused"):
+        body = {**body, "notes": [*(body.get("notes") or ()), {"kind": "reused", "text": REUSED_NOTE}]}
     warned = False
     edited = bool(body.get("edited"))
     if tool == "cluster" and body.get("run_id") and not edited:
