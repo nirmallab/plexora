@@ -402,11 +402,35 @@ def source_folder(project) -> str | None:
         return None
 
 
+#: Folders too broad to hold one dataset's results: a match here means the
+#: images share no real ancestor (`/Users`, `/Volumes`, `/home`, ...).
+_NO_ANCESTOR = {"users", "volumes", "home", "mnt", "media", "private", "tmp", "var"}
+
+
+def common_folder(folders) -> Path | None:
+    """The deepest folder above every one of `folders`, or None when they
+    share none worth writing to: a filesystem root, a drive, the home folder
+    or a folder above it, or a top-level folder of mounts and accounts."""
+    import os
+
+    try:
+        shared = Path(os.path.commonpath([str(Path(f).absolute()) for f in folders]))
+    except ValueError:  # different drives, or relative and absolute mixed
+        return None
+    home = Path.home().absolute()
+    if shared == Path(shared.anchor) or shared == home or shared in home.parents:
+        return None
+    if shared.parent == Path(shared.anchor) and shared.name.lower() in _NO_ANCESTOR:
+        return None
+    return shared
+
+
 def default_results_dir(context) -> str:
     """`scimap_analysis/` beside the data: for a project, in its table's
     folder (the folder it was added from, for a table copied in); for a
-    dataset, in the folder its tables share, else the first project's.
-    Plexora's own folder when that cannot be written to."""
+    dataset, in the folder above all its tables, outside any one image's
+    folder, else the first project's when they share none. Plexora's own
+    folder when none of these can be written to."""
     import os
 
     folders = []
@@ -417,9 +441,14 @@ def default_results_dir(context) -> str:
             continue
         if info.get("has_table"):
             folders.append(source_folder(name) or info["folder"])
+    candidates = []
+    if len(set(folders)) > 1:
+        shared = common_folder(folders)
+        if shared is not None:
+            candidates.append(shared)
     if folders:
-        shared = folders[0] if len(set(folders)) == 1 else None
-        base = Path(shared or folders[0])
+        candidates.append(Path(folders[0]))
+    for base in candidates:
         if os.access(base, os.W_OK):
             return str(base / RESULTS_DIRNAME)
     from plexora.plugins.scimap.server import store
