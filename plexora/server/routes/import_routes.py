@@ -604,7 +604,27 @@ def inspect_data():
     result["layers"] = list(inspection.get("layers") or [])
     result["ambiguous"] = _ambiguous_view(inspection, proposal,
                                           payload.get('datasource'))
+    # Where each cell is: the detected read spec, or {} -- and then what the
+    # field offers to pick the X and Y from, rather than an import that fails
+    # in the adapter for want of a name nothing in the file uses.
+    result["coordinates"] = dict(proposal.get("coordinates") or {})
+    result["obs_columns"] = [str(c["name"]) for c in inspection.get("obs_columns") or ()
+                             if c.get("name")]
+    result["obsm"] = [dict(e) for e in inspection.get("obsm") or ()
+                      if isinstance(e, dict) and _two_axes(e)]
     return jsonify(result)
+
+
+def _two_axes(entry) -> bool:
+    """Whether an obsm array could hold both axes: two columns or more, or a
+    shape nobody recorded (which the adapter still checks on read)."""
+    shape = entry.get("shape")
+    if not isinstance(shape, (list, tuple)) or len(shape) < 2:
+        return shape is None
+    try:
+        return int(shape[1]) >= 2
+    except (TypeError, ValueError):
+        return True
 
 
 def _ambiguous_view(inspection, proposal, datasource=None):
@@ -978,13 +998,20 @@ def replace_project_data(name, data_path_str, payload=None, spatial=None):
     data_type = detect_data_type(source)
 
     subset_column = (payload.get("subset_column") or "").strip() or None
+    # Where each cell is, when the person said: the data field's X/Y picker,
+    # shown for a file that names nothing like a position.
+    given_coordinates = payload.get("coordinates") or None
+    if given_coordinates is not None and not isinstance(given_coordinates, dict):
+        raise ValueError("coordinates must be an object.")
     # The same relaxation `_register_anndata` makes, and for the same reason:
     # this is the route the edit page and the requirements modal post through,
     # so answering the table question later is re-posting this path WITH a
     # table. Recorded unresolved, the project keeps the path and stays
     # openable as an image.
-    deferred = deferred_spec(source, data_type, table=table,
-                             subset_by=subset_column)
+    deferred = deferred_spec(
+        source, data_type, table=table, subset_by=subset_column,
+        subset_value=(payload.get("subset_value") or "").strip() or None,
+        coordinates_given=bool(given_coordinates) or tenx is not None)
     if deferred is not None:
         return Project.mutate(
             name, lambda p: p.forget_table_answers()
@@ -1062,6 +1089,19 @@ def replace_project_data(name, data_path_str, payload=None, spatial=None):
                            else source.name)
             raise ValueError(f"{source_name} has no layer named {layer!r}.")
         coordinates = dict(proposal["coordinates"] or {})
+        if given_coordinates:
+            # Validated against what the file carries, by the same rule the
+            # edit page's coordinate picker answers through.
+            from plexora.server.models.project import _with_coordinate_spec
+
+            coordinates = dict(_with_coordinate_spec(
+                DataSpec(type=data_type, src=str(source),
+                         obs_columns=tuple(str(c["name"]) for c in
+                                           (inspection.get("obs_columns") or ())
+                                           if c.get("name")),
+                         obsm=tuple(e for e in (inspection.get("obsm") or ())
+                                    if isinstance(e, dict))),
+                given_coordinates).coordinates)
         if tenx is not None:
             # Space Ranger states positions in the FULL-RES microscope image;
             # the sample is drawn in whichever picture is the reference, which

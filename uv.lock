@@ -3342,7 +3342,7 @@ wheels = [
 
 [[package]]
 name = "plexora"
-version = "0.0.73"
+version = "0.0.75"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

@@ -92,9 +92,13 @@ def test_each_piece_gets_a_project_of_its_own_with_only_its_cells(library, form)
         assert info["has_table"] and info["roles"]["cell_id"] == "CellID"
         # Only the markers its table holds: DNA1, left out by Prepare, would break every gate read on it.
         assert sorted(info["markers"]) == sorted(ANALYSED)
-        table = pd.read_csv(info["src"])
+        # The piece reads the working file's rows of its image (`as_subset`), or its CSV where that file holds
+        # no raw matrix a project can read: either way its cells, as the project reads them.
+        table = api.project_data(made[piece]).table.frame().to_pandas()
+        table = table.rename(columns={"id": "CellID"}) if "CellID" not in table else table
         assert table["CellID"].tolist() == cells["CellID"].tolist()          # its own cells, no other piece's
-        assert table["CellID"].dtype.kind == "i"                               # 55948, never 55948.0
+        written = pd.read_csv(pieceprojects.piece_csv(made[piece])[0])        # the outline and regions read it
+        assert written["CellID"].dtype.kind == "i"                             # 55948, never 55948.0
         assert np.allclose(table["CD3"], cells["CD3"])                         # the raw values, never X's log1p
     held = next(d for d in api.list_datasets() if d["name"] == "Run" + pieceprojects.DATASET_SUFFIX)
     assert set(held["projects"]) == set(made.values())
@@ -398,7 +402,7 @@ def test_each_piece_project_records_the_box_of_its_cells_for_the_viewer_to_open_
     # A piece made before boxes were recorded gets one when its notebook is next opened; one it has is kept.
     pieceprojects._set_box(made["img_s1"], None)
     pieceprojects._set_box(made["img_s2"], [1.0, 2.0, 3.0, 4.0])
-    table = {p: api.project_info(n)["src"] for p, n in made.items()}
+    table = {p: pieceprojects.piece_csv(n)[0] for p, n in made.items()}
     done = pieceprojects.frame_pieces({parent: [(made[p], table[p]) for p in made]}, work,
                                       "X_centroid", "Y_centroid", only_missing=True)
     assert set(done) == {made["img_s1"]}

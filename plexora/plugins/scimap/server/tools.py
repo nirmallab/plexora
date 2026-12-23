@@ -22,6 +22,8 @@ fast, said explicitly rather than left to defaults that may change:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 
 from plexora.plugins.scimap.server import units
@@ -91,6 +93,8 @@ STAT_TOOLS = frozenset({"compare", "association", "survival"})
 LOG_LAYER = "log"
 #: The layer PCA reads on imaging: the logged values, scaled per marker.
 SCALED_LAYER = "scaled"
+#: Up to this many cells PCA & neighbors lets SCIMAP Pro's ledger reuse an unchanged PCA (its UNS_RESULT_LIMIT).
+PCA_REUSE_CELLS = 1_000_000
 #: The scaled counts Normalize writes on the way.
 NORMALIZED_LAYER = "normalized"
 
@@ -1586,15 +1590,80 @@ def column_roles(document, work) -> dict:
 
 
 def sample_columns(document) -> list:
-    """The sample metadata columns of the notebook's data, with at least one value."""
+    """The sample metadata columns of the notebook's data, with at least one value: the sample details' own,
+    then the data's columns that hold one value per image (`image_level_columns`)."""
     try:
         from plexora.plugins.scimap.server import samples
 
         table = samples.get(document.get("context") or {}) or {}
     except Exception:  # noqa: BLE001 -- no context, no table
-        return []
+        table = {}
     rows = table.get("rows") or {}
-    return [c for c in table.get("columns") or [] if any((r or {}).get(c) for r in rows.values())]
+    named = [c for c in table.get("columns") or [] if any((r or {}).get(c) for r in rows.values())]
+    return named + [c for c in image_level_columns(document) if c not in named]
+
+
+#: `{(path, mtime, image column, made): {column: {image: value}}}`, the last few working files read.
+_IMAGE_LEVEL: dict = {}
+
+
+def image_level_columns(document) -> dict:
+    """`{column: {image: value}}`: the categorical columns that came with the data (no step wrote them) holding
+    one value per image and two values or more across the images -- a condition or patient the person brought
+    in their own table. Sample columns as the sample details' are, so Compare groups and the other sample
+    steps offer them without the details being typed again (the user, 2026-12-22)."""
+    import os
+
+    work = (document or {}).get("working") or {}
+    path = work.get("path")
+    if not path:
+        return {}
+    image = work.get("image_column") or "imageid"
+    made = set()
+    for cell in (document or {}).get("cells") or []:
+        run = cell.get("run") or {}
+        for each in (run, run.get("previous") or {}):
+            if (each.get("effective") or {}).get("label"):
+                made.add(each["effective"]["label"])
+            for spec in each.get("outputs") or []:
+                kind, _, name = str(spec).partition(":")
+                if kind == "obs":
+                    made.add(name)
+    try:
+        key = (str(path), os.stat(path).st_mtime_ns, image, tuple(sorted(made)))
+    except OSError:
+        return {}
+    if key in _IMAGE_LEVEL:
+        return _IMAGE_LEVEL[key]
+    found = {}
+    try:
+        from plexora.plugins.scimap.server import working
+
+        info = working.describe(path, image_column=image)
+        n_images = len(info.get("images") or ())
+        names = [c["name"] for c in info.get("columns") or []
+                 if c.get("kind") == "category" and c["name"] != image and c["name"] not in made
+                 and 2 <= int(c.get("n") or 0) <= max(n_images, 2)]
+        if names and n_images >= 2:
+            frame = working.obs_columns(path, [image, *names])
+            if image in frame.columns:
+                keys = frame[image].astype(str)
+                for name in names:
+                    if name not in frame.columns:
+                        continue
+                    values = frame[name].astype(str).where(frame[name].notna(), "")
+                    per = values.groupby(keys, observed=True).nunique()
+                    if len(per) and int(per.max()) == 1:
+                        first = values.groupby(keys, observed=True).first()
+                        mapping = {str(k): str(v) for k, v in first.items() if str(v) not in ("", "nan")}
+                        if len(set(mapping.values())) >= 2:
+                            found[str(name)] = mapping
+    except Exception:  # noqa: BLE001 -- a guess at roles never stops the page
+        found = {}
+    if len(_IMAGE_LEVEL) > 8:
+        _IMAGE_LEVEL.clear()
+    _IMAGE_LEVEL[key] = found
+    return found
 
 
 #: Samples each group needs before Compare groups tests it (SCIMAP Pro's own
@@ -1605,12 +1674,7 @@ MIN_SAMPLES = 3
 def too_few_samples(document, columns) -> str:
     """Why no sample column can be compared yet, or "" when one can: each of
     two groups or more needs MIN_SAMPLES images."""
-    try:
-        from plexora.plugins.scimap.server import samples
-
-        rows = (samples.get(document.get("context") or {}) or {}).get("rows") or {}
-    except Exception:  # noqa: BLE001
-        return ""
+    rows = _sample_rows(document)
     worst = None
     tallies = []
     for column in columns:
@@ -2338,11 +2402,12 @@ def logged_matrix(work, chosen=None) -> tuple[dict, list]:
     from plexora.plugins.scimap.server import install
 
     source = None if layer == "X" else "raw"
+    # No `recompute`: SCIMAP Pro's ledger fingerprints the source layer and the method, so an unchanged log
+    # layer is kept instead of rebuilt on every step that reads it (2026-12-22).
     if install.has_function("pp.transform"):
-        call = {"key": "pp.transform", "kwargs": {"method": "log1p", "layer": source,
-                                                  "targetLayer": LOG_LAYER, "recompute": True}}
+        call = {"key": "pp.transform", "kwargs": {"method": "log1p", "layer": source, "targetLayer": LOG_LAYER}}
     else:
-        call = {"key": "pp.log1p", "kwargs": {"layer": source, "targetLayer": LOG_LAYER, "recompute": True}}
+        call = {"key": "pp.log1p", "kwargs": {"layer": source, "targetLayer": LOG_LAYER}}
     return {"layer": LOG_LAYER}, [{**call, "label": None, "writes": [f"layers:{LOG_LAYER}"]}]
 
 
@@ -2877,6 +2942,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     across_n = None
     gates_revision = None
     gate_thresholds = None
+    gated_key = None
     gmm_gates = None
     read_as = None
     cluster_graph = None
@@ -3123,6 +3189,14 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs = install.classic_kwargs(rules_frame(rules, used), gate=0.5, label=label, imageId=image,
                                             layer=GATED_LAYER, recompute=True)
         gates_revision = _gates.revision(document)
+        # What the rescaled layer is made from: every gate in every project (pp.rescale reads them all, not only
+        # the rules' markers), the reads and the rescale as called, and the markers left to GMM. The same key
+        # and the same layer still in the file: the run reuses the layer instead of reading the gates and
+        # rescaling again (notebooks._gated_reuse; owner, 2026-12-22).
+        gated_key = hashlib.sha1(json.dumps({"calls": [[b["key"], b["kwargs"]] for b in before],
+                                             "gates": _gates.thresholds(document, None), "gmm": gmm_gates,
+                                             "ungated": p.get("ungated")},
+                                            sort_keys=True, default=str).encode()).hexdigest()[:20]
         # The thresholds themselves, stored with the run (proposal A6).
         # The Automatic route names no markers: it reads every gate, so it keeps every one.
         gate_thresholds = _gates.thresholds(document, used or None)
@@ -3423,21 +3497,29 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         layer = matrix["layer"]
         if p.get("scale", True):
             before.append({"key": "pp.scale", "label": None, "writes": [f"layers:{SCALED_LAYER}"],
-                           "kwargs": {"layer": layer, "targetLayer": SCALED_LAYER, "maxValue": 10.0,
-                                      "recompute": True}})
+                           "kwargs": {"layer": layer, "targetLayer": SCALED_LAYER, "maxValue": 10.0}})
             layer = SCALED_LAYER
         markers = _markers(p.get("markers"), work)
         n_markers = len(markers) if markers is not None else len(work.get("markers") or [])
         _two_features("PCA & neighbors", n_markers, work)
         # QA-R5-13: never more components than features minus one.
         n_comps = max(1, min(int(p.get("components", 30)), n_markers - 1))
+        # SCIMAP Pro's ledger decides whether scaling, PCA and the graph run again: their settings and what
+        # they read are fingerprinted, so an unchanged rerun reuses them (2026-12-22: every run redid all
+        # three). PCA is still forced on a large or unknown cell count: above 1,000,000 cells a ledger match
+        # with Batch correction's uncorrected PCA is kept as a pointer, and nothing writes obsm["X_pca"].
+        try:
+            n_cells = int(work.get("n_cells"))
+        except (TypeError, ValueError):
+            n_cells = None
         pca = {"layer": layer, "nComps": n_comps, "useHighlyVariable": False,
-               "randomState": int(p.get("seed", 0)), "recompute": True}
+               "randomState": int(p.get("seed", 0))}
+        if n_cells is None or n_cells > PCA_REUSE_CELLS:
+            pca["recompute"] = True
         if markers is not None:
             pca["subsetMarkers"] = markers
         before.append({"key": "pp.pca", "label": None, "kwargs": pca})
-        kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "randomState": int(p.get("seed", 0)),
-                  "recompute": True}
+        kwargs = {"nNeighbors": int(p.get("neighbors", 15)), "randomState": int(p.get("seed", 0))}
         label = None
     elif tool_id == "pca":
         layer = expression_layer(work)["layer"]
@@ -3578,6 +3660,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             **({"checks": quality, "check": "position"} if quality is not None else {}),
             **({"gates": gates_revision} if gates_revision else {}),
             **({"gate_thresholds": gate_thresholds} if gate_thresholds is not None else {}),
+            **({"gated_key": gated_key} if gated_key else {}),
             # The gates pp.rescale fitted by GMM, not the person's: {read: {marker: [image]}, unread: {...}}.
             **({"gmm_gates": gmm_gates} if gmm_gates and (gmm_gates["read"] or gmm_gates["unread"]) else {}),
             # Marker names a rule wrote otherwise than the panel ("Ki-67 as KI67"), said on the step (QA-R5-02).
@@ -3932,12 +4015,24 @@ def unpinned_use(cell) -> str | None:
 
 
 def _sample_rows(document) -> dict:
+    """`{image: {column: value}}`: the sample details, with the data's own per-image columns
+    (`image_level_columns`) where the details leave them blank."""
     try:
         from plexora.plugins.scimap.server import samples
 
-        return (samples.get(document.get("context") or {}) or {}).get("rows") or {}
+        rows = (samples.get(document.get("context") or {}) or {}).get("rows") or {}
     except Exception:  # noqa: BLE001 -- no context, no table
-        return {}
+        rows = {}
+    level = image_level_columns(document)
+    if not level:
+        return rows
+    merged = {k: dict(v or {}) for k, v in rows.items()}
+    for column, per in level.items():
+        for img, value in per.items():
+            row = merged.setdefault(str(img), {})
+            if not str(row.get(column) or "").strip():
+                row[column] = value
+    return merged
 
 
 #: Sample columns named for the unit of replication, not a condition.

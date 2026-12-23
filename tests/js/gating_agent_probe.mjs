@@ -553,6 +553,7 @@ await check("a marker an automatic run gated keeps its dot when its gate is gone
         classifier: null,
         hasCustomGate: (name) => name === "CD3",
         describeGateIndicator: proto.describeGateIndicator,
+        shownProvenance: proto.shownProvenance,
         provenance: { CD8: { method: "ai_panel", status: "accepted", confidence: "moderate",
                              written_low: 7.04, written_high: 9.0 } },
     });
@@ -561,6 +562,12 @@ await check("a marker an automatic run gated keeps its dot when its gate is gone
     assert.match(self.describeGateIndicator("CD8"), /^No gate now · gated before at 7\.04/);
     // Gated now: the gate, as before.
     assert.match(self.describeGateIndicator("CD3"), /^Gated 250–3000/);
+    // An agent's gate the person moved since is theirs (2026-12-22); one left where it was stays the agent's.
+    self.provenance = { CD3: { method: "agent_set", status: "accepted", written_low: 100, written_high: 3000 } };
+    assert.match(self.describeGateIndicator("CD3"), /Set by hand/);
+    self.provenance.CD3.written_low = 250;
+    assert.match(self.describeGateIndicator("CD3"), /Set by an agent/);
+    self.provenance = { CD8: { method: "ai_panel", status: "accepted", written_low: 7.04, written_high: 9.0 } };
     // Never gated, or cleared (no record): no dot.
     self.provenance = {};
     assert.equal(self.describeGateIndicator("CD8"), null);

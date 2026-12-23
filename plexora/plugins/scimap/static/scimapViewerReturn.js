@@ -34,6 +34,59 @@
             (document.body && document.body.dataset && document.body.dataset.plexoraDatasource) || "";
     }
 
+    // Gating opened from a notebook offers the markers the notebook analyses: those left out at Prepare
+    // (`markers_left_out`, carried by noteGating and the Gate step's handoff) are not rows in its list
+    // (csvGatingList.js asks here). Read when the list is built, so it holds whenever this script loads.
+    const GATE_HANDOFF_KEY = "plexora:gating-handoff";
+    const NOTE_AGE = 6 * 60 * 60 * 1000;
+    // Notebooks a note here names that have since been deleted: their notes are dropped, so a project
+    // imported again under the same name is not greeted with a deleted notebook's card or its scope.
+    const gone = new Set();
+
+    /** Whether the notebook a note names still exists. Unknown (no answer) counts as yes: a server that
+     *  does not answer is no reason to lose the way back. */
+    async function stillThere(id) {
+        if (!id) return true;
+        if (gone.has(id)) return false;
+        try {
+            const response = await fetch(url("/plugins/scimap/api/notebooks/" + encodeURIComponent(id) + "/exists"));
+            if (!response.ok) return true;
+            const answer = await response.json();
+            if (answer && answer.exists === false) {
+                gone.add(id);
+                return false;
+            }
+        } catch (err) { /* unknown: kept */ }
+        return true;
+    }
+
+    /** Drops the notes of deleted notebooks; run as the page loads, before a tool builds anything. */
+    async function pruneNotes() {
+        for (const key of [GATING_KEY, DRAW_KEY]) {
+            let note = null;
+            try { note = JSON.parse(window.sessionStorage.getItem(key) || "null"); } catch (err) { note = null; }
+            if (note && note.notebook_id && !(await stillThere(note.notebook_id))) {
+                try { window.sessionStorage.removeItem(key); } catch (err) { /* it expires */ }
+            }
+        }
+    }
+    const pruned = pruneNotes();
+
+    window.PlexoraGatingScope = window.PlexoraGatingScope || {};
+    window.PlexoraGatingScope.hidden = function () {
+        const here = project();
+        for (const key of [GATING_KEY, GATE_HANDOFF_KEY]) {
+            let note = null;
+            try { note = JSON.parse(window.sessionStorage.getItem(key) || "null"); } catch (err) { note = null; }
+            if (!note || Date.now() - (note.at || 0) > NOTE_AGE) continue;
+            if (note.notebook_id && gone.has(note.notebook_id)) continue;
+            const on = key === GATING_KEY ? (note.projects || []).indexOf(here) >= 0 : note.project === here;
+            const left = (note.markers_left_out || []).map(String);
+            if (on && left.length) return { markers: left, by: note.title || "the notebook" };
+        }
+        return null;
+    };
+
     function whenReady(timeout) {
         const deadline = Date.now() + (timeout || 30000);
         return new Promise((resolve) => {
@@ -114,6 +167,8 @@
  background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2)}
 #sm_viewer_return .sm-r-back:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.3)}
 #sm_viewer_return .sm-r-back:active{transform:scale(.98)}
+#sm_viewer_return .sm-r-back.is-quiet{background:transparent;border-color:transparent;color:var(--text-secondary,#aab3c2)}
+#sm_viewer_return .sm-r-back.is-quiet:hover{background:rgba(255,255,255,.1);color:var(--text-primary,#eef1f6)}
 #sm_viewer_return .sm-r-close{width:30px;height:30px;border-radius:999px;border:0;background:transparent;color:var(--text-secondary,#aab3c2)}
 #sm_viewer_return .sm-r-close:hover{background:rgba(255,255,255,.1);color:var(--text-primary,#eef1f6)}
 #sm_viewer_return button:focus-visible{outline:2px solid var(--accent-channel,#38bdf8);outline-offset:2px}
@@ -249,7 +304,25 @@
             rest.textContent = "";
             node.append(bar);
         }
-        node.append(back, close);
+        // Gating has both ways back (owner, 2026-12-22): Done says the gating is finished; Back to analysis
+        // only goes back, the gating left as it is, as every other trip to the viewer goes back.
+        let leave = null;
+        if (gating) {
+            leave = document.createElement("button");
+            leave.type = "button";
+            leave.className = "sm-r-back is-quiet";
+            leave.innerHTML = BACK + "<span>Back to analysis</span>";
+            leave.title = "Back to the notebook; gating stays open";
+            leave.addEventListener("click", async () => {
+                leave.disabled = true;
+                await undoRoute(overlay);
+                const href = backHref(overlay);
+                remove(false);
+                if (window.PlexoraRouter && typeof window.PlexoraRouter.go === "function") window.PlexoraRouter.go(href);
+                else window.location.href = href;
+            });
+        }
+        node.append(...[leave, back, close].filter(Boolean));
         node.prepend(grip(node));
         document.body.appendChild(node);
         place(node);
@@ -681,6 +754,8 @@
         // The image last open in the viewer: the notebook's tissue plots start
         // on it when it belongs to their data (scimapImagePick.js).
         try { window.localStorage.setItem("plexora.scimap.viewerProject", here); } catch (err) { /* a preference */ }
+        // A deleted notebook's notes are gone before either card is considered.
+        await pruned;
         // Sent here from the notebook to draw regions: the way back, whether or not a step is being viewed.
         let drawing = null;
         try { drawing = JSON.parse(window.sessionStorage.getItem(DRAW_KEY) || "null"); } catch (err) { drawing = null; }
@@ -720,8 +795,31 @@
 
     /** The gating card's Done: the notebook's guided step of gating marked done (workflow op `done`), so its
      *  Next moves on. The way back works whatever the server says; the step's own Done gating is there too. */
+    /** Back to analysis with no gate changed since the viewer route was chosen on the way here: the stage's
+     *  route goes back to what it was (scimapWorkflow `rememberRoute`). Gates changed: the route stays. */
+    const ROUTE_UNDO = "plexora:scimap-route-undo";
+    async function undoRoute(overlay) {
+        let note = null;
+        try {
+            note = JSON.parse(window.sessionStorage.getItem(ROUTE_UNDO) || "null");
+            window.sessionStorage.removeItem(ROUTE_UNDO);
+        } catch (err) { return; }
+        if (!note || !overlay || note.notebook !== overlay.notebook_id || (overlay.stage && note.stage !== overlay.stage)
+            || Date.now() - (note.at || 0) > NOTE_AGE) return;
+        try {
+            const r = await fetch(url("/plugins/scimap/api/stamp?notebook=" + encodeURIComponent(note.notebook)));
+            if ((await r.json()).gates !== note.gates) return;
+            const ops = [{ op: "choose", stage: note.stage, option: note.was }];
+            if (note.was && note.done) ops.push({ op: "done", stage: note.stage });
+            await fetch(url("/plugins/scimap/api/notebooks/" + encodeURIComponent(note.notebook) + "/workflow"), {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ops }),
+            });
+        } catch (err) { /* the route stays chosen; the stage card still offers every way */ }
+    }
+
     async function gatingDone(overlay) {
         try { window.sessionStorage.removeItem(GATING_KEY); } catch (err) { /* it expires */ }
+        try { window.sessionStorage.removeItem(ROUTE_UNDO); } catch (err) { /* it expires */ }
         if (overlay.cell && overlay.notebook_id) {
             // From a Cell types step's Edit gates: the notebook recomputes that step (scimapWorkspace.afterRegate).
             try {

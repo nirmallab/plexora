@@ -1406,6 +1406,8 @@ window.ScimapEmbed = (function () {
                 onView: () => this.placeDots(),
             });
             this.tissueImage = image;
+            // The cells' ids did not match the mask (server/tissue.py `keying_note`): drawn as dots, and said so.
+            if (frame.keying_note && this.imageMode) this.flash(frame.keying_note);
             this.gl.setStyle({ floor: IMAGE_DOT_FLOOR, fill: IMAGE_DOT_FILL });
             this.root.classList.add("has-image");
             this.imageState.channels = this.imageChannels(frame);

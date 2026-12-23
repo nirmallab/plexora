@@ -172,7 +172,18 @@ window.ScimapApi = (function () {
         },
         patch: (id, ops, revision) => request("PATCH", nb(id), { ops, revision }),
         // `{data, also}`: also the data files no notebook left uses, and other notebooks on the same data.
-        remove: (id, body) => request("DELETE", nb(id), body || {}),
+        // Deleted: the notes this tab holds for it (the way back from gating or drawing in the viewer) go
+        // too, so a project imported again under the same name is not met by this notebook's card.
+        remove: (id, body) => request("DELETE", nb(id), body || {}).then((answer) => {
+            const ids = [id].concat(((body || {}).also || []).map(String));
+            ["plexora:scimap-gating", "plexora:scimap-draw"].forEach((key) => {
+                try {
+                    const note = JSON.parse(window.sessionStorage.getItem(key) || "null");
+                    if (note && ids.includes(note.notebook_id)) window.sessionStorage.removeItem(key);
+                } catch (err) { /* the viewer drops it when it asks */ }
+            });
+            return answer;
+        }),
         deletePlan: (id) => request("GET", nb(id) + "/delete_plan"),
         duplicate: (id) => request("POST", nb(id) + "/duplicate", {}),
         plan: (id, folder) => request("GET", nb(id) + "/plan" + (folder ? "?folder=" + encodeURIComponent(folder) : "")),

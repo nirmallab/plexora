@@ -199,6 +199,8 @@ window.ScimapWorkflow = (function () {
                 message: st.reason || "This step cannot run on this data." });
             return;
         }
+        // A route stage's lasting card is where it is opened again: its routes are there (owner, 2026-12-22).
+        if (!o.option && !o.route && lasting(ws, st) && focusCard(ws, st.id)) return;
         const existing = (st.cells || []).map((id) => ws.view.notebook.cells.find((c) => c.id === id)).filter(Boolean);
         // OWNER-02/03: nothing opens over the page. The Next block announced
         // the step and holds "What it does"; the step menu's About this step
@@ -217,6 +219,7 @@ window.ScimapWorkflow = (function () {
         if (st.choose && !st.choose.chosen) {
             let option = o.option ? st.choose.options.find((x) => x.id === o.option) : null;
             if (option) {
+                if (option.id === "viewer") await rememberRoute(ws, st);
                 try {
                     await send(ws, [{ op: "choose", stage: st.id, option: option.id }]);
                 } catch (err) {
@@ -368,6 +371,7 @@ window.ScimapWorkflow = (function () {
                         h("p", null, st.choose.prompt || "Choose how to do this step.")),
                     iconButton("x", "Close", close)),
                     h("div.sm-dialog-body", null, routeCards(ws, st, async (opt) => {
+                        if (opt.id === "viewer") await rememberRoute(ws, st);
                         try {
                             await send(ws, [{ op: "choose", stage: st.id, option: opt.id }]);
                             picked = opt;
@@ -829,6 +833,118 @@ window.ScimapWorkflow = (function () {
             check.node);
     }
 
+    // -- a route stage's lasting card ---------------------------------------------------
+
+    /** Whether `st` keeps a card in the notebook: a stage of routes (Name the cell types) once one is chosen.
+     *  The routes stay open there, to gate again in the image or on the data, or mix the two (owner,
+     *  2026-12-22): choosing one never closes the others. While the viewer's gating is under way its Next
+     *  block says the same, so the card waits until it is done. */
+    function lasting(ws, st) {
+        // The viewer's gating still under way has its own block (gatingBlock) where the guide stands. Outdated or
+        // failed, the stage is resolved and that block is not drawn: the card stays, with its ways to gate again
+        // (the review of 2026-12-22: gating again in the viewer made the stage outdated and took the card away).
+        const under = gatingRoute(st) && !["outdated", "failed"].includes(st.status);
+        return Boolean(st && st.choose && st.choose.chosen && st.choose.options.some((o) => o.route)) &&
+            !["locked", "blocked"].includes(st.status) && !under;
+    }
+
+    /** The cards to draw, each with the step it stands before (null: after the last step): at its own place
+     *  in the guide's order, so above its first step, or the first step of a later stage. */
+    function stageCards(ws) {
+        if (!guiding(ws)) return [];
+        const cells = (ws.view.notebook && ws.view.notebook.cells) || [];
+        return stages(ws).filter((st) => lasting(ws, st)).map((st) => {
+            const at = cells.find((c) => {
+                const of = stageOf(ws, c);
+                return of && (of.id === st.id || of.index > st.index);
+            });
+            return { id: st.id, before: at ? at.id : null,
+                key: JSON.stringify([st.status, st.index, st.choose, st.found || null, (wf(ws).images_missing || []).length]) };
+        });
+    }
+
+    /** Go by route `o` of `st`: the viewer's gating, the Gate step (the one there is, else a new one), or the
+     *  route's own step. A route other than the one chosen becomes the chosen one first. */
+    /** Before the viewer route is chosen on the way to the viewer: what the stage had, and the gates as they
+     *  are, so Back to analysis with no gate changed puts the stage back (scimapViewerReturn `undoRoute`;
+     *  2026-12-22: a look in the viewer and back left "Gate in the image viewer" as the route in use). */
+    const ROUTE_UNDO = "plexora:scimap-route-undo";
+    async function rememberRoute(ws, st) {
+        let gates = null;
+        try {
+            const r = await fetch(ws.base + "/api/stamp?notebook=" + encodeURIComponent(ws.notebookId));
+            gates = (await r.json()).gates;
+        } catch (err) { return; }
+        if (gates === undefined || gates === null) return;
+        try {
+            window.sessionStorage.setItem(ROUTE_UNDO, JSON.stringify({ notebook: ws.notebookId, stage: st.id,
+                was: (st.choose && st.choose.chosen) || null, done: st.status === "done", gates, at: Date.now() }));
+        } catch (err) { /* the route stays chosen, as before */ }
+    }
+
+    async function useRoute(ws, st, o, from) {
+        if (o.route.locked) {
+            const missing = wf(ws).images_missing || [];
+            if (missing.length) linkImage(ws, missing[0]);
+            return;
+        }
+        if (o.id === "viewer" && st.choose.chosen !== "viewer") await rememberRoute(ws, st);
+        if (st.choose.chosen !== o.id) {
+            try {
+                await send(ws, [{ op: "choose", stage: st.id, option: o.id }]);
+            } catch (err) {
+                ws.refusal(err);
+                return;
+            }
+        }
+        if (o.id === "viewer") { ws.pickTool("gating"); return; }
+        if (o.id === "gating") { ws.pickTool("gate"); return; }
+        open(ws, st.id, { from, route: true });
+    }
+
+    function focusCard(ws, stageId) {
+        const node = ws.stageCardNodes && ws.stageCardNodes.get(stageId);
+        if (!node || !node.node || !node.node.isConnected) return false;
+        const el = node.node;
+        if (el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" });
+        el.classList.remove("is-flash");
+        void el.offsetWidth;
+        el.classList.add("is-flash");
+        setTimeout(() => el.classList.remove("is-flash"), 1400);
+        const first = el.querySelector(".sm-wf-stage-route.is-selected") || el.querySelector(".sm-wf-stage-route");
+        if (first && first.focus) first.focus({ preventScroll: true });
+        return true;
+    }
+
+    function stageCard(ws, stageId) {
+        const st = stage(ws, stageId);
+        if (!st) return null;
+        const options = st.choose.options.filter((o) => o.route).slice().sort((a, b) => a.route.order - b.route.order);
+        const chosen = options.find((o) => o.id === st.choose.chosen) || null;
+        const tiles = options.map((o) => {
+            const r = o.route;
+            const on = chosen === o;
+            return h("button.sm-wf-route.sm-wf-stage-route" + (on ? ".is-selected" : "") + (r.locked ? ".is-locked" : ""), {
+                type: "button", "data-route": o.id, "aria-disabled": r.locked ? "true" : null, title: r.locked ? r.reason : null,
+                onclick: (e) => useRoute(ws, st, o, e.currentTarget) },
+            h("span.sm-wf-route-tag.is-" + r.tone, null, r.locked ? icon("lock", "xs") : null, on ? "In use" : r.tag),
+            h("span.sm-wf-route-title", null, r.card_title || o.title),
+            h("span.sm-wf-route-what", null, r.what),
+            o.progress ? h("span.sm-wf-route-progress" + (o.progress.done ? ".is-done" : ""), null, o.progress.text) : null);
+        });
+        return h("section.sm-wf-stagecard", { "data-stage": st.id, "aria-label": st.title },
+            h("div.sm-wf-stagecard-head", null,
+                mark(st),
+                h("span.sm-wf-stagecard-text", null,
+                    h("span.sm-wf-stagecard-title", null, st.title),
+                    h("span.sm-wf-stagecard-sub", null, statusLine(ws, st)))),
+            // Gates from either route land in the one store Cell types reads (gatestep.py, gates.py).
+            chosen && ["viewer", "gating"].includes(chosen.id)
+                ? h("p.sm-wf-stagecard-note", null, "Gate again or add gates any time: in the image, on the data, or both. "
+                    + "Cell types use every gate set.") : null,
+            h("div.sm-wf-routes.sm-wf-stagecard-routes", null, tiles));
+    }
+
     /** Under the last step to do, once every required step is resolved: Finish analysis, in place of Next. */
     function finishBlock(ws, st, cell) {
         const check = stepCheck(ws, st, cell);
@@ -1052,5 +1168,5 @@ window.ScimapWorkflow = (function () {
     }
 
     return { guiding, active, finishable, finish, chooser, chooseMode, sidebar, folded, rail, open, skip, unskip, stageOf, stepFoot, stepInfo, nextLine,
-        about, locked, refused, stage, stages, finalCard, figureOf, linkImage, routeCards };
+        about, locked, refused, stage, stages, finalCard, figureOf, linkImage, routeCards, stageCards, stageCard };
 })();

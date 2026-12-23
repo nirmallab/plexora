@@ -47,6 +47,7 @@ CHECKS = (
     "returning with ?tool= opens it, and only if it is shut",
     "a page's stylesheet is disabled on the way out, not removed",
     "back and forward route without pushing a new entry",
+    "back to the page already on screen fetches nothing",
     "a burst of Back presses lands where the last one asked",
     "a document with no viewer stands down but still navigates",
 )

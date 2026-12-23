@@ -1885,7 +1885,7 @@ class GatingSidebarController {
         const target = document.getElementById("gate_provenance");
         if (!target) return;
         const fullName = this.gateMarker ? this.dataLayer.getFullChannelName(this.gateMarker) : null;
-        const row = (fullName && (this.provenance[fullName] || this.provenance[this.gateMarker])) || null;
+        const row = fullName ? this.shownProvenance(this.gateMarker) : null;
         target.replaceChildren();
         if (!row || (!row.method && !row.status)) {
             target.hidden = true;
@@ -2168,6 +2168,25 @@ class GatingSidebarController {
         this.paintProvenance();
     }
 
+    /**
+     * A marker's provenance row as the label should read it: a gate moved by
+     * hand since an agent or an automatic fit wrote it is the person's
+     * ("Set by hand"), whatever the record says -- saving in the viewer writes
+     * no record, so an agent's row outlived the person's change (2026-12-22).
+     */
+    shownProvenance(name) {
+        if (!name || !this.provenance) return null;
+        const fullName = this.dataLayer.getFullChannelName(name);
+        const row = this.provenance[fullName] || this.provenance[name] || null;
+        const range = this.gatingList?.gating_channels?.[fullName];
+        if (!row || GATE_USER_METHODS.includes(row.method) || !range
+            || row.written_low === null || row.written_low === undefined) return row;
+        const low = Number(range[0]), was = Number(row.written_low);
+        const moved = Number.isFinite(low) && Number.isFinite(was)
+            && Math.abs(low - was) > 1e-6 * Math.max(1, Math.abs(was));
+        return moved ? { ...row, method: "manual", state: null, confidence: null, tier: null } : row;
+    }
+
     /** The marker on screen's provenance row, or null. */
     provenanceRow(name) {
         if (!name || !this.provenance) return null;
@@ -2435,7 +2454,7 @@ class GatingSidebarController {
                 + ` · ${describeGateProvenance(was, { long: true })}`;
         }
         const range = this.gatingList.gating_channels[fullName];
-        const row = this.provenance[fullName] || this.provenance[name];
+        const row = this.shownProvenance(name);
         const how = row ? ` · ${describeGateProvenance(row, { long: true })}` : "";
         const gated = `Gated ${this.sidebar.formatValue(range[0])}–${this.sidebar.formatValue(range[1])}${how}`;
         return layer ? `${layer} · ${gated}` : gated;

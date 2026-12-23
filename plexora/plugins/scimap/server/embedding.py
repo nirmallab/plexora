@@ -265,7 +265,7 @@ def identity(work, projects, cache_dir) -> tuple[list, np.ndarray, np.ndarray]:
     0 where the row matches no cell of a loaded project))`."""
     path = work["path"]
     stamp = os.stat(path).st_mtime_ns
-    tag = f"v2|{stamp}|{'|'.join(projects)}"
+    tag = f"v3|{stamp}|{'|'.join(projects)}"
     cache = cache_dir / "identity.npz"
     try:
         # Closed before a stale cache is replaced below: an open NpzFile blocks os.replace on Windows.
@@ -311,7 +311,12 @@ def _identity(work, projects):
     codes = np.full(n, MISSING, dtype=np.uint16)
     labels = np.zeros(n, dtype=np.uint32)
     single = len(projects) == 1
-    cell_column = work.get("cell_column")
+    # The cell-id column Prepare recorded, else the working file's own CellID (2026-12-22): Prepare recorded
+    # none for an .h5ad image whose project names no cell-id role (S&Q's own output), and every cell was keyed
+    # by its place among its image's rows -- right only until Check quality dropped cells or an image was split
+    # into pieces; the Image overlay then coloured each cell by another's type, block by block, and the frame
+    # was fitted on the wrong cells (193 px off). In such a table CellID is the mask label.
+    cell_column = work.get("cell_column") or _cell_id_column(path)
     ids = None
     if cell_column:
         try:
@@ -340,11 +345,31 @@ def _identity(work, projects):
             continue
         where = np.flatnonzero(mine)
         codes[where] = index
-        if roles.get("cell_id") and ids is not None:
+        # The cell ids whenever the data has them, a role or not: an .h5ad image whose project names no
+        # cell-id role still has CellID for its mask labels (S&Q's), and a recorded column with no role read by
+        # row put every cell on another's label (a new notebook's overlay, 2026-12-22). Ids that are not the
+        # mask's labels are caught where the frame is fitted (tissue._mask_agreement): dots, said why.
+        if ids is not None:
             labels[where] = ids[where]
         else:
             labels[where] = np.arange(len(where), dtype=np.uint32)
     return codes, labels
+
+
+#: Names a cell-id column goes by in a cell table (as `pieceprojects._CELL_ID_NAMES`).
+_CELL_ID_NAMES = ("CellID", "cellid", "cell_id", "Cell ID", "CellId")
+
+
+def _cell_id_column(path):
+    """The working file's own cell-id column (`CellID`), or None."""
+    import h5py
+
+    try:
+        with h5py.File(path, "r") as root:
+            held = set(root["obs"].keys())
+    except Exception:  # noqa: BLE001 -- a .zarr or an unreadable file: positional ids, as before
+        return None
+    return next((name for name in _CELL_ID_NAMES if name in held), None)
 
 
 def _as_labels(raw) -> np.ndarray:

@@ -195,6 +195,11 @@ def marker_status(document, work=None) -> dict:
         provenance = None
     out = {}
     gate_step = any(c.get("tool") == "gate" and (c.get("run") or {}).get("status") == "done" for c in (document or {}).get("cells") or [])
+    # Markers the Gate step's Auto GMM filled: written through the agent tool before 2026-12-22, so their
+    # provenance says `agent_set`; the step's own drafts still say `gmm`.
+    gmm_drafted = {str(m) for c in (document or {}).get("cells") or [] if c.get("tool") == "gate"
+                   for m, per in ((c.get("params") or {}).get("drafts") or {}).items() if isinstance(per, dict)
+                   and any(isinstance(e, dict) and e.get("gmm") for e in per.values())}
     for project in _projects(document, work):
         try:
             found = _gates_of(project)
@@ -208,11 +213,15 @@ def marker_status(document, work=None) -> dict:
         except Exception:
             made = {}
         for marker in markers:
-            row = out.setdefault(marker, {"gated": [], "missing": [], "low": None, "by": None, "status": None})
+            row = out.setdefault(marker, {"gated": [], "missing": [], "low": None, "by": None, "status": None,
+                                          "auto": []})
             if marker not in active:
                 row["missing"].append(project)
                 continue
             row["gated"].append(project)
+            method = (made.get(marker) or {}).get("method")
+            if method == "gmm" or (method == "agent_set" and marker in gmm_drafted):
+                row["auto"].append(project)
             if row["low"] is None:
                 how = made.get(marker) or {}
                 by = SET_BY.get(how.get("method"), "set by hand")
@@ -437,11 +446,18 @@ def progress(document, work=None, status=None) -> dict:
     need = sum(len(status[m].get("missing") or ()) for m in wanted)
     where = "tissue pieces" if any(p in pieces for p in projects) else "images"
     open_ = sorted({pieces.get(str(p), str(p)) for m in wanted for p in status[m].get("missing") or ()})
+    # A marker whose every gate GMM fitted is said apart: "5 of 5 markers gated" when two were set by hand
+    # read as all of them checked (owner 2026-12-22).
+    auto = [m for m in gated if status[m].get("auto") and set(status[m]["auto"]) >= set(status[m]["gated"])]
+    by_gmm = f" · {len(auto)} by GMM" if auto else ""
     if len(projects) > 1 and not done:
-        text = f"{need}/{total} channels need gating across {len(projects)} {where}"
+        text = f"{need}/{total} channels need gating across {len(projects)} {where}{by_gmm}"
+    elif auto:
+        text = f"{len(gated) - len(auto)} of {len(wanted)} markers gated{by_gmm}"
     else:
         text = f"{len(gated)} of {len(wanted)} markers gated"
     return {"gated": len(gated), "total": len(wanted), "missing": [m for m in wanted if m not in gated],
+            "auto": len(auto),
             "done": done, "text": text, "started": any(status[m].get("gated") for m in wanted),
             "pairs": {"need": need, "total": total, "projects": len(projects), "where": where, "open": open_}}
 

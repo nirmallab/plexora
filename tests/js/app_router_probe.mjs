@@ -341,7 +341,7 @@ function boot({ datasource = "demo", path = "/demo", fragments = {}, scripts = [
 
     return {
         router: globals.window.PlexoraRouter ?? ctx.PlexoraRouter,
-        log, click, viewerHost, pageHost, document, head,
+        log, click, viewerHost, pageHost, document, head, location,
         popstate: () => popstateHandler(),
         hidden: () => viewerHost.classList.contains("plexora-view-hidden"),
     };
@@ -668,6 +668,30 @@ await checkAsync("back and forward route without pushing a new entry", async () 
     await settle();
     assert.equal(app.log.pushes.length, pushes,
         "popstate pushed an entry, which is how a Back button stops working");
+});
+
+await checkAsync("back to the page already on screen fetches nothing", async () => {
+    // A page's own history entry (a SCIMAP notebook sheet pushes one, and its
+    // close goes Back over it) is not a navigation. Routing it fetched the
+    // notebook again and remounted it under the closing sheet, and the Cell
+    // types builder opened blank after that (owner, 2026-12-22).
+    const app = boot({ fragments: { "/settings": "<div id=\"settings\"></div>" } });
+    app.click({ href: "/settings" });
+    await settle();
+    const fetches = app.log.fetches.length;
+    const booted = app.log.booted;
+    app.location.pathname = "/settings";          // the browser, Back to the page's own entry
+    app.popstate();
+    await settle();
+    assert.equal(app.log.fetches.length, fetches, "the page on screen was fetched again");
+    assert.equal(app.log.booted, booted, "the page on screen was mounted again");
+    assert.equal(app.hidden(), true, "the page was taken off the screen");
+
+    app.location.pathname = "/demo";              // and Back again, out of it: that still routes
+    app.popstate();
+    await settle();
+    assert.equal(app.hidden(), false, "Back to the viewer did not show it");
+    assert.equal(app.pageHost.children.length, 0, "the page was left on screen");
 });
 
 await checkAsync("a burst of Back presses lands where the last one asked", async () => {

@@ -2994,6 +2994,14 @@ button.sm-emb-pairchip-side > svg {
     min-width: 0;
 }
 
+/* The slider fills the row. With the viewer's stylesheet on the page (the notebook over the viewer), its
+   `.slider-auto-row` makes the row a flex line, where a slider without `.sidebar-slider` shrank to its two
+   numbers and the track to nothing: both handles at the left edge (2026-12-22). */
+.sm-chan-panel .channel-contrast-range > .plx-slider {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 .sm-chan-panel .channel-contrast-range .plx-slider.is-range .plx-number-group:first-child .plx-number {
     padding-left: 4px;
     text-align: left;

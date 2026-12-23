@@ -446,6 +446,7 @@
   {"class": "python", "endpoint": "scimap.checks_again", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/checks$"},
   {"class": "python", "endpoint": "scimap.notebook_color", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/colors$"},
   {"class": "python", "endpoint": "scimap.column_summary", "methods": ["GET"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/column$"},
+  {"class": "python", "endpoint": "scimap.notebook_exists", "methods": ["GET"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/exists$"},
   {"class": "python", "endpoint": "scimap.export_notebook", "methods": ["GET"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/export$"},
   {"class": "python", "endpoint": "scimap.intros_seen", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/intros$"},
   {"class": "python", "endpoint": "scimap.label_cells", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/labels$"},

@@ -872,10 +872,18 @@ def test_pr_1_3_a_result_rewritten_under_the_same_run_is_drawn_again(built, clie
     cell = next(c for c in document["cells"] if c["id"] == b["cluster"])
     writes = cell["run"]["lineage"]["writes"]
     assert writes
+    kept = writes[0]["stamp"]
     writes[0]["stamp"] = "rewritten"
     store.save(document)
-    _draw(client, b["nb"], b["cluster"], "sizes")
-    assert drawn == ["sizes"]
+    try:
+        _draw(client, b["nb"], b["cluster"], "sizes")
+        assert drawn == ["sizes"]
+    finally:
+        # The module's notebook is shared: a stamp left rewritten makes every later test's result "missing".
+        document = store.load(b["nb"])
+        cell = next(c for c in document["cells"] if c["id"] == b["cluster"])
+        cell["run"]["lineage"]["writes"][0]["stamp"] = kept
+        store.save(document)
 
 
 # -- WP18 carry-over: every read of the working file holds its lock -------------------------------------------------

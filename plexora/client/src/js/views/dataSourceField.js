@@ -12,8 +12,9 @@
  *
  * So the question lives here, once, and all three surfaces mount it: path
  * input, its picker, and the table/image selects that appear only when the
- * file itself forces the choice. What it produces is exactly the four keys
- * the server reads -- `data`, `table`, `subset_column`, `subset_value`.
+ * file itself forces the choice. What it produces is exactly the keys the
+ * server reads -- `data`, `table`, `subset_column`, `subset_value`, and
+ * `coordinates` when the file names nothing like a cell position.
  *
  * Two properties worth keeping:
  *
@@ -122,6 +123,21 @@ window.PlexoraDataSourceField = (function () {
         subsetField.hidden = true;
         root.appendChild(subsetField);
 
+        // Where each cell is, asked only when the file names nothing like a
+        // position (no obsm['spatial'], no obs X_centroid/x/...). The server
+        // detects every ordinary name itself; this is for the rest.
+        const coordField = el("div", "data-source-extra");
+        const coordRow = el("div", "import-field-row");
+        const xSelect = el("select", "form-select");
+        const ySelect = el("select", "form-select");
+        xSelect.setAttribute("aria-label", "X coordinate");
+        ySelect.setAttribute("aria-label", "Y coordinate");
+        coordRow.append(xSelect, ySelect);
+        coordField.append(coordRow, el("span", "field-hint",
+            "No cell positions found. Choose the X and Y columns."));
+        coordField.hidden = true;
+        root.appendChild(coordField);
+
         container.appendChild(root);
 
         const state = {
@@ -129,6 +145,8 @@ window.PlexoraDataSourceField = (function () {
             subsetColumn: null,
             subsetValue: null,
             blocking: null,
+            coordinates: null,
+            coordBlocking: null,
         };
 
         // Replies can arrive out of order when someone types quickly, and a
@@ -151,6 +169,7 @@ window.PlexoraDataSourceField = (function () {
                 table: state.table || undefined,
                 subset_column: state.subsetColumn || undefined,
                 subset_value: state.subsetValue || undefined,
+                coordinates: state.coordinates || undefined,
             };
         }
 
@@ -166,7 +185,7 @@ window.PlexoraDataSourceField = (function () {
             // can be read from it, so this comes first.
             const held = location && location.blocking();
             if (held) return held;
-            return state.blocking;
+            return state.blocking || state.coordBlocking;
         }
 
         /**
@@ -198,8 +217,11 @@ window.PlexoraDataSourceField = (function () {
             state.subsetColumn = null;
             state.subsetValue = null;
             state.blocking = null;
+            state.coordinates = null;
+            state.coordBlocking = null;
             tableField.hidden = true;
             subsetField.hidden = true;
+            coordField.hidden = true;
         }
 
         function schedule() {
@@ -293,7 +315,54 @@ window.PlexoraDataSourceField = (function () {
             if ((payload.ambiguous || []).length) {
                 showSubset(payload.ambiguous[0]);
             }
+            // `coordinates` is {} only when the server looked and found
+            // nothing; absent (an older server, a data node) asks nothing.
+            const found = payload.coordinates;
+            if (found && !Object.keys(found).length
+                    && ((payload.obs_columns || []).length || (payload.obsm || []).length)) {
+                showCoordinates(payload.obs_columns || [], payload.obsm || []);
+            } else {
+                coordField.hidden = true;
+                state.coordinates = null;
+                state.coordBlocking = null;
+            }
             emit();
+        }
+
+        function showCoordinates(columns, arrays) {
+            const COORD_WAIT = "Choose which columns hold each cell's X and Y.";
+            xSelect.replaceChildren(new Option("X…", ""));
+            ySelect.replaceChildren(new Option("Y…", ""));
+            columns.forEach((name) => {
+                xSelect.append(new Option(name, `obs:${name}`));
+                ySelect.append(new Option(name, name));
+            });
+            // An obsm array holds both axes at once, so choosing one answers Y.
+            arrays.forEach((entry) => {
+                xSelect.append(new Option(`${entry.name} (obsm, X and Y)`,
+                                          `obsm:${entry.name}`));
+            });
+            const update = () => {
+                const picked = xSelect.value;
+                const isArray = picked.startsWith("obsm:");
+                ySelect.disabled = isArray;
+                if (isArray) {
+                    state.coordinates = { source: "obsm", obsm_key: picked.slice(5) };
+                } else if (picked && ySelect.value) {
+                    state.coordinates = { source: "obs", x_column: picked.slice(4),
+                                          y_column: ySelect.value };
+                } else {
+                    state.coordinates = null;
+                }
+                state.coordBlocking = state.coordinates ? null : COORD_WAIT;
+                emit();
+            };
+            xSelect.onchange = update;
+            ySelect.onchange = update;
+            ySelect.disabled = false;
+            coordField.hidden = false;
+            state.coordinates = null;
+            state.coordBlocking = COORD_WAIT;
         }
 
         function showTables(tables) {

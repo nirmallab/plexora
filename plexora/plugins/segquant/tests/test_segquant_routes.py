@@ -493,11 +493,10 @@ def test_what_pip_is_asked_for(monkeypatch):
     from plexora.plugins.segquant.server import setup
 
     monkeypatch.setattr(setup, "_has_im_here", lambda: False)
-    assert setup.requirements() == [f"scimappro[segment]>={setup.MIN_SCIMAPPRO}", "torch<2.16"]
+    assert setup.requirements() == ["scimappro[segment]>=0.1.46"]
     monkeypatch.setattr(setup, "_has_im_here", lambda: True)
     monkeypatch.setattr(setup, "_segment_extra", lambda: ["torch>=2.10"])
-    # torch 2.16 has no torch.jit.load, which InstanSeg's weights need.
-    assert setup.requirements() == ["torch>=2.10", "torch<2.16"]
+    assert setup.requirements() == ["torch>=2.10"]
     monkeypatch.setenv("PLEXORA_SEGMENT_REQUIREMENT", "scimappro[segment] @ git+file:///x")
     assert setup.requirements() == ["scimappro[segment] @ git+file:///x"]
     argv = setup.pip_command(Path("/x/site.partial"), ["torch>=2.10"])

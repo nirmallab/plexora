@@ -861,10 +861,14 @@ function openBuilder(types, origin, sel) {
   if (sel) { const n = find(sel).n; C.draft = `${n.name}: ${effRule(n) || ""}`; }
   build();
   // the tree assembles from the top on every open
-  lastPos = {}; d3.select("#ctb-world").selectAll("div.node").remove(); d3.select("#ctb-edges").selectAll("path").remove();
+  // by reference: between opens the builder's nodes are out of the document, where "#ctb-world" finds nothing
+  lastPos = {}; d3.select($("world")).selectAll("div.node").remove(); d3.select($("edges")).selectAll("path").remove();
   if (!open) {
     BL = L;
-    SHEET = window.ScimapSheet.open(WS, {
+    // the notebook on screen: a step drawn before the notebook was drawn again keeps the old one in its ctx
+    const ws = WS && WS.root && !WS.root.isConnected && window.__scimap ? window.__scimap : WS;
+    let sheet = null;
+    sheet = SHEET = window.ScimapSheet.open(ws, {
       label: "Cell types", cls: "sm-ctb sm-ctb-sheet", origin,
       head: [TITLE, ...HEAD], body: MAIN, focus: $("cIn"),
       closeTo: () => (S.route === "custom" ? $$("sg") : $$("rCustom")),
@@ -874,7 +878,8 @@ function openBuilder(types, origin, sel) {
         if (S.choose) { S.choose = false; S.route = S.chooseFrom || null; }
         save(false); renderStep();   // the step under the sheet already shows the edited tree
       },
-      onClosed: () => { SHEET = null; BL = null; },
+      // only this sheet's own state: a sheet that finishes closing after the next one opened leaves that one be
+      onClosed: () => { if (SHEET === sheet) { SHEET = null; BL = null; } },
       returnFocus: () => $$("rEdit") || $$("rCustom"),
     });
     SHEET.el.id = "ctb-builder";
@@ -883,7 +888,7 @@ function openBuilder(types, origin, sel) {
     if (SHEET.grew) anim($("composer"), [{ opacity: 0, translate: "0 14px" }, { opacity: 1, translate: "0 0" }], { duration: 300, delay: 320, easing: EASE_OUT, fill: "backwards" });
   }
   save(); renderStep(); refresh(); ARRIVE_LEAD = 0;
-  placeThumb($("bView"), true); requestAnimationFrame(() => fit(false));
+  placeThumb($("bView"), true); fitWhenSized(SHEET, 30);
   if (S.choose) { $("chCust").focus({ preventScroll: true }); return; }
   const t = $("cIn"); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
 }
@@ -1108,7 +1113,7 @@ function drawTree() {
   // something removed goes back into the nearest ancestor that stays
   const from = (d) => { const g = d.data.n && prev["g:" + d.data.n.name]; if (g) return g; for (let p = d.parent; p; p = p.parent) if (prev[p.data.uid]) return prev[p.data.uid]; return pos[d.data.uid]; };
   const into = (d) => { if (d.data.ghost) return null; for (let p = d.parent; p; p = p.parent) if (pos[p.data.uid]) return pos[p.data.uid]; return null; };
-  const world = d3.select("#ctb-world");
+  const world = d3.select($("world"));
   const onPath = new Set(S.sel ? ["root", ...pathOf(S.sel).map((x) => x.uid)] : []);   // All cells down to the selected node
   $("world").classList.toggle("tracing", !!S.sel);
   const probsBy = {}; walk(S.model.types, (n, p) => { probsBy[n.uid] = problemsOf(n, p); });
@@ -1155,7 +1160,7 @@ function drawTree() {
   void $("world").offsetWidth;   // arriving nodes are laid out where they start, so the move to their place below is animated
   sel.style("left", (d) => pos[d.data.uid].x + "px").style("top", (d) => pos[d.data.uid].y + "px");
   sel.each(function () { fitRule(this.querySelector(".rl")); });
-  d3.select("#ctb-edges").selectAll("path:not(.leaving)").data(root.links(), (l) => l.target.data.uid).join(
+  d3.select($("edges")).selectAll("path:not(.leaving)").data(root.links(), (l) => l.target.data.uid).join(
     (enter) => enter.append("path").attr("d", (l) => stub(first ? pos[l.source.data.uid] : from(l.target))),
     (update) => update,
     (exit) => exit.classed("leaving", true).transition().duration(T).ease(easeStd).style("opacity", 0)
@@ -1175,6 +1180,16 @@ function ensureVisible(p) {
   if (x0 < left) dx = left - x0; else if (x1 > right) dx = right - x1;
   if (y1 > bottom) dy = bottom - y1; if (y0 + dy < top) dy = top - y0;
   if (dx || dy) canvasSel.transition().duration(dur(340)).ease(easeStd).call(zoom.translateBy, dx / tr.k, dy / tr.k);
+}
+/* fit the tree once the sheet's canvas has its size: laid out at once, but a frame with no size yet fitted the tree to
+   nothing (off the canvas). Gives up after `tries` frames, or when that sheet has gone. */
+function fitWhenSized(sheet, tries) {
+  requestAnimationFrame(() => {
+    if (!sheet || SHEET !== sheet || sheet.closing) return;
+    const c = $("canvas");
+    if (c && c.isConnected && c.clientWidth && c.clientHeight) fit(false);
+    else if (tries > 0) fitWhenSized(sheet, tries - 1);
+  });
 }
 function fit(animate = true) {
   const b = Object.values(lastPos); if (!b.length) { canvasSel.call(zoom.transform, d3.zoomIdentity.translate(40, 80)); return; }
@@ -1642,7 +1657,7 @@ function renderComposer() {
       if (k) chips.unshift({ t: "Knowledge base", ic: "book", a: () => submit("") });
       break; }
     case "next":
-      q = esc(name); ph = `Subtype of ${name}…`;
+      q = esc(name); ph = "Next cell type…";
       chips = [{ t: "Add subtype", ic: "sub", kind: "cmd", a: () => { C.mode = "add"; renderComposer(); $("cIn").focus(); } },
         { t: "Add sibling", ic: "plus", kind: "cmd", a: () => { const p = find(C.target).p; S.sel = p ? p.uid : null; C.target = S.sel; C.mode = "add"; refresh(true); $("cIn").focus(); } },
         { t: "Done", kind: "end", a: () => select(null) }];
@@ -1709,6 +1724,7 @@ function acContext() {
     const ci = v.indexOf(":");
     if (ci < 0 || pos <= ci) c.inName = true; else { c.ruleStart = ci + 1; c.name = v.slice(0, ci).trim(); }
     if (C.mode === "edit") { c.inh = tgt ? inherited(tgt.n.uid) : []; c.parentUid = tgt && tgt.p ? tgt.p.uid : null; }
+    else if (C.mode === "next") { c.parentUid = tgt && tgt.p ? tgt.p.uid : null; c.inh = tgt && tgt.p ? [...inherited(tgt.p.uid), effRule(tgt.p)].filter(Boolean) : []; }
     else if (tgt) c.inh = [...inherited(tgt.n.uid), effRule(tgt.n)].filter(Boolean);
   } else return null;
   return c;
@@ -1823,7 +1839,10 @@ function submit(text) {
   const v = (text != null ? text : $("cIn").value).replace(/\s+$/, "");
   if (C.mode === "add" || C.mode === "next") {
     if (!v.trim()) return;
-    const parent = C.target;
+    // After a type is added the next one typed is its sibling; "Add subtype" goes a level down
+    // (2026-12-22: every next type was nested under the one just added).
+    const at = C.mode === "next" && C.target ? find(C.target) : null;
+    const parent = at ? (at.p ? at.p.uid : null) : C.target;
     if (v.includes("\n")) { commit(); const br = parseIndented(v.replace(/\t/g, "    ")); const conv = (x) => ({ uid: uid(), name: x.name, rule: x.rule, children: x.children.map(conv) });
       br.map(conv).forEach((x) => addUnder(parent, x)); toast(`Added ${count(br)} cell types`); C.draft = ""; select(parent); return; }
     let [name, rule] = splitLine(v);

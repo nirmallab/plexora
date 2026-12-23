@@ -156,6 +156,7 @@ window.PlexoraRequirements = (function () {
         // file on mount so the table select is populated when the form
         // appears, rather than only after the path is edited.
         const known = (needs && needs.data) || null;
+        let fromData = false;
         controls.data = window.PlexoraDataSourceField.mount(mount, {
             datasource: window.flaskVariables?.datasource || null,
             value: known && known.src,
@@ -166,6 +167,11 @@ window.PlexoraRequirements = (function () {
                 state.table = value.table;
                 state.subset_column = value.subset_column;
                 state.subset_value = value.subset_value;
+                // The field's X/Y picker, for a file that names nothing like a
+                // position. Only ever its own answer: the separate coordinates
+                // question is not asked while the table is unreadable.
+                if (value.coordinates || fromData) state.coordinates = value.coordinates;
+                fromData = Boolean(value.coordinates);
             },
         });
         // Seeded so a user who only picks a table posts the path with it. The
@@ -316,15 +322,21 @@ window.PlexoraRequirements = (function () {
         // Seeded into state up front: accepting what is shown fires no change
         // event, and the answer still has to reach the server.
         state.features_layer = needs.featureSource || "X";
+        // Which file the numbers come from and what they look like as stored,
+        // under the row: the switch asks "already logged?", and that cannot
+        // be answered by somebody shown neither. Follows the select.
+        const values = valuesLine(needs.featureValues || {});
         if (options.length > 1) {
             const select = el("select", "form-select");
             options.forEach((option) => select.append(new Option(option.label, option.value)));
             select.value = state.features_layer;
             select.addEventListener("change", () => {
                 state.features_layer = select.value;
+                values.show(select.value);
             });
             row.appendChild(select);
         }
+        values.show(state.features_layer);
 
         const toggle = el("label", "requirement-inline-check");
         const box = el("input");
@@ -339,7 +351,32 @@ window.PlexoraRequirements = (function () {
         row.appendChild(logHelp());
 
         field.appendChild(row);
+        field.appendChild(values.node);
         return field;
+    }
+
+    /**
+     * "<file> . <matrix>" in a chip, then one line on the stored values
+     * (`features.stored_values` words it server-side), for whichever matrix is
+     * shown. Hidden when the server described none -- an older server, or a
+     * matrix it could not read and so cannot name.
+     */
+    function valuesLine(described) {
+        const node = el("div", "requirement-values field-hint");
+        const chip = el("span", "requirement-values-source");
+        const says = el("span", "requirement-values-says");
+        node.append(chip, says);
+        function show(matrix) {
+            const info = described[matrix] || null;
+            node.hidden = !(info && (info.source || info.says));
+            if (node.hidden) return;
+            chip.textContent = info.source || "";
+            chip.title = info.source || "";
+            chip.hidden = !info.source;
+            says.textContent = info.says || "";
+            says.hidden = !info.says;
+        }
+        return { node, show };
     }
 
     /**

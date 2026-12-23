@@ -63,11 +63,17 @@ def parents_of(document, work, parents) -> dict:
     return {e["value"]: e["project"] for e in images.build(document, plain)["entries"] if e["project"]}
 
 
-def write_table(path, piece, image_column, cell_column, x_column, y_column, markers, out) -> tuple:
+#: Names of a cell id column, lower case (as the import's own detection reads them).
+_CELL_ID_NAMES = frozenset({"cellid", "cell_id", "cell id"})
+
+
+def write_table(path, piece, image_column, cell_column, x_column, y_column, markers, out, parent=None) -> tuple:
     """The piece's cells as a CSV at `out`: cell id, X, Y, the image value and each marker's raw intensity,
     the values its image's project holds: Prepare keeps them as the `raw` layer (`adata.raw` in an older
     file; X only where the file has neither). `(cells, markers written)`: the markers are those of `markers`
-    the file has, so the project declares no marker its table lacks (Prepare leaves DNA and AF out)."""
+    the file has, so the project declares no marker its table lacks (Prepare leaves DNA and AF out).
+    `parent`: the image value the piece was cut from, to read a cell's mask label from its name when the file
+    has no cell id column (the table then carries it as `CellID`, or as `cell_column` when one is named)."""
     import anndata as ad
     import numpy as np
     import pandas as pd
@@ -93,6 +99,21 @@ def write_table(path, piece, image_column, cell_column, x_column, y_column, mark
     for column in (cell_column, x_column, y_column):
         if column and column in obs.columns:
             lead[column] = obs[column].to_numpy()
+    if not cell_column:
+        # No cell column named, but the file has its own (a table joined in Prepare keeps `CellID` in obs while
+        # its index is `<image>_<label>-<project>`): the piece's table carries it under its own name.
+        own = next((c for c in obs.columns if str(c).lower() in _CELL_ID_NAMES), None)
+        if own is not None and obs[own].notna().all() and obs[own].is_unique:
+            cell_column = str(own)
+            lead = {cell_column: obs[own].to_numpy(), **lead}
+    if cell_column not in lead:
+        # No cell id column (an .h5ad keyed by its index, as Segment & Quantify writes it): the mask label is in
+        # each cell's name, `<image>_<label>` (with `-<image>` after it once Prepare joined the images). Without
+        # it the piece's table had no cell id and gating asked for one (2026-12-22).
+        labels = labels_from_names(obs.index, parent)
+        if labels is not None:
+            cell_column = cell_column or "CellID"
+            lead = {cell_column: labels, **lead}
     ids = lead.get(cell_column)
     if ids is not None and ids.dtype.kind == "f" and np.isfinite(ids).all() and np.all(ids == np.round(ids)):
         # Cell ids as the image's table writes them (55948, never 55948.0): the viewer matches them as text.
@@ -101,6 +122,39 @@ def write_table(path, piece, image_column, cell_column, x_column, y_column, mark
     frame = pd.concat([pd.DataFrame(lead), pd.DataFrame(matrix, columns=keep)], axis=1)
     frame.to_csv(out, index=False)
     return int(rows.size), keep
+
+
+def labels_from_names(names, parent=None):
+    """The mask label of each cell name, as int64, or None when any name does not carry one. A name is
+    `<image>_<label>`, with `-<key>` after it when the file was joined from several (anndata's concat); with
+    `parent`, the image the cells came from, its own `_` and `-` are not mistaken for the label's."""
+    import re
+
+    import numpy as np
+
+    out = np.empty(len(names), dtype=np.int64)
+    tail = re.compile(r"_(\d+)$")
+    for i, raw in enumerate(names):
+        name = str(raw)
+        if parent:
+            if name.endswith("-" + str(parent)):
+                name = name[: -len(str(parent)) - 1]
+            if name.startswith(str(parent) + "_"):
+                # `<image>_<label>`, or `<image>_<label>-<key>` with a key other than the image's own name (the
+                # project's, `<image>_2`, when the images were joined under their projects' names).
+                own = re.match(r"(\d+)(?:-|$)", name[len(str(parent)) + 1:])
+                if own:
+                    out[i] = int(own.group(1))
+                    continue
+        found = tail.search(name)
+        if found is None and "-" in name:
+            found = tail.search(name.rsplit("-", 1)[0])
+        if found is None:
+            return None
+        out[i] = int(found.group(1))
+    if len(out) and len(np.unique(out)) != len(out):
+        return None
+    return out
 
 
 def _dataset_for(document, projects) -> None:
@@ -125,6 +179,29 @@ def _kept_path(name):
 
     safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
     return paths.data_root() / ".gating" / "pieces" / f"{safe}.json"
+
+
+def piece_csv(name, info=None):
+    """`(path, x column, y column)` of piece project `name`'s CSV, or `(None, None, None)`: its cell table when
+    that is the CSV, else the CSV `_make` wrote beside it (`as_subset`), which the outline,
+    the tissue box and the shared regions read."""
+    from plexora import api, paths
+
+    try:
+        info = info or api.project_info(name)
+    except Exception:  # noqa: BLE001 -- a project deleted
+        return None, None, None
+    src = info.get("table") or info.get("src")
+    roles = info.get("roles") or {}
+    if src and str(src).lower().endswith(".csv"):
+        return str(src), roles.get("x"), roles.get("y")
+    # `_make` writes `<piece>.csv`, and the project is named after the piece (`<piece>` or `<piece>_2`); the
+    # folder can also hold the copied image's own table, which is the whole image.
+    found = sorted(paths.project_dir(name).glob("*.csv"), key=lambda p: (not name.startswith(p.stem), -len(p.stem)))
+    if not found:
+        return None, None, None
+    coords = info.get("coordinates") or {}
+    return str(found[0]), coords.get("x_column") or "X_centroid", coords.get("y_column") or "Y_centroid"
 
 
 def _footprint(table, x, y) -> dict | None:
@@ -167,11 +244,8 @@ def keep_gates(name) -> dict:
             if model.gate_rows(ds) else {}
         if not gates:
             return {}
-        info = api.project_info(name)
-        roles = info.get("roles") or {}
-        table = info.get("table") or info.get("src") or ""  # a table project's CSV is its `src`
-        footprint = _footprint(table, roles.get("x"), roles.get("y")) \
-            if roles.get("x") and roles.get("y") else None
+        table, x, y = piece_csv(name)
+        footprint = _footprint(table, x, y) if table and x and y else None
         path = _kept_path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"project": name, "gates": gates, "scale": propagate._scale(name),
@@ -403,8 +477,9 @@ def _frame_missing(document, work) -> dict:
                 info = api.project_info(name)
             except Exception:  # noqa: BLE001 -- a piece project deleted
                 continue
-            if info.get("src") and info.get("type") == "csv":
-                made.setdefault(parent, []).append((name, info["src"]))
+            table, _x, _y = piece_csv(name, info)
+            if table:
+                made.setdefault(parent, []).append((name, table))
         if not made:
             return {}
         x, y = work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"
@@ -571,8 +646,7 @@ def _tidy(document, work, renamed, out) -> None:
             if not project:
                 continue
             settle_copied_gates(name, project)
-            info = api.project_info(name)
-            table = info.get("table") or info.get("src")
+            table, _x, _y = piece_csv(name)
             if table:
                 by_parent.setdefault(project, []).append((name, table))
         share_regions(by_parent, work, x, y)
@@ -609,11 +683,25 @@ def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
             with tempfile.TemporaryDirectory(prefix="plexora-piece-") as tmp:
                 part = Path(tmp) / table.name
                 _n, written = write_table(work["path"], piece, image_column, cell_column, x_column, y_column,
-                                          list(info.get("markers") or []), part)
+                                          list(info.get("markers") or []), part, parent=renamed[piece])
+                with open(part, encoding="utf-8") as fh:
+                    header = fh.readline().strip().split(",")
                 part.replace(table)
-            roles = {k: v for k, v in (info.get("roles") or {}).items() if k in ("cell_id", "x", "y") and v}
-            api.update_project(name, table_src=str(table), roles=roles or None,
-                               markers=written, metadata=[image_column], single_image=True)
+            # The piece's own columns: an .h5ad image's roles name its internal table ('id', 'X', 'Y').
+            roles = {k: v for k, v in (info.get("roles") or {}).items()
+                     if k in ("cell_id", "x", "y") and v and v in header}
+            lead = header[0] if header else None
+            if "cell_id" not in roles and lead and lead in (cell_column, "CellID"):
+                roles["cell_id"] = lead
+            for role, column in (("x", x_column), ("y", y_column)):
+                if role not in roles and column in header:
+                    roles[role] = column
+            # The piece is the working file's rows of its image value (owner, 2026-12-22): one .h5ad, every
+            # matrix Prepare keeps. A CSV of its own held one matrix, so a piece offered no layer to threshold on
+            # and lost its image's. The CSV stays for the outline and regions read below.
+            if not as_subset(name, work, piece, project, written):
+                api.update_project(name, table_src=str(table), roles=roles or None,
+                                   markers=written, metadata=[image_column], single_image=True)
             try:
                 match_scale(name, project)
             except Exception:  # noqa: BLE001 -- the piece stands; the viewer asks how to read its values
@@ -638,6 +726,57 @@ def _make(document, work, renamed, todo, out, have, parents, say) -> dict:
         except Exception:  # noqa: BLE001 -- the projects stand outside a dataset
             log.warning("the piece projects were not filed in a dataset", exc_info=True)
     return out
+
+
+def as_subset(name, work, piece, project, markers) -> bool:
+    """Point piece project `name` at the notebook's working file, its rows where the image column is `piece`:
+    the one `.h5ad` Prepare writes, with every matrix it keeps (raw, X, its layers), read as the image's project
+    reads its own file -- the same matrix when the working file has it, else the raw intensities, and the log
+    switch `match_scale` sets. False when the working file has no cell id column to match the mask with (the
+    piece keeps its CSV then)."""
+    import h5py
+
+    from plexora import datasets as scripting
+    from plexora.api import features
+    from plexora.server.models.project import Project
+
+    path = work.get("path")
+    image_column = work.get("image_column") or "imageid"
+    if not path or not Path(str(path)).is_file():
+        return False
+    with h5py.File(str(path), "r") as fh:
+        obs = fh.get("obs")
+        columns = [str(k) for k in obs.keys()] if obs is not None else []
+        layers = [str(k) for k in fh["layers"].keys()] if "layers" in fh else []
+    cell = work.get("cell_column")
+    if not cell or cell not in columns:
+        cell = next((c for c in columns if c.lower() in _CELL_ID_NAMES), None)
+    if not cell or image_column not in columns:
+        return False
+    image = Project.find(project)
+    wanted = image.feature_source if image is not None else "X"
+    if wanted.startswith("layer:") and wanted[len("layer:"):] in layers:
+        matrix = wanted
+    elif "raw" in layers:
+        matrix = "layer:raw"
+    else:
+        matrix = "X"
+    x, y = work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid"
+    answers = {"data": str(path), "subset": {"column": image_column, "value": str(piece)}, "cell_id": cell,
+               "coordinates": {"source": "obs", "x_column": x, "y_column": y}, "single_image": True}
+    if markers:
+        answers["markers"] = list(markers)
+    scripting.configure_project(name, **answers)
+    features.apply(name, features_layer=matrix, confirm=bool(image and "features" in set(image.confirmed)))
+    # On its image's scale, or put on it by the log switch (`match_scale`): logged values where the image
+    # shows raw ones (raw intensities kept only in `adata.raw`, which a project cannot read) would carry the
+    # image's raw gates on log1p values. The CSV of raw intensities then.
+    mine = Project.find(name)
+    shown = ("logged" if getattr(image, "log_transformed", False) else _kind(image)) if image is not None else None
+    if mine is not None and shown == "raw" and _kind(mine) == "logged":
+        log.info("%s: the working file has no raw matrix a project can read; the piece keeps its CSV", name)
+        return False
+    return True
 
 
 def _kind(project) -> str:

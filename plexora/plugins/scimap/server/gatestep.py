@@ -147,6 +147,31 @@ _BY_STATUS = {
 }
 
 
+def record_written(receipts, fitted=()) -> None:
+    """After the viewer took the step's gates: say in its record how each was set. The write goes through
+    the viewer's agent tool, whose own row reads "Set by agent"; a gate the person set on the step's plot
+    is theirs (`manual`), and one Auto GMM filled is `gmm` (2026-12-22: hand gates read "Set by agent",
+    and GMM ones counted as gated by the person)."""
+    fitted = {(str(i), str(m)) for i, m in fitted}
+    try:
+        from plexora import api
+        from plexora.plugins.gating.server import provenance
+    except Exception:  # noqa: BLE001 -- a gating plugin without provenance
+        return
+    for r in receipts:
+        if not isinstance(r, dict) or r.get("status") != "written" or not r.get("project"):
+            continue
+        try:
+            name = api.project_data(r["project"]).name
+            value = float(r.get("thresholdViewer"))
+            gmm = (str(r.get("image")), str(r.get("marker"))) in fitted
+            provenance.record(name, str(r["marker"]), method="gmm" if gmm else "manual", principal="user",
+                              value_low=value, written_low=value, operation_id=r.get("operationId") or None,
+                              detail={"from": "Gate step"})
+        except Exception:  # noqa: BLE001 -- provenance records a write; it never undoes one
+            continue
+
+
 def plain_reason(receipt) -> str:
     """One plain clause for why a receipt's gate did not reach the viewer."""
     status = str(receipt.get("status") or "")
@@ -615,6 +640,7 @@ def plan(document, work, p, image_column) -> dict:
     log = d_log if p.get("log") is None else bool(p.get("log"))
     images = {i["name"]: i["project"] for i in _images(document, work)}
     table = {}
+    fitted = set()   # (image, marker) Auto GMM filled: the viewer's record says so, not "set by an agent"
     for marker, per in drafts.items():
         if marker not in markers or not isinstance(per, dict):
             continue
@@ -626,6 +652,8 @@ def plan(document, work, p, image_column) -> dict:
                 continue
             if image in images and math.isfinite(value):
                 table.setdefault(image, {})[marker] = value
+                if isinstance(entry, dict) and entry.get("gmm"):
+                    fitted.add((image, marker))
     savable, why = _savable(work, layer)
     if not table and p.get("refresh"):
         if not savable:
@@ -646,6 +674,7 @@ def plan(document, work, p, image_column) -> dict:
     for project in sorted({images[c] for c in columns}):
         shown = [c for c in columns if images[c] == project]
         before.append({"key": "hl.syncToViewer", "label": None, "receipts": True,
+                       "fitted": sorted([i, m] for i, m in fitted if i in shown),
                        "kwargs": {"what": "gates", "gates": frame, "layer": layer_arg, "log": log,
                                   "viewer": "plexora", "imageId": image_column, "subset": shown,
                                   "project": project, "markers": gated,

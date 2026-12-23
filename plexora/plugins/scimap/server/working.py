@@ -735,6 +735,10 @@ def _read_project(sm, info, sample=None, say=None, options=None):
         adata = sm.pp.subsample(adata, n=int(sample), method="uniform", groupBy=IMAGE_COLUMN,
                                 randomState=0, verbose=False, progress=False)
     cell = info.get("obs_id_field") or roles.get("cell_id")
+    if not cell:
+        # An .h5ad whose project names no cell-id role (S&Q's own output) still holds its CellID, the mask's label:
+        # recorded, so the Image overlay keys each cell by it rather than by its place among the rows (2026-12-22).
+        cell = next((c for c in ("CellID", "cellid", "cell_id", "Cell ID", "CellId") if c in adata.obs.columns), None)
     call = {"function": "io.init", "file": info["file"], "spacing": _named(spaced, info.get("image_name") or name)}
     if left:
         call["markers_left_out"] = left

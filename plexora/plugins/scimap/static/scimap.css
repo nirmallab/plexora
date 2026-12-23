@@ -10149,6 +10149,27 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 
 .sm-wf-route-progress.is-done { color: var(--sm-ok-ink); }
 
+/* A route stage's lasting card (Name the cell types): its routes stay open in the notebook, to gate again in
+   the image or on the data, or both (owner, 2026-12-22). */
+.sm-wf-stagecard {
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg, 12px);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px 16px;
+    transition: border-color var(--sm-fast) var(--sm-ease), box-shadow var(--sm-fast) var(--sm-ease);
+}
+
+.sm-wf-stagecard.is-flash { border-color: var(--sm-ink); box-shadow: 0 0 0 1px var(--sm-ink); }
+.sm-wf-stagecard-head { align-items: center; display: flex; gap: 10px; min-width: 0; }
+.sm-wf-stagecard-text { display: flex; flex-direction: column; min-width: 0; }
+.sm-wf-stagecard-title { color: var(--sm-ink); font-size: 14px; font-weight: 600; }
+.sm-wf-stagecard-sub { color: var(--text-secondary, #475467); font-size: 12px; }
+.sm-wf-stagecard-note { color: var(--text-secondary, #475467); font-size: 12px; line-height: 1.4; margin: 0; }
+
 .sm-wf-route-note,
 .sm-wf-route-hint {
     align-items: center;
@@ -12065,3 +12086,10 @@ button.sm-dva-st:hover, .sm-dva-st.is-open { background: var(--surface-2, #f2f4f
 .sm-dva-pairs.is-warn { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
 .sm-dva-pairs.is-warn .sm-ic { opacity: 1; }
 .sm-dva-pairs.is-warn:hover, .sm-dva-pairs.is-warn:focus-visible { background: var(--sm-warn-edge); }
+
+/* The notebook is one fixed box under the bar; its panels scroll inside it. Nothing scrolls at the window level,
+   so a stray pixel on <body> gave the window scrollbars (desktop app, 2026-12-22). Core's main.css does the same
+   for the viewer. */
+html:has(#sm_workspace) {
+    overflow: hidden;
+}

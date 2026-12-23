@@ -34,16 +34,11 @@ import threading
 import time
 from pathlib import Path
 
-#: The first SCIMAP Pro with sm.im. Installed when this Python has none.
-MIN_SCIMAPPRO = "0.1.40"
+#: Installed when this Python has no SCIMAP Pro with sm.im: the first that
+#: reads InstanSeg's TorchScript weights on torch 2.16, which has no
+#: `torch.jit.load`.
+MIN_SCIMAPPRO = "0.1.46"
 DEFAULT_MODEL = "instanseg-fluorescence"
-#: torch 2.16 no longer has `torch.jit.load`, through which SCIMAP Pro loads
-#: InstanSeg's TorchScript weights: a setup that took the newest torch
-#: finished, then every preview failed with "module 'torch.jit' has no
-#: attribute 'load'" (2026-12-21). SCIMAP Pro reads TorchScript on 2.16 from
-#: scimappro a631318 (2026-12-22, after 0.1.45): once a release with it is
-#: out, raise MIN_SCIMAPPRO to that release and drop this cap.
-TORCH_CAP = "torch<2.16"
 STAGES = (
     ("install", "Install PyTorch and SCIMAP Pro's segmentation"),
     ("check", "Check that it loads"),
@@ -100,8 +95,8 @@ def requirements() -> list[str]:
     if _has_im_here():
         extra = _segment_extra()
         if extra:
-            return [*extra, TORCH_CAP]
-    return [f"scimappro[segment]>={MIN_SCIMAPPRO}", TORCH_CAP]
+            return extra
+    return [f"scimappro[segment]>={MIN_SCIMAPPRO}"]
 
 
 def pip_command(target: Path, specs: list[str]) -> list[str]:

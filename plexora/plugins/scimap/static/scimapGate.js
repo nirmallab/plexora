@@ -462,6 +462,60 @@ window.ScimapGate = (function () {
         return out;
     }
 
+    /** When this page saw each viewer gate change (`markerimage` -> ms): a stored value unlike the one
+     *  the last read of the setup had. The viewer keeps no time per gate, so only a change seen while the page
+     *  is open has one. */
+    function noteViewerMoves(g, setup) {
+        const next = (setup && setup.stored) || {};
+        const before = g.storedSeen;
+        g.viewerAt = g.viewerAt || {};
+        if (before) {
+            const now = Date.now();
+            new Set([...Object.keys(before), ...Object.keys(next)]).forEach((m) => {
+                const a = before[m] || {}, b = next[m] || {};
+                new Set([...Object.keys(a), ...Object.keys(b)]).forEach((img) => {
+                    const x = a[img] === undefined || a[img] === null ? null : Number(a[img]);
+                    const y = b[img] === undefined || b[img] === null ? null : Number(b[img]);
+                    if (!((x === null && y === null) || (x !== null && y !== null && same(x, y)))) g.viewerAt[m + "" + img] = now;
+                });
+            });
+        }
+        g.storedSeen = JSON.parse(JSON.stringify(next));
+    }
+
+    /** The latest gate wins, never a question (owner, 2026-12-22): an unsaved change here whose viewer gate
+     *  moved since is kept when it is the later of the two, or when which came first is not known (the move
+     *  happened while the page was closed), and dropped for the viewer's when the page saw the viewer move
+     *  after the change was made. Returns the markers whose change went to the viewer's. */
+    function settleConflicts(g) {
+        const dropped = [];
+        conflicts(g).forEach((c) => {
+            const d = draft(g, c.marker, c.image);
+            if (!d) return;
+            const seen = (g.viewerAt || {})[c.marker + "" + c.image] || 0;
+            // A conflict means the viewer moved after this change was made (its `base` is what the viewer held
+            // then), so the viewer's is the later -- also when the move happened with this page closed (the
+            // viewer opened in this tab, the usual way; the review of 2026-12-22 found the older change kept).
+            // The change wins only when it was made after the page saw the viewer move.
+            if (!(seen && d.at && d.at > seen)) {
+                delete g.p.drafts[c.marker][c.image];
+                if (!dropped.includes(c.marker)) dropped.push(c.marker);
+            } else {
+                d.base = c.viewer;
+            }
+        });
+        Object.keys(g.p.drafts).forEach((m) => { if (!Object.keys(g.p.drafts[m]).length) delete g.p.drafts[m]; });
+        return dropped;
+    }
+
+    function settle(view) {
+        const { g } = view;
+        if (!conflicts(g).length) return;
+        const dropped = settleConflicts(g);
+        save(g, view.cell, view.ctx, ["drafts"]);
+        if (dropped.length) view.ctx.toast("Kept the viewer's newer gate for " + dropped.join(", ") + ".");
+    }
+
     /** Drop the unsaved changes the viewer now holds (a save that took on some
      *  images and not others keeps only the rest). True when any went. */
     function dropSaved(g) {
@@ -511,12 +565,12 @@ window.ScimapGate = (function () {
             if (value === null) {
                 if (now === null) { if (drafts[marker]) delete drafts[marker][img]; return; }
                 drafts[marker] = drafts[marker] || {};
-                drafts[marker][img] = { value: clearValue(view, marker), clear: true, base };
+                drafts[marker][img] = { value: clearValue(view, marker), clear: true, base, at: Date.now() };
             } else if (now !== null && same(now, value)) {
                 if (drafts[marker]) delete drafts[marker][img];
             } else {
                 drafts[marker] = drafts[marker] || {};
-                drafts[marker][img] = { value, base };
+                drafts[marker][img] = { value, base, at: Date.now() };
             }
         });
         if (drafts[marker] && !Object.keys(drafts[marker]).length) delete drafts[marker];
@@ -692,6 +746,7 @@ window.ScimapGate = (function () {
             if (g.p.layer) query.set("layer", g.p.layer);
             if (g.p.log !== null) query.set("log", g.p.log ? "1" : "0");
             const answer = await json("/gate/setup?" + query.toString());
+            noteViewerMoves(g, answer.setup);
             g.setup = answer.setup;
             g.setupKey = key;
             if (!g.p.layer) g.p.layer = g.setup.layer;
@@ -704,7 +759,7 @@ window.ScimapGate = (function () {
             const second = openingB(g.setup, g.p);
             g.p.markerB = second.markerB;
             g.p.markerBHand = second.hand;
-            if (dropSaved(g)) save(g, view.cell, ctx, ["drafts"]);
+            if (dropSaved(g) | syncRun(g, view.cell)) save(g, view.cell, ctx, ["drafts"]);
             if (g.p.log && layerLogged(g, g.p.layer) && !Object.keys(g.p.drafts).length) {
                 // Saved before Log knew the values were log-scaled: read them once, not twice.
                 g.logBefore = true;
@@ -733,6 +788,7 @@ window.ScimapGate = (function () {
         // eye is, never a float that lands in a side panel.
         view.refs.notice = h("div.sm-gate-notice-slot", { "aria-live": "polite" });
         node.append(view.refs.notice);
+        settle(view);
         const conflict = conflicts(g);
         if (conflict.length) node.append(conflictNote(view, conflict));
         node.append(h("div.sm-gate-grid" + (g.p.markerB ? "" : ".is-one"), null, markerList(view), plotCard(view, "dist"),
@@ -2108,6 +2164,7 @@ window.ScimapGate = (function () {
     /** Save `only` these markers' drafts (null: every one). */
     function saveGates(view, only) {
         const { g, cell, ctx } = view;
+        settle(view);
         const wanted = changedMarkers(g).filter((m) => !only || only.includes(m));
         if (!wanted.length) return false;
         const clash = conflicts(g).filter((c) => wanted.includes(c.marker));
@@ -2190,6 +2247,7 @@ window.ScimapGate = (function () {
         try {
             window.sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({
                 project: projectOf(target), marker: g.p.marker, markerB: g.p.markerB, images: shown, at: Date.now(),
+                markers_left_out: (ctx.working() || {}).markers_left_out || [],
             }));
         } catch (err) { /* the viewer opens on its own marker */ }
         const body = { project: projectOf(target), tool: "gating" };
@@ -2231,9 +2289,36 @@ window.ScimapGate = (function () {
         }
     }
 
+    /** A finished run's applied changes leave this page's own copy of the drafts too. The server drops them
+     *  from the step's params (`_drop_saved_drafts`), but the page keeps the copy it made when the step was
+     *  first read, so a step folded by Done kept saying "1 not applied yet" until it was opened (2026-12-22).
+     *  A change gone from the params that the run sent, with the value it sent, went with the run; one made
+     *  since, or one the viewer refused, stays. True when any went. */
+    function syncRun(g, cell) {
+        const run = cell.run;
+        if (!run || run.status !== "done" || !run.finished_at || g.runSynced === run.finished_at) return false;
+        g.runSynced = run.finished_at;
+        const sent = (run.params && run.params.drafts) || {};
+        const kept = (cell.params && cell.params.drafts) || {};
+        let dropped = false;
+        changedMarkers(g).forEach((m) => {
+            Object.entries(g.p.drafts[m]).forEach(([img, d]) => {
+                const was = sent[m] && sent[m][img];
+                if (was && !(kept[m] && kept[m][img]) && Boolean(was.clear) === Boolean(d.clear) &&
+                    (d.clear || Number(was.value) === Number(d.value))) {
+                    delete g.p.drafts[m][img];
+                    dropped = true;
+                }
+            });
+            if (!Object.keys(g.p.drafts[m]).length) delete g.p.drafts[m];
+        });
+        return dropped;
+    }
+
     /** The head's state for a Gate cells step: unsaved changes, or saved. */
     function pill(cell, ctx) {
         const g = state(cell, ctx);
+        syncRun(g, cell);
         const k = changedMarkers(g).length;
         const saved = cell.run && cell.run.status === "done";
         const text = k ? k + " not applied yet" : saved ? "Applied" : "Nothing moved yet";
@@ -2250,6 +2335,6 @@ window.ScimapGate = (function () {
 
     // `pairs`: the second marker's rules, for the tests (tests/test_gate_pairs.py); `rules`, the
     // drafts and counts (tests/test_gate_page_rules.py).
-    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count, refusalLines, gmmFill, gmmPending, gmmTable, targets, splitGates },
+    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count, refusalLines, gmmFill, gmmPending, gmmTable, targets, splitGates, noteViewerMoves, settleConflicts, syncRun },
         pairs: { partnersIn, openingB, followB, yItems: (setup, p) => yItems({ setup, p }), pairOf: (setup, a, b) => pairOf({ setup }, a, b) } };
 })();

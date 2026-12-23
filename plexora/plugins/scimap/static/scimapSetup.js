@@ -305,7 +305,10 @@ window.ScimapSetup = (function () {
                     this.finishPieces({ quiet: true });
                     return;
                 }
-                if (this.piecesOpen()) {
+                // Also when Prepare answered for the person: found in the file it made (the look before it was
+                // skipped, or still running when they pressed Prepare) and given the preselected answer. Shown
+                // once, so "pieces of one sample" is something they saw and kept, not a default nobody knew of.
+                if (this.piecesOpen() || (P && !this.state.seen.has("pieces"))) {
                     this.state.afterRun = true;
                     this.state.step = "pieces";
                     this.state.seen.add("pieces");

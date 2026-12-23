@@ -212,6 +212,11 @@ def _needs_payload(project, *, tool, label, intro, missing, confirm, optional):
         "featureOptions": project.feature_options,
         "featureSource": project.feature_source,
         "featureLog": project.log_transformed,
+        # Which file (and matrix) each of those is, and what its numbers look
+        # like as stored -- without both, the log switch asks "is this already
+        # logged?" of somebody shown neither the data nor its values.
+        "featureValues": _feature_values(project, list(missing) + list(confirm)
+                                         + list(optional)),
         # The whole role vocabulary, so every surface words a role the same way
         # and core owns the wording rather than each of them. The modal reads a
         # label off the requirement itself and does not need this today; it is
@@ -221,6 +226,24 @@ def _needs_payload(project, *, tool, label, intro, missing, confirm, optional):
         "hasTable": project.has_table,
         "segmentationPending": project.segmentation.pending,
     }
+
+
+#: Matrices described at most: each is a sampled read of the file.
+_FEATURE_VALUES_MAX = 8
+
+
+def _feature_values(project, requirements) -> dict:
+    """`{matrix: features.stored_values}` for every matrix the "Expression
+    values" field offers -- keyed like `featureOptions`, so the line under the
+    switch follows the select -- or `{}` when this form does not ask it (the
+    sampling reads the file, which a form about a mask has no reason to do)."""
+    from plexora.api import features
+
+    if not any(r.kind == "features" for r in requirements) or not project.has_table:
+        return {}
+    options = features.options(project)[:_FEATURE_VALUES_MAX]
+    return {option["value"]: features.stored_values(project, option["value"])
+            for option in options}
 
 
 @app.route('/<string:datasource>/tools/<string:tool_name>')
@@ -325,9 +348,12 @@ def tool_requirements(datasource, tool_name):
     payload = _needs(plugin, project)
     keys = [key for key in (request.args.get("keys") or "").split(",") if key]
     if keys:
-        payload["requested"] = [
-            r.describe() for r in plugin.requires.requested_from(project, keys)
-        ]
+        requested = plugin.requires.requested_from(project, keys)
+        payload["requested"] = [r.describe() for r in requested]
+        # The modal renders `requested` as the form (`require`), which may ask
+        # the features question when none of the lists above did.
+        if not payload["featureValues"]:
+            payload["featureValues"] = _feature_values(project, requested)
     return jsonify(success=True, **payload)
 
 
@@ -389,7 +415,8 @@ def satisfy_requirements(datasource):
         # without this that answer would have no file to apply to.
         data_path = payload.get("data")
         if not data_path and project.has_data_source and project.unresolved and (
-                payload.get("table") or payload.get("subset_column")):
+                payload.get("table") or payload.get("subset_column")
+                or payload.get("coordinates")):
             data_path = project.dataset.src
         # Both answers checked before either is applied, so a refused mask
         # does not leave the table it was posted with recorded.

@@ -197,6 +197,11 @@ def linked(document, work, image=None) -> bool:
     return bool((found.get(str(image)) or {}).get("picture"))
 
 
+#: How the cells were keyed to the mask when a frame was fitted (`embedding._identity`): a frame kept from an older
+#: keying is fitted again.
+IDS = "cellid-v5"
+
+
 def frame(notebook_id, image, *, cell_id=None, data_id=None) -> dict:
     """Where `image`'s pixels sit under the map: `{project, width, height, transform: [ax, bx, ay, by], ...}`
     (pixel = a * value + b on each axis), or `{none, link}` when the cells have no image to show."""
@@ -223,13 +228,14 @@ def frame(notebook_id, image, *, cell_id=None, data_id=None) -> dict:
         return {"none": f"{project} cannot be opened ({exc}).", "link": True, "project": project}
     key = (notebook_id, work.get("path"), work.get("mtime"), image, stamp)
     with _FRAMES_LOCK:
-        if key in _FRAMES and "cells_project" in _FRAMES[key]:
+        if key in _FRAMES and _FRAMES[key].get("ids") == IDS:
             return _FRAMES[key]
     disk = _cache_file(notebook_id, image, f"{work.get('path')}|{work.get('mtime')}|{stamp}")
     try:
         found = json.loads(disk.read_text(encoding="utf-8"))
         # A frame kept before it named its cells' project (2026-12-16) is made again.
-        if found.get("key") == [str(k) for k in key[1:]] and "cells_project" in (found.get("frame") or {}):
+        # A frame fitted on cells keyed by their row instead of their CellID (before 2026-12-22) is made again.
+        if found.get("key") == [str(k) for k in key[1:]] and (found.get("frame") or {}).get("ids") == IDS:
             out = found["frame"]
             with _FRAMES_LOCK:
                 _FRAMES[key] = out
@@ -320,10 +326,80 @@ def _fit(document, work, image, project, projects, cache, embedding, notebooks) 
            "cells_project": source,
            "transform": [float(ax), float(bx), float(ay), float(by)], "error_px": error, "matched": len(pairs),
            "channels": names, "nuclear": nuclear_channel(names), "mask": bool(record.segmentation.available),
-           "kind": kind, "remote": bool(remote), "um_per_px": _microns(record), "tile": TILE, "beyond": BEYOND}
+           "kind": kind, "remote": bool(remote), "um_per_px": _microns(record), "tile": TILE, "beyond": BEYOND,
+           "ids": IDS}
     if error > 5:
         out["warn"] = f"The cells line up with the image only to within {error:.0f} pixels."
+    if out["mask"]:
+        # The overlay colours the mask's labels by the cell each row is keyed to (`embedding._identity`): by its
+        # CellID, or by its place among its image's rows when there is none. Neither can be told right from the
+        # table: S&Q's CellID is 1, 2, 3... in row order, exactly a row number, and right; the same numbers in a
+        # table filtered or re-exported since are not. The mask says: a cell's label sits under its centroid.
+        # Keyed wrong, every cell would wear another's colour, so the cells are drawn as dots, which come from
+        # their positions and are always right, and the page says why (owner, 2026-12-22).
+        own = labels[mine & (labels > 0) & (codes == known.index(source))]
+        repeated = 1.0 - len(np.unique(own)) / len(own) if len(own) else 0.0
+        agree = _mask_agreement(project, [(ax * xs[i] + bx, ay * ys[i] + by, int(labels[i])) for i in a],
+                                out["width"], out["height"])
+        out["mask_agree"] = agree
+        if repeated > 0.01:
+            out["mask"] = False
+            out["keying_note"] = (f"{repeated:.0%} of these cells share a cell id with another, so the mask's "
+                                  "outlines cannot be coloured by cell: the cells are drawn as dots.")
+        elif agree is not None and agree < MASK_AGREE:
+            out["mask"] = False
+            out["keying_note"] = (f"The cell ids match the segmentation mask's labels for only {agree:.0%} of the "
+                                  "cells checked, so the outlines would be coloured by the wrong cells: the cells "
+                                  "are drawn as dots. Check the cell id column in Prepare.")
+            # The fit paired the same wrongly keyed cells, so it is no guide either: cells whose positions lie
+            # within the image are on its pixels (S&Q's, MCMICRO's), and are put there one to one.
+            inside = mine & (xs >= 0) & (ys >= 0) & (xs <= out["width"] * 1.01) & (ys <= out["height"] * 1.01)
+            if mine.any() and inside.sum() >= 0.99 * mine.sum():
+                out["transform"] = [1.0, 0.0, 1.0, 0.0]
+                out.pop("warn", None)
     return out
+
+
+#: The share of sampled cells whose own label must sit under their centroid for the overlay to colour the mask by
+#: cell. Keyed right it is most of them (a centroid can fall outside a curved cell); keyed wrong, nearly none.
+MASK_AGREE = 0.5
+#: Cells read back from the mask per frame.
+MASK_CHECK_CELLS = 120
+
+
+def _mask_agreement(project, points, width, height):
+    """The share of `points` `[(x, y, label)]` (image pixels) whose mask label at `(x, y)` is `label`, from up to
+    MASK_CHECK_CELLS of them read at full resolution, one 512-pixel block per block they fall in; None when the
+    mask cannot be read (the overlay then stays as it was)."""
+    if not points:
+        return None
+    if len(points) > MASK_CHECK_CELLS:
+        points = [points[int(k)] for k in np.linspace(0, len(points) - 1, MASK_CHECK_CELLS)]
+    try:
+        provider, lock = _mask(project)
+    except Exception:  # noqa: BLE001 -- no mask to read: nothing said
+        return None
+    blocks, hits, seen = {}, 0, 0
+    try:
+        for x, y, label in points:
+            if not (0 <= x < width and 0 <= y < height):
+                continue
+            bx, by = int(x) // TILE, int(y) // TILE
+            if (bx, by) not in blocks:
+                box = (bx * TILE, by * TILE, min(width, (bx + 1) * TILE), min(height, (by + 1) * TILE))
+                with lock:
+                    read = provider.read_region(0, box)
+                read = np.asarray(read[0] if isinstance(read, tuple) else read)
+                blocks[(bx, by)] = read.reshape(read.shape[-2:]) if read.ndim > 2 else read
+            block = blocks[(bx, by)]
+            row, col = int(y) - by * TILE, int(x) - bx * TILE
+            if row >= block.shape[0] or col >= block.shape[1]:
+                continue
+            seen += 1
+            hits += int(block[row, col]) == label
+    except Exception:  # noqa: BLE001 -- an unreadable mask is no evidence either way
+        return None
+    return hits / seen if seen else None
 
 
 def _channel(project, name):

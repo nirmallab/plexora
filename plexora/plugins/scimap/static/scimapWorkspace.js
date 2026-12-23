@@ -1433,7 +1433,33 @@ window.ScimapWorkspace = (function () {
                 return Boolean(n && n.smAfter && n.smAfter.querySelector(".sm-wf-nextblock"));
             };
             let lastNextId = null;
+            // A route stage's lasting card (Name the cell types): at its place in the guide's order, drawn again
+            // only when what it says changes.
+            const Flow = window.ScimapWorkflow;
+            const cards = Flow && Flow.stageCards ? Flow.stageCards(this) : [];
+            if (!this.stageCardNodes) this.stageCardNodes = new Map();
+            this.stageCardNodes.forEach((v, id) => {
+                if (!cards.some((c) => c.id === id)) { v.node.remove(); this.stageCardNodes.delete(id); }
+            });
+            const cardNode = (c) => {
+                let v = this.stageCardNodes.get(c.id);
+                if (!v || v.key !== c.key) {
+                    const node = Flow.stageCard(this, c.id);
+                    if (v) v.node.remove();
+                    if (!node) { this.stageCardNodes.delete(c.id); return null; }
+                    v = { key: c.key, node };
+                    this.stageCardNodes.set(c.id, v);
+                }
+                return v.node;
+            };
+            const placeCard = (c) => {
+                const node = cardNode(c);
+                if (!node) return;
+                if (anchor.nextSibling !== node) anchor.after(node);
+                anchor = node;
+            };
             nb.cells.forEach((cell) => {
+                cards.filter((c) => c.before === cell.id).forEach(placeCard);
                 const signature = this.signature(cell);
                 // v1-edit came or went (a merge, its undo, History's switch): the step's result and plots are
                 // another column's now, under the same run (owner 2026-12-16).
@@ -1466,6 +1492,7 @@ window.ScimapWorkspace = (function () {
                 }
                 if (guidedNext(cell)) lastNextId = cell.id;
             });
+            cards.filter((c) => !c.before).forEach(placeCard);
             nb.cells.forEach((cell) => {
                 const n = this.cellNodes.get(cell.id);
                 if (n && n.smAfter && guidedNext(cell)) n.smAfter.hidden = cell.id !== lastNextId;
@@ -2727,6 +2754,9 @@ window.ScimapWorkspace = (function () {
                     // Done recomputes (scimapViewerReturn.js, then afterRegate here).
                     marker: o.marker || null, marker_project: o.marker ? o.project || null : null,
                     cell: o.cell || null, cell_name: o.cellName || null,
+                    // Left out of analysis at Prepare: not offered as gates there (scimapViewerReturn.js's
+                    // PlexoraGatingScope), as the notebook's own Gate step does not offer them.
+                    markers_left_out: ((this.view && this.view.working) || {}).markers_left_out || [],
                 }));
             } catch (err) { /* the viewer opens without its card */ }
         }
@@ -2792,8 +2822,14 @@ window.ScimapWorkspace = (function () {
             this.menu(anchor, items, { scroll: true });
         }
 
+        // A project chosen here is chosen for itself: `only=1` keeps the server from opening the
+        // dataset it is in, as it does for the viewer's Tools row (routes.notebook_page).
         openContext(kind, ref) {
-            window.location.href = this.base + "/notebook?" + kind + "=" + encodeURIComponent(ref);
+            // From "New notebook…" (the start page at ?new=1): a new notebook, never the one
+            // the data already has (2026-12-22: it opened the existing notebook).
+            const fresh = new URLSearchParams(window.location.search).get("new") === "1";
+            window.location.href = this.base + "/notebook?" + kind + "=" + encodeURIComponent(ref)
+                + (kind === "project" ? "&only=1" : "") + (fresh ? "&new=1" : "");
         }
 
         goNotebook(id) {
@@ -3054,7 +3090,8 @@ window.ScimapWorkspace = (function () {
                     // New notebook: the data page, to choose or add data (owner, 2026-12-11); the same data has
                     // its own line.
                     { label: "New notebook…", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?new=1"; } },
-                    { label: "New notebook on this data", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?" + nb.context.kind + "=" + encodeURIComponent(nb.context.id) + "&new=1"; } },
+                    // `only=1`: this notebook's own project, never widened to its dataset (routes.notebook_page).
+                    { label: "New notebook on this data", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?" + nb.context.kind + "=" + encodeURIComponent(nb.context.id) + "&new=1&only=1"; } },
                     { label: "Rename", icon: "rename", onSelect: () => { this.titleInput.focus(); this.titleInput.select(); } },
                     { label: "Duplicate", icon: "copy", onSelect: async () => {
                         const made = await API.duplicate(nb.id);

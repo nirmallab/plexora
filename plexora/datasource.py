@@ -1281,16 +1281,18 @@ def anndata_spec(src, *, table=None, coordinate_source=None, obsm_key=None,
     )
 
 
-def deferred_spec(src, data_type, *, table=None, subset_by=None) -> "DataSpec | None":
+def deferred_spec(src, data_type, *, table=None, subset_by=None, subset_value=None,
+                  coordinates_given=False) -> "DataSpec | None":
     """The spec for a source that cannot be read yet, or None if it can.
 
     This is the whole of "register first, configure progressively" on the data
-    side. Two questions genuinely cannot be answered from the file -- which of
-    a store's tables to load, and which image inside a table that spans several
-    -- and until now both were answered by refusing the import outright. That
-    put the user in the worst place: they have the files, they know they belong
-    together, and Plexora will not record that until they make a decision it
-    has given them no way to explore.
+    side. Three questions can be unanswerable from the file -- which of a
+    store's tables to load, which image inside a table that spans several, and
+    (when no `obsm` array or `obs` column is named like one) where each cell's
+    position is -- and until now all three were answered by refusing the
+    import outright. That put the user in the worst place: they have the
+    files, they know they belong together, and Plexora will not record that
+    until they make a decision it has given them no way to explore.
 
     So: the path is a fact and is written down; the question is written down
     beside it as `unresolved`, the project opens as an image, and the first
@@ -1325,23 +1327,60 @@ def deferred_spec(src, data_type, *, table=None, subset_by=None) -> "DataSpec | 
             return _spec("table")
         table = tables[0]["name"]
 
-    if subset_by:
-        # The one question inspection could raise is already answered, so
+    if subset_by and coordinates_given:
+        # Both questions inspection could raise are already answered, so
         # there is nothing to defer -- and the scan it would cost (every obs
         # column of the whole file) was paid only to be thrown away.
         return None
 
+    missing = []
+    coordinates = {}
     try:
-        proposal = data_inspection.propose_read_spec(
-            data_inspection.inspect_spatialdata_table(src, table)
-            if data_type == "spatialdata"
-            else data_inspection.inspect_anndata(src))
+        if subset_by:
+            # Only the coordinate question is left, and it is asked of names:
+            # the value scan the image question needs is not paid for it.
+            coordinates = data_inspection.propose_coordinates(
+                data_inspection.coordinate_inputs(src, data_type, table))
+        else:
+            proposal = data_inspection.propose_read_spec(
+                data_inspection.inspect_spatialdata_table(src, table)
+                if data_type == "spatialdata"
+                else data_inspection.inspect_anndata(src))
+            coordinates = proposal.get("coordinates") or {}
+            if proposal.get("ambiguous"):
+                missing.append("subset")
     except Exception:
         return None
 
-    if proposal.get("ambiguous") and not subset_by:
-        return _spec("subset", table=table)
-    return None
+    if not coordinates_given and not coordinates:
+        # Nothing in the file is named like a position. Asked, not refused:
+        # the project opens as its image, and the data field lists the obs
+        # columns for the X and Y to be picked from.
+        missing.append("coordinates")
+    if not missing:
+        return None
+    spec = _spec(*missing, table=table)
+    if subset_by:
+        spec = replace(spec, subset={"column": subset_by, "value": subset_value})
+    return spec
+
+
+def detected_coordinates(src, data_type, *, table=None) -> dict:
+    """The coordinate read spec the file's own names give, or {}.
+
+    `inspection.propose_coordinates` over the file's obsm keys and obs
+    columns: what an importer asked only for a path records, so a SCIMAP
+    table whose positions are `obs['X_centroid']`/`obs['Y_centroid']` opens
+    without anyone naming them. {} when the file cannot be inspected; the
+    adapter then says what it says.
+    """
+    from plexora.server.models.adapters import inspection as data_inspection
+
+    try:
+        names = data_inspection.coordinate_inputs(src, data_type or "anndata", table)
+    except Exception:  # noqa: BLE001 -- reported by the adapter that reads it
+        return {}
+    return data_inspection.propose_coordinates(names)
 
 
 def described_spec(spec, planned) -> DataSpec:
@@ -1676,6 +1715,7 @@ def register_anndata_datasource(
     # a path on disk can be in that state: an in-memory AnnData is one table by
     # construction, and its caller is a notebook that can answer immediately.
     deferred = None
+    coordinates_given = coordinate_source is not None or bool(obsm_key) or bool(x and y)
     if adata is None:
         from plexora.server.models.adapters import detect_data_type
 
@@ -1685,12 +1725,32 @@ def register_anndata_datasource(
             data_type = None
         if data_type:
             deferred = deferred_spec(features_path, data_type, table=table,
-                                     subset_by=subset_by)
+                                     subset_by=subset_by, subset_value=subset_value,
+                                     coordinates_given=coordinates_given)
         if deferred is not None and deferred.table:
             # The store turned out to hold exactly one table and this is only
             # the image question -- keep the answer so the modal asks one
             # question rather than two.
             table = deferred.table
+    else:
+        data_type = "anndata"
+
+    if deferred is None and coordinate_source is None:
+        # Nobody said where the cells are, so the file's own names do: a
+        # well-known obsm array, or obs columns named like positions (SCIMAP's
+        # X_centroid/Y_centroid). The same rule the import page proposes by,
+        # so a folder of samples reads its tables as one dropped file would.
+        if obsm_key:
+            coordinate_source = "obsm"
+        elif x and y:
+            coordinate_source = "obs"
+        else:
+            detected = detected_coordinates(features_path, data_type, table=table)
+            if detected.get("source") == "obsm":
+                coordinate_source, obsm_key = "obsm", detected["obsm_key"]
+            elif detected.get("source") == "obs":
+                coordinate_source = "obs"
+                x, y = detected["x_column"], detected["y_column"]
 
     spec = None if deferred is not None else anndata_spec(
         features_path, table=table, coordinate_source=coordinate_source,
