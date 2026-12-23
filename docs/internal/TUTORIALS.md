@@ -47,7 +47,7 @@ questions: ["How do I gate a marker?"]   # how users ask for it (search, Plexora
 related: [qc.quality-control]            # offered on the end card, never started by themselves
 docs: [{label: Thresholding, path: tools/thresholding}]   # path under plexoraapp.com/docs/, or url
 about:                                   # a tool's tutorial opens with this card (views/tutorialAbout.js),
-  picture: threshold                     # threshold|classifier|qc|regions|explorer|figure|video|transcripts|bins
+  picture: threshold                     # threshold|classifier|qc|regions|explorer|figure|video|transcripts|bins|licence
   purpose: "What the tool is for, in one or two sentences."   # <= 320 characters
   notes: ["A note on using it well."]   # at most 4, each <= 200 characters
 video: {youtube: Nd2Mxzo80D4, seconds: 402, start: 264, thumbnail: gating.jpg}
@@ -128,7 +128,8 @@ Core: `tool:<name>`, `sidebar`, `layer:<id>` (`__image__` for the image card), `
 `histogram`, `minimap`, `bookmarks`, `sample` (the example folder -- image, cell mask, cell table,
 markers.csv -- downloaded and unpacked into `<data>/Example data/exemplar-001/`, where the home page's Browse
 opens during a tutorial), `browse` (the home page's file browser, if it is not open), `swatch` (the
-selected channel's colour picker, open).
+selected channel's colour picker, open), `license:<connect|key|file>` (Settings > Account, with that way of
+adding a licence selected).
 
 ## The example data
 

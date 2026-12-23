@@ -374,6 +374,14 @@
             await prefetchSample();
             if (!doc().querySelector("dialog[open]")) go.click();
         },
+        /** Settings > Account, and with `connect`, `key` or `file` that way of adding a licence. */
+        async license(mode) {
+            const tab = doc().querySelector('#settings_rail [data-section="license"]');
+            if (tab && !tab.classList.contains("is-active")) tab.click();
+            const option = mode ? doc().querySelector(`.license-switch-option[data-license-mode="${mode}"]`) : null;
+            if (option && !option.classList.contains("is-active")) option.click();
+            await wait(80);
+        },
     };
 
     //: What Skip does besides moving on (a step's `skip`); a plugin's are registered with reveal().
@@ -674,6 +682,13 @@
         "settings.remotes": '#settings_rail [data-section="remotes"]',
         "settings.nodes": '#settings_rail [data-section="nodes"]',
         "settings.tutorials": '#settings_rail [data-section="tutorials"]',
+        "settings.account": '#settings_rail [data-section="license"]',
+        // Another product's licence card (a plugin draws it in #settings_license_products), and its file
+        // button (hidden once that product is licensed: then the card).
+        "settings.products": () => Array.from(doc().querySelectorAll("#settings_license_products .license-product"))
+            .find(shown) || null,
+        "settings.product-file": () => Array.from(doc().querySelectorAll("#settings_license_products .license-product .license-product-file"))
+            .find(shown) || Array.from(doc().querySelectorAll("#settings_license_products .license-product")).find(shown) || null,
     };
 
     // -- core's facts ---------------------------------------------------------------

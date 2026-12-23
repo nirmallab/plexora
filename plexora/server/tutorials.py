@@ -60,7 +60,7 @@ CORE_NAMESPACES = frozenset({"viewer", "channels", "cells", "layers", "nav", "ho
                              "import", "export", "remote", "ai", "explorer", "requirements"})
 #: What a step can open on its way in (services/tutorials.js REVEALS); a plugin may add `<plugin>.<name>`.
 CORE_REVEALS = frozenset({"tool", "sidebar", "layer", "menu", "histogram", "minimap", "bookmarks", "sample", "browse",
-                          "swatch"})
+                          "swatch", "license"})
 #: What Skip does besides moving on (services/tutorials.js SKIPS); a plugin may add `<plugin>.<name>`.
 CORE_SKIPS = frozenset({"sample"})
 COMPLETE_ON = ("click", "input", "open")
@@ -77,7 +77,7 @@ _THUMBNAIL = re.compile(r"^[a-z0-9][a-z0-9_-]*\.(jpg|jpeg|png|webp)$")
 #: two, a picture, and a few notes on using it well.
 ABOUT_KEYS = {"purpose", "notes", "picture"}
 #: The pictures views/tutorialAbout.js draws.
-PICTURES = ("threshold", "classifier", "qc", "regions", "explorer", "figure", "video", "transcripts", "bins")
+PICTURES = ("threshold", "classifier", "qc", "regions", "explorer", "figure", "video", "transcripts", "bins", "licence")
 ABOUT_PURPOSE_MAX = 320
 ABOUT_NOTE_MAX = 200
 #: How a finished tutorial ends: the tutorials list (`list`, the default) or nothing (`quiet`, a helper
