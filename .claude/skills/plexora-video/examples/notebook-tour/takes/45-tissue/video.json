@@ -1,0 +1,1 @@
+{"name": "45-tissue", "url": "@APP@/Sample_01?tool=cell_explorer", "ready": "window.__plexoraReady && window.__plexora?.viewerSidebar && [...document.querySelectorAll('button.sm-r-back')].some((b) => b.offsetParent) && document.querySelector('.cex-legend .cex-row')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

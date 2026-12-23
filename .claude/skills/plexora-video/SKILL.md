@@ -248,6 +248,10 @@ then lay the timeline on `vo/durations.json`.
   `BIOCOGNIA_SERVER` at a dead port, and film every Free -> Pro change from
   stubs that serve payloads the real code produced against
   `biocognia.testing.FakeService`. Check the real `license.json` mtimes after.
+  For a video that needs a paid tool licensed (`examples/notebook-tour`),
+  start from a copy of the real licence store: set `BIOCOGNIA_DIR` to a
+  copy in the work dir. Point `BIOCOGNIA_SERVER` at a dead port, so a
+  refresh can't rotate the real seat. Set `PLEXORA_FEATURES_URL=off`.
 - **Outside pages** (an email, a terminal, the account portal): a neutral
   scene page of our own for mail and shell, never a look-alike of a real
   product; text that comes from the real code (the platform's email
@@ -396,6 +400,21 @@ short temp path (or set `PV_ESPEAK_DATA`).
 - **Region fade-ins**: keep regions hidden with `qc.hidden` (`r:<roi_id>`)
   recomputed per frame, and wrap `overlay.drawRegion` once to scale its
   colour alpha; never click region rows (they refit the view).
+- **A ghost pointer in headed Chrome**. The real mouse, resting over the recording
+  window, sends the page trusted moves. You see stray Plotly hover labels and
+  tooltips at one fixed spot. `record.mjs` moves the window off-screen at the
+  start (`Browser.setWindowBounds`). Don't remove that move.
+- **Native `title` tooltips never film**. Only the app's `data-tooltip` shows.
+  If a take needs a tooltip that is a `title`, fix the app.
+- **A tap's click lands at `t + move + pause`**. A `wait` cue at or before
+  that moment holds the timeline before the click, and the take deadlocks.
+- **A frozen animation**. The recorder seeks CSS animations through CDP at playback rate 0. An animation it never sees stays on its first frame: once, that was a fade, and it left a white veil over a page for 6 s. `record.mjs` now finishes any finite animation that is still running a second past its own length.
+- **A cursor parked over a Plotly plot shows a hover label**. That includes a
+  dialog closing over the plot. Park the cursor in a gutter before a `wait`.
+- **SCIMAP notebook** (`examples/notebook-tour`):
+  - A press on a bar opens a drill menu, so pin a plot on its title row.
+  - Clicking a step head toggles its collapse, and that state persists.
+  - A new subset is used for analysis as soon as its editor's Done is pressed.
 - Opening a tool does a `pushState`; the recorder now tolerates
   same-document navigations and fails only on a real reload.
 

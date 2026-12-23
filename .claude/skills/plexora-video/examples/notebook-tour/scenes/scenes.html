@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of the notebook tour ("Getting around the Single-cell analysis notebook").
+       ?part=p1   the opening: the title over the three crops, then the six steps as the voice names them
+                  (narration a01-a02)
+       ?part=end  the closing line, then the logo card (narration z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style,
+     so the kit's recorder films it frame by frame like the app. The data are real (make_assets.py):
+     the three Orion crops' nuclei and every cell's position. Motion language as in the other Plexora
+     explainers: arrivals on cubic-bezier(.22,1,.36,1), departures on (.4,0,1,1), moves in-out. -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  #vig { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(1300px 820px at 50% 52%, rgba(255,255,255,0.025), rgba(0,0,0,0) 60%),
+                radial-gradient(closest-side at 50% 50%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.6) 100%); }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 104px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .head { font-size: 44px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .tag { font-size: 22px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .mute { color: #9aa4ae; }
+  .note { font-size: 30px; font-weight: 400; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; padding: 12px 22px; border: 1.5px solid rgba(233,194,90,0.7); border-radius: 10px;
+    color: #eef1f4; white-space: nowrap; background: rgba(233,194,90,0.06); }
+  .ph { font-size: 30px; white-space: nowrap; color: #dfe5ec; }
+  .ph b { font-weight: 500; color: #ff6b6b; }
+  .ph em { font-style: normal; color: #eef1f4; font-weight: 500; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 66px; font-weight: 300; letter-spacing: -0.015em; line-height: 1.3; }
+  .step { display: flex; align-items: center; gap: 16px; font-size: 38px; font-weight: 300; color: #eef1f4; white-space: nowrap; }
+  .step b { font-weight: 600; font-size: 21px; color: #0b0e13; background: #e9c25a; border-radius: 50%; width: 38px; height: 38px;
+    display: inline-flex; align-items: center; justify-content: center; }
+  .sep { width: 46px; height: 1.5px; background: rgba(233,194,90,0.55); }
+  .cap { font-size: 22px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: #9aa4ae; white-space: nowrap; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="vig"></div>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+const cx = document.getElementById("cv").getContext("2d");
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+const inout = (t, a, b, d = 0.5, o = 0.35) => dec(t, a, d) * (1 - acc(t, b, o));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+function title(lab, main) {
+  return add($(`<div class="ttl"><div class="lab"><i></i><span>${lab}</span><i></i></div><div class="main">${words(main)}</div></div>`));
+}
+function titleAt(el, t, t0, out) {
+  el.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, t0 - 0.15, 0.5)}px`; });
+  el.querySelector(".lab").style.opacity = String(dec(t, t0 - 0.1, 0.4) * (1 - acc(t, out)));
+  rise(el, t, t0, out);
+  put(el, 960, 520);
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const T = {};
+const part = new URLSearchParams(location.search).get("part") || "p1";
+const D = window.DATA;
+
+// ---- the three crops and their cells ------------------------------------------------------
+const SQ = 540, GAP = 44, Y0 = 270;                        // three squares across the frame
+const sqX = (i) => 960 - (3 * SQ + 2 * GAP) / 2 + i * (SQ + GAP);
+function crops(o, f) {
+  if (o <= 0) return;
+  cx.save();
+  for (let i = 0; i < 3; i++) {
+    const x0 = sqX(i);
+    cx.globalAlpha = o;
+    cx.drawImage(T.img[i], x0, Y0, SQ, SQ);
+    cx.strokeStyle = "rgba(255,255,255,0.08)"; cx.lineWidth = 1; cx.strokeRect(x0 + 0.5, Y0 + 0.5, SQ - 1, SQ - 1);
+    for (const [u, v, k] of D.images[i]) {
+      const e = cl((f * 1.3 - v) / 0.3);                   // the cells sweep in from the top
+      if (e <= 0) continue;
+      cx.globalAlpha = 0.85 * e * o;
+      cx.fillStyle = D.types[k].color;
+      cx.beginPath(); cx.arc(x0 + u * SQ, Y0 + v * SQ, 1.6, 0, Math.PI * 2); cx.fill();
+    }
+  }
+  cx.restore();
+}
+
+// ================================ opening ===================================
+// Timed by the voice (takes/00-intro/storyboard.js places a01 at 0.3 and a02 at 3.6):
+// "We'll open it on three colorectal cancer images, add and run a step, read the result,
+//  change how it's shown, narrow it to a subset, and save."
+const STEPS = [["Open the notebook", 4.0], ["The tools", 5.3], ["Add and run a step", 6.5],
+               ["The plot sidebar", 8.6], ["The top bar", 9.9], ["Save", 11.5]];
+const OUT = 13.6;
+function buildP1() {
+  T.ttl = title("Plexora · Single-cell analysis", "Getting around the notebook");
+  T.cap = lbl("cap", "Orion CRC · three images · 18,665 cells");
+  T.steps = STEPS.map(([w], i) => lbl("step", `<b>${i + 1}</b>${w}`));
+  T.seps = STEPS.map(() => lbl("sep", ""));
+}
+function p1(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  const out = 1 - acc(t, OUT - 0.3, 0.6);
+  const lift = mov(t, 3.3, 0.9);                       // the title rises to make room
+  // the crops sit behind the title, then fade back further behind the steps
+  crops(dec(t, 0.0, 1.2) * L(0.6, 0.18, lift) * out, mov(t, 0.2, 2.6));
+  put(T.ttl, 960, 520 - 250 * lift, { o: out });
+  T.ttl.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.15, 0.5)}px`; });
+  T.ttl.querySelector(".lab").style.opacity = String(dec(t, 0.2, 0.4) * out);
+  rise(T.ttl, t, 0.3);
+  put(T.cap, 960, 990, { o: dec(t, 1.4, 0.6) * (1 - lift) });
+  // two rows of three
+  const G = 110;
+  [[0, 3], [3, 6]].forEach(([a, b], r) => {
+    const row = T.steps.slice(a, b), W = row.map((s) => s.offsetWidth);
+    let x = 960 - (W.reduce((p, q) => p + q, 0) + G * (W.length - 1)) / 2;
+    row.forEach((s, j) => {
+      const i = a + j, e = dec(t, STEPS[i][1], 0.5), y = 520 + r * 140;
+      put(s, x, y + (1 - e) * 14, { o: e * out, ax: 0, ay: 0.5 });
+      const sep = T.seps[i];
+      if (j < row.length - 1) put(sep, x + W[j] + G / 2, y, { o: dec(t, STEPS[i + 1][1] - 0.15, 0.4) * out });
+      else sep.style.opacity = "0";
+      x += W[j] + G;
+    });
+  });
+}
+
+// ================================ end ===================================
+// z01 at 0.4: "Pick a tool, run it, read it, and save."
+function buildEnd() {
+  T.l1 = lbl("line2", words("Pick a tool, run it, read it, and save."));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  crops(dec(t, 0, 0.6) * 0.16 * (1 - acc(t, 3.6, 0.6)), 1);
+  put(T.l1, 960, 520); rise(T.l1, t, 0.4, 3.8);
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 4.5, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 4.7);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 5.4, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 5.65);
+}
+
+const B = { p1: buildP1, end: buildEnd }[part], R = { p1, end }[part];
+T.img = [1, 2, 3].map((i) => { const im = new Image(); im.src = `${A}tissue_${i}.jpg`; return im; });
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images, ...T.img].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+window.SCENE_LEN = { p1: 14.2, end: 10.0 }[part];
+</script>
+</body></html>

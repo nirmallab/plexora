@@ -1,0 +1,1 @@
+{"name": "20-tools", "url": "@APP@/plugins/scimap/notebook/@NB@", "ready": "new Promise((r) => { const f = () => (document.readyState === 'complete' && window.__scimap && document.querySelector('button.sm-tool[data-tool=cluster]')) ? r() : setTimeout(f, 100); f(); })", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

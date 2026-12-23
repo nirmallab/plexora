@@ -52,6 +52,16 @@ const context = await browser.newContext({
   ...(CFG.storage && fs.existsSync(CFG.storage) ? { storageState: CFG.storage } : {}),
 });
 const page = await context.newPage();
+// The window is a real one (headless: false), so the desk's own mouse pointer, resting over it,
+// sends the page a mouse move of its own after each of ours: a plot's hover label or a tooltip
+// then shows where nobody pointed. Push the window off to the screen's far corner (macOS keeps a
+// sliver of it on screen); the viewport is emulated, so the frames do not change.
+try {
+  const cdpw = await context.newCDPSession(page);
+  const { windowId } = await cdpw.send("Browser.getWindowForTarget");
+  await cdpw.send("Browser.setWindowBounds", { windowId, bounds: { left: 20000, top: 20000 } });
+  await cdpw.detach();
+} catch (e) { console.log("window not moved:", e.message); }
 page.on("pageerror", (e) => console.log("PAGEERR", e.message));
 page.on("console", (m) => { if (m.type() === "error" || /^pv[: ]/.test(m.text())) console.log("CONSOLE", m.text().slice(0, 300)); });
 
@@ -192,6 +202,19 @@ for (let n = 0; n <= TO; n++) {
   if (!capture) continue;
   const p = await page.evaluate(() => window.__promo.probe(true));
   await seekAnimations();
+  // A safety net. Now and then an animation is never seeked: its start event is missed, or one
+  // failed seek dropped it. The playback rate is 0, so it freezes on its first frame. Once, a fade
+  // froze that way and left a white veil over the notebook for 6 s.
+  // Finish any finite animation still running a second past its own length (virtual time).
+  await page.evaluate((now) => {
+    const seen = (window.__pvSeen ||= new WeakMap());
+    for (const a of document.getAnimations()) {
+      const end = a.effect?.getComputedTiming?.().endTime;
+      if (!Number.isFinite(end) || a.playState === "finished") continue;
+      if (!seen.has(a)) { seen.set(a, now); continue; }
+      if (now - seen.get(a) > end + 1000) { try { a.finish(); } catch (e) { /* idle animation */ } }
+    }
+  }, vt);
   // the screen camera: a crop of the page, scaled to the output by ffmpeg
   const [cx, cy, z] = fx.scam || [960, 540, 1];
   const w = 1920 / z, h = 1080 / z, q = 1 / DSF;
