@@ -83,6 +83,7 @@ window.ScimapFigures = (function () {
         if (legend) groupLegend(node, div, legend);
         if (states) stateControl(node, div, states, Plotly);
         fitAspect(div, host);
+        await hugMatrix(div).catch(() => {});
         if (typeof ResizeObserver === "function") {
             // plotly follows the window, not its column: a sidebar opening or
             // closing, a view going full screen, a view added beside it all
@@ -263,6 +264,26 @@ window.ScimapFigures = (function () {
         window.Plotly.relayout(div, { height });
     }
 
+    // A square matrix (server figures.restyle `smSquare`: square cells, its x domain shrunk to them from the
+    // left): its colour bar sits just right of the cells, not at the far edge of the row with a band of nothing
+    // between. The domain plotly settles on depends on the width, so this runs after every draw and refit;
+    // moving the bar changes the margin it pushed, so it is placed again once that has settled.
+    async function hugMatrix(div) {
+        const meta = div && div.layout && div.layout.meta;
+        if (!meta || !meta.smSquare || !window.Plotly || !div.isConnected) return;
+        const index = (div.data || []).findIndex((t) => t.type === "heatmap" && t.showscale !== false && t.colorbar);
+        if (index < 0) return;
+        for (let i = 0; i < 3; i += 1) {
+            const fl = div._fullLayout;
+            const size = fl && fl._size;
+            if (!size || size.w < 50 || !fl.xaxis || !fl.xaxis.domain) return;
+            const x = Math.min(1.02, fl.xaxis.domain[1] + 14 / size.w);
+            const now = (div.data[index].colorbar || {}).x;
+            if (typeof now === "number" && Math.abs(now - x) < 0.004) return;
+            await window.Plotly.restyle(div, { "colorbar.x": x, "colorbar.xanchor": "left" }, [index]);
+        }
+    }
+
     // Fill the width the plot has now, then fit a map's height to it.
     function refit(div) {
         if (!window.Plotly || !div || !div.isConnected || !div._fullLayout) return Promise.resolve();
@@ -273,7 +294,7 @@ window.ScimapFigures = (function () {
         // been set (a map's fitted height, a full-screen view).
         const go = width > 50 && Math.abs(width - div._fullLayout.width) >= 3
             ? window.Plotly.relayout(div, { width }) : Promise.resolve();
-        return Promise.resolve(go).then(() => fitAspect(div, host)).catch(() => {});
+        return Promise.resolve(go).then(() => fitAspect(div, host)).then(() => hugMatrix(div)).catch(() => {});
     }
 
     function forget(prefix) {

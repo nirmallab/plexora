@@ -206,7 +206,9 @@ window.ScimapFollow = (function () {
      * rows that need attention, what was found and the next step.
      */
     function summary(ctx) {
-        const view = ctx.view || {};
+        // The page's view as it is now: `ctx.view` is the one the context was made with, and a run that
+        // finished since (a new current version) left "Found so far" on the old result.
+        const view = (ctx.ws && ctx.ws.view) || ctx.view || {};
         const nb = (ctx.notebook && ctx.notebook()) || view.notebook || { cells: [] };
         const work = (ctx.working && ctx.working()) || view.working || {};
         const Flow = window.ScimapWorkflow;

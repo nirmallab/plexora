@@ -387,6 +387,9 @@ window.ScimapSubsetSheet = (function () {
         }
         function afterChange(repaintCard) {
             draw();
+            // The panel's header names the subset it edits: a rename on the card or in the tree reaches it.
+            const open = S.browser && S.sel ? find(S.sel) : null;
+            if (open && S.browser.setTitle) S.browser.setTitle(open.name);
             if (repaintCard) paintCard();
             paintHead();
             evaluateSoon();
@@ -645,7 +648,7 @@ window.ScimapSubsetSheet = (function () {
                 if (S.closed || S.sel !== id) return;
                 const fields = fieldsFor(id);
                 S.browser = window.ScimapSubsetBrowser.open(body, {
-                    title: n.name, parentName: parent ? parent.name : "All cells", fields, gated: gated(), tab: tabName, add,
+                    title: (find(id) || n).name, parentName: parent ? parent.name : "All cells", fields, gated: gated(), tab: tabName, add,
                     filter: { group, onChange: (g) => { const expr = F().toExpr(g); change(() => { find(id).expr = expr; }); } },
                     markers: { selected: keptOf(id) || fields.markers,
                         onChange: (list) => change(() => { const x = find(id); if (!list) delete x.markers; else x.markers = list; }) },

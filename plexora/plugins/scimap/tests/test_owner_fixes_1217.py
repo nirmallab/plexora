@@ -200,7 +200,8 @@ const pending = { id: "d_c1", name: "Tumour", cell_id: "c1" };
 const subset = { id: "c1", tool: "subset", run: { status: "running" }, data_id: "main" };
 const umap = { id: "u1", tool: "umap", data_id: "main" };
 const ws = (selected) => ({ view: { data: [{ id: "main", name: "All cells", kind: "main" }], notebook: { data_pending: pending, data_current: "main",
-    cells: [subset, umap] } }, selectedId: selected, dataCurrent: "d_c1", dataById: W.dataById, selectedStepForData: W.selectedStepForData });
+    cells: [subset, umap] } }, selectedId: selected, dataCurrent: "d_c1", dataById: W.dataById, selectedStepForData: W.selectedStepForData,
+    madeByStep: W.madeByStep });
 const name = (x) => { const e = W.dataEntry.call(x); return e && [e.name, Boolean(e.building)]; };
 process.stdout.write(JSON.stringify({ none: name(ws(null)), subsetStep: name(ws("c1")), other: name(ws("u1")) }));
 """

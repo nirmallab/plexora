@@ -1454,7 +1454,11 @@ def run_label(tool_id, name) -> str:
 
 def describe(shortcuts=False) -> list:
     """The catalogue in sidebar order. `shortcuts`: the page's rows that open
-    another tool's step on one view (SHORTCUTS), with `opens` and `view`."""
+    another tool's step on one view (SHORTCUTS), with `opens` and `view`.
+    `plots`: the tool's result has views in the plot sidebar (views.CATALOGUE
+    by its family), so a folded step says where they are, not "no plots"."""
+    from plexora.plugins.scimap.server import views
+
     out = []
     for key, title, ids in CATEGORIES:
         rows = []
@@ -1462,6 +1466,7 @@ def describe(shortcuts=False) -> list:
             if i in TOOLS:
                 rows.append({"id": i, **{k: v for k, v in TOOLS[i].items()},
                              "run_label": run_label(i, TOOLS[i].get("name")),
+                             "plots": bool(views.CATALOGUE.get(views.FAMILY.get(i))),
                              **({"card": dict(CARDS[i])} if i in CARDS else {})})
             elif shortcuts:
                 rows.append({"id": i, "fields": [], **SHORTCUTS[i]})

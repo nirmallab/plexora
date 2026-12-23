@@ -633,6 +633,12 @@ window.ScimapSubsetBrowser = (function () {
             close: shut, el: panel,
             /** The subset's count, from the sheet's counts: the footer's line. */
             setCount(text) { count.textContent = text || ""; },
+            /** The subset's name, renamed on the card or in the tree while the panel is open: its header. */
+            setTitle(text) {
+                const name = text || "Subset";
+                if (title.textContent !== name) title.textContent = name;
+                panel.setAttribute("aria-label", "Edit " + name);
+            },
             /** Open a condition of the card for setting again. */
             edit(row) { if (editor) { setTab("cells"); } },
         };

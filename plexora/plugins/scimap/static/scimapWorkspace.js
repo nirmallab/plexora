@@ -513,7 +513,7 @@ window.ScimapWorkspace = (function () {
                         { menu: true, disabled: !ready, className: shown && shown.building ? "is-data.is-building" : "is-data",
                             aria: "Data: " + (shown ? shown.name : "All cells") + (shown && shown.building ? ", being made" : ""),
                             tip: shown && shown.building ? shown.name + " is being made; it is the data in use"
-                                : this.selectedStepForData() ? "The data the selected step works on" : "The data new steps start on" }),
+                                : this.dataPickerStep() ? "The data the selected step works on" : "The data new steps start on" }),
                     h("span.sm-tbar-rule", { "aria-hidden": "true" }),
                     tbtn("View data", "fileTable", (e) => this.openDataView(e.currentTarget), { disabled: !ready, guide: "tool:dataview",
                         tip: "Look through the data's tables" }),
@@ -573,19 +573,33 @@ window.ScimapWorkspace = (function () {
             return cell && cell.tool !== "prepare" ? cell : null;
         }
 
+        /** The data a Subset step made, or is making since it was chosen for analysis; null for any other step. */
+        madeByStep(cell) {
+            if (!cell || cell.tool !== "subset") return null;
+            if (cell.run && cell.run.status === "done") return ((cell.run.effective || {}).data || {}).id || null;
+            const pending = this.view.notebook.data_pending;
+            return pending && pending.cell_id === cell.id ? pending.id : null;
+        }
+
+        /** The step whose data the top bar's picker sets, or null when it sets the data new steps start on.
+         *  A Subset step that made data puts that data in the top bar, so its picker is the data new steps
+         *  start on, the subset listed and ticked; what the subset is made from is on the step's own chip. */
+        dataPickerStep() {
+            const cell = this.selectedStepForData();
+            return cell && !this.madeByStep(cell) ? cell : null;
+        }
+
         /** The data object the top bar reports: the selected step's, else the one new steps start on. */
         dataEntry() {
             const data = this.view.data || [];
             const cell = this.selectedStepForData();
-            const pending = this.view.notebook.data_pending;
             // A finished Subset reports the data it made, so the top bar switches to it; one chosen for
-            // analysis and still being made reports it already.
-            let made = null;
-            if (cell && cell.tool === "subset") {
-                if (cell.run && cell.run.status === "done") made = ((cell.run.effective || {}).data || {}).id;
-                else if (pending && pending.cell_id === cell.id) made = pending.id;
-            }
-            const id = made || (cell ? (cell.data_id || "main") : (this.dataCurrent || this.view.notebook.data_current || "main"));
+            // analysis and still being made reports it already. Other data picked in the top bar since
+            // (`dataPickedOver`) is then the data new steps start on, and the top bar says so.
+            const made = this.madeByStep(cell);
+            const current = this.dataCurrent || this.view.notebook.data_current || "main";
+            const id = made ? (this.dataPickedOver === cell.id ? current : made)
+                : (cell ? (cell.data_id || "main") : current);
             return this.dataById(id) || data.find((d) => d.id === "main") || null;
         }
 
@@ -633,7 +647,8 @@ window.ScimapWorkspace = (function () {
         /** The data picker: switches the selected step's data, or the data new steps start on. */
         pickData(anchor) {
             const data = (this.view.data || []).filter((d) => !d.missing);
-            const cell = this.selectedStepForData();
+            const cell = this.dataPickerStep();
+            const subset = cell ? null : this.selectedStepForData();
             const own = cell && cell.tool === "subset" ? "d_" + cell.id : null;
             const shown = this.dataEntry();
             const F = window.ScimapFormat;
@@ -646,7 +661,11 @@ window.ScimapWorkspace = (function () {
                 onChange: async (id) => {
                     this.dataCurrent = id;
                     if (cell) await this.op({ op: "set_data", id: cell.id, data_id: id });
-                    else this.paintHeader();
+                    else {
+                        // A selected Subset step's own data no longer speaks for the top bar: the pick does.
+                        if (subset) this.dataPickedOver = subset.id;
+                        this.paintHeader();
+                    }
                 },
             });
         }
@@ -1702,10 +1721,15 @@ window.ScimapWorkspace = (function () {
                     this.select(id);
                     this.focusCell(id, true);
                 },
+                // The sidebar's Open step: a folded step unfolds and draws its plots, which the sidebar then shows.
+                openStep: (id) => {
+                    const cell = this.view.notebook.cells.find((c) => c.id === id);
+                    if (cell && cell.collapsed) this.op({ op: "set_collapsed", id, collapsed: false });
+                },
                 // The sidebar's summary: the top bar's data picker, letting go of a pin, its Next.
                 dataEntry: () => this.dataEntry(),
                 pickData: (anchor) => this.pickData(anchor),
-                dataTip: () => (this.selectedStepForData() ? "The data the selected step works on" : "The data new steps start on"),
+                dataTip: () => (this.dataPickerStep() ? "The data the selected step works on" : "The data new steps start on"),
                 unpin: () => this.follow && this.follow.unpin(),
                 goNext: (next) => {
                     if (next.kind === "stage" && Flow) Flow.open(this, next.id);
@@ -2264,6 +2288,7 @@ window.ScimapWorkspace = (function () {
                 const first = this.serverCurrent === undefined;
                 this.serverCurrent = server;
                 this.dataCurrent = server;
+                this.dataPickedOver = null;
                 // Said, not only switched: the top bar's data changes under the person's eyes.
                 const entry = this.dataById(server);
                 const quiet = this.quietDataSwitch === server;

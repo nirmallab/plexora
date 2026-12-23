@@ -188,7 +188,10 @@ def test_sidebar_details_that_read_wrong():
     assert "sm-insp-step-n" not in inspector
     # A finished step with no plot does not say it has not run.
     card = inspector[inspector.index("        stepCard(cell) {"):inspector.index("        closeButton() {")]
-    assert 'cell.state === "done" ? "This step has no plots."' in card
+    assert 'cell.state === "done" ? doneNote(tool, cell)' in card
+    # Only a tool whose result has no views says it has no plots; a folded one says where they are (2026-12-23).
+    note = inspector[inspector.index("function doneNote(tool, cell)"):inspector.index("    function readWidth()")]
+    assert 'return "This step has no plots."' in note and "Its plots show here when the step is open." in note
     # Reset view folds to its icon in the default sidebar, so Figure Builder keeps its words inside its border.
     css = (STATIC / "scimap.css").read_text(encoding="utf-8")
     assert ".sm-insp-reset.is-view-reset > span:not(.sm-ic)" in css and "is-view-reset" in inspector

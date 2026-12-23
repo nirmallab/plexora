@@ -40,6 +40,13 @@ window.ScimapInspector = (function () {
     // C1: the step-state words are scimapKit.js's one table.
     const stateWord = (cell) => window.ScimapKit.stateWord(cell.state, cell);
 
+    /** A done step in view with no plot drawn: a tool whose result has views (`tool.plots`, server
+     *  tools.describe) draws them when the step is open; only a tool without any has "no plots". */
+    function doneNote(tool, cell) {
+        if (!tool || !tool.plots) return "This step has no plots.";
+        return cell.collapsed ? "Its plots show here when the step is open." : "Its plots show here once they are drawn.";
+    }
+
     // Card names short enough for a card; the tooltip holds the full one.
     const SHORT = { grouped: "By sample column", where: "Where each is", binary: "More or less", similarity: "Similarity",
         correlation: "Correlation", holds: "Composition", radii: "Across radii", voronoi: "Voronoi" };
@@ -325,6 +332,7 @@ window.ScimapInspector = (function () {
             const foot = h("div.sm-insp-foot", null,
                 this.ctx.guideButton ? this.ctx.guideButton(true) : null,
                 h("span.sm-spacer"),
+                this.openStepButton(cell),
                 this.stepAction(cell));
             this.frame([h("span.sm-insp-eyebrow", null, "Step " + String(this.ctx.index(cell.id)).padStart(2, "0")),
                 h("strong", null, tool.name)], this.body, foot);
@@ -364,8 +372,17 @@ window.ScimapInspector = (function () {
                 tool.summary ? h("p", null, tool.summary) : null,
                 rows.length ? h("div.sm-insp-settings", null, rows) : null,
                 gate ? null : h("p.sm-insp-stepcard-note", null, running ? "Its views show here when it finishes."
-                    : cell.state === "done" ? "This step has no plots."
+                    : cell.state === "done" ? doneNote(tool, cell)
                         : "Its views show here once it has run."));
+        }
+
+        /** A done step whose plots are not drawn: folded, its plots show here once it is open (a UMAP folded by
+         *  Collapse all said "no plots"). `Open step` unfolds it. */
+        openStepButton(cell) {
+            const tool = this.ctx.tools[cell.tool] || {};
+            if (cell.state !== "done" || !cell.collapsed || !tool.plots || !this.ctx.openStep) return null;
+            return h("button.sm-insp-fb", { type: "button", onclick: () => this.ctx.openStep(cell.id) },
+                icon("expand", "sm"), h("span", null, "Open step"));
         }
 
         closeButton() {
