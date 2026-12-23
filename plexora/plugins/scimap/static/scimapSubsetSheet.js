@@ -111,7 +111,7 @@ window.ScimapSubsetSheet = (function () {
                 if (S.sel) { select(null); return true; }
                 return false;
             },
-            onClose: () => { if (S.browser) S.browser.close(); flush(); S.closed = true; clearInterval(poll); keep(nbId, null); },
+            onClose: () => { cancelReopen(); if (S.browser) S.browser.close(); flush(); S.closed = true; clearInterval(poll); keep(nbId, null); },
             onClosed: () => { if (map) map.destroy(); open_ = null; ws.apply(ws.view); },
         });
 
@@ -129,7 +129,7 @@ window.ScimapSubsetSheet = (function () {
             });
         const canvasSel = d3.select(canvas).call(zoom).on("dblclick.zoom", null);
         canvas.addEventListener("click", (e) => { if (!e.target.closest(".sb-node") && !dragging) select(null); });
-        let lastPos = {}, dragging = false, renaming = null, arrive = sheet.grew ? 200 : 0;
+        let lastPos = {}, dragging = false, renaming = null, arrive = sheet.grew ? 200 : 0, reopen = 0;
 
         const curve = (s, t) => {
             const x1 = s.x + NODE_W / 2, y1 = s.y + NODE_H, x2 = t.x + NODE_W / 2, y2 = t.y, ym = (y1 + y2) / 2;
@@ -632,22 +632,35 @@ window.ScimapSubsetSheet = (function () {
                     own ? h("button.sb-link", { type: "button", onclick: () => guard(n.id, () => change(() => { delete find(n.id).markers; })) }, "Keep all") : null));
         }
 
+        /** The panel the sheet reopens on its own (a reload, a step card) gives way to anything the user does first. */
+        function cancelReopen() { clearTimeout(reopen); reopen = 0; }
+
         /** Edit a subset in the panel: its cells and its markers. A subset steps work on asks first. */
         function editNode(id, tabName, add) {
             const n = find(id);
             if (!n || n.system) return;
+            cancelReopen();
             guard(id, () => openPanel(id, tabName, add));
         }
 
+        // One panel at a time: each open is numbered and only the latest one asked for opens (its fields may
+        // load after a later open's). `asked` is that latest open; a panel it replaces on the same subset hands
+        // its part over (a subset made here is still dropped if left empty, still used once it has a filter).
+        let panelSeq = 0, asked = null;
         function openPanel(id, tabName, add) {
+            cancelReopen();
+            if (asked && asked.id === id && asked.add) add = true;
+            const seq = ++panelSeq;
+            asked = { seq, id, add };
             if (S.browser) S.browser.close();
             const n = find(id);
             const parent = n.parent ? find(n.parent) : null;
             const group = F().fromExpr(n.expr);
             loadFields(baseOf(id)).then(() => {
-                if (S.closed || S.sel !== id) return;
+                if (S.closed || S.sel !== id || seq !== panelSeq) return;
+                if (S.browser) S.browser.close();
                 const fields = fieldsFor(id);
-                S.browser = window.ScimapSubsetBrowser.open(body, {
+                const browser = S.browser = window.ScimapSubsetBrowser.open(body, {
                     title: (find(id) || n).name, parentName: parent ? parent.name : "All cells", fields, gated: gated(), tab: tabName, add,
                     filter: { group, onChange: (g) => { const expr = F().toExpr(g); change(() => { find(id).expr = expr; }); } },
                     markers: { selected: keptOf(id) || fields.markers,
@@ -663,13 +676,18 @@ window.ScimapSubsetSheet = (function () {
                     drawOnMap: (row, after) => drawShape(row, after),
                     onTab: (t) => remember(t),
                     onClose: () => {
-                        S.browser = null;
+                        // It closes after its fade: a panel opened meanwhile stays the sheet's.
+                        if (S.browser === browser) S.browser = null;
+                        const latest = seq === panelSeq;
+                        if (latest) asked = null;
+                        // Replaced by a panel on the same subset: that one carries on.
+                        if (!latest && asked && asked.id === id) return;
                         // A subset made here and left with nothing of its own is not made at all.
                         const x = find(id);
                         if (add && x && !x.expr && !Array.isArray(x.markers) && !S.closed) discard(id);
                         // One made and given a filter is used for analysis as it is made: no second confirmation.
                         else if (add && x && x.expr && !x.cell) use(id, { stay: true });
-                        if (!S.closed) remember(null);
+                        if (!S.closed && latest) remember(null);
                     },
                 });
                 S.browser.setCount(countLine(id));
@@ -784,6 +802,7 @@ window.ScimapSubsetSheet = (function () {
         function select(id) {
             if (id === ROOT) id = null;
             if (S.sel === id) return;
+            cancelReopen();
             S.sel = id;
             try { localStorage.setItem(LAST_NODE + nbId, id || ""); } catch (_) { /* private mode */ }
             draw();
@@ -1064,7 +1083,10 @@ window.ScimapSubsetSheet = (function () {
         requestAnimationFrame(() => { fit(false); evaluate(); });
         // Opened onto a subset steps work on (from its step card): it asks before editing.
         // Opened on a subset (its step card, a reload): its panel opens too, on the part it was on.
-        if (S.sel && !(find(S.sel) || {}).system) setTimeout(() => { if (!S.closed && S.sel) editNode(S.sel, o.panel || "cells"); }, 500);
+        // Only if the user has not opened, chosen or closed anything first (cancelReopen).
+        if (S.sel && !(find(S.sel) || {}).system) {
+            reopen = setTimeout(() => { reopen = 0; if (!S.closed && S.sel) editNode(S.sel, o.panel || "cells"); }, 500);
+        }
         remember(null);
         return api;
     }

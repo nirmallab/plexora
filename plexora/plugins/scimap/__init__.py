@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261223_tour_glitches"
+VERSION = "20261223_subset_panel_race"
 
 
 def _blueprint():
