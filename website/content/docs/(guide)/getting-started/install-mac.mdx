@@ -1,0 +1,85 @@
+---
+title: "Install on macOS"
+description: "Download the Plexora disk image for macOS, drag Plexora into Applications and open it the first time with Open Anyway."
+aliases: ["mac", "macos", "dmg", "gatekeeper", "open anyway", "not opened", "apple could not verify", "privacy & security", "unidentified developer"]
+---
+
+Plexora for macOS comes as a disk image (`.dmg`). It needs macOS 12 or later on a Mac with Apple silicon (M1 or newer); Intel Macs are not supported.
+
+<InstallerDownload os="macOS" />
+
+## How to use it
+
+<Steps>
+<Step>
+### Open the disk image
+
+When the download finishes, open `Plexora-<version>-macos-arm64.dmg` from your browser's downloads list or your **Downloads** folder. macOS shows the licence agreement first: read it and choose **Agree**.
+
+<Media src="/media/getting-started/macos-dmg-licence.webp" alt="The Plexora licence agreement shown when the disk image opens, with the Agree button" width={646} height={466} native highlights={[{ x: 566, y: 423, w: 60, h: 27 }]} />
+</Step>
+<Step>
+### Drag Plexora into Applications
+
+A window opens with **Plexora.app** and a shortcut to your **Applications** folder. Drag **Plexora.app** onto **Applications** and wait for the copy to finish.
+
+<Media src="/media/getting-started/macos-dmg-window.webp" alt="The Plexora disk image window, with Plexora.app and the Applications folder" width={360} height={150} native highlights={[{ x: 227, y: 47, w: 76, h: 72, label: 1 }, { x: 55, y: 47, w: 80, h: 72, label: 2 }]} />
+</Step>
+<Step>
+### Open Plexora
+
+Open your **Applications** folder and double-click **Plexora**. Plexora is not notarized by Apple yet, so the first time macOS refuses with **"Plexora.app" Not Opened**. Choose **Done**, not **Move to Trash**.
+
+<Media src="/media/getting-started/macos-not-opened.webp" alt="Plexora.app Not Opened: Apple could not verify it is free of malware, with Move to Trash and Done buttons" width={260} height={284} native highlights={[{ x: 16, y: 240, w: 228, h: 28 }]} />
+</Step>
+<Step>
+### Allow it in Privacy & Security
+
+Open **Apple menu › System Settings › Privacy & Security** and scroll down to **Security**. Next to **"Plexora.app" was blocked to protect your Mac**, choose **Open Anyway**. The button is there for about an hour after you tried to open Plexora; if it is gone, open Plexora again and come back.
+
+<Media src="/media/getting-started/macos-privacy-open-anyway.webp" alt="The Security section of Privacy & Security in System Settings, with Plexora.app was blocked to protect your Mac and an Open Anyway button" width={723} height={430} native highlights={[{ x: 586, y: 160, w: 107, h: 24 }]} />
+</Step>
+<Step>
+### Confirm
+
+macOS asks once more. Choose **Open Anyway**, then confirm with Touch ID, or choose **Use Password…** and type your Mac's password.
+
+<div className="grid gap-x-4 sm:grid-cols-2">
+<Media src="/media/getting-started/macos-open-anyway-confirm.webp" alt="Open Plexora.app?, with Move to Trash, Open Anyway and Done buttons" width={260} height={350} native caption="1. Choose Open Anyway" highlights={[{ x: 16, y: 273, w: 228, h: 28, label: 1 }]} />
+<Media src="/media/getting-started/macos-open-anyway-authenticate.webp" alt="Privacy & Security asking for Touch ID or an administrator's password" width={260} height={338} native caption="2. Then Touch ID or your password" highlights={[{ x: 16, y: 260, w: 228, h: 28, label: 2 }]} />
+</div>
+
+<Callout type="warn" title="Check where the file came from">
+Choose **Open Anyway** only for a Plexora you downloaded from this site. If the file, or where you got it, looks unfamiliar, choose **Move to Trash**.
+</Callout>
+</Step>
+<Step>
+### Start using Plexora
+
+Plexora opens on its home screen; continue with [Your first image](/docs/getting-started/first-image). macOS remembers your choice, so from now on Plexora opens like any other app.
+</Step>
+</Steps>
+
+## From the command line
+
+This is an alternative to the Privacy & Security steps above; you do not need both. After dragging Plexora into Applications, run this once in **Terminal**, then open Plexora normally:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Plexora.app
+```
+
+## Tips
+
+- On macOS 14 and earlier the first message reads **"Plexora" can't be opened because Apple cannot check it for malicious software**. Choose **OK**, then use **Open Anyway** in **Privacy & Security** as above, or Control-click Plexora in Applications and choose **Open**.
+- Later, open Plexora from **Launchpad**, **Spotlight** (⌘ Space, then type Plexora) or the Dock.
+- When Plexora is in Applications, eject the disk image: choose the eject button next to **Plexora** in the Finder sidebar. You can then delete the `.dmg`.
+- **Plexora › Check for Updates…** checks for a newer release.
+- To remove Plexora, drag it from **Applications** to the Trash.
+
+## Related
+
+<Cards>
+<Card title="Install the app" href="/docs/getting-started/installation" description="Installers for macOS, Windows and Linux." />
+<Card title="Your first image" href="/docs/getting-started/first-image" description="Open an image and add a mask and a cell table." />
+<Card title="Troubleshooting" href="/docs/help/troubleshooting" description="If the app will not install or open." />
+</Cards>

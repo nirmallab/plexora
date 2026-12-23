@@ -536,6 +536,16 @@ export const SHOTS = [
     { name: "getting-started/windows-setup-location", manual: true },
     { name: "getting-started/windows-setup-installing", manual: true },
     { name: "getting-started/windows-setup-finish", manual: true },
+    // macOS's own windows: the disk image and Gatekeeper, captured by window
+    // (screencapture -o -l) on macOS 26 at 2x; the page sizes them in points.
+    // The Privacy & Security shot is cropped to the Security section, below
+    // the account rows; the dmg window to its two icons.
+    { name: "getting-started/macos-dmg-licence", manual: true },
+    { name: "getting-started/macos-dmg-window", manual: true },
+    { name: "getting-started/macos-not-opened", manual: true },
+    { name: "getting-started/macos-privacy-open-anyway", manual: true },
+    { name: "getting-started/macos-open-anyway-confirm", manual: true },
+    { name: "getting-started/macos-open-anyway-authenticate", manual: true },
     { name: "home/explore-python", url: "/open_project", steps: [...QUIET] },    // Single-cell analysis, on Orion CRC (tools/docs/analysis_setup.py).
     { name: "analysis/notebook", url: NOTEBOOK, steps: NB_UMAP, after: 1500, limit: 8000 },
     { name: "home/analysis", url: NOTEBOOK, steps: NB_UMAP, after: 1500, limit: 8000 },

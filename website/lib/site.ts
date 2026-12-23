@@ -47,7 +47,13 @@ export type Download = {
 };
 
 export const downloads: Download[] = [
-  { key: 'macos_arm64', os: 'macOS', label: 'Download .dmg', requirement: 'macOS 12 or later, Apple silicon' },
+  {
+    key: 'macos_arm64',
+    os: 'macOS',
+    label: 'Download .dmg',
+    requirement: 'macOS 12 or later, Apple silicon',
+    guide: '/docs/getting-started/install-mac',
+  },
   {
     key: 'windows_x64',
     os: 'Windows',
