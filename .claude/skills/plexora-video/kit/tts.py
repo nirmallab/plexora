@@ -19,8 +19,9 @@ def espeak_data():
         return os.environ["PV_ESPEAK_DATA"]
     import espeakng_loader
     short = os.path.join(tempfile.gettempdir(), "pv-espeak-data")
-    if not os.path.isdir(short):
-        shutil.copytree(espeakng_loader.get_data_path(), short)
+    # macOS empties old temp folders file by file: a folder without phontab is filled again
+    if not os.path.exists(os.path.join(short, "phontab")):
+        shutil.copytree(espeakng_loader.get_data_path(), short, dirs_exist_ok=True)
     return short
 
 

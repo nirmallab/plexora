@@ -50,13 +50,13 @@ rec() {   # one recording of a take; its full output goes to takes/<take>.log
   bash "$X/stage_take.sh" "$W" "$1"
   (cd "$W" && node record.mjs --config "takes/$1/video.json" --dsf $DSF --preview $PREV) > "$W/takes/$1.log" 2>&1 || true
   grep -E "held|done|Error|PAGEERR|not settled" "$W/takes/$1.log" | head -20 || true
-  [ -f "$W/takes/$1/out/$1-1080p.mp4" ] || { echo "take $1 failed (takes/$1.log)"; exit 1; }
+  grep -q "^done " "$W/takes/$1.log" || { echo "take $1 failed (takes/$1.log)"; exit 1; }
 }
 prep() { (cd "$W" && node prep.mjs "$@"); }
 
 SCENET=(00-intro 45-kb 80-compare 90-end)
-APPT=(10-add 15-why 20-batch 25-mixed 30-cluster 35-resolution 50-check 60-name 65-saved 70-tissue 75-umap)
-ORDER=(00-intro 10-add 15-why 20-batch 25-mixed 30-cluster 35-resolution 45-kb 50-check 60-name 65-saved 70-tissue 75-umap
+APPT=(10-add 15-why 20-batch 25-mixed 30-cluster 35-markers 40-tree 50-check 55-merge 60-name 65-saved 70-tissue 75-umap)
+ORDER=(00-intro 10-add 15-why 20-batch 25-mixed 30-cluster 35-markers 40-tree 45-kb 50-check 55-merge 60-name 65-saved 70-tissue 75-umap
        80-compare 90-end)
 load() { bash "$X/snap.sh" load "$W" "$1" | tail -1; }
 before() {
@@ -66,9 +66,11 @@ before() {
     20-batch) load A1; prep fold skin cluster ;;
     25-mixed) load B1; prep fold skin batch ;;
     30-cluster) load B1; prep fold skin cluster ;;
-    35-resolution) load C06; prep fold skin cluster ;;
-    50-check|60-name) load C10; prep fold skin cluster ;;
-    65-saved) load D; prep colors skin leiden_r1_harmony_imageid_CD45_CD3_named colors.json; prep fold skin name_groups ;;
+    35-markers|50-check) load C13; prep fold skin cluster ;;
+    40-tree) load V; prep fold skin cluster ;;
+    55-merge) load M; prep fold skin cluster ;;
+    60-name) load M2; prep fold skin name_groups ;;
+    65-saved) load D; prep colors skin named colors.json; prep fold skin name_groups ;;
     70-tissue) load N; prep fold skin name_groups; prep tissue skin name_groups ;;
     75-umap) load N; prep fold skin umap ;;
   esac
@@ -79,7 +81,7 @@ if [ ${#ONLY[@]} -gt 0 ]; then
   for t in "${ONLY[@]}"; do is_app "$t" && before "$t"; rec "$t"; done
 else
   if [ -z "$FROM" ]; then
-    [ -d "$D/Skin" ] || PLEXORA_DEMO_DIR="$D" bash "$X/../notebook-gating/build_demo_data.sh"
+    [ -d "$D/Skin" ] || PLEXORA_DEMO_DIR="$D" bash "$X/build_demo_data.sh"
     [ -d "$W/snaps/A" ] || bash "$X/state.sh" "$W"
     [ -d "$W/snaps/N" ] || bash "$X/states.sh" "$W"
   fi

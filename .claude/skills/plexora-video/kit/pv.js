@@ -195,7 +195,11 @@
       const r = d.getBoundingClientRect();
       if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return true;
     }
+    // A box drawn only to be ringed takes no clicks (what lies under it must); it takes this one test.
+    const marker = el.style?.pointerEvents === "none";
+    if (marker) el.style.pointerEvents = "auto";
     const hit = document.elementFromPoint(cx, cy);
+    if (marker) el.style.pointerEvents = "none";
     // an element inside a shadow root hits as its host: walk up through hosts
     const holds = (a, b) => { for (let x = b; x; x = x.parentNode || x.host) if (x === a) return true; return false; };
     return !!(hit && !el.contains(hit) && !holds(hit, el));

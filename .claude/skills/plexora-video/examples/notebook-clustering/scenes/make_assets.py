@@ -3,8 +3,8 @@
     python make_assets.py <demo dir> <out dir> <state N's data (.h5ad)> <logo.svg> [<video 4's gated data (.h5ad)>]
 
   data.js     window.DATA = {cells: a sample of the cells (place in the tissue, place on the UMAP, cluster, name, the
-              name gating gave), groups, clusters, cluster: cluster 4's own evidence, spill, agree, kb}
-  sp_*.png    a crop of Sample_5: CD4 T cells beside macrophages, some of them with CD163 on them
+              name gating gave), groups, clusters, cluster: cluster 33's own evidence, spill, agree, kb}
+  sp_*.png    a crop of Sample_5: a regulatory T cell beside a CD8 T cell, whose CD8 reaches over it
   logo.svg    copied
 
 The cells are state N's (states.sh): the UMAP, the clusters and the names on screen are the notebook's. `kb` is
@@ -34,7 +34,7 @@ out.mkdir(parents=True, exist_ok=True)
 # ---- the knowledge base, as video 4 draws it ----------------------------------------------------------------
 four = here / "../../notebook-gating"
 if not (out / "kb" / "data.js").exists():
-    subprocess.run([sys.executable, str(four / "scenes" / "make_assets.py"), str(src), str(out / "kb"), str(logo), str(four / "gates.json")],
+    subprocess.run([sys.executable, str(four / "scenes" / "make_assets.py"), "-", str(out / "kb"), str(logo), str(four / "gates.json")],
                    check=True, stdout=subprocess.DEVNULL)
 kb = json.loads((out / "kb" / "data.js").read_text().split("=", 1)[1].rstrip(";\n"))["kb"]
 
@@ -42,7 +42,7 @@ kb = json.loads((out / "kb" / "data.js").read_text().split("=", 1)[1].rstrip(";\
 f = h5py.File(data, "r")
 obs = lambda c: read_elem(f["obs"][c])
 name = lambda c: np.asarray(obs(c)).astype(str)
-clusters = next(k for k in f["obs"] if k.startswith("leiden_r1_") and not k.endswith("_named"))
+clusters = next(k for k in f["obs"] if k.startswith("leiden_r1p3_") and not k.endswith("_named"))
 umap = np.asarray(read_elem(f["obsm"][next(k for k in f["obsm"] if k.startswith("umap"))]))
 img, x, y = name("imageid"), np.asarray(obs("X_centroid"), float), np.asarray(obs("Y_centroid"), float)
 code, named = name(clusters).astype(int), name(clusters + "_named")
@@ -93,17 +93,17 @@ for c in sorted(set(code)):                              # a cluster's label sta
     near = p[(np.abs(p[:, 0] - ex[i]) < 0.05) & (np.abs(p[:, 1] - ey[j]) < 0.05)]
     at[int(c)] = [*np.round(near.mean(0), 4).tolist(), int((code == c).sum())]
 
-# ---- cluster 4: what its cells carry, as tl.nameClusters kept it ------------------------------------------------
+# ---- cluster 33: what its cells carry, as tl.nameClusters kept it ------------------------------------------------
 rec = read_elem(f["uns"][clusters + "_names"])["clusters"]
 rec = json.loads(rec) if isinstance(rec, (str, bytes)) else rec
-one = next(r for r in (rec.values() if isinstance(rec, dict) else rec) if str(r["cluster"]) == "4")
+one = next(r for r in (rec.values() if isinstance(rec, dict) else rec) if str(r["cluster"]) == "33")
 m = read_elem(f["uns"][clusters + "_names_markers"])
-share = m[m["cluster"].astype(str) == "4"].set_index("marker")["share"].astype(float).to_dict()
-cluster = {"id": 4, "n": int(one["nCells"]), "name": one["name"], "share": {k: round(share[k], 3) for k in ("CD4", "CD45", "CD3e", "CD163")},
-           "candidates": [[c["name"], round(float(c["confidence"]), 2)] for c in one["candidates"]][:3]}
+share = m[m["cluster"].astype(str) == "33"].set_index("marker")["share"].astype(float).to_dict()
+cluster = {"id": 33, "n": int(one["nCells"]), "name": one["name"], "share": {k: round(share[k], 3) for k in ("CD3e", "CD4", "FOXP3", "CD8a")},
+           "candidates": [[c["name"], round(float(c["confidence"]), 2)] for c in one["candidates"]][:3], "other": round(float(one["other"]), 2)}
 print(cluster, agree)
 
-# ---- CD163 on a CD4 T cell, from the macrophage beside it ------------------------------------------------------
+# ---- CD8 on a regulatory T cell, from the CD8 T cell beside it ------------------------------------------------------
 T = pd.read_csv(src / "Skin" / "Sample_5.csv")
 NAMES = list(T.columns[1:T.columns.get_loc("X_centroid")])
 Z = zarr.open(tifffile.imread(src / "Images" / "Sample_5.ome.tif", aszarr=True), mode="r")["0"]
@@ -133,7 +133,7 @@ spot = json.loads((here / "spill.json").read_text()) if (here / "spill.json").ex
 spill = None
 if spot:
     cx, cy, half, tcell, mac = spot
-    W = {"n": ("Nucleus", BLUE, (900, 14000)), "t": ("CD3e", RED, (900, 9000)), "m": ("CD163", GREEN, (1500, 16000))}
+    W = {"n": ("Nucleus", BLUE, (900, 14000)), "t": ("FOXP3", RED, (500, 7600)), "m": ("CD8a", GREEN, (600, 8000))}
     picture("sp_t", cx, cy, half, [W["n"], W["t"]])
     picture("sp_m", cx, cy, half, [W["n"], W["t"], W["m"]])
     spill = {"t": outline(cx, cy, half, tcell), "m": outline(cx, cy, half, mac)}

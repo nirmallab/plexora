@@ -1,26 +1,25 @@
-// Name groups: the suggestions accepted, cluster 7 looked at on the tissue and named by hand. Narration f01-f03. State C10
-const chip = (m) => () => { const row = document.querySelector(UI.eye(7)).closest("tr, .sm-annot-row, [role=row]"); return [...row.querySelectorAll("*")].filter((e) => e.textContent.trim() === m).pop(); };
+// Name groups: the suggestions accepted, then cluster 26 named by hand. Narration f02-f04. State M2
+const chip = (m) => () => { const row = document.querySelector(UI.eye(26)).closest("tr, .sm-annot-row, [role=row]"); return [...row.querySelectorAll("*")].filter((e) => e.textContent.trim() === m).pop(); };
+const cog = () => step(NAME)().querySelector(".sm-cog");
 PV.story({
-  duration: 32.4, hd: false, fadeIn: 0.01, fadeOut: 0.01,
-  hud: hud(6, 32.4),
-  screenPoses: { ON: [800, 560, 1.35], LIST: [950, 742, 1.6], FIRST: [950, 650, 1.75], ROW: [950, 500, 1.75], TIS: [860, 690, 2.0] },
-  screenCam: [[0, "F"], [0.8, "F"], [1.6, "ON"], [3.4, "ON"], [4.4, "LIST"], [8.6, "LIST"], [9.6, "FIRST"], [15.0, "FIRST"], [16.2, "TIS"], [18.4, "TIS"], [19.4, "ROW"], [32.4, "ROW"]],
-  voice: [[0.5, "f01"], [8.4, "f02"], [18.2, "f03"]],
-  tracks: scrollEl(UI.main, [[3.4, null], [3.45, () => document.querySelector(UI.main).scrollHeight], [16.2, scrollTo(UI.eye(7), 400)]]),
+  duration: 28.2, hd: false, fadeIn: 0.01, fadeOut: 0.01,
+  hud: hud(6, 28.2, { from: -1 }),
+  screenPoses: { NAMED: [950, 600, 1.35], LIST: [950, 742, 1.6], ROW: [950, 470, 1.8], IN: [860, 440, 2.5] },
+  screenCam: [[0, "NAMED"], [2.0, "NAMED"], [2.1, "LIST"], [6.4, "LIST"], [7.6, "ROW"], [11.2, "ROW"], [12.6, "IN"], [23.8, "IN"], [24.8, "ROW"], [28.2, "ROW"]],
+  voice: [[0.5, "f02"], [7.0, "f03"], [19.8, "f04"]],
+  tracks: scrollEl(UI.main, [[0, scrollTo(() => step(NAME)(), 120)], [1.8, null], [1.9, () => document.querySelector(UI.main).scrollHeight], [6.0, null], [6.05, scrollTo(() => document.querySelector(UI.eye(26)), 420)]], 0.05),
   cues: [
-    [0, { do: "cursor", show: true }],
-    ...PV.tap(1.0, UI.tool("name_groups"), { move: 0.8 }),
-    [3.3, { do: "wait", until: () => !!document.querySelector(UI.eye(7)) && !!within(NAME, "button", /^Accept suggestions$/)(), label: "step added", max: 60 }],
-    ...PV.tap(4.3, within(NAME, "button", /^Accept suggestions$/), { move: 0.9 }),
-    [10.4, { do: "ring", sel: () => UI.nameBox(7)(), dur: 3.6, focus: false }], [10.2, { do: "move", to: beside(UI.nameBox(7), 40, 8), dur: 0.9 }],
-    ...PV.tap(14.2, UI.eye(7), { move: 0.8 }),
-    [16.1, { do: "wait", until: () => { const c = [...step(NAME)().querySelectorAll("canvas")].find((e) => e.offsetParent && e.getBoundingClientRect().width > 300); return !!c; }, label: "tissue preview", max: 60 }],
-    [15.5, { do: "move", to: [1505, 640], dur: 0.9 }],
-    [19.0, { do: "ring", sel: chip("Ecad"), dur: 2.6, focus: false }],
-    [21.4, { do: "ring", sel: chip("MART1"), dur: 5.2, focus: false }],
-    ...PV.tap(27.0, UI.nameBox(7), { move: 0.8, ring: false }),
-    [28.3, { do: "key", key: "Meta+A" }],
-    [28.5, { do: "type", text: "Melanocytic cell", cps: 14 }],
-    [30.3, { do: "key", key: "Enter" }],
+    [0, { do: "cursor", show: true }], [0, { do: "move", to: [1505, 500], dur: 0.05 }],
+    ...PV.tap(0.4, cog, { move: 0.7 }),
+    [1.75, { do: "wait", until: () => !!document.querySelector(UI.eye(5)), label: "the names", max: 60 }],
+    ...PV.tap(2.5, within(NAME, "button", /^Accept suggestions$/), { move: 0.8 }),
+    ...PV.tap(4.7, within(NAME, "button", /^Show all/), { move: 0.7, ring: false }),
+    [5.9, { do: "wait", until: () => !!document.querySelector(UI.eye(26)), label: "all of them", max: 60 }],
+    [6.6, { do: "move", to: [1505, 500], dur: 0.7 }],
+    [8.9, { do: "ring", sel: () => UI.nameBox(26)(), dur: 2.0, focus: false }],
+    [12.2, { do: "ring", sel: chip("CD20L"), dur: 7.0, focus: false }],
+    ...PV.tap(24.6, UI.nameBox(26), { move: 0.9, ring: false }),
+    [25.9, { do: "key", key: "Meta+A" }], [26.1, { do: "type", text: "B cell", cps: 12 }],
+    [27.0, { do: "key", key: "Enter" }],
   ],
 });

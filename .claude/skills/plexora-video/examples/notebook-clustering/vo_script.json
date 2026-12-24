@@ -9,7 +9,7 @@
  ],
  [
   "a03",
-  "But a group is only a number. Someone has to say what cluster four is. That's where the knowledge base helps."
+  "But a group is only a number. Someone has to say what cluster thirty-three is. That's where the knowledge base helps."
  ],
  [
   "b01",
@@ -29,15 +29,15 @@
  ],
  [
   "b05",
-  "Then choose the markers. Keep the ones that say what a cell is, such as CD3, CD20 and SOX10."
+  "Now the markers. Leave out background, autofluorescence and the nuclear stains. Here, that's already done."
  ],
  [
   "b06",
-  "Leave out the ones that say what a cell is doing, such as Ki67 or PD-1. They can split one cell type into several."
+  "Use all the rest. If two cell types differ in a marker, you want it in here."
  ],
  [
   "b07",
-  "That leaves fourteen. Now run it."
+  "That's thirty-five. Now run it."
  ],
  [
   "b08",
@@ -45,31 +45,51 @@
  ],
  [
   "c01",
-  "Now the clustering. It uses the corrected values, and the same fourteen markers. The setting that matters here is resolution. Higher makes more clusters, and smaller ones."
+  "Now the clustering. It uses the corrected values, and the same thirty-five markers. The setting that matters here is resolution. Higher makes more clusters, and smaller ones."
  ],
  [
   "c02",
-  "Start with zero point six, and run it. It takes about twenty seconds."
+  "Go higher than you think you need. We'll use one point three. Now run it."
  ],
  [
   "c03",
-  "Nineteen clusters. Each row is a cluster, and red means a marker is high. And they already have names. Those come from the knowledge base."
+  "Fifty clusters. That's far more than there are cell types here, and that's on purpose. It's easy to join clusters, and hard to split them."
  ],
  [
-  "c04",
-  "The names also tell you if the resolution is right. Cluster fifteen is only called T cell, because it holds CD4 and CD8 T cells together."
+  "m01",
+  "First, look at the markers. Each row is a cluster, and red means a marker is high. Cluster thirty-three stands out for FOXP3, the marker of regulatory T cells."
  ],
  [
-  "c05",
-  "So go back to the settings, raise the resolution to one, and run it again."
+  "m02",
+  "The heatmap only shows the average, so check the spread, too. Click the square, and choose violins."
  ],
  [
-  "c06",
-  "Now there's a cluster of CD4 T cells, and one of CD8 T cells. Smooth muscle has separated from the blood vessels, too."
+  "m03",
+  "Each shape is one cluster. In thirty-three, FOXP3 is high in nearly every cell. In the others, it's low."
  ],
  [
-  "c07",
-  "Some types are now in several clusters. That's fine. It's easy to join clusters, and hard to split them."
+  "t01",
+  "Now, which clusters belong together? Open Related clusters. It puts clusters with similar markers next to each other, and joins them in a tree."
+ ],
+ [
+  "t02",
+  "The slider cuts the tree. To the left, fewer and bigger groups. To the right, more and smaller ones. We'll stay at twenty-three."
+ ],
+ [
+  "t03",
+  "Below are the groups it made. Take them as a first draft, and check each one. This group mixes CD4 T cells, CD8 T cells and macrophages. They're all immune cells, but they're not the same cell."
+ ],
+ [
+  "t04",
+  "So take them out. Twenty-five is CD8, thirty is CD4, and twenty-six, we'll come back to."
+ ],
+ [
+  "t05",
+  "That leaves twenty-four. It looks like a macrophage, so it belongs in this group. Press Add, and pick it. Twenty-nine shows no clear marker, so take that one out. Then type the name."
+ ],
+ [
+  "t06",
+  "And don't join a cluster just because it's small. This one has only fifty-seven cells. But they're high for CD138, so they may be plasma cells. Keep them on their own."
  ],
  [
   "d01",
@@ -77,19 +97,19 @@
  ],
  [
   "d02",
-  "For each cluster, it looks at the markers most of its cells carry. This one has CD4, CD3 and CD45. On the map, those three lead to one place. The CD4 T cell."
+  "For each cluster, it looks at the markers most of its cells carry. Take thirty-three again. It has CD3, CD4 and FOXP3. On the map, those three lead to one place. The regulatory T cell."
  ],
  [
   "d03",
-  "But more than half of these cells also show CD163, and that's a macrophage marker."
+  "But more than half of these cells also show CD8, and that belongs to a different T cell."
  ],
  [
   "d04",
-  "So it looks at where the cells are. Most of the ones with CD163 sit right beside a macrophage. The stain has probably spilled over, so it counts for less."
+  "So it looks at where the cells are. Most of the ones with CD8 sit right beside a CD8 T cell. The stain has probably spilled over, so it counts for less."
  ],
  [
   "d05",
-  "What you get is a name, and how confident it is. CD4 T cell, zero point eight. The next best guess gets zero point zero three."
+  "What you get is a name, and how confident it is. Regulatory T cell, zero point eight six. Anything else gets zero point one four."
  ],
  [
   "e01",
@@ -105,27 +125,31 @@
  ],
  [
   "e04",
-  "The CD4 T cells were not found again. Apart from two markers, CD4 and CD8 T cells look much the same, so the border between them can move. Use names like this with care."
+  "Cluster twelve comes from a single sample, and it wasn't found again. Don't build a result on a cluster like that."
  ],
  [
   "f01",
-  "Now add Name groups, and press Accept suggestions. It fills in the ones it's most sure of. Twelve, out of twenty-nine."
+  "With the other groups checked the same way, press Merge. It adds Name groups, and fills in the names you gave."
  ],
  [
   "f02",
-  "The rest are for you to decide. Take cluster seven. It suggests epithelial, with a question mark. Press the eye to see where those cells are."
+  "Accept suggestions fills in more, the ones it's most sure of. The rest are for you to decide."
  ],
  [
   "f03",
-  "They have E-cadherin, which fits epithelium. But they also have MART-1, and that belongs to melanocytes. In a melanoma, that's the better answer. So type melanocytic cell."
+  "Take cluster twenty-six. It only suggests immune. But look at its markers. One of them is CD20. This panel spells it CD20L, so the knowledge base didn't recognize it."
  ],
  [
   "f04",
-  "Work through the rest. Clusters with the same name are joined. If you can't name one, leave it as unknown. Then press Save names."
+  "CD20 marks B cells. You know your panel and your tissue, so your word counts for more. Type B cell."
  ],
  [
   "f05",
-  "Twenty-nine clusters are now ten groups."
+  "Work through the rest. Clusters with the same name are joined. If you can't name one, leave it as unknown. Then press Save names."
+ ],
+ [
+  "f06",
+  "Fifty clusters are now eleven groups."
  ],
  [
   "g01",
@@ -137,18 +161,18 @@
  ],
  [
   "h01",
-  "So, should you gate, or cluster? We did both on these samples. When both gave a cell a name, it was the same name eighty-four percent of the time."
+  "So, should you gate, or cluster? We did both on these samples. When both gave a cell a name, it was the same name seventy-three percent of the time. Most of the difference is between melanoma, and the skin cells around it."
  ],
  [
   "h02",
-  "Gate when you know your markers, and you want the same rules in every sample."
+  "Cluster when you have many markers, and your cell types look clearly different."
  ],
  [
   "h03",
-  "Cluster when you don't have gates yet, or when you want to see what you didn't expect."
+  "With only two to five markers, gate. Clusters would run into each other. And if one cell type won't separate, gate that one."
  ],
  [
   "z01",
-  "Correct the samples first. Let the knowledge base suggest the names. Then check them on the tissue."
+  "Correct the samples first. Make more clusters than you need, and join them with care. Then check the names on the tissue."
  ]
 ]

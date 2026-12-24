@@ -9,8 +9,8 @@ PV.story({
   tracks: scrollEl(UI.main, [[0, 40]]),
   cues: [
     [0, { do: "cursor", show: true }], [0, { do: "move", to: [1505, 700], dur: 0.05 }],
-    [3.6, { do: "move", to: beside(() => plots()[0], -20, 60), dur: 1.0 }],
-    [4.5, { do: "ring", sel: UI.part("pv-s1", () => plots()[0].parentElement, 0.32, 0.03, 0.64, 0.42), dur: 3.0, focus: false }],
+    [3.6, { do: "move", to: beside(() => plots()[0], 90, 120), dur: 1.0 }],
+    [4.5, { do: "ring", sel: UI.part("pv-s1", () => plots()[0].parentElement, 0.42, 0.2, 0.8, 0.5), dur: 3.0, focus: false }],
     [7.9, { do: "ring", sel: UI.part("pv-s2", () => plots()[1].parentElement, 0.06, 0.14, 0.93, 0.84), dur: 2.6, focus: false }],
     [7.2, { do: "move", to: [1505, 700], dur: 1.0 }],
   ],

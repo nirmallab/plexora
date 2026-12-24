@@ -33,6 +33,10 @@
 //   tissue <key> [tool]       press the cell types result's View in tissue (the viewer then shows it)
 //   params <key> <tool> <json>  set a step's settings
 //   colors <key> <column|named> <json>  the groups' colours in the notebook
+//   tree <key> <json>         Clustering's Related clusters corrected by hand, on its own screen: {out: [clusters taken out of
+//                             their group], add: [[cluster, a cluster of the group it joins]], names: [[a cluster of the group, name]]}
+//   violin <key> <cluster> <marker>   that square of Clustering's heatmap clicked, its marker shown as violins
+//   merge <key>               ... its Merge groups pressed: the names go to Name groups, which runs
 //   warm <url> ...            open each page once (a first open can be slow)
 import { chromium } from "playwright";
 import fs from "node:fs";
@@ -255,6 +259,41 @@ if (step === "tables") {
     const r = await api(`/plugins/scimap/api/notebooks/${ids[key]}/colors`, { column, category, color });
     if (r.success === false) throw new Error(`colors: ${JSON.stringify(r).slice(0, 200)}`);
   }
+} else if (step === "tree" || step === "merge") {
+  const [key, json] = args;
+  await open(NB(key));
+  const c = `.sm-cell[data-cell="${await cellOf(key, "cluster")}"]`;
+  await page.waitForSelector(c, { timeout: 60000 }); await sleep(3000);
+  await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "start" }), c); await sleep(2500);
+  await page.getByText("Related clusters", { exact: true }).first().click();
+  await page.waitForSelector(".sm-related-gcards", { timeout: 60000 }); await sleep(1500);
+  const card = (id) => page.locator(`.sm-related-gcard:has([data-chip="${id}"])`);
+  if (step === "tree") {
+    const t = JSON.parse(json);
+    for (const id of t.out) { await page.locator(`.sm-related-gcard [data-chip="${id}"] .sm-vfocus-x`).click(); await sleep(500); }
+    for (const [id, to] of t.add) {
+      await card(to).locator(".sm-related-add").click(); await sleep(500);
+      await page.locator(".sm-ui-opt-name", { hasText: new RegExp(`^${id} `) }).first().click(); await sleep(700);
+    }
+    for (const [id, name] of t.names) { await card(id).locator("input.sm-related-name-input").fill(name); await sleep(300); }
+  } else {
+    await page.locator(".sm-related-merge").click();
+    await page.waitForFunction(() => [...document.querySelectorAll(".sm-cell-title")].some((e) => e.textContent.trim() === "Name groups"), null, { timeout: 60000 });
+    let g;
+    for (let i = 0; i < 200; i++) { await sleep(700); g = (await cells(key)).find((x) => x.tool === "name_groups"); if (g?.state === "done") break; }
+    if (g?.state !== "done") throw new Error("merge: " + g?.state);
+  }
+  await sleep(2500);
+} else if (step === "violin") {
+  const [key, cluster, marker] = args;
+  await open(NB(key)); await page.waitForSelector(".js-plotly-plot .main-svg", { timeout: 60000 }); await sleep(2500);
+  const at = await page.evaluate(([c, m]) => {
+    document.querySelector(".sm-main").scrollTop = 256;
+    const g = [...document.querySelectorAll(".js-plotly-plot")].find((e) => e.offsetParent), d = g._fullData.find((t) => t.type === "heatmap"), f = g._fullLayout, r = g.getBoundingClientRect();
+    return [r.left + f._size.l + f.xaxis.c2p(d.x.indexOf(m)), r.top + f._size.t + f.yaxis.c2p(d.y.findIndex((v) => String(v) === c))];
+  }, [cluster, marker]);
+  await page.mouse.move(...at, { steps: 5 }); await sleep(600); await page.mouse.click(...at); await sleep(700);
+  await page.getByText(`${marker} as violins across groups`).click(); await sleep(5000);
 } else if (step === "warm") {
   await open(args[0]);
   for (const u of args) {

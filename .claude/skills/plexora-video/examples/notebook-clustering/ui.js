@@ -28,11 +28,34 @@ const UI = {
     const heads = [...document.querySelectorAll(".sm-names-cols tr")].filter((r) => r.offsetParent && r.cells[0]?.textContent.trim() === "Cluster");
     const h = heads[right ? 1 : 0], table = h.closest("table"), box = table.parentElement, id = `pv-col-${k}-${right ? 1 : 0}`;
     let e = document.getElementById(id);
-    if (!e) { e = document.createElement("div"); e.id = id; e.style.position = "absolute"; box.appendChild(e); if (getComputedStyle(box).position === "static") box.style.position = "relative"; }
+    if (!e) { e = document.createElement("div"); e.id = id; e.style.position = "absolute"; e.style.pointerEvents = "none"; box.appendChild(e); if (getComputedStyle(box).position === "static") box.style.position = "relative"; }
     const a = h.cells[k].getBoundingClientRect(), t = table.getBoundingClientRect(), p = box.getBoundingClientRect();
     Object.assign(e.style, { left: a.left - p.left + "px", top: t.top - p.top + "px", width: a.width + "px", height: t.height + "px" });
     return e;
   },
+  // the heatmap's square of a cluster and a marker, as a page point; and a cluster's whole row, as an element
+  square: (cluster, marker) => () => { const [g, i, j] = UI.heat(cluster, marker), f = g._fullLayout, r = g.getBoundingClientRect(); return [r.left + f._size.l + f.xaxis.c2p(i), r.top + f._size.t + f.yaxis.c2p(j)]; },
+  heat: (cluster, marker) => {
+    const g = [...document.querySelectorAll(".js-plotly-plot")].find((e) => e.offsetParent), d = g._fullData.find((t) => t.type === "heatmap");
+    return [g, marker ? d.x.indexOf(marker) : 0, d.y.findIndex((v) => String(v).split(/\D/)[0] === String(cluster))];
+  },
+  heatRow: (cluster) => () => {
+    const [g, , j] = UI.heat(cluster), f = g._fullLayout, id = "pv-heat-" + cluster, h = f._size.h / g._fullData.find((t) => t.type === "heatmap").y.length;
+    let e = document.getElementById(id); if (!e) { e = document.createElement("div"); e.id = id; e.style.position = "absolute"; e.style.pointerEvents = "none"; g.parentElement.appendChild(e); if (getComputedStyle(g.parentElement).position === "static") g.parentElement.style.position = "relative"; }
+    const top = g.offsetTop + f._size.t + f.yaxis.c2p(j) - h / 2;
+    Object.assign(e.style, { left: g.offsetLeft + 60 + "px", top: top - 1 + "px", width: f._size.l + f._size.w - 58 + "px", height: h + 2 + "px" });
+    return e;
+  },
+  // a view in the sidebar, by its name
+  view: (name) => vis("button, [role=button], [role=radio]", new RegExp("^" + name + "$")),
+  // Related clusters: the slider at a number of groups, a group's card, a cluster's chip and its x
+  cut: (groups) => () => {
+    const t = document.querySelector(".sm-related-slider").firstElementChild.getBoundingClientRect(), n = document.querySelectorAll(".sm-related-row").length;
+    return [t.left + 6 + ((groups - 1) / (n - 1)) * (t.width - 12), t.top + t.height / 2];
+  },
+  card: (id) => () => document.querySelector(`.sm-related-gcard [data-chip="${id}"]`)?.closest(".sm-related-gcard"),
+  chip: (id) => () => document.querySelector(`[data-chip="${id}"]`),
+  chipX: (id) => () => document.querySelector(`[data-chip="${id}"] .sm-vfocus-x`),
   // Name groups: a cluster's eye and its Name box
   eye: (g) => `.sm-annot-eye[data-group="${g}"]`,
   nameBox: (g) => () => [...document.querySelectorAll(".sm-cell input")].filter((e) => e.offsetParent && e.getBoundingClientRect().width > 150)
@@ -41,7 +64,7 @@ const UI = {
   part: (id, target, x0, y0, x1, y1) => () => {
     const t = target(); if (!t) return null;
     let e = document.getElementById(id);
-    if (!e) { e = document.createElement("div"); e.id = id; e.style.position = "absolute"; t.appendChild(e); if (getComputedStyle(t).position === "static") t.style.position = "relative"; }
+    if (!e) { e = document.createElement("div"); e.id = id; e.style.position = "absolute"; e.style.pointerEvents = "none"; t.appendChild(e); if (getComputedStyle(t).position === "static") t.style.position = "relative"; }
     Object.assign(e.style, { left: x0 * 100 + "%", top: y0 * 100 + "%", width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%" });
     return e;
   },
@@ -54,7 +77,7 @@ const UI = {
 };
 
 // the HUD: "Cell types by clustering · <chapter> · k of 7"; bottom left in the notebook, top right in the viewer (at: "top")
-const CH = ["", "Correct the samples", "Cluster the cells", "The resolution", "The knowledge base", "Check the names", "Name the clusters", "Gating or clustering"];
+const CH = ["", "Correct the samples", "Cluster the cells", "Look at the markers", "Group the clusters", "The knowledge base", "Name the groups", "Clustering or gating"];
 function hud(k, duration, { from = 0.4, at = "bottom-left", then = [] } = {}) {
   const keys = [[from, k], ...then];
   return { label: "Cell types by clustering", from: from - 0.5, to: duration + 5, total: 7, at: at === "top" ? undefined : at,

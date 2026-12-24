@@ -25,15 +25,16 @@ from pathlib import Path
 
 # crossfade (s) INTO a take: out of and into the motion-graphics scenes longer,
 # between app takes (the same viewer) short
-FADE_INTO = {"10-add": 0.6, "45-kb": 0.6, "50-check": 0.6, "70-tissue": 0.5, "75-umap": 0.5, "80-compare": 0.6, "90-end": 0.8}
+FADE_INTO = {"10-add": 0.6, "45-kb": 0.6, "50-check": 0.6, "55-merge": 0.5, "70-tissue": 0.5, "75-umap": 0.5, "80-compare": 0.6, "90-end": 0.8}
 FADE = 0.3
 # narration spelled for the voice -> as written, for the subtitles
-WRITTEN = {"three hundred and fifty-nine thousand": "359,000", "thirty-five markers": "35 markers", "zero point zero three": "0.03", "zero point eight": "0.8", "zero point six": "0.6", "resolution to one": "resolution to 1",
-           "seven thousand": "7,000", "sample three": "Sample 3", "sample one": "Sample 1", "nine hundred markers": "900 markers",
-           "two thousand four hundred published": "2,400 published", "eighty-four percent": "84%", "leaves fourteen": "leaves 14",
-           "same fourteen": "same 14", "twenty seconds": "20 seconds", "Nineteen clusters": "19 clusters",
-           "Twelve, out of twenty-nine": "12, out of 29", "Twenty-nine clusters": "29 clusters", "ten groups": "10 groups",
-           "Cluster fifteen": "Cluster 15", "cluster seven": "cluster 7", "cluster four": "cluster 4", "U-map": "UMAP"}
+WRITTEN = {"three hundred and fifty-nine thousand": "359,000", "thirty-five markers": "35 markers", "That's thirty-five": "That's 35",
+           "cluster thirty-three": "cluster 33", "Cluster thirty-three": "Cluster 33", "Take thirty-three": "Take 33", "In thirty-three": "In 33",
+           "seven thousand": "7,000", "sample three": "Sample 3", "sample one": "Sample 1", "one point three": "1.3", "Fifty clusters": "50 clusters",
+           "twenty-three": "23", "Twenty-five is": "25 is", "thirty is CD4": "30 is CD4", "and twenty-six, we'll": "and 26, we'll", "leaves twenty-four": "leaves 24",
+           "Twenty-nine shows": "29 shows", "fifty-seven": "57", "nine hundred markers": "900 markers", "two thousand four hundred published": "2,400 published",
+           "zero point eight six": "0.86", "zero point one four": "0.14", "Cluster twelve": "Cluster 12", "cluster twenty-six": "cluster 26",
+           "eleven groups": "11 groups", "seventy-three percent": "73%", "two to five": "2 to 5", "U-map": "UMAP"}
 FPS = 30
 
 work, out = Path(sys.argv[1]), Path(sys.argv[2])

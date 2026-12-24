@@ -1,11 +1,11 @@
 """Scene assets for "Cell types by gating", from the filmed data and the knowledge base.
 
-    python make_assets.py <demo dir> <out dir> <logo.svg> <gates.json>
+    python make_assets.py <demo dir, or - for the knowledge base alone> <out dir> <logo.svg> <gates.json>
 
   data.js     window.DATA = {hist: a marker's values and gate, cell: the opening's cell, spill: the cells of the
               conflict scene, kb: the knowledge base as a picture -- every marker, family and state with a place on
               the page (a spring layout, seeded), its links, its counts, the papers and settings shown}
-  *.png       crops of Sample_5's image (full-resolution pixels; the spots were checked by eye)
+  *.png       crops of CRC_04's and CRC_30's images (full-resolution pixels; the spots were checked by eye)
   logo.svg    copied
 
 The knowledge base is the biocognia_markers package's graph.json, read as it ships: nothing about it is typed here.
@@ -31,12 +31,21 @@ from skimage.measure import find_contours
 
 src, out, logo, gatefile = (Path(a) for a in sys.argv[1:5])
 out.mkdir(parents=True, exist_ok=True)
-T = pd.read_csv(src / "Skin" / "Sample_5.csv")
-NAMES = list(T.columns[1:T.columns.get_loc("X_centroid")])
 GATES = json.loads(gatefile.read_text())
-Z = zarr.open(tifffile.imread(src / "Images" / "Sample_5.ome.tif", aszarr=True), mode="r")["0"]
-MZ = zarr.open(tifffile.imread(src / "Images" / "Sample_5_mask.ome.tif", aszarr=True), mode="r")
-MASK = MZ if hasattr(MZ, "shape") else MZ["0"]
+CH = ["Hoechst", "AF1", "CD31", "CD45", "CD68", "Argo550", "CD4", "FOXP3", "CD8a", "CD45RO", "CD20", "PD-L1", "CD3e", "CD163",
+      "E-cadherin", "PD-1", "Ki67", "Pan-CK", "SMA"]
+
+
+def use(name):
+    """The image, mask and table the crops come from."""
+    global T, Z, MASK, IMG
+    IMG = name
+    T = pd.read_csv(src / "CRC" / f"{name}.csv")
+    z = zarr.open(tifffile.imread(src / "Images" / f"{name}.ome.tif", aszarr=True), mode="r")
+    m = zarr.open(tifffile.imread(src / "Images" / f"{name}_mask.ome.tif", aszarr=True), mode="r")
+    Z, MASK = (q if hasattr(q, "shape") else q["0"] for q in (z, m))
+
+
 BLUE, RED, GREEN, WHITE = (70, 120, 235), (255, 55, 55), (46, 232, 107), (235, 238, 242)
 
 # ---- crops -------------------------------------------------------------------------------------------------
@@ -45,14 +54,16 @@ BLUE, RED, GREEN, WHITE = (70, 120, 235), (255, 55, 55), (46, 232, 107), (235, 2
 def window(ch, how):
     if isinstance(how, tuple):
         return how
-    q = T[ch].quantile([0.2, 0.985]).to_numpy()
-    return float(q[0]), float(q[1] * 1.4)
+    if ch == "CD20":                       # hardly any here: its own quantiles would draw the noise
+        return 260.0, 1100.0
+    a = np.asarray(Z[CH.index(ch)][::6, ::6]).astype(float)
+    return float(np.quantile(a, 0.4)), float(np.quantile(a, 0.996))
 
 
 def picture(name, x, y, half, layers, size=600, aspect=1.0, gamma=0.8):
     w, h = int(half * aspect), int(half)
     with ThreadPoolExecutor(4) as ex:
-        planes = list(ex.map(lambda l: np.asarray(Z[NAMES.index(l[0]), y - h:y + h, x - w:x + w]).astype(np.float32), layers))
+        planes = list(ex.map(lambda l: np.asarray(Z[CH.index(l[0]), y - h:y + h, x - w:x + w]).astype(np.float32), layers))
     rgb = np.zeros((2 * h, 2 * w, 3), np.float32)
     for (ch, colour, how), a in zip(layers, planes):
         lo, hi = window(ch, how)
@@ -68,29 +79,35 @@ def outline(x, y, half, at):
     return [[round(float(q[1]) / (2 * half), 4), round(float(q[0]) / (2 * half), 4)] for q in c[::2]]
 
 
-CELL = (37243, 11715, 62)                 # a CD4 T cell: over the gates of CD45, CD3 and CD4 and under the rest
-N = ("Nucleus", BLUE, (900, 12000))
-picture("cell", *CELL, [N, ("CD3e", RED, "tissue")], size=900)
-SHOW = [["CD45", "CD45"], ["CD3e", "CD3"], ["CD4", "CD4"], ["CD8a", "CD8"], ["CD20L", "CD20"], ["SOX10", "SOX10"]]
-for ch, _ in SHOW:
-    picture(f"m_{ch}", *CELL, [(ch, WHITE, "tissue")], size=420)
-row = T.loc[((T.X_centroid - CELL[0]) ** 2 + (T.Y_centroid - CELL[1]) ** 2).idxmin()]
-cell = {"outline": outline(*CELL, (int(row.X_centroid), int(row.Y_centroid))),
-        "show": [[ch, name, bool(np.log1p(row[ch]) > GATES[ch])] for ch, name in SHOW]}
-picture("tissue", 34600, 9800, 2300, [("Nucleus", BLUE, (700, 9000)), ("CD3e", RED, (700, 9000)), ("SOX10", GREEN, "tissue")], size=1080, aspect=1.7778)
+def crops():
+    """Every picture the scenes show, and what goes with them."""
+    use("CRC_04")
+    CELL = (511, 297, 62)                      # a CD4 T cell: over the gates of CD45, CD3 and CD4 and under the rest
+    N = ("Hoechst", BLUE, (1500, 12000))
+    picture("cell", *CELL, [N, ("CD3e", RED, "tissue")], size=900)
+    SHOW = [["CD45", "CD45"], ["CD3e", "CD3"], ["CD4", "CD4"], ["CD8a", "CD8"], ["CD20", "CD20"], ["Pan-CK", "Keratin"]]
+    for ch, _ in SHOW:
+        picture(f"m_{ch}", *CELL, [(ch, WHITE, "tissue")], size=420)
+    row = T.loc[((T.X_centroid - CELL[0]) ** 2 + (T.Y_centroid - CELL[1]) ** 2).idxmin()]
+    cell = {"outline": outline(*CELL, (round(row.X_centroid), round(row.Y_centroid))),
+            "show": [[ch, name, bool(np.log1p(row[ch]) > GATES[IMG][ch])] for ch, name in SHOW]}
+    picture("tissue", 1032, 1032, 575, [("Hoechst", BLUE, (1500, 12000)), ("CD3e", RED, "tissue"), ("Pan-CK", GREEN, "tissue")], size=1080, aspect=1.7778)
+    v = np.log1p(T["CD4"].to_numpy())
+    n, edges = np.histogram(v, bins=90, range=(5.3, 6.9))
+    hist = {"n": n.tolist(), "lo": 5.3, "hi": 6.9, "gate": GATES[IMG]["CD4"], "marker": "CD4"}
 
-SPILL = (0, 0, 60, (0, 0), (0, 0))        # crop centre and half width; the melanoma cell; the T cell beside it
-SPILL = tuple(json.loads((Path(__file__).parent / "spill.json").read_text())) if (Path(__file__).parent / "spill.json").exists() else SPILL
-spill = None
-if SPILL[0]:
-    x, y, half, mel, tcell = SPILL
-    picture("sp_both", x, y, half, [("Nucleus", BLUE, (900, 14000)), ("SOX10", GREEN, "tissue"), ("CD3e", RED, "tissue")], size=1000)
-    picture("sp_cd3", x, y, half, [("Nucleus", BLUE, (900, 14000)), ("CD3e", RED, "tissue")], size=1000)
-    spill = {"mel": outline(x, y, half, mel), "t": outline(x, y, half, tcell)}
+    # the conflict scene: a T cell over the keratin gate, and the tumor cell beside it
+    use("CRC_30")
+    x, y, half, tcell, tumor = json.loads((Path(__file__).parent / "spill.json").read_text())
+    picture("sp_both", x, y, half, [("Hoechst", BLUE, (1500, 12000)), ("Pan-CK", GREEN, "tissue"), ("CD3e", RED, "tissue")], size=1000)
+    picture("sp_ck", x, y, half, [("Hoechst", BLUE, (1500, 12000)), ("Pan-CK", GREEN, "tissue")], size=1000)
+    spill = {"t": outline(x, y, half, tcell), "tum": outline(x, y, half, tumor)}
+    row = T.loc[((T.X_centroid - tcell[0]) ** 2 + (T.Y_centroid - tcell[1]) ** 2).idxmin()]
+    print("the T cell over its gates:", {m: bool(np.log1p(row[m]) > g) for m, g in GATES[IMG].items()})
+    return {"hist": hist, "cell": cell, "spill": spill}
 
-v = np.log1p(T["CD4"].to_numpy())
-n, edges = np.histogram(v, bins=90, range=(4.6, 9.4))
-hist = {"n": n.tolist(), "lo": 4.6, "hi": 9.4, "gate": GATES["CD4"], "marker": "CD4"}
+
+pics = crops() if str(src) != "-" else {}       # "-": the knowledge base alone (video 5 reads it)
 
 # ---- the knowledge base ------------------------------------------------------------------------------------
 g = shipped()                                             # as it ships: no local additions
@@ -148,11 +165,9 @@ panel = {"CD45": "m:cd45", "CD3": "m:cd3", "CD4": "m:cd4"}
 sys.path.insert(0, str(Path(__file__).parent))
 import scimappro as sm  # noqa: E402
 
-channels = [n for n in NAMES if n in GATES or n in ("HLADRL", "TBX21")]
-matches = {"CD20L": "CD20", "PCNAL": "PCNA", "HLAABCL": "HLA-ABC", "HLADRL": "HLA-DR"}
-d = sm.hl.markerGraph.definitions(channels, tissue="Melanoma", modality="protein", markers={k: {"target": v} for k, v in matches.items()})
-TREE = ["immune", "t_cell", "cd4_t", "treg", "cd8_t", "b_cell", "plasma", "macrophage", "monocyte", "dc", "langerhans_cell",
-        "melanocytic", "epithelial", "endothelial", "smooth_muscle", "myoepithelial"]
+channels = [n for n in CH if n not in ("Hoechst", "AF1", "Argo550")]
+d = sm.hl.markerGraph.definitions(channels, tissue="colorectal adenocarcinoma", modality="protein")
+TREE = ["immune", "t_cell", "cd4_t", "treg", "cd8_t", "b_cell", "macrophage", "epithelial", "endothelial", "smooth_muscle"]
 tree = [t for t in TREE if t in families]
 print("not found:", set(TREE) - set(tree))
 refs = {str(e["ref"]) for e in evidence.values() if str(e.get("ref", "")).startswith("PMID")}
@@ -180,10 +195,11 @@ kb = {
     "tree": [at[t] for t in tree], "panel": sorted({at[m] for m in (d["panel"]["markers"]) if m in at}),
     "mast": [[markers[m]["canonical"], at[m]] for m in families["mast_cell"]["anchors"] if m in markers],
     "papers": {"treg": papers(families["treg"], ["anchor:m:foxp3"]), "b": papers(families["b_cell"], ["anchor:m:cd20"]),
-               "mel": papers(families["melanocytic"], ["anchor:m:sox10"])},
+               "epi": papers(families["epithelial"], ["anchor:" + a for a in families["epithelial"]["anchors"]])},
+    "npanel": len(channels),
     "skin": setting("skin"), "node": setting("lymph node"), "melanoma": setting("melanoma"),
 }
-(out / "data.js").write_text("window.DATA = " + json.dumps({"hist": hist, "cell": cell, "spill": spill, "kb": kb}, separators=(",", ":")) + ";\n")
+(out / "data.js").write_text("window.DATA = " + json.dumps({**pics, "kb": kb}, separators=(",", ":")) + ";\n")
 shutil.copy(logo, out / "logo.svg")
 print("assets ->", out, kb["counts"], "kinds", Counter(e["kind"] for *_, e in G.edges(data=True)), "panel", len(kb["panel"]), "mast", kb["mast"])
-print(json.dumps(kb["papers"], indent=0)[:1500]); print(cell["show"], kb["skin"], kb["node"], kb["melanoma"], sep="\n")
+print(json.dumps(kb["papers"], indent=0)[:1500]); print(kb["skin"], kb["node"], kb["melanoma"], sep="\n")
