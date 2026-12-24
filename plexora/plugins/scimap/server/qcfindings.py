@@ -315,7 +315,7 @@ def _position(label, checks, kwargs, has) -> list[dict]:
                     "cause": "Debris or a false segment in empty space.",
                     "other": "Often biology: an infiltrating lymphocyte in stroma or a cell in a sparse region.",
                     "test": {"not": {"obs": neighbors, "min": least}},
-                    "measure": {"column": neighbors, "source": "obs", "side": "low", "fixed": {"low": least},
+                    "measure": {"column": neighbors, "title": "Neighbors within the radius", "source": "obs", "side": "low", "fixed": {"low": least},
                                 "move": {"kind": "neighbors", "value": least, "default": 1}},
                     "suggest": "keep",
                     "suggest_why": "As often a real cell as an error: look first."})
@@ -336,7 +336,7 @@ def _position(label, checks, kwargs, has) -> list[dict]:
                     "cause": "Over-segmentation: one cell cut into several, or cells stacked in a thick section.",
                     "other": "Dense tissue is dense for real: lymphoid follicles, tumor nests.",
                     "test": test, "legacy": crowded is None or not has(crowded),
-                    "measure": {"column": neighbors, "source": "obs", "side": "high", "mads": mads,
+                    "measure": {"column": neighbors, "title": "Neighbors within the radius", "source": "obs", "side": "high", "mads": mads,
                                 **({"move": {"kind": "mads", "value": mads,
                                              "default": position.get("default_mads") or mads}}
                                    if crowded and has(crowded) else {})},

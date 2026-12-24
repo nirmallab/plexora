@@ -141,6 +141,7 @@ def kept_checks(notebook_id, document, cell, run) -> list | None:
 
 
 # The words of a finding, read from the registry each time: a kept ledger keeps its counts, not its wording.
+# The cycles suggestion's reason is not one of them: qcledger writes it from this run's own loss.
 WORDS = ("short", "what", "rule", "cause", "other", "suggest_why")
 
 
@@ -152,7 +153,8 @@ def _fresh_words(ledger, run, work):
     for finding in ledger.get("findings") or []:
         mine = now.get(finding.get("id"))
         if mine:
-            finding.update({k: mine[k] for k in WORDS if k in mine})
+            finding.update({k: mine[k] for k in WORDS if k in mine
+                            and not (k == "suggest_why" and finding["id"] == qcfindings.CYCLES)})
 
 
 def _xy(work):

@@ -297,3 +297,25 @@ def test_a_draft_made_before_the_tick_reads_as_it_did(tmp_path):
     assert kept[qcfindings.CYCLES]["lost"] is False
     junk = qcreview.clean_decisions(ledger, {qcfindings.CYCLES: {"choice": "exclude", "through": 3, "lost": "no"}})
     assert "lost" not in junk[qcfindings.CYCLES]
+
+
+def test_the_cycles_reason_survives_the_wording_refresh(tmp_path):
+    """The review reads a finding's wording from the registry each time it opens. The cycles suggestion's reason is
+    worked out from the run's own loss, and was replaced by the registry's general sentence (2026-12-23)."""
+    path, _ = cells(tmp_path)
+    ledger = qcledger.build(path, _eff(), WORK)
+    finding = next(f for f in ledger["findings"] if f["id"] == qcfindings.CYCLES)
+    finding["suggest_why"] = "Cutting at cycle 1 keeps 17 of 35 markers."
+    finding["short"] = "old words"
+    qcreview._fresh_words(ledger, {"effective": _eff()}, WORK)  # noqa: SLF001
+    assert finding["suggest_why"] == "Cutting at cycle 1 keeps 17 of 35 markers."
+    assert finding["short"] != "old words"
+
+
+def test_the_neighbor_charts_have_a_readable_axis(tmp_path):
+    """The Isolated and Crowded charts named their axis by the column (quality_r48_qc_neighbors)."""
+    path, _ = cells(tmp_path)
+    ledger = qcledger.build(path, _eff(), WORK)
+    found = {f["id"]: f for f in ledger["findings"]}
+    for fid in ("isolated", "crowded"):
+        assert found[fid]["measure"]["title"] == "Neighbors within the radius"

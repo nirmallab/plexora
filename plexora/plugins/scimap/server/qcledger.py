@@ -215,7 +215,6 @@ def _cycle_suggestion(found, cycles, images, markers):
         cycles["suggest_out"] = []
         notes.append("SCIMAP Pro's rule would leave every image out, so no image is suggested out.")
     through = cycles.get("suggest_through")
-    share = round(100 * float(((cycles.get("panel") or {}).get("keep_share")) or 0.95))
     if markers and through is not None and all(isinstance(c.get("markers"), list) for c in cycles.get("cycles") or []):
         later = {str(m) for c in cycles["cycles"] if c["index"] > through for m in c["markers"]}
         kept = sum(1 for m in markers if str(m) not in later)
@@ -226,10 +225,8 @@ def _cycle_suggestion(found, cycles, images, markers):
                 cycles["start_through"] = int(best["through"])
             finding["suggest"] = "keep"
             finding["suggest_why"] = (
-                f"SCIMAP Pro's cut (the last cycle where every image keeps {share}% of its nuclei) is cycle {through} "
-                f"here, which keeps {kept} of {len(markers)} markers: the loss is too broad for one cut. Compare "
-                "removing the lost cells with removing the images that lost the most, or keep these cells and read "
-                "late-cycle markers with care.")
+                f"Cutting at cycle {through} keeps {kept} of {len(markers)} markers. "
+                "Compare removing the lost cells with removing the images that lost the most.")
             return
     if notes:
         finding["suggest_why"] = finding["suggest_why"] + " " + " ".join(notes)
