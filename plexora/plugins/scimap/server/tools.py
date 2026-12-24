@@ -195,7 +195,7 @@ MARKER_VALUES = "expression"
 USE_HELP = "Automatic: the latest Batch correction, else the marker values (never changed)."
 #: Help shared by many fields (one wording each, short: owner, 2026-12-09).
 LAYER_HELP = "Automatic: Prepare's log layer, else raw (logged), else X."
-UNIT_HELP = "Unit of replication, e.g. a patient with several images."
+UNIT_HELP = "Choose the patient when one has several images: each is counted once."
 LABELS_HELP = "Automatic: the labels the spatial steps read, else the latest."
 SHARE_HELP = "Share of each label per sample."
 NUMBER_HELP = "A per-cell number; its mean per sample is {}."
