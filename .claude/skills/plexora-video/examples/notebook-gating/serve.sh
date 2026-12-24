@@ -1,6 +1,6 @@
 #!/bin/bash
 # serve.sh <work dir> -- (re)start the scratch Plexora on :$PV_PORT (default 8791).
-#   - data root PV_DATA_ROOT (default /Users/Shared/PlexoraQualityProjects; paths
+#   - data root PV_DATA_ROOT (default /Users/Shared/PlexoraCRCProjects; paths
 #     under it can be filmed, so no user name), emptied unless PV_KEEP_DATA=1
 #   - HOME <work>/home (settings, the notebook chooser's memory), emptied with it
 #   - licences: a COPY of the real biocognia config dir in <work>/lic, so SCIMAP Pro
@@ -16,7 +16,7 @@ set -euo pipefail
 W=$1; X=$(cd "$(dirname "$0")" && pwd)
 SRC=${PLEXORA_SRC:-$(git -C "$X" rev-parse --show-toplevel)}; B=$(dirname "$SRC")
 PY=${PLEXORA_PYTHON:-python}; PORT=${PV_PORT:-8791}
-DR=${PV_DATA_ROOT:-/Users/Shared/PlexoraQualityProjects}
+DR=${PV_DATA_ROOT:-/Users/Shared/PlexoraCRCProjects}
 REAL=$("$PY" -c "from platformdirs import user_config_dir; print(user_config_dir('biocognia', 'nirmallab', roaming=False))")
 [ -f "$W/server.pid" ] && kill "$(cat "$W/server.pid")" 2>/dev/null && sleep 2 || true
 if [ "${PV_KEEP_DATA:-0}" != 1 ]; then

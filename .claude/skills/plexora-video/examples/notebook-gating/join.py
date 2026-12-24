@@ -28,12 +28,11 @@ from pathlib import Path
 FADE_INTO = {"10-gate": 0.6, "45-kb": 0.6, "50-celltypes": 0.6, "55-conflict": 0.5, "60-result": 0.5, "90-end": 0.8}
 FADE = 0.3
 # narration spelled for the voice -> as written, for the subtitles
-WRITTEN = {"Three hundred and fifty-nine thousand cells": "359,000 cells", "seven point three": "7.3", "six point six": "6.6",
-           "sample five": "sample 5", "sample one": "sample 1", "sample two": "sample 2", "nine hundred markers": "900 markers",
-           "a hundred and forty-six families": "146 families", "three hundred and fifty cell states": "350 cell states",
-           "four and a half thousand entries": "4,500 entries", "two thousand four hundred published": "2,400 published",
-           "Thirty-one matched": "31 matched", "Sixteen cell types": "16 cell types", "twenty-three states": "23 states",
-           "about four and a half": "about 4,500", "under five percent": "under 5%", "Ki67 positive": "Ki67+"}
+WRITTEN = {"thirteen colorectal": "13 colorectal", "seventy-six thousand": "76,000", "forty times": "40 times", "six point two": "6.2",
+           "five point seven": "5.7", "Twelve markers": "12 markers", "Four are left": "4 are left", "those four": "those 4", "These sixteen": "These 16",
+           "image thirty-nine": "image 39", "nine hundred markers": "900 markers", "a hundred and forty-six families": "146 families",
+           "three hundred and fifty cell states": "350 cell states", "about four and a half thousand entries": "about 4,500 entries",
+           "two thousand four hundred published": "2,400 published", "Ki67 positive": "Ki67+"}
 FPS = 30
 
 work, out = Path(sys.argv[1]), Path(sys.argv[2])

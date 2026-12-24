@@ -11,7 +11,7 @@
 # --no-join: record only; --join-only: QA and join what is recorded. The scenes and the app takes can render at the
 # same time: --scenes-only --no-join beside --apps-only --no-join, then --join-only.
 #
-# Needs (README.md): PLEXORA_DEMO_TABLES, PLEXORA_DEMO_IMAGE, PLEXORA_DEMO_MASK (build_demo_data.sh),
+# Needs (README.md): PLEXORA_DEMO_ORION (build_demo_data.sh),
 # PLEXORA_PYTHON (the plexora environment's python); optionally PV_SCIMAPPRO (a SCIMAP Pro newer than the
 # installed one), PLEXORA_SRC, PV_PORT (8791), PLEXORA_DEMO_DIR, PV_DATA_ROOT.
 # Output: <work>/Plexora-Notebook-Gating-1080p.mp4 (+ -720p.mp4, .vtt).
@@ -29,7 +29,7 @@ while [ $# -gt 0 ]; do case $1 in
   --only) shift; while [ $# -gt 0 ] && [[ $1 != --* ]]; do ONLY+=("$1"); shift; done; continue ;;
 esac; shift; done
 PY=${PLEXORA_PYTHON:-python}; export PV_PORT=${PV_PORT:-8791}; APP=http://127.0.0.1:$PV_PORT
-export PLEXORA_DEMO_DIR=${PLEXORA_DEMO_DIR:-/Users/Shared/PlexoraQuality}
+export PLEXORA_DEMO_DIR=${PLEXORA_DEMO_DIR:-/Users/Shared/PlexoraCRC}
 D=$PLEXORA_DEMO_DIR
 
 # --- tooling: the kit, playwright, an ffmpeg with libx264 (all inside the work dir)
@@ -50,26 +50,26 @@ rec() {   # one recording of a take; its full output goes to takes/<take>.log
   bash "$X/stage_take.sh" "$W" "$1"
   (cd "$W" && node record.mjs --config "takes/$1/video.json" --dsf $DSF --preview $PREV) > "$W/takes/$1.log" 2>&1 || true
   grep -E "held|done|Error|PAGEERR|not settled" "$W/takes/$1.log" | head -20 || true
-  [ -f "$W/takes/$1/out/$1-1080p.mp4" ] || { echo "take $1 failed (takes/$1.log)"; exit 1; }
+  grep -q "^done " "$W/takes/$1.log" || { echo "take $1 failed (takes/$1.log)"; exit 1; }
 }
 prep() { (cd "$W" && node prep.mjs "$@"); }
 
 SCENET=(00-intro 45-kb 55-conflict 90-end)
-APPT=(10-gate 20-setup 22-cd3e 24-cd4 26-rest 30-data 50-celltypes 60-result 64-combine 80-tissue 85-custom)
-ORDER=(00-intro 10-gate 20-setup 22-cd3e 24-cd4 26-rest 30-data 45-kb 50-celltypes 55-conflict 60-result 64-combine 80-tissue
-       85-custom 90-end)
+APPT=(10-gate 20-setup 22-cd3e 24-cd163 27-next 28-carried 30-data 50-celltypes 60-result 64-again 80-tissue)
+ORDER=(00-intro 10-gate 20-setup 22-cd3e 24-cd163 27-next 28-carried 30-data 45-kb 50-celltypes 55-conflict 60-result 64-again
+       80-tissue 90-end)
 load() { bash "$X/snap.sh" load "$W" "$1" | tail -1; }
 before() {
   case $1 in
-    10-gate|20-setup) load A ;;
-    22-cd3e|24-cd4) load B ;;
-    26-rest) load C ;;
-    30-data) load C; prep fold skin gate ;;
-    50-celltypes) load D2; prep fold skin gate ;;
-    60-result) load E; prep fold skin celltypes ;;
-    64-combine) load F; prep fold skin celltypes ;;
-    80-tissue) load G; prep tissue skin ;;
-    85-custom) load G; prep fold skin celltypes ;;
+    10-gate) load A; prep fold crc none ;;
+    20-setup) load A ;;
+    22-cd3e|24-cd163) load B ;;
+    27-next|28-carried) load C ;;
+    30-data) load D; prep fold crc gate ;;
+    50-celltypes) load E; prep fold crc none ;;
+    60-result) load F; prep fold crc celltypes ;;
+    64-again) load G; prep fold crc celltypes ;;
+    80-tissue) load H; prep tissue crc ;;
   esac
 }
 is_app() { [[ " ${APPT[*]} " == *" $1 "* ]]; }
@@ -78,9 +78,9 @@ if [ ${#ONLY[@]} -gt 0 ]; then
   for t in "${ONLY[@]}"; do is_app "$t" && before "$t"; rec "$t"; done
 else
   if [ -z "$FROM" ]; then
-    [ -d "$D/Skin" ] || bash "$X/build_demo_data.sh"
+    [ -d "$D/CRC" ] || bash "$X/build_demo_data.sh"
     [ -d "$W/snaps/A" ] || bash "$X/state.sh" "$W"
-    [ -d "$W/snaps/G" ] || bash "$X/states.sh" "$W"
+    [ -d "$W/snaps/H" ] || bash "$X/states.sh" "$W"
   fi
   if [ $SCENES = 1 ]; then
     PYTHONPATH="${PV_SCIMAPPRO:-}" "$PY" "$X/scenes/make_assets.py" "$D" "$W/scenes-assets" \

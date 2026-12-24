@@ -1,1 +1,1 @@
-{"name": "20-setup", "url": "@APP@/Sample_5?tool=gating", "ready": "window.__plexoraReady && !!document.querySelector('dialog.requirements-modal [data-action=save]')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}
+{"name": "20-setup", "url": "@APP@/CRC_04?tool=gating", "ready": "window.__plexoraReady && !!document.querySelector('dialog.requirements-modal [data-action=save]')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

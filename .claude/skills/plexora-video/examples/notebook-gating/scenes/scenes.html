@@ -3,7 +3,7 @@
        ?part=p1        the title, then one cell read by its markers, then the two things needed (narration a01-a03)
        ?part=kb        the knowledge base: every marker, family and state it holds, its papers, its settings, and
                        what this panel can reach (e01-e05)
-       ?part=conflict  a melanoma cell with a T cell's stain on it; likely, and unknown (g01-g04)
+       ?part=conflict  a T cell with a tumor cell's keratin on it; likely, and unknown (g01-g04)
        ?part=end       the closing lines, then the logo card (z01)
      Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style. The
      pictures, the counts, the links and the papers are real (make_assets.py). -->
@@ -123,7 +123,7 @@ function over() {
 // a03 at 12.6 "To read cells like that, you need two things. Where each marker turns positive (15.4), which is the gate. And
 //              what each combination means (18.6). Plexora has a knowledge base for that (20.8)."
 const MT = [5.0, 5.7, 8.8, 7.2, 7.4, 7.6];
-const RULES = [["CD45+  CD3+  CD4+", "CD4 T cell"], ["CD45+  CD3+  CD8+", "CD8 T cell"], ["CD45+  CD20+", "B cell"], ["SOX10+", "Melanocytic cell"]];
+const RULES = [["CD45+  CD3+  CD4+", "CD4 T cell"], ["CD45+  CD3+  CD8+", "CD8 T cell"], ["CD45+  CD20+", "B cell"], ["Keratin+", "Epithelial cell"]];
 function buildP1() {
   T.bg = pic(1920, 1080, "tissue"); T.bg.style.borderRadius = "0"; T.bg.style.boxShadow = "none";
   T.ttl = add($(`<div class="ttl"><div class="lab"><i></i><span>Plexora · Single-cell analysis</span><i></i></div><div class="main">${words("Cell types by gating")}</div></div>`));
@@ -209,7 +209,7 @@ function buildKb() {
   T.h = lbl("head", "BioCognia knowledge base");
   T.n = [["markers", "markers"], ["families", "families of cells"], ["states", "cell states"]].map(([k, s]) => ({ v: lbl("num", ""), s: lbl("sub", s), to: K.counts[k] }));
   T.ne = lbl("num", ""); T.nes = lbl("sub", "pieces of evidence"); T.np = lbl("num", ""); T.nps = lbl("sub", "published papers");
-  const P = [K.papers.treg[0], K.papers.b[0], K.papers.mel[0]], who = ["FOXP3 · Treg", "CD20 · B cell", "SOX10 · Melanocytic cell"];
+  const P = [K.papers.treg[0], K.papers.b[0], K.papers.epi[0]], who = ["FOXP3 · Treg", "CD20 · B cell", "E-cadherin · Epithelial cell"];
   T.p = P.map((p, i) => add($(`<div class="paper"><i class="gold" style="margin:0 0 8px">${who[i]}</i><b>${p[0]}</b><i>${p[1]} · ${p[2]}</i></div>`)));
   T.p.forEach((p) => (p.querySelector(".gold").style.color = "#e9c25a"));
   const card = (name, rows) => add($(`<div class="setc"><h3>${name}</h3>${rows.map(([a, m]) => `<p>${a[0].toUpperCase() + a.slice(1)}<span>${m.join(" · ")}</span></p>`).join("")}</div>`));
@@ -218,7 +218,7 @@ function buildKb() {
   T.lab.forEach((l) => { l.el.style.color = "#dfe5ec"; l.el.style.fontSize = "22px"; l.el.style.textShadow = "0 0 6px #050607, 0 0 6px #050607, 0 0 3px #050607"; });
   T.wide = WIDE.map(([n, s_]) => ({ i: K.fam.indexOf(n), el: lbl("sub", s_ || n) })).filter((l) => l.i >= 0);
   T.wide.forEach((l) => { l.el.style.color = "#eef1f4"; l.el.style.textShadow = "0 0 7px #050607, 0 0 7px #050607, 0 0 3px #050607"; });
-  T.pn = lbl("num", String(35)); T.pns = lbl("sub", "markers on this panel"); T.mt = lbl("head", "Mast cell"); T.ms = lbl("sub", "Needs one of these");
+  T.pn = lbl("num", String(K.npanel)); T.pns = lbl("sub", "markers on this panel"); T.mt = lbl("head", "Mast cell"); T.ms = lbl("sub", "Needs one of these");
   T.mc = K.mast.map(([n]) => lbl("chip off", n)); T.mn = lbl("name gold", "None on this panel: never called");
 }
 const WX = 1.34;                                          // the map is wider than tall, as the page is
@@ -323,38 +323,38 @@ function kb(t) {
 
 // ================================ conflict ===================================
 // g01 at 0.5 "What if a cell is positive for markers that don't belong together?"
-// g02 at 4.7 "In packed tissue, stain from one cell spills onto the next. So a melanoma cell (8.6) beside a T cell (9.9) can look positive for CD3 (11.3)."
+// g02 at 4.7 "In packed tissue, stain from one cell spills onto the next. So a T cell (8.6) beside a tumor cell (9.6) can look positive for keratin (11.0)."
 // g03 at 13.7 "The knowledge base knows those two don't go together (13.7). So the program looks at the neighbors (16.9), and works out which marker was borrowed (18.6)."
 // g04 at 21.4 "When it's less certain, it adds the word likely (21.4). And when nothing fits, the cell stays unknown (24.6). It's never forced into a type."
 function buildConflict() {
-  T.a = pic(760, 760, "sp_both", "sp_cd3"); T.o = over();
-  T.k = lbl("sub", '<span style="color:#ff6b6b">CD3</span> &nbsp; <span style="color:#4ee48a">SOX10</span> &nbsp; <span style="color:#7fa0f0">Nucleus</span>');
-  T.t1 = lbl("name", "One cell"); T.c1 = lbl("chip on", "SOX10+"); T.c2 = lbl("chip on", "CD3+"); T.c1.style.color = "#c9ffdd"; T.c1.style.background = "rgba(46,200,110,0.2)"; T.c1.style.boxShadow = "inset 0 0 0 1.5px rgba(90,230,150,0.6)";
-  T.w1 = lbl("sub", "Melanoma"); T.w2 = lbl("sub", "T cell"); T.x = lbl("head", "These two don't go together");
-  T.b = lbl("name", "Borrowed from the T cell beside it"); T.b.style.color = "#ff9a9a"; T.r = lbl("call gold", "Melanocytic cell");
-  T.l1 = lbl("call", "Monocyte (likely)"); T.l1s = lbl("sub", "The best fit, but not a certain one"); T.l2 = lbl("call", "Unknown"); T.l2s = lbl("sub", "Nothing fits");
+  T.a = pic(760, 760, "sp_both", "sp_ck"); T.o = over();
+  T.k = lbl("sub", '<span style="color:#ff6b6b">CD3</span> &nbsp; <span style="color:#4ee48a">Keratin</span> &nbsp; <span style="color:#7fa0f0">Nucleus</span>');
+  T.t1 = lbl("name", "One cell"); T.c1 = lbl("chip on", "CD3+"); T.c2 = lbl("chip on", "Keratin+"); T.c2.style.color = "#c9ffdd"; T.c2.style.background = "rgba(46,200,110,0.2)"; T.c2.style.boxShadow = "inset 0 0 0 1.5px rgba(90,230,150,0.6)";
+  T.w1 = lbl("sub", "T cell"); T.w2 = lbl("sub", "Tumor cell"); T.x = lbl("head", "These two don't go together");
+  T.b = lbl("name", "Borrowed from the tumor cell beside it"); T.b.style.color = "#7fe6a8"; T.r = lbl("call gold", "T cell");
+  T.l1 = lbl("call", "Macrophage (likely)"); T.l1s = lbl("sub", "The best fit, but not a certain one"); T.l2 = lbl("call", "Unknown"); T.l2s = lbl("sub", "Nothing fits");
 }
 function conflict(t) {
   cx.clearRect(0, 0, 1920, 1080); const g = T.o; g.clearRect(0, 0, 1920, 1080);
   const out = 1 - acc(t, 20.9, 0.5), e = dec(t, 0.1, 0.7) * out, X = 560, Y = 470, S = 760;
   put(T.a, X, Y, { o: e }); T.a.querySelectorAll("img")[1].style.opacity = String(mov(t, 11.2, 0.6) * (1 - mov(t, 13.4, 0.5)));
   if (D.spill) {
-    trace(g, D.spill.mel, X, Y, S, "#ffffff", 4, dec(t, 0.8, 0.5) * out);
-    trace(g, D.spill.t, X, Y, S, "#ffb0b0", 3, dec(t, 9.7, 0.5) * out);
+    trace(g, D.spill.t, X, Y, S, "#ffffff", 4, dec(t, 0.8, 0.5) * out);
+    trace(g, D.spill.tum, X, Y, S, "#a8f0c4", 3, dec(t, 9.5, 0.5) * out);
   }
   put(T.k, X - S / 2, Y - S / 2 - 34, { o: e, ax: 0 });
   const R = 1080, q = dec(t, 1.0, 0.5) * out;
   put(T.t1, R, 210, { o: q, ax: 0 }); put(T.c1, R, 290, { o: dec(t, 1.3, 0.4) * out, ax: 0 });
   const off = mov(t, 18.6, 0.7);
   put(T.c2, R, 370, { o: dec(t, 1.7, 0.4) * out * (1 - 0.6 * off), ax: 0 });
-  put(T.w1, R + 170, 290, { o: dec(t, 8.6, 0.4) * out, ax: 0 }); put(T.w2, R + 170, 370, { o: dec(t, 9.8, 0.4) * out * (1 - 0.6 * off), ax: 0 });
+  put(T.w1, R + 190, 290, { o: dec(t, 8.6, 0.4) * out, ax: 0 }); put(T.w2, R + 190, 370, { o: dec(t, 9.8, 0.4) * out * (1 - 0.6 * off), ax: 0 });
   put(T.x, R, 500, { o: dec(t, 13.9, 0.5) * out * (1 - 0.5 * off), ax: 0 });
-  if (off > 0) { g.globalAlpha = out; g.strokeStyle = "#ff9a9a"; g.lineWidth = 3; g.beginPath(); g.moveTo(R - 8, 370); g.lineTo(L(R - 8, R + 262, off), 370); g.stroke(); g.globalAlpha = 1; }
+  if (off > 0) { g.globalAlpha = out; g.strokeStyle = "#7fe6a8"; g.lineWidth = 3; g.beginPath(); g.moveTo(R - 8, 370); g.lineTo(L(R - 8, R + 320, off), 370); g.stroke(); g.globalAlpha = 1; }
   put(T.b, R, 610, { o: dec(t, 18.7, 0.5) * out, ax: 0 }); put(T.r, R, 710, { o: dec(t, 19.5, 0.5) * out, ax: 0 });
-  // from the T cell to the melanoma cell: where the stain came from
+  // from the tumor cell to the T cell: where the stain came from
   if (D.spill) {
     const c = (p) => [X + (p.reduce((s, q_) => s + q_[0], 0) / p.length - 0.5) * S, Y + (p.reduce((s, q_) => s + q_[1], 0) / p.length - 0.5) * S];
-    const [ax, ay] = c(D.spill.t), [bx, by] = c(D.spill.mel), m = mov(t, 17.0, 1.0);
+    const [ax, ay] = c(D.spill.tum), [bx, by] = c(D.spill.t), m = mov(t, 17.0, 1.0);
     if (m > 0) {
       const x = L(ax, bx, m), y = L(ay, by, m), th = Math.atan2(by - ay, bx - ax);
       g.globalAlpha = out; g.strokeStyle = g.fillStyle = "#ffffff"; g.lineWidth = 5; g.beginPath(); g.moveTo(ax, ay); g.lineTo(x - 16 * Math.cos(th), y - 16 * Math.sin(th)); g.stroke();
@@ -369,7 +369,7 @@ function conflict(t) {
 // ================================ end ===================================
 // z01 at 0.4 "Gate on the image (0.4). Let the knowledge base build the types (1.7). Then check them on the tissue (3.7)."
 function buildEnd() {
-  T.l = ["Gate on the image.", "Let the knowledge base build the types.", "Check them on the tissue."].map((x) => lbl("line2", words(x)));
+  T.l = ["Gate on the image, one image after the other.", "Start from the ready-made cell types, and change what you need.", "Then check them on the tissue."].map((x) => lbl("line2", words(x)));
   T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
     <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
 }

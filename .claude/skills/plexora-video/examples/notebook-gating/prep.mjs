@@ -26,9 +26,10 @@
 //   channels <project> <csv>  name the image's channels as the cell table names its markers
 //   lognorm <project>         Thresholding's first-time dialog, log normalisation on
 //   gates <project> <json> [markers]   set those gates (log1p units), all or the named ones
-//   regate <key> <marker> <json>  type that marker's gate for some samples on Gate on the data, not applied
-//   gatedone <key>            Gate on the data: Done, over every image
-//   celltypes <key> [run|combine]  Cell types from gates: its choices on screen, and the run
+//   regate <key> <marker> <json>  type that marker's gate for some images on Gate on the data, not applied
+//   gate <key> auto|apply|both   Gate on the data: Auto gate what is not set, and Apply gates
+//   celltypes <key> run|custom|combine [tissue disease]  Cell types from gates: its choices on screen, and the run;
+//                             custom adds take 52's subtype (Customize, Epithelial, Add subtype) before it
 //   fold <key> <tool>         every step folded but that one
 //   tissue <key>              press the cell types result's View in tissue (the viewer then shows it)
 //   params <key> <tool> <json>  set a step's settings
@@ -167,7 +168,7 @@ if (step === "tables") {
   await page.waitForFunction(() => window.__plexora?.plugins?.get?.("gating")?.sidebarController?.gateMarker, null, { timeout: 60000 });
   await sleep(2500);
   if (step === "gates") {
-    const all = JSON.parse(fs.readFileSync(args[1], "utf8"));
+    let all = JSON.parse(fs.readFileSync(args[1], "utf8")); all = all[args[0]] || all;   // one file for every image, or one image's
     for (const m of args[2] ? args[2].split(",") : Object.keys(all)) {
       await page.evaluate(async ([name, v]) => {
         const c = window.__plexora.plugins.get("gating").sidebarController;
@@ -178,43 +179,50 @@ if (step === "tables") {
         await new Promise((r) => setTimeout(r, 450));
       }, [m, all[m]]);
     }
+    await sleep(600);                   // the last save's debounce, then every save answered
+    await page.evaluate(() => window.__plexora.plugins.get("gating").sidebarController.savesAnswered());
   }
   await sleep(2000);
 } else if (step === "regate") {
-  // one marker's gate in some samples, typed on the Gate on the data step (Each image), not applied yet
+  // one marker's gate in some images, typed on the Gate on the data step, not applied yet
   const [key, marker, json] = args;
   await open(NB(key));
   const c = `.sm-cell[data-cell="${await cellOf(key, "gate")}"]`;
-  await page.waitForSelector(c, { timeout: 60000 });
+  await page.waitForSelector(`${c} .sm-gate-mk`, { timeout: 60000 });
   await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "start" }), c);
-  await sleep(3500);
-  await page.locator(`${c} .sm-gate-marker, ${c} [data-marker]`).getByText(marker, { exact: true }).first().click().catch(async () => page.locator(c).getByText(marker, { exact: true }).first().click());
-  await sleep(1500);
-  if (!(await page.locator(`${c} >> text="Each image"`).count())) { await page.locator(`${c} [aria-label="All images"]`).click(); await sleep(2500); }
-  await page.locator(`${c} >> text="Each image"`).first().click(); await sleep(1200);
-  for (const [sample, v] of Object.entries(JSON.parse(json))) {
-    await page.locator(`${c} tr`, { hasText: sample }).first().click(); await sleep(1200);
-    const box = page.locator(`${c} input.sm-gate-input[aria-label="${marker} gate"]`);
-    await box.fill(String(v)); await box.press("Enter"); await sleep(1200);
+  await sleep(3000);
+  await page.locator(`${c} .sm-gate-mk`, { hasText: new RegExp(`^${marker}$`) }).first().click(); await sleep(1200);
+  for (const [image, v] of Object.entries(JSON.parse(json))) {
+    await page.locator(`${c} input[placeholder^="Search"][placeholder$="images"]`).fill(image); await sleep(900);
+    const box = page.locator(`${c} input[aria-label*="${image}"]:not([type=checkbox])`).first();
+    await box.fill(String(v)); await box.press("Enter"); await sleep(900);
   }
   await sleep(1500);
-} else if (step === "gatedone") {
-  // the Gate on the data step's Done, over all five images
-  await open(NB(args[0]));
-  const c = `.sm-cell[data-cell="${await cellOf(args[0], "gate")}"]`;
-  await page.waitForSelector(c, { timeout: 60000 });
-  await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "start" }), c);
-  await sleep(3500);
-  const before = ((await cells(args[0])).find((x) => x.tool === "gate").run || {}).version || 0;
-  await page.locator(`${c} button`, { hasText: /^Done$/ }).last().click(); await sleep(3000);
-  let g;
-  // it fits the samples with no gates first, then runs
-  for (let i = 0; i < 200; i++) { await sleep(700); g = (await cells(args[0])).find((x) => x.tool === "gate"); if (g.state === "done" && (g.run || {}).version > before) break; }
-  if (g.state !== "done" || !((g.run || {}).version > before)) throw new Error("gatedone: " + g.state);
-} else if (step === "celltypes") {
-  // Cell types from gates on its own screens: skin, melanoma, the matches, Automatic; run it when "run" is given.
-  // "combine": the result's Combine with their types (runs again)
+} else if (step === "gate") {
+  // the Gate on the data step: "auto" fills the markers with no gate; "apply" presses Apply gates; "both"
   const [key, how] = args;
+  await open(NB(key));
+  const c = `.sm-cell[data-cell="${await cellOf(key, "gate")}"]`;
+  await page.waitForSelector(`${c} .sm-gate-autobtn`, { timeout: 60000 });
+  await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "start" }), c);
+  await sleep(3000);
+  if (how !== "apply") {
+    await page.locator(`${c} .sm-gate-autobtn`).click();
+    await page.waitForFunction((s) => /\bkept\b|gated in/.test(document.querySelector(`${s} .sm-gate-say`)?.textContent || ""), c, { timeout: 180000 });
+    await sleep(1500);
+  }
+  if (how !== "auto") {
+    const before = ((await cells(key)).find((x) => x.tool === "gate").run || {}).version || 0;
+    await page.locator(`${c} button`, { hasText: /^Apply gates$/ }).last().click();
+    let g;
+    for (let i = 0; i < 200; i++) { await sleep(700); g = (await cells(key)).find((x) => x.tool === "gate"); if (g.state === "done" && (g.run || {}).version > before) break; }
+    if (g.state !== "done" || !((g.run || {}).version > before)) throw new Error("gate: " + g.state);
+  }
+  await sleep(2500);
+} else if (step === "celltypes") {
+  // Cell types from gates on its own screens: the tissue, the disease, the matches, Automatic; run it when "run" is
+  // given. "combine": the result's Combine with their types (runs again)
+  const [key, how, tissue, disease] = args;
   await open(NB(key));
   const id = await cellOf(key, "celltypes"), c = `.sm-cell[data-cell="${id}"]`;
   await page.waitForSelector(c, { timeout: 60000 });
@@ -222,12 +230,20 @@ if (step === "tables") {
   await sleep(4000);
   if (how === "combine") await page.getByText("Combine with their types").first().click();
   else {
-    const pick = async (b, name) => { await page.locator(b).click(); await sleep(700); await page.getByText(name, { exact: true }).locator("visible=true").last().click(); await sleep(1800); };
-    await pick("#ctb-pT", "Skin"); await pick("#ctb-pD", "Melanoma");
-    if (!(await page.locator("#ctb-mpOk").locator("visible=true").count())) await page.locator("#ctb-s1h").click();
-    await sleep(600); await page.locator("#ctb-mpOk").click(); await sleep(1500);
+    const pick = async (b, name) => { await page.locator(b).click(); await sleep(700); await page.locator(`.opt[data-v="${name}"]`).locator("visible=true").last().click(); await sleep(1800); };
+    await pick("#ctb-pT", tissue); await pick("#ctb-pD", disease);
+    // every marker matched: there is nothing to press
+    if (await page.locator("#ctb-mpOk").locator("visible=true").count()) { await page.locator("#ctb-mpOk").click(); await sleep(1500); }
     await page.locator("#ctb-rAuto").click(); await sleep(2500);
-    if (how === "run") await page.locator("button", { hasText: /^Run phenotyping$/ }).first().click();
+    if (how === "custom") {
+      await page.locator("#ctb-rCust").click(); await sleep(2500);
+      const at = await page.evaluate(() => { const e = [...document.querySelectorAll("#ctb-world .node")].find((n) => n.offsetParent && n.textContent.trim().startsWith("Epithelial")), r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+      await page.mouse.click(...at); await sleep(1500);
+      await page.locator("#ctb-composer button", { hasText: "Add subtype" }).click(); await sleep(700);
+      await page.locator("#ctb-cIn").fill("Proliferating tumor: Ki67+"); await page.locator("#ctb-cIn").press("Enter"); await sleep(1500);
+      await page.locator("#ctb-bClose").click(); await sleep(2500);
+    }
+    if (how === "run" || how === "custom") await page.locator("button", { hasText: /^Run phenotyping$/ }).first().click();
   }
   if (how) {
     await sleep(4000); let g; const t0 = Date.now();

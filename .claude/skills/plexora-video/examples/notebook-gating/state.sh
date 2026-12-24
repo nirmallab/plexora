@@ -1,16 +1,15 @@
 #!/bin/bash
-# state.sh <work dir>  -- the real work before the filming, unfilmed: a fresh server, five tables as one notebook,
-# Prepare, the quality step with video 3's decisions applied, the image's channel names; saved as state "A".
+# state.sh <work dir>  -- the real work before the filming, unfilmed: a fresh server, thirteen tables as one
+# notebook with their images linked, Prepare, and the quality step's review applied; saved as state "A".
 set -euo pipefail
-W=$1; X=$(cd "$(dirname "$0")" && pwd); D=${PLEXORA_DEMO_DIR:-/Users/Shared/PlexoraQuality}
-prep() { (cd "$W" && node prep.mjs "$@"); }
+W=$1; X=$(cd "$(dirname "$0")" && pwd); D=${PLEXORA_DEMO_DIR:-/Users/Shared/PlexoraCRC}
+prep() { (cd "$W" && node prep.mjs "$@" | tail -1); }
 cp "$X/prep.mjs" "$X/stubs.mjs" "$X/gates.json" "$X/colors.json" "$W"/
 bash "$X/serve.sh" "$W"
-prep tables skin Skin "$D"/Skin/Sample_{1,2,3,4,5}.csv
-prep image skin Sample_5 "$D/Images/Sample_5.ome.tif" "$D/Images/Sample_5_mask.ome.tif"
-prep run skin prepare; prep mode skin custom; prep warm "http://127.0.0.1:${PV_PORT:-8791}/"
-prep add skin quality; prep run skin quality
-prep review skin '{"cycles":{"choice":"exclude","through":2,"out":[],"lost":true},"small":{"choice":"exclude"},"large":{"choice":"exclude"},"fold":{"choice":"exclude"},"edge":{"choice":"exclude"},"fragments":{"choice":"exclude"},"bright":{"choice":"keep"},"isolated":{"choice":"keep"},"crowded":{"choice":"keep"}}'
-prep apply skin
-prep channels Sample_5 "$D/Skin/Sample_5.csv"
+prep tables crc CRC "$D"/CRC/*.csv
+for f in "$D"/CRC/*.csv; do c=$(basename "$f" .csv); prep image crc "$c" "$D/Images/$c.ome.tif" "$D/Images/${c}_mask.ome.tif"; done
+prep run crc prepare; prep mode crc custom
+prep add crc quality; prep run crc quality
+prep review crc '{"images":{"choice":"keep"},"small":{"choice":"exclude"},"large":{"choice":"exclude"},"dna":{"choice":"exclude"},"fold":{"choice":"exclude"},"bright":{"choice":"keep"},"saturated":{"choice":"exclude"},"isolated":{"choice":"keep"},"crowded":{"choice":"keep"},"edge":{"choice":"keep"},"fragments":{"choice":"keep"}}'
+prep apply crc
 bash "$X/snap.sh" save "$W" A

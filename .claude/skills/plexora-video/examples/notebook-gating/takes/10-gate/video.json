@@ -1,1 +1,1 @@
-{"name": "10-gate", "url": "@APP@/plugins/scimap/notebook/@SKIN@", "ready": "document.readyState === 'complete' && !!document.querySelector('[data-guide=\"tool:gate\"]') && !!document.querySelector('.sm-cell-title')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}
+{"name": "10-gate", "url": "@APP@/plugins/scimap/notebook/@CRC@", "ready": "document.readyState === 'complete' && !!document.querySelector('[data-guide=\"tool:gate\"]') && !!document.querySelector('.sm-cell-title')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

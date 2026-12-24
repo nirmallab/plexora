@@ -1,1 +1,1 @@
-{"name": "30-data", "url": "@APP@/plugins/scimap/notebook/@SKIN@", "ready": "document.readyState === 'complete' && !!document.querySelector('.sm-gate-handle')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}
+{"name": "30-data", "url": "@APP@/plugins/scimap/notebook/@CRC@", "ready": "document.readyState === 'complete' && !!document.querySelector('.sm-gate-handle')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

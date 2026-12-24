@@ -15,13 +15,18 @@ const UI = {
   // ---- the notebook
   tool: (id) => `[data-guide="tool:${id}"]`,
   main: ".sm-main",
-  gateOnImage: ".sm-gate-go",
-  mark: (m) => () => [...document.querySelectorAll(".sm-gate-mk")].find((b) => b.textContent.trim() === m),
-  sample: (n) => () => [...(step(GATE)()?.querySelectorAll("tr") || [])].find((r) => r.textContent.trim().startsWith(n)),
-  each: within(GATE, "button", /^Each image$/),
-  gateDone: within(GATE, "button", /^Done$/),
-  // the upright gate handle of the histogram (0) and of the two-marker plot (1)
-  grip: (k) => () => [...(step(GATE)()?.querySelectorAll(".sm-gate-handle") || [])].filter((e) => { const r = e.getBoundingClientRect(); return r.width > r.height; })[k],
+  gateOnImage: within(GATE, "button", /Gate on the image/),
+  autoGate: ".sm-gate-autobtn",
+  mark: (m) => () => [...document.querySelectorAll(".sm-gate-mk")].find((b) => b.offsetParent && b.textContent.trim() === m),
+  gateTab: (t) => () => [...document.querySelectorAll(".sm-gate-tabs button")].find((b) => b.textContent.trim() === t),
+  // an image's gate on its own histogram, and the place on it where a gate of `v` would stand
+  bar: (image) => () => document.querySelector(`.sm-gate-bar[aria-label*="${image}"]`),
+  barAt: (image, v) => () => {
+    const e = UI.bar(image)(), r = e.closest(".sm-gate-hist").getBoundingClientRect(), b = e.getBoundingClientRect(), lo = +e.getAttribute("aria-valuemin"), hi = +e.getAttribute("aria-valuemax");
+    return [r.left + (v - lo) / (hi - lo) * r.width, b.top + b.height / 2];
+  },
+  imageRow: (image) => () => { let e = UI.bar(image)(); while (e && !/\bsm-gate-r\b/.test(e.className)) e = e.parentElement; return e; },
+  applyGates: within(GATE, "button", /^Apply gates$/),
   run: vis("button", /^Run phenotyping$/),
   // ---- the viewer
   imageCard: () => document.querySelector('[data-layer-card="__image__"]'),
@@ -64,31 +69,28 @@ const UI = {
     if (low) h.ctrl.setGateRange([low, h.ctrl.getGateRange(name)[1]], EV().SELECTION_CHANGED);
   },
 };
-const NUC = ["Nucleus", "#3a5596", [800, 12000]];
+const NUC = ["Hoechst", "#3a5596", [800, 14000]];
 
-// the HUD: "Cell types by gating · <chapter> · k of 7"; bottom left in the notebook, top right in the viewer (at: "top")
-const CH = ["", "Add the gates", "Gate on the image", "Gate on the data", "The knowledge base", "Cell types", "Check the result", "Your own types"];
+// the HUD: "Cell types by gating · <chapter> · k of 6"; bottom left in the notebook, top right in the viewer (at: "top")
+const CH = ["", "Add the gates", "Gate on the image", "Finish in the notebook", "The knowledge base", "Cell types", "Check the result"];
 function hud(k, duration, { from = 0.4, at = "bottom-left", then = [] } = {}) {
   const keys = [[from, k], ...then];
-  return { label: "Cell types by gating", from: from - 0.5, to: duration + 5, total: 7, at: at === "top" ? undefined : at,
+  return { label: "Cell types by gating", from: from - 0.5, to: duration + 5, total: 6, at: at === "top" ? undefined : at,
            chapters: keys.map(([t, c]) => [t, CH[c]]), progress: (s) => { let v = k; for (const [t, c] of keys) if (s >= t) v = c; return v; } };
 }
 
 const ease = (e) => (e < 0.5 ? 4 * e * e * e : 1 - Math.pow(-2 * e + 2, 3) / 2);
-// scroll an element as a pure function of time: keys [[t, y]], eased between them; y may be a function returning a
-// scrollTop (read once, at its key); null leaves the page where the app put it
+// scroll an element: keys [[t, y]], each eased to from where the element stands when its key comes; y may be a function
+// returning a scrollTop (read once, at its key); null leaves the page where the app put it
 function scrollEl(sel, keys, dur = 0.9) {
-  const memo = new Map();
-  const at = (i) => { const y = keys[i][1]; if (typeof y !== "function") return y; if (!memo.has(i)) memo.set(i, y()); return memo.get(i); };
+  const to = new Map(), start = new Map();
   return (s) => {
     const el = document.querySelector(sel);
-    if (!el || s < keys[0][0]) return;
-    let y = at(0);
-    for (let i = 1; i < keys.length; i++) {
-      if (s < keys[i][0]) break;
-      const from = y, to = at(i);
-      y = from + (to - from) * ease(Math.min(1, (s - keys[i][0]) / dur));
-    }
+    let i = -1;
+    while (i + 1 < keys.length && s >= keys[i + 1][0]) i++;
+    if (!el || i < 0 || keys[i][1] === null) return;
+    if (!to.has(i)) { const y = keys[i][1]; to.set(i, typeof y === "function" ? y() : y); start.set(i, i ? el.scrollTop : to.get(i)); }
+    const y = start.get(i) + (to.get(i) - start.get(i)) * ease(Math.min(1, (s - keys[i][0]) / dur));
     if (Math.abs(el.scrollTop - y) > 0.4) el.scrollTop = y;
   };
 }
@@ -120,9 +122,6 @@ slide.track = (s) => {
 };
 // a cell type's box in the builder's tree, by the start of its name; big: in the large view, over the step's own
 UI.node = (name, big) => () => { const l = [...document.querySelectorAll(".node.sg, #ctb-world .node")].filter((e) => e.offsetParent && e.textContent.trim().startsWith(name)); return big ? l.pop() : l[0]; };
-// the Images menu of the Gate step: one press of a sample's "Only"
-UI.images = within(GATE, "button.sm-ui-field[aria-label='Images']");
-UI.only = (n) => `.sm-ui-opt[title="${n}"] .sm-ui-only`;
 // a place on the result's heatmap (a marker's column in a type's row), as an element a ring can go round
 UI.heat = (types, markers) => () => {
   const gd = step(TYPES)()?.querySelector(".js-plotly-plot"), l = gd?._fullLayout;

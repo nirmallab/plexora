@@ -1,8 +1,8 @@
 #!/bin/bash
 # stage_take.sh <work dir> <take>  -- put a take's files in the work dir: its storyboard.js
 # is ui.js (the shared targets and helpers) + the take's own; its video.json gets
-# @WORK@ = work dir, @APP@ = the scratch server, and @SKIN@ =
-# the notebook prep.mjs recorded in <work>/ids.json under skin.
+# @WORK@ = work dir, @APP@ = the scratch server, and @CRC@ =
+# the notebook prep.mjs recorded in <work>/ids.json under crc.
 set -e
 W=$1; T=$2; X=$(cd "$(dirname "$0")" && pwd)
 rm -rf "$W/takes/$T"; mkdir -p "$W/takes/$T"

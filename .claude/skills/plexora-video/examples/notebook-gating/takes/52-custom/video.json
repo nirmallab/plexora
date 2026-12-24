@@ -1,1 +1,0 @@
-{"name": "85-custom", "url": "@APP@/plugins/scimap/notebook/@SKIN@", "ready": "document.readyState === 'complete' && !!document.querySelector('.sm-check-these')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

@@ -6,7 +6,7 @@
 # second save replaces is moved to <work>/snaps/old-<time>.
 set -euo pipefail
 OP=$1; W=$2; N=$3; X=$(cd "$(dirname "$0")" && pwd)
-DR=${PV_DATA_ROOT:-/Users/Shared/PlexoraQualityProjects}; DD=${PLEXORA_DEMO_DIR:-/Users/Shared/PlexoraQuality}/Skin
+DR=${PV_DATA_ROOT:-/Users/Shared/PlexoraCRCProjects}; DD=${PLEXORA_DEMO_DIR:-/Users/Shared/PlexoraCRC}/CRC
 BR="$W/home/Library/Application Support/spatialbridge"
 S=$W/snaps/$N; OLD=$W/snaps/old-$(date +%H%M%S)
 # a finished step is written to the working file a few seconds later
