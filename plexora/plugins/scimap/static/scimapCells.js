@@ -2006,7 +2006,7 @@ window.ScimapCells = (function () {
         const checked = Boolean(body.stable_checked);
         const table = (records) => h("table.sm-table", null,
             h("thead", null, h("tr", null, h("th", null, "Cluster"), h("th", null, "Suggestion"), h("th", null, "Markers"),
-                h("th.is-num", null, "Cells"), h("th.is-num", { "data-tooltip": "Images where the cluster is found" }, "Images"),
+                h("th.is-num", null, "Cells"), h("th.is-num", { "data-tooltip": "Images that agree on the name, of those with the cluster" }, "Images"),
                 checked ? h("th", { "data-tooltip": "Holds together: a reseeded run keeps most of its cells together, and "
                     + "they are not closer to another cluster. Partly: keeps some. Not re-found: does not keep them together, "
                     + "so it may come from the clustering rather than the cells. Sits between: many of its cells are closer "

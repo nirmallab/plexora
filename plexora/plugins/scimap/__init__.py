@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261224_pickedcolors"
+VERSION = "20261224_imagestip"
 
 
 def _blueprint():
