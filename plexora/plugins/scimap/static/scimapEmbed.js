@@ -558,10 +558,18 @@ window.ScimapEmbed = (function () {
 
     /** A colour map's stops from the first one light enough to read on a dark image (at least three kept). */
     function lighterStops(stops) {
-        if (evenlyLit(stops)) return stops;
+        if (evenlyLit(stops)) return CM() && CM().lit ? CM().lit(stops) : stops;
         let k = 0;
         while (k < stops.length - 3 && luminance(stops[k]) < LIFT_LUMINANCE) k += 1;
         return stops.slice(k);
+    }
+
+    /** The dots a pair is about (drawn at the full `alpha`) are larger and over the rest, the rarer the larger, up
+     *  to twice: at a cell's own size 200 CD8 T cells among 6,700 could not be found on the image. */
+    function pairLift(rgba, n, alpha) {
+        let k = 0;
+        for (let i = 3; i < 4 * n; i += 4) if (rgba[i] === alpha) k += 1;
+        return { lift: k ? Math.max(1, Math.min(2, 0.6 * Math.sqrt(n / k))) : 1, liftAt: (alpha - 0.5) / 255 };
     }
 
     /** 256 RGB entries spread evenly over `stops` (scimapColormaps.js `lut`, for any stops). */
@@ -3353,6 +3361,7 @@ window.ScimapEmbed = (function () {
                 return;
             }
             const paired = this.pair ? this.pairColors(n, alpha) : (this.pairMask = null);
+            this.gl.setStyle(paired ? pairLift(paired, n, alpha) : { lift: 1, liftAt: 2 });
             if (paired) {
                 this.gl.setShown(null);
                 this.gl.setColors(paired);

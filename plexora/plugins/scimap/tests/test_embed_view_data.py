@@ -190,13 +190,13 @@ def test_opacity_scales_every_alpha_and_keeps_no_value_fainter():
         const run = (opacity, glass) => {
             let colors = null;
             const view = { glass, scatter: opacity === null ? null : { opacity }, settings: {},
-                gl: { n: 3, setShown() {}, setColors(c) { colors = c; } },
+                gl: { n: 3, setShown() {}, setStyle() {}, setColors(c) { colors = c; } },
                 colorMeta: { kind: "category", categories: ["a"], colors: ["#ff0000"] },
                 colorValues: new Uint16Array([0, 65535, 0]),
                 hiddenSet: () => new Set(), chosenOpacity: P.chosenOpacity };
             P.paintColors.call(view);
             const numbers = { glass, scatter: opacity === null ? null : { opacity }, settings: {},
-                gl: { n: 2, setShown() {}, setColors(c) { colors = c; } },
+                gl: { n: 2, setShown() {}, setStyle() {}, setColors(c) { colors = c; } },
                 colorMeta: { kind: "number", range: [0, 1] }, colorValues: new Float32Array([0.5, NaN]),
                 chosenOpacity: P.chosenOpacity, rampLut: P.rampLut, cmapName: P.cmapName, colorRange: (r) => r, state: {}, o: {} };
             const cat = [colors[3], colors[7]];

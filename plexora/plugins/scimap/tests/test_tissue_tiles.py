@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import io
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -455,12 +457,19 @@ def test_the_viewers_distance_colours_skip_the_darkest_stops():
 
 def test_near_to_far_keeps_its_red_over_the_image():
     """Near to far sits at one lightness (0.09-0.13), all under LIFT_LUMINANCE: the cut kept only its last four
-    blue stops, so a distance over the image had no red for near (owner, 2026-12-22). An evenly lit map is whole."""
+    blue stops, so a distance over the image had no red for near (owner, 2026-12-22). An evenly lit map is whole:
+    Near to far has its own lighter stops for a dark image, the page's the same, and lifting them again is no change."""
     from plexora.plugins.scimap.server import pairs, views
 
     stops = list(views.NEARNESS_STOPS)
     assert pairs.evenly_lit(stops)
-    assert pairs.lighter_stops(stops) == stops
+    lit = pairs.lighter_stops(stops)
+    assert lit == list(views.NEARNESS_LIT) and len(lit) == len(stops)
+    assert min(map(pairs._luminance, lit)) > 2 * max(map(pairs._luminance, stops))
+    assert pairs.lighter_stops(lit) == lit
+    page = (Path(views.__file__).parents[1] / "static" / "scimapColormaps.js").read_text(encoding="utf-8")
+    block = page.split("const NEARNESS_LIT = [")[1].split("]")[0]
+    assert [s.strip().strip('"') for s in block.split(",")] == lit
     viridis = ["#440154", "#3b528b", "#21918c", "#5ec962", "#fde725"]
     assert not pairs.evenly_lit(viridis) and pairs.lighter_stops(viridis)[0] != "#440154"
 
@@ -489,6 +498,38 @@ def test_an_interaction_pair_map_opens_on_the_most_enriched_pair(tmp_path):
     data.uns["co"] = pd.DataFrame([dict(r, logRatio=-1.0) for r in rows])
     data.write_h5ad(path)
     assert results.interaction_top(str(path), "co") is None
+
+
+def test_a_distance_map_opens_on_the_pair_closest_against_chance(tmp_path):
+    """The distance's Image overlay opened on every cell to the first cell type of the list. It opens on the pair of
+    two named types closest against chance over the images with enough of the To type; not on a kind and itself, a
+    pair with Unknown, or one met in a single image. Without shuffles it opens on every cell, as before."""
+    import anndata as ad
+    import numpy as np
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import results, views
+
+    rows = [{"image": image, "source": a, "target": b, "log2Ratio": r, "nTarget": n}
+            for image in "ABC"
+            for a, b, r, n in (("B", "B", -5.0, 50), ("T", "B", -1.2, 50), ("T", "Unknown", -3.0, 50),
+                               ("M", "T", -0.4, 50), ("M", "B", -4.0, 5))]
+    rows.append({"image": "A", "source": "B", "target": "M", "log2Ratio": -6.0, "nTarget": 50})
+    data = ad.AnnData(np.zeros((2, 1), dtype=np.float32))
+    data.uns["d_null"] = pd.DataFrame(rows)
+    path = tmp_path / "w.h5ad"
+    data.write_h5ad(path)
+    assert results.distance_top(str(path), "d") == ("T", "B")
+    assert results.distance_top(str(path), "other") is None
+    data.uns["d_null"] = pd.DataFrame([dict(r, log2Ratio=1.0) for r in rows])
+    data.write_h5ad(path)
+    assert results.distance_top(str(path), "d") is None
+
+    c = SimpleNamespace(tool="distance", kinds=["B", "M", "T"], top_pair=("T", "B"))
+    o = {"pair_from": "T", "pair_to": "B"}
+    assert (views.pair_value(c, o, "pair_from"), views.pair_value(c, o, "pair_to")) == ("T", "B")
+    old = dict(o, target="M")  # a map kept from before pairs: every cell to its Distance to
+    assert (views.pair_value(c, old, "pair_from"), views.pair_value(c, old, "pair_to")) == (None, "M")
 
 
 def test_a_figure_pdfs_scale_bar_and_legend_are_editable(tmp_path):

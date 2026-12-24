@@ -290,7 +290,7 @@ def test_the_embed_colours_by_log1p_only_when_the_spec_asks():
     got = node("""
         const paint = (scale, meta) => {
             let rgba = null;
-            const view = { gl: { n: 4, setShown() {}, setColors(c) { rgba = c; } }, glass: false,
+            const view = { gl: { n: 4, setShown() {}, setStyle() {}, setColors(c) { rgba = c; } }, glass: false,
                 colorMeta: meta, colorValues: meta.kind === "category" ? new Uint16Array([0, 1, 0, 1]) : new Float32Array([0, 9, 99, 999]),
                 scatter: scale ? { scale } : {}, chosenOpacity: () => null, hiddenSet: () => new Set(),
                 isContinuous: P.isContinuous, logScale: P.logScale, rampLut: P.rampLut, colorRange: (r) => r };

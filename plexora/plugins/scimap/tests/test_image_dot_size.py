@@ -44,3 +44,24 @@ def test_dots_over_an_image_follow_the_spacing_of_the_tissue_not_the_slide():
     # Zoomed in to 20 px between cells: the dot fills about 0.7 of that spacing (the grid reads the area a little
     # large), as before.
     assert got["close"] == pytest.approx(14.0, rel=0.15)
+
+
+_LIFT = r"""
+global.window = {};
+require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
+const P = window.ScimapScatterGL.ScatterGL.prototype;
+const at = (size) => P.liftNow.call({ style: { lift: 2 }, pointSize: () => size * 2 }, 2);
+process.stdout.write(JSON.stringify([at(1), at(4), at(6.5), at(9), at(18)]));
+"""
+
+
+def test_a_pairs_dots_are_larger_only_while_dots_are_small():
+    """The cells a pair is about are drawn larger, so a rare type is found on the whole image; close up a dot is
+    the size of its cell again."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    done = subprocess.run([node, "-e", _LIFT, str(STATIC / "scimapScatterGL.js")], capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert json.loads(done.stdout) == [2, 2, 1.5, 1, 1]

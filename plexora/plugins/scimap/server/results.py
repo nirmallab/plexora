@@ -2597,6 +2597,33 @@ def interaction_top(path, label, *, least=10):
     return (str(best[0]), str(best[1])) if median[best] > 0 else None
 
 
+def distance_top(path, label, *, least=20):
+    """The pair of two cell types the Spatial distance step found closest against chance: the lowest median
+    `log2Ratio` over the images holding at least `least` cells of the To type. Its Image overlay and Tissue map open
+    on it, as interaction's do. None without shuffles, or when no pair is closer than chance."""
+    try:
+        frame = _uns_frame(path, f"{label}_null")
+    except KeyError:
+        return None
+    if not hasattr(frame, "columns") or not {"source", "target", "log2Ratio"} <= set(frame.columns):
+        return None
+    a = frame["source"].astype(str)
+    b = frame["target"].astype(str)
+    ratio = frame["log2Ratio"].astype(float)
+    keep = (a != b) & ~a.str.lower().isin(_NOT_A_TYPE) & ~b.str.lower().isin(_NOT_A_TYPE)
+    keep &= np.isfinite(ratio.to_numpy())
+    if "nTarget" in frame.columns:
+        keep &= frame["nTarget"].astype(float) >= least
+    if not keep.any():
+        return None
+    grouped = ratio[keep].groupby([a[keep], b[keep]], sort=False)
+    median, images = grouped.median(), grouped.size()
+    # A pair met in one image of twelve is not the step's finding: at least half of the most any pair has.
+    median = median[images * 2 >= images.max()]
+    best = median.idxmin()
+    return (str(best[0]), str(best[1])) if median[best] < 0 else None
+
+
 def hotspots_top(path, label):
     """The cell type or marker the Hotspots headline names first: its tissue map opens on it."""
     from plexora.plugins.scimap.server import headlines

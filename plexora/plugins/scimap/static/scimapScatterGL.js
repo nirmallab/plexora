@@ -41,12 +41,15 @@ uniform vec4 u_sel;
 uniform vec4 u_gold;
 uniform float u_rest;
 uniform int u_selOwn;
+uniform float u_lift;
+uniform float u_liftAt;
 out vec4 v_color;
 void main() {
   int flag = int(a_flag + 0.5);
   bool sel = (flag & 1) != 0;
   bool region = (flag & 2) != 0;
-  bool top = sel || region;
+  bool lift = a_color.a > u_liftAt;
+  bool top = sel || region || lift;
   if ((u_pass == 0 && top) || (u_pass == 1 && !top) || a_pos.x != a_pos.x || a_color.a < 0.002) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 0.0;
@@ -62,7 +65,7 @@ void main() {
     c = vec4(a_color.rgb, a_color.a * u_rest);
   }
   v_color = c;
-  gl_PointSize = top ? u_size * 1.25 : u_size;
+  gl_PointSize = u_size * (sel || region ? 1.25 : 1.0) * (lift ? u_lift : 1.0);
 }`;
 
     const FRAG = `#version 300 es
@@ -215,7 +218,8 @@ void main() {
             this.program = program;
             this.loc = {};
             ["a_pos", "a_color", "a_flag"].forEach((n) => { this.loc[n] = gl.getAttribLocation(program, n); });
-            ["u_center", "u_scale", "u_size", "u_pass", "u_hasSel", "u_sel", "u_gold", "u_rest", "u_selOwn"]
+            ["u_center", "u_scale", "u_size", "u_pass", "u_hasSel", "u_sel", "u_gold", "u_rest", "u_selOwn",
+             "u_lift", "u_liftAt"]
                 .forEach((n) => { this.loc[n] = gl.getUniformLocation(program, n); });
             this.vao = gl.createVertexArray();
             this.buffers = { pos: gl.createBuffer(), color: gl.createBuffer(), flag: gl.createBuffer(), order: gl.createBuffer() };
@@ -577,6 +581,13 @@ void main() {
             return Math.min(Math.max(size, (this.style.floor || 0) * scale), cap) * dpr;
         }
 
+        /** How much larger the lifted dots are (`style.lift`, those at an alpha over `style.liftAt`): in full while
+         *  the dots are small, not at all once they are 9 pixels and seen on their own. */
+        liftNow(dpr) {
+            const size = this.pointSize(dpr) / dpr;
+            return 1 + ((this.style.lift || 1) - 1) * Math.max(0, Math.min(1, (9 - size) / 5));
+        }
+
         redraw() {
             if (this.frame) return;
             this.frame = requestAnimationFrame(() => {
@@ -604,6 +615,8 @@ void main() {
             gl.uniform4f(this.loc.u_gold, s.gold[0] / 255, s.gold[1] / 255, s.gold[2] / 255, s.gold[3] / 255);
             gl.uniform1f(this.loc.u_rest, s.rest);
             gl.uniform1i(this.loc.u_selOwn, s.selOwn ? 1 : 0);
+            gl.uniform1f(this.loc.u_lift, this.liftNow(dpr));
+            gl.uniform1f(this.loc.u_liftAt, s.liftAt === undefined ? 2 : s.liftAt);
             gl.uniform1i(this.loc.u_hasSel, this.hasSelection ? 1 : 0);
             gl.bindVertexArray(this.vao);
             // Under a cell mask drawn as outlines or fills the dots step aside (the mask is each cell), the arrows

@@ -11,7 +11,7 @@
 //
 // Categorical colours are not here: a group keeps its own colour.
 //
-// Public: ScimapColormaps.{NAMES, DEFAULT, valid, name, label, stops,
+// Public: ScimapColormaps.{NAMES, DEFAULT, valid, name, label, stops, lit,
 // gradient, lut, strip}
 window.ScimapColormaps = (function () {
     "use strict";
@@ -36,6 +36,11 @@ window.ScimapColormaps = (function () {
         nearness: ["#b2182b", "#ab233b", "#a42a49", "#9d3055", "#963461", "#90376c", "#893977", "#823a82", "#7b3a8c",
             "#744190", "#6d4894", "#654d98", "#5c539c", "#5258a0", "#465da4", "#3762a8", "#2166ac"],
     };
+    // Near to far over a dark image: the same reds and blues, lighter. server/views.py NEARNESS_LIT.
+    const NEARNESS_LIT = ["#ff5a5f", "#f66086", "#eb65a6", "#e068c2", "#d56bdb", "#c96ef0", "#bd71ff", "#b174ff", "#a477ff",
+        "#987cff", "#8b81ff", "#7f86ff", "#728cff", "#6692ff", "#5c97ff", "#539cff", "#4ea1ff"];
+    /** A map's stops as drawn over a dark image, for the map that has its own; else `stops` as they are. */
+    const lit = (stops) => (stops && stops.join() === MAPS.nearness.join() ? NEARNESS_LIT : stops);
     const NAMES = Object.keys(MAPS);
     const DEFAULT = "viridis";
     const LABELS = { viridis: "Viridis", magma: "Magma", inferno: "Inferno", plasma: "Plasma", cividis: "Cividis",
@@ -142,5 +147,5 @@ window.ScimapColormaps = (function () {
         return { node, set: (key) => choose(key, false), get: () => value };
     }
 
-    return { NAMES, DEFAULT, valid, name, label, stops, gradient, lut, strip };
+    return { NAMES, DEFAULT, valid, name, label, stops, lit, gradient, lut, strip };
 })();

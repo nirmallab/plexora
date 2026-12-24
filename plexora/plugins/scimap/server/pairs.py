@@ -441,7 +441,9 @@ def lighter_stops(stops) -> list:
     viewer always draws over it, so a record whose stops were sent dark (an older page) is lifted here too."""
     good = [s for s in stops or [] if isinstance(s, str) and len(s.lstrip("#")) == 6]
     if evenly_lit(good):
-        return good
+        from plexora.plugins.scimap.server.views import NEARNESS_LIT, NEARNESS_STOPS
+
+        return list(NEARNESS_LIT) if [s.lower() for s in good] == list(NEARNESS_STOPS) else good
     k = 0
     while k < len(good) - 3 and _luminance(good[k]) < LIFT_LUMINANCE:
         k += 1

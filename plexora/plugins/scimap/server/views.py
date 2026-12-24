@@ -90,6 +90,12 @@ NEARNESS_STOPS = ("#b2182b", "#ab233b", "#a42a49", "#9d3055", "#963461", "#90376
                   "#7b3a8c", "#744190", "#6d4894", "#654d98", "#5c539c", "#5258a0", "#465da4", "#3762a8", "#2166ac")
 
 
+#: The same on a dark image, where NEARNESS_STOPS sank into the tissue: the red and the blue lighter, still at one
+#: lightness. The page's `ScimapColormaps.lit` has the same stops.
+NEARNESS_LIT = ("#ff5a5f", "#f66086", "#eb65a6", "#e068c2", "#d56bdb", "#c96ef0", "#bd71ff", "#b174ff", "#a477ff",
+                "#987cff", "#8b81ff", "#7f86ff", "#728cff", "#6692ff", "#5c97ff", "#539cff", "#4ea1ff")
+
+
 def register_cmaps() -> None:
     """Give matplotlib the maps that are Plexora's own (`plexora_nearness`), once, so SCIMAP Pro's `cmap` reads
     them by name in a download as the page draws them."""
@@ -151,7 +157,8 @@ class Ctx:
     enriched: bool = False
     #: The step's own top feature (Spatially variable genes), which its tissue map opens on (WP32).
     top: str | None = None
-    #: Cell-cell interaction: the pair it found most enriched (results.interaction_top), which its pair map opens on.
+    #: The pair a step's pair map opens on: interaction's most enriched (results.interaction_top), distance's closest
+    #: against chance (results.distance_top).
     top_pair: tuple | None = None
     #: Cell polarization: whether it tested (else an older step that measured only), whether its neighbors were the
     #: cells that touch (`graphMethod="contact"`), what the markers were tested toward (markers or cell types), the
@@ -330,6 +337,13 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     shown = set(c.markers)
     c.hidden = [str(m) for m in work.get("markers") or [] if m not in shown]
     c.shuffled = bool((eff.get("kwargs") or {}).get("nPerms")) if tool_id == "distance" else False
+    if c.shuffled and label and work.get("path"):
+        try:
+            from plexora.plugins.scimap.server import results
+
+            c.top_pair = results.distance_top(work.get("path"), label)
+        except Exception:  # noqa: BLE001 -- the pair map falls back to every cell
+            c.top_pair = None
     c.enriched = tool_id == "neighborhoods" and any(
         step.get("key") == "sp.domainEnrichment" for step in eff.get("after") or ())
     if tool_id == "svg":
@@ -1325,12 +1339,16 @@ SEE_IN_TISSUE = {"label": "See in tissue", "view": "tissue", "set": {"pair_from"
 SEE_IN_TISSUE_ROW = {"label": "See in tissue", "view": "tissue", "set": {}, "pair": "row"}
 
 
+def _distance_to(c):
+    """The cell type a distance map opens measured to: the step's closest pair against chance, else the first."""
+    return c.top_pair[1] if c.top_pair else c.kinds[0] if c.kinds else ALL_KINDS
+
+
 def pair_value(c, o, key):
     """One side of the pair a map shows: a cell type, or None for every type."""
     value = o.get(key)
-    if key == "pair_to" and c.tool == "distance" and o.get("target") in c.kinds \
-            and value == (c.kinds[0] if c.kinds else None):
-        value = o["target"]  # a map kept from before pairs: its Distance to
+    if c.tool == "distance" and o.get("target") in c.kinds and o.get("pair_to") == _distance_to(c):
+        value = o["target"] if key == "pair_to" else ALL_KINDS  # a map kept from before pairs: its Distance to
     if isinstance(value, list):
         value = value[0] if len(value) == 1 else None
     return str(value) if value not in (None, "", ALL_KINDS) and str(value) in c.kinds else None
@@ -1645,10 +1663,11 @@ CATALOGUE = {
              controls=("pair_from", "pair_to", "image", "scale", "links", "pair_density", "near", "points"),
              quick=("pair_from", "pair_to", "image", "scale"),
              on_plot=("pair_from", "pair_to", "scale", "links", "pair_density"),
+             # Opened on the pair the step found closest against chance (interaction's opens on its most enriched).
              # Nearest links on (owner, 2026-12-11): drawn once they can be told apart, as interaction's are. Density
              # (near cells per area, owner 2026-12-22) opens off: its heat under the cells reads against red-near.
-             defaults={"points": 1.0, "pair_from": ALL_KINDS, "pair_to": lambda c: c.kinds[0] if c.kinds else ALL_KINDS,
-                       "links": True, "scale": "log", "cmap": "nearness", "pair_density": False,
+             defaults={"points": 1.0, "pair_from": lambda c: c.top_pair[0] if c.top_pair else ALL_KINDS,
+                       "pair_to": _distance_to, "links": True, "scale": "log", "cmap": "nearness", "pair_density": False,
                        "near": NEAR_DEFAULT},
              kind="embedding", when=lambda c: bool(c.images) and bool(c.source)),
     ),
