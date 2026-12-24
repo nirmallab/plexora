@@ -4,8 +4,9 @@
 // distance map, neighborhoods, a UMAP's tissue view, the preview beside Name
 // groups) shows the same image, and the picker at the top-left of any of them
 // changes it for all of them at once. The image starts as the one last open
-// in the image viewer, when it belongs to this data, else the first one; the
-// choice is kept per notebook in this browser.
+// in the image viewer, when it belongs to this data, else the first with a
+// tissue image, else the first one; the choice is kept per notebook in this
+// browser.
 //
 // Values are the table's own image values (`working.images`, read from the
 // record's image column, which may be `section_id`); what the picker shows is
@@ -78,6 +79,12 @@ window.ScimapImagePick = (function () {
         return mine.length === 1 ? mine[0] : null;
     }
 
+    /** The first image with a picture under its cells, when some samples are a cell table alone. */
+    function pictured(list) {
+        const missing = ((ws && ws.view && ws.view.images_missing) || []).map(String);
+        return missing.length ? list.find((v) => { const p = projectOf(v); return p && !missing.includes(p); }) : null;
+    }
+
     /** Called with every view: keeps the current image one of the data's. */
     function bind(workspace) {
         if (ws !== workspace) {
@@ -88,7 +95,7 @@ window.ScimapImagePick = (function () {
         const list = images();
         if (current && list.includes(current)) return;
         const kept = read(storeKey());
-        current = kept && list.includes(kept) ? kept : (fromViewer(list) || list[0] || null);
+        current = kept && list.includes(kept) ? kept : (fromViewer(list) || pictured(list) || list[0] || null);
     }
 
     function get() {

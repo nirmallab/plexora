@@ -261,3 +261,21 @@ def test_the_viewer_opens_on_a_sample_that_has_an_image(mixed, monkeypatch):
     # Opened by name (Image viewer, Gate on the image): the page picks the same way.
     source = (STATIC / "scimapWorkspace.js").read_text()
     assert "open.includes(this.lastProject) ? this.lastProject : open[0]" in source
+
+
+def test_the_shared_image_starts_on_a_sample_with_a_picture():
+    """The page names its shared image to View in tissue: it starts on one with a tissue image; a kept choice stands."""
+    program = """
+        const store = {}; global.window = { ScimapDom: { h: () => null, icon: () => null },
+            localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } } };
+        %s
+        const ws = (id) => ({ notebookId: id, view: { working: { images: ["a", "b", "c"] }, images_missing: ["a", "c"],
+            notebook: { context: { projects: ["a", "b", "c"] } } } });
+        const Pick = window.ScimapImagePick, got = [];
+        Pick.bind(ws("one")); got.push(Pick.get()); Pick.set("c"); Pick.bind(ws("one")); got.push(Pick.get());
+        const none = ws("two"); none.view.images_missing = ["a", "b", "c"]; Pick.bind(none); got.push(Pick.get());
+        console.log(JSON.stringify(got));
+    """ % (STATIC / "scimapImagePick.js").read_text(encoding="utf-8")
+    done = subprocess.run(["node", "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == ["b", "c", "a"]
