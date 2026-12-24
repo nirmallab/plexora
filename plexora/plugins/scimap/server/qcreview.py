@@ -12,7 +12,9 @@ step.
 
 from __future__ import annotations
 
+import os
 import time
+import uuid
 
 import numpy as np
 
@@ -83,10 +85,13 @@ def ledger_for(notebook_id, document, cell, run, work, arrays=False):
         ledger, per_cell = qcledger.build(work["path"], eff, work, base=base,
                                           arrays=True, extents=_xy(work), extra=[fragments] if fragments else [])
     store.put_result(notebook_id, key, ledger)
+    # Written aside and swapped in: a request for the same run (the page asks for several at once) never reads half.
+    aside = saved.with_name(f".{saved.stem}_{uuid.uuid4().hex[:8]}.npz")
     try:
-        np.savez_compressed(saved, **per_cell)
+        np.savez_compressed(aside, **per_cell)
+        os.replace(aside, saved)
     except OSError:
-        pass
+        aside.unlink(missing_ok=True)
     return (ledger, per_cell) if arrays else ledger
 
 
@@ -690,16 +695,16 @@ def distribution(notebook_id, cell_id, finding_id, image=None) -> dict | None:
     move = dict(measure.get("move") or {}) or None
     side = measure.get("side")
     codes = arrays["codes"]
-    if image is not None or len(names) == 1 or (move and move.get("kind") == "neighbors"):
-        # One image in its own units; or a cut-off that is one number for every image (the fewest neighbors), whose
-        # pooled raw values mislead no one.
+    if image is not None or len(names) == 1 or measure.get("same_scale") or (move and move.get("kind") == "neighbors"):
+        # One image in its own units; or a cut-off that is one number for every image (the fewest neighbors, the
+        # share of the panel bright), whose pooled raw values mislead no one.
         one = str(image) if image is not None else (str(names[0]) if len(names) == 1 else None)
         v, fl = (values[pick], flagged[pick]) if one is not None else (values, flagged)
         log = _use_log(v)
         low, high = cuts.get(one, (None, None)) if one is not None else cuts.get(str(names[0]), (None, None))
         body = _histogram(v, fl, log)
         body.update(scale="log" if log else "linear", relative=False, image=one, low=low, high=high,
-                    axis=measure.get("column"))
+                    axis=measure.get("title") or measure.get("column"))
         if move:
             move["axis"] = "raw"
             if move["kind"] == "mads" and one is not None:
@@ -847,6 +852,8 @@ def _cuts(measure, table, values, codes, names) -> dict:
                 high = _finite(rows["high"].iloc[0])
         if fixed.get("low") is not None:
             low = float(fixed["low"])
+        if fixed.get("high") is not None:
+            high = float(fixed["high"])
         if measure.get("mads") is not None:
             mine = values[codes == code]
             if len(mine):

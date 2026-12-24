@@ -1585,6 +1585,8 @@ def _quality_checks_note(eff, images=None) -> str:
         parts.append("no area column or nuclear stain to check size and stain")
     if (checks.get("cycles") or {}).get("column"):
         parts.append(f"cycles from {checks['cycles'].get('said') or 'the channel names'}")
+    if checks.get("artifacts"):
+        parts.append("cells bright across the panel, for folds and artifacts")
     if checks.get("no_stain") and not checks.get("dna"):
         parts.append(f"no faint-nucleus check: {checks['no_stain']}")
     if checks.get("cycle_note"):
@@ -1611,6 +1613,8 @@ def _skipped_checks(eff) -> list:
     if checks.get("no_stain") and not checks.get("dna"):
         out.append(f"No faint-nucleus check: {checks['no_stain']}" + ("" if str(checks["no_stain"]).endswith(".")
                                                                        else "."))
+    if checks.get("artifact_note"):
+        out.append(str(checks["artifact_note"]))
     if checks.get("pieces_skipped"):
         out.append(str(checks["pieces_skipped"]))
     if checks.get("cycle_problem"):

@@ -47,6 +47,8 @@ CHECKS = (
      "text": "Cells with almost no nuclear signal."},
     {"key": "transcripts", "title": "Transcripts", "findings": ("transcripts", "controls"),
      "text": "Cells with too few or too many transcripts, or mostly control probes."},
+    {"key": "artifacts", "title": "Folds and artifacts", "findings": ("fold", "bright", "saturated"),
+     "text": "Cells bright in unrelated markers at once, or with a saturated marker."},
     {"key": "position", "title": "Position", "findings": ("isolated", "crowded", "edge"),
      "text": "Isolated, crowded and tissue-edge cells."},
     {"key": "fragments", "title": "Tissue fragments", "findings": ("fragments",),
@@ -117,6 +119,7 @@ def findings(eff, work, table=None) -> list[dict]:
             "measure": {"kind": "images", "groups": f"{images_column}_groups"},
             "suggest": "exclude", "suggest_why": "An image this different usually reflects how it was made."})
     out += _cell_findings(label, checks, has)
+    out += _artifacts(checks, has)
     out += _position(label, checks, kwargs, has)
     return out
 
@@ -256,6 +259,45 @@ def _cell_findings(label, checks, has) -> list[dict]:
                     "measure": move("controls", {"column": "pct_counts_control", "source": "obs", "side": "high",
                                                  "groups": f"{column}_groups"}),
                     "suggest": "exclude", "suggest_why": "The counts are mostly noise."})
+    return out
+
+
+def _artifacts(checks, has) -> list[dict]:
+    """The calls of SCIMAP Pro's `pp.imageQcMetrics(artifacts=True)`: folds, other bright cells, clipped markers."""
+    made = checks.get("artifacts") or {}
+    column = made.get("column")
+    if not column or not has(f"{column}_artifact"):
+        return []
+    share = float(made.get("share") or 0.4)
+    measure = {"column": f"{column}_brightShare", "title": "Share of the panel bright", "source": "obs",
+               "side": "high", "fixed": {"high": share}, "same_scale": True}
+    rule = (f"Bright in more than {share:.0%} of the panel, and in a background channel when there is one. Markers "
+            "that go together count once.")
+    out = [{"id": "fold", "group": "cells", "title": "Tissue fold", "unit": "cells",
+            "short": "Patches of cells bright in nearly every marker, nuclear stain included.",
+            "what": "How much of the panel each cell lights up. A real cell is bright in its own type's markers only.",
+            "rule": rule + " Five cells or more together, with bright nuclei.",
+            "cause": "Tissue folded over or lifted off the slide, so two layers or a blur are read as one cell.",
+            "other": "Rarely biology: check the image where many cells are flagged.",
+            "test": {"obs": f"{column}_artifact", "in": ["fold"]}, "measure": dict(measure),
+            "suggest": "exclude", "suggest_why": "Their markers cannot be trusted, whatever the cell."},
+           {"id": "bright", "group": "cells", "title": "Bright in every marker", "unit": "cells",
+            "short": "Single cells and small groups bright across the panel.",
+            "what": "How much of the panel each cell lights up. A real cell is bright in its own type's markers only.",
+            "rule": rule,
+            "cause": "Antibody clumps or debris stuck to the tissue: they hold on to every antibody.",
+            "other": "Tissue that glows by itself: sweat glands, pigment, red blood cells.",
+            "test": {"obs": f"{column}_artifact", "in": ["bright"]}, "measure": dict(measure),
+            "suggest": "keep", "suggest_why": "Some are healthy cells that glow by themselves: look first."}]
+    if has(f"{column}_saturated"):
+        out.append({"id": "saturated", "group": "cells", "title": "Saturated", "unit": "cells",
+                    "short": "Cells with a marker at the detector's limit.",
+                    "what": "Whether any of a cell's markers reads the highest value the detector can give.",
+                    "rule": "One marker or more at the limit, where at least 10 cells share that value.",
+                    "cause": "An exposure too long for the brightest cells, or a bright speck.",
+                    "other": "A real, very strong stain: the cell is positive, only how strongly is lost.",
+                    "test": {"obs": f"{column}_saturated", "min": 1}, "measure": None,
+                    "suggest": "keep", "suggest_why": "Still positive cells: leave them out only if a speck."})
     return out
 
 

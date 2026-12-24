@@ -758,6 +758,9 @@ TOOLS = {
                    _f("cells", "Size and nuclear stain", "toggle", True,
                       help="Flag cells far from their image's usual size and nuclear stain (on spatial RNA, "
                            "transcripts and control share). Also flags images whose cells differ as a whole."),
+                   _f("artifacts", "Folds and bright artifacts", "toggle", True, only="imaging",
+                      help="Flag cells bright in unrelated markers at once (tissue folds, lifted tissue, antibody "
+                           "clumps) and cells with a saturated marker. Needs raw values and 12 markers or more."),
                    _f("edge", "Suggest leaving edge cells out", "toggle", False, group="advanced",
                       help="Edge cells are always measured; this sets what the review suggests for them. "
                            "You decide in the review."),
@@ -892,6 +895,11 @@ TAILS = {"lenient": 0.5, "standard": 1.0, "strict": 2.0}
 #: Strictness of the whole-image check: how many MADs of the image medians an
 #: image's median may lie from theirs (COMPUTATIONAL-R4-13).
 IMAGE_MADS = {"lenient": 5.0, "standard": 3.5, "strict": 2.5}
+#: How much of the panel's independent signal a cell must light up to be called an artifact
+#: (`pp.imageQcMetrics` `artifactShare`), by strictness.
+ARTIFACT_SHARE = {"lenient": 0.5, "standard": 0.4, "strict": 0.35}
+#: The fewest channels (stains and background included) SCIMAP Pro judges artifacts on.
+ARTIFACT_PANEL = 12
 #: Images with fewer cells are judged together and left out of the image check.
 MIN_IMAGE_CELLS = 300
 #: Images (or replicates) a cross-image interaction test needs (one value, which the headline reads too).
@@ -904,7 +912,8 @@ NICHE_MIN_CELLS = 20
 #: reason; the others only name cells nothing earlier flagged).
 QUALITY_REASONS = {"image": "image QC", "images": "odd image", "size": "size", "dna": "faint nucleus",
                    "transcripts": "transcript count",
-                   "controls": "control probes"}
+                   "controls": "control probes", "fold": "tissue fold", "bright": "bright artifact",
+                   "saturated": "saturated"}
 #: The obs columns `pp.qcMetrics` writes that the spatial RNA checks read.
 TRANSCRIPTS, CONTROL_SHARE = "total_counts", "pct_counts_control"
 _AREA = re.compile(r"^(area|cell_?area)$", re.I)
@@ -1080,7 +1089,7 @@ def nuclear_marker(chosen, work):
     return choices[0] if choices else None
 
 
-def _quality_checks(p, work, document, label, image):
+def _quality_checks(p, work, document, label, image, xy=None):
     """Check quality's other checks: `(before, after, checks)`.
 
     Before the spatial QC: Plexora's image QC brought back per project
@@ -1124,7 +1133,44 @@ def _quality_checks(p, work, document, label, image):
         checks["image"] = sorted(source)
     if p.get("cells", True):
         _cell_checks(p, work, label, image, before, fold, checks, tail)
+    if p.get("artifacts", True):
+        _artifact_checks(p, work, label, image, xy or {}, before, fold, checks)
     return before, after, checks
+
+
+def _artifact_checks(p, work, label, image, xy, before, fold, checks):
+    """Folds, bright artifacts and saturated markers, from the cell table: SCIMAP Pro's
+    `pp.imageQcMetrics(artifacts=True)` into `<label>_panel_*`. It reads raw intensities; the stains and the
+    background channels are found among the markers or in obs, where Prepare keeps them. What stopped it is
+    `checks["artifact_note"]`; a small panel, which it cannot judge, is not worth a word."""
+    from plexora.plugins.scimap.server import install, working
+
+    if _rna(work):
+        return
+    columns = [c["name"] for c in (work or {}).get("columns") or [] if c.get("kind") == "number"]
+    aside = set(stain_columns(work)) | set(working.non_marker_channels(columns))
+    if len((work or {}).get("markers") or []) + len(aside) < ARTIFACT_PANEL:
+        return
+    if not install.has_param("pp.imageQcMetrics", "artifacts"):
+        checks["artifact_note"] = "Folds and bright artifacts were not checked: this needs a newer SCIMAP Pro."
+        return
+    if not work.get("raw", True) and work.get("x_logged"):
+        checks["artifact_note"] = ("Folds and bright artifacts were not checked: this data has no raw values, only "
+                                   "logged ones.")
+        return
+    column, share = f"{label}_panel", ARTIFACT_SHARE.get(p.get("strict"), 0.4)
+    before.append({"key": "pp.imageQcMetrics", "label": column,
+                   "writes": [f"obs:{column}_artifact", f"obs:{column}_brightShare", f"obs:{column}_saturated",
+                              f"uns:{column}", f"uns:{column}_markers", f"uns:{column}_flags",
+                              f"uns:{column}_samples", f"uns:{column}_params", f"uns:{column}_artifacts",
+                              f"uns:{column}_artifacts_samples", f"uns:{column}_artifacts_params"],
+                   "kwargs": {"layer": "raw" if work.get("raw", True) else None, "imageId": image, **xy,
+                              "areaColumn": None, "focusColumn": None, "artifacts": True, "artifactShare": share,
+                              "nuclearMarkers": nuclear_choices(work) or "auto", "label": column}})
+    fold({f"{column}_artifact": "fold", label: "keep"}, QUALITY_REASONS["fold"])
+    fold({f"{column}_artifact": "bright", label: "keep"}, QUALITY_REASONS["bright"])
+    fold({f"{column}_saturated": {"min": 1}, label: "keep"}, QUALITY_REASONS["saturated"])
+    checks["artifacts"] = {"column": column, "share": share}
 
 
 def _cell_checks(p, work, label, image, before, fold, checks, tail):
@@ -1219,6 +1265,9 @@ QUALITY_CATEGORIES = (
     {"key": "cells", "title": "Cell size and stain", "reasons": ["size", "faint nucleus", "transcript count",
                                                                  "control probes"],
      "help": "Cells far from their image's usual size or nuclear stain: debris, merged or empty segments."},
+    {"key": "artifacts", "title": "Folds and bright artifacts",
+     "reasons": ["tissue fold", "bright artifact", "saturated"],
+     "help": "Cells bright in unrelated markers at once, or with a marker at the detector's limit."},
     {"key": "position", "title": "Position in the tissue", "reasons": ["isolated", "crowded", "overlapping", "edge"],
      "help": "Cells alone, in pile-ups, on top of another or on the tissue edge."},
 )
@@ -1234,6 +1283,8 @@ def quality_check_of(call, label) -> str | None:
         return "fragments"
     if key == "pp.cycleRetention":
         return "cycles"
+    if key == "pp.imageQcMetrics":
+        return "artifacts"
     if key == "pp.qcMetrics":
         return "transcripts"
     if key in ("sp.spatialQcMetrics", "sp.filterSpatialOutliers"):
@@ -3303,7 +3354,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                       "writes": [f"uns:{km}{part}" for part in ("", "_features", "_curves", "_params")],
                       "kwargs": {**kwargs, "method": "kaplanMeier", "threshold": "median", "label": km}})
     elif tool_id == "quality":
-        before, after, checks = _quality_checks(p, work, document, label, image)
+        before, after, checks = _quality_checks(p, work, document, label, image, xy)
         # The slide effect check (owner, 2026-12-06): are the images dominated by slide-specific effects, so
         # that clustering would sort cells by slide before cell type? One image has nothing to compare.
         slide = slide_call(document, work, label, image, roles)
@@ -5097,6 +5148,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out.append(f"Extreme {checks.get('tail', 1.0):g}% of " + " and ".join(measured))
         if (checks.get("cycles") or {}).get("column"):
             out.append("Cycles checked")
+        if checks.get("artifacts"):
+            out.append("Folds and artifacts checked")
         moved = checks.get("moved") or {}
         if moved:
             names = {"small": "Too small", "large": "Too large", "dna": "Faint nucleus", "transcripts": "Transcript count",
