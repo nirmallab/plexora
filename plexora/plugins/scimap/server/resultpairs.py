@@ -60,6 +60,23 @@ def axis(pairs, group=None, unit="px") -> str | None:
     return f"← {low} in {group}    {what}    {high} in {group} →" if group else what
 
 
+def ends(pairs) -> tuple:
+    """Which way is which of a pair's difference: `(low, high)`."""
+    return {"distance": ("closer", "farther"), "interaction": ("less often", "more often")}.get(
+        (pairs or {}).get("tool"), ("lower", "higher"))
+
+
+def value_axis(pairs, unit="px") -> tuple:
+    """`(title, zero)` of the axis one sample's value is read on: what it is, and what 0 means on it (None when it
+    means nothing special)."""
+    tool = (pairs or {}).get("tool")
+    if tool == "distance":
+        return ("Log2 distance against chance", "chance") if pairs.get("chance") else (f"Distance ({unit})", None)
+    if tool == "interaction":
+        return "Log2 neighbors against chance", "chance"
+    return ("Polarization score", "no direction") if tool == "polarization" else ("Value per sample", None)
+
+
 def effect(value, pairs, unit="px", um_per_px=None) -> str | None:
     """A difference in words: "0.61x the distance", "1.8x as often", "44 px (14 µm) shorter"."""
     from plexora.plugins.scimap.server.headlines import times

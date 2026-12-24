@@ -211,6 +211,8 @@ class Ctx:
     #: difference is read in, and the pairs as SCIMAP Pro names them.
     pairs: dict | None = None
     pair_keys: list = field(default_factory=list)
+    #: Compare groups and Mixed model: the group the differences are read in, when there are two.
+    versus: str | None = None
     #: An image is linked to these cells (a Plexora project the notebook holds): an Image overlay can be shown.
     linked: bool = False
     #: Cell-cell interaction: the neighbors the step scored, `{radius}` or `{knn}` (its own call's).
@@ -381,8 +383,8 @@ def context(tool_id, eff, work, display=None) -> Ctx:
                 c.top = results.stat_top(work.get("path"), label)
             except Exception:  # noqa: BLE001 -- the curves fall back to the first feature
                 c.top = None
-    if tool_id in ("compare", "mixed_model") and inputs.get("result"):
-        _read_pairs(c, eff, work)
+    if tool_id == "compare" and not c.described:
+        _read_compared(c, eff, work)
     if tool_id == "hotspots":
         # What a Hotspots run mapped, each written as `<label>_<name>` (hot, cold or none): its map's choices.
         c.features = [str(n) for n in shown.get("names") or []]
@@ -455,13 +457,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.features = c.categories(k.get("values")) if c.what == "composition" else []
         c.nested = k.get("nestedIn")
         c.by = k.get("groupBy") if k.get("groupBy") in columns else None
-        if label and work.get("path"):
-            try:
-                from plexora.plugins.scimap.server import results
-
-                c.top = results.stat_top(work.get("path"), label)
-            except Exception:  # noqa: BLE001 -- the images view falls back to SCIMAP Pro's own pick
-                c.top = None
+        _read_compared(c, eff, work)
     if tool_id == "fold_change":
         ref = [str(v) for v in (eff.get("kwargs") or {}).get("fromGroup") or ()]
         c.reference = (", ".join(ref[:2]) + (f" and {len(ref) - 2} more" if len(ref) > 2 else "")) if ref else None
@@ -502,17 +498,35 @@ STAT_FAMILIES = frozenset({"compare", "association", "survival"})
 MANY_TESTS = 25
 
 
-def _read_pairs(c, eff, work) -> None:
-    """A spatial result's pairs on the context: what they measure, their names in words (the Feature picker) and
-    the one group they are compared in, when there are two."""
-    from plexora.plugins.scimap.server import results
+def _read_compared(c, eff, work) -> None:
+    """What a comparison's views open on and say: its features in the headline's order (the Feature picker), the
+    first of them, the one group its differences are read in when there are two, and a spatial result's pairs with
+    their names in words."""
+    from plexora.plugins.scimap.server import headlines, results
 
-    shown = eff.get("display") or {}
-    ref = str((eff.get("kwargs") or {}).get("reference") or "")
-    others = [str(g) for g in shown.get("groups") or {} if str(g) != ref]
-    c.pairs = {**(shown.get("result") or {}), "group": others[0] if ref and len(others) == 1 else None}
-    c.pair_keys = results.pair_names(work.get("path"), c.label) if work.get("path") and c.label else []
-    c.features = [resultpairs.name(k, c.pairs) for k in c.pair_keys]
+    shown, k = eff.get("display") or {}, eff.get("kwargs") or {}
+    ref, order = str(k.get("reference") or ""), []
+    if work.get("path") and c.label:
+        try:
+            if c.tool == "mixed_model":
+                order = results.mixed_order(work["path"], c.label)
+            else:
+                order, baseline = results.compare_order(work["path"], c.label, by_p=c.what == "result")
+                ref = ref or str(baseline or "")
+        except Exception:  # noqa: BLE001 -- the names in their own order, SCIMAP Pro's own pick
+            order = []
+    c.top = order[0] if order else None
+    groups = [str(g) for g in shown.get("groups") or {}]
+    others = [g for g in groups if g != ref]
+    if ref in groups and len(others) == 1:
+        said = headlines.group_words({"groupBy": k.get("groupBy"), "groups": groups})
+        c.versus = said.get(others[0], others[0])
+    if c.what == "result":
+        c.pairs = {**(shown.get("result") or {}), "group": c.versus}
+        c.pair_keys = order
+        c.features = [resultpairs.name(key, c.pairs) for key in order]
+    elif order:
+        c.features = order
 
 
 _WHAT = {"proportion": "composition", "expression": "expression", "score": "measure", "result": "result"}
@@ -773,7 +787,7 @@ def controls(c: Ctx) -> dict:
                 "note": f"Every one of the {len(c.markers)} {{features}}, in place of the top of each group."},
         # A Statistics step: what it tested (each label, marker or measure); a composition of cell types reads
         # "Cell type" as before.
-        "feature": {"label": "Cell type" if c.what in (None, "composition") else
+        "feature": {"label": _one_said(c) if c.what in (None, "composition") else
                     {"expression": "Marker", "measure": "Measure", "result": "Pair"}.get(c.what, "Feature"),
                     "section": "data", "type": "one", "choices": c.features or c.kinds},
         "group": {"label": "Group", "section": "data", "type": "one", "choices": [""] + c.groups,
@@ -1820,21 +1834,45 @@ def _compare_title(c, o) -> str:
     return f"Difference in the share of each {headlines.one_of(c.source)}"
 
 
-def _samples_title(c, o) -> str:
-    pick = _clean(o, "feature")
-    if c.what in ("expression", "measure"):
-        return (pick or ("The top marker" if c.what == "expression" else "The measure")) + " in each sample"
-    if c.what == "result":
-        return (pick or (c.features[0] if c.features else "The top pair")) + " in each sample"
+def _one_said(c) -> str:
+    """What one of a composition's labels is, for the Feature picker: "Neighborhood", "Cluster", "Cell type"."""
     from plexora.plugins.scimap.server import headlines
 
-    return "Share of " + (pick or f"the top {headlines.one_of(c.source)}") + " in each sample"
+    said = headlines.one_of(c.source) if c.tool in ("compare", "mixed_model") and c.source else "cell type"
+    return said[:1].upper() + said[1:]
+
+
+def _lead(c):
+    """The feature a comparison's samples open on, as the picker lists it: the one the headline leads with."""
+    return resultpairs.name(c.top, c.pairs) if c.top and c.pairs else c.top
+
+
+def _feature_said(c, o):
+    """The feature the samples show, as a title says it ("neighborhood 4"), or None before the result is read."""
+    from plexora.plugins.scimap.server import headlines
+
+    key = _pair_key(c, o)
+    if not key:
+        return None
+    return resultpairs.name(key, c.pairs) if c.pairs else headlines.feature_name(key, c.source) \
+        if c.what == "composition" else str(key)
+
+
+def _samples_title(c, o) -> str:
+    from plexora.plugins.scimap.server import headlines
+
+    said = _feature_said(c, o)
+    if c.what in ("expression", "measure", "result"):
+        return (said or {"expression": "The top marker", "measure": "The measure"}.get(c.what, "The top pair")) \
+            + " in each sample"
+    return "Share of " + (said or f"the top {headlines.one_of(c.source)}") + " in each sample"
 
 
 def _pair_key(c, o):
-    """The Feature picked, as SCIMAP Pro names it: a spatial result's pair is picked in words."""
+    """The Feature shown, as SCIMAP Pro names it (a spatial result's pair is picked in words): the one picked,
+    else the one the headline leads with."""
     pick = _clean(o, "feature")
-    return resultpairs.key(pick, c.pairs, c.pair_keys) if pick and c.pairs else pick
+    return (resultpairs.key(pick, c.pairs, c.pair_keys) if c.pairs else pick) if pick else c.top
 
 
 def _forest(c, o) -> dict:
@@ -1854,7 +1892,7 @@ CATALOGUE["compare"] = (
          when=lambda c: not c.described and c.what != "measure"),
     View("samples", "Samples", "The samples behind one feature", "dots", "compareGroups",
          lambda c, o: dict(label=c.label, kind="samples", feature=_pair_key(c, o)), _samples_title,
-         controls=("feature",), quick=("feature",), when=lambda c: not c.described),
+         controls=("feature",), quick=("feature",), when=lambda c: not c.described, defaults={"feature": _lead}),
     # Owner D14 (mock-up M2): added with fewer than 3 per group, the shares side by side per image; no test.
     View("described", "Shares by group", "Each image's shares, side by side within each group", "grouped",
          "barplot", lambda c, o: _grouped(c, {**o, "groupby": c.by}),
@@ -2035,13 +2073,8 @@ def _mixed_title(c, o) -> str:
     return base + (f", each {c.nested} its own baseline" if c.nested else "")
 
 
-def _mixed_feature(c, o):
-    """The feature the images view shows: the one chosen, else the lowest p (as the headline leads)."""
-    return _pair_key(c, o) or c.top
-
-
 def _mixed_samples_title(c, o) -> str:
-    name = resultpairs.name(_mixed_feature(c, o) or "", c.pairs) or None
+    name = _feature_said(c, o)
     shown = (("Share of " + name) if name else "The top cell type") if c.what != "result" else (name or "The top pair")
     return shown + " in each image" + (f", by {c.by}" if c.by else "")
 
@@ -2052,8 +2085,8 @@ CATALOGUE["mixed_model"] = (
     View("forest", "Differences", "Each feature's difference between the groups, with its interval", "forest",
          "compareGroups", _forest, _mixed_title),
     View("samples", "Images", "The images behind one feature, in each group", "dots", "compareGroups",
-         lambda c, o: dict(label=c.label, kind="samples", feature=_mixed_feature(c, o)), _mixed_samples_title,
-         controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
+         lambda c, o: dict(label=c.label, kind="samples", feature=_pair_key(c, o)), _mixed_samples_title,
+         controls=("feature",), quick=("feature",), defaults={"feature": _lead}),
     TABLE,
 )
 
@@ -2747,6 +2780,11 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         # The colour map chosen on the page's scatter: SCIMAP Pro's own `cmap`, so the download draws it too.
         kwargs = {**kwargs, "cmap": CMAPS[chosen_cmap(o)]}
     out = {"name": view.id, "title": title, "fn": view.fn, "kwargs": kwargs, "kind": view.kind}
+    if FAMILY.get(tool_id) in ("compare", "mixed_model") and view.fn in ("compareGroups", "volcano"):
+        # The words and marks of a comparison's plots, on the page and in the file (`comparefigs`).
+        from plexora.plugins.scimap.server import comparefigs
+
+        out["compare"] = comparefigs.describe(c, kwargs.get("kind"))
     if c.pairs:
         out["pairs"] = {**c.pairs, "axis": resultpairs.axis(c.pairs, c.pairs.get("group"), c.unit)}
     if c.group and c.names.get(c.group):

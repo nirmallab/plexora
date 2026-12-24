@@ -2030,15 +2030,31 @@ def _result_pairs(eff, work) -> dict:
             "logged": read.get("tool") == "interaction" or bool(read.get("chance"))}
 
 
-def pair_names(path, label) -> list:
-    """The pairs of a spatial result's comparison as SCIMAP Pro names them, the lowest p first."""
+def compare_order(path, label, *, by_p=False) -> tuple:
+    """`(features, baseline)` of a comparison: its features as SCIMAP Pro names them, in the order the headline and
+    the table read them (`headlines.rank_compare`), and the group the differences are read against."""
     from plexora.plugins.scimap.server import headlines
 
+    try:
+        records, params = _stat_records(path, label)
+    except (KeyError, OSError):
+        return [], None
+    baseline = str(params.get("reference") or "") or next(
+        (str(r["effect_reference"]) for r in records if r.get("effect_reference")), "")
+    return list(dict.fromkeys(r["feature"] for r in headlines.rank_compare(records, by_p=by_p))), baseline or None
+
+
+def mixed_order(path, label) -> list:
+    """Mixed model's features in its headline's order: the lowest adjusted p, then the largest effect."""
     try:
         records, _params = _stat_records(path, label)
     except (KeyError, OSError):
         return []
-    return list(dict.fromkeys(r["feature"] for r in headlines.rank_compare(records, by_p=True)))
+
+    def key(r):
+        p, e = _finite_num(r.get("pval_adj")), _finite_num(r.get("effect"))
+        return (e is None, 1.0 if p is None else p, -abs(e or 0.0))
+    return list(dict.fromkeys(r["feature"] for r in sorted(records, key=key)))
 
 
 def compare_summary(path, label, work, eff=None):

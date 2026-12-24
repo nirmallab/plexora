@@ -290,10 +290,10 @@ def rank_compare(rows, by_p=False) -> list:
 
 def feature_name(feature, column=None) -> str:
     """A result row's name as the headline says it: a label that is only a number ("3", a neighborhood) is named
-    with its column ("neighborhoods 3")."""
+    with its column ("neighborhood 3")."""
     name = str(feature)
     if column and re.fullmatch(r"-?\d+(\.\d+)?", name):
-        return f"{column_word(column)} {name}"
+        return f"{_ONE_OF.get(_name_base(column)) or column_word(column)} {name}"
     return name
 
 

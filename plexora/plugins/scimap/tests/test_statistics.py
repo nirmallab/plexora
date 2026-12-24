@@ -246,7 +246,7 @@ def test_compare_headline_names_n_per_group_and_a_numeric_label_with_its_column(
                                     "unitOfReplication": "patient", "canReachAlpha": True, "minP": 0.0003},
                              column="neighborhoods")
     said = headlines.text(made["headline"])
-    assert said.startswith("Neighborhoods 3: 2.1x the share in R vs NR")
+    assert said.startswith("Neighborhood 3: 2.1x the share in R vs NR")
     assert "95% interval 1.4x to 3x" in said and "8 vs 7 patients" in said and "adjusted p 0.02" in said
 
 

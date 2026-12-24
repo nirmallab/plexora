@@ -83,9 +83,9 @@ def test_a_neighborhood_is_mostly_a_kind_only_when_most_of_it_is():
 def test_a_number_label_is_named_by_its_column_without_the_settings_part():
     """"leiden_r0p6 7: 0.81x the share in B vs A" (Fold change, Compare groups, Association, Survival)."""
     assert headlines.feature_name("7", "leiden_r0p6") == "cluster 7"
-    assert headlines.feature_name("3", "neighborhoods_r42_n6") == "neighborhoods 3"
-    assert headlines.feature_name("3", "neighborhoods") == "neighborhoods 3"
-    assert headlines.feature_name("2", "aggregates_p60_r42") == "aggregates 2"
+    assert headlines.feature_name("3", "neighborhoods_r42_n6") == "neighborhood 3"
+    assert headlines.feature_name("3", "neighborhoods") == "neighborhood 3"
+    assert headlines.feature_name("2", "aggregates_p60_r42") == "aggregate 2"
     assert headlines.feature_name("1", "my_groups") == "my_groups 1"
     assert headlines.feature_name("B cell", "leiden_r0p6") == "B cell"
 

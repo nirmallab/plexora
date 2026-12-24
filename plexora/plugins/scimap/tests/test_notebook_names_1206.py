@@ -202,7 +202,7 @@ def test_a_column_is_said_in_words(column, said):
 
 
 def test_number_labels_read_from_a_name_that_says_its_input():
-    assert headlines.feature_name("7", "hotspots_leiden_r1_r42") == "hotspots 7"
+    assert headlines.feature_name("7", "hotspots_leiden_r1_r42") == "hotspot 7"
     assert headlines.feature_name("7", "leiden_r0p6") == "cluster 7"
 
 
