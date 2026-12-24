@@ -2871,7 +2871,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
 
         said = modes.advice(document, work)
     p = {**defaults(tool_id), **(_field_defaults(said, tool_id) if said else {}),
-         **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
+         # An empty field is one left alone, but for Cell types' likely word: "" there is the choice to count
+         # likely calls as their type.
+         **{k: v for k, v in (params or {}).items() if v not in (None, "") or (k == "likely" and v == "")}}
     image = work.get("image_column") or "imageid"
     # The per-image key of the steps that build neighbor graphs: each piece of tissue on its own when an image
     # holds pieces of one sample (pieces.spatial_key), so no edge joins two pieces. Statistics keep the image.
@@ -3701,9 +3703,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         # dependents() never name it as the maker of the column it reads
         # (ARCHITECTURE-R5-08, QA-STATE-10). A folded call's label names its table, never a column.
         label = folded
-    # None is meaningful for fitSample ("every cell"), layer (X) and useRep
+    # None is meaningful for fitSample ("every cell"), layer (X), likely (the plain name) and useRep
     # ("embed the matrix itself"), and nowhere else.
-    kwargs = {k: v for k, v in kwargs.items() if v is not None or k in ("fitSample", "layer", "useRep")}
+    kwargs = {k: v for k, v in kwargs.items() if v is not None or k in ("fitSample", "layer", "useRep", "likely")}
     # The Advanced box: checked against each function's signature, refused
     # whole if any line is wrong, and passed exactly as written.
     from plexora.plugins.scimap.server import advanced as _advanced

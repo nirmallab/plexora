@@ -155,3 +155,15 @@ def test_the_gate_step_opens_on_an_image_with_a_picture(monkeypatch):
     said = subprocess.run([node, "-e", first + f"console.log(JSON.stringify([firstOf({json.dumps(sent)}), "
                            f"firstOf({json.dumps(sent[:1])}), firstOf([])]))"], capture_output=True, text=True, check=True)
     assert json.loads(said.stdout) == [["Sample_5"], ["Sample_1"], []]
+
+
+def test_likely_calls_counted_as_their_type_is_another_run(planned):
+    """"Combine with their types" and the builder's "Merge likely calls into their type" send an empty word. It
+    was dropped with the empty fields, so the same call was planned and the old result handed back."""
+    doc, before = planned
+    params = {"engine": "strict", "route": "auto", "ungated": "gmm"}
+    merged = tools.effective("celltypes", {**params, "likely": ""}, WORK, doc, "c1")
+    assert "likely" not in before["kwargs"]
+    assert "likely" in merged["kwargs"] and merged["kwargs"]["likely"] is None
+    assert merged["kwargs"] != before["kwargs"]
+    assert "likely" not in tools.effective("celltypes", {**params, "likely": None}, WORK, doc, "c1")["kwargs"]

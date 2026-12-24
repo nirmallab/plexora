@@ -434,7 +434,8 @@ def plan_kwargs(p, work, rows, states, label, image, layer) -> dict:
     kwargs.update(species_kw(species_of(p), strict=True))
     for key, default in LABELS.items():
         if isinstance(p.get(key), str) and p[key] != default and (p[key].strip() or key == "likely"):
-            kwargs[key] = p[key]
+            # SCIMAP Pro takes None for "write a likely call with its type's plain name"; "" names two groups alike.
+            kwargs[key] = p[key] or None
     given = matched(p, work)
     if given:
         kwargs["markers"] = given
