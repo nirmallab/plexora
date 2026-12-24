@@ -2758,8 +2758,12 @@ window.ScimapWorkspace = (function () {
         openViewer(options) {
             const o = options || {};
             const projects = this.viewerProjects();
+            // None asked for: one with a tissue image, so a table-only sample is not asked for its image first.
+            const missing = this.view.images_missing || [];
+            const pictured = projects.filter((p) => !missing.includes(p));
+            const open = pictured.length ? pictured : projects;
             const project = o.project && projects.includes(o.project) ? o.project
-                : projects.includes(this.lastProject) ? this.lastProject : projects[0];
+                : open.includes(this.lastProject) ? this.lastProject : open[0];
             if (this.askImageFirst(project)) return;
             this.leaveReturn();
             if (o.tool === "gating") this.noteGating(projects, Object.assign({}, o, { project }));

@@ -247,3 +247,17 @@ def test_every_map_of_positions_uses_the_one_choice():
         assert "askImageFirst(" in (STATIC / name).read_text(encoding="utf-8"), name
     flow = (STATIC / "scimapWorkflow.js").read_text(encoding="utf-8")
     assert "ScimapTissue.linked(target)" in flow and "Gating and View in tissue need the image." not in flow
+
+
+def test_the_viewer_opens_on_a_sample_that_has_an_image(mixed, monkeypatch):
+    """2026-12-23: View in tissue on five samples, one with an image, asked to link the first sample's image."""
+    from plexora import api
+
+    opened = {"tab": "2026-12-23T10:00:00", "img": "2026-12-01T10:00:00"}
+    monkeypatch.setattr(api, "project_info", lambda name: {"last_opened_at": opened.get(name)})
+    assert context.last_viewed(["tab", "img"]) == "img"
+    # None has one: the last opened, whose image the page asks for.
+    assert context.last_viewed(["tab", "other"]) == "tab"
+    # Opened by name (Image viewer, Gate on the image): the page picks the same way.
+    source = (STATIC / "scimapWorkspace.js").read_text()
+    assert "open.includes(this.lastProject) ? this.lastProject : open[0]" in source

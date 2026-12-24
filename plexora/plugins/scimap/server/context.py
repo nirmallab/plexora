@@ -459,9 +459,11 @@ def default_results_dir(context) -> str:
 def last_viewed(projects) -> str | None:
     """The member most recently opened in the viewer (`lastOpenedAt`), for a
     dataset step shown in the viewer: it lands on the image the user was
-    looking at."""
+    looking at. A member with a tissue image comes before one without: opened
+    on a table-only one, the page would ask for its image while another has one."""
     from plexora import api
 
+    projects = [p for p in projects if has_image(p)] or list(projects)
     best, when = None, ""
     for name in projects:
         try:
