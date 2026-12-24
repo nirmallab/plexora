@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of "Cell types by gating" (video 4 of the notebook series).
+       ?part=p1        the title, then one cell read by its markers, then the two things needed (narration a01-a03)
+       ?part=kb        the knowledge base: every marker, family and state it holds, its papers, its settings, and
+                       what this panel can reach (e01-e05)
+       ?part=conflict  a melanoma cell with a T cell's stain on it; likely, and unknown (g01-g04)
+       ?part=end       the closing lines, then the logo card (z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style. The
+     pictures, the counts, the links and the papers are real (make_assets.py). -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .pic { overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+  .pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; will-change: transform, opacity; }
+  .name { font-size: 32px; font-weight: 400; color: #eef1f4; white-space: nowrap; }
+  .sub { font-size: 24px; font-weight: 400; color: #9aa4ae; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .tag { font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 8px; white-space: nowrap; }
+  .tag.keep { color: #7fe0a6; background: rgba(46,160,100,0.18); box-shadow: inset 0 0 0 1.5px rgba(127,224,166,0.55); }
+  .tag.out { color: #ff9a80; background: rgba(232,93,63,0.18); box-shadow: inset 0 0 0 1.5px rgba(255,154,128,0.55); }
+  .head { font-size: 46px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .big { font-size: 132px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mk { font-size: 24px; font-weight: 500; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; font-weight: 500; padding: 9px 18px; border-radius: 9px; white-space: nowrap; color: #eef1f4;
+    background: rgba(255,255,255,0.09); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.22); }
+  .chip.on { color: #ffd9d9; background: rgba(255,60,60,0.20); box-shadow: inset 0 0 0 1.5px rgba(255,110,110,0.6); }
+  .chip.off { color: #8a939d; background: rgba(255,255,255,0.04); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.12); }
+  .call { font-size: 60px; font-weight: 300; letter-spacing: -0.015em; white-space: nowrap; }
+  .num { font-size: 92px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .paper { width: 680px; padding: 22px 26px; border-radius: 12px; background: rgba(17,20,25,0.94); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .paper b { display: block; font-size: 27px; font-weight: 400; line-height: 1.32; color: #eef1f4; }
+  .paper i { display: block; margin-top: 10px; font-style: normal; font-size: 22px; color: #9aa4ae; }
+  .setc { width: 500px; height: 500px; padding: 36px 40px; box-sizing: border-box; border-radius: 14px; background: rgba(17,20,25,0.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .setc h3 { margin: 0 0 28px; font-size: 46px; font-weight: 300; letter-spacing: -0.01em; }
+  .setc p { margin: 0 0 20px; font-size: 28px; line-height: 1.25; color: #dfe5ec; }
+  .setc p span { display: block; margin-top: 4px; font-size: 23px; color: #9aa4ae; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 62px; font-weight: 300; letter-spacing: -0.015em; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+// the canvas draws at the page's device scale, so a DSF 3 render is as sharp as the text
+const cv = document.getElementById("cv"), DPR = window.devicePixelRatio || 1;
+cv.width = 1920 * DPR; cv.height = 1080 * DPR; cv.style.width = "1920px"; cv.style.height = "1080px";
+const cx = cv.getContext("2d"); cx.scale(DPR, DPR);
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const pic = (w, h, ...srcs) => add($(`<div class="pic" style="width:${w}px;height:${h}px">${srcs.map((s) => `<img src="${A}${s}.png">`).join("")}</div>`));
+const zoom = (el, k, i = 0) => { el.querySelectorAll("img")[i].style.transform = `scale(${k})`; };
+const T = {};
+const part = new URLSearchParams(location.search).get("part") || "p1";
+const D = window.DATA;
+
+// an outline from the segmentation mask, in fractions of a square picture at x, y (centre) of side s
+function trace(g, pts, x, y, s, col, w, a = 1) {
+  g.save(); g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.lineJoin = "round"; g.beginPath();
+  pts.forEach(([u, v], i) => (i ? g.lineTo(x + (u - 0.5) * s, y + (v - 0.5) * s) : g.moveTo(x + (u - 0.5) * s, y + (v - 0.5) * s)));
+  g.closePath(); g.stroke(); g.restore();
+}
+// a canvas over the pictures (the page's own is under them)
+function over() {
+  const c = document.createElement("canvas"); c.className = "abs"; c.width = 1920 * DPR; c.height = 1080 * DPR;
+  c.style.width = "1920px"; c.style.height = "1080px"; stage.appendChild(c); const g = c.getContext("2d"); g.scale(DPR, DPR); return g;
+}
+
+// ================================ opening ===================================
+// a01 at 0.4 "What kind of cell is this? Its markers can tell you."
+// a02 at 3.9 "This one has CD45 and CD3 (5.2), so it's a T cell (6.4). It also has CD4 (8.7), so it's a CD4 T cell (10.6)."
+// a03 at 12.6 "To read cells like that, you need two things. Where each marker turns positive (15.4), which is the gate. And
+//              what each combination means (18.6). Plexora has a knowledge base for that (20.8)."
+const MT = [5.0, 5.7, 8.8, 7.2, 7.4, 7.6];
+const RULES = [["CD45+  CD3+  CD4+", "CD4 T cell"], ["CD45+  CD3+  CD8+", "CD8 T cell"], ["CD45+  CD20+", "B cell"], ["SOX10+", "Melanocytic cell"]];
+function buildP1() {
+  T.bg = pic(1920, 1080, "tissue"); T.bg.style.borderRadius = "0"; T.bg.style.boxShadow = "none";
+  T.ttl = add($(`<div class="ttl"><div class="lab"><i></i><span>Plexora · Single-cell analysis</span><i></i></div><div class="main">${words("Cell types by gating")}</div></div>`));
+  T.c = pic(640, 640, "cell");
+  T.m = D.cell.show.map(([ch, name, on]) => ({ p: pic(250, 250, "m_" + ch), n: lbl("chip " + (on ? "on" : "off"), name + (on ? "+" : "−")) }));
+  T.call0 = lbl("call", "T cell"); T.call1 = lbl("call", "CD4 T cell"); T.call0.classList.add("gold"); T.call1.classList.add("gold");
+  T.g = over();
+  T.h1 = lbl("head", "Where a marker turns positive"); T.h1s = lbl("sub", "The gate");
+  T.h2 = lbl("head", "What a combination means"); T.h2s = lbl("sub", "The knowledge base"); T.h2s.classList.add("gold");
+  T.ax = lbl("sub", "CD4 signal"); T.neg = lbl("name", "Negative"); T.pos = lbl("name", "Positive"); T.neg.style.color = "#9aa4ae"; T.pos.style.color = "#ff7a7a";
+  T.r = RULES.map(([m, c]) => ({ m: lbl("name", m.replace(/  /g, "&nbsp;&nbsp;&nbsp;")), c: lbl("name gold", c) }));
+}
+function p1(t) {
+  cx.clearRect(0, 0, 1920, 1080); const g = T.g; g.clearRect(0, 0, 1920, 1080);
+  const go = acc(t, 3.1, 0.5);
+  put(T.bg, 960, 540, { o: 0.5 * dec(t, 0, 1.4) * (1 - go) }); zoom(T.bg, 1.02 + 0.012 * t);
+  T.ttl.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.15, 0.5)}px`; });
+  T.ttl.querySelector(".lab").style.opacity = String(dec(t, 0.2, 0.4) * (1 - go));
+  rise(T.ttl, t, 0.3, 3.0); put(T.ttl, 960, 510);
+  // one cell, and its markers
+  const out = 1 - acc(t, 12.4, 0.5), e = dec(t, 3.5, 0.7) * out, X = 530, Y = 500;
+  put(T.c, X, Y, { o: e }); zoom(T.c, 1 + 0.004 * Math.max(0, t - 3.5));
+  trace(g, D.cell.outline, X, Y, 640 * (1 + 0.004 * Math.max(0, t - 3.5)), "#ffffff", 3.5, dec(t, 4.1, 0.5) * out);
+  T.m.forEach((m, i) => {
+    const x = 1090 + (i % 3) * 290, y = 330 + (i > 2 ? 350 : 0), v = dec(t, 4.0 + i * 0.1, 0.6) * out, k = dec(t, MT[i], 0.4);
+    put(m.p, x, y, { o: v * (D.cell.show[i][2] ? 0.55 + 0.45 * k : 1 - 0.35 * k) }); put(m.n, x, y + 160, { o: k * out });
+    trace(g, D.cell.outline, x, y, 250, D.cell.show[i][2] ? "#ff6b6b" : "#ffffff", 2.2, v * k * (D.cell.show[i][2] ? 1 : 0.4));
+  });
+  const sw = mov(t, 10.4, 0.5);
+  put(T.call0, X, 896, { o: dec(t, 6.5, 0.5) * (1 - sw) * out }); put(T.call1, X, 896 + (1 - sw) * 14, { o: sw * out });
+  // the two things: a gate on real values, and what combinations mean
+  const oo = 1 - acc(t, 23.4, 0.5), a = dec(t, 14.9, 0.6) * oo, b = dec(t, 18.2, 0.6) * oo, H = D.hist, top = Math.max(...H.n);
+  const x0 = 170, w = 700, y0 = 800, h = 370, gx = x0 + (H.gate - H.lo) / (H.hi - H.lo) * w, sl = mov(t, 15.7, 1.5), gxn = L(x0 + w * 0.86, gx, sl);
+  H.n.forEach((n, i) => {
+    const bx = x0 + i / H.n.length * w, bh = n / top * h * dec(t, 14.9 + i * 0.008, 0.6), over_ = bx >= gxn - 2;
+    g.globalAlpha = a; g.fillStyle = over_ && sl > 0 ? "#ff5a5a" : "#5d7ea8"; g.fillRect(bx, y0 - bh, w / H.n.length - 1, bh);
+  });
+  g.globalAlpha = a; g.strokeStyle = "rgba(255,255,255,0.3)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + w, y0); g.stroke();
+  g.globalAlpha = a * dec(t, 15.4, 0.4); g.strokeStyle = "#e9c25a"; g.lineWidth = 3; g.beginPath(); g.moveTo(gxn, y0 + 12); g.lineTo(gxn, y0 - h - 64); g.stroke(); g.globalAlpha = 1;
+  put(T.h1, x0, 240, { o: a, ax: 0 }); put(T.h1s, x0, 296, { o: a * dec(t, 17.0, 0.4), ax: 0 }); T.h1s.classList.add("gold");
+  put(T.ax, x0 + w / 2, y0 + 44, { o: a }); put(T.neg, gx - 26, y0 - h - 44, { o: a * dec(t, 17.0, 0.4), ax: 1 }); put(T.pos, gx + 26, y0 - h - 44, { o: a * dec(t, 17.0, 0.4), ax: 0 });
+  put(T.h2, 1040, 240, { o: b, ax: 0 }); put(T.h2s, 1040, 296, { o: b * dec(t, 20.9, 0.5), ax: 0 });
+  T.r.forEach((r, i) => {
+    const v = dec(t, 18.5 + i * 0.3, 0.5) * oo, y = 420 + i * 92;
+    put(r.m, 1040, y, { o: v, ax: 0 }); put(r.c, 1460, y, { o: dec(t, 18.8 + i * 0.3, 0.5) * oo, ax: 0 });
+    g.globalAlpha = v * 0.5; g.strokeStyle = "#fff"; g.lineWidth = 1; g.beginPath(); g.moveTo(1040, y + 46); g.lineTo(1790, y + 46); g.stroke(); g.globalAlpha = 1;
+  });
+}
+
+// ================================ the knowledge base ===================================
+// e01 at 0.5 "Now every cell has a list of markers it's positive for. It still needs a name (3.7)."
+// e02 at 5.7 "That's what the BioCognia knowledge base is for (5.7). It's a map of which markers define which cells (8.7). More than
+//             nine hundred markers (12.0), a hundred and forty-six families of cells (14.0), and over three hundred and fifty states (16.6)."
+// e03 at 19.8 "Every link in it rests on evidence (19.8): about four and a half thousand entries (22.0), from more than 2,400 papers (24.3)."
+// e04 at 28.2 "It knows the setting, too (28.2). Skin has cells that a lymph node doesn't (29.8), and a melanoma changes what to expect (32.4)."
+// e05 at 35.9 "And it knows what your panel can't see (35.9). Mast cells need tryptase or CD117 (38.6). This panel has neither (41.6), so
+//             it won't guess (43.5)."
+const K = D.kb, TREEC = { cd4_t: "#F28E2B", cd8_t: "#E0484D", treg: "#D9A400", t_cell: "#E9A675", immune: "#8D97A5", b_cell: "#E377C2", plasma: "#C2387E",
+  macrophage: "#2FA36B", monocyte: "#5E9F8A", dc: "#7DB84A", langerhans_cell: "#00A693", melanocytic: "#A05CC8", epithelial: "#5B8FD6", endothelial: "#1FA8C9",
+  smooth_muscle: "#A97B3F", myoepithelial: "#7488A8" };
+const KIN = { immune: "#E8796B", epithelial: "#5B8FD6", neuron: "#9B7FE0", connective_tissue_cell: "#C9A36A", skeletal_muscle: "#C97F5A", glial_cell: "#7FB6E8",
+  germ_cell: "#D98BC0", endothelial: "#1FA8C9", sex_cord_stromal_cell: "#A7B85A", cardiomyocyte: "#D0605E", trophoblast: "#5FC2A0", fibroblast: "#C2A878" };
+// names said over the whole map: [family, short name]
+const WIDE = [["T cell"], ["B cell"], ["Macrophage"], ["Epithelial"], ["Endothelial"], ["Fibroblast"], ["Melanocytic cell"], ["Neuron"], ["Keratinocyte"], ["Smooth muscle cell"],
+  ["Skeletal muscle fibre", "Skeletal muscle"], ["Adipocyte"], ["Hepatocyte"], ["Pancreatic beta cell", "Beta cell"], ["Germ cell (germ line)", "Germ cell"], ["Eosinophil"], ["Neuroendocrine cell"]];
+const START = [["m:cd45", "CD45+"], ["m:cd3", "CD3+"], ["m:cd4", "CD4+"]];
+const LABELS = ["immune", "t_cell", "cd4_t", "cd8_t", "treg", "b_cell", "plasma", "macrophage", "monocyte", "dc", "melanocytic", "epithelial", "endothelial", "smooth_muscle", "langerhans_cell", "myoepithelial"];
+// where the graph stands on the page: [centre x, centre y, half height], and what it looks at
+const VIEWS = [[0, [1180, 520, 500, 0, 0]], [19.0, [1180, 520, 500, 0, 0]], [20.6, "ev"], [27.4, "ev"], [28.4, [960, 520, 560, 0, 0]], [34.9, [960, 520, 560, 0, 0]], [36.6, "panel"], [46, "panel"]];
+function buildKb() {
+  T.g = cx;
+  T.adj = K.xy.map(() => []); K.links.forEach(([a, b, k], i) => { T.adj[a].push(i); T.adj[b].push(i); });
+  // how far each point is, in links, from the three markers of the opening cell: the map opens outward from them
+  T.hop = K.xy.map(() => Infinity); let q = START.map(([m]) => K.id[m]); q.forEach((i) => (T.hop[i] = 0));
+  while (q.length) { const nx = []; for (const i of q) for (const l of T.adj[i]) { const j = K.links[l][0] === i ? K.links[l][1] : K.links[l][0]; if (T.hop[j] === Infinity) { T.hop[j] = T.hop[i] + 1; nx.push(j); } } q = nx; }
+  T.hop = T.hop.map((h, i) => (h === Infinity ? 6 : h) + ((i * 7919) % 100) / 140);
+  T.inTree = new Set(K.tree); T.onPanel = new Set(K.panel);
+  T.colour = {}; K.kin.forEach((k, i) => { if (KIN[k]) T.colour[i] = KIN[k]; });
+  T.mcol = K.xy.map(() => null); K.links.forEach(([a, b, k]) => { if (k !== 1) return; const f = a < K.nf ? a : b, m = a < K.nf ? b : a; T.mcol[m] = T.mcol[m] || T.colour[f]; });
+  T.own = {}; for (const [k, c] of Object.entries(TREEC)) if (K.id[k] !== undefined) T.own[K.id[k]] = c;
+  T.pic = pic(360, 360, "cell"); T.o = over();
+  T.chips = START.map(([, n]) => lbl("chip on", n)); T.q = lbl("call gold", "?");
+  T.h = lbl("head", "BioCognia knowledge base");
+  T.n = [["markers", "markers"], ["families", "families of cells"], ["states", "cell states"]].map(([k, s]) => ({ v: lbl("num", ""), s: lbl("sub", s), to: K.counts[k] }));
+  T.ne = lbl("num", ""); T.nes = lbl("sub", "pieces of evidence"); T.np = lbl("num", ""); T.nps = lbl("sub", "published papers");
+  const P = [K.papers.treg[0], K.papers.b[0], K.papers.mel[0]], who = ["FOXP3 · Treg", "CD20 · B cell", "SOX10 · Melanocytic cell"];
+  T.p = P.map((p, i) => add($(`<div class="paper"><i class="gold" style="margin:0 0 8px">${who[i]}</i><b>${p[0]}</b><i>${p[1]} · ${p[2]}</i></div>`)));
+  T.p.forEach((p) => (p.querySelector(".gold").style.color = "#e9c25a"));
+  const card = (name, rows) => add($(`<div class="setc"><h3>${name}</h3>${rows.map(([a, m]) => `<p>${a[0].toUpperCase() + a.slice(1)}<span>${m.join(" · ")}</span></p>`).join("")}</div>`));
+  T.s = [card("Skin", K.skin.slice(0, 4)), card("Lymph node", K.node), card("Melanoma", K.melanoma)];
+  T.lab = LABELS.filter((k) => K.id[k] !== undefined).map((k) => ({ i: K.id[k], el: lbl("sub", K.fam[K.id[k]]) }));
+  T.lab.forEach((l) => { l.el.style.color = "#dfe5ec"; l.el.style.fontSize = "22px"; l.el.style.textShadow = "0 0 6px #050607, 0 0 6px #050607, 0 0 3px #050607"; });
+  T.wide = WIDE.map(([n, s_]) => ({ i: K.fam.indexOf(n), el: lbl("sub", s_ || n) })).filter((l) => l.i >= 0);
+  T.wide.forEach((l) => { l.el.style.color = "#eef1f4"; l.el.style.textShadow = "0 0 7px #050607, 0 0 7px #050607, 0 0 3px #050607"; });
+  T.pn = lbl("num", String(35)); T.pns = lbl("sub", "markers on this panel"); T.mt = lbl("head", "Mast cell"); T.ms = lbl("sub", "Needs one of these");
+  T.mc = K.mast.map(([n]) => lbl("chip off", n)); T.mn = lbl("name gold", "None on this panel: never called");
+}
+const WX = 1.34;                                          // the map is wider than tall, as the page is
+function kbView(t) {
+  const ev = () => { const a = K.xy[K.id.treg], b = K.xy[K.id["m:foxp3"]]; return [560, 540, 1500, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+  // the families this panel can call, and their markers, filling the left of the page
+  const panel = () => {
+    const q = K.tree.map((i) => K.xy[i]), x = q.map((p) => p[0]), y = q.map((p) => p[1]), X = [Math.min(...x), Math.max(...x)], Y = [Math.min(...y), Math.max(...y)];
+    return [690, 500, Math.min(960 / ((X[1] - X[0]) * WX), 700 / (Y[1] - Y[0])), (X[0] + X[1]) / 2, (Y[0] + Y[1]) / 2];
+  };
+  const see = (v) => (v === "ev" ? ev() : v === "panel" ? panel() : v);
+  let i = 0; while (i < VIEWS.length - 1 && t >= VIEWS[i + 1][0]) i++;
+  const n = VIEWS[Math.min(i + 1, VIEWS.length - 1)], A = see(VIEWS[i][1]), B = see(n[1]);
+  const e = i < VIEWS.length - 1 ? MOV(cl((t - VIEWS[i][0]) / (n[0] - VIEWS[i][0]))) : 1, s = Math.exp(L(Math.log(A[2]), Math.log(B[2]), e));
+  return { x: L(A[0], B[0], e), y: L(A[1], B[1], e), s, u: L(A[3], B[3], e), v: L(A[4], B[4], e) };
+}
+function kb(t) {
+  const g = T.g; g.clearRect(0, 0, 1920, 1080); T.o.clearRect(0, 0, 1920, 1080);
+  const end = 1 - acc(t, 45.0, 0.5), V = kbView(t), wob = (i, k) => 0.0035 * Math.sin(t * 0.55 + i * 1.7 + k);
+  const P = (i) => [V.x + (K.xy[i][0] + wob(i, 0) - V.u) * V.s * WX, V.y + (K.xy[i][1] + wob(i, 2) - V.v) * V.s];
+  // the cell of the opening, with what it is positive for
+  const c = dec(t, 0.1, 0.6), gone = mov(t, 5.6, 0.9);
+  put(T.pic, 620, 500, { o: c * (1 - gone) }); trace(T.o, D.cell.outline, 620, 500, 360, "#fff", 2.6, c * (1 - gone));
+  T.chips.forEach((ch, i) => {
+    const m = mov(t, 5.7 + i * 0.12, 1.3), [px, py] = P(K.id[START[i][0]]);
+    put(ch, L(980, px, m), L(410 + i * 84, py, m), { o: dec(t, 0.7 + i * 0.35, 0.4) * (1 - acc(t, 7.6, 0.5)), s: L(1, 0.7, m) });
+  });
+  put(T.q, 1250, 494, { o: dec(t, 3.6, 0.5) * (1 - gone) });
+  // the map: links, then markers, families and states, opening outward from the cell's own markers
+  const grow = 5.2 * mov(t, 5.9, 5.0) + 3 * mov(t, 9.6, 3), seen = (i) => cl((grow + 0.6 - T.hop[i]) / 0.7);
+  const dimE = mov(t, 28.0, 0.8) * (1 - mov(t, 35.2, 0.8)), pan = mov(t, 36.2, 1.4);
+  const base = end * (1 - 0.86 * dimE), z = V.s / 500;
+  const fx = K.id["m:foxp3"], tr = K.id.treg, evi = mov(t, 20.0, 1.0) * (1 - mov(t, 27.6, 0.7));
+  g.lineCap = "round";
+  for (const [a, b, k] of K.links) {
+    const s = Math.min(seen(a), seen(b)); if (s <= 0.01) continue;
+    const [x1, y1] = P(a), [x2, y2] = P(b); if ((x1 < -50 && x2 < -50) || (x1 > 1970 && x2 > 1970) || (y1 < -50 && y2 < -50) || (y1 > 1130 && y2 > 1130)) continue;
+    const hot = (a === fx && b === tr) || (a === tr && b === fx), live = pan > 0 && k === 1 && (T.onPanel.has(a) || T.onPanel.has(b)) && (T.inTree.has(a) || T.inTree.has(b));
+    g.globalAlpha = base * s * (hot ? L(0.3, 1, evi) : live ? L(0.22, 0.95, pan) : [0.5, 0.42, 0.10][k] * (1 - 0.6 * pan) * (1 - 0.35 * evi));
+    g.strokeStyle = hot && evi > 0.02 ? "#e9c25a" : live ? (T.own[a] || T.own[b] || "#c9d3e0") : k === 2 ? "#8fa6c4" : T.colour[a < K.nf ? a : b] || "#cfd8e4";
+    g.lineWidth = (hot ? L(1, 5, evi) : live ? L(1, 2.4, pan) : k === 0 ? 1.5 : 0.9) * Math.min(1.6, Math.sqrt(z)); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+  }
+  const sOn = mov(t, 16.4, 1.6);
+  for (let i = 0; i < K.states.length; i++) {
+    const v = cl(sOn * 1.7 - (i % 97) / 140); if (v <= 0) continue;
+    g.globalAlpha = base * v * 0.75 * (1 - 0.75 * pan); g.fillStyle = "#b39ddb"; g.beginPath();
+    g.arc(V.x + (K.states[i][0] - V.u) * V.s * WX, V.y + (K.states[i][1] - V.v) * V.s, 2.2 * Math.sqrt(z), 0, 7); g.fill();
+  }
+  const pulse = (a, d) => Math.sin(Math.PI * cl((t - a) / d));
+  for (let i = K.xy.length - 1; i >= 0; i--) {
+    const s = seen(i); if (s <= 0.01) continue;
+    const [x, y] = P(i); if (x < -40 || x > 1960 || y < -40 || y > 1120) continue;
+    const isF = i < K.nf, onP = T.onPanel.has(i), inT = T.inTree.has(i), first = START.some(([m]) => K.id[m] === i);
+    let r = isF ? 6.2 : 2.7, col = isF ? (T.colour[i] || "#aab6c6") : T.mcol[i] || "#7f93ad", a = isF ? 0.95 : 0.8;
+    if (!isF) r += 1.6 * pulse(11.8, 1.8); else r += 3.0 * pulse(13.9, 1.9);
+    if (first) { r = 5; col = "#ff6b6b"; }
+    if (pan > 0) { if (onP) { r = L(r, 6, pan); col = "#f4f7fb"; a = 1; } else if (inT) { r = L(r, 10, pan); if (pan > 0.4) col = T.own[i]; a = 1; } else a *= 1 - 0.7 * pan; }
+    g.globalAlpha = base * s * a; g.fillStyle = col; g.beginPath(); g.arc(x, y, r * Math.min(2.2, Math.sqrt(z)), 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+  // names on the families this panel can reach, and on the link looked at
+  // the ones over the whole map come with "families of cells"; those of the panel each keep off the names before them
+  T.wide.forEach(({ i, el }, k) => { const [x, y] = P(i); put(el, x + 12, y - 2, { o: dec(t, 13.9 + k * 0.06, 0.5) * (1 - acc(t, 19.0, 0.4)) * end, ax: 0 }); });
+  if (!T.place) {                                          // placed once, on the panel's own view
+    const W = kbView(45), at_ = (i) => [W.x + (K.xy[i][0] - W.u) * W.s * WX, W.y + (K.xy[i][1] - W.v) * W.s], done = [...K.tree, K.id.mast_cell].map((i) => { const [x, y] = at_(i); return [x - 13, y - 13, x + 13, y + 13]; });
+    T.place = T.lab.map(({ i, el }) => {
+      const [x, y] = at_(i), w = el.offsetWidth, h = 26, opts = [[18, -h / 2], [-18 - w, -h / 2], [-w / 2, -44], [-w / 2, 18], [16, 8], [16, -34], [-16 - w, 8], [-16 - w, -34], [24, 26], [-24 - w, 26], [24, -52]];
+      const hit = ([dx, dy]) => done.reduce((n, b) => n + (x + dx < b[2] && x + dx + w > b[0] && y + dy < b[3] && y + dy + h > b[1] ? 1 : 0), 0);
+      const best = opts.reduce((m, o) => (hit(o) < hit(m) ? o : m), opts[0]); done.push([x + best[0], y + best[1], x + best[0] + w, y + best[1] + h]); return best;
+    });
+  }
+  T.lab.forEach(({ i, el }, k) => { const [x, y] = P(i), [dx, dy] = T.place[k]; put(el, x + dx, y + dy, { o: dec(t, 37.2 + k * 0.05, 0.5) * end, ax: 0, ay: 0 }); });
+  const o2 = dec(t, 6.2, 0.6) * (1 - acc(t, 19.1, 0.4));
+  put(T.h, 90, 120, { o: o2, ax: 0 });
+  T.n.forEach((n, i) => {
+    const t0 = [11.9, 13.9, 16.5][i], v = dec(t, t0, 0.5) * (1 - acc(t, 19.1, 0.4)), y = 270 + i * 190;
+    n.v.textContent = Math.round(n.to * MOV(cl((t - t0) / 1.4))).toLocaleString("en-US"); put(n.v, 90, y, { o: v, ax: 0 }); put(n.s, 94, y + 68, { o: v, ax: 0 });
+  });
+  // the evidence behind one link, then all of it, on a page quietened for reading
+  if (evi > 0) { const G_ = g.createLinearGradient(860, 0, 1080, 0); G_.addColorStop(0, "rgba(5,6,7,0)"); G_.addColorStop(1, "rgba(5,6,7,0.93)"); g.globalAlpha = evi; g.fillStyle = G_; g.fillRect(860, 0, 1060, 1080); g.globalAlpha = 1; }
+  const ek = 1 - acc(t, 27.4, 0.5);
+  if (evi > 0) {
+    const [ax, ay] = P(tr), [bx, by] = P(fx), left = ax < bx;
+    T.lf = T.lf || lbl("name", "Treg"); T.lm = T.lm || lbl("name", "FOXP3"); T.lf.style.textShadow = T.lm.style.textShadow = "0 0 8px #050607, 0 0 8px #050607";
+    put(T.lf, ax + (left ? -30 : 30), ay, { o: evi, ax: left ? 1 : 0 }); put(T.lm, bx + (left ? 30 : -30), by, { o: evi, ax: left ? 0 : 1 });
+  } else if (T.lf) { T.lf.style.opacity = T.lm.style.opacity = "0"; }
+  T.p.forEach((p, i) => put(p, 1110, [130, 330, 530][i] + (1 - dec(t, 20.6 + i * 0.45, 0.6)) * 24, { o: dec(t, 20.6 + i * 0.45, 0.6) * ek, ax: 0, ay: 0 }));
+  const cn = (el, sub, to, t0, x, plus) => { el.textContent = Math.round(to * MOV(cl((t - t0) / 1.4))).toLocaleString("en-US") + plus; put(el, x, 860, { o: dec(t, t0, 0.5) * ek, ax: 0 }); put(sub, x + 4, 928, { o: dec(t, t0, 0.5) * ek, ax: 0 }); };
+  cn(T.ne, T.nes, K.counts.evidence, 21.9, 1110, ""); cn(T.np, T.nps, 2400, 24.2, 1470, "+");
+  // the setting
+  T.s.forEach((s, i) => put(s, 400 + i * 560, 480 + (1 - dec(t, [29.6, 30.5, 32.3][i], 0.6)) * 24, { o: dec(t, [29.6, 30.5, 32.3][i], 0.6) * (1 - acc(t, 35.0, 0.4)) }));
+  // the panel, and what it cannot see
+  put(T.pn, 1440, 200, { o: dec(t, 36.4, 0.5) * end, ax: 0 }); put(T.pns, 1444, 268, { o: dec(t, 36.4, 0.5) * end, ax: 0 });
+  const m = dec(t, 38.5, 0.6) * end;
+  put(T.mt, 1440, 440, { o: m, ax: 0 }); put(T.ms, 1440, 500, { o: dec(t, 39.3, 0.5) * end, ax: 0 });
+  T.mc.forEach((c_, i) => put(c_, 1440, 566 + i * 66, { o: dec(t, 39.5 + i * 0.25, 0.4) * end, ax: 0 })); put(T.mn, 1440, 800, { o: dec(t, 41.7, 0.5) * end, ax: 0 });
+  if (m > 0) {
+    const [x, y] = P(K.id.mast_cell); g.globalAlpha = m; g.setLineDash([7, 6]); g.strokeStyle = "#e9c25a"; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, L(40, 20, m), 0, 7); g.stroke(); g.setLineDash([]);
+    g.globalAlpha = m * 0.6; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x + 21, y); g.lineTo(1420, 440); g.stroke(); g.globalAlpha = 1;
+  }
+}
+
+// ================================ conflict ===================================
+// g01 at 0.5 "What if a cell is positive for markers that don't belong together?"
+// g02 at 4.7 "In packed tissue, stain from one cell spills onto the next. So a melanoma cell (8.6) beside a T cell (9.9) can look positive for CD3 (11.3)."
+// g03 at 13.7 "The knowledge base knows those two don't go together (13.7). So the program looks at the neighbors (16.9), and works out which marker was borrowed (18.6)."
+// g04 at 21.4 "When it's less certain, it adds the word likely (21.4). And when nothing fits, the cell stays unknown (24.6). It's never forced into a type."
+function buildConflict() {
+  T.a = pic(760, 760, "sp_both", "sp_cd3"); T.o = over();
+  T.k = lbl("sub", '<span style="color:#ff6b6b">CD3</span> &nbsp; <span style="color:#4ee48a">SOX10</span> &nbsp; <span style="color:#7fa0f0">Nucleus</span>');
+  T.t1 = lbl("name", "One cell"); T.c1 = lbl("chip on", "SOX10+"); T.c2 = lbl("chip on", "CD3+"); T.c1.style.color = "#c9ffdd"; T.c1.style.background = "rgba(46,200,110,0.2)"; T.c1.style.boxShadow = "inset 0 0 0 1.5px rgba(90,230,150,0.6)";
+  T.w1 = lbl("sub", "Melanoma"); T.w2 = lbl("sub", "T cell"); T.x = lbl("head", "These two don't go together");
+  T.b = lbl("name", "Borrowed from the T cell beside it"); T.b.style.color = "#ff9a9a"; T.r = lbl("call gold", "Melanocytic cell");
+  T.l1 = lbl("call", "Monocyte (likely)"); T.l1s = lbl("sub", "The best fit, but not a certain one"); T.l2 = lbl("call", "Unknown"); T.l2s = lbl("sub", "Nothing fits");
+}
+function conflict(t) {
+  cx.clearRect(0, 0, 1920, 1080); const g = T.o; g.clearRect(0, 0, 1920, 1080);
+  const out = 1 - acc(t, 20.9, 0.5), e = dec(t, 0.1, 0.7) * out, X = 560, Y = 470, S = 760;
+  put(T.a, X, Y, { o: e }); T.a.querySelectorAll("img")[1].style.opacity = String(mov(t, 11.2, 0.6) * (1 - mov(t, 13.4, 0.5)));
+  if (D.spill) {
+    trace(g, D.spill.mel, X, Y, S, "#ffffff", 4, dec(t, 0.8, 0.5) * out);
+    trace(g, D.spill.t, X, Y, S, "#ffb0b0", 3, dec(t, 9.7, 0.5) * out);
+  }
+  put(T.k, X - S / 2, Y - S / 2 - 34, { o: e, ax: 0 });
+  const R = 1080, q = dec(t, 1.0, 0.5) * out;
+  put(T.t1, R, 210, { o: q, ax: 0 }); put(T.c1, R, 290, { o: dec(t, 1.3, 0.4) * out, ax: 0 });
+  const off = mov(t, 18.6, 0.7);
+  put(T.c2, R, 370, { o: dec(t, 1.7, 0.4) * out * (1 - 0.6 * off), ax: 0 });
+  put(T.w1, R + 170, 290, { o: dec(t, 8.6, 0.4) * out, ax: 0 }); put(T.w2, R + 170, 370, { o: dec(t, 9.8, 0.4) * out * (1 - 0.6 * off), ax: 0 });
+  put(T.x, R, 500, { o: dec(t, 13.9, 0.5) * out * (1 - 0.5 * off), ax: 0 });
+  if (off > 0) { g.globalAlpha = out; g.strokeStyle = "#ff9a9a"; g.lineWidth = 3; g.beginPath(); g.moveTo(R - 8, 370); g.lineTo(L(R - 8, R + 262, off), 370); g.stroke(); g.globalAlpha = 1; }
+  put(T.b, R, 610, { o: dec(t, 18.7, 0.5) * out, ax: 0 }); put(T.r, R, 710, { o: dec(t, 19.5, 0.5) * out, ax: 0 });
+  // from the T cell to the melanoma cell: where the stain came from
+  if (D.spill) {
+    const c = (p) => [X + (p.reduce((s, q_) => s + q_[0], 0) / p.length - 0.5) * S, Y + (p.reduce((s, q_) => s + q_[1], 0) / p.length - 0.5) * S];
+    const [ax, ay] = c(D.spill.t), [bx, by] = c(D.spill.mel), m = mov(t, 17.0, 1.0);
+    if (m > 0) {
+      const x = L(ax, bx, m), y = L(ay, by, m), th = Math.atan2(by - ay, bx - ax);
+      g.globalAlpha = out; g.strokeStyle = g.fillStyle = "#ffffff"; g.lineWidth = 5; g.beginPath(); g.moveTo(ax, ay); g.lineTo(x - 16 * Math.cos(th), y - 16 * Math.sin(th)); g.stroke();
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - 26 * Math.cos(th - 0.45), y - 26 * Math.sin(th - 0.45)); g.lineTo(x - 26 * Math.cos(th + 0.45), y - 26 * Math.sin(th + 0.45)); g.fill(); g.globalAlpha = 1;
+    }
+  }
+  const o3 = 1 - acc(t, 29.2, 0.5);
+  put(T.l1, 960, 370, { o: dec(t, 21.8, 0.5) * o3 }); put(T.l1s, 960, 436, { o: dec(t, 22.3, 0.5) * o3 });
+  put(T.l2, 960, 600, { o: dec(t, 25.0, 0.5) * o3 }); put(T.l2s, 960, 666, { o: dec(t, 25.5, 0.5) * o3 });
+}
+
+// ================================ end ===================================
+// z01 at 0.4 "Gate on the image (0.4). Let the knowledge base build the types (1.7). Then check them on the tissue (3.7)."
+function buildEnd() {
+  T.l = ["Gate on the image.", "Let the knowledge base build the types.", "Check them on the tissue."].map((x) => lbl("line2", words(x)));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  T.l.forEach((l, i) => { put(l, 960, 420 + i * 110); rise(l, t, [0.4, 1.7, 3.7][i], 6.2 + i * 0.05); });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.9, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 7.1);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 7.8, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 8.05);
+}
+
+const B = { p1: buildP1, kb: buildKb, conflict: buildConflict, end: buildEnd }[part];
+const R = { p1, kb, conflict, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+</script>
+</body></html>

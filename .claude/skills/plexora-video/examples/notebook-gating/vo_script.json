@@ -1,0 +1,202 @@
+[
+ [
+  "a01",
+  "What kind of cell is this? Its markers can tell you."
+ ],
+ [
+  "a02",
+  "This one has CD45 and CD3, so it's a T cell. It also has CD4, so it's a CD4 T cell."
+ ],
+ [
+  "a03",
+  "To read cells like that, you need two things. Where each marker turns positive, which is the gate. And what each combination means. Plexora has a knowledge base for that."
+ ],
+ [
+  "b01",
+  "These samples have been through quality control. Three hundred and fifty-nine thousand cells passed. Now, add Gate on the data."
+ ],
+ [
+  "b02",
+  "The best place to set a gate is on the image, where you can see the stain. So press Gate on the image."
+ ],
+ [
+  "b03",
+  "The first time, it asks how to read your values. These are raw intensities, so turn on log normalisation, and continue."
+ ],
+ [
+  "c01",
+  "Start with a clear marker. This is CD3, the T cell marker, in red."
+ ],
+ [
+  "c02",
+  "Press Auto. It looks at the values of every cell, and places the gate. Cells above it get a white outline."
+ ],
+ [
+  "c03",
+  "Now compare the outlines with the stain. The bright cells are in, the dark cells are out. This gate is good, so keep it."
+ ],
+ [
+  "c04",
+  "Some markers are harder. CD4 is strong on T cells, but faint on macrophages."
+ ],
+ [
+  "c05",
+  "Here, Auto lands at seven point three. The T cells are in. But some cells with a faint stain are left out."
+ ],
+ [
+  "c06",
+  "Add CD163, a macrophage marker, in green. Those cells are macrophages, and macrophages do carry CD4."
+ ],
+ [
+  "c07",
+  "So lower the gate until they're in, and stop before the empty cells join. Here, that's about six point six."
+ ],
+ [
+  "c08",
+  "That's the rule for every marker. The gate should hold every kind of cell that carries it, not only the brightest."
+ ],
+ [
+  "c09",
+  "Work through the rest of the panel the same way. Then press Done, and the gates go back to the notebook."
+ ],
+ [
+  "d01",
+  "Here are the same gates, on the data. We had the image for sample five, so we gated that one by eye."
+ ],
+ [
+  "d02",
+  "The other four have no image here. Press Done, and Plexora fits a gate to every marker, in each of them."
+ ],
+ [
+  "d03",
+  "A fitted gate is a starting point, so check it. Plot two markers that rarely share a cell. CD45 is on immune cells, and E-cadherin on the epithelium."
+ ],
+ [
+  "d04",
+  "In sample one, the CD45 gate sits too high, and misses the dimmer immune cells. Drag it down, and stop before the epithelium joins in."
+ ],
+ [
+  "e01",
+  "Now every cell has a list of markers it's positive for. It still needs a name."
+ ],
+ [
+  "e02",
+  "That's what the BioCognia knowledge base is for. It's a map of which markers define which cells. More than nine hundred markers, a hundred and forty-six families of cells, and over three hundred and fifty cell states."
+ ],
+ [
+  "e03",
+  "Every link in it rests on evidence: about four and a half thousand entries, from more than two thousand four hundred published papers."
+ ],
+ [
+  "e04",
+  "It knows the setting, too. Skin has cells that a lymph node doesn't, and a melanoma changes what to expect again."
+ ],
+ [
+  "e05",
+  "And it knows what your panel can't see. Mast cells need tryptase or CD117. This panel has neither, so it won't guess."
+ ],
+ [
+  "f01",
+  "Add Cell types from gates. Choose the tissue, skin, and the disease, melanoma."
+ ],
+ [
+  "f02",
+  "First, it matches your marker names to the ones it knows. Thirty-one matched by name. It asks you to check the other four."
+ ],
+ [
+  "f03",
+  "This one is CD20, with an extra letter. If a match is wrong, change it here. Then press Use these matches."
+ ],
+ [
+  "f04",
+  "Choose Automatic, and the knowledge base builds the cell types that your panel can tell apart."
+ ],
+ [
+  "f05",
+  "Read it from the top. Immune cells, then T cells, then CD4 T cells. Each step down adds a marker."
+ ],
+ [
+  "f06",
+  "Click a type to see its rule. A regulatory T cell needs FOXP3, on top of everything above it. And this is the paper behind it."
+ ],
+ [
+  "f07",
+  "Open the large view to see it all. Sixteen cell types, and in purple, twenty-three states they can be in, such as proliferating or exhausted."
+ ],
+ [
+  "f08",
+  "You didn't write any of these rules. Check that they make sense for your tissue, then press Run phenotyping."
+ ],
+ [
+  "g01",
+  "What if a cell is positive for markers that don't belong together?"
+ ],
+ [
+  "g02",
+  "In packed tissue, stain from one cell spills onto the next. So a melanoma cell beside a T cell can look positive for CD3."
+ ],
+ [
+  "g03",
+  "The knowledge base knows those two don't go together. So the program looks at the neighbors, and works out which marker was borrowed."
+ ],
+ [
+  "g04",
+  "When it's less certain, it adds the word likely. And when nothing fits, the cell stays unknown. It's never forced into a type."
+ ],
+ [
+  "h01",
+  "Here's the result, after about a minute. Each row is a cell type, and red means a marker is high."
+ ],
+ [
+  "h02",
+  "Check the pairs you know. SOX10 and MART-1 in melanocytic cells. CD31 in endothelial cells. FOXP3 in regulatory T cells."
+ ],
+ [
+  "h03",
+  "Then read Check these. It lists what deserves a second look."
+ ],
+ [
+  "h04",
+  "This one matters. Dendritic cells can't be called in four samples. Their marker is CD11c, and two thirds of its positive cells have no CD45 or HLA-DR. The knowledge base expects both."
+ ],
+ [
+  "h05",
+  "Open the gate, and you can see why. In sample two, it calls almost half of the cells positive."
+ ],
+ [
+  "h06",
+  "Raise it, until only the bright cells are left. Fix the others on the list the same way, press Done, and run it again."
+ ],
+ [
+  "h07",
+  "Now both missing types are there. The likely calls are under five percent of the cells. You can combine them with their types."
+ ],
+ [
+  "i01",
+  "The last check is always the tissue. Press View in tissue, and each cell takes the color of its type."
+ ],
+ [
+  "i02",
+  "Melanoma, in purple, sits in nests. T cells, in orange and red, gather along its edge. Blood vessels, in blue, run between them."
+ ],
+ [
+  "i03",
+  "If the pattern makes sense to someone who knows the tissue, the names are probably right."
+ ],
+ [
+  "j01",
+  "Need a type that isn't there? Customize starts from the same tree."
+ ],
+ [
+  "j02",
+  "Click melanocytic cell, add a subtype, and type its rule. Proliferating melanoma: Ki67 positive."
+ ],
+ [
+  "j03",
+  "Save it to the library, and you can use the same cell types on your next dataset."
+ ],
+ [
+  "z01",
+  "Gate on the image. Let the knowledge base build the types. Then check them on the tissue."
+ ]
+]
