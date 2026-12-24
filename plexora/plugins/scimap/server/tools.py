@@ -477,6 +477,8 @@ TOOLS = {
                       choices=[["harmony", "Harmony"], ["combat", "ComBat"]],
                       help="Harmony adjusts the principal components. ComBat adjusts each marker's values in a "
                            "layer of their own, then reduces them."),
+                   _f("markers", "Markers", "markers", None, only="imaging",
+                      help="The markers Clustering and UMAP will read from the correction."),
                    _f("labels", "Cell labels", "column", None, role="labels", optional=True,
                       placeholder="None",
                       help="Also checks that cell types stay apart after the correction. Empty measures the "
@@ -2642,6 +2644,26 @@ def corrected_reps(document, work) -> list:
     return out
 
 
+def correction_read(params, document, work) -> dict | None:
+    """What the Markers field of a Clustering or UMAP step says once a Batch correction ran: `{markers}`, the
+    names the correction was made on (every marker: None), when the step reads the correction; `{unused: True}`
+    when its own markers send it to the uncorrected values. None with no correction, or one not asked for."""
+    reps = corrected_reps(document, work)
+    if not reps or str((params or {}).get("use") or "") == MARKER_VALUES:
+        return None
+    try:
+        rep = representation(params, document, work)
+    except ValueError:
+        return None  # the form already says what is wrong with the choice
+    if rep is None:
+        return {"unused": True} if (params or {}).get("markers") else None
+    for cell in (document or {}).get("cells") or []:
+        eff = (cell.get("run") or {}).get("effective") or {}
+        if cell.get("tool") == "batch" and (eff.get("display") or {}).get("rep") == rep:
+            return {"markers": (eff.get("display") or {}).get("markers")}
+    return {"markers": None}
+
+
 def use_choices(document, work) -> list:
     """The Use field's choices besides Automatic: the marker values, then each corrected representation. Empty
     while there is no correction, which hides the field."""
@@ -2799,8 +2821,9 @@ def _batch(p, roles, work, document, label, image, said):
             raise ValueError(gone(labels, "labels"))
     seed = int(p.get("seed") or 0)
     rna = _rna(work)
-    # Imaging: every marker but the nuclear stains, as Clustering reads them by default.
-    markers = None if rna else _markers(None, work)
+    # Imaging: the markers chosen, else every one but the nuclear stains, as Clustering reads them by default.
+    # Clustering and UMAP read the correction whole, so this is where a corrected clustering's markers are chosen.
+    markers = None if rna else _markers(p.get("markers"), work)
     n_features = len(markers) if markers is not None else len(work.get("markers") or [])
     _two_features("Batch correction", n_features, work)
     n_comps = max(1, min(int(p.get("components") or 30), n_features - 1))
@@ -2853,7 +2876,8 @@ def _batch(p, roles, work, document, label, image, said):
         measured[when] = name
     inputs = {"by": by, **({"labels": labels} if labels else {})}
     display = {"method": method, "batch": by, "n_batches": n, "rep": rep, "uncorrected": uncorrected,
-               "metrics": measured, "labels": labels, "layer": layer or "X", "components": n_comps}
+               "metrics": measured, "labels": labels, "layer": layer or "X", "components": n_comps,
+               "markers": markers}
     return kwargs, before, after, inputs, display
 
 
@@ -4939,6 +4963,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "batch":
         shown = eff.get("display") or {}
         out += ["Harmony" if k.get("method") == "harmony" else "ComBat", f"Batch {k.get('batch')}",
+                f"{len(shown['markers'])} of {n_markers} markers"
+                if shown.get("markers") and len(shown["markers"]) < n_markers else None,
                 f"{shown.get('components')} components" if shown.get("components") else None,
                 f"Mixing strength {k['theta']:g}" if k.get("theta") is not None else None,
                 f"Checked on {shown['labels']}" if shown.get("labels") else None]

@@ -38,7 +38,8 @@ def _batch_cell(rep="integrate_harmony_imageid", data_id=None):
 
 def test_the_fields_ask_for_the_batch_the_method_and_optional_cell_labels():
     fields = {f["name"]: f for f in tools.TOOLS["batch"]["fields"]}
-    assert list(fields) == ["by", "method", "labels", "components", "theta", "seed", "label"]
+    assert list(fields) == ["by", "method", "markers", "labels", "components", "theta", "seed", "label"]
+    assert fields["markers"]["only"] == "imaging"
     assert tools.TOOLS["batch"]["call"] == "pp.integrate"
     assert fields["method"]["default"] == "harmony"
     assert [c[0] for c in fields["method"]["choices"]] == list(tools.BATCH_METHODS) == ["harmony", "combat"]
@@ -102,6 +103,20 @@ def test_combat_corrects_into_a_layer_of_its_own_then_reduces_it(monkeypatch):
     assert eff["after"][1]["kwargs"]["label"] == f"{label}_pca" and eff["display"]["rep"] == f"{label}_pca"
     assert all(a["kwargs"]["groupBy"] == "celltype" for a in eff["after"][2:])
     assert eff["inputs"] == {"by": "slide", "labels": "celltype"}
+
+
+def test_the_correction_is_made_on_the_markers_chosen():
+    chosen = ["CD3", "CD8", "CD20"]
+    eff = tools.effective("batch", {"markers": chosen}, _work(), _doc(), "c_b")
+    pca = eff["before"][1]["kwargs"]
+    assert pca["subsetMarkers"] == chosen and pca["nComps"] == 2
+    assert eff["display"]["markers"] == chosen
+    # A column of its own: the correction of every marker is not overwritten.
+    assert eff["label"] != "integrate_harmony_imageid" and eff["label"].startswith("integrate_harmony_imageid")
+    assert "3 of 5 markers" in tools.chips("batch", eff, _work())
+    # ComBat corrects every marker's values, then reduces the chosen ones, before and after.
+    eff = tools.effective("batch", {"method": "combat", "markers": chosen}, _work(), _doc(), "c_b")
+    assert [c["kwargs"]["subsetMarkers"] for c in eff["before"] + eff["after"] if c["key"] == "pp.pca"] == [chosen] * 2
 
 
 def test_the_result_name_follows_the_settings():
@@ -191,6 +206,20 @@ def test_the_person_can_choose_the_marker_values_or_a_correction():
     # A correction gone from the data, or made on another data object, is not offered.
     assert tools.corrected_reps(doc, _work(obsm=[])) == []
     assert tools.corrected_reps(_doc([_batch_cell(data_id="sub_1")]), work) == []
+
+
+def test_a_step_says_which_markers_its_correction_was_made_on():
+    work = _work(obsm=["integrate_harmony_imageid"])
+    cell = _batch_cell()
+    cell["run"]["effective"]["display"]["markers"] = ["CD3", "CD8"]
+    doc = _doc([cell])
+    assert tools.correction_read({}, doc, work) == {"markers": ["CD3", "CD8"]}
+    # Its own markers send it to the uncorrected values, which it says.
+    assert tools.correction_read({"markers": ["CD3"]}, doc, work) == {"unused": True}
+    assert tools.correction_read({"use": tools.MARKER_VALUES}, doc, work) is None
+    assert tools.correction_read({}, _doc(), work) is None
+    # A correction made before its markers were kept: every marker.
+    assert tools.correction_read({}, _doc([_batch_cell()]), work) == {"markers": None}
 
 
 def test_umap_lays_out_the_correction_over_a_graph_of_its_own():

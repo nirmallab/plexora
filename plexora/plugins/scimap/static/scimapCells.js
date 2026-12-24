@@ -680,7 +680,15 @@ window.ScimapCells = (function () {
         const summary = h("span.sm-form-value", null, said(chosen.length));
         const out = all.filter((m) => !chosen.includes(m));
         // What is left out, after Choose; nothing when every marker is in ("11 of 11 selected" says it).
-        const words = values[field.name] && values[field.name].length ? (out.length && out.length <= 3 ? out.join(", ") + " left out" : "chosen by hand")
+        const byHand = Boolean(values[field.name] && values[field.name].length);
+        // Clustering and UMAP on a Batch correction read the markers it was made on, whatever this field held.
+        const fix = cell.correction;
+        if (fix && !byHand && !fix.unused) {
+            summary.textContent = said(fix.markers ? fix.markers.length : chosen.length);
+            return h("div.sm-form-control", null, summary, h("span.sm-form-help", null, "chosen in Batch correction"));
+        }
+        const words = fix && fix.unused ? "Not batch corrected: choose the markers in Batch correction instead"
+            : byHand ? (out.length && out.length <= 3 ? out.join(", ") + " left out" : "chosen by hand")
             : (left ? (out.length <= 3 ? out.join(", ") + " left out" : "nuclear and background channels left out") : "");
         const note = words ? h("span.sm-form-help", null, words) : null;
         // The notebook's one list picker: it applies as it changes, and the

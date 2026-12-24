@@ -1193,6 +1193,9 @@ def _cell_view(cell, document, work, roles):
     # Clustering's and UMAP's Use: the marker values and each Batch correction of this data (none: no field).
     out["choices"].update({f["name"]: tools.use_choices(document, work)
                            for f in tool.get("fields", []) if f["kind"] == "representation"})
+    if any(f["kind"] == "representation" for f in tool.get("fields", [])):
+        # Whether the step reads a correction, and which markers that was made on (the Markers field says it).
+        out["correction"] = tools.correction_read(cell.get("params"), document, work)
     # Each cycle's nuclear stain: every channel, in imaging order where the project says it.
     out["choices"].update({f["name"]: tools.channel_choices(work)
                            for f in tool.get("fields", []) if f["kind"] == "channels"})
