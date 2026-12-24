@@ -73,10 +73,11 @@ await page.clock.install({ time: new Date("2026-01-01T09:00:00Z") });
 await page.addInitScript({ path: path.join(HERE, "pv.js") });
 await page.addInitScript({ path: path.resolve(DIR, CFG.storyboard || "storyboard.js") });
 await page.goto(CFG.url);
+// Waits while the condition is false or null (a bare promise counts once it resolves).
 // A ready condition that never comes true fails the take instead of hanging it (one
 // waited three hours on a class the app did not set). The clock still runs here.
 if (CFG.ready) await Promise.race([
-  page.evaluate(`(async () => { await (${CFG.ready}); })()`),
+  page.evaluate(`(async () => { for (;;) { const r = await (${CFG.ready}); if (r !== false && r !== null) return; await new Promise((f) => setTimeout(f, 100)); } })()`),
   sleep(120000).then(() => { throw new Error(`ready never came true: ${String(CFG.ready).slice(0, 160)}`); }),
 ]);
 await sleep(1500);
