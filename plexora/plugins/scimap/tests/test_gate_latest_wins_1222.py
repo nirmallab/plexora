@@ -25,7 +25,7 @@ global.document = { getElementById() { return null; } };
 eval(fs.readFileSync(process.argv[1], "utf8"));
 const R = window.ScimapGate.rules;
 const c = JSON.parse(process.argv[2]);
-const g = { setup: null, p: { drafts: c.drafts, mode: "same" } };
+const g = { setup: null, p: { drafts: c.drafts } };
 for (const setup of c.loads) { R.noteViewerMoves(g, setup); g.setup = setup; }
 if (c.shift) Object.keys(g.viewerAt || {}).forEach((k) => { g.viewerAt[k] += c.shift; });
 const dropped = R.settleConflicts(g);
@@ -77,5 +77,6 @@ def test_the_step_never_asks():
     src = (STATIC / "scimapGate.js").read_text(encoding="utf-8")
     save = src.split("function saveGates(view, only)", 1)[1].split("\n    }\n", 1)[0]
     assert save.index("settle(view);") < save.index("const wanted")
-    paint = src.split("        settle(view);\n        const conflict = conflicts(g);", 1)
-    assert len(paint) == 2
+    paint = src.split("    function paint(view)", 1)[1].split("\n    }\n", 1)[0]
+    assert "settle(view);" in paint
+    assert "choose whose" not in src

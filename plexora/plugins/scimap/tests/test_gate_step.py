@@ -462,7 +462,7 @@ def test_the_page_reads_the_data_the_step_works_on(monkeypatch):
     from pathlib import Path
 
     js = (Path(__file__).resolve().parents[1] / "static" / "scimapGate.js").read_text(encoding="utf-8")
-    for read in ('"/gate/values?marker="', '"/embedding/identity?cell="', "cell: cellOf(view.stamp)",
+    for read in ('"/gate/values?marker="', '"/embedding/identity?cell="', "cell: cellOf(g.stamp)",
                  "new URLSearchParams({ cell: view.cell.id })"):
         assert read in js
 
@@ -495,3 +495,25 @@ def test_done_folds_the_gate_step_in_guided_analysis(monkeypatch, mode, only, fo
     except Exception:  # noqa: BLE001 -- what follows the change (views, notices) is not under test
         pass
     assert document["cells"][0]["collapsed"] is folded
+
+
+def test_the_step_says_which_gates_no_person_set(monkeypatch):
+    """The Gate step colours each gate by who set it: a GMM fit is automatic, the assistant's is AI, and one the
+    store says nothing of is the person's (2026-12-24). A GMM fit written through the agent tool before
+    2026-12-22 is known by the step's own drafts."""
+    from types import SimpleNamespace
+
+    from plexora import api
+    from plexora.plugins.gating.server import provenance
+
+    rows = {"p": {"CD3": {"method": "gmm"}, "CD8": {"method": "ai_refined"}, "CD4": {"method": "agent_set"},
+                  "CD20": {"method": "agent_set"}, "SMA": {"method": "manual"}, "KI67": {"method": "gmm"}}}
+    monkeypatch.setattr(api, "project_data", lambda name: SimpleNamespace(name=name))
+    monkeypatch.setattr(provenance, "read", lambda name: rows[name])
+    images = [{"name": "p_s1", "project": "p"}, {"name": "p_s2", "project": "p"}, {"name": "gone", "project": "q"}]
+    gates = {"p_s1": 1.0, "p_s2": 1.0}
+    stored = {m: dict(gates) for m in ("CD3", "CD8", "CD4", "CD20", "SMA", "DAPI")}
+    document = {"cells": [{"tool": "gate", "params": {"drafts": {"CD4": {"p_s1": {"value": 1.0, "gmm": True}}}}}]}
+    assert gatestep.set_by(document, images, stored) == {
+        "CD3": {"p_s1": "auto", "p_s2": "auto"}, "CD8": {"p_s1": "ai", "p_s2": "ai"},
+        "CD4": {"p_s1": "auto", "p_s2": "auto"}, "CD20": {"p_s1": "ai", "p_s2": "ai"}}

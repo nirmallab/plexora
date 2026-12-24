@@ -159,6 +159,7 @@ def _needs_payload(project, *, tool, label, intro, missing, confirm, optional):
     # choices are wrong and cannot be corrected. Deferred import:
     # project_routes imports this module.
     project = known_obsm(known_layers(project))
+    described = _feature_values(project, list(missing) + list(confirm) + list(optional))
     return {
         # None when core is asking on its own behalf. The client posts it back
         # so the reply can report what THAT tool still stops for; without one
@@ -215,8 +216,11 @@ def _needs_payload(project, *, tool, label, intro, missing, confirm, optional):
         # Which file (and matrix) each of those is, and what its numbers look
         # like as stored -- without both, the log switch asks "is this already
         # logged?" of somebody shown neither the data nor its values.
-        "featureValues": _feature_values(project, list(missing) + list(confirm)
-                                         + list(optional)),
+        "featureValues": described,
+        # The log-transformed layer to open that field on, when the project
+        # still reads `X` and nobody has answered. A preselection: `featureSource`
+        # stays the matrix read now.
+        "featureSuggested": _feature_suggested(project, described),
         # The whole role vocabulary, so every surface words a role the same way
         # and core owns the wording rather than each of them. The modal reads a
         # label off the requirement itself and does not need this today; it is
@@ -230,6 +234,14 @@ def _needs_payload(project, *, tool, label, intro, missing, confirm, optional):
 
 #: Matrices described at most: each is a sampled read of the file.
 _FEATURE_VALUES_MAX = 8
+
+
+def _feature_suggested(project, described) -> str | None:
+    """The log layer the form opens on, or None (`features.suggested_layer`).
+    Nothing described means the form does not ask."""
+    from plexora.api import features
+
+    return features.suggested_layer(project, described) if described else None
 
 
 def _feature_values(project, requirements) -> dict:

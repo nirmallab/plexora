@@ -155,7 +155,12 @@ window.ScimapUi = (function () {
             html: '<svg viewBox="0 0 16 16"><path d="M4.2 8.3 6.9 11 11.9 5.6"/></svg>' });
     }
 
-    function marked(text, q) {
+    function marked(text, q, cut) {
+        if (cut) return h("span.sm-ui-opt-name.sm-cutname", null, ...[text.slice(0, cut), text.slice(cut)].map((part) => {
+            const node = marked(part, q);
+            node.className = "";
+            return node;
+        }));
         const span = h("span.sm-ui-opt-name");
         const at = q ? text.toLowerCase().indexOf(q) : -1;
         if (at < 0) { span.textContent = text; return span; }
@@ -176,6 +181,33 @@ window.ScimapUi = (function () {
      *             mid-word), for lists whose names differ only at the end (pairs of
      *             groups); else one line and an ellipsis
      */
+    /**
+     * Where each long name starts to differ from the others: `{name: index}`, 0 for one that is short or unlike
+     * the rest from the start. Sample names often share a long start (the slide, the cohort, the date), so cut
+     * at the end they all read the same.
+     */
+    function apart(list) {
+        const sorted = [...new Set(list.map(String))].sort();
+        const same = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i += 1; return i; };
+        const out = {};
+        sorted.forEach((name, k) => {
+            out[name] = 0;
+            if (name.length <= 14) return;
+            const shared = Math.max(k ? same(name, sorted[k - 1]) : 0, k + 1 < sorted.length ? same(name, sorted[k + 1]) : 0);
+            // Back to the start of a word, and one word more while that stays short ("Sample_001", not "001").
+            const starts = [...name.matchAll(/[\s_./-]+/g)].map((m) => m.index + m[0].length).filter((i) => i <= shared && i < name.length);
+            let at = starts.pop() || 0;
+            while (starts.length && name.length - starts[starts.length - 1] <= 12) at = starts.pop();
+            out[name] = at;
+        });
+        return out;
+    }
+
+    /** A name that, short of room, gives up its shared start first: "HTMA427…Sample_001" (see `apart`). */
+    function nameParts(name, cut) {
+        return cut ? h("span.sm-cutname", null, h("span", null, name.slice(0, cut)), h("span", null, name.slice(cut))) : h("span.sm-cutname", null, h("span", null, name));
+    }
+
     /** The most rows a pick list draws at once (as scimapPicker's LIMIT); a search narrows the rest. */
     const PICK_LIMIT = 300;
 
@@ -184,6 +216,7 @@ window.ScimapUi = (function () {
         const items = (o.items || []).map((it) => (it && typeof it === "object" && "value" in it ? it
             : { value: it, label: it === "" || it === null || it === undefined ? "—" : String(it) }));
         const all = items.map((it) => it.value);
+        const cuts = o.wrap ? {} : apart(items.map((it) => it.label));
         const multiple = Boolean(o.multiple);
         const picked = new Set(multiple ? (Array.isArray(o.value) && (o.value.length || o.allowEmpty) ? o.value : all) : []);
         // `columns`: the caller's own count (the QC review's images, in columns from six on); else from the names.
@@ -271,7 +304,7 @@ window.ScimapUi = (function () {
             const matches = visible();
             const shown = matches.length > PICK_LIMIT ? matches.slice(0, PICK_LIMIT) : matches;
             rows = shown.map((it, i) => {
-                const row = h("div.sm-ui-opt", { role: "option", title: String(it.label) }, mark(), marked(String(it.label), query),
+                const row = h("div.sm-ui-opt", { role: "option", title: String(it.label) }, mark(), marked(String(it.label), query, cuts[String(it.label)]),
                     multiple && all.length > 2 ? h("button.sm-ui-only", { type: "button", tabindex: "-1",
                         "data-tooltip": "Only this one", onclick: (e) => { e.stopPropagation(); only(it.value); } }, "Only") : null);
                 row._value = it.value;
@@ -1230,5 +1263,5 @@ window.ScimapUi = (function () {
     }
 
     return { float, close, isOpen, pickList, segmented, toggle, field, Accordion, preview, combo, ring, mark, columnsFor,
-        names };
+        names, apart, nameParts };
 })();

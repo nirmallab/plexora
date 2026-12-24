@@ -51,7 +51,7 @@ ANCHORS = frozenset({
     "cell", "cell.head", "cell.form", "cell.field", "cell.run", "cell.result", "cell.figure", "cell.foot",
     "cell.next", "cell.tv", "cell.menu", "cell.stale",
     "inspector", "inspector.section",
-    "gate.markers", "gate.plot", "gate.save", "gate.viewer",
+    "gate.auto", "gate.markers", "gate.plot", "gate.save", "gate.viewer",
     "setup",
     "viewer.canvas", "gating.marker", "gating.slider", "gating.distribution", "viewer.return",
 })

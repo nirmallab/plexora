@@ -5,12 +5,13 @@ module answers the step's reads; nothing here converts or counts:
 
 * `setup`: the markers, the layers to gate on, the images and the project
   each one is in the viewer, and the viewer's gates *on the step's values*
-  (a layer, logged or not). The conversion is SCIMAP Pro's own:
+  (a layer, logged or not), with who set each (`by`). The conversion is SCIMAP Pro's own:
   `hl.syncFromViewer(layer=, log=)` on a copy of the working file held in
   memory, so the file is not written by looking. Whether gates set on those
   values can go back to the viewer is SCIMAP Pro's answer too.
-* `draw`: the step's two plots, SCIMAP Pro's `pl.distPlot` and
-  `pl.densityPlot2D` (the page puts the gate lines on them).
+* `draw`: the two-marker plot, SCIMAP Pro's `pl.densityPlot2D` (the page puts
+  the gate lines on it), and its `pl.distPlot` of one marker.
+* `gmm`: SCIMAP Pro's `tl.gmmGate` of the markers Auto gate asks for.
 * `plan`: the run, which is the save: `hl.syncToViewer` writes the unsaved
   gates through the viewer's store, `hl.syncFromViewer` brings `uns["gates"]`
   in line, `tl.gateSummary` counts the positive cells.
@@ -150,7 +151,7 @@ _BY_STATUS = {
 def record_written(receipts, fitted=()) -> None:
     """After the viewer took the step's gates: say in its record how each was set. The write goes through
     the viewer's agent tool, whose own row reads "Set by agent"; a gate the person set on the step's plot
-    is theirs (`manual`), and one Auto GMM filled is `gmm` (2026-12-22: hand gates read "Set by agent",
+    is theirs (`manual`), and one Auto gate filled is `gmm` (2026-12-22: hand gates read "Set by agent",
     and GMM ones counted as gated by the person)."""
     fitted = {(str(i), str(m)) for i, m in fitted}
     try:
@@ -220,6 +221,40 @@ def _viewer_state(project) -> dict:
 
     ds = api.project_data(project)
     return {"status": provenance.protected(ds.name), "revision": model.revision(ds)}
+
+
+#: How the page says a gate was set, from gating's provenance `method`: "auto" is a mixture's fit, which Auto
+#: gate may fit again; "ai" an AI run's or an agent's; every other one is the person's own ("hand").
+_SET_AS = {"gmm": "auto", "ai_accepted": "ai", "ai_refined": "ai", "ai_conditional": "ai", "agent_set": "ai",
+           "transfer_aligned": "ai", "group_aligned": "ai"}
+
+
+def set_by(document, images, stored) -> dict:
+    """`{marker: {image: "auto"|"ai"}}` for the viewer's gates in `stored` that no person set. Read from the
+    gating store's own record of each gate; a gate it says nothing of is the person's, and is left out."""
+    from plexora.plugins.scimap.server import gates
+
+    try:
+        from plexora import api
+        from plexora.plugins.gating.server import provenance
+    except Exception:  # noqa: BLE001 -- a gating plugin without provenance
+        return {}
+    fitted = gates.gmm_drafted(document)
+    out = {}
+    for project, names in viewer_groups(images).items():
+        try:
+            rows = provenance.read(api.project_data(project).name)
+        except Exception:  # noqa: BLE001 -- who set them is a note; the gates stand without it
+            continue
+        for marker, row in rows.items():
+            how = _SET_AS.get(row.get("method"))
+            if row.get("method") == "agent_set" and marker in fitted:
+                how = "auto"
+            if how:
+                for name in names:
+                    if name in (stored.get(marker) or {}):
+                        out.setdefault(marker, {})[name] = how
+    return out
 
 
 def scale_data(document, work):
@@ -400,7 +435,7 @@ def logged(work, layer) -> bool:
 
 def setup(notebook_id, layer=None, log=None, cell_id=None) -> dict:
     """What the Gate step's page draws, on the data the step works on (`cell_id`): a step on a subset sees only
-    the subset's images and cells, the ones its Done saves (2026-12-11: a piece whose every cell failed quality
+    the subset's images and cells, the ones Apply saves (2026-12-11: a piece whose every cell failed quality
     was offered and GMM-gated on All cells, then dropped by the save, and stayed "not applied yet")."""
     from plexora.plugins.scimap.server import notebooks
 
@@ -479,6 +514,7 @@ def setup(notebook_id, layer=None, log=None, cell_id=None) -> dict:
         # `picture`: the step opens on, and gating on the image goes to, an image that has one.
         "images": [{**image, "picture": pictured[image["project"]]} for image in images],
         "stored": stored,
+        "by": set_by(document, images, stored),
         "status": status,
         "revision": revision,
         # The step's data, for the page's caches: a subset rebuilt is new values.
@@ -500,7 +536,7 @@ _GMM_LOCK = threading.Lock()
 def gmm(notebook_id, markers, layer=None, log=None, cell_id=None) -> dict:
     """`{marker: {image: gate}}`: SCIMAP Pro's `tl.gmmGate` on the step's
     values, per image, on the copy held in memory (the file is not written).
-    A proposal only: the page shows it to accept; nothing is saved here."""
+    Nothing is saved here: the page takes them as unsaved changes when Auto gate is pressed."""
     import math
 
     from plexora.plugins.scimap.server import notebooks
@@ -627,7 +663,7 @@ def draw(notebook_id, which, opts, cell_id=None) -> dict:
 
 
 def _refresh(document, work, p, image_column, images, markers, layer, log) -> dict:
-    """Done on an outdated step with nothing new: the gates as they are, read back from the viewer onto the data
+    """Count again, on an outdated step with nothing new: the gates as they are, read back from the viewer onto the data
     as it is now and counted again. Nothing is written to the viewer. A step goes outdated when the data under it
     is made again (Prepare, Check quality); without this its only way on was Keep as is, which keeps the old
     counts."""
@@ -678,7 +714,7 @@ def plan(document, work, p, image_column) -> dict:
     log = d_log if p.get("log") is None else bool(p.get("log"))
     images = {i["name"]: i["project"] for i in _images(document, work)}
     table = {}
-    fitted = set()   # (image, marker) Auto GMM filled: the viewer's record says so, not "set by an agent"
+    fitted = set()   # (image, marker) Auto gate filled: the viewer's record says so, not "set by an agent"
     for marker, per in drafts.items():
         if marker not in markers or not isinstance(per, dict):
             continue

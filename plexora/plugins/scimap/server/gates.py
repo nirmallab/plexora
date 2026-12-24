@@ -185,6 +185,14 @@ SET_BY = {"manual": "set by hand", "gmm": "automatic", "ai_accepted": "automatic
           "no_positive_population": "no positive cells"}
 
 
+def gmm_drafted(document) -> set:
+    """Markers the Gate step's automatic gating filled: written through the agent tool before 2026-12-22, so
+    their provenance says `agent_set`; the step's own drafts still say `gmm`."""
+    return {str(m) for c in (document or {}).get("cells") or [] if c.get("tool") == "gate"
+            for m, per in ((c.get("params") or {}).get("drafts") or {}).items() if isinstance(per, dict)
+            and any(isinstance(e, dict) and e.get("gmm") for e in per.values())}
+
+
 def marker_status(document, work=None) -> dict:
     """Each marker's gates across the notebook's projects: `{marker: {gated: [project], missing: [project],
     low, by, status}}` -- the threshold, how it was set and its review status from the first project that has
@@ -195,11 +203,7 @@ def marker_status(document, work=None) -> dict:
         provenance = None
     out = {}
     gate_step = any(c.get("tool") == "gate" and (c.get("run") or {}).get("status") == "done" for c in (document or {}).get("cells") or [])
-    # Markers the Gate step's Auto GMM filled: written through the agent tool before 2026-12-22, so their
-    # provenance says `agent_set`; the step's own drafts still say `gmm`.
-    gmm_drafted = {str(m) for c in (document or {}).get("cells") or [] if c.get("tool") == "gate"
-                   for m, per in ((c.get("params") or {}).get("drafts") or {}).items() if isinstance(per, dict)
-                   and any(isinstance(e, dict) and e.get("gmm") for e in per.values())}
+    fitted = gmm_drafted(document)
     for project in _projects(document, work):
         try:
             found = _gates_of(project)
@@ -220,12 +224,12 @@ def marker_status(document, work=None) -> dict:
                 continue
             row["gated"].append(project)
             method = (made.get(marker) or {}).get("method")
-            if method == "gmm" or (method == "agent_set" and marker in gmm_drafted):
+            if method == "gmm" or (method == "agent_set" and marker in fitted):
                 row["auto"].append(project)
             if row["low"] is None:
                 how = made.get(marker) or {}
                 by = SET_BY.get(how.get("method"), "set by hand")
-                if how.get("method") == "agent_set" and gate_step:   # the Gate step's Done writes as the agent
+                if how.get("method") == "agent_set" and gate_step:   # the Gate step's Apply wrote as the agent
                     by = "set in the Gate step"
                 row.update(low=float(active[marker][0]), by=by,
                            status=how.get("status") if how.get("status") in ("approved", "locked") else None)

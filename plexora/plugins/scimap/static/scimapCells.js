@@ -1542,15 +1542,15 @@ window.ScimapCells = (function () {
     }
 
     /** The notebook's gate step on `marker`; with none yet, a gate step is added on it, on this step's data. */
-    /** The Gate on the data step at `marker` (and `o.image`, the one image it shows). `o.back`: the Cell types
-     *  step it was opened from -- its Done then applies the gates, folds the Gate step and recomputes that step
+    /** The Gate on the data step at `marker` (and `o.image`, the one its two-marker plot shows). `o.back`: the Cell types
+     *  step it was opened from -- its Apply then sends the gates, folds the Gate step and recomputes that step
      *  (scimapGate.js). A new Gate step goes before that step, else after `cell`. */
     async function openGate(cell, ctx, marker, o) {
         const opts = o || {};
         const nb = ctx.notebook ? ctx.notebook() : ctx.nb;
         const cells = (nb && nb.cells) || [];
         const gate = cells.find((c) => c.tool === "gate");
-        const params = Object.assign(marker ? { marker } : {}, opts.image ? { images: [opts.image] } : {});
+        const params = Object.assign(marker ? { marker } : {}, opts.image ? { focus: opts.image } : {});
         if (!gate) {
             const at = cells.findIndex((c) => c.id === cell.id);
             const after = opts.back ? (at > 0 ? cells[at - 1].id : null) : cell.id;
@@ -1566,7 +1566,7 @@ window.ScimapCells = (function () {
         if (opts.back) local.back = opts.back;
         if (local.gate) {
             if (marker) local.gate.p.marker = marker;
-            if (opts.image) local.gate.p.images = [opts.image];
+            if (opts.image) Object.assign(local.gate.p, { focus: opts.image, shown: null });
             local.gate.p.quadrant = null;
         }
         ctx.setParams(gate.id, Object.assign({ quadrant: null }, params), true);
@@ -1592,7 +1592,7 @@ window.ScimapCells = (function () {
 
     /** Cell types' Edit gates, on the map's bar beside Tissue map | Image overlay (scimapViews.js `beside`):
      *  change a gate in the viewer or on the data, on the image the map shows and the first marker overlaid there;
-     *  Done comes back and recomputes this step as a new version. */
+     *  applying comes back and recomputes this step as a new version. */
     function editGatesButton(cell, ctx) {
         const open = async (e) => {
             const anchor = e.currentTarget;

@@ -202,22 +202,22 @@ def test_subset_conditions_footer_keeps_make_the_subset_and_its_rules():
     assert "sm-sub-actions" not in sub
 
 
-def test_gate_saves_from_its_footer():
+def test_gates_are_applied_from_the_steps_footer():
     gate = _js("scimapGate.js")
-    acts = gate[gate.index("function saveActs(view)"):gate.index("function iconAct(")]
-    # Done is the step's run (data-run), applying every changed gate; a moved gate is auto-saved, said by a tag
-    # beside undo / redo, so there is no Save gate or Save all (owner, 2026-12-10).
-    assert 'C.runButton("Done", () => done(view), { icon: "check" })' in acts
-    assert "Save all" not in acts and '"Save gate"' not in acts
-    assert 'h("span", null, "Auto-saved")' in acts
-    assert "bar: C.stepBar(cell, ctx, { primary: saveBtn," in acts
-    # Undo, redo and reset stay on the row of gates; the footer is the gate view's last part.
-    paint = gate[gate.index("function paint(view)"):gate.index("async function loadData(view)")]
-    assert 'h("div.sm-gate-under", null, view.refs.strip, acts.edit)' in paint
-    assert paint.index("node.append(view.refs.foot)") < paint.index("node.append(acts.bar)")
+    foot = gate[gate.index("function footer(view)"):gate.index("function paintFoot(view")]
+    # Apply gates is the step's run (data-run), applying every changed gate; the number changed is said beside
+    # undo / redo, so there is no Save gate or Save all (owner, 2026-12-10; the redesign of 2026-12-24).
+    assert 'C.runButton("Apply gates", () => done(view), { icon: "check" })' in foot
+    assert "C.stepBar(cell, ctx, { quiet: [r.undo, r.redo], primary: r.save })" in foot
+    assert "Save all" not in gate and '"Save gate"' not in gate
+    # Nothing is fitted by applying: Auto gate is its own button, and says what it covers.
+    done = gate[gate.index("async function done(view)"):gate.index("async function finishBack(")]
+    assert "gmm" not in done.lower() and "autoGate" not in done
+    assert "autoGate(view, \"none\")" in gate[gate.index("function header(view)"):gate.index("function autoMenu(")]
     guide = _js("scimapGuide.js")
-    assert '"gate.save": (t, s) => s && (byText(s, ".sm-gate .sm-stepbar button", [/^Done$/' in guide
-    assert "**Done**" in (STATIC.parent / "guides" / "modules" / "gate.yaml").read_text(encoding="utf-8")
+    assert '"gate.save": (t, s) => s && (byText(s, ".sm-gate .sm-stepbar button", [/^Appl(y|ied)/])' in guide
+    yaml = (STATIC.parent / "guides" / "modules" / "gate.yaml").read_text(encoding="utf-8")
+    assert "**Apply gates**" in yaml and "**Auto gate**" in yaml and "**Done**" not in yaml
 
 
 def test_a_primary_that_opens_something_never_says_starting():

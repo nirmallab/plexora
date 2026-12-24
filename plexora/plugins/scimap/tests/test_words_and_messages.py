@@ -62,7 +62,7 @@ def test_ux_14_every_jump_to_the_tissue_is_view_in_tissue():
     assert _js("scimapCells.js").count('"View in tissue"') >= 3
     assert '"View in tissue"' in _js("scimapEmbed.js")
     # The Gate step's jump opens gating on the image, its first action (owner, 2026-12-05).
-    assert '"Gate on the image (preferred)"' in _js("scimapGate.js")
+    assert 'button("Gate on the image"' in _js("scimapGate.js")
     assert '"gate.viewer"' in _js("scimapGate.js") and '[data-guide="gate.viewer"]' in _js("scimapGuide.js")
     assert lexicon.VIEW_IN_TISSUE == "View in tissue"
 

@@ -119,9 +119,10 @@ window.ScimapGuide = (function () {
         // The setup page (scimapSetup.js): a page's own content before its entry in the list of pages.
         "setup": (t) => ws.root.querySelector('section[data-guide="' + t.guide + '"]')
             || ws.root.querySelector('[data-guide="' + t.guide + '"]'),
+        "gate.auto": (t, s) => s && (s.querySelector(".sm-gate-split") || s.querySelector(".sm-gate")),
         "gate.markers": (t, s) => s && (s.querySelector(".sm-gate-markers") || s.querySelector(".sm-gate")),
         "gate.plot": (t, s) => s && (s.querySelector('[data-guide="gate.plot:' + t.which + '"]') || s.querySelector(".sm-gate")),
-        "gate.save": (t, s) => s && (byText(s, ".sm-gate .sm-stepbar button", [/^Done$/]) || s.querySelector(".sm-gate .sm-stepbar [data-run]")),
+        "gate.save": (t, s) => s && (byText(s, ".sm-gate .sm-stepbar button", [/^Appl(y|ied)/]) || s.querySelector(".sm-gate .sm-stepbar [data-run]")),
         "gate.viewer": (t, s) => s && (s.querySelector('[data-guide="gate.viewer"]') || byText(s, "button", [/viewer|on the image/i])),
     };
 

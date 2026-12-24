@@ -187,6 +187,30 @@ def stored_values(project, source=None, n=DESCRIBE_CELLS) -> dict:
     return out
 
 
+def suggested_layer(project, described) -> str | None:
+    """The log-transformed layer the "Expression values" form opens on
+    (`layer:<name>`), or None to open on the matrix the project reads now.
+
+    `described` is `{matrix: stored_values}`. A layer counts when its values
+    read as logged, or when its name says log and its values do not say
+    otherwise (an unreadable file names it only). One named as a log comes
+    first. A layer already being read stays, and an `X` that is logged itself
+    gives way only to a layer named as a log."""
+    from plexora.agent.expression import looks_logged
+
+    if project.feature_source != "X":
+        return None
+    kinds = {value: (info or {}).get("kind") for value, info in (described or {}).items()}
+    layers = [o["value"] for o in options(project) if parse_source(o["value"])
+              and o["value"] != "X"]
+    named = [v for v in layers if looks_logged(v.split(":", 1)[1])
+             and kinds.get(v) in ("logged", "unclear", None)]
+    if named:
+        return named[0]
+    logged = [v for v in layers if kinds.get(v) == "logged"]
+    return logged[0] if len(logged) == 1 and kinds.get("X") != "logged" else None
+
+
 def apply(name, features_layer=None, features_log=None, *, confirm=False, data_root=None):
     """Point project `name` at a matrix and/or switch log1p, in one write;
     confirm the `features` requirement when asked. Returns (before, after,

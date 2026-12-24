@@ -321,7 +321,9 @@ window.PlexoraRequirements = (function () {
         const options = needs.featureOptions || [];
         // Seeded into state up front: accepting what is shown fires no change
         // event, and the answer still has to reach the server.
-        state.features_layer = needs.featureSource || "X";
+        // A file with a log-transformed layer opens on it, with the log switch
+        // off (`features.suggested_layer`).
+        state.features_layer = needs.featureSuggested || needs.featureSource || "X";
         // Which file the numbers come from and what they look like as stored,
         // under the row: the switch asks "already logged?", and that cannot
         // be answered by somebody shown neither. Follows the select.
@@ -341,7 +343,7 @@ window.PlexoraRequirements = (function () {
         const toggle = el("label", "requirement-inline-check");
         const box = el("input");
         box.type = "checkbox";
-        box.checked = Boolean(needs.featureLog);
+        box.checked = Boolean(needs.featureLog) && !needs.featureSuggested;
         state.features_log = box.checked;
         box.addEventListener("change", () => {
             state.features_log = box.checked;

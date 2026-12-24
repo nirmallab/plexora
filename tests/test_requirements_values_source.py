@@ -113,6 +113,44 @@ def test_an_anndata_names_each_matrix_and_tells_raw_from_logged(client, tmp_path
     assert values["layer:log1p"]["says"].startswith("Values as stored look already logged: ")
 
 
+def test_a_log_layer_is_suggested_until_the_question_is_answered(client, tmp_path):
+    client.post("/proj/requirements", json={"data": str(_layered_h5ad(tmp_path))})
+    needs = _needs(client)
+    assert needs["featureSource"] == "X"
+    assert needs["featureSuggested"] == "layer:log1p"
+
+    client.post("/proj/requirements", json={"tool": "gating", "features_layer": "X",
+                                            "features_log": True, "confirm": ["features"]})
+    assert _needs(client)["featureSuggested"] is None
+
+
+def test_a_flat_table_has_no_layer_to_suggest(client, tmp_path):
+    client.post("/proj/requirements", json={"data": str(_raw_csv(tmp_path))})
+    assert _needs(client)["featureSuggested"] is None
+
+
+@pytest.mark.parametrize("source, kinds, wanted", [
+    ("X", {"X": "raw", "layer:log": "logged"}, "layer:log"),
+    ("X", {"X": "raw", "layer:counts": "raw", "layer:norm": "logged"}, "layer:norm"),
+    # Two logged layers: the one named as a log, else nobody can tell.
+    ("X", {"X": "raw", "layer:norm": "logged", "layer:log1p": "logged"}, "layer:log1p"),
+    ("X", {"X": "raw", "layer:a": "logged", "layer:b": "logged"}, None),
+    # A name the values contradict, and one they could not be read for.
+    ("X", {"X": "raw", "layer:log": "raw"}, None),
+    ("X", {"X": None, "layer:log": None}, "layer:log"),
+    # X is logged already: only a layer named as a log replaces it.
+    ("X", {"X": "logged", "layer:norm": "logged"}, None),
+    ("X", {"X": "logged", "layer:log": "logged"}, "layer:log"),
+    # A layer somebody picked at import stays.
+    ("layer:norm", {"X": "raw", "layer:norm": "logged", "layer:log": "logged"}, None),
+    ("X", {"X": "raw"}, None),
+])
+def test_which_layer_is_suggested(monkeypatch, source, kinds, wanted):
+    monkeypatch.setattr(features, "options", lambda project: [{"value": v, "label": v} for v in kinds])
+    record = SimpleNamespace(feature_source=source)
+    assert features.suggested_layer(record, {v: {"kind": k} for v, k in kinds.items()}) == wanted
+
+
 def test_nothing_is_sampled_when_the_form_does_not_ask_about_values(client, monkeypatch):
     """An image-only project's form asks for the table, not the values."""
     monkeypatch.setattr(features, "stored_values",
@@ -227,15 +265,17 @@ const snap = () => ({ hidden: line.hidden, source: part("requirement-values-sour
 const out = [snap()];
 const select = walk(root, (n) => n.tagName === "SELECT")[0];
 if (select && setup.pick) { select.value = setup.pick; select.fire("change"); out.push(snap()); }
+if (setup.controls) out.push({ matrix: select.value, log: walk(root, (n) => n.type === "checkbox")[0].checked });
 process.stdout.write(JSON.stringify(out));
 """
 
 
-def _render(needs, pick=None):
+def _render(needs, pick=None, controls=False):
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    done = subprocess.run([node, "-e", _RENDER, str(MODAL), json.dumps({"needs": needs, "pick": pick})],
+    done = subprocess.run([node, "-e", _RENDER, str(MODAL), json.dumps({"needs": needs, "pick": pick,
+                                                                        "controls": controls})],
                           capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr[-3000:]
     return json.loads(done.stdout)
@@ -266,6 +306,18 @@ def test_the_line_follows_the_matrix_select():
         pick="layer:log")
     assert steps[0]["source"] == "a.h5ad · X"
     assert steps[1]["source"] == 'a.h5ad · layers["log"]' and steps[1]["says"] == logged
+
+
+def test_the_form_opens_on_the_suggested_log_layer_with_the_switch_off():
+    form = _form(featureOptions=[{"value": "X", "label": "X"},
+                                 {"value": "layer:log", "label": 'layers["log"]'}],
+                 featureSource="X", featureValues={
+                     "X": {"source": "a.h5ad · X", "kind": "raw", "says": "raw"},
+                     "layer:log": {"source": 'a.h5ad · layers["log"]', "kind": "logged", "says": "logged"}})
+    line, controls = _render({**form, "featureSuggested": "layer:log"}, controls=True)
+    assert line["source"] == 'a.h5ad · layers["log"]'
+    assert controls == {"matrix": "layer:log", "log": False}
+    assert _render(form, controls=True)[1] == {"matrix": "X", "log": True}
 
 
 def test_an_unreadable_matrix_shows_only_its_file_and_an_older_server_nothing():

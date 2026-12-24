@@ -9,18 +9,21 @@
 // history), then hl.syncFromViewer refreshes the gates table in the data and
 // tl.gateSummary counts the positive cells.
 //
-// The plots are SCIMAP Pro's distPlot and densityPlot2D, drawn once per
-// marker and scale. The gates on them are this page's: an overlay of lines,
-// handles, shading and counts placed with plotly's own axis conversion, so a
-// line moves without the plot being redrawn. Both plots read one gate state:
-// moving the X marker's gate on either moves it on both, and the strip of
-// inputs under them. The counts follow the line from each cell's value
-// (server/embedding.py) and image (the embedding identity); Save counts again
+// The page (owner, 2026-12-24): what is gated and how, on top, with the two
+// ways to gate; the markers on the left; for the marker open, every image as
+// a row with its own histogram and gate, and the marker against a second one.
+// Made for hundreds of markers and images: the lists draw only the rows in
+// view, and a marker's cells are grouped by image once, so a moved line counts
+// one image. Automatic gates (SCIMAP Pro's tl.gmmGate) come only from an Auto
+// gate button, never from Apply.
+//
+// The histograms and counts are this page's, from each cell's value
+// (server/embedding.py) and image (the embedding identity). The two-marker plot
+// is SCIMAP Pro's densityPlot2D under this page's gate lines. Apply counts again
 // in SCIMAP Pro.
 //
 // A gate moved in the viewer reaches this step within one poll of the
-// notebook (`reload`): taken on silently where nothing is unsaved, asked
-// about where it is.
+// notebook (`reload`): the later of the two gates is kept.
 window.ScimapGate = (function () {
     "use strict";
 
@@ -70,7 +73,7 @@ window.ScimapGate = (function () {
     // -- data shared by every Gate step of the page --------------------------
 
     const shared = { identity: null, identityStamp: null, values: new Map(), figures: new Map(),
-        gmm: new Map(), gmmBusy: new Set() };
+        gmm: new Map(), gmmWait: new Map() };
 
     /** The step's own data, named on every request: a step on a subset reads, fits and draws the subset's cells,
      *  the ones its Done saves, never All cells (2026-12-11). `stamp` begins with the step's id. */
@@ -87,41 +90,51 @@ window.ScimapGate = (function () {
         return shared.identity;
     }
 
+    /** How many markers' values stay in memory: 16, fewer on a table of many million cells. */
+    function keepValues(cells) {
+        return Math.max(3, Math.min(16, Math.floor(6e7 / Math.max(1, cells))));
+    }
+
     /** One marker's values per cell, logged when asked, with their maximum (cached). */
     function values(marker, layer, log, stamp) {
         const key = [marker, layer, log ? 1 : 0, stamp].join("|");
-        if (!shared.values.has(key)) {
-            if (shared.values.size > 16) shared.values.delete(shared.values.keys().next().value);
-            shared.values.set(key, binary("/gate/values?marker=" + encodeURIComponent(marker) +
-                (layer && layer !== "X" ? "&layer=" + encodeURIComponent(layer) : "") +
-                "&cell=" + encodeURIComponent(cellOf(stamp))).then((got) => {
-                const raw = got.arrays.values;
-                const out = log ? new Float32Array(raw.length) : raw;
-                let max = -Infinity;
-                let min = Infinity;
-                for (let i = 0; i < raw.length; i += 1) {
-                    const v = log ? Math.log1p(Math.max(raw[i], 0)) : raw[i];
-                    if (log) out[i] = v;
-                    if (v > max) max = v;
-                    if (v < min) min = v;
-                }
-                out.max = Number.isFinite(max) ? max : 0;
-                out.min = Number.isFinite(min) ? min : 0;
-                return out;
-            }).catch((err) => { shared.values.delete(key); throw err; }));
+        const kept = shared.values.get(key);
+        if (kept) {                          // the last used stays longest
+            shared.values.delete(key);
+            shared.values.set(key, kept);
+            return kept;
         }
+        shared.values.set(key, binary("/gate/values?marker=" + encodeURIComponent(marker) +
+            (layer && layer !== "X" ? "&layer=" + encodeURIComponent(layer) : "") +
+            "&cell=" + encodeURIComponent(cellOf(stamp))).then((got) => {
+            const raw = got.arrays.values;
+            const out = log ? new Float32Array(raw.length) : raw;
+            let max = -Infinity;
+            let min = Infinity;
+            for (let i = 0; i < raw.length; i += 1) {
+                const v = log ? Math.log1p(Math.max(raw[i], 0)) : raw[i];
+                if (log) out[i] = v;
+                if (v > max) max = v;
+                if (v < min) min = v;
+            }
+            out.max = Number.isFinite(max) ? max : 0;
+            out.min = Number.isFinite(min) ? min : 0;
+            const most = keepValues(out.length);
+            while (shared.values.size > most) shared.values.delete(shared.values.keys().next().value);
+            return out;
+        }).catch((err) => { shared.values.delete(key); throw err; }));
         return shared.values.get(key);
     }
 
-    // -- gates a mixture proposes (SCIMAP Pro's tl.gmmGate) ------------------------
+    // -- gates a mixture fits (SCIMAP Pro's tl.gmmGate) ------------------------
 
-    function gmmKey(g, stamp) {
-        return [nbId(), g.p.layer || "", g.p.log ? 1 : 0, stamp || ""].join("|");
+    function gmmKey(g) {
+        return [nbId(), g.p.layer || "", g.p.log ? 1 : 0, g.stamp || ""].join("|");
     }
 
-    /** `{marker: {image: gate}}` known so far for the step's values. */
-    function gmmTable(g, stamp) {
-        const key = gmmKey(g, stamp);
+    /** `{marker: {image: gate}}` fitted so far on the step's values. */
+    function gmmTable(g) {
+        const key = gmmKey(g);
         if (!shared.gmm.has(key)) {
             if (shared.gmm.size > 8) shared.gmm.delete(shared.gmm.keys().next().value);
             shared.gmm.set(key, {});
@@ -129,212 +142,32 @@ window.ScimapGate = (function () {
         return shared.gmm.get(key);
     }
 
-    /** Ask SCIMAP Pro for these markers' proposals (once each). */
-    async function fetchGmm(view, markers) {
-        const { g } = view;
-        const key = gmmKey(g, view.stamp);
-        const table = gmmTable(g, view.stamp);
-        const wanted = markers.filter((m) => m && !(m in table) && !shared.gmmBusy.has(key + "|" + m));
-        if (!wanted.length) return;
-        wanted.forEach((m) => shared.gmmBusy.add(key + "|" + m));
-        try {
-            const q = new URLSearchParams({ markers: wanted.join(","), log: g.p.log ? "1" : "0", cell: cellOf(view.stamp) });
+    /** SCIMAP Pro's fit of these markers in every image, once each. */
+    async function fetchGmm(g, markers) {
+        const key = gmmKey(g);
+        const table = gmmTable(g);
+        const waits = new Set();
+        const wanted = markers.filter((m) => {
+            if (m in table) return false;
+            const busy = shared.gmmWait.get(key + "|" + m);
+            if (busy) waits.add(busy);
+            return !busy;
+        });
+        if (wanted.length) {
+            const q = new URLSearchParams({ markers: wanted.join(","), log: g.p.log ? "1" : "0", cell: cellOf(g.stamp) });
             if (g.p.layer) q.set("layer", g.p.layer);
-            const answer = await json("/gate/gmm?" + q.toString());
-            wanted.forEach((m) => { table[m] = (answer.gmm || {})[m] || {}; });
-        } finally {
-            wanted.forEach((m) => shared.gmmBusy.delete(key + "|" + m));
+            const job = json("/gate/gmm?" + q.toString())
+                .then((answer) => wanted.forEach((m) => { table[m] = (answer.gmm || {})[m] || {}; }))
+                .finally(() => wanted.forEach((m) => shared.gmmWait.delete(key + "|" + m)));
+            wanted.forEach((m) => shared.gmmWait.set(key + "|" + m, job));
+            waits.add(job);
         }
-        if (view.node.isConnected) schedule(view);
-    }
-
-    /** The proposal for `marker` on the images a gate goes to: one image's, or
-     *  the median of the images' (with `varies`), or null. */
-    function proposal(view, marker) {
-        const { g } = view;
-        const per = gmmTable(g, view.stamp)[marker];
-        if (!per) return null;
-        const vals = targets(g).map((img) => per[img]).filter((v) => typeof v === "number" && isFinite(v)).sort((a, b) => a - b);
-        if (!vals.length) return null;
-        const mid = vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2;
-        return { value: mid, varies: vals.length > 1 && vals[vals.length - 1] - vals[0] > 1e-9, n: vals.length };
-    }
-
-    function ungated(g, m) {
-        return !(g.p.drafts[m] && Object.keys(g.p.drafts[m]).length) && !images(g).some((img) => stored(g, m, img) !== null);
-    }
-
-    /** Whether some image still has no gate for `m`, neither the viewer's nor a change of the person's: what
-     *  Auto GMM and Done fetch a proposal for. A gate moved on one image leaves the others to GMM, so this is
-     *  asked per image, never of the marker as a whole (2026-12-11: CD45 moved on one piece left every other
-     *  image's CD45 ungated after Done). */
-    function unfilled(g, m) {
-        // Every image of the step, not only those shown now: Done fills them all.
-        return ((g.setup && g.setup.images) || []).some((i) => stored(g, m, i.name) === null && !draft(g, m, i.name));
-    }
-
-    /** Done with Auto GMM on: the GMM proposal for every marker and image with no gate and no change of the
-     *  person's, so a marker only looked at is applied as its plot showed it, never left ungated (owner,
-     *  2026-12-10). A gate in the viewer, a moved one and a locked marker are never replaced.
-     *  `{marker: {image: draft}}`. */
-    function gmmFill(view) {
-        const { g } = view;
-        if (!g.p.autoGmm || !g.setup || view.stamp === undefined) return {};
-        const table = gmmTable(g, view.stamp);
-        const all = (g.setup.images || []).map((i) => i.name);
-        const out = {};
-        (g.setup.markers || []).forEach((m) => {
-            const per = table[m];
-            if (!per || locked(g, m)) return;
-            all.forEach((img) => {
-                const v = per[img];
-                const d = draft(g, m, img);
-                // A GMM fill (`gmm`) follows the proposal when it moves (a split image's pieces now fit as one,
-                // 2026-12-11); a gate the person moved is theirs.
-                const stale = d && !same(d.value, v) && (d.gmm || (d.gmm === undefined && d.base === null && piecesDiffer(g, m, img)));
-                if (typeof v !== "number" || !isFinite(v) || stored(g, m, img) !== null || (d && !stale)) return;
-                (out[m] = out[m] || {})[img] = { value: v, base: null, gmm: true };
-            });
-        });
-        return out;
-    }
-
-    /** `[{marker, images}]`: markers whose gates in force differ between images on one viewer project, among
-     *  those changed. Empty when every viewer project's images agree, which a save needs. */
-    function splitGates(g, markers) {
-        const list = (g.setup && g.setup.images) || [];
-        const byProject = new Map();
-        list.forEach((i) => { if (!byProject.has(i.project)) byProject.set(i.project, []); byProject.get(i.project).push(i.name); });
-        const out = [];
-        markers.forEach((m) => {
-            byProject.forEach((names) => {
-                if (names.length < 2 || !names.some((img) => draft(g, m, img))) return;
-                const vals = names.map((img) => gateOf(g, m, img));
-                if (vals.some((v) => !((v === null && vals[0] === null) || same(v, vals[0])))) out.push({ marker: m, images: names });
-            });
-        });
-        return out;
-    }
-
-    /** Whether the pieces of `img`'s split image (one viewer image) hold different unsaved gates for `marker`:
-     *  ones an earlier Done filled per piece, which the viewer refuses (it keeps one gate for them). */
-    function piecesDiffer(g, marker, img) {
-        const list = (g.setup && g.setup.images) || [];
-        const it = list.find((i) => i.name === img);
-        if (!it) return false;
-        const vals = list.filter((i) => i.project === it.project).map((i) => draft(g, marker, i.name)).filter(Boolean).map((d) => Number(d.value));
-        return vals.length > 1 && vals.some((v) => !same(v, vals[0]));
-    }
-
-    /** Markers Done would gate by GMM: proposed and fillable, or ungated with no proposal fetched yet. */
-    function gmmPending(view) {
-        const { g } = view;
-        if (!g.p.autoGmm || !g.setup || view.stamp === undefined) return [];
-        const table = gmmTable(g, view.stamp);
-        const fill = gmmFill(view);
-        return (g.setup.markers || []).filter((m) => m in fill || (!(m in table) && !locked(g, m) && unfilled(g, m)));
-    }
-
-    /** The footer's Done: fetch the proposals Auto GMM has not reached yet, take them as changes (one undo
-     *  step), then apply every change. */
-    async function applyGates(view) {
-        const { g, ctx } = view;
-        if (g.p.autoGmm && g.setup && view.stamp !== undefined) {
-            const key = gmmKey(g, view.stamp);
-            const table = gmmTable(g, view.stamp);
-            const todo = (g.setup.markers || []).filter((m) => !(m in table) && !locked(g, m) && unfilled(g, m));
-            if (todo.length) {
-                view.refs.save.disabled = true;
-                try {
-                    for (let i = 0; i < todo.length; i += 4) await fetchGmm(view, todo.slice(i, i + 4));
-                    // Ones Auto GMM was already fetching: wait for them (a minute at most).
-                    for (let t = 0; t < 300 && todo.some((m) => shared.gmmBusy.has(key + "|" + m)); t += 1) {
-                        await new Promise((r) => setTimeout(r, 200));
-                    }
-                } catch (err) {
-                    ctx.toast("GMM gates could not be proposed: " + err.message);
-                    update(view);
-                    return null;
-                }
-            }
-        }
-        const fill = gmmFill(view);
-        if (Object.keys(fill).length) {
-            pushUndo(g);
-            Object.entries(fill).forEach(([m, per]) => { g.p.drafts[m] = Object.assign(g.p.drafts[m] || {}, per); });
-            commit(view);
-        }
-        if (!changedMarkers(g).length && refreshable(view)) return refreshGates(view);
-        return saveGates(view, null);
-    }
-
-    /** Done, and for a step opened from Cell types' Edit gates the way back: once the gates are applied (the
-     *  run's end, `body`), this step folds and Cell types is recomputed. Nothing to apply goes back at once; a
-     *  refusal (a conflict, GMM failing) stays here to be sorted. */
-    async function done(view) {
-        const { g, cell, ctx } = view;
-        const back = ctx.local(cell.id).back || null;
-        const started = await applyGates(view);
-        if (!back || started === null) return;
-        if (started) g.regateAfter = back;
-        else finishBack(view, back);
-    }
-
-    async function finishBack(view, back) {
-        const { cell, ctx } = view;
-        ctx.local(cell.id).back = null;
-        if (!cell.collapsed) await ctx.op({ op: "set_collapsed", id: cell.id, collapsed: true });
-        window.ScimapCells.recompute(back, ctx);
-    }
-
-    /** Outdated with nothing new: the data under the step was made again (Prepare, Check quality) after its
-     *  gates were applied. Done then counts the applied gates again on the data as it is; Keep as is would keep
-     *  the old counts. */
-    function refreshable(view) {
-        const { g, cell } = view;
-        return cell.state === "outdated" && Boolean(g.setup && g.setup.savable)
-            && Object.keys((g.setup && g.setup.stored) || {}).length > 0;
-    }
-
-    function refreshGates(view) {
-        const { g, cell, ctx } = view;
-        ctx.setParams(cell.id, { drafts: {}, only: null, refresh: true, images: images(g), layer: g.p.layer,
-            log: g.p.log, marker: g.p.marker, markerB: g.p.markerB, mode: g.p.mode,
-            revisions: g.setup.revision || {} }, true);
-        ctx.run(cell.id);
-        return true;
-    }
-
-    /** Auto GMM: every marker without a gate, the ones ahead of the user
-     *  first, a few at a time so the server stays free for the plots. */
-    async function autoGmm(view) {
-        const { g } = view;
-        const key = gmmKey(g, view.stamp);
-        if (!g.p.autoGmm || shared.gmmRunning === key) return;
-        shared.gmmRunning = key;
-        try {
-            for (let round = 0; round < 200; round += 1) {
-                if (!g.p.autoGmm || !view.node.isConnected || gmmKey(g, view.stamp) !== key) break;
-                const markers = g.setup.markers || [];
-                const table = gmmTable(g, view.stamp);
-                const from = Math.max(0, markers.indexOf(g.p.marker));
-                const order = markers.map((_, i) => markers[(from + i) % markers.length]);
-                const todo = order.filter((m) => !(m in table) && unfilled(g, m));
-                if (g.p.markerB && !(g.p.markerB in table) && unfilled(g, g.p.markerB)) todo.unshift(g.p.markerB);
-                if (!todo.length) break;
-                try {
-                    await fetchGmm(view, todo.slice(0, 4));
-                } catch (err) {
-                    view.gmmError = err.message;
-                    break;
-                }
-            }
-        } finally {
-            if (shared.gmmRunning === key) shared.gmmRunning = null;
-        }
+        await Promise.all(waits);
     }
 
     // -- the step's state ------------------------------------------------------
+
+    const plain = (v) => (v && typeof v === "object" && !Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : {});
 
     function state(cell, ctx) {
         const local = ctx.local(cell.id);
@@ -342,9 +175,10 @@ window.ScimapGate = (function () {
             const p = cell.params || {};
             local.gate = {
                 p: {
-                    images: Array.isArray(p.images) ? p.images.slice() : null,
-                    mode: p.mode === "each" ? "each" : "same",
-                    active: p.active || null,
+                    // The images included: null is every image.
+                    shown: Array.isArray(p.shown) && p.shown.length ? p.shown.slice() : null,
+                    // The image the two-marker plot shows: null is all of them.
+                    focus: p.focus || null,
                     layer: p.layer || null,
                     log: p.log === undefined ? null : Boolean(p.log),
                     marker: p.marker || null,
@@ -353,18 +187,20 @@ window.ScimapGate = (function () {
                     // marker's partner from the marker graph (setup.pairs). A notebook saved before
                     // this flag kept its second marker as chosen.
                     markerBHand: p.markerBHand === undefined ? Boolean(p.markerB) : Boolean(p.markerBHand),
-                    drafts: p.drafts && typeof p.drafts === "object" ? JSON.parse(JSON.stringify(p.drafts)) : {},
+                    drafts: plain(p.drafts),
+                    // Automatic gates the person looked at and kept: `{marker: {image: value}}`.
+                    checked: plain(p.checked),
                     quadrant: p.quadrant || null,
-                    // GMM proposals for every marker without a gate, in the
-                    // background (the owner's default: on).
-                    autoGmm: p.autoGmm === undefined ? true : Boolean(p.autoGmm),
                 },
-                showGmm: {},
                 undo: [],
                 redo: [],
                 setup: null,
                 setupKey: null,
-                viewerAt: {},
+                sel: new Set(),        // images ticked: what the row of actions and the top line move
+                tab: "all", q: "", iq: "", only: "all", sort: "check",
+                tick: 0,               // bumped where the rows may take a new order
+                run: null,             // an Auto gate under way: {k, n, stop}
+                said: null,            // what the last action did, until the next change
                 seenRun: (cell.run && cell.run.run_id) || null,
             };
         }
@@ -403,42 +239,72 @@ window.ScimapGate = (function () {
         const it = list.find((i) => i.picture) || list[0];
         return it ? [it.name] : [];
     }
-
+    /** The step's images, or the ones chosen in its settings. */
     function images(g) {
         const list = (g.setup && g.setup.images) || [];
-        // A Set, not indexOf per chosen image: with 1,000 chosen, the marker list (which asks per marker) took
-        // seconds. The answer is kept until the setup or the choice changes.
-        const key = g.p.images;
-        if (g._images && g._images.setup === list && g._images.key === key && g._images.n === (key || []).length) return g._images.out;
-        const all = new Set(list.map((i) => i.name));
-        const chosen = (key || []).filter((i) => all.has(i));
-        const out = chosen.length ? chosen : firstOf(list);
-        g._images = { setup: list, key, n: (key || []).length, out };
+        const key = g.p.shown || null;
+        if (g._images && g._images.setup === list && g._images.key === key) return g._images.out;
+        const chosen = key ? new Set(key) : null;
+        const some = chosen ? list.filter((i) => chosen.has(i.name)) : list;
+        const out = (some.length ? some : list).map((i) => i.name);
+        g._images = { setup: list, key, out };
         return out;
     }
 
-    /** The images a moved line changes. One image at a time still moves the pieces of a split image together:
-     *  the viewer keeps one gate for them (2026-12-11). */
-    function targets(g) {
-        const chosen = images(g);
-        if (g.p.mode === "each" && chosen.length > 1) {
-            const active = chosen.indexOf(g.p.active) >= 0 ? g.p.active : chosen[0];
-            const list = (g.setup && g.setup.images) || [];
-            const it = list.find((i) => i.name === active);
-            if (!it) return [active];
-            const together = new Set(list.filter((i) => i.project === it.project).map((i) => i.name));
-            return chosen.filter((img) => together.has(img));
-        }
-        return chosen;
+    /** `{image: [every image on its viewer project]}`: the pieces of a split image share one gate there. */
+    function pieces(g) {
+        const list = (g.setup && g.setup.images) || [];
+        if (g._pieces && g._pieces.setup === list) return g._pieces.of;
+        const by = new Map();
+        list.forEach((i) => { if (!by.has(i.project)) by.set(i.project, []); by.get(i.project).push(i.name); });
+        const of = new Map(list.map((i) => [i.name, by.get(i.project)]));
+        g._pieces = { setup: list, of };
+        return of;
     }
 
-    /** `{value, varies}` for the line of `marker` over the images it moves. */
-    function line(g, marker) {
-        const vals = targets(g).map((img) => gateOf(g, marker, img)).filter((v) => v !== null);
-        if (!vals.length) return { value: null, varies: false };
-        if (vals.every((v) => same(v, vals[0]))) return { value: vals[0], varies: false };
-        const sorted = vals.slice().sort((a, b) => a - b);
-        return { value: sorted[Math.floor(sorted.length / 2)], varies: true };
+    /** The images a gate set on `names` goes to: the pieces of a split image move together, since the viewer
+     *  keeps one gate for them (2026-12-11). */
+    function targets(g, names) {
+        const of = pieces(g);
+        const out = new Set();
+        names.forEach((name) => (of.get(name) || [name]).forEach((x) => out.add(x)));
+        return [...out];
+    }
+
+    /** The images the top line and the row of actions work on: the ticked ones, else all. */
+    function scope(g) {
+        const all = images(g);
+        if (!g.sel || !g.sel.size) return all;
+        const key = [...g.sel].join("\u0001");
+        if (g._scope && g._scope.all === all && g._scope.key === key) return g._scope.out;
+        const some = all.filter((i) => g.sel.has(i));
+        const out = some.length ? some : all;
+        g._scope = { all, key, out };
+        return out;
+    }
+
+    const picked = (g) => scope(g) !== images(g);
+
+    /** `{marker, images}` of gates in force that differ between images on one viewer project, among those
+     *  changed. Empty when every viewer project's images agree, which a save needs. */
+    function splitGates(g, markers) {
+        const groups = [...new Set(pieces(g).values())].filter((names) => names.length > 1);
+        const out = [];
+        markers.forEach((m) => groups.forEach((names) => {
+            if (!names.some((img) => draft(g, m, img))) return;
+            const vals = names.map((img) => gateOf(g, m, img));
+            if (vals.some((v) => !((v === null && vals[0] === null) || same(v, vals[0])))) out.push({ marker: m, images: names });
+        }));
+        return out;
+    }
+
+    /** Whether the pieces of `img`'s split image hold different unsaved gates for `marker`: ones an earlier
+     *  fit filled per piece, which the viewer refuses. */
+    function piecesDiffer(g, marker, img) {
+        const names = pieces(g).get(img) || [];
+        if (names.length < 2) return false;
+        const vals = names.map((i) => draft(g, marker, i)).filter(Boolean).map((d) => Number(d.value));
+        return vals.length > 1 && vals.some((v) => !same(v, vals[0]));
     }
 
     function locked(g, marker) {
@@ -446,12 +312,99 @@ window.ScimapGate = (function () {
         return s === "locked" || s === "approved" ? s : null;
     }
 
+    /** Who set the gate in force: "hand", "auto" (a mixture), "ai", or null with none. */
+    function setBy(g, marker, image) {
+        const d = draft(g, marker, image);
+        if (d) {
+            if (d.clear) return null;
+            // A fill from before fills said so: per piece, never moved by a person (those carry a time).
+            if (d.gmm || (d.gmm === undefined && !d.at && d.base === null && piecesDiffer(g, marker, image))) return "auto";
+            return "hand";
+        }
+        if (stored(g, marker, image) === null) return null;
+        const s = g.setup.by && g.setup.by[marker];
+        return (s && s[image]) || "hand";
+    }
+
+    // -- a marker's gates, counted -------------------------------------------------
+
+    const median = (list) => {
+        const s = list.slice().sort((a, b) => a - b);
+        const k = s.length >> 1;
+        return !s.length ? null : s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2;
+    };
+
+    /** Automatic gates far from the same marker's in the other images, of `list` `[{image, value, by, ok}]`:
+     *  past 5.2 median absolute deviations, compared on a log scale (`logged`: the values already are).
+     *  Needs 8 images with a gate; ones the person kept as they are (`ok`) are left out. */
+    function outliers(list, logged) {
+        if (list.length < 8) return [];
+        const at = (v) => (logged ? v : Math.log1p(Math.max(v, 0)));
+        const mid = median(list.map((x) => at(x.value)));
+        const spread = Math.max(median(list.map((x) => Math.abs(at(x.value) - mid))), 0.015 * Math.abs(mid), 1e-9);
+        return list.filter((x) => x.by === "auto" && !x.ok && Math.abs(at(x.value) - mid) > 5.2 * spread).map((x) => x.image);
+    }
+
+    /** One marker over the images shown: `{hand, auto, ai, none, fill, check}` -- gates by who set them, images
+     *  without one, those of them a fit could still fill, and the ones to check. Kept until any of it changes. */
+    function stat(g, m) {
+        const imgs = images(g);
+        const drafts = g.p.drafts[m];
+        const checked = g.p.checked && g.p.checked[m];
+        const fit = gmmTable(g)[m];
+        g._stats = g._stats || new Map();
+        const old = g._stats.get(m);
+        if (old && old.setup === g.setup && old.imgs === imgs && old.drafts === drafts && old.checked === checked && old.fit === fit) return old;
+        const s = { setup: g.setup, imgs, drafts, checked, fit, hand: 0, auto: 0, ai: 0, none: 0, fill: 0, check: new Set(), kind: "none" };
+        const list = [];
+        imgs.forEach((image) => {
+            const by = setBy(g, m, image);
+            if (by === null) {
+                s.none += 1;
+                if (!fit || number(fit[image])) s.fill += 1;
+                return;
+            }
+            s[by] += 1;
+            const value = gateOf(g, m, image);
+            const ok = checked && checked[image] !== undefined && same(Number(checked[image]), value);
+            list.push({ image, value, by, ok });
+        });
+        if (locked(g, m)) s.fill = 0;
+        outliers(list, g.p.log || layerLogged(g, g.p.layer)).forEach((image) => s.check.add(image));
+        s.kind = !list.length ? "none" : s.none ? "part" : s.auto || s.ai ? "auto" : "hand";
+        g._stats.set(m, s);
+        return s;
+    }
+
+    const number = (v) => typeof v === "number" && isFinite(v);
+
+    /** Every marker's `stat`, summed. */
+    function totals(g) {
+        const t = { markers: 0, full: 0, fill: 0, hand: 0, auto: 0, ai: 0, none: 0, check: 0, checkMarkers: 0 };
+        ((g.setup && g.setup.markers) || []).forEach((m) => {
+            const s = stat(g, m);
+            t.markers += 1;
+            if (!s.none) t.full += 1;
+            if (s.fill) t.fill += 1;
+            t.hand += s.hand; t.auto += s.auto; t.ai += s.ai; t.none += s.none;
+            t.check += s.check.size;
+            if (s.check.size) t.checkMarkers += 1;
+        });
+        t.all = t.hand + t.auto + t.ai + t.none;
+        return t;
+    }
+
     function changedMarkers(g) {
         return Object.keys(g.p.drafts).filter((m) => Object.keys(g.p.drafts[m] || {}).length);
     }
 
+    const sizes = new WeakMap();
     function draftCount(g) {
-        return changedMarkers(g).reduce((sum, m) => sum + Object.keys(g.p.drafts[m]).length, 0);
+        return Object.values(g.p.drafts).reduce((sum, per) => {
+            if (!per) return sum;
+            if (!sizes.has(per)) sizes.set(per, Object.keys(per).length);
+            return sum + sizes.get(per);
+        }, 0);
     }
 
     /** Drafts whose viewer gate moved since they were made: `[{marker, image, value, viewer}]`. */
@@ -490,28 +443,35 @@ window.ScimapGate = (function () {
         g.storedSeen = JSON.parse(JSON.stringify(next));
     }
 
+    /** Put `per` back as `marker`'s changes; none left takes the marker out. A marker's changes are never edited
+     *  in place: undo and the counts keep the ones before. */
+    function keep(g, marker, per) {
+        if (Object.keys(per).length) g.p.drafts[marker] = per;
+        else delete g.p.drafts[marker];
+    }
+
     /** The latest gate wins, never a question (owner, 2026-12-22): an unsaved change here whose viewer gate
-     *  moved since is kept when it is the later of the two, or when which came first is not known (the move
-     *  happened while the page was closed), and dropped for the viewer's when the page saw the viewer move
-     *  after the change was made. Returns the markers whose change went to the viewer's. */
+     *  moved since is kept only when it was made after the page saw the viewer move, and dropped for the
+     *  viewer's otherwise. Returns the markers whose change went to the viewer's. */
     function settleConflicts(g) {
         const dropped = [];
         conflicts(g).forEach((c) => {
             const d = draft(g, c.marker, c.image);
             if (!d) return;
-            const seen = (g.viewerAt || {})[c.marker + "" + c.image] || 0;
+            const per = Object.assign({}, g.p.drafts[c.marker]);
+            const seen = (g.viewerAt || {})[c.marker + "\u0001" + c.image] || 0;
             // A conflict means the viewer moved after this change was made (its `base` is what the viewer held
             // then), so the viewer's is the later -- also when the move happened with this page closed (the
             // viewer opened in this tab, the usual way; the review of 2026-12-22 found the older change kept).
             // The change wins only when it was made after the page saw the viewer move.
             if (!(seen && d.at && d.at > seen)) {
-                delete g.p.drafts[c.marker][c.image];
+                delete per[c.image];
                 if (!dropped.includes(c.marker)) dropped.push(c.marker);
             } else {
-                d.base = c.viewer;
+                per[c.image] = Object.assign({}, d, { base: c.viewer });
             }
+            keep(g, c.marker, per);
         });
-        Object.keys(g.p.drafts).forEach((m) => { if (!Object.keys(g.p.drafts[m]).length) delete g.p.drafts[m]; });
         return dropped;
     }
 
@@ -520,7 +480,13 @@ window.ScimapGate = (function () {
         if (!conflicts(g).length) return;
         const dropped = settleConflicts(g);
         save(g, view.cell, view.ctx, ["drafts"]);
-        if (dropped.length) view.ctx.toast("Kept the viewer's newer gate for " + dropped.join(", ") + ".");
+        if (dropped.length) view.ctx.toast("Kept the viewer's newer gate for " + names(dropped, 4) + ".");
+    }
+
+    /** "CD3, CD8 and 4 more". */
+    function names(list, most) {
+        if (list.length <= most) return list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1];
+        return list.slice(0, most).join(", ") + " and " + (list.length - most) + " more";
     }
 
     /** Drop the unsaved changes the viewer now holds (a save that took on some
@@ -531,26 +497,38 @@ window.ScimapGate = (function () {
         // be applied, so it is not "not applied yet" (2026-12-11).
         const held = new Set(((g.setup && g.setup.images) || []).map((i) => i.name));
         changedMarkers(g).forEach((m) => {
+            const per = {};
             Object.entries(g.p.drafts[m]).forEach(([img, d]) => {
                 const now = stored(g, m, img);
-                if ((held.size && !held.has(img)) || (d.clear ? now === null : now !== null && same(now, Number(d.value)))) {
-                    delete g.p.drafts[m][img];
-                    dropped = true;
-                }
+                if ((held.size && !held.has(img)) || (d.clear ? now === null : now !== null && same(now, Number(d.value)))) dropped = true;
+                else per[img] = d;
             });
-            if (!Object.keys(g.p.drafts[m]).length) delete g.p.drafts[m];
+            keep(g, m, per);
         });
         return dropped;
     }
 
-    function snapshot(g) {
-        return JSON.stringify(g.p.drafts);
-    }
+    // -- changing gates ------------------------------------------------------------
+
+    const snapshot = (g) => ({ drafts: Object.assign({}, g.p.drafts), checked: Object.assign({}, g.p.checked) });
 
     function pushUndo(g) {
         g.undo.push(snapshot(g));
         if (g.undo.length > 200) g.undo.shift();
         g.redo = [];
+        g.said = null;
+    }
+
+    function undoRedo(view, which) {
+        const { g } = view;
+        const from = which === "undo" ? g.undo : g.redo;
+        const to = which === "undo" ? g.redo : g.undo;
+        if (!from.length || g.run) return;
+        to.push(snapshot(g));
+        Object.assign(g.p, from.pop());
+        g.said = null;
+        g.tick += 1;
+        commit(view);
     }
 
     /** No gate, said to the viewer: a line above every cell (set_gate's `empty`). */
@@ -560,120 +538,375 @@ window.ScimapGate = (function () {
         return max + Math.max(1e-6, Math.abs(max) * 1e-4);
     }
 
-    /** Move (or clear, `value` null) `marker`'s gate on the images a line moves. */
-    function setGate(view, marker, value) {
+    /** Set `marker`'s gate on `imgs` (and the pieces that go with them) to `valueOf(image)`: a number, null to
+     *  clear it, undefined to leave it. */
+    function setGate(view, marker, imgs, valueOf) {
         const { g } = view;
         if (locked(g, marker)) return;
-        const drafts = g.p.drafts;
-        targets(g).forEach((img) => {
+        const per = Object.assign({}, g.p.drafts[marker]);
+        const at = Date.now();
+        targets(g, imgs).forEach((img) => {
+            const value = valueOf(img);
+            if (value === undefined) return;
             const now = stored(g, marker, img);
-            const kept = draft(g, marker, img);
-            const base = kept ? kept.base : now;
+            const base = per[img] ? per[img].base : now;
             if (value === null) {
-                if (now === null) { if (drafts[marker]) delete drafts[marker][img]; return; }
-                drafts[marker] = drafts[marker] || {};
-                drafts[marker][img] = { value: clearValue(view, marker), clear: true, base, at: Date.now() };
+                if (now === null) delete per[img];
+                else per[img] = { value: clearValue(view, marker), clear: true, base, at };
             } else if (now !== null && same(now, value)) {
-                if (drafts[marker]) delete drafts[marker][img];
+                delete per[img];
             } else {
-                drafts[marker] = drafts[marker] || {};
-                drafts[marker][img] = { value, base, at: Date.now() };
+                per[img] = { value, base, at };
             }
         });
-        if (drafts[marker] && !Object.keys(drafts[marker]).length) delete drafts[marker];
-    }
-
-    /** Back to the viewer's gate for `marker` (its unsaved change dropped). */
-    function resetGate(view, marker) {
-        const { g } = view;
-        if (!g.p.drafts[marker]) return;
-        targets(g).forEach((img) => { delete g.p.drafts[marker][img]; });
-        if (!Object.keys(g.p.drafts[marker]).length) delete g.p.drafts[marker];
+        keep(g, marker, per);
     }
 
     function commit(view) {
         const { g } = view;
-        save(g, view.cell, view.ctx, ["drafts"]);
+        save(g, view.cell, view.ctx, ["drafts", "checked"]);
         update(view);
-        // A gate cleared or reset: its GMM proposal comes, as it does on opening.
-        if (g.p.autoGmm && g.setup && view.stamp !== undefined) {
-            fetchGmm(view, [g.p.marker, g.p.markerB].filter((m) => m && unfilled(g, m))).catch(() => {});
-        }
     }
 
-    // -- counting ----------------------------------------------------------------
-
-    /** Each cell's position in `images(g)` (-1: not shown), cached per selection. */
-    function cellImages(view) {
+    /** One change by a button: recorded for undo, kept, shown. */
+    function act(view, change) {
         const { g } = view;
-        const key = images(g).join("\u0001");
-        if (view.cellImg && view.cellImgKey === key) return view.cellImg;
-        // Each row's own image value (a piece of a split image, `_s1`, is no project's name), else its project.
-        const own = view.ident.meta.images && view.ident.arrays.image_codes;
-        const names = (own ? view.ident.meta.images : view.ident.meta.projects) || [];
-        const shown = images(g);
-        const codeTo = names.map((nm) => shown.indexOf(nm));
-        const codes = own ? view.ident.arrays.image_codes : view.ident.arrays.codes;
-        const out = new Int16Array(codes.length);
-        for (let i = 0; i < codes.length; i += 1) {
-            const c = codes[i];
-            out[i] = c < codeTo.length ? codeTo[c] : -1;
-        }
-        view.cellImg = out;
-        view.cellImgKey = key;
+        pushUndo(g);
+        change();
+        g.tick += 1;
+        commit(view);
+    }
+
+    // -- Auto gate -------------------------------------------------------------------
+
+    /** Whether Auto gate may set `marker` in `image`. `which`: "none" fills what is not set, "redo" fits the
+     *  automatic gates again too, "all" replaces every gate. Under the first two a gate set by hand, by AI or in
+     *  the viewer stays. */
+    function takes(g, which, marker, image) {
+        if (which === "all") return true;
+        const by = setBy(g, marker, image);
+        if (by === null) return true;
+        // Pieces of one image filled apart: the viewer refuses those, so they take the one fit.
+        return by === "auto" && (which === "redo" || Boolean(draft(g, marker, image) && piecesDiffer(g, marker, image)));
+    }
+
+    /** The changes Auto gate makes from the fits in hand: `{marker: {image: draft}}`. A locked marker is never set. */
+    function gmmFill(g, which, markers, imgs) {
+        const table = gmmTable(g);
+        const out = {};
+        markers.forEach((m) => {
+            const fit = table[m];
+            if (!fit || locked(g, m)) return;
+            targets(g, imgs).forEach((img) => {
+                const value = fit[img];
+                if (!number(value) || !takes(g, which, m, img)) return;
+                const d = draft(g, m, img);
+                const now = stored(g, m, img);
+                if (d ? d.gmm && same(Number(d.value), value) : now !== null && same(now, value)) return;
+                (out[m] = out[m] || {})[img] = { value, base: d ? d.base : now, gmm: true };
+            });
+        });
         return out;
     }
 
-    /** Per shown image: cells, and positive for `marker` (null: no gate). */
-    function count(view, marker) {
-        const { g } = view;
-        const vals = view.vals[marker];
-        if (!vals) return null;
-        const shown = images(g);
-        const gates = shown.map((img) => gateOf(g, marker, img));
-        const cells = new Array(shown.length).fill(0);
-        const pos = new Array(shown.length).fill(0);
-        const where = cellImages(view);
-        for (let i = 0; i < where.length; i += 1) {
-            const k = where[i];
-            if (k < 0) continue;
-            cells[k] += 1;
-            const t = gates[k];
-            if (t !== null && vals[i] > t) pos[k] += 1;
+    /** The markers Auto gate has something to do for: ones not fitted yet, or with a fit it can use. */
+    function gmmTodo(g, which, markers, imgs) {
+        const table = gmmTable(g);
+        return markers.filter((m) => !locked(g, m) &&
+            imgs.some((img) => (!(m in table) || number(table[m][img])) && takes(g, which, m, img)));
+    }
+
+    /** Auto gate, a few markers at a time so the count moves and Stop is quick: every gate it sets is one undo.
+     *  `only`: `{markers, images}`, the open marker's own button. */
+    async function autoGate(view, which, only) {
+        const { g, cell, ctx } = view;
+        if (g.run || !g.setup) return;
+        const imgs = only ? only.images : images(g);
+        const markers = only ? only.markers : g.setup.markers || [];
+        const todo = gmmTodo(g, which, markers, imgs);
+        if (!todo.length) return;
+        const key = gmmKey(g);
+        const run = { k: 0, n: todo.length, stop: false, one: only ? markers[0] : null };
+        g.run = run;
+        g.said = null;
+        update(view);
+        let failed = "";
+        try {
+            while (run.k < todo.length && !run.stop) {
+                await fetchGmm(g, todo.slice(run.k, run.k + 4));
+                if (gmmKey(g) !== key) { g.run = null; return; }     // other values were chosen meanwhile
+                run.k = Math.min(todo.length, run.k + 4);
+                update(g.view || view);
+            }
+        } catch (err) {
+            failed = err.message;
         }
+        g.run = null;
+        const did = todo.slice(0, run.k);
+        const fill = gmmFill(g, which, did, imgs);
+        const set = Object.keys(fill);
+        if (set.length) {
+            pushUndo(g);
+            set.forEach((m) => { g.p.drafts[m] = Object.assign({}, g.p.drafts[m], fill[m]); });
+        }
+        const table = gmmTable(g);
+        g.said = { failed, stopped: run.stop && run.k < todo.length, one: run.one, markers: set.length, images: imgs.length,
+            gates: set.reduce((sum, m) => sum + Object.keys(fill[m]).length, 0),
+            unfit: did.reduce((sum, m) => sum + imgs.filter((img) => !number((table[m] || {})[img])).length, 0),
+            undo: set.length ? g.undo.length : 0 };
+        g.tick += 1;
+        if (set.length && !only) {
+            // Where to look next: the first marker with a gate to check, else the first one just gated.
+            const flagged = set.find((m) => stat(g, m).check.size);
+            g.tab = flagged ? "check" : "auto";
+            g.q = "";
+            g.only = "all";
+            g.sort = "check";
+            g.p.marker = flagged || set[0];
+            g.p.markerB = followB(g.setup, g.p);
+            g.tabHeld = g.p.marker;
+            g.reveal = true;
+        }
+        save(g, cell, ctx, ["drafts", "checked", "marker", "markerB"]);
+        const now = g.view || view;
+        if (set.length && !only) paint(now); else update(now);
+    }
+
+    // -- applying ---------------------------------------------------------------------
+
+    /** The footer's button: apply every change; with none, count the applied gates again on data made anew. */
+    async function applyGates(view) {
+        if (!changedMarkers(view.g).length && refreshable(view)) return refreshGates(view);
+        return saveGates(view, null);
+    }
+
+    /** Apply, and for a step opened from Cell types' Edit gates the way back: once the gates are applied (the
+     *  run's end, `body`), this step folds and Cell types is recomputed. Nothing to apply goes back at once; a
+     *  refusal stays here to be sorted. */
+    async function done(view) {
+        const { g, cell, ctx } = view;
+        const back = ctx.local(cell.id).back || null;
+        const started = await applyGates(view);
+        if (!back || started === null) return;
+        if (started) g.regateAfter = back;
+        else finishBack(view, back);
+    }
+
+    async function finishBack(view, back) {
+        const { cell, ctx } = view;
+        ctx.local(cell.id).back = null;
+        if (!cell.collapsed) await ctx.op({ op: "set_collapsed", id: cell.id, collapsed: true });
+        window.ScimapCells.recompute(back, ctx);
+    }
+
+    /** Outdated with nothing new: the data under the step was made again (Prepare, Check quality) after its
+     *  gates were applied. The footer then counts the applied gates again on the data as it is; Keep as is would
+     *  keep the old counts. */
+    function refreshable(view) {
+        const { g, cell } = view;
+        return cell.state === "outdated" && Boolean(g.setup && g.setup.savable)
+            && Object.keys((g.setup && g.setup.stored) || {}).length > 0;
+    }
+
+    function refreshGates(view) {
+        const { g, cell, ctx } = view;
+        ctx.setParams(cell.id, { drafts: {}, only: null, refresh: true, layer: g.p.layer,
+            log: g.p.log, marker: g.p.marker, markerB: g.p.markerB, revisions: g.setup.revision || {} }, true);
+        ctx.run(cell.id);
+        return true;
+    }
+
+    // -- cells, grouped by image ----------------------------------------------------
+
+    const BINS = 80;
+    /** Past this many cells a line being dragged is counted from the histogram; letting go counts every cell. */
+    const LIVE_CELLS = 4e6;
+
+    /** Where each image's cells go once grouped: `{code, start, total}`, `code` each cell's place in the step's
+     *  images (-1: none of them). */
+    function layoutOf(view) {
+        const { g, ident } = view;
+        const list = (g.setup && g.setup.images) || [];
+        if (g._layout && g._layout.ident === ident && g._layout.list === list) return g._layout;
+        // Each row's own image value (a piece of a split image, `_s1`, is no project's name), else its project.
+        const own = ident.meta.images && ident.arrays.image_codes;
+        const called = (own ? ident.meta.images : ident.meta.projects) || [];
+        const place = new Map(list.map((i, k) => [i.name, k]));
+        const codeTo = called.map((nm) => (place.has(nm) ? place.get(nm) : -1));
+        const codes = own ? ident.arrays.image_codes : ident.arrays.codes;
+        const code = new Int16Array(codes.length);
+        const start = new Int32Array(list.length + 1);
+        for (let i = 0; i < codes.length; i += 1) {
+            const c = codes[i];
+            const k = c < codeTo.length ? codeTo[c] : -1;
+            code[i] = k;
+            if (k >= 0) start[k + 1] += 1;
+        }
+        for (let k = 0; k < list.length; k += 1) start[k + 1] += start[k];
+        g._layout = { ident, list, code, start, place, total: start[list.length] };
+        return g._layout;
+    }
+
+    const groupedOf = new WeakMap();
+
+    /** A marker's values grouped by image, in the cells' own order, so two markers line up cell by cell. */
+    function grouped(view, marker) {
+        const vals = view.vals[marker];
+        if (!vals || !view.ident) return null;
+        const layout = layoutOf(view);
+        const kept = groupedOf.get(vals);
+        if (kept && kept.layout === layout) return kept;
+        const data = new Float32Array(layout.total);
+        const next = layout.start.slice();
+        const { code } = layout;
+        for (let i = 0; i < code.length; i += 1) {
+            const k = code[i];
+            if (k >= 0) { data[next[k]] = vals[i]; next[k] += 1; }
+        }
+        const made = { layout, data, seen: new Map(), paths: new Map(), range: null, bins: null };
+        groupedOf.set(vals, made);
+        return made;
+    }
+
+    /** The values a marker's plots span: its cells without the few most extreme, and every gate it has. */
+    function fitRange(view, marker) {
+        const { g } = view;
+        const G = grouped(view, marker);
+        if (!G) return null;
+        if (!G.span) {
+            const step = Math.max(1, Math.ceil(G.data.length / 200000));
+            const some = [];
+            for (let i = 0; i < G.data.length; i += step) if (!Number.isNaN(G.data[i])) some.push(G.data[i]);
+            const sorted = Float32Array.from(some).sort();
+            // Plain intensities have a long tail; on a log scale it is short.
+            const cut = g.p.log || layerLogged(g, g.p.layer) ? 0.0005 : 0.005;
+            const at = (q) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))] : 0);
+            G.span = [at(cut), at(1 - cut)];
+            if (!(G.span[1] > G.span[0])) G.span = [G.span[0] - 0.5, G.span[0] + 0.5];
+        }
+        let [lo, hi] = G.span;
+        (g.setup.images || []).forEach((i) => {
+            const v = gateOf(g, marker, i.name);
+            if (v !== null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+        });
+        const pad = (hi - lo) * 0.02;
+        const range = [lo - pad, hi + pad];
+        if (!G.range || Math.abs(G.range[0] - range[0]) > 1e-9 || Math.abs(G.range[1] - range[1]) > 1e-9) {
+            G.range = range;
+            G.bins = null;
+            G.paths.clear();
+        }
+        return G.range;
+    }
+
+    /** Each image's cells in `BINS` steps of the range. */
+    function binned(G) {
+        if (G.bins) return G.bins;
+        const n = G.layout.list.length;
+        const [lo, hi] = G.range;
+        const bins = new Float32Array(n * BINS);
+        const per = BINS / (hi - lo);
+        for (let k = 0; k < n; k += 1) {
+            for (let i = G.layout.start[k]; i < G.layout.start[k + 1]; i += 1) {
+                const b = Math.floor((G.data[i] - lo) * per);
+                if (b >= 0 && b < BINS) bins[k * BINS + b] += 1;
+            }
+        }
+        G.bins = bins;
+        return bins;
+    }
+
+    /** The histogram of `imgs` together, as an SVG path 100 wide and 40 high. */
+    function shape(G, imgs, key) {
+        const known = G.paths.get(key);
+        if (known && known.imgs === imgs) return known.d;
+        const bins = binned(G);
+        const sum = new Float64Array(BINS);
+        imgs.forEach((img) => {
+            const k = G.layout.place.get(img);
+            if (k !== undefined) for (let b = 0; b < BINS; b += 1) sum[b] += bins[k * BINS + b];
+        });
+        let top = 0;
+        const y = Array.from(sum, (v, b) => {
+            const s = ((sum[b - 1] || 0) + 2 * v + (sum[b + 1] || 0)) / 4;
+            top = Math.max(top, s);
+            return s;
+        });
+        const w = 100 / BINS;
+        const d = !top ? "M0 40H100" : "M0 40" + y.map((v, b) => "L" + ((b + 0.5) * w).toFixed(2) + " " + (40 - (38 * v) / top).toFixed(1)).join("") + "L100 40Z";
+        G.paths.set(key, { imgs, d });
+        return d;
+    }
+
+    /** Cells of `img` above `gate`: every one compared, or read off the histogram while a line moves over a
+     *  very large table (`rough`). */
+    function above(G, img, gate, rough) {
+        const k = G.layout.place.get(img);
+        if (k === undefined) return 0;
+        const kept = G.seen.get(k);
+        if (kept && kept.gate === gate && (rough || !kept.rough)) return kept.n;
+        let count = 0;
+        const from = G.layout.start[k];
+        const to = G.layout.start[k + 1];
+        if (rough && G.range) {
+            const bins = binned(G);
+            const at = ((gate - G.range[0]) / (G.range[1] - G.range[0])) * BINS;
+            const b = Math.max(0, Math.min(BINS - 1, Math.floor(at)));
+            for (let i = b + 1; i < BINS; i += 1) count += bins[k * BINS + i];
+            count = Math.round(count + bins[k * BINS + b] * Math.max(0, Math.min(1, b + 1 - at)));
+        } else {
+            const { data } = G;
+            for (let i = from; i < to; i += 1) if (data[i] > gate) count += 1;
+        }
+        G.seen.set(k, { gate, n: count, rough: Boolean(rough) });
+        return count;
+    }
+
+    /** Per image shown (or of `imgs`): cells, and positive for `marker` (null: no gate). The share is of the
+     *  cells of the images that have a gate. */
+    function count(view, marker, imgs, rough) {
+        const { g } = view;
+        const G = grouped(view, marker);
+        if (!G) return null;
         const per = {};
         let total = 0;
         let positive = 0;
-        let within = 0;   // the cells of the images with a gate: the share is of those
+        let within = 0;
         let gated = false;
-        shown.forEach((img, k) => {
-            per[img] = { cells: cells[k], positive: gates[k] === null ? null : pos[k], gate: gates[k] };
-            total += cells[k];
-            if (gates[k] !== null) { positive += pos[k]; within += cells[k]; gated = true; }
+        (imgs || images(g)).forEach((img) => {
+            const k = G.layout.place.get(img);
+            const cells = k === undefined ? 0 : G.layout.start[k + 1] - G.layout.start[k];
+            const gate = gateOf(g, marker, img);
+            const pos = gate === null ? null : above(G, img, gate, rough);
+            per[img] = { cells, positive: pos, gate };
+            total += cells;
+            if (gate !== null) { positive += pos; within += cells; gated = true; }
         });
         return { per, cells: gated ? within : total, positive: gated ? positive : null };
     }
 
-    /** The four quadrants of A against B: `{pp, pn, np, nn, cells}`. */
-    function quadrants(view, markerA, markerB) {
+    /** The four quadrants of A against B over the images of `imgs` with a gate for both:
+     *  `{pp, pn, np, nn, cells}`, or null when none has. */
+    function quadrants(view, markerA, markerB, imgs) {
         const { g } = view;
-        const a = view.vals[markerA];
-        const b = view.vals[markerB];
-        if (!a || !b) return null;
-        const shown = images(g);
-        const ga = shown.map((img) => gateOf(g, markerA, img));
-        const gb = shown.map((img) => gateOf(g, markerB, img));
+        const A = grouped(view, markerA);
+        const B = grouped(view, markerB);
+        if (!A || !B) return null;
         const q = { pp: 0, pn: 0, np: 0, nn: 0, cells: 0 };
-        const where = cellImages(view);
-        for (let i = 0; i < where.length; i += 1) {
-            const k = where[i];
-            if (k < 0) continue;
-            q.cells += 1;
-            const pa = ga[k] !== null && a[i] > ga[k];
-            const pb = gb[k] !== null && b[i] > gb[k];
-            if (pa) { if (pb) q.pp += 1; else q.pn += 1; } else if (pb) q.np += 1; else q.nn += 1;
-        }
-        return q;
+        let any = false;
+        imgs.forEach((img) => {
+            const ga = gateOf(g, markerA, img);
+            const gb = gateOf(g, markerB, img);
+            const k = A.layout.place.get(img);
+            if (ga === null || gb === null || k === undefined) return;
+            any = true;
+            const to = A.layout.start[k + 1];
+            for (let i = A.layout.start[k]; i < to; i += 1) {
+                if (A.data[i] > ga) { if (B.data[i] > gb) q.pp += 1; else q.pn += 1; } else if (B.data[i] > gb) q.np += 1; else q.nn += 1;
+            }
+            q.cells += to - A.layout.start[k];
+        });
+        return any ? q : null;
     }
 
     /** The chosen quadrant's cells over every row of the working file. */
@@ -681,22 +914,36 @@ window.ScimapGate = (function () {
         const { g } = view;
         const a = view.vals[g.p.marker];
         const b = view.vals[g.p.markerB];
-        const shown = images(g);
-        const ga = shown.map((img) => gateOf(g, g.p.marker, img));
-        const gb = shown.map((img) => gateOf(g, g.p.markerB, img));
-        const where = cellImages(view);
-        const rows = new Uint8Array(where.length);
-        for (let i = 0; i < where.length; i += 1) {
-            const k = where[i];
-            if (k < 0) continue;
-            const key = (ga[k] !== null && a[i] > ga[k] ? "p" : "n") + (gb[k] !== null && b[i] > gb[k] ? "p" : "n");
-            if (key === which) rows[i] = 1;
+        const { code, list } = layoutOf(view);
+        const shown = new Set(looked(g));
+        const gate = (m) => list.map((i) => (shown.has(i.name) ? gateOf(g, m, i.name) : null));
+        const ga = gate(g.p.marker);
+        const gb = gate(g.p.markerB);
+        const rows = new Uint8Array(code.length);
+        for (let i = 0; i < code.length; i += 1) {
+            const k = code[i];
+            if (k < 0 || ga[k] === null || gb[k] === null) continue;
+            if ((a[i] > ga[k] ? "p" : "n") + (b[i] > gb[k] ? "p" : "n") === which) rows[i] = 1;
         }
         return rows;
     }
 
+    /** The images the two-marker plot shows: the one focused, else all. */
+    function looked(g) {
+        const all = images(g);
+        if (!g.p.focus || !all.includes(g.p.focus)) return all;
+        if (!g._looked || g._looked[0] !== g.p.focus) g._looked = [g.p.focus];
+        return g._looked;
+    }
+
+    /** The gate in force for `marker` over `imgs`: the middle one, and whether they differ. */
+    function level(g, marker, imgs) {
+        const vals = imgs.map((img) => gateOf(g, marker, img)).filter((v) => v !== null);
+        return { value: median(vals), n: vals.length, varies: vals.some((v) => !same(v, vals[0])) };
+    }
+
     function pct(part, whole) {
-        if (!whole || part === null) return "—";
+        if (!whole || part === null) return "–";
         const v = (100 * part) / whole;
         return v.toFixed(v < 10 ? 2 : 1) + "%";
     }
@@ -707,6 +954,8 @@ window.ScimapGate = (function () {
         return a >= 1000 ? v.toFixed(0) : a >= 100 ? v.toFixed(1) : a >= 1 ? v.toFixed(2) : v.toPrecision(3);
     }
 
+    const many = (k, word) => n(k) + " " + word + (k === 1 ? "" : "s");
+
     // -- the body ------------------------------------------------------------------
 
     function body(cell, ctx) {
@@ -716,10 +965,10 @@ window.ScimapGate = (function () {
         if (runId && runId !== g.seenRun) {
             g.seenRun = runId;
             g.setupKey = null;
-            const p = cell.params || {};
-            g.p.drafts = p.drafts && typeof p.drafts === "object" ? JSON.parse(JSON.stringify(p.drafts)) : {};
+            g.p.drafts = plain((cell.params || {}).drafts);
             g.undo = [];
             g.redo = [];
+            g.said = null;
             if (g.viewAfter) {
                 g.viewAfter = false;
                 setTimeout(() => openViewer({ g, cell, ctx, vals: {} }), 0);
@@ -776,195 +1025,162 @@ window.ScimapGate = (function () {
             }
         }
         // The step's id first (`cellOf`), then its data's own stamp: a subset rebuilt reads new values.
-        view.stamp = [view.cell.id, stamp, g.setup.data_stamp || ""].join("|");
+        g.stamp = [view.cell.id, stamp, g.setup.data_stamp || ""].join("|");
         paint(view);
     }
 
     function paint(view) {
         const { node, g } = view;
-        const keepScroll = view.refs.list ? view.refs.list.scrollTop : null;
-        // The plots' heights, held while the next ones draw: the step never
-        // shrinks and grows back, so the page does not jump under the pointer.
-        const keepHeight = {};
-        ["dist", "two"].forEach((k) => { if (view.refs[k] && view.refs[k].wrap) keepHeight[k] = view.refs[k].wrap.offsetHeight; });
+        const before = view.refs;
+        const scroll = { list: before.list ? before.list.scrollTop : 0, rows: before.rows ? before.rows.scrollTop : 0 };
+        g.view = view;
         node.innerHTML = "";
         view.refs = {};
-        node.append(top(view), bar(view));
-        // Notices a button opens (why a save is refused, an unsaved gate
-        // before the viewer, a layer switch): a row in the step, where the
-        // eye is, never a float that lands in a side panel.
-        view.refs.notice = h("div.sm-gate-notice-slot", { "aria-live": "polite" });
-        node.append(view.refs.notice);
         settle(view);
-        const conflict = conflicts(g);
-        if (conflict.length) node.append(conflictNote(view, conflict));
-        node.append(h("div.sm-gate-grid" + (g.p.markerB ? "" : ".is-one"), null, markerList(view), plotCard(view, "dist"),
-            g.p.markerB ? plotCard(view, "two") : null));
-        view.refs.strip = strip(view);
-        const acts = saveActs(view);
-        node.append(h("div.sm-gate-under", null, view.refs.strip, acts.edit));
-        if (images(g).length > 1) node.append(imageTable(view));
+        if (!g.p.marker) {
+            node.append(h("div.sm-gate-loading.sm-muted", null, "This data has no markers to gate."));
+            return;
+        }
+        // Notices a button opens (an unsaved gate before the viewer, a layer switch): a row in the step, where
+        // the eye is, never a float that lands in a side panel.
+        view.refs.notice = h("div.sm-gate-notice-slot", { "aria-live": "polite" });
+        node.append(header(view), view.refs.notice,
+            h("div.sm-gate-main", null, markerSide(view),
+                h("div.sm-gate-work", null, markerHead(view), h("div.sm-gate-cols", null, imageColumn(view), g.p.markerB ? pairColumn(view) : null))));
         view.refs.foot = h("div.sm-gate-foot", { hidden: true });
-        node.append(view.refs.foot);
-        // The step's footer, last (owner, 2026-12-06): saving is the Gate step's run.
-        node.append(acts.bar);
-        ["dist", "two"].forEach((k) => {
-            if (keepHeight[k] && view.refs[k] && !view.refs[k].div) view.refs[k].wrap.style.minHeight = keepHeight[k] + "px";
-        });
-        if (keepScroll !== null && view.refs.list) view.refs.list.scrollTop = keepScroll;
+        node.append(view.refs.foot, footer(view));
         keys(view);
+        update(view);
+        view.refs.list.scrollTop = scroll.list;
+        view.refs.rows.scrollTop = scroll.rows;
+        requestAnimationFrame(() => { if (view.refs.list) { revealActive(view); paintMarkers(view); paintRows(view); } });
         loadData(view);
+        drawPair(view);
     }
 
     async function loadData(view) {
         const { g } = view;
         const wanted = [g.p.marker, g.p.markerB].filter(Boolean);
         try {
-            const [ident, ...vals] = await Promise.all([identity(view.stamp),
-                ...wanted.map((m) => values(m, g.p.layer, g.p.log, view.stamp))]);
+            const [ident, ...vals] = await Promise.all([identity(g.stamp),
+                ...wanted.map((m) => values(m, g.p.layer, g.p.log, g.stamp))]);
             view.ident = ident;
+            view.vals = {};
             wanted.forEach((m, i) => { view.vals[m] = vals[i]; });
-            update(view);
-            if (g.p.autoGmm && g.setup) {
-                // The markers on screen first, then the rest in the background.
-                fetchGmm(view, wanted.filter((m) => unfilled(g, m))).catch(() => {});
-                autoGmm(view);
-            }
+            view.error = "";
         } catch (err) {
-            if (view.refs.dist) view.refs.dist.note.textContent = err.message;
+            view.error = err.message;
         }
+        if (view.refs.head) update(view);
     }
 
-    // -- top -------------------------------------------------------------------------
+    // -- the top: what is gated, and the two ways to gate -----------------------------
 
-    /** The step's first action, gating on the image, and one line of guidance. */
-    function top(view) {
-        const go = button("Gate on the image (preferred)", { kind: "primary", icon: "image", class: "sm-gate-go",
-            onclick: (e) => viewInViewer(view, e.currentTarget) });
-        // Guided analysis points at it (scimapGuide.js, `gate.viewer`).
-        go.setAttribute("data-guide", "gate.viewer");
-        return h("div.sm-gate-top", null, go,
-            h("p.sm-gate-guide", null, "Set a gate for every marker, ideally for each image. " +
-                "A marker left ungated is gated automatically by GMM (Gaussian mixture)."));
-    }
+    const SCOPES = [["none", "Only what is not set"], ["redo", "Everything except set by hand"], ["all", "Everything"]];
 
-    // -- bar -------------------------------------------------------------------------
-
-    /** A labelled field that opens a picker, and closes it on a second click. */
-    function picker(label, text, open, iconName) {
-        const f = UI().field({
-            label, text,
-            onOpen: (anchor) => {
-                if (UI().isOpen(anchor)) { UI().close(); return; }
-                open(anchor);
-            },
-        });
-        return h("span.sm-gate-pick", null, iconName ? icon(iconName, "xs") : null,
-            h("span.sm-gate-lab", null, label), f.node);
-    }
-
-    function bar(view) {
-        const { g, cell, ctx } = view;
-        const all = g.setup.images || [];
-        const chosen = images(g);
-        const parts = [];
-        parts.push(picker(all.length > 1 ? "Images" : "Image", chosen.length === 1 ? chosen[0] : chosen.length + " images",
-            (anchor) => UI().pickList(anchor, {
-                title: "Images", noun: "images", multiple: all.length > 1,
-                items: all.map((i) => ({ value: i.name, label: i.name })),
-                value: all.length > 1 ? chosen : chosen[0],
-                reanchor: () => view.node.querySelector('.sm-ui-field[aria-label="Images"], .sm-ui-field[aria-label="Image"]'),
-                onChange: (value) => {
-                    g.p.images = Array.isArray(value) ? value : [value];
-                    if (!g.p.images.length) g.p.images = firstOf(all);
-                    save(g, cell, ctx, ["images"]);
-                    paint(view);
-                },
-            }), "image"));
-        if (chosen.length > 1) {
-            const mode = UI().segmented({
-                label: "One gate for the images, or one each", value: g.p.mode,
-                choices: [{ value: "same", label: "Same for all" }, { value: "each", label: "Each image" }],
-                onChange: (v) => { g.p.mode = v; save(g, cell, ctx, ["mode"]); paint(view); },
-            });
-            parts.push(mode.node);
-        }
-        const layers = g.setup.layers || [];
-        const layerLabel = (name) => (layers.find((l) => l.name === name) || {}).label || name;
-        const values = picker("Values", layerLabel(g.p.layer), (anchor) => UI().pickList(anchor, {
-            title: "Values to gate on", noun: "layers",
-            items: layers.map((l) => ({ value: l.name, label: l.label + (l.hint ? " · " + l.hint : "") +
-                (l.savable === false ? " · explore only" : "") })),
-            value: g.p.layer,
-            onChange: (v) => changeLayer(view, anchor, v),
-        }), "layers");
-        // Values gates can't be saved from: said beside the control, and kept with it on a wrap.
-        parts.push(g.setup.savable ? values : h("span.sm-gate-values", null, values, exploreOnly(view)));
-        const logToggle = UI().toggle({ label: "Log", on: g.p.log, onChange: (on) => changeLog(view, on) });
-        // Values already log-scaled: Log is off and stays off (no log taken twice).
-        const preLogged = layerLogged(g, g.p.layer) && !g.p.log;
-        logToggle.node.disabled = preLogged;
-        parts.push(h("label.sm-gate-log" + (preLogged ? ".is-off" : ""), preLogged ? { "data-tooltip": "Already log-scaled" } : null,
-            logToggle.node, h("span", null, "Log")));
-        const gmmToggle = UI().toggle({ label: "Auto GMM", on: g.p.autoGmm, onChange: (on) => {
-            g.p.autoGmm = on;
-            save(g, cell, ctx, ["autoGmm"]);
-            if (on) autoGmm(view);
-            schedule(view);
+    function header(view) {
+        const { g } = view;
+        const r = view.refs;
+        r.headline = h("p.sm-gate-headline");
+        r.barHand = h("i.is-hand");
+        r.barAi = h("i.is-ai");
+        r.barAuto = h("i.is-auto");
+        r.legend = h("div.sm-gate-legend");
+        r.auto = button("Auto gate", { class: "sm-gate-big sm-gate-autobtn", onclick: () => {
+            const t = totals(g);
+            if (t.fill) autoGate(view, "none"); else autoMenu(view, r.autoMore);
         } });
-        parts.push(h("label.sm-gate-log", { "data-tooltip": "Propose a gate by GMM for every marker without one, ahead of you" },
-            gmmToggle.node, h("span", null, "GMM")));
-        // Every image's curve on the distribution in one switch; off goes back to the images picked before.
-        if (all.length > 1) {
-            const everyOn = chosen.length === all.length;
-            const allToggle = UI().toggle({ label: "All images", on: everyOn, onChange: (on) => {
-                if (on) {
-                    g.prevImages = chosen.slice();
-                    g.p.images = all.map((i) => i.name);
-                } else {
-                    const before = (g.prevImages || []).filter((name) => all.some((i) => i.name === name));
-                    g.p.images = before.length && before.length < all.length ? before : firstOf(all);
-                }
-                save(g, cell, ctx, ["images"]);
-                paint(view);
-            } });
-            parts.push(h("label.sm-gate-log", { "data-tooltip": "Overlay every image's distribution, one curve each" },
-                allToggle.node, h("span", null, "All images")));
-        }
-        return h("div.sm-gate-bar", null, parts);
+        r.autoMore = h("button.sm-btn.sm-gate-big.sm-gate-caret", { type: "button", "aria-haspopup": "menu", "aria-expanded": "false",
+            "aria-label": "Choose what to auto gate", onclick: (e) => autoMenu(view, e.currentTarget) }, icon("chevD", "xs"));
+        const viewer = button("Gate on the image", { icon: "image", class: "sm-gate-big", onclick: (e) => viewInViewer(view, e.currentTarget) });
+        // Guided analysis points at it (scimapGuide.js, `gate.viewer`).
+        viewer.setAttribute("data-guide", "gate.viewer");
+        r.say = h("div.sm-gate-say", { role: "status" });
+        r.head = h("div.sm-gate-top", null,
+            h("div.sm-gate-sum", null, r.headline, h("div.sm-gate-meter", { "aria-hidden": "true" }, r.barHand, r.barAi, r.barAuto), r.legend),
+            h("div.sm-gate-go", null, h("span.sm-gate-split", null, r.auto, r.autoMore), viewer), r.say);
+        return r.head;
     }
 
-    /** `edit`: undo, redo, reset and the Auto-saved tag, on the row of gates under the plots. `bar`: the step's
-     *  footer (`stepBar`), its primary Done, which applies every changed gate. */
-    function saveActs(view) {
-        const { g, cell, ctx } = view;
-        const C = window.ScimapCells;
-        const undo = iconAct("undo", "Undo  ⌘Z", () => undoRedo(view, "undo"));
-        const redo = iconAct("redo", "Redo  ⇧⌘Z", () => undoRedo(view, "redo"));
-        const reset = button("Reset", { icon: "refresh", class: "sm-gate-quiet sm-gate-squeeze", aria: "Reset", title: "Back to the viewer's gates",
-            onclick: () => {
-                if (!draftCount(g)) return;
-                pushUndo(g);
-                g.p.drafts = {};
-                commit(view);
-            } });
-        // A moved gate is kept with the step at once (the drafts): the tag says so, and Done applies every changed
-        // gate to the viewer and the steps after this one. No Save to look for (owner, 2026-12-10).
-        const auto = h("span.sm-gate-auto", { hidden: true,
-            "data-tooltip": "Your gate moves are kept as you make them. Done applies them to the viewer and the next steps." },
-        icon("check", "xs"), h("span", null, "Auto-saved"));
-        // Opened from Cell types' Edit gates (`back`): Done also folds this step and recomputes that one.
-        const back = ctx.local(cell.id).back || null;
-        const saveBtn = C.runButton("Done", () => done(view), { icon: "check" });
-        view.refs.undo = undo;
-        view.refs.redo = redo;
-        view.refs.reset = reset;
-        view.refs.save = saveBtn;
-        view.refs.auto = auto;
-        saveBtn.disabled = true;      // until update() has counted the drafts
-        return { edit: h("div.sm-gate-save", null, h("span.sm-gate-acts", null, undo, redo, reset), auto),
-            bar: C.stepBar(cell, ctx, { primary: saveBtn,
-                hint: back ? "Done applies your gates and recomputes the cell types" : "" }) };
+    /** What to auto gate, each with the gates it would set. */
+    function autoMenu(view, anchor) {
+        const { g } = view;
+        const t = totals(g);
+        const replaced = t.hand + t.ai;
+        const say = {
+            none: many(t.none, "gate") + ". Keeps every gate you have.",
+            redo: many(t.none + t.auto, "gate") + ". Fits the automatic ones again.",
+            all: many(t.all, "gate") + ". " + (replaced ? "Replaces " + n(replaced) + " set by hand" + (t.ai ? " or AI." : ".") : "None are set by hand."),
+        };
+        const off = { none: !t.fill, redo: !(t.none + t.auto), all: false };
+        const menu = h("div.sm-gate-menu", { role: "menu", "aria-label": "Auto gate" }, SCOPES.map(([id, label]) =>
+            h("button.sm-gate-item", { type: "button", role: "menuitem", disabled: off[id] ? true : null,
+                onclick: () => { UI().close(); autoGate(view, id); } }, h("b", null, label), h("span", null, say[id]))));
+        UI().float(anchor, menu, { width: 292, align: "end" });
+    }
+
+    const link = (label, onclick) => h("button.sm-gate-link", { type: "button", onclick }, label);
+
+    function paintHead(view) {
+        const { g } = view;
+        const r = view.refs;
+        const t = totals(g);
+        const run = g.run;
+        const left = t.markers - t.full;
+        const none = t.none === t.all;
+        r.headline.textContent = run && !run.one ? "Gating " + Math.min(run.n, run.k + 1) + " of " + many(run.n, "marker")
+            : left ? n(t.full) + " of " + many(t.markers, "marker") + " gated" : "All " + many(t.markers, "marker") + " gated";
+        const share = (v) => (t.all ? (100 * v) / t.all : 0) + "%";
+        r.barHand.style.width = share(t.hand);
+        r.barAi.style.width = share(t.ai);
+        r.barAuto.style.width = share(Math.min(t.all - t.hand - t.ai, t.auto + (run && !run.one ? (t.none * run.k) / run.n : 0)));
+        const key = (cls, k, word) => h("span", null, h("i.sm-gate-dot.is-" + cls, { "aria-hidden": "true" }), n(k) + " " + word);
+        r.legend.replaceChildren(key("hand", t.hand, (t.hand === 1 ? "gate" : "gates") + " by hand"),
+            ...(t.ai ? [key("ai", t.ai, "by AI")] : []), key("auto", t.auto, "automatic"), key("none", t.none, "not set"));
+        label(r.auto, t.fill ? "Auto gate " + (t.fill === t.markers && none ? "all " : "") + many(t.fill, "marker") : "Auto gate again");
+        r.auto.disabled = r.autoMore.disabled = Boolean(run);
+        // One dark button at a time: this one while a marker has no gate, then the footer's.
+        [r.auto, r.autoMore].forEach((b) => b.classList.toggle("sm-btn-primary", Boolean(t.fill)));
+        r.say.replaceChildren(...sentence(view, t, none).map((x) => (x instanceof Node ? x : h("span", null, x))));
+        return t;
+    }
+
+    function label(btn, text) {
+        const span = btn.querySelector("span:not(.sm-ic)");
+        if (span && span.textContent !== text) span.textContent = text;
+    }
+
+    /** The line under the buttons: what a press will do, or what the last one did. */
+    function sentence(view, t, none) {
+        const { g } = view;
+        const { run, said } = g;
+        const per = many(images(g).length, "image");
+        const check = t.check ? many(t.check, "gate") + " in " + many(t.checkMarkers, "marker") + " to check" : "";
+        if (view.error) return ["The cells could not be read: " + view.error, link("Try again", () => loadData(view))];
+        if (run) {
+            return [run.stop ? "Stopping after these markers…" : run.one ? "Fitting " + run.one + "…"
+                : "Fitting each marker in " + (images(g).length === 1 ? "the image" : "each of " + per) + ". You can stop and keep what is done.",
+            run.stop || run.one ? "" : link("Stop", () => { run.stop = true; paintHead(view); })];
+        }
+        if (said && said.text) return [said.text];
+        if (said) {
+            const out = [];
+            if (said.failed) out.push("Auto gate stopped: " + said.failed.replace(/\.$/, "") + ".");
+            const unfit = said.unfit ? many(said.unfit, "gate") + " could not be fitted (too few cells)." : "";
+            if (said.markers) {
+                out.push((said.one || many(said.markers, "marker")) + " gated in " + many(said.images, "image") + "." +
+                    (!said.one && t.hand + t.ai ? " " + many(t.hand + t.ai, "gate") + " set by hand" + (t.ai ? " or AI" : "") + (t.hand + t.ai === 1 ? " was" : " were") + " kept." : ""));
+                out.push(unfit || (check && !said.one ? check + "." : ""));
+                if (said.undo && said.undo === g.undo.length) out.push(link("Undo", () => undoRedo(view, "undo")));
+            } else if (!said.failed) out.push(unfit || "Nothing to change: these gates are what the fit gives.");
+            return out.filter(Boolean);
+        }
+        if (none) return ["Auto gate sets a gate for every marker in each image. Gating on the image is more accurate."];
+        if (t.fill) return ["Auto gate fills only what is not set. Gates you set by hand are kept."];
+        if (check) return [check + ": far from the same marker in the other images."];
+        const held = ((g.setup && g.setup.markers) || []).filter((m) => stat(g, m).none).length;
+        if (held) return [many(held, "marker") + (held === 1 ? " has" : " have") + " no gate: locked in the viewer, or too few cells to fit."];
+        return [changedMarkers(g).length ? "Every marker has a gate. Apply to use them." : "Every marker has a gate."];
     }
 
     function iconAct(name, label, onclick) {
@@ -990,9 +1206,8 @@ window.ScimapGate = (function () {
         slot.__anchor = anchor;
         anchor.setAttribute("aria-expanded", "true");
     }
-
     /** Values gates cannot be saved from, chosen on purpose: said quietly beside
-     *  Values (the reason as its tooltip), with the switch to values that can. */
+     *  the marker (the reason as its tooltip), with the switch to values that can. */
     function exploreOnly(view) {
         const { g } = view;
         const to = g.setup.switch;
@@ -1004,23 +1219,24 @@ window.ScimapGate = (function () {
             to ? h("button.sm-ui-link.sm-gate-switch", { type: "button", onclick: (e) => switchValues(view, e.currentTarget, to) },
                 "Use " + label) : null);
     }
-
     /** One click to values the gates can be saved from. */
     function switchValues(view, anchor, to) {
-        const { g, cell, ctx } = view;
-        const go = () => {
-            g.p.layer = to.layer;
-            g.p.log = Boolean(to.log);
-            g.logBefore = undefined;
-            g.p.drafts = {};
-            g.undo = [];
-            g.redo = [];
-            save(g, cell, ctx, ["layer", "log", "drafts"]);
-            g.setupKey = null;
-            load(view).catch((err) => failed(view, err));
-        };
+        const { g } = view;
+        const go = () => { g.logBefore = undefined; onValues(view, to.layer, Boolean(to.log)); };
         if (draftCount(g)) confirmPop(view, anchor, "Gates not applied yet are on " + g.p.layer + ". Switching drops them.", "Drop and switch", go);
         else go();
+    }
+
+    /** The step on other values: its unsaved gates were on the ones before, so they go. */
+    function onValues(view, layer, log) {
+        const { g, cell, ctx } = view;
+        Object.assign(g.p, { layer, log, drafts: {}, checked: {} });
+        g.undo = [];
+        g.redo = [];
+        g.said = null;
+        save(g, cell, ctx, ["layer", "log", "drafts", "checked"]);
+        g.setupKey = null;
+        load(view).catch((err) => failed(view, err));
     }
 
     function confirmPop(view, anchor, text, okLabel, ok) {
@@ -1038,24 +1254,19 @@ window.ScimapGate = (function () {
     }
 
     function changeLayer(view, anchor, v) {
-        const { g, cell, ctx } = view;
+        const { g } = view;
         if (v === g.p.layer) return;
         const go = () => {
-            g.p.layer = v;
-            g.p.drafts = {};
-            g.undo = [];
-            g.redo = [];
             // Onto log-scaled values Log turns off; back on others it is as it was.
+            let log = g.p.log;
             if (layerLogged(g, v)) {
-                if (g.logBefore === undefined) g.logBefore = g.p.log;
-                g.p.log = false;
+                if (g.logBefore === undefined) g.logBefore = log;
+                log = false;
             } else if (g.logBefore !== undefined) {
-                g.p.log = g.logBefore;
+                log = g.logBefore;
                 g.logBefore = undefined;
             }
-            save(g, cell, ctx, ["layer", "drafts", "log"]);
-            g.setupKey = null;
-            load(view).catch((err) => failed(view, err));
+            onValues(view, v, log);
         };
         if (draftCount(g)) {
             confirmPop(view, anchor, "Gates not applied yet are on " + g.p.layer + ". Switching drops them.", "Drop and switch", go);
@@ -1068,91 +1279,161 @@ window.ScimapGate = (function () {
     function changeLog(view, on) {
         const { g, cell, ctx } = view;
         const to = on ? (v) => Math.log1p(Math.max(v, 0)) : (v) => Math.expm1(v);
-        const convert = (drafts) => {
-            Object.values(drafts).forEach((per) => Object.values(per).forEach((d) => {
-                d.value = to(Number(d.value));
-                if (d.base !== null && d.base !== undefined) d.base = to(Number(d.base));
-            }));
-            return drafts;
-        };
-        g.p.drafts = convert(g.p.drafts);
-        g.undo = g.undo.map((s) => JSON.stringify(convert(JSON.parse(s))));
-        g.redo = g.redo.map((s) => JSON.stringify(convert(JSON.parse(s))));
+        const each = (table, fn) => Object.fromEntries(Object.entries(table || {}).map(([m, per]) =>
+            [m, Object.fromEntries(Object.entries(per).map(([img, d]) => [img, fn(d)]))]));
+        const convert = (s) => ({
+            drafts: each(s.drafts, (d) => Object.assign({}, d, { value: to(Number(d.value)) },
+                d.base !== null && d.base !== undefined ? { base: to(Number(d.base)) } : null)),
+            checked: each(s.checked, (v) => to(Number(v))),
+        });
+        Object.assign(g.p, convert(g.p));
+        g.undo = g.undo.map(convert);
+        g.redo = g.redo.map(convert);
         g.p.log = on;
-        save(g, cell, ctx, ["log", "drafts"]);
+        save(g, cell, ctx, ["log", "drafts", "checked"]);
         g.setupKey = null;
         load(view).catch((err) => failed(view, err));
     }
 
-    function undoRedo(view, which) {
-        const { g } = view;
-        const from = which === "undo" ? g.undo : g.redo;
-        const to = which === "undo" ? g.redo : g.undo;
-        if (!from.length) return;
-        to.push(snapshot(g));
-        g.p.drafts = JSON.parse(from.pop());
-        commit(view);
-    }
-
-    // -- markers ---------------------------------------------------------------------
-
-    function markerState(g, m, view) {
-        if (g.p.drafts[m] && Object.keys(g.p.drafts[m]).length) return "d";
-        const at = g.viewerAt[m];
-        if (at && Date.now() - at < 10 * 60 * 1000) return "v";
-        if (images(g).some((img) => stored(g, m, img) !== null)) return "g";
-        return g.p.autoGmm && view && proposal(view, m) ? "p" : "";
-    }
-
-    const STATE_WORDS = { d: "changed, not applied yet", v: "changed in the viewer", g: "gated",
-        p: "not gated; a GMM gate is proposed", "": "not gated" };
-
-    function markerTitle(g, m, st) {
-        return m + " · " + (locked(g, m) ? locked(g, m) + " in the viewer" : STATE_WORDS[st]) + "\nShift-click: the second marker";
-    }
-
-    function markerList(view) {
-        const { g } = view;
-        const markers = g.setup.markers || [];
-        const list = h("div.sm-gate-markers", { role: "listbox", "aria-label": "Markers" });
-        const rows = [];
-        const search = h("input.sm-gate-search-in", { type: "text", placeholder: "Search markers", "aria-label": "Search markers",
-            autocomplete: "off", spellcheck: "false",
-            oninput: () => {
-                const q = search.value.trim().toLowerCase();
-                rows.forEach(([m, row]) => { row.hidden = Boolean(q) && m.toLowerCase().indexOf(q) < 0; });
-            } });
-        markers.forEach((m) => {
-            const st = markerState(g, m, view);
-            const row = h("button.sm-gate-mk" + (m === g.p.marker ? ".is-x" : "") + (m === g.p.markerB ? ".is-y" : ""), {
-                type: "button", role: "option", "aria-selected": m === g.p.marker ? "true" : "false",
-                title: markerTitle(g, m, st),
-                onclick: (e) => (e.shiftKey ? pickY(view, m) : pickX(view, m)),
-            }, h("span.sm-gate-mk-name", null, m), locked(g, m) ? icon("lock", "xs") : null,
-            h("i.sm-gate-dot" + (st ? ".is-" + st : ""), { "aria-hidden": "true" }));
-            rows.push([m, row]);
-            list.append(row);
-        });
-        view.refs.list = list;
-        view.refs.markerRows = rows;
-        requestAnimationFrame(() => revealActive(view));
-        return h("div.sm-gate-side", null, h("label.sm-gate-search", null, icon("search", "xs"), search), list);
-    }
-
-    /** Scroll the marker list to the X marker when it is out of view (the list
-     *  takes the plots' height, so this runs again once they are drawn). */
-    function revealActive(view) {
-        const list = view.refs.list;
-        const on = list && list.querySelector(".is-x");
-        if (!on || !list.isConnected || !list.clientHeight) return;
-        const top = on.offsetTop - list.offsetTop;
-        // The least movement that shows it: a step to the next marker moves
-        // the list by one row, not to the middle.
-        const pad = 4;
-        if (top < list.scrollTop) list.scrollTop = Math.max(0, top - pad);
-        else if (top + on.offsetHeight > list.scrollTop + list.clientHeight) {
-            list.scrollTop = top + on.offsetHeight - list.clientHeight + pad;
+    /** What the gates are read on, and which images are in: the marker head's right end. */
+    function settings(view, anchor) {
+        const { g, cell, ctx } = view;
+        const all = (g.setup.images || []).map((i) => i.name);
+        const shown = images(g);
+        const layers = g.setup.layers || [];
+        const parts = [h("span.sm-gate-set-k", null, "Values"),
+            h("div.sm-gate-set-list", { role: "radiogroup", "aria-label": "Values" }, layers.map((l) =>
+                h("button.sm-gate-set-row", { type: "button", role: "radio", "aria-checked": l.name === g.p.layer ? "true" : "false",
+                    onclick: () => { UI().close(); changeLayer(view, anchor, l.name); } },
+                h("span", null, l.label), h("small", null, [l.hint, l.savable === false ? "explore only" : ""].filter(Boolean).join(" · ")),
+                l.name === g.p.layer ? icon("check", "xs") : null)))];
+        // Values already log-scaled: Log is off and stays off (no log taken twice).
+        const preLogged = layerLogged(g, g.p.layer) && !g.p.log;
+        const log = UI().toggle({ label: "Log", on: g.p.log, disabled: preLogged ? "Already log-scaled" : null,
+            onChange: (on) => { UI().close(); changeLog(view, on); } });
+        parts.push(h("label.sm-gate-set-line", null, h("span", null, "Log", h("small", null, preLogged ? "already log-scaled" : "log(value + 1)")), log.node));
+        if (all.length > 1) {
+            parts.push(h("div.sm-gate-set-line", null, h("span", null, "Images"),
+                button(shown.length === all.length ? "All " + all.length : shown.length + " of " + all.length, { onclick: () => {
+                    UI().close();
+                    UI().pickList(anchor, { title: "Images", noun: "images", multiple: true, items: all, value: shown,
+                        reanchor: () => view.refs.set,
+                        onChange: (v) => {
+                            g.p.shown = v.length && v.length < all.length ? v : null;
+                            g.sel = new Set();
+                            g.tick += 1;
+                            save(g, cell, ctx, ["shown"]);
+                            update(view);
+                            drawPair(view);
+                        } });
+                } })));
         }
+        const k = draftCount(g);
+        if (k) {
+            parts.push(h("div.sm-gate-set-line", null, h("span", null, "Not applied yet"),
+                button("Discard " + many(k, "change"), { onclick: () => { UI().close(); act(view, () => { g.p.drafts = {}; }); } })));
+        }
+        UI().float(anchor, h("div.sm-gate-set", { role: "dialog", "aria-label": "Gate settings" }, parts), { width: 280, align: "end" });
+    }
+
+    // -- the markers -----------------------------------------------------------------
+
+    const MARKER_H = 28;
+    const KINDS = { hand: "Set by hand", auto: "Some or all automatic", part: "Set in some images", none: "Not set" };
+
+    function markerSide(view) {
+        const { g } = view;
+        const r = view.refs;
+        const big = images(g).length >= 8;
+        if (!big && g.tab === "check") g.tab = "all";
+        const tabs = UI().segmented({ label: "Show markers", value: g.tab, className: "sm-gate-tabs",
+            choices: [{ value: "all", label: "All" }, { value: "auto", label: "Auto", tip: "Markers with an automatic gate" },
+                ...(big ? [{ value: "check", label: "Check", tip: "Markers with a gate far from the other images'" }] : []),
+                { value: "none", label: "None", tip: "Markers with an image not gated" }],
+            onChange: (v) => { g.tab = v; g.tabHeld = null; r.list.scrollTop = 0; paintMarkers(view); } });
+        r.search = h("input.sm-gate-search-in", { type: "text", placeholder: "Search markers", "aria-label": "Search markers",
+            autocomplete: "off", spellcheck: "false",
+            oninput: () => { g.q = r.search.value; r.list.scrollTop = 0; paintMarkers(view); } });
+        r.search.value = g.q;
+        r.listSay = h("span.sm-gate-list-say");
+        r.markerRows = new Map();
+        r.list = h("div.sm-gate-markers", { role: "listbox", "aria-label": "Markers", onscroll: () => paintMarkers(view) });
+        return h("div.sm-gate-side", null, tabs.node, h("label.sm-gate-search", null, icon("search", "xs"), r.search), r.listSay,
+            h("div.sm-gate-list", null, r.list));
+    }
+
+    /** The markers the tab and the search leave, in panel order. The marker opened from a tab stays in it. */
+    function seen(g) {
+        const q = g.q.trim().toLowerCase();
+        const has = { all: () => true, auto: (s) => s.auto > 0, check: (s) => s.check.size > 0, none: (s) => s.none > 0 }[g.tab] || (() => true);
+        return ((g.setup && g.setup.markers) || []).filter((m) => (!q || m.toLowerCase().includes(q)) &&
+            (g.tab === "all" || m === g.tabHeld || has(stat(g, m))));
+    }
+
+    /** Rows `[from, to)` of `total` at `height` px that `box` shows, a few more each side. */
+    function windowed(box, total, height, extra) {
+        const shown = Math.ceil((box.clientHeight || 400) / height);
+        const from = Math.max(0, Math.min(Math.floor(box.scrollTop / height) - extra, total - shown - 2 * extra));
+        return [from, Math.min(total, from + shown + 2 * extra)];
+    }
+
+    /** Only the rows in view are in the page; the padding keeps the scroll bar's length. */
+    function fillWindow(box, nodes, from, to, total, height) {
+        const top = h("div", { "aria-hidden": "true", style: { height: from * height + "px" } });
+        const end = h("div", { "aria-hidden": "true", style: { height: (total - to) * height + "px" } });
+        const now = [...box.children].slice(1, -1);
+        if (now.length === nodes.length && now.every((x, i) => x === nodes[i])) {
+            box.firstChild.style.height = top.style.height;
+            box.lastChild.style.height = end.style.height;
+            return;
+        }
+        const keepAt = box.scrollTop;
+        box.replaceChildren(top, ...nodes, end);
+        if (box.scrollTop !== keepAt) box.scrollTop = keepAt;
+    }
+
+    function paintMarkers(view) {
+        const { g } = view;
+        const r = view.refs;
+        const list = seen(g);
+        r.listSay.textContent = list.length ? many(list.length, "marker") : "No markers here";
+        const [from, to] = windowed(r.list, list.length, MARKER_H, 6);
+        const all = images(g).length;
+        fillWindow(r.list, list.slice(from, to).map((m) => {
+            let row = r.markerRows.get(m);
+            if (!row) {
+                const tag = h("span.sm-gate-tag");
+                const dot = h("i.sm-gate-dot");
+                row = h("button.sm-gate-mk", { type: "button", role: "option", tabindex: "-1",
+                    onclick: (e) => (e.shiftKey ? pickY(view, m) : pickX(view, m)) },
+                h("span.sm-gate-mk-name", null, called(g, m)), locked(g, m) ? icon("lock", "xs") : null, tag, dot);
+                row.fill = () => {
+                    const s = stat(g, m);
+                    const k = s.check.size;
+                    row.classList.toggle("is-x", m === g.p.marker);
+                    row.setAttribute("aria-selected", m === g.p.marker ? "true" : "false");
+                    tag.textContent = k ? String(k) : s.kind === "part" && all > 1 ? all - s.none + "/" + all : "";
+                    tag.classList.toggle("is-check", k > 0);
+                    dot.className = "sm-gate-dot is-" + s.kind;
+                    row.title = m + " · " + (locked(g, m) ? "locked in the viewer" : KINDS[s.kind]) +
+                        (k ? " · " + many(k, "gate") + " to check" : "") + "\nShift-click: the second marker";
+                };
+                r.markerRows.set(m, row);
+            }
+            row.fill();
+            return row;
+        }), from, to, list.length, MARKER_H);
+    }
+
+    /** The marker open scrolled into view, by the least movement. */
+    function revealActive(view) {
+        const { g } = view;
+        const box = view.refs.list;
+        const at = seen(g).indexOf(g.p.marker);
+        if (!box || at < 0 || !box.clientHeight) return;
+        const top = at * MARKER_H;
+        if (top < box.scrollTop) box.scrollTop = Math.max(0, top - 4);
+        else if (top + MARKER_H > box.scrollTop + box.clientHeight) box.scrollTop = top + MARKER_H - box.clientHeight + 4;
     }
 
     function pickX(view, m) {
@@ -1162,20 +1443,20 @@ window.ScimapGate = (function () {
         g.p.marker = m;
         g.p.markerB = followB(g.setup, g.p);
         g.p.quadrant = null;
+        g.tabHeld = m;
         save(g, cell, ctx, ["marker", "markerB", "markerBHand", "quadrant"]);
-        navigate(view, true);
+        navigate(view);
     }
 
     function pickY(view, m) {
         const { g, cell, ctx } = view;
         if (!m || m === g.p.markerB) return;
-        const xMoved = m === g.p.marker;
-        if (xMoved) g.p.marker = g.p.markerB;
+        if (m === g.p.marker) g.p.marker = g.p.markerB;
         g.p.markerB = m;
         g.p.markerBHand = true;
         g.p.quadrant = null;
         save(g, cell, ctx, ["marker", "markerB", "markerBHand", "quadrant"]);
-        navigate(view, xMoved);
+        navigate(view);
     }
 
     /** The marker graph's partners for `m` that are on the panel, best first (SCIMAP Pro's
@@ -1229,15 +1510,12 @@ window.ScimapGate = (function () {
             .concat(rest.filter((v) => !first.includes(v)).map((v) => ({ value: v, label: v, group: "Other markers" })));
     }
 
-    /** The next marker (by `step`) in list order, skipping `skip`. */
-    function neighbour(g, from, step, skip) {
-        const markers = g.setup.markers || [];
-        let i = markers.indexOf(from);
-        for (let k = 0; k < markers.length; k += 1) {
-            i = (i + step + markers.length) % markers.length;
-            if (markers[i] !== skip) return markers[i];
-        }
-        return from;
+    /** The next marker (by `step`) in the list as it is filtered. */
+    function neighbour(g, from, step) {
+        const listed = seen(g);
+        const list = listed.length ? listed : g.setup.markers || [];
+        const at = list.indexOf(from);
+        return list[((at < 0 && step < 0 ? 0 : at) + step + list.length) % list.length] || from;
     }
 
     function swap(view) {
@@ -1246,39 +1524,448 @@ window.ScimapGate = (function () {
         [g.p.marker, g.p.markerB] = [g.p.markerB, g.p.marker];
         g.p.quadrant = null;
         save(g, cell, ctx, ["marker", "markerB", "quadrant"]);
-        navigate(view, true);
+        navigate(view);
     }
 
-    // -- plots -----------------------------------------------------------------------
-
-    function chevrons(view, which, label) {
+    /** Another marker or second marker: the lists stay, their rows and the plot follow. */
+    function navigate(view) {
         const { g } = view;
-        const move = (step) => (which === "x"
-            ? pickX(view, neighbour(g, g.p.marker, step, g.p.markerB))
-            : pickY(view, neighbour(g, g.p.markerB, step, g.p.marker)));
-        return h("span.sm-gate-nav", null,
-            h("button.sm-gate-chev", { type: "button", "aria-label": "Previous " + label, "data-tooltip": "Previous " + label,
-                onclick: () => move(-1) }, icon("chevL", "xs")),
-            h("button.sm-gate-chev", { type: "button", "aria-label": "Next " + label, "data-tooltip": "Next " + label,
-                onclick: () => move(1) }, icon("chevR", "xs")));
+        if (!view.refs.head || Boolean(view.refs.two) !== Boolean(g.p.markerB)) { paint(view); return; }
+        g.tick += 1;
+        g.said = null;
+        view.refs.rows.scrollTop = 0;
+        update(view);
+        revealActive(view);
+        paintMarkers(view);
+        loadData(view);
+        drawPair(view);
     }
 
-    function plotCard(view, which) {
-        const head = h("div.sm-gate-ph");
+    // -- the marker open: every image, one row each ------------------------------------
+
+    function markerHead(view) {
+        const { g } = view;
+        const r = view.refs;
+        r.name = h("b.sm-gate-name");
+        r.state = h("span.sm-gate-state");
+        r.lock = h("span", { hidden: true, "data-tooltip": "Unlock it in the viewer to change its gate" }, icon("lock", "xs"));
+        const step = (d, name, word) => h("button.sm-gate-chev", { type: "button", "aria-label": word, "data-tooltip": word + (d < 0 ? "  ↑" : "  ↓"),
+            onclick: () => pickX(view, neighbour(g, g.p.marker, d)) }, icon(name, "xs"));
+        r.set = h("button.sm-gate-setbtn", { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false",
+            "data-tooltip": "What the gates are read on", onclick: (e) => settings(view, e.currentTarget) },
+        h("span", null, g.setup.scale_label || g.p.layer || "Values"), icon("sliders", "xs"));
+        return h("div.sm-gate-mhead", null, h("i.sm-gate-swatch.is-x", { "aria-hidden": "true" }), r.name, r.lock,
+            h("span.sm-gate-nav", null, step(-1, "chevL", "Previous marker"), step(1, "chevR", "Next marker")), r.state, h("span.sm-spacer"),
+            g.setup.savable ? null : exploreOnly(view), r.set);
+    }
+
+    const ROW_H = 41;
+    const FILTERS = [["all", "All"], ["check", "To check"], ["hand", "By hand"], ["auto", "Automatic"], ["none", "Not set"]];
+    const SORTS = [["check", "To check first"], ["name", "Name"], ["gate", "Highest gate"], ["pos", "Most positive"]];
+
+    /** A field that picks one of a few choices. */
+    function choice(name, choices, get, set) {
+        const word = () => choices.find(([v]) => v === get())[1];
+        const f = UI().field({ label: name, text: word(), onOpen: (anchor) => {
+            if (UI().isOpen(anchor)) { UI().close(); return; }
+            UI().pickList(anchor, { title: name, noun: "choices", search: false, items: choices.map(([value, l]) => ({ value, label: l })),
+                value: get(), onChange: (v) => { set(v); f.set(word()); } });
+        } });
+        return f.node;
+    }
+
+    function imageColumn(view) {
+        const { g } = view;
+        const r = view.refs;
+        const redo = () => { g.tick += 1; r.rows.scrollTop = 0; paintImages(view); };
+        r.scope = h("b");
+        r.unpick = link("Deselect", () => { g.sel = new Set(); update(view); });
+        r.acts = h("span.sm-gate-acts");
+        r.all = h("input", { type: "checkbox", "aria-label": "Select the images shown", title: "Select the images shown", onchange: () => {
+            const next = new Set(g.sel);
+            order(view).forEach((img) => (r.all.checked ? next.add(img) : next.delete(img)));
+            g.sel = next;
+            update(view);
+        } });
+        r.hint = h("span");
+        const many8 = images(g).length > 8;
+        r.pool = pooledRow(view);
+        r.rowOf = new Map();
+        r.rows = h("div.sm-gate-rows" + (many8 ? "" : ".is-few"), { onscroll: () => paintRows(view) });
+        r.ticks = h("div.sm-gate-ticks", { "aria-hidden": "true" });
+        const find = many8 ? h("input.sm-gate-find", { type: "text", "aria-label": "Search images", autocomplete: "off", spellcheck: "false",
+            placeholder: "Search " + n(images(g).length) + " images", oninput: () => { g.iq = find.value; redo(); } }) : null;
+        if (find) find.value = g.iq; else { g.iq = ""; g.only = "all"; }
+        return h("div.sm-gate-images" + (images(g).some((i) => i.length > 12) ? ".is-long" : ""), { "data-guide": "gate.plot:dist" },
+            h("div.sm-gate-line1", null, r.scope, r.unpick, h("span.sm-spacer"), r.acts),
+            h("div.sm-gate-r.sm-gate-cap", null, r.all, h("span"), r.hint, h("b", null, "Gate"), h("b", null, "Positive")),
+            r.pool,
+            many8 ? h("div.sm-gate-tools", null, find,
+                choice("Show images", FILTERS, () => g.only, (v) => { g.only = v; redo(); }),
+                choice("Sort images", SORTS, () => g.sort, (v) => { g.sort = v; redo(); })) : null,
+            r.rows, h("div.sm-gate-r.sm-gate-axis", { "aria-hidden": "true" }, h("span"), h("span"), r.ticks, h("span"), h("span")),
+            g.setup.shares ? h("p.sm-gate-small", null, g.setup.shares) : null);
+    }
+
+    /** The images listed, in order. Kept while a gate moves, so a row never leaves from under the pointer. */
+    function order(view) {
+        const { g } = view;
+        const imgs = images(g);
+        const ready = Boolean(grouped(view, g.p.marker));
+        const key = [g.p.marker, g.iq, g.only, g.sort, g.tick, g.sort === "pos" ? ready : ""].join("\u0001");
+        if (view.order && view.order.key === key && view.order.imgs === imgs) return view.order.out;
+        const m = g.p.marker;
+        const s = stat(g, m);
+        const q = g.iq.trim().toLowerCase();
+        const keepIt = { all: () => true, check: (i) => s.check.has(i), hand: (i) => ["hand", "ai"].includes(setBy(g, m, i)),
+            auto: (i) => setBy(g, m, i) === "auto", none: (i) => setBy(g, m, i) === null }[g.only];
+        const out = imgs.filter((i) => (!q || i.toLowerCase().includes(q)) && keepIt(i));
+        const by = (f) => { const at = new Map(out.map((i) => [i, f(i)])); out.sort((a, b) => at.get(b) - at.get(a)); };
+        if (g.sort === "check") by((i) => (s.check.has(i) ? 1 : 0));
+        else if (g.sort === "name" && imgs.length > 8) out.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        else if (g.sort === "gate") by((i) => { const v = gateOf(g, m, i); return v === null ? -Infinity : v; });
+        else if (g.sort === "pos" && ready) {
+            const c = count(view, m);
+            by((i) => (c.per[i].positive === null ? -1 : c.per[i].positive / Math.max(1, c.per[i].cells)));
+        }
+        view.order = { key, imgs, out };
+        return out;
+    }
+
+    /** A histogram with its gate line. `imgs()`: the images it moves, together when several; `own`: its path's key. */
+    function histogram(view, imgs, own, says) {
+        const { g } = view;
+        const svg = (cls) => {
+            const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            s.setAttribute("viewBox", "0 0 100 40");
+            s.setAttribute("preserveAspectRatio", "none");
+            s.setAttribute("class", cls);
+            s.setAttribute("aria-hidden", "true");
+            const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            s.append(p);
+            return [s, p];
+        };
+        const [base, basePath] = svg("sm-gate-h");
+        const [pos, posPath] = svg("sm-gate-h is-pos");
+        const line = h("span.sm-gate-bar", { role: "slider", tabindex: "0" }, h("i"));
+        const node = h("div.sm-gate-hist", null, base, pos, line);
+        const range = () => { const G = grouped(view, g.p.marker); return G && G.range; };
+        const at = (e) => {
+            const box = node.getBoundingClientRect();
+            const [lo, hi] = range();
+            const vals = view.vals[g.p.marker];
+            const v = lo + (Math.max(0, Math.min(1, (e.clientX - box.left) / box.width))) * (hi - lo);
+            return Number(Math.max(vals.min, v).toPrecision(5));
+        };
+        node.addEventListener("pointerdown", (e) => {
+            const m = g.p.marker;
+            if (e.button !== 0 || locked(g, m) || !range() || g.run) return;
+            const now = level(g, m, imgs());
+            const onLine = line.contains(e.target);
+            if (now.value !== null && !onLine) return;      // a click beside the line changes nothing
+            e.preventDefault();
+            const start = now.value === null ? () => undefined : ((from) => (img) => from.get(img))(new Map(targets(g, imgs()).map((i) => [i, gateOf(g, m, i)])));
+            const shift = onLine ? at(e) - now.value : 0;
+            move(view, node, e, now.value === null, (ev) => {
+                const v = at(ev) - shift;
+                setGate(view, m, imgs(), (img) => {
+                    if (now.value === null) return v;
+                    const was = start(img);
+                    return was === null ? undefined : now.varies ? was + v - now.value : v;
+                });
+            });
+        });
+        line.addEventListener("keydown", (e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            e.preventDefault();
+            e.stopPropagation();
+            nudge(view, g.p.marker, imgs(), e.key === "ArrowRight" ? 1 : -1, e.shiftKey);
+        });
+        node.fill = (value) => {
+            const G = grouped(view, g.p.marker);
+            node.classList.toggle("is-wait", !G);
+            node.classList.toggle("is-unset", value === null && !locked(g, g.p.marker));
+            node.classList.toggle("is-locked", Boolean(locked(g, g.p.marker)));
+            line.hidden = pos.style.display = "";
+            if (!G || !G.range) { line.hidden = true; pos.style.display = "none"; return; }
+            const list = imgs();
+            const d = shape(G, list, own || (picked(g) ? "picked" : "all"));
+            if (basePath.getAttribute("d") !== d) { basePath.setAttribute("d", d); posPath.setAttribute("d", d); }
+            line.hidden = value === null;
+            pos.style.display = value === null ? "none" : "";
+            if (value === null) return;
+            const x = Math.max(0, Math.min(100, (100 * (value - G.range[0])) / (G.range[1] - G.range[0])));
+            line.style.left = x + "%";
+            pos.style.clipPath = "inset(0 0 0 " + x + "%)";
+            line.setAttribute("aria-label", says());
+            line.setAttribute("aria-valuemin", fmt(G.range[0]));
+            line.setAttribute("aria-valuemax", fmt(G.range[1]));
+            line.setAttribute("aria-valuenow", fmt(value));
+        };
+        return node;
+    }
+
+    /** A drag from `e` on `node`: `to(event)` sets the gates, one undo step for the whole move. A press that does
+     *  not move changes nothing, unless it sets a first gate (`now`). */
+    function move(view, node, e, now, to) {
+        const { g } = view;
+        let moved = false;
+        const go = (ev) => {
+            if (!moved) {
+                if (!now && Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) < 2) return;
+                moved = true;
+                g.live = true;
+                pushUndo(g);
+                node.classList.add("is-dragging");
+            }
+            to(ev);
+            schedule(view);
+        };
+        const up = () => {
+            node.removeEventListener("pointermove", go);
+            node.removeEventListener("pointerup", up);
+            node.removeEventListener("pointercancel", up);
+            node.classList.remove("is-dragging");
+            g.live = false;
+            if (moved) commit(view);
+        };
+        try { node.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is gone already */ }
+        node.addEventListener("pointermove", go);
+        node.addEventListener("pointerup", up);
+        node.addEventListener("pointercancel", up);
+        if (now) go(e);
+    }
+
+    function positiveCell() {
+        const share = h("b");
+        const cells = h("small");
+        const node = h("span.sm-gate-num", null, share, cells);
+        node.fill = (c) => {
+            share.textContent = c && c.positive !== null ? pct(c.positive, c.cells) : "–";
+            cells.textContent = c && c.positive !== null ? n(c.positive) : "";
+        };
+        return node;
+    }
+
+    /** The top row: the images together, a tick under the histogram for each one's gate. */
+    function pooledRow(view) {
+        const { g } = view;
+        const list = () => scope(g);
+        const name = h("button.sm-gate-who", { type: "button", "data-tooltip": "Show in the two-marker plot", onclick: () => focusOn(view, null) }, h("b"));
+        const hist = histogram(view, list, null, () => g.p.marker + " gate, " + (picked(g) ? "the selected images" : "all images") + " together");
+        const rug = h("div.sm-gate-rug", { "aria-hidden": "true" });
+        const value = h("b.sm-gate-mono");
+        const mid = h("small");
+        const pos = positiveCell();
+        const node = h("div.sm-gate-r.sm-gate-pool", null, h("span"), name, h("div.sm-gate-poolh", null, hist, rug), h("span.sm-gate-num", null, value, mid), pos);
+        node.fill = (rough) => {
+            const m = g.p.marker;
+            const now = level(g, m, list());
+            const G = grouped(view, m);
+            name.firstChild.textContent = picked(g) ? "Selected" : images(g).length > 1 ? "Pooled" : images(g)[0];
+            name.setAttribute("aria-pressed", g.p.focus ? "false" : "true");
+            node.classList.toggle("is-on", !g.p.focus);
+            hist.fill(now.value);
+            value.textContent = now.value === null ? "–" : fmt(now.value);
+            mid.textContent = now.n > 1 && now.varies ? "median" : "";
+            pos.fill(count(view, m, list(), rough));
+            const many1 = list().length > 1 && G && G.range;
+            rug.hidden = !many1;
+            if (!many1) return;
+            const { check } = stat(g, m);
+            const marks = (imgs) => imgs.map((img) => gateOf(g, m, img)).filter((v) => v !== null)
+                .map((v) => (Math.max(0, Math.min(1000, (1000 * (v - G.range[0])) / (G.range[1] - G.range[0])))).toFixed(1));
+            const path = (xs, a, b) => (xs.length ? xs.map((x) => "M" + x + " " + a + "V" + b).join("") : "M0 0");
+            rug.innerHTML = '<svg viewBox="0 0 1000 10" preserveAspectRatio="none"><path class="is-all" d="' +
+                path(marks(list().filter((i) => !check.has(i))), 2, 8) + '" stroke-opacity="' + (list().length > 60 ? 0.35 : 0.9) + '"/><path class="is-check" d="' +
+                path(marks(list().filter((i) => check.has(i))), 0, 10) + '"/></svg>';
+        };
+        return node;
+    }
+
+    const HOW = { hand: "By hand", ai: "By AI", auto: "Automatic" };
+
+    /** An image's or a marker's name for a narrow place: what tells it from the others stays in view. */
+    function called(g, name) {
+        const list = (g.setup && g.setup.images) || [];
+        if (!g._cuts || g._cuts.of !== list) {
+            g._cuts = { of: list, at: Object.assign(UI().apart((g.setup.markers || [])), UI().apart(list.map((i) => i.name))) };
+        }
+        return UI().nameParts(name, g._cuts.at[name] || 0);
+    }
+
+    function imageRow(view, img) {
+        const { g } = view;
+        const only = [img];
+        const tick = h("input", { type: "checkbox", "aria-label": "Select " + img, onchange: () => {
+            const next = new Set(g.sel);
+            if (tick.checked) next.add(img); else next.delete(img);
+            g.sel = next;
+            update(view);
+        } });
+        const how = h("small");
+        const who = h("button.sm-gate-who", { type: "button", "data-tooltip": img + " · Show in the two-marker plot",
+            onclick: () => focusOn(view, g.p.focus === img ? null : img) }, called(g, img), how);
+        const hist = histogram(view, () => only, "i:" + img, () => g.p.marker + " gate in " + img);
+        const input = h("input.sm-gate-input", { type: "text", inputmode: "decimal", spellcheck: "false", autocomplete: "off", placeholder: "–" });
+        const now = () => gateOf(g, g.p.marker, img);
+        input.addEventListener("change", () => {
+            const text = String(input.value).trim().replace(",", ".");
+            const v = text === "" ? null : Number(text);
+            const was = now();
+            if ((v !== null && !Number.isFinite(v)) || v === was || (v !== null && was !== null && text === fmt(was))) { input.value = fmt(was); return; }
+            pushUndo(g);
+            setGate(view, g.p.marker, only, () => v);
+            commit(view);
+        });
+        input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") { e.preventDefault(); input.blur(); return; }
+            if (e.key === "Escape") { input.value = fmt(now()); input.blur(); return; }
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                e.preventDefault();
+                nudge(view, g.p.marker, only, e.key === "ArrowUp" ? 1 : -1, e.shiftKey);
+                input.value = fmt(now());
+            }
+        });
+        const pos = positiveCell();
+        const node = h("div.sm-gate-r.sm-gate-row", null, tick, who, hist, input, pos);
+        node.fill = (rough) => {
+            const m = g.p.marker;
+            const value = now();
+            const by = setBy(g, m, img);
+            const flagged = stat(g, m).check.has(img);
+            const d = draft(g, m, img);
+            tick.checked = g.sel.has(img);
+            node.classList.toggle("is-on", g.p.focus === img);
+            node.classList.toggle("is-sel", g.sel.has(img));
+            who.setAttribute("aria-pressed", g.p.focus === img ? "true" : "false");
+            how.textContent = flagged ? "Check" : by ? HOW[by] : "Not set";
+            how.classList.toggle("is-check", flagged);
+            hist.fill(value);
+            if (document.activeElement !== input) input.value = value === null ? "" : fmt(value);
+            input.disabled = Boolean(locked(g, m));
+            input.setAttribute("aria-label", m + " gate in " + img);
+            input.classList.toggle("is-changed", Boolean(d));
+            input.title = d ? "Not applied yet. In the viewer: " + (stored(g, m, img) === null ? "none" : fmt(stored(g, m, img))) : "";
+            const c = count(view, m, only, rough);
+            pos.fill(c && c.per[img]);
+        };
+        return node;
+    }
+
+    function paintRows(view, rough) {
+        const r = view.refs;
+        const list = order(view);
+        const [from, to] = r.rows.classList.contains("is-few") ? [0, list.length] : windowed(r.rows, list.length, ROW_H, 4);
+        const nodes = list.slice(from, to).map((img) => {
+            if (!r.rowOf.has(img)) r.rowOf.set(img, imageRow(view, img));
+            const row = r.rowOf.get(img);
+            row.fill(rough);
+            return row;
+        });
+        if (!list.length) { r.rows.replaceChildren(h("p.sm-gate-none", null, "No images here.")); return; }
+        fillWindow(r.rows, nodes, from, to, list.length, ROW_H);
+    }
+
+    /** The row of actions over the images: on the ones ticked, else all. */
+    function actions(view) {
+        const { g } = view;
+        const m = g.p.marker;
+        const list = scope(g);
+        const s = stat(g, m);
+        const flagged = list.filter((i) => s.check.has(i));
+        const now = level(g, m, list);
+        const held = Boolean(locked(g, m)) || Boolean(g.run);
+        const by = list.some((i) => ["hand", "ai"].includes(setBy(g, m, i)));
+        const one = list.length === 1;
+        const make = (text, tip, off, go) => { const b = button(text, { onclick: go }); b.disabled = off; b.setAttribute("data-tooltip", tip); return b; };
+        return [flagged.length ? make("Looks right", "Keep " + many(flagged.length, "gate") + " as they are and clear the mark", held, () => act(view, () => {
+            const mine = Object.assign({}, g.p.checked[m]);
+            flagged.forEach((i) => { mine[i] = gateOf(g, m, i); });
+            g.p.checked = Object.assign({}, g.p.checked, { [m]: mine });
+        })) : null,
+        make("Auto gate", "Fit " + m + " in " + (one ? "this image" : "these images") + (by ? ", replacing gates set by hand" : ""), held,
+            () => autoGate(view, "all", { markers: [m], images: list })),
+        one ? null : make("Same gate", "Give these images one gate, their median", held || now.value === null || (!now.varies && now.n === list.length),
+            () => act(view, () => setGate(view, m, list, () => now.value))),
+        make("Clear", "Remove the " + m + " gate in " + (one ? "this image" : "these images"), held || now.value === null,
+            () => act(view, () => setGate(view, m, list, () => null)))].filter(Boolean);
+    }
+
+    /** Round numbers across a range. */
+    function ticksOf([lo, hi]) {
+        const raw = (hi - lo) / (hi >= 100 ? 3 : 5);      // long numbers need more room each
+        const ten = Math.pow(10, Math.floor(Math.log10(raw)));
+        const step = [1, 2, 5, 10].map((k) => k * ten).find((k) => k >= raw) || ten * 10;
+        const out = [];
+        for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(Number(v.toPrecision(8)));
+        return out;
+    }
+
+    function paintImages(view, rough) {
+        const { g } = view;
+        const r = view.refs;
+        const m = g.p.marker;
+        const s = stat(g, m);
+        const list = scope(g);
+        const all = (g.setup.images || []).length;
+        const now = level(g, m, list);
+        r.name.textContent = m;
+        r.lock.hidden = !locked(g, m);
+        r.state.textContent = locked(g, m) ? "Locked in the viewer" : [s.hand && n(s.hand) + " by hand", s.ai && n(s.ai) + " by AI",
+            s.auto && n(s.auto) + " automatic", s.none && n(s.none) + " not set"].filter(Boolean).join(" · ");
+        const inn = images(g).length;
+        r.scope.textContent = picked(g) ? many(list.length, "image") + " selected" : inn < all ? n(inn) + " of " + many(all, "image")
+            : inn > 1 ? "All " + many(inn, "image") : "1 image";
+        r.unpick.hidden = !picked(g);
+        if (!rough && !g.live) r.acts.replaceChildren(...actions(view));
+        const listed = order(view);
+        r.all.checked = listed.length > 0 && listed.every((i) => g.sel.has(i));
+        r.all.disabled = inn < 2;
+        r.hint.textContent = locked(g, m) ? "" : now.value === null ? "Click to set a gate" : list.length < 2 ? "Drag to move the gate"
+            : picked(g) ? "Drag to move the selected" : "Drag to move all images";
+        r.pool.fill(rough);
+        paintRows(view, rough);
+        const G = grouped(view, m);
+        const key = G && G.range ? G.range.join() : "";
+        if (r.ticks.__key !== key) {
+            r.ticks.__key = key;
+            r.ticks.replaceChildren(...(key ? ticksOf(G.range).map((v) => h("span", { style: { left: (100 * (v - G.range[0])) / (G.range[1] - G.range[0]) + "%" } }, String(v))) : []));
+        }
+    }
+
+    function focusOn(view, img) {
+        const { g, cell, ctx } = view;
+        if ((g.p.focus || null) === img) return;
+        g.p.focus = img;
+        save(g, cell, ctx, ["focus"]);
+        update(view);
+        drawPair(view);
+    }
+
+    // -- the marker against a second one -------------------------------------------------
+
+    function pairColumn(view) {
+        const { g } = view;
         const host = h("div.sm-gate-fig");
         const overlay = h("div.sm-gate-ov");
         const note = h("p.sm-muted.sm-gate-drawing", null, "Drawing…");
-        // The pointer's image, when the distribution draws one curve per image (no legend).
-        const readout = which === "dist" ? h("div.sm-gate-readout", { hidden: true, "aria-hidden": "true" }) : null;
-        const wrap = h("div.sm-gate-figwrap.is-drawing", null, host, overlay, note, readout);
-        // On the biplot's head: the relation the marker graph gives the pair, in one word.
-        const pair = which === "two" ? h("span.sm-gate-rel", { hidden: true }) : null;
-        view.refs[which] = { head, host, overlay, note, wrap, pair, readout };
-        fillHead(view, which);
-        drawFigure(view, which);
-        if (readout) hoverImages(view, which);
+        const wrap = h("div.sm-gate-figwrap.is-drawing", null, host, overlay, note);
+        const against = h("b");
+        const value = h("span.sm-gate-mono.sm-gate-second", { "data-tooltip": "Its gate" });
+        const pair = h("span.sm-gate-rel", { hidden: true });
+        const focus = h("span.sm-gate-focus");
+        const pick = UI().field({ label: "Second marker", text: g.p.markerB, onOpen: (anchor) => {
+            if (UI().isOpen(anchor)) { UI().close(); return; }
+            UI().pickList(anchor, { title: "Against", noun: "markers", items: yItems(g), value: g.p.markerB, onChange: (v) => pickY(view, v) });
+        } });
+        const quads = h("div.sm-gate-quads", { role: "group", "aria-label": "Cells by the two gates" });
+        view.refs.two = { host, overlay, note, wrap, pair, against, value, focus, pick, quads };
         // Guided analysis points at a plot by `gate.plot:dist` or `gate.plot:2d`.
-        return h("div.sm-gate-plot", { "data-guide": "gate.plot:" + (which === "two" ? "2d" : which) }, head, wrap);
+        return h("div.sm-gate-two", { "data-guide": "gate.plot:2d" },
+            h("div.sm-gate-line1", null, against, h("i.sm-gate-swatch.is-y", { "aria-hidden": "true" }), pick.node, value, pair, h("span.sm-spacer"),
+                iconAct("swap", "Swap the axes  S", () => swap(view)), focus),
+            h("div.sm-gate-twobody", null, wrap, quads));
     }
 
     /** Above this share of cells positive for both markers of a pair, the biplot says so. */
@@ -1289,7 +1976,7 @@ window.ScimapGate = (function () {
     function fillPair(view, q) {
         const { g } = view;
         const ref = view.refs.two;
-        if (!ref || !ref.pair) return;
+        if (!ref) return;
         const pair = pairOf(g, g.p.marker, g.p.markerB);
         const chip = ref.pair;
         chip.textContent = "";
@@ -1312,223 +1999,64 @@ window.ScimapGate = (function () {
         }
         chip.setAttribute("data-tooltip", tip);
     }
-
-    function fillHead(view, which) {
-        const { g } = view;
-        const head = view.refs[which].head;
-        head.textContent = "";
-        if (which === "dist") {
-            // Element.append writes a null as "null": the chip only when there is one.
-            const chip = imagesChip(view);
-            head.append(h("span.sm-gate-axis.is-x", null, h("b", null, g.p.marker)), chevrons(view, "x", "marker"),
-                ...(chip ? [chip] : []), h("span.sm-spacer"),
-                h("button.sm-icon-btn.sm-gate-ib", { type: "button", "aria-label": "Propose a gate (GMM)",
-                    "data-tooltip": "Propose a gate (GMM)", "aria-pressed": g.showGmm[g.p.marker] ? "true" : "false",
-                    onclick: (e) => {
-                        const m = g.p.marker;
-                        g.showGmm[m] = !g.showGmm[m];
-                        e.currentTarget.setAttribute("aria-pressed", g.showGmm[m] ? "true" : "false");
-                        if (g.showGmm[m]) fetchGmm(view, [m]).catch((err) => view.ctx.toast(err.message));
-                        schedule(view);
-                    } }, icon("wand")));
-            return;
-        }
-        const yPick = UI().field({
-            label: "Second marker", text: g.p.markerB,
-            onOpen: (anchor) => {
-                if (UI().isOpen(anchor)) { UI().close(); return; }
-                UI().pickList(anchor, {
-                    title: "Against", noun: "markers",
-                    items: yItems(g), value: g.p.markerB,
-                    onChange: (v) => pickY(view, v),
-                });
-            },
-        });
-        fillPair(view, null);
-        // The X marker steps on the distribution's head; here only the second marker does
-        // (its arrows and X's name give way on a narrow step, so the head stays one line).
-        const yNav = chevrons(view, "y", "second marker");
-        yNav.classList.add("is-y");
-        head.append(h("span.sm-gate-axis.is-x.sm-gate-two-x", null, h("b", null, g.p.marker)),
-            h("span.sm-muted.sm-gate-vs", null, "vs"), h("span.sm-gate-axis.is-y", null, yPick.node), yNav,
-            view.refs.two.pair, h("span.sm-spacer"),
-            h("button.sm-icon-btn.sm-gate-ib", { type: "button", "aria-label": "Swap the axes", "data-tooltip": "Swap the axes  S",
-                onclick: () => swap(view) }, icon("swap")));
-    }
-
-    // -- several images on the distribution: a chip, and the image under the pointer --------
-
-    /** `{image: colour}` of the distribution's curves, once it is drawn. */
-    function curveColors(view) {
-        const div = view.refs.dist && view.refs.dist.div;
-        const out = {};
-        ((div && div._fullData) || []).forEach((t) => {
-            if (t && t.name) out[t.name] = (t.line && t.line.color) || (t.marker && t.marker.color) || "";
-        });
-        return out;
-    }
-
-    /** "4 images" with the curves' colours; the names on hover. Nothing for one image. */
-    function imagesChip(view) {
-        const shown = images(view.g);
-        if (shown.length < 2) { view.refs.imgs = null; return null; }
-        const chip = h("span.sm-gate-imgs", { tabindex: "0", "aria-label": shown.length + " images: " + shown.join(", ") });
-        view.refs.imgs = chip;
-        paintImagesChip(view);
-        return chip;
-    }
-
-    function paintImagesChip(view) {
-        const chip = view.refs.imgs;
-        if (!chip) return;
-        const shown = images(view.g);
-        const colors = curveColors(view);
-        const dot = (img) => h("i.sm-gate-imgs-dot", { style: colors[img] ? { background: colors[img] } : null });
-        chip.textContent = "";
-        chip.append(h("span.sm-gate-imgs-dots", { "aria-hidden": "true" }, shown.slice(0, 5).map(dot)),
-            shown.length + " images",
-            h("span.sm-gate-imgs-list", { "aria-hidden": "true" }, shown.map((img) => h("span", null, dot(img), img))));
-    }
-
-    /** The curve nearest the pointer names its image beside it (the plot has no legend). */
-    function hoverImages(view, which) {
-        const ref = view.refs[which];
-        const out = ref.readout;
-        const hide = () => { out.hidden = true; };
-        ref.wrap.addEventListener("pointerleave", hide);
-        ref.wrap.addEventListener("pointermove", (e) => {
-            const v = view.live || view;
-            const f = frame(ref);
-            const traces = (ref.div && ref.div._fullData) || [];
-            if (!f || images(v.g).length < 2 || traces.length < 2 || ref.wrap.querySelector(".is-dragging")) { hide(); return; }
-            const box = ref.wrap.getBoundingClientRect();
-            const px = e.clientX - box.left;
-            const py = e.clientY - box.top;
-            if (px < f.left || px > f.left + f.width || py < f.top || py > f.top + f.height) { hide(); return; }
-            const xv = f.vx(px);
-            let best = null;
-            traces.forEach((t) => {
-                const xs = t.x;
-                const ys = t.y;
-                if (!t.name || !xs || !ys || !xs.length || t.visible === false) return;
-                // The curves are steps (shape "hv"): the value of the last x at or before the pointer.
-                let lo = 0;
-                let hi = xs.length - 1;
-                if (xv < xs[0] || xv > xs[hi]) return;
-                while (lo < hi) {
-                    const mid = (lo + hi + 1) >> 1;
-                    if (xs[mid] <= xv) lo = mid; else hi = mid - 1;
-                }
-                const d = Math.abs(f.py(ys[lo]) - py);
-                if (!best || d < best.d) best = { d, name: t.name, color: (t.line && t.line.color) || "" };
-            });
-            if (!best || best.d > 28) { hide(); return; }
-            out.textContent = "";
-            out.append(h("i.sm-gate-imgs-dot", { style: best.color ? { background: best.color } : null }), best.name);
-            out.hidden = false;
-            const right = px > f.left + f.width * 0.62;
-            out.style.left = px + "px";
-            out.style.top = py + "px";
-            out.classList.toggle("is-left", right);
-        });
-    }
-
-    /** After the marker or the second marker changed: the plots redraw in
-     *  place (the old one shown until the new one is ready), the rest of the
-     *  step is touched, not rebuilt. */
-    function navigate(view, xChanged) {
-        const { g } = view;
-        if (!view.refs.dist || Boolean(view.refs.two) !== Boolean(g.p.markerB) || !view.refs.strip) {
-            paint(view);
-            return;
-        }
-        ["dist", "two"].forEach((k) => { if (view.refs[k]) fillHead(view, k); });
-        (view.refs.markerRows || []).forEach(([m, row]) => {
-            row.classList.toggle("is-x", m === g.p.marker);
-            row.classList.toggle("is-y", m === g.p.markerB);
-            row.setAttribute("aria-selected", m === g.p.marker ? "true" : "false");
-        });
-        revealActive(view);
-        const next = strip(view);
-        view.refs.strip.replaceWith(next);
-        view.refs.strip = next;
-        if (xChanged) drawFigure(view, "dist");
-        if (view.refs.two) drawFigure(view, "two");
-        loadData(view);
-    }
-
     const PLOT_CONFIG = { displayModeBar: false, staticPlot: true, responsive: false };
 
-    function figureOpts(g, which, marker, markerB) {
-        const shown = images(g);
-        const opts = { marker, markerB, layer: g.p.layer, log: g.p.log, images: shown,
-            byImage: which === "dist" && shown.length > 1 };
-        if (which === "dist") delete opts.markerB;
-        return opts;
+    function figureOpts(g, marker, markerB) {
+        return { marker, markerB, layer: g.p.layer, log: g.p.log, images: looked(g), byImage: false };
     }
 
     /** The server's figure for `opts` (SCIMAP Pro's plot), one request per figure. */
-    function figureFor(view, which, opts) {
-        const key = ["gate", nbId(), which, JSON.stringify(opts), view.stamp].join("|");
+    function figureFor(g, opts) {
+        const key = ["gate", nbId(), JSON.stringify(opts), g.stamp].join("|");
         if (!shared.figures.has(key)) {
             if (shared.figures.size > 40) shared.figures.delete(shared.figures.keys().next().value);
             shared.figures.set(key, json("/gate/draw", { method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ view: which, opts, cell: cellOf(view.stamp) }) }).then((answer) => answer.figure)
+                body: JSON.stringify({ view: "two", opts, cell: cellOf(g.stamp) }) }).then((answer) => answer.figure)
                 .catch((err) => { shared.figures.delete(key); throw err; }));
         }
         return shared.figures.get(key);
     }
 
-    /** A value range with a little room at both ends. */
-    function span(vals) {
-        if (!vals || !(vals.max > vals.min)) return null;
-        const pad = (vals.max - vals.min) * 0.02;
-        return [vals.min - pad, vals.max + pad];
-    }
-
-    async function drawFigure(view, which) {
+    async function drawPair(view) {
         const { g } = view;
-        const ref = view.refs[which];
+        const ref = view.refs.two;
+        if (!ref) return;
         const seq = (ref.seq || 0) + 1;
         ref.seq = seq;
         const live = () => ref.seq === seq && ref.wrap.isConnected;
         ref.wrap.classList.add("is-drawing");
-        const markerB = which === "two" ? g.p.markerB : null;
+        const [a, b] = [g.p.marker, g.p.markerB];
         try {
-            const [entry, xv, yv, Plotly] = await Promise.all([
-                figureFor(view, which, figureOpts(g, which, g.p.marker, markerB)),
-                values(g.p.marker, g.p.layer, g.p.log, view.stamp),
-                markerB ? values(markerB, g.p.layer, g.p.log, view.stamp) : null,
-                window.ScimapFigures.plotly(),
-            ]);
+            const [entry, ident, xv, yv, Plotly] = await Promise.all([figureFor(g, figureOpts(g, a, b)), identity(g.stamp),
+                values(a, g.p.layer, g.p.log, g.stamp), values(b, g.p.layer, g.p.log, g.stamp), window.ScimapFigures.plotly()]);
             if (!live()) return;
-            if (entry.error) { ref.note.textContent = entry.error; return; }
-            const geo = geometry(ref) || { width: 420, height: 420, margin: MARGIN };
-            // Both plots on the X marker's own range: one value, one x.
-            const fig = squared(entry.figure, geo, span(xv), markerB ? span(yv) : null);
+            if (entry.error) { ref.note.textContent = entry.error; if (!ref.note.isConnected) ref.wrap.append(ref.note); return; }
+            // The histograms' own ranges: a value sits at one place on both.
+            const own = { g, ident, vals: { [a]: xv, [b]: yv } };
+            const fig = squared(entry.figure, geometry(ref) || { width: 300, height: 290, margin: MARGIN }, fitRange(own, a), fitRange(own, b));
             if (!ref.div) {
                 const div = h("div.sm-plotly");
                 ref.host.append(div);
                 await Plotly.newPlot(div, fig.data, fig.layout, PLOT_CONFIG);
                 ref.div = div;
-                div.on("plotly_afterplot", () => { if (view.refs[which] === ref) schedule(view); });
+                div.on("plotly_afterplot", () => { if (view.refs.two === ref) schedule(view); });
                 if (typeof ResizeObserver === "function") {
                     let last = ref.wrap.clientWidth;
                     new ResizeObserver(() => requestAnimationFrame(() => {
-                        if (Math.abs(ref.wrap.clientWidth - last) >= 2) { last = ref.wrap.clientWidth; fit(view, which); }
+                        if (Math.abs(ref.wrap.clientWidth - last) >= 2) { last = ref.wrap.clientWidth; fit(ref); }
                         schedule(view);
                     })).observe(ref.wrap);
                 }
-                buildOverlay(view, which);
+                buildOverlay(view);
             } else {
                 await Plotly.react(ref.div, fig.data, fig.layout, PLOT_CONFIG);
             }
             if (!live()) return;
+            ref.drawn = [a, b];
             ref.note.remove();
-            ref.wrap.style.minHeight = "";
             ref.wrap.classList.remove("is-drawing");
             update(view);
-            if (which === "dist") { revealActive(view); prefetch(view); paintImagesChip(view); }
+            prefetch(view);
         } catch (err) {
             if (!live()) return;
             ref.note.textContent = err.message;
@@ -1536,49 +2064,45 @@ window.ScimapGate = (function () {
         }
     }
 
-    /** The plots one step away, fetched while the user looks at these. */
+    /** The markers one step away, fetched while the user looks at this one. */
     function prefetch(view) {
         const { g } = view;
         const later = window.requestIdleCallback || ((fn) => setTimeout(fn, 200));
-        later(() => {
-            [1, -1].forEach((step) => {
-                const x = neighbour(g, g.p.marker, step, g.p.markerB);
-                values(x, g.p.layer, g.p.log, view.stamp).catch(() => {});
-                figureFor(view, "dist", figureOpts(g, "dist", x, null)).catch(() => {});
-                if (g.p.markerB) figureFor(view, "two", figureOpts(g, "two", x, g.p.markerB)).catch(() => {});
-            });
-            if (g.p.markerB) {
-                const y = neighbour(g, g.p.markerB, 1, g.p.marker);
-                values(y, g.p.layer, g.p.log, view.stamp).catch(() => {});
-                figureFor(view, "two", figureOpts(g, "two", g.p.marker, y)).catch(() => {});
-            }
-        });
+        if (!view.ident || layoutOf(view).total > 5e6) return;
+        later(() => [1, -1].forEach((step) => {
+            const x = neighbour(g, g.p.marker, step);
+            if (x === g.p.marker) return;
+            const y = followB(g.setup, Object.assign({}, g.p, { marker: x, markerB: x === g.p.markerB ? g.p.marker : g.p.markerB }));
+            values(x, g.p.layer, g.p.log, g.stamp).catch(() => {});
+            if (y) figureFor(g, figureOpts(g, x, y)).catch(() => {});
+        }));
     }
 
-    // Both plots share one geometry: the same margins and a square plot area
-    // at the width their (equal) columns have, so the two X axes sit at one
-    // height and, with one range (the X marker's), the same value is at the same x.
-    const MARGIN = { l: 46, r: 8, t: 6, b: 34, pad: 0 };
-    const SIDE_MAX = 560;
+    const MARGIN = { l: 26, r: 2, t: 4, b: 28, pad: 0 };
+    const SIDE_MAX = 330;
 
+    /** A square plot area as wide as the column gives, up to `SIDE_MAX`. */
     function geometry(ref) {
         const width = ref && ref.wrap ? ref.wrap.clientWidth : 0;
         if (width < 140) return null;
-        const room = width - MARGIN.l - MARGIN.r;
-        const side = Math.min(room, SIDE_MAX);
-        const extra = Math.round((room - side) / 2);
-        return { width, height: side + MARGIN.t + MARGIN.b,
-            margin: { ...MARGIN, l: MARGIN.l + extra, r: MARGIN.r + extra } };
+        const side = Math.min(width - MARGIN.l - MARGIN.r, SIDE_MAX);
+        return { width: side + MARGIN.l + MARGIN.r, height: side + MARGIN.t + MARGIN.b, margin: MARGIN };
     }
 
     /** The server's figure at `geo` and on these ranges, its axes on fixed
      *  margins, without a colour bar. */
+    // Few cells to many, in the step's own blues.
+    const DENSITY = [[0, "#d5dee9"], [0.25, "#9dbdd2"], [0.5, "#5b9abb"], [0.75, "#2f6f95"], [1, "#1f4e79"]];
+
     function squared(figure, geo, xRange, yRange) {
         const layout = { ...(figure.layout || {}) };
-        const axis = (a, range) => ({ ...(a || {}), automargin: false,
-            title: { ...((a && typeof a.title === "object") ? a.title : { text: a && a.title }), standoff: 4,
-                font: { size: 11.5 } },
-            tickfont: { ...((a && a.tickfont) || {}), size: 10.5 },
+        // A framed plot with only the two names on it: the gates' values are in the rows, and numbers beside the
+        // plot crowded the names.
+        const named = (t) => (t.length > 36 ? t.slice(0, 20) + "…" + t.slice(-14) : t);
+        const axis = (a, range) => ({ ...(a || {}), automargin: false, showticklabels: false, ticks: "", showgrid: false, zeroline: false,
+            showline: true, mirror: true, linecolor: "#dfe3ea", linewidth: 1,
+            title: { ...((a && typeof a.title === "object") ? a.title : {}), standoff: 6,
+                text: named(String((a && typeof a.title === "object" ? a.title.text : a && a.title) || "")), font: { size: 12, color: "#526075" } },
             ...(range ? { range, autorange: false } : {}) });
         Object.assign(layout, {
             width: geo.width, height: geo.height, margin: geo.margin, autosize: false, annotations: [],
@@ -1589,6 +2113,7 @@ window.ScimapGate = (function () {
         if (layout.coloraxis) layout.coloraxis = { ...layout.coloraxis, showscale: false };
         const data = (figure.data || []).map((t) => {
             const out = { ...t, showscale: false };
+            if (t.colorscale) out.colorscale = DENSITY;
             if (t.marker && t.marker.colorscale) out.marker = { ...t.marker, showscale: false };
             return out;
         });
@@ -1596,19 +2121,13 @@ window.ScimapGate = (function () {
     }
 
     /** Hold the plot at its geometry after the column changed width. */
-    function fit(view, which) {
-        const ref = view.refs[which];
-        const div = ref && ref.div;
+    function fit(ref) {
+        const div = ref.div;
         const geo = geometry(ref);
         const full = div && div._fullLayout;
-        if (!geo || !full || !window.Plotly || !div.isConnected) return Promise.resolve();
-        if (Math.abs(full.width - geo.width) < 2 && Math.abs(full.height - geo.height) < 2 &&
-            full.margin && full.margin.l === geo.margin.l) return Promise.resolve();
-        return Promise.resolve(window.Plotly.relayout(div, { width: geo.width, height: geo.height, margin: geo.margin }))
-            .catch(() => {});
+        if (!geo || !full || !window.Plotly || !div.isConnected || Math.abs(full.width - geo.width) < 2) return;
+        Promise.resolve(window.Plotly.relayout(div, { width: geo.width, height: geo.height, margin: geo.margin })).catch(() => {});
     }
-
-    // -- the overlay: lines, handles, shading, counts ------------------------------
 
     /** The plot area in the wrap's pixels and its conversions, or null before plotly has drawn. */
     function frame(ref) {
@@ -1626,348 +2145,117 @@ window.ScimapGate = (function () {
         };
     }
 
-    function buildOverlay(view, which) {
-        const ref = view.refs[which];
-        const ov = ref.overlay;
-        ov.innerHTML = "";
-        const mk = (cls) => h("div." + cls);
-        ref.shadeX = mk("sm-gate-shade.is-x");
-        ref.shadeY = mk("sm-gate-shade.is-y");
-        ref.create = h("div.sm-gate-create", { title: "Click or drag to set a gate" },
-            h("span.sm-gate-ghost.is-v"), h("span.sm-gate-ghost.is-h"));
-        ref.lineX = h("div.sm-gate-line.is-x.is-v", { role: "slider", "aria-label": "Gate" }, h("span.sm-gate-handle", null, icon("chevL", "xs"), icon("chevR", "xs")));
-        ref.lineY = h("div.sm-gate-line.is-y.is-h", { role: "slider", "aria-label": "Second gate" }, h("span.sm-gate-handle", null, icon("up", "xs"), icon("down", "xs")));
-        ref.valX = mk("sm-gate-val.is-x");
-        ref.valY = mk("sm-gate-val.is-y");
-        ref.boxes = mk("sm-gate-boxes");
-        const gmmPill = (axis) => h("button.sm-gate-gmm-pill", { type: "button", "data-tooltip": "Use this gate (applied with Done)",
-            onclick: () => acceptGmm(view, axis) }, icon("wand", "xs"), h("span"), icon("check", "xs"));
-        ref.gmmX = h("div.sm-gate-gmm.is-v", null, gmmPill("x"));
-        ref.gmmY = h("div.sm-gate-gmm.is-h", null, gmmPill("y"));
-        ov.append(ref.shadeX, ref.shadeY, ref.create, ref.gmmX, ref.gmmY, ref.boxes, ref.lineX, ref.lineY, ref.valX, ref.valY);
-        if (which !== "two") ref.gmmY.remove();
-        if (which !== "two") { ref.lineY.remove(); ref.shadeY.remove(); ref.valY.remove(); }
-        drag(view, which, ref.lineX, "x");
-        if (which === "two") drag(view, which, ref.lineY, "y");
-        createLayer(view, which);
-    }
-
-    /** Dragging a whole line (its handle or anywhere on it) moves its gate. */
-    function drag(view, which, node, axis) {
-        const start = (e, recorded) => {
-            const v = view.live || view;
-            const { g } = v;
-            const marker = axis === "x" ? g.p.marker : g.p.markerB;
-            if (locked(g, marker)) return;
-            if (!recorded) pushUndo(g);
-            node.setPointerCapture(e.pointerId);
-            node.classList.add("is-dragging");
-            const move = (ev) => {
-                const ref = v.refs[which];
-                const f = frame(ref);
-                if (!f) return;
-                const wrap = ref.wrap.getBoundingClientRect();
-                const value = axis === "x" ? f.vx(ev.clientX - wrap.left) : f.vy(ev.clientY - wrap.top);
-                if (!Number.isFinite(value)) return;
-                setGate(v, marker, value);
-                schedule(v);
-            };
-            const up = (ev) => {
-                try { node.releasePointerCapture(ev.pointerId); } catch (err) { /* already released */ }
-                node.removeEventListener("pointermove", move);
-                node.removeEventListener("pointerup", up);
-                node.removeEventListener("pointercancel", up);
-                node.classList.remove("is-dragging");
-                commit(v);
-            };
-            node.addEventListener("pointermove", move);
-            node.addEventListener("pointerup", up);
-            node.addEventListener("pointercancel", up);
-        };
-        node.__smStart = start;
-        node.addEventListener("pointerdown", (e) => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            e.stopPropagation();
-            start(e, false);
-        });
-    }
-
-    /** An ungated marker: a ghost line follows the pointer; click or drag sets the gate. */
-    function createLayer(view, which) {
-        const ref = view.refs[which];
-        const layer = ref.create;
-        const ghostV = layer.querySelector(".is-v");
-        const ghostH = layer.querySelector(".is-h");
-        const missing = () => {
-            const { g } = view;
-            return { x: line(g, g.p.marker).value === null && !locked(g, g.p.marker),
-                y: which === "two" && Boolean(g.p.markerB) && line(g, g.p.markerB).value === null && !locked(g, g.p.markerB) };
-        };
-        layer.addEventListener("pointermove", (e) => {
-            const box = layer.getBoundingClientRect();
-            const m = missing();
-            ghostV.hidden = !m.x;
-            ghostH.hidden = !m.y;
-            ghostV.style.left = (e.clientX - box.left) + "px";
-            ghostH.style.top = (e.clientY - box.top) + "px";
-        });
-        layer.addEventListener("pointerdown", (e) => {
-            if (e.button !== 0) return;
-            const f = frame(ref);
-            const m = missing();
-            if (!f || (!m.x && !m.y)) return;
-            e.preventDefault();
-            const wrap = ref.wrap.getBoundingClientRect();
-            pushUndo(view.g);
-            if (m.x) setGate(view, view.g.p.marker, f.vx(e.clientX - wrap.left));
-            if (m.y) setGate(view, view.g.p.markerB, f.vy(e.clientY - wrap.top));
-            update(view);
-            // Pressed and held: the new line follows as a drag (one undo for both).
-            const target = m.x ? ref.lineX : ref.lineY;
-            target.__smStart(e, true);
-        });
-    }
-
-    function schedule(view) {
-        if (view.pending) return;
-        view.pending = requestAnimationFrame(() => { view.pending = null; update(view); });
-    }
-
-    function place(view, which) {
+    function buildOverlay(view) {
         const { g } = view;
-        const ref = view.refs[which];
-        const f = frame(ref);
-        if (!ref || !ref.lineX || !f) return;
-        const a = line(g, g.p.marker);
-        const b = which === "two" ? line(g, g.p.markerB) : { value: null };
-        const right = f.left + f.width;
-        const bottom = f.top + f.height;
-        const clampX = (p) => Math.max(f.left, Math.min(right, p));
-        const clampY = (p) => Math.max(f.top, Math.min(bottom, p));
+        const ref = view.refs.two;
+        const line = (axis, name) => h("div.sm-gate-line.is-" + axis, { role: "slider", tabindex: "0", "aria-label": name },
+            h("span.sm-gate-handle", null, icon(axis === "x" ? "chevL" : "up", "xs"), icon(axis === "x" ? "chevR" : "down", "xs")));
+        ref.create = h("div.sm-gate-create", { title: "Click to set a gate" });
+        ref.lineX = line("x", "Gate");
+        ref.lineY = line("y", "Second gate");
+        ref.overlay.replaceChildren(ref.create, ref.lineX, ref.lineY);
+        const value = (axis, e) => {
+            const f = frame(ref);
+            const wrap = ref.wrap.getBoundingClientRect();
+            const m = axis === "x" ? g.p.marker : g.p.markerB;
+            const range = grouped(view, m) && grouped(view, m).range;
+            const v = axis === "x" ? f.vx(e.clientX - wrap.left) : f.vy(e.clientY - wrap.top);
+            const lo = view.vals[m] ? view.vals[m].min : -Infinity;
+            return Number(Math.max(lo, range ? Math.max(range[0], Math.min(range[1], v)) : v).toPrecision(5));
+        };
+        /** Dragging a line moves its marker's gate in the image shown, or in every image by the same step. */
+        const drag = (node, axis) => {
+            node.addEventListener("pointerdown", (e) => {
+                const m = axis === "x" ? g.p.marker : g.p.markerB;
+                if (e.button !== 0 || locked(g, m) || g.run || !frame(ref)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const list = looked(g);
+                const now = level(g, m, list);
+                const from = new Map(targets(g, list).map((i) => [i, gateOf(g, m, i)]));
+                move(view, node, e, false, (ev) => {
+                    const v = value(axis, ev);
+                    setGate(view, m, list, (img) => (from.get(img) === null ? undefined : now.varies ? from.get(img) + v - now.value : v));
+                });
+            });
+            node.addEventListener("keydown", (e) => {
+                const dir = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+                if (!dir) return;
+                e.preventDefault();
+                e.stopPropagation();
+                nudge(view, axis === "x" ? g.p.marker : g.p.markerB, looked(g), dir, e.shiftKey);
+            });
+        };
+        drag(ref.lineX, "x");
+        drag(ref.lineY, "y");
+        ref.create.addEventListener("pointerdown", (e) => {
+            if (e.button !== 0 || !frame(ref) || g.run) return;
+            const list = looked(g);
+            const open = [["x", g.p.marker], ["y", g.p.markerB]].filter(([, m]) => !locked(g, m) && level(g, m, list).value === null);
+            if (!open.length) return;
+            e.preventDefault();
+            move(view, ref.create, e, true, (ev) => open.forEach(([axis, m]) => { const v = value(axis, ev); setGate(view, m, list, () => v); }));
+        });
+    }
+
+    function paintPair(view, rough) {
+        const { g } = view;
+        const ref = view.refs.two;
+        if (!ref) return;
+        const [a, b] = [g.p.marker, g.p.markerB];
+        const list = looked(g);
+        const la = level(g, a, list);
+        const lb = level(g, b, list);
+        ref.against.replaceChildren(called(g, a), h("span", null, "\u00a0against"));
+        ref.against.title = a;
+        ref.pick.set(b);
+        ref.value.textContent = lb.value === null ? "" : fmt(lb.value);
+        const every = list.length === images(g).length && list.length > 1;
+        ref.focus.replaceChildren(every ? (images(g).length < (g.setup.images || []).length ? list.length + " images" : "All images") : called(g, list[0]));
+        ref.focus.title = every ? "" : list[0];
+        // Counting every pair of cells again on each frame is too slow on a very large table: on letting go.
+        if (!(rough && view.quads)) view.quads = quadrants(view, a, b, list);
+        paintQuads(view, view.quads);
+        fillPair(view, view.quads);
+        const f = ref.lineX && ref.drawn && ref.drawn[0] === a && ref.drawn[1] === b ? frame(ref) : null;
+        if (!f) return;
         const area = { left: f.left + "px", top: f.top + "px", width: f.width + "px", height: f.height + "px" };
         Object.assign(ref.create.style, area);
-        Object.assign(ref.boxes.style, area);
-        ref.create.hidden = !(a.value === null && !locked(g, g.p.marker)) &&
-            !(which === "two" && g.p.markerB && b.value === null && !locked(g, g.p.markerB));
-        if (a.value !== null) {
-            const x = clampX(f.px(a.value));
-            Object.assign(ref.lineX.style, { left: x + "px", top: f.top + "px", height: f.height + "px" });
-            Object.assign(ref.shadeX.style, { left: x + "px", top: f.top + "px", width: Math.max(0, right - x) + "px", height: f.height + "px" });
-            ref.valX.textContent = a.varies ? "varies" : fmt(a.value);
-            Object.assign(ref.valX.style, { left: x + "px", top: bottom + "px" });
-        }
-        ref.lineX.hidden = ref.shadeX.hidden = ref.valX.hidden = a.value === null;
-        ref.lineX.classList.toggle("is-locked", Boolean(locked(g, g.p.marker)));
-        if (which === "two") {
-            if (b.value !== null) {
-                const y = clampY(f.py(b.value));
-                Object.assign(ref.lineY.style, { top: y + "px", left: f.left + "px", width: f.width + "px" });
-                Object.assign(ref.shadeY.style, { left: f.left + "px", top: f.top + "px", width: f.width + "px", height: Math.max(0, y - f.top) + "px" });
-                ref.valY.textContent = b.varies ? "varies" : fmt(b.value);
-                Object.assign(ref.valY.style, { left: f.left + "px", top: y + "px" });
-            }
-            ref.lineY.hidden = ref.shadeY.hidden = ref.valY.hidden = b.value === null;
-            ref.lineY.classList.toggle("is-locked", Boolean(locked(g, g.p.markerB)));
-        }
-        placeGmm(view, which, ref, f);
-        ref.frame = f;
-    }
-
-    /** The dashed GMM line for a marker without a gate (or asked for with the
-     *  wand), with its accept pill. */
-    function placeGmm(view, which, ref, f) {
-        const { g } = view;
-        const show = (m) => m && (g.showGmm[m] || (g.p.autoGmm && ungated(g, m))) && !locked(g, m);
-        const px = show(g.p.marker) ? proposal(view, g.p.marker) : null;
-        ref.gmmX.hidden = !px;
-        if (px) {
-            const x = Math.max(f.left, Math.min(f.left + f.width, f.px(px.value)));
-            Object.assign(ref.gmmX.style, { left: x + "px", top: f.top + "px", height: f.height + "px" });
-            // Past the middle the pill sits left of its line, inside the plot.
-            ref.gmmX.classList.toggle("is-flip", x > f.left + f.width * 0.55);
-            gmmLabel(ref.gmmX, px);
-        }
-        if (which !== "two" || !ref.gmmY) return;
-        const py = show(g.p.markerB) ? proposal(view, g.p.markerB) : null;
-        ref.gmmY.hidden = !py;
-        if (py) {
-            const y = Math.max(f.top, Math.min(f.top + f.height, f.py(py.value)));
-            Object.assign(ref.gmmY.style, { top: y + "px", left: f.left + "px", width: f.width + "px" });
-            gmmLabel(ref.gmmY, py);
-        }
-        unstack(ref);
-    }
-
-    /** The scatter's GMM pills never cover each other or a gate's handle: each
-     *  takes the first of its places that is clear. */
-    function unstack(ref) {
-        const pillX = ref.gmmX.querySelector(".sm-gate-gmm-pill");
-        const pillY = ref.gmmY.querySelector(".sm-gate-gmm-pill");
-        pillX.style.top = "";
-        Object.assign(pillY.style, { left: "", right: "" });
-        const shown = (el) => el && !el.hidden && el.getClientRects().length;
-        const box = (el) => (shown(el) ? el.getBoundingClientRect() : null);
-        const hits = (a, b) => a && b && !(a.right + 4 < b.left || b.right + 4 < a.left || a.bottom + 4 < b.top || b.bottom + 4 < a.top);
-        const handleX = box(!ref.lineX.hidden && ref.lineX.querySelector(".sm-gate-handle"));
-        const handleY = box(!ref.lineY.hidden && ref.lineY.querySelector(".sm-gate-handle"));
-        const settle = (pill, places, against) => {
-            for (const place of places) {
-                Object.assign(pill.style, place);
-                const at = pill.getBoundingClientRect();
-                if (!against().some((other) => hits(at, other))) return;
-            }
-            Object.assign(pill.style, places[0]);
-        };
-        // The first marker's pill moves along its line first, so the second's keeps its place.
-        if (!ref.gmmX.hidden) {
-            settle(pillX, [{ top: "" }, { top: "70%" }, { top: "12%" }], () => [handleY, ref.gmmY.hidden ? null : box(pillY)]);
-        }
-        if (!ref.gmmY.hidden) {
-            settle(pillY, [{ left: "", right: "" }, { left: "4px", right: "" }, { left: "auto", right: "4px" }],
-                () => [handleX, ref.gmmX.hidden ? null : box(pillX)]);
-        }
-    }
-
-    /** "GMM 1.29" on the pill; over several images, the median, said in its tooltip. */
-    function gmmLabel(line, p) {
-        line.querySelector("span:not(.sm-ic)").textContent = "GMM " + fmt(p.value);
-        line.querySelector(".sm-gate-gmm-pill").setAttribute("data-tooltip",
-            (p.varies ? "Median of " + p.n + " images. " : "") + "Use this gate (applied with Done)");
-    }
-
-    function acceptGmm(view, axis) {
-        const { g } = view;
-        const m = axis === "x" ? g.p.marker : g.p.markerB;
-        const p = m && proposal(view, m);
-        if (!p || locked(g, m)) return;
-        pushUndo(g);
-        setGate(view, m, p.value);
-        g.showGmm[m] = false;
-        commit(view);
-    }
-
-    /** Count boxes over a plot: one for a gate, the four quadrants for two. */
-    function boxes(view, which, q) {
-        const { g, cell, ctx } = view;
-        const ref = view.refs[which];
-        if (!ref || !ref.boxes || !ref.frame) return;
-        const out = ref.boxes;
-        out.innerHTML = "";
-        out.classList.remove("is-tight");
-        const a = g.p.marker;
-        const b = g.p.markerB;
-        const box = (cls, title, value, total, pick) => {
-            out.append(h((pick ? "button" : "div") + ".sm-gate-box" + cls + (pick && g.p.quadrant === pick ? ".is-on" : ""), pick ? {
-                type: "button", "aria-pressed": g.p.quadrant === pick ? "true" : "false",
-                // A quadrant shows its share; its count is in the tooltip, so four fit a small plot.
-                "data-tooltip": title + ": " + n(value) + " cells. Click to open them with Gate on the image",
-                onclick: () => {
-                    g.p.quadrant = g.p.quadrant === pick ? null : pick;
-                    save(g, cell, ctx, ["quadrant"]);
-                    update(view);
-                },
-            } : null, h("span.sm-gate-box-k", null, title),
-            pick ? h("span.sm-gate-box-v", null, pct(value, total))
-                : h("span.sm-gate-box-v", null, n(value), h("small", null, " (" + pct(value, total) + ")"))));
-        };
-        const la = line(g, a).value !== null;
-        const lb = which === "two" && b && line(g, b).value !== null;
-        if (which === "two" && la && lb && q) {
-            box(".is-tr", a + "+ " + b + "+", q.pp, q.cells, "pp");
-            box(".is-tl", a + "− " + b + "+", q.np, q.cells, "np");
-            box(".is-br", a + "+ " + b + "−", q.pn, q.cells, "pn");
-            box(".is-bl", a + "− " + b + "−", q.nn, q.cells, "nn");
-            // Side by side boxes that would cover each other show their shares only
-            // (the names stay in their tooltips).
-            const at = (k) => out.querySelector(".is-" + k).getBoundingClientRect();
-            const meet = (l, r) => at(l).right + 4 > at(r).left;
-            if (meet("tl", "tr") || meet("bl", "br")) out.classList.add("is-tight");
-            else out.classList.remove("is-tight");
-            return;
-        }
-        const m = la ? a : lb ? b : null;
-        const c = m && view.counts[m];
-        if (c && c.positive !== null) box(m === a ? ".is-tr" : ".is-tl", m + "+", c.positive, c.cells, null);
-        else if (!m && !(ref.gmmX && !ref.gmmX.hidden)) out.append(h("div.sm-gate-hint", null, "Click to set a gate"));
-    }
-
-    // -- the strip of gates under the plots ---------------------------------------
-
-    function strip(view) {
-        const { g } = view;
-        const chips = [gateChip(view, g.p.marker, "x")];
-        if (g.p.markerB) chips.push(gateChip(view, g.p.markerB, "y"));
-        return h("div.sm-gate-strip", { role: "group", "aria-label": "Gates" }, chips);
-    }
-
-    function gateChip(view, marker, axis) {
-        const { g } = view;
-        const input = h("input.sm-gate-input", { type: "text", inputmode: "decimal", spellcheck: "false", autocomplete: "off",
-            "aria-label": marker + " gate", placeholder: "None", disabled: locked(g, marker) ? true : null });
-        const apply = () => {
-            const text = String(input.value).trim().replace(",", ".");
-            const now = line(g, marker).value;
-            if (text === "") {
-                if (now === null) return;
-                pushUndo(g);
-                setGate(view, marker, null);
-                commit(view);
-                return;
-            }
-            const v = Number(text);
-            if (!Number.isFinite(v)) { update(view); return; }
-            if (now !== null && same(now, v)) return;
-            pushUndo(g);
-            setGate(view, marker, v);
-            commit(view);
-        };
-        input.addEventListener("change", apply);
-        input.addEventListener("keydown", (e) => {
-            if (e.key === "Enter") { e.preventDefault(); input.blur(); return; }
-            if (e.key === "Escape") { input.value = fmt(line(g, marker).value); input.blur(); return; }
-            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                e.preventDefault();
-                nudge(view, marker, axis, e.key === "ArrowUp" ? 1 : -1, e.shiftKey);
-            }
+        ref.create.hidden = !((la.value === null && !locked(g, a)) || (lb.value === null && !locked(g, b)));
+        ref.lineX.hidden = la.value === null;
+        ref.lineY.hidden = lb.value === null;
+        const within = (p, from, size) => Math.max(from, Math.min(from + size, p)) + "px";
+        if (la.value !== null) Object.assign(ref.lineX.style, { left: within(f.px(la.value), f.left, f.width), top: area.top, height: area.height });
+        if (lb.value !== null) Object.assign(ref.lineY.style, { top: within(f.py(lb.value), f.top, f.height), left: area.left, width: area.width });
+        [[ref.lineX, a, la], [ref.lineY, b, lb]].forEach(([node, m, l]) => {
+            node.classList.toggle("is-locked", Boolean(locked(g, m)));
+            node.setAttribute("aria-label", m + " gate");
+            node.setAttribute("aria-valuenow", fmt(l.value));
         });
-        const clear = h("button.sm-gate-x", { type: "button", "aria-label": "No " + marker + " gate", "data-tooltip": "No gate",
-            onclick: () => {
-                if (line(g, marker).value === null) return;
-                pushUndo(g);
-                setGate(view, marker, null);
-                commit(view);
-            } }, icon("x", "xs"));
-        const back = h("button.sm-gate-x", { type: "button", "aria-label": "Back to the viewer's " + marker + " gate",
-            "data-tooltip": "Back to the viewer's gate",
-            onclick: () => { pushUndo(g); resetGate(view, marker); commit(view); } }, icon("undo", "xs"));
-        const chip = h("span.sm-gate-chip.is-" + axis, null, h("i.sm-gate-swatch", { "aria-hidden": "true" }), h("b", null, marker),
-            locked(g, marker) ? icon("lock", "xs") : null,
-            h("span.sm-gate-field", null, h("span.sm-gate-gt", { "aria-hidden": "true" }, ">"), input), back, clear);
-        chip.update = () => {
-            const l = line(g, marker);
-            if (document.activeElement !== input) input.value = l.varies ? "" : fmt(l.value);
-            input.placeholder = l.varies ? "varies" : "None";
-            const changed = Boolean(g.p.drafts[marker] && Object.keys(g.p.drafts[marker]).length);
-            chip.classList.toggle("is-changed", changed);
-            back.hidden = !changed;
-            clear.hidden = l.value === null || Boolean(locked(g, marker));
-        };
-        view.refs["chip_" + axis] = chip;
-        return chip;
     }
 
-    /** One step along an axis: a hundredth of its drawn range (a thousandth with Shift). */
-    function nudge(view, marker, axis, dir, fine) {
+    /** The four groups two gates make, as shares; one can be picked for Gate on the image to open. */
+    function paintQuads(view, q) {
+        const { g, cell, ctx } = view;
+        const { quads } = view.refs.two;
+        const [a, b] = [g.p.marker, g.p.markerB];
+        const pair = (x, y) => [[a, x], [b, y]].map(([m, sign]) => h("span", null, called(g, m), h("i", null, sign)));
+        const box = (key, x, y) => h("button.sm-gate-quad" + (g.p.quadrant === key ? ".is-on" : ""), { type: "button",
+            "aria-pressed": g.p.quadrant === key ? "true" : "false", disabled: q ? null : true,
+            "data-tooltip": q ? n(q[key]) + " cells. Click to open them with Gate on the image" : null,
+            onclick: () => { g.p.quadrant = g.p.quadrant === key ? null : key; save(g, cell, ctx, ["quadrant"]); paintQuads(view, view.quads); } },
+        h("span.sm-gate-signs", { title: a + x + " " + b + y }, ...pair(x, y)), h("b", null, q ? pct(q[key], q.cells) : "–"));
+        quads.replaceChildren(box("np", "−", "+"), box("pp", "+", "+"), box("nn", "−", "−"), box("pn", "+", "−"));
+    }
+
+    /** One step of a gate: a hundredth of the marker's range (a thousandth with Shift), on every image of `imgs` with one. */
+    function nudge(view, marker, imgs, dir, fine) {
         const { g } = view;
-        const ref = axis === "x" ? (view.refs.dist || view.refs.two) : view.refs.two;
-        const f = ref && ref.frame;
-        const range = f ? (axis === "x" ? f.x.range : f.y.range) : null;
-        const span = range ? Math.abs(range[1] - range[0]) : 1;
-        const now = line(g, marker).value;
-        if (now === null || locked(g, marker)) return;
+        const G = grouped(view, marker);
+        if (!G || !G.range || locked(g, marker) || g.run || level(g, marker, imgs).value === null) return;
+        const by = dir * (G.range[1] - G.range[0]) * (fine ? 0.001 : 0.01);
         pushUndo(g);
-        setGate(view, marker, now + dir * span * (fine ? 0.001 : 0.01));
+        setGate(view, marker, imgs, (img) => { const v = gateOf(g, marker, img); return v === null ? undefined : Number((v + by).toPrecision(6)); });
         commit(view);
     }
 
@@ -1975,26 +2263,23 @@ window.ScimapGate = (function () {
 
     function keys(view) {
         const { node } = view;
-        view.live = view;
         if (node.__smKeys) { node.__smKeys.view = view; return; }
         const hold = { view };
         node.__smKeys = hold;
         node.addEventListener("keydown", (e) => {
             const v = hold.view;
-            if (e.target.closest("input, textarea, [contenteditable]")) return;
+            if (e.target.closest("input:not([type=checkbox]), textarea, [contenteditable]")) return;
             const { g } = v;
             const mod = e.metaKey || e.ctrlKey;
             if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); undoRedo(v, e.shiftKey ? "redo" : "undo"); return; }
             if (mod || e.altKey) return;
             if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                 e.preventDefault();
-                const step = e.key === "ArrowUp" ? -1 : 1;
-                if (e.shiftKey) pickY(v, neighbour(g, g.p.markerB, step, g.p.marker));
-                else pickX(v, neighbour(g, g.p.marker, step, g.p.markerB));
+                pickX(v, neighbour(g, g.p.marker, e.key === "ArrowUp" ? -1 : 1));
                 focusStep(v);
             } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
                 e.preventDefault();
-                nudge(v, g.p.marker, "x", e.key === "ArrowRight" ? 1 : -1, e.shiftKey);
+                nudge(v, g.p.marker, scope(g), e.key === "ArrowRight" ? 1 : -1, e.shiftKey);
             } else if (e.key === "s" || e.key === "S") {
                 e.preventDefault();
                 swap(v);
@@ -2003,7 +2288,7 @@ window.ScimapGate = (function () {
         });
         // A press on the step's own surface gives it the keys.
         node.addEventListener("pointerdown", (e) => {
-            if (!e.target.closest("input, textarea, button")) node.focus({ preventScroll: true });
+            if (!e.target.closest("input, textarea, button, [role=slider]")) node.focus({ preventScroll: true });
         });
     }
 
@@ -2013,106 +2298,65 @@ window.ScimapGate = (function () {
 
     // -- one pass over everything that follows the gates --------------------------------
 
+    function schedule(view) {
+        if (view.pending) return;
+        view.pending = requestAnimationFrame(() => { view.pending = null; update(view); });
+    }
+
     function update(view) {
         const { g } = view;
-        if (!view.refs || !g.setup) return;
-        place(view, "dist");
-        place(view, "two");
-        view.counts = {};
-        if (view.ident) {
-            [g.p.marker, g.p.markerB].filter(Boolean).forEach((m) => { view.counts[m] = count(view, m); });
-            boxes(view, "dist", null);
-            if (view.refs.two) {
-                const q = g.p.markerB ? quadrants(view, g.p.marker, g.p.markerB) : null;
-                boxes(view, "two", q);
-                fillPair(view, q);
-            }
-            if (view.refs.table) fillTable(view);
-        }
-        ["chip_x", "chip_y"].forEach((k) => view.refs[k] && view.refs[k].update());
-        if (view.refs.save) {
-            const changed = changedMarkers(g);
-            const k = changed.length;
-            const filled = gmmPending(view).filter((m) => !changed.includes(m)).length;
-            const gmmText = filled ? "GMM gates for " + (filled === 1 ? "1 marker" : filled + " markers") + " with no gate" : "";
-            const again = !k && !filled && refreshable(view);
-            const back = view.ctx.local(view.cell.id).back;
-            // On the way back to Cell types Done is always there: with nothing to apply it just goes back.
-            view.refs.save.disabled = back ? Boolean((k || filled) && !g.setup.savable) : (!k && !filled && !again) || !g.setup.savable;
-            view.refs.save.setAttribute("data-tooltip", !g.setup.savable ? "Explore only: these values can't be applied"
-                : k || filled ? "Apply " + [k ? "the " + (k === 1 ? changed[0] + " gate" : k + " changed gates") : "", gmmText]
-                    .filter(Boolean).join(", and ") + " to the viewer and the next steps"
-                    : again ? "The data changed since these gates were applied: count them again on it, as they are"
-                    : back ? "Every gate is applied: back to Cell types" : "Every gate is applied");
-            view.refs.auto.hidden = !k;
-            view.refs.undo.disabled = !g.undo.length;
-            view.refs.redo.disabled = !g.redo.length;
-            view.refs.reset.disabled = !k;
-        }
-        (view.refs.markerRows || []).forEach(([m, row]) => {
-            const st = markerState(g, m, view);
-            row.querySelector(".sm-gate-dot").className = "sm-gate-dot" + (st ? " is-" + st : "");
-            row.title = markerTitle(g, m, st);
-        });
+        if (!view.refs.head || !g.setup) return;
+        const keyed = view.node.contains(document.activeElement);
+        const ready = view.ident && view.vals[g.p.marker];
+        const rough = Boolean(g.live && ready && layoutOf(view).total > LIVE_CELLS);
+        // The plots' range follows the gates, but never under a line being dragged.
+        if (ready && !g.live) [g.p.marker, g.p.markerB].filter((m) => m && view.vals[m]).forEach((m) => fitRange(view, m));
+        const t = paintHead(view);
+        paintMarkers(view);
+        paintImages(view, rough);
+        paintPair(view, rough);
+        paintFoot(view, t);
         fillFoot(view);
-        repill(view);
+        if (!g.live) repill(view);
+        // A button that did its work and went away (Undo, Deselect, Clear) leaves the keys with the step.
+        const on = document.activeElement;
+        if (keyed && (!view.node.contains(on) || !on.getClientRects().length)) view.node.focus({ preventScroll: true });
     }
 
-    // -- several images ------------------------------------------------------------------
+    // -- the footer ------------------------------------------------------------------------
 
-    function imageTable(view) {
-        const table = h("table.sm-table.sm-gate-table");
-        view.refs.table = table;
-        return h("div.sm-gate-images", null, table,
-            view.g.setup.shares ? h("p.sm-muted.sm-gate-small", null, view.g.setup.shares) : null);
+    /** The step's footer (`stepBar`): undo and redo, what changed, and Apply. */
+    function footer(view) {
+        const { cell, ctx } = view;
+        const C = window.ScimapCells;
+        const r = view.refs;
+        r.undo = button("Undo", { kind: "quiet", title: "⌘Z", onclick: () => undoRedo(view, "undo") });
+        r.redo = button("Redo", { kind: "quiet", title: "⇧⌘Z", onclick: () => undoRedo(view, "redo") });
+        r.save = C.runButton("Apply gates", () => done(view), { icon: "check" });
+        const bar = C.stepBar(cell, ctx, { quiet: [r.undo, r.redo], primary: r.save });
+        r.hintFoot = bar.querySelector(".sm-hint");
+        return bar;
     }
 
-    function fillTable(view) {
+    function paintFoot(view, t) {
         const { g, cell, ctx } = view;
-        const one = view.counts[g.p.marker];
-        const table = view.refs.table;
-        if (!one) return;
-        table.innerHTML = "";
-        table.append(h("thead", null, h("tr", null, h("th", null, "Image"), h("th.r", null, g.p.marker + " gate"),
-            h("th.r", null, "Positive"), h("th.r", null, "%"), h("th", null, "In the viewer"))));
-        const tb = h("tbody");
-        images(g).forEach((img) => {
-            const row = one.per[img] || {};
-            const now = stored(g, g.p.marker, img);
-            const d = draft(g, g.p.marker, img);
-            const viewerText = now === null ? (d ? "none, will be set" : "none") : d ? fmt(now) + ", will change" : fmt(now);
-            const active = g.p.mode === "each" && targets(g)[0] === img;
-            tb.append(h("tr" + (active ? ".is-on" : "") + (g.p.mode === "each" ? ".is-pick" : ""), {
-                onclick: g.p.mode === "each" ? () => { g.p.active = img; save(g, cell, ctx, ["active"]); paint(view); } : null,
-            }, h("td", null, img), fmt(row.gate) ? h("td.r.mono", null, fmt(row.gate)) : h("td.r", null, "—"), h("td.r", null, n(row.positive)),
-            h("td.r", null, row.positive === null ? "—" : pct(row.positive, row.cells).replace("%", "")),
-            h("td.sm-muted", null, viewerText)));
-        });
-        table.append(tb);
-    }
-
-    // -- notes, foot ----------------------------------------------------------------
-
-    function conflictNote(view, list) {
-        const { g } = view;
-        const first = list[0];
-        const more = list.length > 1 ? " +" + (list.length - 1) : "";
-        const theirs = () => {
-            pushUndo(g);
-            list.forEach((c) => { if (g.p.drafts[c.marker]) delete g.p.drafts[c.marker][c.image]; });
-            Object.keys(g.p.drafts).forEach((m) => { if (!Object.keys(g.p.drafts[m]).length) delete g.p.drafts[m]; });
-            save(g, view.cell, view.ctx, ["drafts"]);
-            paint(view);
-        };
-        const mine = () => {
-            list.forEach((c) => { const d = draft(g, c.marker, c.image); if (d) d.base = c.viewer; });
-            save(g, view.cell, view.ctx, ["drafts"]);
-            paint(view);
-        };
-        return h("div.sm-gate-conflict", { role: "status" }, icon("refresh", "xs"),
-            h("span.sm-gate-grow", null, h("b", null, first.marker), " moved in the viewer to " +
-                (first.viewer === null ? "none" : fmt(first.viewer)) + " (yours " + (first.value === null ? "none" : fmt(first.value)) + ")" + more),
-            button("Use the viewer's", { class: "sm-gate-quiet", onclick: theirs }), button("Keep mine", { onclick: mine }));
+        const r = view.refs;
+        const k = draftCount(g);
+        const again = !k && refreshable(view);
+        const back = ctx.local(cell.id).back || null;
+        const busy = Boolean(g.run) || cell.state === "running" || cell.state === "queued";
+        const set = t.all - t.none;
+        label(r.save, back ? (k ? "Apply and update Cell types" : "Back to Cell types") : k ? "Apply gates" : again ? "Count again" : set ? "Applied" : "Apply gates");
+        // On the way back to Cell types there is always a way on: with nothing to apply it just goes back.
+        r.save.disabled = busy || (k ? !g.setup.savable : !again && !back);
+        // Dark once every marker that can have a gate has one; until then Auto gate is.
+        r.save.classList.toggle("sm-btn-primary", !t.fill || Boolean(back));
+        r.save.setAttribute("data-tooltip", !g.setup.savable ? "Explore only: these values can't be applied"
+            : k ? "Send the changed gates to the viewer and the next steps" : again ? "Count the applied gates on the data as it is now" : "Every change is applied");
+        r.hintFoot.textContent = k ? many(k, "gate") + " changed" + (t.fill ? ". Cell types will auto gate what is not set." : "")
+            : again ? "The data changed since these gates were applied" : set ? "Shared with the viewer and Cell types" : "No gates yet";
+        r.undo.disabled = !g.undo.length || Boolean(g.run);
+        r.redo.disabled = !g.redo.length || Boolean(g.run);
     }
 
     /** Plain sentences for refused receipts, one per image and reason (the server's `why`,
@@ -2175,23 +2419,18 @@ window.ScimapGate = (function () {
         settle(view);
         const wanted = changedMarkers(g).filter((m) => !only || only.includes(m));
         if (!wanted.length) return false;
-        const clash = conflicts(g).filter((c) => wanted.includes(c.marker));
-        if (clash.length) {
-            ctx.toast(clash[0].marker + " moved in the viewer since you changed it: choose whose to keep first.");
-            return null;
-        }
         // The viewer keeps one gate per marker for the images on one of its images: different gates for them
         // are said here, not sent to be refused (2026-12-11).
         const split = splitGates(g, wanted);
         if (split.length) {
-            ctx.toast(split[0].marker + ": " + split[0].images.join(" and ") + " are one image in the viewer, which " +
-                "keeps one gate for them. Give them the same gate first (one gate for all images, or move it on one of them).");
+            ctx.toast(split[0].marker + ": " + names(split[0].images, 4) + " are one image in the viewer, which " +
+                "keeps one gate for them. Move the gate on one of them and the others follow.");
             return null;
         }
         // The viewer's revisions this step last read: a gate changed there
         // since is refused as a conflict, never written over.
-        ctx.setParams(cell.id, { drafts: g.p.drafts, only: only || null, refresh: false, images: images(g), layer: g.p.layer, log: g.p.log,
-            marker: g.p.marker, markerB: g.p.markerB, mode: g.p.mode, revisions: g.setup.revision || {} }, true);
+        ctx.setParams(cell.id, { drafts: g.p.drafts, only: only || null, refresh: false, layer: g.p.layer, log: g.p.log,
+            marker: g.p.marker, markerB: g.p.markerB, revisions: g.setup.revision || {} }, true);
         ctx.run(cell.id);
         return true;
     }
@@ -2247,13 +2486,11 @@ window.ScimapGate = (function () {
     function openViewer(view) {
         const { g, cell, ctx } = view;
         const shown = images(g);
-        const projectOf = (img) => {
-            const it = ((g.setup && g.setup.images) || []).find((i) => i.name === img);
-            return it ? it.project : img;
-        };
-        // The first of them with a picture: another only offers to link one.
-        const pictured = new Set(((g.setup && g.setup.images) || []).filter((i) => i.picture).map((i) => i.name));
-        const target = targets(g).find((i) => pictured.has(i)) || shown.find((i) => pictured.has(i)) || targets(g)[0] || shown[0];
+        const listed = (g.setup && g.setup.images) || [];
+        const projectOf = (img) => { const it = listed.find((i) => i.name === img); return it ? it.project : img; };
+        // The image in the two-marker plot, else the first with a picture: another only offers to link one.
+        const first = firstOf(listed.filter((i) => shown.includes(i.name)))[0];
+        const target = shown.includes(g.p.focus) && listed.some((i) => i.name === g.p.focus && i.picture) ? g.p.focus : first;
         try {
             window.sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({
                 project: projectOf(target), marker: g.p.marker, markerB: g.p.markerB, images: shown, at: Date.now(),
@@ -2279,29 +2516,30 @@ window.ScimapGate = (function () {
         // This step's own save comes back the same way: not "the viewer".
         const own = cell.run && cell.run.status === "done" && cell.run.finished_at &&
             Date.now() / 1000 - cell.run.finished_at < 20;
+        while (g.live) await new Promise((r) => setTimeout(r, 200));     // never under a line being dragged
         g.gatesStamp = String(Date.now());
         g.setupKey = null;
         const node = document.querySelector('.sm-gate[data-gate="' + cell.id + '"]');
         if (!node) return;
         const view = { node, g, cell, ctx, vals: {}, refs: {} };
+        if (g.view && g.view.node === node) view.refs = g.view.refs;      // the lists keep their place
         try {
             await load(view);
         } catch (err) {
             return;
         }
-        if (!own) {
-            const after = g.setup.stored || {};
-            const now = Date.now();
-            new Set([...Object.keys(before), ...Object.keys(after)]).forEach((m) => {
-                if (JSON.stringify(before[m] || {}) !== JSON.stringify(after[m] || {})) g.viewerAt[m] = now;
-            });
+        const after = g.setup.stored || {};
+        const moved = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+            .filter((m) => JSON.stringify(before[m] || {}) !== JSON.stringify(after[m] || {}));
+        if (!own && moved.length) {
+            g.said = { text: names(moved, 3) + " changed in the viewer." };
             update(view);
         }
     }
 
     /** A finished run's applied changes leave this page's own copy of the drafts too. The server drops them
      *  from the step's params (`_drop_saved_drafts`), but the page keeps the copy it made when the step was
-     *  first read, so a step folded by Done kept saying "1 not applied yet" until it was opened (2026-12-22).
+     *  first read, so a step folded by Apply kept saying "1 not applied yet" until it was opened (2026-12-22).
      *  A change gone from the params that the run sent, with the value it sent, went with the run; one made
      *  since, or one the viewer refused, stays. True when any went. */
     function syncRun(g, cell) {
@@ -2312,15 +2550,14 @@ window.ScimapGate = (function () {
         const kept = (cell.params && cell.params.drafts) || {};
         let dropped = false;
         changedMarkers(g).forEach((m) => {
+            const per = {};
             Object.entries(g.p.drafts[m]).forEach(([img, d]) => {
                 const was = sent[m] && sent[m][img];
                 if (was && !(kept[m] && kept[m][img]) && Boolean(was.clear) === Boolean(d.clear) &&
-                    (d.clear || Number(was.value) === Number(d.value))) {
-                    delete g.p.drafts[m][img];
-                    dropped = true;
-                }
+                    (d.clear || Number(was.value) === Number(d.value))) dropped = true;
+                else per[img] = d;
             });
-            if (!Object.keys(g.p.drafts[m]).length) delete g.p.drafts[m];
+            keep(g, m, per);
         });
         return dropped;
     }
@@ -2344,7 +2581,8 @@ window.ScimapGate = (function () {
     }
 
     // `pairs`: the second marker's rules, for the tests (tests/test_gate_pairs.py); `rules`, the
-    // drafts and counts (tests/test_gate_page_rules.py).
-    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count, refusalLines, gmmFill, gmmPending, gmmTable, targets, splitGates, noteViewerMoves, settleConflicts, syncRun },
-        pairs: { partnersIn, openingB, followB, yItems: (setup, p) => yItems({ setup, p }), pairOf: (setup, a, b) => pairOf({ setup }, a, b) } };
+    // drafts, the counts and Auto gate (tests/test_gate_page_rules.py).
+    return { body, reload, pill, conflicts, draftCount, rules: { dropSaved, count, refusalLines, gmmFill, gmmTodo, gmmTable, targets,
+        splitGates, noteViewerMoves, settleConflicts, syncRun, outliers, stat, totals, setBy, setGate, quadrants, undoRedo, pushUndo },
+        pairs: { squared, partnersIn, openingB, followB, yItems: (setup, p) => yItems({ setup, p }), pairOf: (setup, a, b) => pairOf({ setup }, a, b) } };
 })();

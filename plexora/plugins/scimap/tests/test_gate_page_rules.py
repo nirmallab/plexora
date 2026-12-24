@@ -25,7 +25,7 @@ global.document = { getElementById() { return null; } };
 eval(fs.readFileSync(process.argv[1], "utf8"));
 const R = window.ScimapGate.rules;
 const c = JSON.parse(process.argv[2]);
-const g = { setup: c.setup, p: { drafts: c.drafts, images: c.images || null, mode: "same" } };
+const g = { setup: c.setup, p: { drafts: c.drafts } };
 if (c.refused) { process.stdout.write(JSON.stringify(R.refusalLines(c.refused))); process.exit(0); }
 const dropped = R.dropSaved(g);
 let counted = null;
@@ -34,7 +34,7 @@ if (c.values) {
     const ident = { meta: { projects: c.projects }, arrays: { codes: Int16Array.from(c.codes) } };
     if (c.image_names) { ident.meta.images = c.image_names; ident.arrays.image_codes = Uint16Array.from(c.image_codes); }
     const view = { g, vals: { CD3: vals }, ident };
-    counted = R.count(view, "CD3");
+    counted = R.count(view, "CD3", c.images);
 }
 process.stdout.write(JSON.stringify({ dropped, drafts: g.p.drafts, counted }));
 """
@@ -98,60 +98,147 @@ def test_refusals_read_as_plain_sentences_on_the_page():
                      "a: the viewer refused it (an older run, no plain reason), so SMA can't be shared with the viewer."]
 
 
-_GMM_HARNESS = """
+_RULES_HARNESS = """
 const fs = require("fs");
 global.window = { ScimapDom: { h() {}, icon() {}, button() {}, n() {} } };
 global.document = { getElementById() { return null; }, querySelector() { return null; } };
 eval(fs.readFileSync(process.argv[1], "utf8"));
 const R = window.ScimapGate.rules;
 const c = JSON.parse(process.argv[2]);
-const g = { setup: c.setup, p: { drafts: c.drafts, images: null, mode: "same", autoGmm: c.autoGmm, layer: null, log: false } };
-const view = { g, stamp: "s" };
-Object.assign(R.gmmTable(g, "s"), c.gmm);
-g.p.mode = c.mode || "same"; g.p.images = c.images || null; g.p.active = c.active || null;
-process.stdout.write(JSON.stringify({ fill: R.gmmFill(view), pending: R.gmmPending(view), targets: R.targets(g) }));
+const g = { setup: c.setup, undo: [], redo: [], tick: 0,
+    p: { drafts: c.drafts || {}, checked: c.checked || {}, shown: null, layer: null, log: c.log !== false } };
+const view = { g };
+Object.assign(R.gmmTable(g), c.gmm || {});
+const names = c.images || c.setup.images.map((i) => i.name);
+const markers = c.markers || c.setup.markers;
+const out = {};
+if (c.which) { out.fill = R.gmmFill(g, c.which, markers, names); out.todo = R.gmmTodo(g, c.which, markers, names); }
+if (c.set) { R.setGate(view, c.set.marker, c.set.images, () => c.set.value); out.drafts = g.p.drafts; }
+out.targets = R.targets(g, names);
+out.totals = R.totals(g);
+out.check = Object.fromEntries(c.setup.markers.map((m) => [m, [...R.stat(g, m).check]]));
+process.stdout.write(JSON.stringify(out));
 """
 
 
-def _gmm(case):
+def _rules(case):
     node = shutil.which("node")
     if not node:
         pytest.skip("no node")
-    done = subprocess.run([node, "-e", _GMM_HARNESS, str(STATIC / "scimapGate.js"), json.dumps(case)],
+    done = subprocess.run([node, "-e", _RULES_HARNESS, str(STATIC / "scimapGate.js"), json.dumps(case)],
                           capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout)
 
 
-def test_done_applies_gmm_only_where_there_is_no_gate_and_no_change():
-    """Done with Auto GMM on (owner 2026-12-10): a marker only looked at gets its GMM gate; a gate in the
-    viewer, a moved gate and a locked marker are kept as they are; an ungated marker not proposed yet is
-    pending (Done fetches it first)."""
-    case = {"autoGmm": True,
-            "setup": {"images": IMAGES, "markers": ["CD3", "CD8", "CD4", "SMA", "KI67"],
-                      "stored": {"CD3": {"a": 4.0}}, "status": {"SMA": "locked"}},
-            "drafts": {"CD8": {"a": {"value": 2.0, "base": None}}},
-            "gmm": {"CD3": {"a": 3.0, "b": 3.5}, "CD8": {"a": 1.0, "b": 1.5}, "CD4": {"a": 5.0, "b": 5.5},
-                    "SMA": {"a": 6.0, "b": 6.5}}}
-    got = _gmm(case)
-    assert got["fill"] == {"CD3": {"b": {"value": 3.5, "base": None, "gmm": True}},
-                           "CD8": {"b": {"value": 1.5, "base": None, "gmm": True}},
-                           "CD4": {"a": {"value": 5.0, "base": None, "gmm": True}, "b": {"value": 5.5, "base": None, "gmm": True}}}
-    assert got["pending"] == ["CD3", "CD8", "CD4", "KI67"]
-    case["autoGmm"] = False
-    got = _gmm(case)
-    assert got["fill"] == {} and got["pending"] == []
+def _auto(value, base=None):
+    return {"value": value, "base": base, "gmm": True}
 
 
-def test_a_gate_moved_on_one_image_leaves_the_others_to_gmm():
-    """CD45 moved on one image only, its proposal not fetched yet (a reload since): Done still fetches it and
-    gates the other images by GMM (2026-12-11: they were left ungated, the marker counted as gated)."""
-    case = {"autoGmm": True, "setup": {"images": IMAGES, "markers": ["CD45", "CD3"], "stored": {"CD3": {"a": 1.0, "b": 1.0}}},
-            "drafts": {"CD45": {"a": {"value": 7.9, "base": None}}}, "gmm": {}}
-    assert _gmm(case)["pending"] == ["CD45"]
+def _mixed(which):
+    """CD3: by hand on a, none on b. CD8: moved here on a, none on b. CD4: automatic on both. KI67: by AI on a,
+    none on b. SMA: locked."""
+    return {"which": which,
+            "setup": {"images": IMAGES, "markers": ["CD3", "CD8", "CD4", "KI67", "SMA"],
+                      "stored": {"CD3": {"a": 4.0}, "CD4": {"a": 2.0, "b": 2.0}, "KI67": {"a": 1.0}},
+                      "by": {"CD3": {"a": "hand"}, "CD4": {"a": "auto", "b": "auto"}, "KI67": {"a": "ai"}},
+                      "status": {"SMA": "locked"}},
+            "drafts": {"CD8": {"a": {"value": 2.0, "base": None, "at": 5}}},
+            "gmm": {m: {"a": 5.0, "b": 5.5} for m in ("CD3", "CD8", "CD4", "KI67", "SMA")}}
+
+
+def test_auto_gate_fills_only_what_is_not_set():
+    """The main button (owner, 2026-12-24): every marker and image without a gate, never one set by hand, by AI
+    or already automatic, and never a locked marker."""
+    got = _rules(_mixed("none"))
+    assert got["fill"] == {"CD3": {"b": _auto(5.5)}, "CD8": {"b": _auto(5.5)}, "KI67": {"b": _auto(5.5)}}
+    assert got["todo"] == ["CD3", "CD8", "KI67"]
+
+
+def test_everything_except_by_hand_fits_the_automatic_ones_again():
+    got = _rules(_mixed("redo"))
+    assert got["fill"] == {"CD3": {"b": _auto(5.5)}, "CD8": {"b": _auto(5.5)}, "KI67": {"b": _auto(5.5)},
+                           "CD4": {"a": _auto(5.0, 2.0), "b": _auto(5.5, 2.0)}}
+
+
+def test_everything_replaces_gates_set_by_hand_but_not_a_locked_marker():
+    got = _rules(_mixed("all"))
+    assert got["fill"]["CD3"] == {"a": _auto(5.0, 4.0), "b": _auto(5.5)}
+    assert got["fill"]["CD8"]["a"] == _auto(5.0) and got["fill"]["KI67"]["a"] == _auto(5.0, 1.0)
+    assert "SMA" not in got["fill"] and "SMA" not in got["todo"]
+
+
+def test_a_marker_not_fitted_yet_is_still_to_do_and_one_the_fit_failed_on_is_not():
+    case = {"which": "none", "setup": {"images": IMAGES, "markers": ["CD45", "CD3"], "stored": {}},
+            "drafts": {"CD45": {"a": {"value": 7.9, "base": None, "at": 1}}}, "gmm": {"CD3": {"a": None, "b": None}}}
+    got = _rules(case)
+    assert got["todo"] == ["CD45"] and got["fill"] == {}
     case["gmm"] = {"CD45": {"a": 8.1, "b": 7.3}}
-    got = _gmm(case)
-    assert got["fill"] == {"CD45": {"b": {"value": 7.3, "base": None, "gmm": True}}}
+    assert _rules(case)["fill"] == {"CD45": {"b": _auto(7.3)}}      # moved on a only: b gets its own fit
+
+
+def test_the_head_counts_gates_by_who_set_them():
+    totals = _rules(_mixed("none"))["totals"]
+    assert (totals["hand"], totals["auto"], totals["ai"], totals["none"]) == (2, 2, 1, 5)
+    assert totals["markers"] == 5 and totals["full"] == 1 and totals["fill"] == 3       # SMA is locked
+
+
+TEN = [{"name": f"s{i}", "project": f"s{i}"} for i in range(10)]
+
+
+def test_an_automatic_gate_far_from_the_other_images_is_to_check():
+    values = {f"s{i}": 5.0 + 0.05 * (i % 3) for i in range(10)}
+    values["s7"] = 7.5
+    setup = {"images": TEN, "markers": ["CD3"], "stored": {"CD3": values}, "by": {"CD3": dict.fromkeys(values, "auto")}}
+    assert _rules({"setup": setup})["check"] == {"CD3": ["s7"]}
+    # Said to look right: cleared, until its gate moves again.
+    assert _rules({"setup": setup, "checked": {"CD3": {"s7": 7.5}}})["check"] == {"CD3": []}
+    assert _rules({"setup": setup, "checked": {"CD3": {"s7": 6.9}}})["check"] == {"CD3": ["s7"]}
+    # Set by hand: the person's own.
+    by = dict(setup["by"]["CD3"], s7="hand")
+    assert _rules({"setup": {**setup, "by": {"CD3": by}}})["check"] == {"CD3": []}
+    # Under eight images there is nothing to compare with.
+    few = {k: values[k] for k in ("s1", "s2", "s7")}
+    assert _rules({"setup": {**setup, "images": [TEN[1], TEN[2], TEN[7]], "stored": {"CD3": few}}})["check"] == {"CD3": []}
+
+
+def test_back_on_the_viewers_gate_is_no_change_and_clear_is_one():
+    setup = {"images": IMAGES, "markers": ["CD3"], "stored": {"CD3": {"a": 4.0}}}
+    moved = {"CD3": {"a": {"value": 6.0, "base": 4.0, "at": 1}}}
+    assert _rules({"setup": setup, "drafts": moved, "set": {"marker": "CD3", "images": ["a"], "value": 4.0}})["drafts"] == {}
+    got = _rules({"setup": setup, "set": {"marker": "CD3", "images": ["a", "b"], "value": None}})["drafts"]
+    assert list(got["CD3"]) == ["a"] and got["CD3"]["a"]["clear"] is True and got["CD3"]["a"]["base"] == 4.0
+
+
+def test_undo_gives_back_what_a_change_replaced_and_redo_the_change():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    harness = """
+const fs = require("fs");
+global.window = { ScimapDom: { h() {}, icon() {}, button() {}, n() {} } };
+global.document = { getElementById() { return null; }, querySelector() { return null; } };
+eval(fs.readFileSync(process.argv[1], "utf8"));
+const R = window.ScimapGate.rules;
+const setup = { images: [{ name: "a", project: "a" }, { name: "b", project: "b" }], markers: ["CD3", "CD8"], stored: {} };
+const g = { setup, undo: [], redo: [], tick: 0, p: { drafts: {}, checked: {}, layer: null, log: true } };
+const view = { g };
+const seen = [];
+const look = () => seen.push(JSON.stringify(Object.fromEntries(Object.entries(g.p.drafts).map(([m, per]) => [m, Object.keys(per).length]))));
+look();
+R.pushUndo(g); R.setGate(view, "CD3", ["a"], () => 1); look();
+R.pushUndo(g); R.setGate(view, "CD3", ["a", "b"], () => 2); R.setGate(view, "CD8", ["b"], () => 3); look();
+const back = (which) => { const from = which === "undo" ? g.undo : g.redo; const n = from.length; try { R.undoRedo(view, which); } catch (err) { /* the page's paint */ } if (from.length !== n - 1) throw new Error(which); look(); };
+back("undo"); const first = g.p.drafts.CD3.a.value; back("undo"); back("redo"); back("redo");
+process.stdout.write(JSON.stringify({ seen: seen.map((x) => JSON.parse(x)), first, last: g.p.drafts.CD3.a.value }));
+"""
+    done = subprocess.run([node, "-e", harness, str(STATIC / "scimapGate.js")], capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    got = json.loads(done.stdout)
+    one, two = {"CD3": 1}, {"CD3": 2, "CD8": 1}
+    assert got["seen"] == [{}, one, two, one, {}, one, two]
+    assert got["first"] == 1 and got["last"] == 2
 
 
 #: Image p split into separate samples p_s1 and p_s2: one image in the viewer, one gate there for both.
@@ -168,30 +255,26 @@ def test_a_pieces_cells_are_counted_by_their_own_image_name():
     assert got["counted"]["cells"] == 2 and got["counted"]["positive"] == 1
 
 
-def test_one_image_at_a_time_still_moves_the_pieces_of_a_split_image_together():
-    got = _gmm({"autoGmm": False, "setup": {"images": PIECES, "markers": ["CD3"]}, "drafts": {}, "gmm": {},
-                "mode": "each", "images": ["p_s1", "p_s2", "q"], "active": "p_s2"})
-    assert got["targets"] == ["p_s1", "p_s2"]
-    got = _gmm({"autoGmm": False, "setup": {"images": PIECES, "markers": ["CD3"]}, "drafts": {}, "gmm": {},
-                "mode": "each", "images": ["p_s1", "p_s2", "q"], "active": "q"})
-    assert got["targets"] == ["q"]
+def test_moving_a_piece_moves_the_other_pieces_of_its_image():
+    setup = {"images": PIECES, "markers": ["CD3"]}
+    assert _rules({"setup": setup, "images": ["p_s2"]})["targets"] == ["p_s1", "p_s2"]
+    assert _rules({"setup": setup, "images": ["q"]})["targets"] == ["q"]
+    got = _rules({"setup": setup, "set": {"marker": "CD3", "images": ["p_s2"], "value": 3.0}})["drafts"]
+    assert {k: v["value"] for k, v in got["CD3"].items()} == {"p_s1": 3.0, "p_s2": 3.0}
 
 
-def test_done_replaces_per_piece_gmm_fills_the_viewer_refused_with_the_shared_one():
-    """An earlier Done filled each piece with its own GMM gate, which the viewer refused (it keeps one gate
-    for the pieces): the next Done gives them the one fit on all their cells. A gate the person moved stays."""
-    got = _gmm({"autoGmm": True, "setup": {"images": PIECES, "markers": ["CD3", "CD8", "CD4"], "stored": {}},
-                "drafts": {"CD3": {"p_s1": {"value": 7.77, "base": None}, "p_s2": {"value": 7.66, "base": None}},
-                           "CD8": {"p_s1": {"value": 2.0, "base": None}, "p_s2": {"value": 2.0, "base": None}},
-                           "CD4": {"p_s1": {"value": 4.0, "base": None, "gmm": True}}},
-                "gmm": {"CD3": {"p_s1": 7.7, "p_s2": 7.7}, "CD8": {"p_s1": 1.0, "p_s2": 1.0},
-                        "CD4": {"p_s1": 4.5, "p_s2": 4.5}}})
+def test_auto_gate_replaces_per_piece_fills_the_viewer_refused_with_the_shared_one():
+    """An earlier version filled each piece with its own GMM gate, which the viewer refused (it keeps one gate
+    for the pieces): Auto gate gives them the one fit on all their cells. A gate the person moved stays."""
+    got = _rules({"which": "none", "setup": {"images": PIECES, "markers": ["CD3", "CD8", "CD4"], "stored": {}},
+                  "drafts": {"CD3": {"p_s1": {"value": 7.77, "base": None}, "p_s2": {"value": 7.66, "base": None}},
+                             "CD8": {"p_s1": {"value": 2.0, "base": None}, "p_s2": {"value": 2.0, "base": None}}},
+                  "gmm": {"CD3": {"p_s1": 7.7, "p_s2": 7.7}, "CD8": {"p_s1": 1.0, "p_s2": 1.0},
+                          "CD4": {"p_s1": 4.5, "p_s2": 4.5}}})
     fill = got["fill"]
-    assert fill["CD3"] == {"p_s1": {"value": 7.7, "base": None, "gmm": True},
-                           "p_s2": {"value": 7.7, "base": None, "gmm": True}}
+    assert fill["CD3"] == {"p_s1": _auto(7.7), "p_s2": _auto(7.7)}
     assert "CD8" not in fill                       # the same on both pieces: savable, and maybe the person's
-    assert fill["CD4"] == {"p_s1": {"value": 4.5, "base": None, "gmm": True},
-                           "p_s2": {"value": 4.5, "base": None, "gmm": True}}
+    assert fill["CD4"] == {"p_s1": _auto(4.5), "p_s2": _auto(4.5)}
 
 
 def test_a_save_that_would_give_one_viewer_image_two_gates_is_stopped_on_the_page():

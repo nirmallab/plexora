@@ -11,8 +11,8 @@ intro:
     Gates turn intensities into yes or no for each {feature}. Cell types are then named from those
     answers, so the labels are easy to explain and repeat.
   how: >-
-    Pick a {feature}, look at its histogram, move the line to where the positive {units} start,
-    and save. Repeat for the {features} you need.
+    **Auto gate** proposes a gate for every {feature}. Go through the ones that matter, move the line
+    to where the positive {units} start, then apply.
 steps:
   - id: add
     title: Where does positive start?
@@ -32,13 +32,25 @@ steps:
     advance: auto
     docs:
       - {label: "Tutorial: gate markers against the image", url: "https://pro.scimap.xyz/tutorials/gating/"}
+  - id: auto
+    title: Start with a gate on every {feature}
+    target: {anchor: gate.auto}
+    text:
+      how: >-
+        Press **Auto gate** to fit a gate for every {feature} in every {sample}. Gates you set by hand are
+        kept. Its menu can fit the automatic ones again, or replace every gate.
+      more: >-
+        The fit is a Gaussian mixture (GMM) on each {sample}'s own values. SCIMAP Pro treats a fitted gate as
+        a guess to check on the distribution and the tissue. **Undo** takes the whole run back.
+    advance: manual
   - id: markers
     title: Pick a {feature}
     target: {anchor: gate.markers}
     text:
       how: >-
         Start with the lineage {features} your cell types depend on, such as {feature_examples}.
-        Each one's state shows beside it: gated, changed and not saved, or changed in the viewer.
+        The dot beside each shows how it was gated: by hand, automatic, or not set. **Check** lists the
+        {features} with a gate far from the other {sample}s'.
       more: >-
         Leave nuclear stains and background channels ungated: they name no cell type.
     advance: manual
@@ -47,18 +59,15 @@ steps:
     target: {anchor: gate.plot, which: dist}
     text:
       look: |-
-        Read it on the log scale (the **Log** switch).
+        Read it on the log scale. The button at the right of the {feature}'s name sets it.
 
         - **Two peaks**: put the gate in the valley between them.
         - **One peak**: the distribution cannot say where positive starts. Set a provisional gate and check it on the tissue.
       how: >-
-        Drag the gate line. The wand proposes a gate by a Gaussian mixture (GMM); treat it as a
-        starting point, not an answer.
+        Drag the gate line, or type a value. **Auto gate** above the histograms fits this {feature} again.
       more: >-
-        SCIMAP Pro treats a fitted gate as a guess to check on the distribution and the tissue. A
-        gate is read on the
-        values shown under **Values** and **Log**; a gate set on logged values means nothing
-        against unlogged ones.
+        A gate is read on the values it was set on; a gate set on logged values means nothing against
+        unlogged ones.
     advance: manual
   - id: two
     title: Check against a second {feature}
@@ -81,18 +90,16 @@ steps:
     when: {images: {min: 2}}
     text:
       how: >-
-        **Same for all** sets one gate for every {sample}; **Each image** sets one per {sample}.
-        Use one each when staining or scanning differed between {sample}s, so the same {feature}
-        sits at a different level in each.
+        Drag the pooled line to move every {sample}'s gate together, or a {sample}'s own line to move only
+        that one. Tick {sample}s to move just those. **Same gate** gives them all one value; keep one each
+        when staining or scanning differed between {sample}s.
     advance: manual
   - id: save
     title: Apply the gates
     target: {anchor: gate.save}
     text:
       how: >-
-        Every gate you move is auto-saved here. Press **Done** to apply the changed gates; with Auto GMM
-        on, Done also applies the GMM gate to every marker you left without one. A gate not applied yet
-        is not used anywhere else.
+        Press **Apply gates**. Changes are kept in this step until you do, and are not used anywhere else.
       done: Gates are applied. Cell types from gates reads them.
     complete: {when: {gates: {min: 1}}, on: click}
     advance: auto

@@ -212,7 +212,7 @@ TOOLS = {
     },
     "gate": {
         "name": "Gate on the data", "icon": "sliders", "call": "hl.syncToViewer", "produces": "table",
-        "summary": "Drag gates on a marker's histogram or a two-marker plot. Shared with the viewer's gates.",
+        "summary": "Auto gate every marker, or drag gates on each image's histogram. Shared with the viewer's gates.",
         "fields": [],
     },
     "gating": {
