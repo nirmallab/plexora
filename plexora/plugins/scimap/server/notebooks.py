@@ -389,7 +389,8 @@ def _column_colors(work, column) -> dict | None:
 def _inherit_colors(document, work) -> dict:
     """A column written by Name groups keeps the colours of the groups it was
     named from (PRINCIPLES-11): a named or merged group takes the colour of the
-    first group it was made of, an unnamed group keeps its own. Without this
+    first group it was made of, an unnamed group keeps its own, and a colour a
+    person picked for a named group stands. Without this
     every colour is reassigned by the new names' order. The page's swatches,
     the views (`customColors`) and the overlay (`palette.inherit`) all read it;
     the working file is not written."""
@@ -417,6 +418,8 @@ def _inherit_colors(document, work) -> dict:
             derived[category] = old_colors[olds[0]]
         if not derived:
             continue
+        chosen = palette.picked(document.get("id")).get(target["name"]) or {}
+        derived.update({c: v for c, v in chosen.items() if c in derived})
         if not changed:
             columns = [dict(c) for c in columns]
             by_name.update({c.get("name"): c for c in columns if c.get("kind") == "category"})

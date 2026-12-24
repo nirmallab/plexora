@@ -272,20 +272,25 @@ def set_color(notebook_id, column, category, color) -> dict:
     return dict(current.get(column) or {})
 
 
+def picked(notebook_id) -> dict:
+    """The colours a person picked, `{column: {category: colour}}` ({} before any)."""
+    from plexora.plugins.scimap.server import store
+
+    try:
+        return store.get_meta(notebook_id, USER_KEY, {}) or {}
+    except Exception:  # noqa: BLE001 -- a document outside the store has none
+        return {}
+
+
 def picked_digest(notebook_id) -> str | None:
     """A short digest of the colours a person picked, None before any."""
     import hashlib
     import json
 
-    from plexora.plugins.scimap.server import store
-
-    try:
-        picked = store.get_meta(notebook_id, USER_KEY, {}) or {}
-    except Exception:  # noqa: BLE001 -- a document outside the store has none
+    chosen = picked(notebook_id)
+    if not chosen:
         return None
-    if not picked:
-        return None
-    return hashlib.sha1(json.dumps(picked, sort_keys=True).encode()).hexdigest()[:10]
+    return hashlib.sha1(json.dumps(chosen, sort_keys=True).encode()).hexdigest()[:10]
 
 
 def settle(notebook_id, columns) -> dict:

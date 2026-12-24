@@ -167,3 +167,28 @@ def test_a_picked_colour_is_kept_and_redraws_the_plots(plexora_data_root):
         palette.set_color(nb, "kmeans", "0", "red")
     with pytest.raises(RunError):
         palette.set_color(nb, "", "0", "#000000")
+
+
+def test_a_picked_colour_stands_on_a_named_group(plexora_data_root, tmp_path):
+    """A group made by Name groups starts in its first cluster's colour (PRINCIPLES-11); a colour picked for it
+    stands over that, and the other groups keep theirs."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    made = store.create({"title": "named", "cells": [], "context": {"kind": "project", "id": "p", "name": "p",
+                                                                     "projects": ["p"]}})
+    work = {"path": str(tmp_path / "w.h5ad"), "columns": [
+        {"name": "kmeans", "kind": "category", "categories": ["0", "1", "2"],
+         "colors": {"0": "#0072B2", "1": "#E69F00", "2": "#009E73"}},
+        {"name": "kmeans_named", "kind": "category", "categories": ["B cell", "T cell"],
+         "colors": {"B cell": "#111111", "T cell": "#222222"}}]}
+    document = {"id": made["id"], "cells": [{"tool": "name_groups", "run": {"status": "done", "effective": {"kwargs": {
+        "fromColumn": "kmeans", "toColumn": "kmeans_named", "rename": {"T cell": ["0", "2"], "B cell": ["1"]}}}}}]}
+
+    def named():
+        columns = notebooks._inherit_colors(document, work)["columns"]
+        return next(c for c in columns if c["name"] == "kmeans_named")["colors"]
+
+    assert named() == {"B cell": "#E69F00", "T cell": "#0072B2"}
+    palette.set_color(made["id"], "kmeans_named", "T cell", "#AA3377")
+    assert named() == {"B cell": "#E69F00", "T cell": "#aa3377"}
+    assert palette.colors(work["path"], "kmeans_named")["T cell"] == "#aa3377"
