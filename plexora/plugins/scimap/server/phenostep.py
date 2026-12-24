@@ -13,6 +13,7 @@ plain `sm.sc.phenotype` before 0.1.38) until the person reruns it with strict ru
 
 from __future__ import annotations
 
+import html
 import re
 
 ROW_KEYS = ("pos", "any", "neg", "may", "ifm")
@@ -518,7 +519,64 @@ def builder_data(work, *, tissue=None, disease=None, matches=None, species=None)
     # `reads`: the channels the Automatic route reads, each needing a gate (`auto_reads`, the run's own check).
     return {"match": rows, "text": text, "unresolvable": unresolvable, "unused": unused, "kbMarkers": kb_markers,
             "reads": reads_of(cover, given),
-            "kbStates": kb_states(channels, context, cover.get("markers_given") or None, **picked)}
+            "kbStates": kb_states(channels, context, cover.get("markers_given") or None, **picked),
+            "papers": papers(channels, context, cover.get("markers_given") or None, **picked)}
+
+
+#: Papers shown for one cell type; the rest are counted.
+PAPERS_SHOWN = 5
+
+
+def papers(channels, context, given=None, species=None) -> dict:
+    """`{type or state name: {"n": papers, "top": [[title, year, link]]}}`: the papers the knowledge base read
+    each cell type's markers from, for the markers this panel measures. Ontology records are not papers and
+    are left out; a type with none is not listed."""
+    try:
+        from biocognia_markers import load
+
+        found = _sm().hl.markerGraph.definitions(channels, tissue=context, modality="protein", markers=given,
+                                                 **({"species": species} if species else {}))
+        data = load().as_data()
+    except Exception:  # noqa: BLE001 -- the tree stands without its papers
+        return {}
+
+    def by_id(rows):
+        return dict(rows) if isinstance(rows, dict) else {r.get("id"): r for r in rows or []}
+
+    def plain(title):
+        # PubMed's titles carry markup, some of it escaped twice.
+        text = html.unescape(html.unescape(str(title)))
+        return re.sub(r"</?(?:sup|sub|i|b|em)>", "", text).rstrip(".")
+
+    evidence, families, states = (by_id(data.get(k)) for k in ("evidence", "families", "states"))
+    measured = set((found.get("panel") or {}).get("markers") or {})
+
+    def cited(record):
+        seen = {}
+        for part, refs in ((record or {}).get("support") or {}).items():
+            kind, _, marker = part.partition(":")
+            # A type's own anchors on this panel; a state's markers. Where a type sits in the tree cites the
+            # ontology, and an anchor the panel lacks says nothing about this panel's cells.
+            if kind not in ("anchor", "require", "any_of", "absent") or (kind == "anchor" and marker not in measured):
+                continue
+            for ref in refs:
+                entry = evidence.get(ref) or {}
+                source, _, number = str(entry.get("ref") or "").partition(":")
+                link = {"PMID": f"https://pubmed.ncbi.nlm.nih.gov/{number}/",
+                        "PMCID": f"https://pmc.ncbi.nlm.nih.gov/articles/{number}/"}.get(source)
+                if link and entry.get("title"):
+                    seen.setdefault(link, [plain(entry["title"]), entry.get("year"), link])
+        return list(seen.values())
+
+    out = {}
+    measured_states = [s for s in found.get("states") or [] if s.get("status") == "measured"]
+    for rows, records in ((found.get("types"), families), (measured_states, states)):
+        for row in rows or []:
+            record = records.get(row.get("id")) or records.get(f"l:{row.get('id')}")
+            listed = cited(record)
+            if listed and row.get("name"):
+                out[row["name"]] = {"n": len(listed), "top": listed[:PAPERS_SHOWN]}
+    return out
 
 
 def kb_states(channels, context, given=None, species=None) -> list:

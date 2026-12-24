@@ -31,6 +31,7 @@ let GATES = {};           // {channel: {gated: [project], missing: [project], lo
 let KB_MARKERS = [];       // [canonical, [other names], class] for every knowledge-base marker (the marker search)
 let GATED = null;          // the markers with a gate (the step's cell.gated); null: not known
 let KB_TREE = [], KB = {};
+let PAPERS = {};           // folded type or state name -> the papers its markers were read from: {n, top: [[title, year, link]]}
 let KB_STATES = [];        // the knowledge base's states this panel measures: {name, rule, on: [type names]} (phenostep.kb_states)
 const NAME_ALIAS = { dc: "dendritic cells", dcs: "dendritic cells", mac: "macrophage", "cd8 t": "cd8 t cell", "cd4 t": "cd4 t cell", tc: "t cell", "nk": "nk cell", "smc": "smooth muscle cell", "melanocyte": "melanocytic cell" };
 const TISSUES = { common: ["Skin", "Lymph node", "Tonsil"], all: ["Skin", "Lymph node", "Tonsil", "Lung", "Colon", "Breast", "Liver", "Kidney", "Pancreas", "Prostate", "Spleen", "Bone marrow", "Brain", "Ovary"] };
@@ -67,6 +68,7 @@ function setData(d) {
   GATES = d.gates || {}; GATE_STEP = !!d.gate_step;
   KB_TREE = parseIndented(KB_TEXT);
   KB_STATES = d.kbStates || [];
+  PAPERS = Object.fromEntries(Object.entries(d.papers || {}).map(([n, v]) => [fold(n), v]));
   KB = {};
   (function index(list, parent) { for (const n of list) { KB[fold(n.name)] = { name: n.name, rule: n.rule, parent, children: n.children.map((c) => c.name) }; index(n.children, n.name); } })(KB_TREE, null);
   KBCLS = null;
@@ -632,7 +634,10 @@ function mountGraph(wrap, types, detail, open) {   // open(n, el): the step's ow
     const a = b.dataset.z;
     if (a === "edit") open(null, wrap); else if (a === "fit") wrap._fit(true, true); else if (a === "full") { use(L); openGraph(types, wrap); }
     else zs.transition().duration(dur(200)).ease(easeStd).call(z.scaleBy, a === "in" ? 1.25 : 0.8); });
-  const setInfo = (h) => { if (detail) detail.innerHTML = h; info.innerHTML = h; };
+  const setInfo = (h, name) => [detail, info].forEach((el) => { if (!el) return;
+    const p = name && PAPERS[fold(name)];
+    el.innerHTML = h + (p ? `<button class="lnk papers">${p.n} paper${p.n === 1 ? "" : "s"}</button>` : "");
+    const b = el.querySelector(".papers"); if (b) b.onclick = () => togglePop(b, () => papersPop(b, name, p)); });
   wrap.querySelectorAll(".node").forEach((el) => el.onclick = () => {
     if (open) { open(ns[+el.dataset.i].data.n || null, el); return; }
     wrap.querySelectorAll(".node.sel").forEach((x) => x.classList.remove("sel")); el.classList.add("sel");
@@ -641,11 +646,16 @@ function mountGraph(wrap, types, detail, open) {   // open(n, el): the step's ow
     wrap.classList.toggle("tracing", !!n);
     wrap.querySelectorAll(".node").forEach((x) => x.classList.toggle("onpath", anc.has(+x.dataset.i)));
     wrap.querySelectorAll(".sg-e path").forEach((p) => p.classList.toggle("path", anc.has(+p.dataset.t)));
-    if (st) { setInfo(`<b>${esc(st.name)}</b> ${tokensHTML(st.rule)}<span class="kbrule">a state of ${esc((d.ancestors().find((a) => a.data.n) || {}).data ? d.ancestors().find((a) => a.data.n).data.n.name : "any cell type")}</span>`); return; }
+    if (st) { setInfo(`<b>${esc(st.name)}</b> ${tokensHTML(st.rule)}<span class="kbrule">a state of ${esc((d.ancestors().find((a) => a.data.n) || {}).data ? d.ancestors().find((a) => a.data.n).data.n.name : "any cell type")}</span>`, st.name); return; }
     if (!n) { setInfo(""); return; }
     const inh = d.ancestors().slice(1).map((a) => a.data.n && effRule(a.data.n)).filter(Boolean);
-    setInfo(`<b>${esc(n.name)}</b> ${effRule(n) ? tokensHTML(effRule(n)) : '<span class="kbrule">through its subtypes</span>'}${inh.length ? `<span class="kbrule">inherits</span> <span class="muted-rule">${inh.map(tokensHTML).join(" ")}</span>` : ""}`);
+    setInfo(`<b>${esc(n.name)}</b> ${effRule(n) ? tokensHTML(effRule(n)) : '<span class="kbrule">through its subtypes</span>'}${inh.length ? `<span class="kbrule">inherits</span> <span class="muted-rule">${inh.map(tokensHTML).join(" ")}</span>` : ""}`, n.name);
   });
+}
+/* where the knowledge base read a cell type's markers */
+function papersPop(anchor, name, p) {
+  openPop(anchor, `<h4>${esc(name)}</h4>${p.top.map(([title, year, link]) => `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(title)}${year ? `<span>${esc(year)}</span>` : ""}</a>`).join("")}
+    ${p.n > p.top.length ? `<div class="dd-note">and ${p.n - p.top.length} more</div>` : ""}`, (d) => d.classList.add("papers-pop"));
 }
 const EXPAND_ICON = '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2H14v4.5M14 2l-5 5M6.5 14H2V9.5M2 14l5-5"/></svg>';
 const FIT_ICON = '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>';
@@ -2089,7 +2099,7 @@ async function loadData(L) {
   const fresh = !L.S && !("tissue" in (L.values || {})) && !("disease" in (L.values || {}));
   try {
     const d = await call(L, "tree", { tissue: st.tissue || null, disease: st.disease || null, species: st.species || null, matches, fresh, cell: L.cell && L.cell.id });
-    L.data = { panel: d.panel || [], kbText: d.text || "", kbStates: d.kbStates || [], match: d.match || [], unresolvable: d.unresolvable, unused: d.unused, reads: d.reads || [],
+    L.data = { panel: d.panel || [], kbText: d.text || "", kbStates: d.kbStates || [], papers: d.papers || {}, match: d.match || [], unresolvable: d.unresolvable, unused: d.unused, reads: d.reads || [],
       kbMarkers: d.kbMarkers || [], sample: d.sample || {}, gates: d.gates || {}, fresh };
     L.error = null;
   } catch (err) { L.error = { message: err.message, status: err.status, body: err.body || {} }; }

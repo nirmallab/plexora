@@ -397,6 +397,13 @@ window.ScimapGate = (function () {
         return stored(g, marker, image);
     }
 
+    /** The image a step opens on, and falls back to: the first with a picture, which gating on the image needs
+     *  (2026-12-23: with only Sample_5's image linked, "Gate on the image" asked for Sample_1's). */
+    function firstOf(list) {
+        const it = list.find((i) => i.picture) || list[0];
+        return it ? [it.name] : [];
+    }
+
     function images(g) {
         const list = (g.setup && g.setup.images) || [];
         // A Set, not indexOf per chosen image: with 1,000 chosen, the marker list (which asks per marker) took
@@ -405,7 +412,7 @@ window.ScimapGate = (function () {
         if (g._images && g._images.setup === list && g._images.key === key && g._images.n === (key || []).length) return g._images.out;
         const all = new Set(list.map((i) => i.name));
         const chosen = (key || []).filter((i) => all.has(i));
-        const out = chosen.length ? chosen : list.slice(0, 1).map((i) => i.name);
+        const out = chosen.length ? chosen : firstOf(list);
         g._images = { setup: list, key, n: (key || []).length, out };
         return out;
     }
@@ -868,7 +875,7 @@ window.ScimapGate = (function () {
                 value: all.length > 1 ? chosen : chosen[0],
                 onChange: (value) => {
                     g.p.images = Array.isArray(value) ? value : [value];
-                    if (!g.p.images.length) g.p.images = all.slice(0, 1).map((i) => i.name);
+                    if (!g.p.images.length) g.p.images = firstOf(all);
                     save(g, cell, ctx, ["images"]);
                     paint(view);
                 },
@@ -915,7 +922,7 @@ window.ScimapGate = (function () {
                     g.p.images = all.map((i) => i.name);
                 } else {
                     const before = (g.prevImages || []).filter((name) => all.some((i) => i.name === name));
-                    g.p.images = before.length && before.length < all.length ? before : all.slice(0, 1).map((i) => i.name);
+                    g.p.images = before.length && before.length < all.length ? before : firstOf(all);
                 }
                 save(g, cell, ctx, ["images"]);
                 paint(view);
@@ -2243,7 +2250,9 @@ window.ScimapGate = (function () {
             const it = ((g.setup && g.setup.images) || []).find((i) => i.name === img);
             return it ? it.project : img;
         };
-        const target = targets(g)[0] || shown[0];
+        // The first of them with a picture: another only offers to link one.
+        const pictured = new Set(((g.setup && g.setup.images) || []).filter((i) => i.picture).map((i) => i.name));
+        const target = targets(g).find((i) => pictured.has(i)) || shown.find((i) => pictured.has(i)) || targets(g)[0] || shown[0];
         try {
             window.sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({
                 project: projectOf(target), marker: g.p.marker, markerB: g.p.markerB, images: shown, at: Date.now(),

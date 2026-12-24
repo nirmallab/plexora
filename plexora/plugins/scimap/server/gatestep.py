@@ -304,6 +304,40 @@ def _stored(adata, images, layer, log, image_column, scale=None):
     return out, reason
 
 
+def without_removed(path, ungated) -> dict | None:
+    """`uns["gates"]` of the working file with the gates removed in the viewer since left blank, as a table
+    argument (`tools.frame`) for `pp.rescale`, which fits a blank one by GMM; None when there are none.
+
+    `ungated`: `{marker: [image]}`, what the viewer holds no gate for now (`gates.ungated`). SCIMAP Pro's sync
+    adds and replaces gates and never takes one out, so a removed gate stayed in the file and went on naming
+    cells. Only a gate that came from the viewer has a row in `uns["gates_provenance"]`; one an earlier rescale
+    fitted has none, and is kept."""
+    import h5py
+    from anndata.io import read_elem
+
+    from plexora.plugins.scimap.server import tools
+
+    try:
+        with h5py.File(str(path), "r") as f:
+            if "uns/gates" not in f or "uns/gates_provenance" not in f:
+                return None
+            table, came = read_elem(f["uns/gates"]), read_elem(f["uns/gates_provenance"])
+    except (OSError, KeyError):
+        return None
+    if "markers" in table.columns:
+        table = table.set_index("markers")
+    table.index = table.index.astype(str)
+    removed = [(m, i) for m, i in zip(came["marker"].astype(str), came["image_id"].astype(str))
+               if i in (ungated.get(m) or ()) and i in table.columns and m in table.index]
+    if not removed:
+        return None
+    for marker, image in removed:
+        table.loc[marker, image] = float("nan")
+    return tools.frame(["markers", *map(str, table.columns)],
+                       [[m, *(None if v != v else float(v) for v in row)]
+                        for m, row in zip(table.index, table.to_numpy(dtype=float))])
+
+
 def viewer_groups(listed) -> dict:
     """`{viewer project: [image values on it]}`, in the order given. The viewer keeps one gate per marker for
     a project, so every image on one is gated, fitted, matched and saved together: the step's unit for gates
@@ -430,6 +464,9 @@ def setup(notebook_id, layer=None, log=None, cell_id=None) -> dict:
     shares = ("Images that share one cell table in the viewer share one gate: "
               + "; ".join(", ".join(n) for n in sharing) + ".") if sharing else ""
 
+    from plexora.plugins.scimap.server.context import has_image
+
+    pictured = {project: has_image(project) for project in by_project}
     names = {"raw": "raw", "X": "X"}
     hints = {"raw": "intensities", "X": "the matrix the steps read"}
     markers = list(work.get("markers") or [])
@@ -439,7 +476,8 @@ def setup(notebook_id, layer=None, log=None, cell_id=None) -> dict:
         "layer": layer, "log": log, "scale_label": scale_label(layer, log),
         "layers": [{"name": name, "label": names.get(name, name), "hint": hints.get(name, ""),
                     "savable": _savable(work, name)[0], "logged": logged(work, name)} for name in layers],
-        "images": images,
+        # `picture`: the step opens on, and gating on the image goes to, an image that has one.
+        "images": [{**image, "picture": pictured[image["project"]]} for image in images],
         "stored": stored,
         "status": status,
         "revision": revision,

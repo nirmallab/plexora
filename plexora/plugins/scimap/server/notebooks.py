@@ -3218,6 +3218,12 @@ def _calls(work, effective, document, run_id, job, calls_made):
         index += 1
         if reused and step["key"] in _GATED_CALLS:
             continue
+        if step.get("ungated"):
+            from plexora.plugins.scimap.server import gatestep
+
+            held = gatestep.without_removed(work["path"], step["ungated"])
+            if held is not None:
+                step = {**step, "kwargs": {**step["kwargs"], "gate": held}}
         job.say(f"Running {step['key']}")
         job.quality_check = step.get("check")
         try:

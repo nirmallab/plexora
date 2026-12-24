@@ -3225,12 +3225,15 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         on_project = _gatestep.viewer_groups([{"name": img, "project": project}
                                               for img, project in source_of["projects"].items()])
         whole = _gatestep.scale_data(document, work)
-        before = [{"key": "hl.syncFromViewer", "label": None,
+        # A project with no gate yet has nothing to bring back: GMM gates it, as the person chose above
+        # (2026-12-23: Automatic with GMM gates and none set by hand failed on the empty answer).
+        before = [{"key": "hl.syncFromViewer", "label": None, "empty_ok": True,
                    "kwargs": {"what": ["gates"], "viewer": "plexora", "project": project, "subset": imgs,
                               "imageId": image, "overwrite": True, "recompute": True, "peer": "inprocess",
                               **scale, **({"scaleData": whole} if whole else {})}}
                   for project, imgs in on_project.items()]
         before.append({"key": "pp.rescale", "label": None, "writes": [f"layers:{GATED_LAYER}"],
+                       "ungated": _gates.ungated(source_of, list(work.get("markers") or [])),
                        "kwargs": {"log": logged, "layer": "raw", "targetLayer": GATED_LAYER,
                                   "imageId": image, "randomState": 0, "recompute": True}})
         # The layer it reads was just rewritten, which SCIMAP Pro's ledger

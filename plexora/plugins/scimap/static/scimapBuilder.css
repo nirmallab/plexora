@@ -210,6 +210,10 @@
 .sm-ctb .sepl { height: 1px; background: var(--rule); margin: 4px 2px; }
 .sm-ctb .dd-empty { padding: 8px; color: var(--muted); font-size: 12px; }
 .sm-ctb .dd-note { margin-top: 6px; padding: 7px 6px 2px; border-top: 1px solid var(--rule); font-size: 11px; color: var(--faint); line-height: 1.45; }
+.sm-ctb .papers-pop { width: 340px; }
+.sm-ctb .papers-pop a { display: flex; gap: 10px; justify-content: space-between; padding: 6px; border-radius: 5px; font-size: 12px; line-height: 1.4; color: var(--ink); text-decoration: none; }
+.sm-ctb .papers-pop a:hover { background: var(--hover); }
+.sm-ctb .papers-pop a span { color: var(--faint); font-variant-numeric: tabular-nums; }
 .sm-ctb .tip { position: fixed; z-index: 70; background: var(--ink); color: #fff; font-size: 11px; line-height: 1.4; padding: 5px 8px; border-radius: 6px; max-width: 260px; white-space: pre-line; pointer-events: none;
   box-shadow: var(--pop); animation: ctb-tipIn 120ms var(--ease-out) both; }
 .sm-ctb .drag-ghost { position: fixed; z-index: 80; top: -100px; left: 0; display: inline-flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--edge-strong); border-radius: 8px;
