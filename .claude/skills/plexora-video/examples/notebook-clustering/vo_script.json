@@ -1,0 +1,154 @@
+[
+ [
+  "a01",
+  "Here are three hundred and fifty-nine thousand cells, where they sit in the tissue. Each one was measured for thirty-five markers."
+ ],
+ [
+  "a02",
+  "Now move the cells with similar values next to each other. They fall into groups. That's clustering. You don't set a gate, and you don't say what to look for."
+ ],
+ [
+  "a03",
+  "But a group is only a number. Someone has to say what cluster four is. That's where the knowledge base helps."
+ ],
+ [
+  "b01",
+  "These are the same five samples, after quality control. Add Clustering."
+ ],
+ [
+  "b02",
+  "It warns you first. There's a strong slide effect. That means the staining differs from sample to sample."
+ ],
+ [
+  "b03",
+  "If you cluster now, cells can group by sample, instead of by type. We tried it. This cluster has more than seven thousand cells, and every one of them comes from sample three."
+ ],
+ [
+  "b04",
+  "So press Run batch correction before clustering. It lines the samples up. Your marker values don't change."
+ ],
+ [
+  "b05",
+  "Then choose the markers. Keep the ones that say what a cell is, such as CD3, CD20 and SOX10."
+ ],
+ [
+  "b06",
+  "Leave out the ones that say what a cell is doing, such as Ki67 or PD-1. They can split one cell type into several."
+ ],
+ [
+  "b07",
+  "That leaves fourteen. Now run it."
+ ],
+ [
+  "b08",
+  "Each dot is a cell, and the color is its sample. Before, sample one, in purple, sits off to one side. After, the samples overlap much more."
+ ],
+ [
+  "c01",
+  "Now the clustering. It uses the corrected values, and the same fourteen markers. The setting that matters here is resolution. Higher makes more clusters, and smaller ones."
+ ],
+ [
+  "c02",
+  "Start with zero point six, and run it. It takes about twenty seconds."
+ ],
+ [
+  "c03",
+  "Nineteen clusters. Each row is a cluster, and red means a marker is high. And they already have names. Those come from the knowledge base."
+ ],
+ [
+  "c04",
+  "The names also tell you if the resolution is right. Cluster fifteen is only called T cell, because it holds CD4 and CD8 T cells together."
+ ],
+ [
+  "c05",
+  "So go back to the settings, raise the resolution to one, and run it again."
+ ],
+ [
+  "c06",
+  "Now there's a cluster of CD4 T cells, and one of CD8 T cells. Smooth muscle has separated from the blood vessels, too."
+ ],
+ [
+  "c07",
+  "Some types are now in several clusters. That's fine. It's easy to join clusters, and hard to split them."
+ ],
+ [
+  "d01",
+  "So how does it know? The BioCognia knowledge base is a map of more than nine hundred markers, and the cell types they define. It rests on more than two thousand four hundred published papers."
+ ],
+ [
+  "d02",
+  "For each cluster, it looks at the markers most of its cells carry. This one has CD4, CD3 and CD45. On the map, those three lead to one place. The CD4 T cell."
+ ],
+ [
+  "d03",
+  "But more than half of these cells also show CD163, and that's a macrophage marker."
+ ],
+ [
+  "d04",
+  "So it looks at where the cells are. Most of the ones with CD163 sit right beside a macrophage. The stain has probably spilled over, so it counts for less."
+ ],
+ [
+  "d05",
+  "What you get is a name, and how confident it is. CD4 T cell, zero point eight. The next best guess gets zero point zero three."
+ ],
+ [
+  "e01",
+  "Back in the notebook, rest on a name to see this for any cluster."
+ ],
+ [
+  "e02",
+  "The wording tells you how sure it is. A plain name is the most certain. Then likely. A question mark means, look closer. And unknown means that no cell type marker stands out."
+ ],
+ [
+  "e03",
+  "Then read the last two columns. Images is the number of samples that agree on the name. Stable tells you if the same cells group together when it runs again."
+ ],
+ [
+  "e04",
+  "The CD4 T cells were not found again. Apart from two markers, CD4 and CD8 T cells look much the same, so the border between them can move. Use names like this with care."
+ ],
+ [
+  "f01",
+  "Now add Name groups, and press Accept suggestions. It fills in the ones it's most sure of. Twelve, out of twenty-nine."
+ ],
+ [
+  "f02",
+  "The rest are for you to decide. Take cluster seven. It suggests epithelial, with a question mark. Press the eye to see where those cells are."
+ ],
+ [
+  "f03",
+  "They have E-cadherin, which fits epithelium. But they also have MART-1, and that belongs to melanocytes. In a melanoma, that's the better answer. So type melanocytic cell."
+ ],
+ [
+  "f04",
+  "Work through the rest. Clusters with the same name are joined. If you can't name one, leave it as unknown. Then press Save names."
+ ],
+ [
+  "f05",
+  "Twenty-nine clusters are now ten groups."
+ ],
+ [
+  "g01",
+  "Then check them on the tissue. Melanoma sits in nests. T cells gather around them, and blood vessels run between."
+ ],
+ [
+  "g02",
+  "You can also add a U-map. It draws similar cells close together. It's good for a first look. But don't read much into the distance between two islands."
+ ],
+ [
+  "h01",
+  "So, should you gate, or cluster? We did both on these samples. When both gave a cell a name, it was the same name eighty-four percent of the time."
+ ],
+ [
+  "h02",
+  "Gate when you know your markers, and you want the same rules in every sample."
+ ],
+ [
+  "h03",
+  "Cluster when you don't have gates yet, or when you want to see what you didn't expect."
+ ],
+ [
+  "z01",
+  "Correct the samples first. Let the knowledge base suggest the names. Then check them on the tissue."
+ ]
+]

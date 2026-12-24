@@ -1,0 +1,1 @@
+{"name": "10-add", "url": "@APP@/plugins/scimap/notebook/@SKIN@", "ready": "document.readyState === 'complete' && !!document.querySelector('.sm-cell-title') && !!document.querySelector('[data-guide=\"tool:cluster\"]')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

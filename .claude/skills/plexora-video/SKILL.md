@@ -428,6 +428,11 @@ short temp path (or set `PV_ESPEAK_DATA`).
     the exact decisions the takes before it made), so any take can be filmed again. The review keeps its
     page, image, channels and layers in sessionStorage: write them before it opens (`ui.js openReview`).
     Its tissue map flies with `mapCam()`, in image pixels.
+  - Cell types (`examples/notebook-gating`, `examples/notebook-clustering`): `states.sh` makes every state a take
+    starts from and `snap.sh` saves and loads it, so takes that run something for real can be filmed again. The
+    snapshot includes the scratch home's `spatialbridge` record; without it a loaded step reads "Needs fixing".
+- **A ring on something that is not one element** (a table column, part of a plot): draw a helper element over it.
+  It must take pointer events, or the recorder counts it as covered and hides the ring.
 - **A click on something that is still scrolling misses.** Start the tap after the scroll has ended. If the
   click makes the page longer, give the scroll another key after it: the old target was cut at the old end.
 - **Show the evidence next to the button.** Before a choice is made on film, the cells or the image behind
