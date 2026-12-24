@@ -424,6 +424,14 @@ short temp path (or set `PV_ESPEAK_DATA`).
     that doesn't film it answers it first (`notebook-data/prep.mjs mode`).
   - Tissue pieces needs well-separated tissue (the IMC mosaic gives one piece; the CODEX tonsil two).
   - Undo after removing a project re-adds it at the end of the list.
+  - Quality control (`examples/notebook-quality`): set every take up on its own (`prep.mjs review` writes
+    the exact decisions the takes before it made), so any take can be filmed again. The review keeps its
+    page, image, channels and layers in sessionStorage: write them before it opens (`ui.js openReview`).
+    Its tissue map flies with `mapCam()`, in image pixels.
+- **A click on something that is still scrolling misses.** Start the tap after the scroll has ended. If the
+  click makes the page longer, give the scroll another key after it: the old target was cut at the old end.
+- **Show the evidence next to the button.** Before a choice is made on film, the cells or the image behind
+  it should be on screen (thumbnails, a zoomed map), above the HUD.
 - **The HUD sits bottom-left over a zoomed page.** Keep content clear of it: on a centred page
   ~1040 px wide, zoom ≤ 1.4 and centre x ≈ 830.
 - Opening a tool does a `pushState`; the recorder now tolerates

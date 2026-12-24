@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of "Check quality" (video 3 of the notebook series).
+       ?part=p1      the opening: the title, then four kinds of cell (narration a01-a03)
+       ?part=radius  how the radius decides what looks isolated, on a real field (r01-r02)
+       ?part=cycles  tissue there in cycle 1 and gone in cycle 2, then cells against markers (c01-c03)
+       ?part=panel   T cells bright in two markers, a fold bright in all (e01-e03)
+       ?part=pair    an artifact and a healthy gland (e08)
+       ?part=edge    an edge that glows and one that does not (f03-f05)
+       ?part=end     the closing lines, then the logo card (z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style. The
+     pictures and the numbers are real (make_assets.py), crops of Sample_5. -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .pic { overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+  .pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; will-change: transform, opacity; }
+  .name { font-size: 32px; font-weight: 400; color: #eef1f4; white-space: nowrap; }
+  .sub { font-size: 24px; font-weight: 400; color: #9aa4ae; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .tag { font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 8px; white-space: nowrap; }
+  .tag.keep { color: #7fe0a6; background: rgba(46,160,100,0.18); box-shadow: inset 0 0 0 1.5px rgba(127,224,166,0.55); }
+  .tag.out { color: #ff9a80; background: rgba(232,93,63,0.18); box-shadow: inset 0 0 0 1.5px rgba(255,154,128,0.55); }
+  .head { font-size: 46px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .big { font-size: 132px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mk { font-size: 24px; font-weight: 500; color: #dfe5ec; white-space: nowrap; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 62px; font-weight: 300; letter-spacing: -0.015em; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+// the canvas draws at the page's device scale, so a DSF 3 render is as sharp as the text
+const cv = document.getElementById("cv"), DPR = window.devicePixelRatio || 1;
+cv.width = 1920 * DPR; cv.height = 1080 * DPR; cv.style.width = "1920px"; cv.style.height = "1080px";
+const cx = cv.getContext("2d"); cx.scale(DPR, DPR);
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const pic = (w, h, ...srcs) => add($(`<div class="pic" style="width:${w}px;height:${h}px">${srcs.map((s) => `<img src="${A}${s}.png">`).join("")}</div>`));
+const zoom = (el, k, i = 0) => { el.querySelectorAll("img")[i].style.transform = `scale(${k})`; };
+const T = {};
+const part = new URLSearchParams(location.search).get("part") || "p1";
+const D = window.DATA;
+const CELL = "rgba(176,182,192,0.95)", FLAG = "#ff6a45";
+
+// ================================ opening ===================================
+// a01 at 0.4 "Before you cluster anything, check which cells you can trust."
+// a02 at 4.0 "Some outlines hold no cell (4.0). Some tissue folds over (6.0), or comes off between cycles (7.4)..."
+// a03 at 12.9 "... you look, and you decide."
+const KINDS = [["good", "Real cells", "", 3.6], ["empty", "An outline with no cell", "", 4.2], ["foldin", "Folded tissue", "", 6.0],
+               ["cyc1", "Gone by cycle 2", "", 7.5]];
+function buildP1() {
+  T.ttl = add($(`<div class="ttl"><div class="lab"><i></i><span>Plexora · Single-cell analysis</span><i></i></div><div class="main">${words("Check quality")}</div></div>`));
+  T.bg = pic(1920, 1080, "field"); stage.insertBefore(T.bg, T.ttl); T.bg.style.borderRadius = "0"; T.bg.style.boxShadow = "none";
+  T.bg.querySelector("img").style.objectFit = "cover";
+  T.k = KINDS.map(([src, name]) => ({ p: src === "cyc1" ? pic(400, 400, "cyc1", "cyc2") : pic(400, 400, src), n: lbl("name", name) }));
+  T.tags = KINDS.map((k, i) => i === 0 ? lbl("tag keep", "Keep") : lbl("tag out", "Leave out"));
+}
+function p1(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  const go = acc(t, 3.2, 0.5), out = 1 - acc(t, 17.3, 0.6);
+  put(T.bg, 960, 540, { o: 0.42 * dec(t, 0, 1.4) * (1 - go) });
+  zoom(T.bg, 1.02 + 0.012 * t);
+  T.ttl.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.15, 0.5)}px`; });
+  T.ttl.querySelector(".lab").style.opacity = String(dec(t, 0.2, 0.4) * (1 - go));
+  rise(T.ttl, t, 0.3, 3.1); put(T.ttl, 960, 510);
+  KINDS.forEach(([src, , , t0], i) => {
+    const x = 960 + (i - 1.5) * 440, e = dec(t, t0, 0.6), k = T.k[i];
+    put(k.p, x, 480 + (1 - e) * 24, { o: e * out });
+    zoom(k.p, 1.0 + 0.006 * Math.max(0, t - t0));
+    if (src === "cyc1") {                                 // cycle 1, then the same place in cycle 2
+      const f = mov(t, t0 + 1.0, 0.9); zoom(k.p, 1.0 + 0.006 * Math.max(0, t - t0), 1);
+      k.p.querySelectorAll("img")[1].style.opacity = String(f);
+    }
+    put(k.n, x, 730, { o: dec(t, t0 + 0.2, 0.5) * out });
+    put(T.tags[i], x, 800 + (1 - dec(t, 15.2 + i * 0.22, 0.4)) * 10, { o: dec(t, 15.2 + i * 0.22, 0.4) * out });
+  });
+}
+
+// ================================ radius ===================================
+// r01 at 0.5 "Too small, and normal cells look isolated. At thirty pixels (3.4), almost a quarter ..."
+// r02 at 8.4 "At forty-eight, only six percent. That's about twice the usual gap between cells (11.6). Plexora works it out ..."
+const F = { x: 150, y: 50, w: 948, h: 790 };   // ends above the HUD
+function shareAt(r) {
+  const S = D.radius.share; let i = 0;
+  while (i < S.length - 2 && S[i + 1][0] <= r) i++;
+  return L(S[i][1], S[i + 1][1], cl((r - S[i][0]) / (S[i + 1][0] - S[i][0])));
+}
+function buildRadius() {
+  T.f = pic(F.w, F.h, "field"); stage.insertBefore(T.f, stage.firstChild);
+  T.f.style.zIndex = 0; cv.style.zIndex = 1;
+  T.over = document.createElement("canvas"); T.over.className = "abs"; T.over.width = 1920 * DPR; T.over.height = 1080 * DPR;
+  T.over.style.width = "1920px"; T.over.style.height = "1080px"; stage.appendChild(T.over); T.o = T.over.getContext("2d"); T.o.scale(DPR, DPR);
+  T.lab = lbl("sub", "Radius"); T.r = lbl("big", "");
+  T.lab2 = lbl("sub", "Cells with no neighbor · all five samples"); T.s = lbl("big", ""); T.s.style.color = FLAG;
+  T.gap = lbl("name", `Usual gap between cells: ${Math.round(D.radius.gap)} px`);
+  T.x1 = lbl("sub", "20 px"); T.x2 = lbl("sub", "80 px");
+}
+function radius(t) {
+  const r = L(L(20, 30, mov(t, 2.6, 1.6)), 48, mov(t, 8.7, 1.9)), o = dec(t, 0, 0.6) * (1 - acc(t, 17.6, 0.5));
+  put(T.f, F.x, F.y, { o: 0.8 * o, ax: 0, ay: 0 });
+  const g = T.o; g.clearRect(0, 0, 1920, 1080);
+  g.save(); g.globalAlpha = o; g.beginPath(); g.rect(F.x, F.y, F.w, F.h); g.clip();
+  const k = F.w / D.radius.px, on = dec(t, 1.2, 0.9);
+  for (const [u, v, d] of D.radius.cells) {
+    const x = F.x + u * F.w, y = F.y + v * F.h, alone = d > r;
+    g.globalAlpha = o * on * (alone ? 1 : 0.34); g.strokeStyle = alone ? FLAG : "#c8d2e0"; g.lineWidth = alone ? 2.4 : 1;
+    g.beginPath(); g.arc(x, y, r * k, 0, 7); g.stroke();
+    if (alone) { g.globalAlpha = o * on * 0.16; g.fillStyle = FLAG; g.fill(); }
+    g.globalAlpha = o * on; g.fillStyle = alone ? FLAG : "#eef1f4"; g.beginPath(); g.arc(x, y, alone ? 5 : 3, 0, 7); g.fill();
+  }
+  g.restore();
+  const X = 1210, e = dec(t, 0.6, 0.6) * o;
+  put(T.lab, X, 130, { o: e, ax: 0 }); T.r.textContent = Math.round(r) + " px"; put(T.r, X, 212, { o: e, ax: 0 });
+  put(T.lab2, X, 350, { o: e, ax: 0 }); const s = shareAt(r) * 100; T.s.textContent = s.toFixed(s < 10 ? 1 : 0) + "%"; put(T.s, X, 432, { o: e, ax: 0 });
+  // the share against the radius, a dot where the radius is
+  const cx0 = X, cy0 = 850, cw = 600, chh = 200, px = (q) => cx0 + (q - 20) / 60 * cw, py = (q) => cy0 - q / D.radius.share[0][1] * chh;
+  g.save(); g.globalAlpha = e; g.strokeStyle = "rgba(255,255,255,0.22)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(cx0, cy0); g.lineTo(cx0 + cw, cy0); g.stroke();
+  g.strokeStyle = "#8d97a5"; g.lineWidth = 3; g.beginPath(); D.radius.share.forEach(([q, v], i) => (i ? g.lineTo(px(q), py(v)) : g.moveTo(px(q), py(v)))); g.stroke();
+  const gp = dec(t, 11.4, 0.6);
+  g.strokeStyle = "#e9c25a"; g.globalAlpha = e * gp; g.setLineDash([6, 6]); g.lineWidth = 2; g.beginPath(); g.moveTo(px(D.radius.gap), cy0); g.lineTo(px(D.radius.gap), cy0 - chh - 10); g.stroke(); g.setLineDash([]);
+  g.globalAlpha = e; g.fillStyle = FLAG; g.beginPath(); g.arc(px(r), py(shareAt(r)), 9, 0, 7); g.fill(); g.restore();
+  put(T.x1, px(20), cy0 + 30, { o: e, ax: 0 }); put(T.x2, px(80), cy0 + 30, { o: e, ax: 1 });
+  put(T.gap, X, 930, { o: gp * o, ax: 0 }); T.gap.style.color = "#e9c25a";
+}
+
+// ================================ cycles ===================================
+// c01 at 0.5 "These samples were stained in two cycles. Between them, some tissue came off (3.3). Those cells have no cycle two markers."
+// c02 at 9.3 "So there's a balance. Keep every cell, and you lose markers (11.0). Keep every marker, and you lose cells (13.1)."
+// c03 at 15.6 "In general, you want every cell to carry every marker. ..."
+const NC = 12, NM = 14, LOSTR = [2, 5, 6, 10];
+function buildCycles() {
+  T.a = pic(680, 680, "cyc1"); T.b = pic(680, 680, "cyc1", "cyc2");
+  T.an = lbl("name", "Cycle 1"); T.bn = lbl("name", "Cycle 2, the same place");
+  T.h1 = lbl("sub", "Cycle 1 markers"); T.h2 = lbl("sub", "Cycle 2 markers"); T.hc = lbl("sub", "Cells");
+  T.m1 = lbl("head", "Every cell, fewer markers"); T.m2 = lbl("head", "Every marker, fewer cells"); T.m3 = lbl("head", "Every cell carries every marker");
+}
+function cycles(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  const o1 = dec(t, 0, 0.6) * (1 - acc(t, 8.7, 0.5)), f = mov(t, 3.4, 1.3);
+  put(T.a, 600, 500, { o: o1 }); put(T.b, 1320, 500, { o: o1 * dec(t, 1.4, 0.6) });
+  T.b.querySelectorAll("img")[1].style.opacity = String(f);
+  put(T.an, 600, 885, { o: o1 }); put(T.bn, 1320, 885, { o: o1 * dec(t, 1.4, 0.6) });
+  // the grid: a row per cell, a column per marker
+  const og = dec(t, 9.1, 0.6) * (1 - acc(t, 21.2, 0.5));
+  const cut1 = mov(t, 11.2, 0.6) * (1 - mov(t, 12.7, 0.5)), cut2 = mov(t, 13.3, 0.6);   // cycle 2 dropped, back, then the lost cells dropped
+  const S = 44, G = 8, W = NM * (S + G) + 40, x0 = 960 - W / 2, y0 = 190;
+  let y = y0;
+  for (let i = 0; i < NC; i++) {
+    const lost = LOSTR.includes(i), row = lost ? 1 - cut2 : 1;
+    for (let j = 0; j < NM; j++) {
+      const c2 = j >= NM / 2, x = x0 + j * (S + G) + (c2 ? 40 : 0), e = dec(t, 9.1 + (i + j) * 0.02, 0.4);
+      const gone = lost && c2, a = og * e * row * (c2 ? 1 - 0.9 * cut1 : 1);
+      if (a <= 0.004) continue;
+      cx.globalAlpha = a * (gone ? 1 : 0.55 + 0.45 * (((i * 7 + j * 13) % 10) / 10));
+      cx.beginPath(); cx.roundRect(x, y, S, S * (0.35 + 0.65 * row), 6);
+      if (gone) { cx.setLineDash([4, 4]); cx.strokeStyle = FLAG; cx.lineWidth = 1.8; cx.stroke(); cx.setLineDash([]); }
+      else { cx.fillStyle = c2 ? "#5aa9e6" : "#7fb0ff"; cx.fill(); }
+    }
+    y += (S + G) * (0 + row);
+  }
+  cx.globalAlpha = 1;
+  put(T.h1, x0 + 3.5 * (S + G), 150, { o: og }); put(T.h2, x0 + 10.5 * (S + G) + 40, 150, { o: og * (1 - 0.8 * cut1) });
+  put(T.hc, x0 - 24, y0 + 22, { o: og, ax: 1 });
+  put(T.m1, 960, 900, { o: dec(t, 11.2, 0.4) * (1 - acc(t, 12.7, 0.3)) }); put(T.m2, 960, 900, { o: dec(t, 13.3, 0.4) * (1 - acc(t, 15.6, 0.3)) });
+  put(T.m3, 960, 900, { o: dec(t, 16.2, 0.5) * (1 - acc(t, 21.2, 0.4)) }); T.m3.style.color = "#e9c25a";
+}
+
+// ================================ panel ===================================
+// e01 at 0.5 "... A real cell is bright in the markers of its own type (1.9-4.9). These are T cells: CD45 and CD3 (6.6), and little else (8.6)."
+// e02 at 10.8 "Here, the tissue folded over itself. The same wedge shows up in marker after marker (13.4), even in the empty background channel (15.6)."
+// e03 at 18.7 "Folds, debris and clumps of antibody act like a sponge. So this check counts how much of the panel each cell lights up (22.4)."
+const SHOW = { CD45: "CD45", CD3e: "CD3", Ecad: "E-cadherin", CD138: "CD138", SOX10: "SOX10", AF1: "Background" };
+const PX = (i) => 330 + i * 276 + 0, PS = 260;
+function buildPanel() {
+  T.t = D.panel.map((c) => pic(PS, PS, "t_" + c)); T.f = D.panel.map((c) => pic(PS, PS, "f_" + c));
+  T.n = D.panel.map((c) => lbl("mk", SHOW[c]));
+  T.rt = lbl("name", "T cells"); T.rf = lbl("name", "A fold");
+  T.b1 = lbl("sub", "Share of the panel bright"); T.v1 = lbl("name", SHARE_T.toFixed(2)); T.v2 = lbl("name", SHARE_F.toFixed(2)); T.c = lbl("sub", "cut-off 0.40");
+  T.v2.style.color = FLAG; T.own = lbl("sub", "Contrast set per picture");
+}
+const SHARE_T = 0.21, SHARE_F = 0.57;                     // medians of the two fields' cells, from the run
+function panel(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  const o = 1 - acc(t, 26.0, 0.5), up = mov(t, 18.4, 0.9);
+  const y1 = L(330, 270, up), y2 = L(670, 590, up);
+  D.panel.forEach((c, i) => {
+    const e = dec(t, 1.2 + i * 0.1, 0.6), g = dec(t, i === 5 ? 15.5 : 11.0 + (i ? 1.0 + i * 0.45 : 0), 0.6);
+    put(T.n[i], PX(i), y1 - 156, { o: e * o }); T.n[i].style.color = (i < 2 && t > 6.4 && t < 10.4) ? "#e9c25a" : "#dfe5ec";
+    put(T.t[i], PX(i), y1 + (1 - e) * 16, { o: e * o * (t > 6.4 && t < 10.4 && i > 1 ? 0.8 : 1) }); put(T.f[i], PX(i), y2 + (1 - g) * 16, { o: g * o });
+    zoom(T.t[i], 1 + 0.003 * t); zoom(T.f[i], 1 + 0.003 * Math.max(0, t - 11));
+  });
+  put(T.rt, 170, y1, { o: dec(t, 1.0, 0.5) * o, ax: 1 }); put(T.rf, 170, y2, { o: dec(t, 10.9, 0.5) * o, ax: 1 });
+  put(T.own, PX(5) + PS / 2, y2 + 152, { o: 0.8 * dec(t, 11.6, 0.5) * o, ax: 1 });
+  // the share of the panel: two bars against the cut-off
+  const b = dec(t, 22.2, 0.7) * o, X = 560, W = 900;
+  [[SHARE_T, "#9aa4ae", 850], [SHARE_F, FLAG, 910]].forEach(([v, col, y]) => {
+    cx.globalAlpha = b * 0.16; cx.fillStyle = "#fff"; cx.beginPath(); cx.roundRect(X, y - 13, W, 26, 6); cx.fill();
+    cx.globalAlpha = b; cx.fillStyle = col; cx.beginPath(); cx.roundRect(X, y - 13, Math.max(6, W * v * mov(t, 22.4, 1.4)), 26, 6); cx.fill();
+  });
+  cx.globalAlpha = b; cx.strokeStyle = "#e9c25a"; cx.lineWidth = 2; cx.setLineDash([6, 6]); cx.beginPath(); cx.moveTo(X + W * 0.4, 825); cx.lineTo(X + W * 0.4, 935); cx.stroke(); cx.setLineDash([]); cx.globalAlpha = 1;
+  put(T.b1, X, 795, { o: b, ax: 0 }); put(T.c, X + W * 0.4, 960, { o: b }); T.c.style.color = "#e9c25a";
+  put(T.v1, X + W + 26, 850, { o: dec(t, 23.4, 0.5) * o, ax: 0 }); put(T.v2, X + W + 26, 910, { o: dec(t, 23.4, 0.5) * o, ax: 0 });
+}
+
+// ================================ pair ===================================
+// e08 at 0.5 "This one is an artifact, where the tissue lifted. This one is a healthy sweat gland (4.1) that glows by itself."
+function two(a, b, na, nb, sa, sb) {
+  T.a = pic(760, 760, a); T.b = pic(760, 760, b); T.an = lbl("name", na); T.bn = lbl("name", nb); T.as = lbl("tag out", sa); T.bs = lbl("tag keep", sb);
+}
+function twoAt(t, t1, t2, k1, k2, len) {
+  cx.clearRect(0, 0, 1920, 1080);
+  const o = 1 - acc(t, len - 0.7, 0.5), e = dec(t, t1, 0.6), g = dec(t, t2, 0.6);
+  // the first alone in the middle, then beside the second; its label clear of the HUD, bottom left
+  const s = mov(t, t2 - 0.3, 0.8);
+  put(T.a, L(960, 640, s), 470, { o: e * o * L(1, t > t2 + 0.6 ? 0.9 : 1, g) }); put(T.b, 1450, 470, { o: g * o });
+  zoom(T.a, 1 + 0.004 * t); zoom(T.b, 1 + 0.004 * Math.max(0, t - t2));
+  put(T.an, L(960, 640, s), 905, { o: dec(t, t1 + 0.3, 0.5) * o }); put(T.bn, 1450, 905, { o: dec(t, t2 + 0.3, 0.5) * o });
+  put(T.as, L(960, 640, s), 970, { o: dec(t, k1, 0.4) * o }); put(T.bs, 1450, 970, { o: dec(t, k2, 0.4) * o });
+}
+const buildPair = () => two("lift", "gland", "Lifted tissue", "A sweat gland", "Artifact", "Healthy");
+const pair = (t) => twoAt(t, 0.1, 3.9, 1.6, 5.6, 8.0);
+
+// ================================ edge ===================================
+// f03 at 0.5 "Then the tissue edge. Edges often trap stain, so the cells there can look far too bright."
+// f04 at 6.5 "So check the image. This edge glows (7.8), with a haze over every cell. Leave it out (10.4)."
+// f05 at 11.8 "This one is clean. The only bright cells are real ones, inside the tissue. An edge like this is safe to keep (16.6)."
+const buildEdge = () => two("edge_bright", "edge_clean", "The edge glows · CD3", "The edge is clean · CD3", "Leave out", "Keep");
+const edge = (t) => twoAt(t, 0.1, 11.7, 10.2, 16.8, 19.6);
+
+// ================================ end ===================================
+// z01 at 0.4 "Check the radius (0.4). Question any big loss (1.7). And look at the image before you exclude (3.2)."
+function buildEnd() {
+  T.l = ["Check the radius.", "Question any big loss.", "Look at the image before you exclude."].map((x) => lbl("line2", words(x)));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  T.l.forEach((l, i) => { put(l, 960, 420 + i * 110); rise(l, t, [0.4, 1.7, 3.2][i], 6.2 + i * 0.05); });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.9, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 7.1);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 7.8, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 8.05);
+}
+
+const B = { p1: buildP1, radius: buildRadius, cycles: buildCycles, panel: buildPanel, pair: buildPair, edge: buildEdge, end: buildEnd }[part];
+const R = { p1, radius, cycles, panel, pair, edge, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+</script>
+</body></html>

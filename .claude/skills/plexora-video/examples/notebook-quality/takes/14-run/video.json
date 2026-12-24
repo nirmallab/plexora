@@ -1,0 +1,1 @@
+{"name": "14-run", "url": "@APP@/plugins/scimap/notebook/@SKIN@", "ready": "document.readyState === 'complete' && !!document.querySelector(\"[data-guide='field:radius'] input\")", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

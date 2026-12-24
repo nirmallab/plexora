@@ -1,0 +1,26 @@
+// The rest of the settings, the run (the wait cue cuts it) and what the card says. Narration b03-b09.
+PV.story({
+  duration: 43.6, hd: false, fadeIn: 0.01, fadeOut: 0.01,
+  hud: { label: "Check quality", from: -0.3, to: 99, total: 7, at: "bottom-left", chapters: [[0.2, CH[1]], [23.6, CH[2]]], progress: (s) => (s < 23.6 ? 1 : 2) },
+  screenPoses: { STR: [930, 590, 1.9], CHK: [930, 660, 1.7], RUN: [1130, 700, 1.55], RES: [960, 400, 1.55], IN: [960, 370, 1.72], TOP: [960, 330, 1.9] },
+  screenCam: [[0, "STR"], [7.6, "STR"], [8.5, "CHK"], [20.0, "CHK"], [20.9, "RUN"], [21.9, "RUN"], [22.8, "RES"], [27.4, "RES"], [34.9, "IN"], [35.8, "TOP"], [39.2, "TOP"], [40.0, "RES"], [41.7, "RES"], [42.6, "F"], [43.6, "F"]],
+  voice: [[0.4, "b03"], [8.1, "b04"], [20.6, "b05"], [24.0, "b06"], [27.9, "b07"], [35.4, "b08"], [39.4, "b09"]],
+  cues: [
+    [0.1, { do: "cursor", show: true }],
+    [0.8, { do: "move", to: UI.strict, dur: 1.0 }],
+    [1.4, { do: "ring", sel: UI.strict, dur: 5.6, focus: false }],
+    [9.0, { do: "move", to: UI.field("image_qc") + " button", dur: 0.8 }],
+    [9.3, { do: "ring", sel: UI.field("image_qc"), dur: 3.2, focus: false }],
+    [12.6, { do: "move", to: UI.field("cells") + " button", dur: 0.7 }],
+    [12.9, { do: "ring", sel: UI.field("cells"), dur: 2.8, focus: false }],
+    [15.9, { do: "move", to: UI.field("artifacts") + " button", dur: 0.7 }],
+    [16.2, { do: "ring", sel: UI.field("artifacts"), dur: 3.4, focus: false }],
+    ...PV.tap(20.5, UI.run, { move: 0.9 }),
+    [22.6, { do: "move", to: [1240, 860], dur: 0.4 }],
+    [23.1, { do: "wait", until: () => !!document.querySelector(UI.review) && !document.querySelector(".sm-spin"), label: "Check quality", max: 240 }],
+    [24.6, { do: "ring", sel: ".sm-qr-card-checks", dur: 3.0, focus: false }],
+    [35.8, { do: "ring", sel: row("Lost across cycles"), dur: 3.2, focus: false }],
+    [35.6, { do: "move", to: row("Lost across cycles"), dur: 0.9 }],
+    ...PV.tap(39.9, UI.review, { move: 1.0 }),
+  ],
+});

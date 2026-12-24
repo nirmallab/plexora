@@ -1,0 +1,1 @@
+{"name": "50-panel", "url": "@WORK@/scenes/scenes.html?part=panel", "ready": "window.sceneReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

@@ -1,0 +1,26 @@
+// Lost across cycles: the three ways to settle it, where the cells were lost, and the choice. Narration c04-c08.
+PV.story({
+  duration: 34.8, hd: false, fadeIn: 0.01, fadeOut: 0.01,
+  hud: hud(3, 34.8, 0.2),
+  async setup() { await openReview("cycles"); },
+  screenPoses: { DEC: [990, 560, 1.4], NUM: [960, 600, 1.55], MAP: [880, 600, 1.5] },
+  screenCam: [[0, "F"], [0.9, "F"], [1.9, "DEC"], [9.2, "DEC"], [9.9, "NUM"], [20.0, "NUM"], [20.9, "MAP"], [28.8, "MAP"], [29.8, "DEC"], [33.4, "DEC"], [34.4, "F"], [34.8, "F"]],
+  voice: [[0.5, "c04"], [9.9, "c05"], [14.9, "c06"], [20.8, "c07"], [29.9, "c08"]],
+  captions: [[9.9, 14.2, "One cycle"], [15.2, 19.8, "Two images out"]],
+  tracks: scrollEl(UI.main, [[0, 0], [20.5, scrollTo(UI.map, 290)], [29.2, 0]]),
+  cues: [
+    [0.3, { do: "cursor", show: true }],
+    [2.2, { do: "ring", sel: UI.card, dur: 2.0, focus: false }],
+    [4.6, { do: "move", to: ".sm-qr-cyc-tick", dur: 0.9 }],
+    [5.0, { do: "ring", sel: ".sm-qr-cyc-tick", dur: 1.6, focus: false }],
+    [6.4, { do: "ring", sel: UI.tile("Cells retained"), dur: 2.6, focus: false }],
+    ...PV.tap(9.6, UI.fewer, { move: 0.8, pause: 0.2 }),
+    [11.4, { do: "ring", sel: UI.tile("Markers retained"), dur: 2.6, focus: false }],
+    ...PV.tap(13.8, UI.more, { move: 0.5, pause: 0.2 }),
+    ...PV.tap(14.9, UI.outImages, { move: 0.8, pause: 0.2 }),
+    [16.6, { do: "ring", sel: UI.tile("Cells retained"), dur: 2.6, focus: false }],
+    ...PV.tap(19.2, UI.clear, { move: 0.7, pause: 0.2 }),
+    [20.9, { do: "move", to: [1330, 900], dur: 0.8 }],
+    ...PV.tap(30.4, UI.exclude, { move: 1.0 }),
+  ],
+});

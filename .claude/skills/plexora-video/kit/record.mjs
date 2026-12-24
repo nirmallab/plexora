@@ -228,8 +228,9 @@ for (let n = 0; n <= TO; n++) {
   if (n % 30 === 0) console.log(`frame ${n}/${TO}  ${((Date.now() - started) / 1000 / (n - FROM + 1)).toFixed(2)} s/frame`);
 }
 if (ff) { ff.stdin.end(); await new Promise((r) => ff.on("close", r)); }
-log.end();
+await new Promise((r) => log.end(r));
 if (CFG.storage) await context.storageState({ path: CFG.storage });
 await context.close();
 await browser.close();
 console.log(`done ${NAME} ${((Date.now() - started) / 1000).toFixed(0)} s, ${bad} unsettled frame(s)`);
+process.exit(0);   // everything is on disk; a handle left open kept the process alive for minutes

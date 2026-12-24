@@ -1,0 +1,1 @@
+{"name": "66-edge", "url": "@APP@/plugins/scimap/notebook/@SKIN@", "ready": "document.readyState === 'complete' && !!document.querySelector(\".sm-qr-card-go\")", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}
