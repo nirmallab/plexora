@@ -873,6 +873,7 @@ window.ScimapGate = (function () {
                 title: "Images", noun: "images", multiple: all.length > 1,
                 items: all.map((i) => ({ value: i.name, label: i.name })),
                 value: all.length > 1 ? chosen : chosen[0],
+                reanchor: () => view.node.querySelector('.sm-ui-field[aria-label="Images"], .sm-ui-field[aria-label="Image"]'),
                 onChange: (value) => {
                     g.p.images = Array.isArray(value) ? value : [value];
                     if (!g.p.images.length) g.p.images = firstOf(all);

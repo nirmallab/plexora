@@ -32,18 +32,20 @@ window.ScimapUi = (function () {
         return document.querySelector("#sm_workspace .sm-workspace") || document.querySelector(".sm-workspace") || document.body;
     }
 
+    // The control was drawn again (a bar repaints as its plot changes): hang
+    // from its replacement, else stay where it was.
+    function follow(entry) {
+        if (entry.anchor.isConnected || !entry.o.reanchor) return;
+        const next = entry.o.reanchor();
+        if (!next) return;
+        entry.anchor = next;
+        next.classList.add("is-open");
+        next.setAttribute("aria-expanded", "true");
+    }
+
     function place(entry) {
         const { node, o } = entry;
-        // The control was drawn again (a bar repaints as its plot changes):
-        // hang from its replacement, else stay where it was.
-        if (!entry.anchor.isConnected && o.reanchor) {
-            const next = o.reanchor();
-            if (next) {
-                entry.anchor = next;
-                next.classList.add("is-open");
-                next.setAttribute("aria-expanded", "true");
-            }
-        }
+        follow(entry);
         const anchor = entry.anchor;
         if (!anchor.isConnected) return;
         const r = anchor.getBoundingClientRect();
@@ -72,6 +74,7 @@ window.ScimapUi = (function () {
 
     /** Open `node` under `anchor`; a second call with the same anchor closes it. */
     function float(anchor, node, options) {
+        if (current) follow(current);
         if (current && current.anchor === anchor) { close(true); return null; }
         close();
         window.dispatchEvent(new Event("scimap:float"));
@@ -79,7 +82,7 @@ window.ScimapUi = (function () {
         node.classList.add("sm-ui-pop");
         node.addEventListener("pointerdown", (e) => e.stopPropagation());
         const entry = { anchor, node, o };
-        entry.onDown = (e) => { if (!node.contains(e.target) && !entry.anchor.contains(e.target)) close(); };
+        entry.onDown = (e) => { follow(entry); if (!node.contains(e.target) && !entry.anchor.contains(e.target)) close(); };
         entry.onKey = (e) => {
             if (e.key !== "Escape") return;
             e.preventDefault();
@@ -123,7 +126,7 @@ window.ScimapUi = (function () {
         if (refocus && entry.anchor.isConnected) entry.anchor.focus({ preventScroll: true });
     }
 
-    function isOpen(anchor) { return Boolean(current && (!anchor || current.anchor === anchor)); }
+    function isOpen(anchor) { if (current) follow(current); return Boolean(current && (!anchor || current.anchor === anchor)); }
 
     // -- the list picker --------------------------------------------------------
 

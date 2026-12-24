@@ -172,7 +172,7 @@
   max-width: calc(100% - 32px); background: var(--card); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--float); padding: 8px 12px; font-size: 12px; color: var(--ink); z-index: 2; cursor: default; animation: ctb-riseIn var(--t-base) var(--ease-out); }
 .sm-ctb .sg-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .sm-ctb .sg-e { position: absolute; left: 0; top: 0; overflow: visible; }
-.sm-ctb .node.sg { width: 164px; height: 44px; padding: 5px 9px; transition: border-color var(--t-fast), box-shadow var(--t-base), opacity var(--t-base); }
+.sm-ctb .node.sg { width: 164px; height: 44px; padding: 5px 9px; gap: 0; transition: border-color var(--t-fast), box-shadow var(--t-base), opacity var(--t-base); }
 /* a state under the types it sits on: violet, as the builder's state tags; its edge dashed */
 .sm-ctb .node.sg.state { background: var(--violet-fill); border-color: var(--violet-edge); }
 .sm-ctb .node.sg.state .nm { color: var(--violet); }
@@ -305,7 +305,7 @@
 .sm-ctb .node.bad { border-color: #e7b4b0; }
 .sm-ctb .node.warn { border-color: var(--warn-edge); }
 .sm-ctb .node.sel.bad, .sm-ctb .node.sel.warn { border-color: var(--primary); }
-.sm-ctb .node .nm { font-weight: 600; color: var(--ink); font-size: 12px; white-space: nowrap; overflow: hidden; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sm-ctb .node .nm { flex: none; line-height: 15px; font-weight: 600; color: var(--ink); font-size: 12px; white-space: nowrap; overflow: hidden; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .sm-ctb .node .nm > span:first-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sm-ctb .node .nm .kbi { width: 11px; height: 11px; color: var(--ghost-ink); margin-left: auto; }
 .sm-ctb .node .rl { white-space: nowrap; overflow: hidden; height: 17px; display: flex; align-items: center; }
