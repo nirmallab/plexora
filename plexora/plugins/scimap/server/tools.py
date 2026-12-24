@@ -26,7 +26,7 @@ import hashlib
 import json
 import re
 
-from plexora.plugins.scimap.server import units
+from plexora.plugins.scimap.server import resultpairs, units
 from plexora.plugins.scimap.server.adapter import RunError
 
 #: Sidebar order, by category: the order a first analysis runs in. A category
@@ -393,6 +393,11 @@ TOOLS = {
                    _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
                       help=NUMBER_HELP.format("compared")),
                    _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
+                   _f("measured", "Distance", "segmented", "chance",
+                      choices=[["chance", "Against chance"], ["distance", "As measured"]],
+                      show_if={"what": "result"}, show_if_chance="result",
+                      help="Cells sit closer where there are more of them. Against chance leaves that out: each "
+                           "image's distance over the one its shuffled labels give."),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help=UNIT_HELP),
                    _f("pair", "Paired by", "column", None, role="samples", optional=True, group="advanced",
@@ -802,6 +807,9 @@ CHOICE_HELP = {
                                "knn": "Nearest cells: each cell's few nearest, however far."},
     ("neighborhoods", "graph"): {"radius": "Within a radius: every cell this near is a neighbor.",
                                  "knn": "Nearest cells: each cell's few nearest, however far."},
+    ("compare", "measured"): {
+        "chance": "Against chance: each distance over the one shuffled labels give.",
+        "distance": "As measured: also falls where a kind is only more common."},
     ("compare", "what"): {"composition": "Composition: each label's share per sample.",
                           "expression": "Marker expression: each marker's mean per sample.",
                           "measure": "Numeric measure: a number column's mean per sample.",
@@ -1972,6 +1980,12 @@ def _shows(field, p, fields, work) -> bool:
     for key, wanted in (field.get("show_if") or {}).items():
         value = p.get(key, (by_name.get(key) or {}).get("default"))
         if (value not in wanted) if isinstance(wanted, (list, tuple)) else (value != wanted):
+            return False
+    if field.get("show_if_chance"):
+        # Against chance or as measured: only for a distance that holds both.
+        chosen = p.get(field["show_if_chance"])
+        held = [str(k) for k in (work or {}).get("uns") or [] if str(k).endswith(f"{resultpairs.CHANCE}_samples")]
+        if not (resultpairs.has_chance(work, chosen) if chosen else held):
             return False
     only = field.get("only")
     if only and (only == "counts") != _rna(work):
@@ -3334,6 +3348,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                     raise ValueError(gone(values, "result"))
                 inputs.pop("source", None)
                 inputs["result"] = values
+                read = resultpairs.describe(document, work, values, p.get("measured"))
+                values += resultpairs.CHANCE if read["chance"] else ""
             elif what == "expression":
                 # Each marker's mean per replicate, on logged values (never raw intensities or counts).
                 markers = _markers(p.get("markers"), work)
@@ -3375,7 +3391,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             # The refusal is the point: fewer than this per group is a study-size problem (SCIMAP Pro's own
             # check, said explicitly).
             kwargs["minReplicates"] = MIN_SAMPLES
-            display = {"what": what, "groups": tally}
+            display = {"what": what, "groups": tally, **({"result": read} if what == "result" else {})}
         inputs["by"] = by
     elif tool_id == "association":
         kwargs, inputs, display = _association(p, roles, work, document, source, label, image, inputs)
@@ -4800,13 +4816,15 @@ def _mixed_model(p, roles, work, document, source, label, image, inputs):
             raise ValueError(gone(values, "result"))
         inputs.pop("source", None)
         inputs["result"] = values
+        read = resultpairs.describe(document, work, values, "distance")
     inputs.update(by=by, patient=patient, **({"covariate": covariate} if covariate else {}))
     kwargs = {"values": values, "groupBy": by, "replicateBy": image, "nestedIn": patient,
               "covariates": [covariate] if covariate else None, "reference": reference, "minGroups": MIN_SAMPLES,
               "label": label}
     counts = sorted(per_patient.values())
     display = {"what": what, "groups": tally, "images": dict(sorted(images.items())),
-               "per_patient": [counts[0], counts[-1]] if counts else [], "n_images": len(units)}
+               "per_patient": [counts[0], counts[-1]] if counts else [], "n_images": len(units),
+               **({"result": read} if what == "result" else {})}
     return kwargs, display
 
 
@@ -5059,7 +5077,10 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out += [f"By {(eff.get('inputs') or {}).get('by')}", f"Shares of {k.get('groupBy')}",
                     "Describe only: no test"]
         elif k.get("what") == "result":
-            out += [f"By {k.get('groupBy')}", f"From {k.get('values')}", f"Each {k.get('replicateBy')} once"]
+            read = (eff.get("display") or {}).get("result") or {}
+            source = (eff.get("inputs") or {}).get("result") or k.get("values")
+            out += [f"By {k.get('groupBy')}", f"From {source}" + (", against chance" if read.get("chance") else ""),
+                    f"Each {k.get('replicateBy')} once"]
         elif k.get("what") == "expression":
             n = len(k.get("values") or ()) if isinstance(k.get("values"), list) else 1
             out += [f"By {k.get('groupBy')}", f"{n} marker" + ("" if n == 1 else "s"),

@@ -195,8 +195,10 @@ def gate(params, *, n_per_group=None, unit_word="sample", n_tests=None, hand=Fal
 # -- per tool ----------------------------------------------------------------
 
 
-def _effect_phrase(row, groups, reference):
-    """The effect of one compare row in words, and its interval."""
+def _effect_phrase(row, groups, reference, pairs=None):
+    """The effect of one compare row in words, and its interval. `pairs`: a spatial result's (`resultpairs`)."""
+    from plexora.plugins.scimap.server import resultpairs
+
     kind = str(row.get("effectType") or "")
     e = _finite(row.get("effect"))
     other = row.get("effect_group")
@@ -213,10 +215,13 @@ def _effect_phrase(row, groups, reference):
         interval = f"{round(100 * level) if level else 95}% interval {times(lo)} to {times(hi)}" \
             if lo is not None and hi is not None else None
     else:
-        phrase = f"shifted {e:+.3g}{vs}" if e is not None else "no effect measured"
+        unit = (pairs or {}).get("unit") or "px"
+        said = resultpairs.effect(e, pairs, unit, (pairs or {}).get("um_per_px"))
+        phrase = "no effect measured" if e is None else f"{said or f'shifted {e:+.3g}'}{vs}"
         extra = []
-        interval = f"{round(100 * level) if level else 95}% interval {lo:+.3g} to {hi:+.3g}" \
+        span = resultpairs.interval(lo, hi, pairs, unit) if said else f"{lo:+.3g} to {hi:+.3g}" \
             if lo is not None and hi is not None else None
+        interval = f"{round(100 * level) if level else 95}% interval {span}" if span else None
     note = row.get("ci_note")
     if interval:
         extra.append(interval)
@@ -264,9 +269,14 @@ def _absent(row, groups, reference, many, short=False) -> str:
     return said
 
 
-def rank_compare(rows) -> list:
+def rank_compare(rows, by_p=False) -> list:
     """Compare rows in the order the headline and the table read them: a type absent from one arm first (by its
-    point difference), then the folds by size, then the types under one cell per replicate in both arms."""
+    point difference), then the folds by size, then the types under one cell per replicate in both arms.
+    `by_p`: the lowest p first, then the size (a spatial result's pairs)."""
+    if by_p:
+        return sorted(rows, key=lambda r: (_finite(r.get("pval")) if _finite(r.get("pval")) is not None else 2.0,
+                                           -abs(_finite(r.get("effect")) or 0.0)))
+
     def key(r):
         arm = floored(r)
         if arm in ("reference", "group"):
@@ -321,6 +331,16 @@ def column_word(column) -> str:
         return _COLUMN_WORDS[base][0]
     stem = re.sub(r"(_[a-z]{0,3}\d[0-9a-z]*)+$", "", str(column)) or str(column)
     return _COLUMN_WORDS.get(stem, (stem,))[0]
+
+
+#: One of a column's groups, by the word its automatic name starts with ("the share of each neighborhood").
+_ONE_OF = {"neighborhoods": "neighborhood", "aggregates": "aggregate", "hotspots": "hotspot"}
+
+
+def one_of(column) -> str:
+    """One group of a label column, as a title says it: "neighborhood", "cluster", else "cell type"."""
+    base = _name_base(column)
+    return _ONE_OF.get(base) or (_COLUMN_WORDS[base][0] if base in _COLUMN_WORDS else "cell type")
 
 
 def column_title(column) -> str:
@@ -385,8 +405,9 @@ def group_words(params) -> dict:
     return {g: f"{word} = {re.sub(r'\.0+$', '', g)}" for g in groups}
 
 
-def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample", column=None) -> dict:
-    """Compare groups: the largest effect first, then what p may say.
+def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample", column=None, pairs=None) -> dict:
+    """Compare groups: the largest effect first, then what p may say. A spatial result's `pairs` (named in words
+    already) lead by p instead: of a hundred pairs the largest difference is the one resting on the fewest cells.
 
     `rows`: SCIMAP Pro's result rows as dicts (`feature`, `effect`,
     `effectType`, `share_difference`, `ci_*`, `effect_group`, `pval_adj`,
@@ -412,7 +433,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                    and (v := _finite(x)) is not None]
         smallest = min(within) if within else smallest
     g = gate(params, n_per_group=smallest, unit_word=one, hand=hand)
-    ranked = rank_compare(rows)
+    ranked = rank_compare(rows, by_p=bool(pairs))
     contract = {"effect": params.get("effectMeasure") or (rows[0].get("effectType") if rows else None),
                 "reference": reference, "groups": groups, "per_group": per, "n_tests": len(rows), **g,
                 **({"smallest_group": smallest} if smallest is not None else {})}
@@ -425,7 +446,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
         reference = said.get(reference, reference)
         rows = [{**r, **{k: said.get(str(r.get(k)), r.get(k)) for k in ("effect_group", "effect_reference")
                          if r.get(k) is not None}} for r in rows]
-        ranked = rank_compare(rows)
+        ranked = rank_compare(rows, by_p=bool(pairs))
     absent = [str(r.get("feature")) for r in rows if floored(r)]
     if absent:
         contract["no_fold"] = absent
@@ -439,7 +460,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
         strong = f"{name}: {_absent(lead, groups, reference, many)}"
         rest = ""
     else:
-        phrase, extra = _effect_phrase(lead, groups, reference)
+        phrase, extra = _effect_phrase(lead, groups, reference, pairs)
         strong = f"{name}: {phrase}"
         # Statistics (owner): the n behind the lead, and its adjusted p when the design can reach one.
         tally = _arm_tally(lead, groups, per, reference, many)
@@ -462,8 +483,10 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
             # The lead is in points, so the rest of the sentence is too.
             bits.append(f"{said} {diff:+.1f} points")
         elif not lead_floor and e is not None:
-            bits.append(f"{said}{_in_stratum(r)} {times(e)}" if str(r.get("effectType")) == "log2ShareRatio"
-                        else f"{said}{_in_stratum(r)} {e:+.3g}")
+            bits.append(f"{said}{_in_stratum(r)} {times(e)}"
+                        if str(r.get("effectType")) == "log2ShareRatio" or (pairs or {}).get("logged")
+                        else f"{said}{_in_stratum(r)} {e:+.3g}"
+                        + (f" {pairs.get('unit') or 'px'}" if (pairs or {}).get("tool") == "distance" else ""))
     if bits:
         rest += "; then " + ", ".join(bits)
     rest += "."

@@ -24,6 +24,8 @@ import re
 
 import numpy as np
 
+from plexora.plugins.scimap.server import resultpairs
+
 #: The most points sent to the page for a scatter. Above it a stratified sample
 #: is drawn and the page says so ("Showing 200,000 of 2,031,446").
 SCATTER_MAX = 200_000
@@ -2019,7 +2021,27 @@ EFFECT_LABELS = {"log2ShareRatio": "Share ratio (log2)", "hodgesLehmann": "Shift
                  "hodgesLehmannPaired": "Paired shift", "meanPairedDifference": "Mean paired difference"}
 
 
-def compare_summary(path, label, work):
+def _result_pairs(eff, work) -> dict:
+    """What a comparison of a spatial result reads (`resultpairs.describe`, stored with the run), with its unit."""
+    from plexora.plugins.scimap.server import views
+
+    read = ((eff or {}).get("display") or {}).get("result") or {}
+    return {**read, "unit": views.unit_of(work or {}), "um_per_px": views._um_per_px(work),  # noqa: SLF001
+            "logged": read.get("tool") == "interaction" or bool(read.get("chance"))}
+
+
+def pair_names(path, label) -> list:
+    """The pairs of a spatial result's comparison as SCIMAP Pro names them, the lowest p first."""
+    from plexora.plugins.scimap.server import headlines
+
+    try:
+        records, _params = _stat_records(path, label)
+    except (KeyError, OSError):
+        return []
+    return list(dict.fromkeys(r["feature"] for r in headlines.rank_compare(records, by_p=True)))
+
+
+def compare_summary(path, label, work, eff=None):
     """Compare groups: one row per cell type, the largest effect first, with
     its interval, and the p-values only where they may be read (A7)."""
     from plexora.plugins.scimap.server import headlines
@@ -2038,11 +2060,14 @@ def compare_summary(path, label, work):
     if what == "proportion" and headlines._name_base(values):  # noqa: SLF001 -- "None of 7 clusters", not "cell types"
         noun = headlines.column_title(values)
     sample = (headlines._words(work).get("sample") or "image")  # noqa: SLF001
-    made = headlines.compare(records, params, hand=hand, noun=noun, sample_word=sample,
+    pairs = _result_pairs(eff, work) if what == "result" else None
+    if pairs:
+        records = [{**r, "feature": resultpairs.name(r["feature"], pairs)} for r in records]
+    made = headlines.compare(records, params, hand=hand, noun=noun, sample_word=sample, pairs=pairs,
                              column=str(params.get("values") or "") if what == "proportion" else None)
     # The headline's order: a type absent from one arm first, never a fold against the pseudocount
     # (COMPUTATIONAL-R5-02).
-    records = headlines.rank_compare(records)
+    records = headlines.rank_compare(records, by_p=bool(pairs))
     means = [c for c in frame.columns if str(c).startswith("mean_")]
     # The replicates behind each row's own test, per group (Statistics: n beside every result).
     counts = [c for c in frame.columns if str(c).startswith("n_") or c in ("nGroup", "nReference")]
@@ -2070,7 +2095,8 @@ def compare_summary(path, label, work):
         if column == "nGroup":
             return "n group"
         return "n " + str(column)[2:]
-    first = {"result": "Pair", "expression": "Marker", "score": "Measure"}.get(what, "Cell type")
+    first = {"result": "Pair", "expression": "Marker", "score": "Measure"}.get(
+        what, headlines._capital(headlines.one_of(values)))  # noqa: SLF001
     columns = ([{"key": "type", "label": first}]
                + ([{"key": "stratum", "label": f"Within {params.get('strataBy')}"}] if strata else [])
                + [{"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect"), "num": True},
@@ -2691,6 +2717,9 @@ def mixed_model_summary(path, label, work, eff):
     records, params = _stat_records(path, label)
     inputs, display = (eff or {}).get("inputs") or {}, (eff or {}).get("display") or {}
     composition = not inputs.get("result")
+    if not composition:
+        pairs = _result_pairs(eff, work)
+        records = [{**r, "feature": resultpairs.name(r["feature"], pairs)} for r in records]
     hand = _hand(work)
     sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
     groups = {str(g): int(n) for g, n in (display.get("groups") or {}).items()}
@@ -3207,7 +3236,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = markers_summary(path, label, source, work, method=kwargs.get("method"))
     elif tool_id == "compare":
         described = bool((eff.get("display") or {}).get("described"))
-        body = compare_described(path, eff, work) if described else compare_summary(path, label, work)
+        body = compare_described(path, eff, work) if described else compare_summary(path, label, work, eff)
     elif tool_id == "association":
         body = association_summary(path, label, work, eff)
     elif tool_id == "survival":

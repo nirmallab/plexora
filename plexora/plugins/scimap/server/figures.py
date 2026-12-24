@@ -19,7 +19,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from plexora.plugins.scimap.server import views
+from plexora.plugins.scimap.server import resultpairs, views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
 FIGURE_VERSION = 75  # 75: a heatmap of more than 40 rows grows with them; 74: a square heatmap sits against its row names, its colour bar beside it (smSquare), a long bar title on two lines; 73: the grey with no gap; 72: the grey a touch wider than its square (no colour fringe); 71: the grey and its key one legend group (the eye beside the key lifts it); 70: the averaged polarization heatmap names its test across images with Significant only off too (its p on the hover); 69: the grey drawn over the colour, out of the hover (a greyed square still gives its score and p); 68: Cell polarization's heatmaps grey the squares Significant only leaves out (one image: its own test; averaged: the step's test across images), empty where never tested; 67: Cell polarization's map offers only the pairs the step tested (towards_ok, groups_ok); 66: a heatmap the page sorts has its customdata and text in the sorted order (plotly reads them by place: the hover named another square's numbers); 65: the hatch lines placed by category name (the page sorts the rows); 64: SCIMAP Pro hatches a marked heatmap square across (lines, not one symbol); 63: the polarization heatmap averaged over images hatches a square fewer images tested, "images tested: 1 of 4" on hover (SCIMAP Pro pl.spatialPolarization); 62: Cell polarization views open on a pair tested in the most images; 61: the untested cell types leave the plot for the step's notes; 60: that note first; 59: the same, read from the rows written (c.polar_tested); 58: Cell polarization's heatmaps name the cell types never tested (no column); 57: Cell polarization tests every marker pair (sp.spatialPolarization 2026-12-14): marker x toward matrix, groups, regions, images, the contact views gone; 56: Cell polarization Stage 5 -- At the contact, Each other, Around the cell (polarviews.py), the heatmap toward where they touch; 55: an interaction pair map opens on the pair the step found most enriched (views: interaction); 54: a distance pair map opens with Nearest links on; 53: a pair map opens with Density on and each cell a dot (views: interaction, distance); 52: the page drops SCIMAP Pro's mark, a bar chart as tall as its legend; every category labelled (up to 80), long labels cut, a cluster matrix names its rows only, a square heatmap's key above it; 51: a violin of several markers draws every marker, one row each (SCIMAP Pro's menu showed one); 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
@@ -1479,6 +1479,29 @@ def _log_distances(figure, spec) -> bool:
     return changed
 
 
+def _pair_words(figure, axes, spec) -> bool:
+    """A spatial result's pairs on the download in the page's words: ticks, titles, and the forest's axis."""
+    from matplotlib.text import Text
+
+    pairs = spec["pairs"]
+    try:
+        figure.canvas.draw()  # tick labels hold their text once drawn
+    except Exception:  # noqa: BLE001 -- labels set as text already read as they are
+        pass
+    for axis in axes:
+        for ticks, labels, put in ((axis.get_yticks(), axis.get_yticklabels(), axis.set_yticks),
+                                   (axis.get_xticks(), axis.get_xticklabels(), axis.set_xticks)):
+            text = [t.get_text() for t in labels]
+            if any(resultpairs.SEPARATOR in t for t in text) and len(ticks) == len(text):
+                put(ticks, [resultpairs.name(t, pairs) for t in text])
+        if pairs.get("axis") and (spec.get("kwargs") or {}).get("kind") == "forest" and axis.get_xlabel():
+            axis.set_xlabel(pairs["axis"])
+    for artist in figure.findobj(Text):
+        if resultpairs.SEPARATOR in artist.get_text():
+            artist.set_text(resultpairs.name(artist.get_text(), pairs))
+    return True
+
+
 def download_words(figure, spec) -> bool:
     """The download in the page's words (INTERPRETATION-R5-17, INTERPRETATION-08): a heatmap's title, colour
     bar and axes; a stacked share's axis in percent, as the page draws it; a violin's group axis named.
@@ -1496,6 +1519,8 @@ def download_words(figure, spec) -> bool:
             changed = True
 
     axes = list(figure.axes)
+    if spec.get("pairs"):
+        changed = _pair_words(figure, axes, spec) or changed
     names = spec.get("names") or {}
     if names:
         # Clustering's suggested names beside each cluster id, on its axis and in its legend (no colour in a file).
@@ -1870,6 +1895,10 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     """
     layout = dict(fig.get("layout") or {})
     data = fig.get("data") or []
+    if spec.get("pairs"):
+        data, layout = resultpairs.reword(data, spec["pairs"]), resultpairs.reword(layout, spec["pairs"])
+        if spec["pairs"].get("axis") and (spec.get("kwargs") or {}).get("kind") == "forest":
+            layout["xaxis"] = {**(layout.get("xaxis") or {}), "title": {"text": spec["pairs"]["axis"]}}
     thinned = _thin(data)
     layout.pop("template", None)
     layout.pop("title", None)

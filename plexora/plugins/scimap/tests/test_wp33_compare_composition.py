@@ -168,10 +168,10 @@ def test_biologist_08_compare_offers_a_distance_result_between_conditions(monkey
     _run(spaced, eff)
     body = results.summarize("compare", eff, spaced, work)
     assert body["table"]["columns"][0]["label"] == "Pair"
-    assert "::" in body["table"]["rows"][0][0]
+    assert " to " in body["table"]["rows"][0][0]  # "T to B", never SCIMAP Pro's "T::B"
     assert "cell types" not in body["headline"]["rest"] and body["unit"]["text"].startswith("6 images")
     c = views.context("compare", eff, work)
-    assert views.spec("compare", views.find("compare", "forest", c), c, {})["title"] == "Difference in each pair"
+    assert views.spec("compare", views.find("compare", "forest", c), c, {})["title"] == "Difference in distance"
     # The replicate gate is the same: 2 v 1 is refused before anything runs.
     _rows(monkeypatch, {"a": {"condition": "x"}, "b": {"condition": "x"}, "c": {"condition": "y"}})
     with pytest.raises(RunError) as said:

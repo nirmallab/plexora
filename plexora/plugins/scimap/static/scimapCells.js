@@ -402,6 +402,11 @@ window.ScimapCells = (function () {
             const column = values[k] || ((cell && cell.choice_defaults) || {})[k];
             if (!column || !((cell && cell.areas) || []).includes(column)) return false;
         }
+        if (field.show_if_chance) {
+            const k = field.show_if_chance;
+            const result = values[k] || ((cell && cell.choice_defaults) || {})[k];
+            if (!result || !((cell && cell.chance) || []).includes(result)) return false;
+        }
         if (!field.show_if) return true;
         return Object.entries(field.show_if).every(([k, v]) => {
             const other = (fields || []).find((f) => f.name === k);

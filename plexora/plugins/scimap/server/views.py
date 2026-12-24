@@ -18,6 +18,8 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Callable
 
+from plexora.plugins.scimap.server import resultpairs
+
 SECTIONS = ("data", "statistic", "order", "style")
 
 #: Most panels one step shows side by side.
@@ -198,6 +200,10 @@ class Ctx:
     significance: dict | None = None
     #: Batch correction: the representations before and after (`{before, after}`, obsm keys) and the batch column.
     reps: dict | None = None
+    #: Compare groups and Mixed model on a spatial result: `{tool, chance}` (`resultpairs.describe`), the group the
+    #: difference is read in, and the pairs as SCIMAP Pro names them.
+    pairs: dict | None = None
+    pair_keys: list = field(default_factory=list)
     #: An image is linked to these cells (a Plexora project the notebook holds): an Image overlay can be shown.
     linked: bool = False
     #: Cell-cell interaction: the neighbors the step scored, `{radius}` or `{knn}` (its own call's).
@@ -361,6 +367,8 @@ def context(tool_id, eff, work, display=None) -> Ctx:
                 c.top = results.stat_top(work.get("path"), label)
             except Exception:  # noqa: BLE001 -- the curves fall back to the first feature
                 c.top = None
+    if tool_id in ("compare", "mixed_model") and inputs.get("result"):
+        _read_pairs(c, eff, work)
     if tool_id == "hotspots":
         # What a Hotspots run mapped, each written as `<label>_<name>` (hot, cold or none): its map's choices.
         c.features = [str(n) for n in shown.get("names") or []]
@@ -478,6 +486,21 @@ def context(tool_id, eff, work, display=None) -> Ctx:
 STAT_FAMILIES = frozenset({"compare", "association", "survival"})
 #: More features than this and Compare groups opens on the volcano: a forest of every marker is unreadable.
 MANY_TESTS = 25
+
+
+def _read_pairs(c, eff, work) -> None:
+    """A spatial result's pairs on the context: what they measure, their names in words (the Feature picker) and
+    the one group they are compared in, when there are two."""
+    from plexora.plugins.scimap.server import results
+
+    shown = eff.get("display") or {}
+    ref = str((eff.get("kwargs") or {}).get("reference") or "")
+    others = [str(g) for g in shown.get("groups") or {} if str(g) != ref]
+    c.pairs = {**(shown.get("result") or {}), "group": others[0] if ref and len(others) == 1 else None}
+    c.pair_keys = results.pair_names(work.get("path"), c.label) if work.get("path") and c.label else []
+    c.features = [resultpairs.name(k, c.pairs) for k in c.pair_keys]
+
+
 _WHAT = {"proportion": "composition", "expression": "expression", "score": "measure", "result": "result"}
 
 
@@ -737,7 +760,7 @@ def controls(c: Ctx) -> dict:
         # A Statistics step: what it tested (each label, marker or measure); a composition of cell types reads
         # "Cell type" as before.
         "feature": {"label": "Cell type" if c.what in (None, "composition") else
-                    {"expression": "Marker", "measure": "Measure"}.get(c.what, "Feature"),
+                    {"expression": "Marker", "measure": "Measure", "result": "Pair"}.get(c.what, "Feature"),
                     "section": "data", "type": "one", "choices": c.features or c.kinds},
         "group": {"label": "Group", "section": "data", "type": "one", "choices": [""] + c.groups,
                   "labels": {"": "Every group"}},
@@ -1771,28 +1794,47 @@ def _compare_title(c, o) -> str:
     if c.what == "measure":
         return "Difference in " + (c.features[0] if c.features else "the measure")
     # A spatial result (BIOLOGIST-08) reads no cell labels: each pair's value per sample.
-    return "Difference in the share of each cell type" if c.source else "Difference in each pair"
+    if c.what == "result":
+        return resultpairs.title(c.pairs)
+    from plexora.plugins.scimap.server import headlines
+
+    return f"Difference in the share of each {headlines.one_of(c.source)}"
 
 
 def _samples_title(c, o) -> str:
     pick = _clean(o, "feature")
     if c.what in ("expression", "measure"):
         return (pick or ("The top marker" if c.what == "expression" else "The measure")) + " in each sample"
-    return ("Share of " + (pick or "the top cell type") if c.source else (pick or "The top pair")) + " in each sample"
+    if c.what == "result":
+        return (pick or (c.features[0] if c.features else "The top pair")) + " in each sample"
+    from plexora.plugins.scimap.server import headlines
+
+    return "Share of " + (pick or f"the top {headlines.one_of(c.source)}") + " in each sample"
+
+
+def _pair_key(c, o):
+    """The Feature picked, as SCIMAP Pro names it: a spatial result's pair is picked in words."""
+    pick = _clean(o, "feature")
+    return resultpairs.key(pick, c.pairs, c.pair_keys) if pick and c.pairs else pick
+
+
+def _forest(c, o) -> dict:
+    # A spatial result's many pairs: the surest first, as the headline and the table read them.
+    return dict(label=c.label, kind="forest", **({"sortBy": "pval"} if c.pairs else {}))
 
 
 CATALOGUE["compare"] = (
     View("forest", "Differences", "Each feature's difference between the groups, with its interval",
-         "forest", "compareGroups", lambda c, o: dict(label=c.label, kind="forest"), _compare_title,
+         "forest", "compareGroups", _forest, _compare_title,
          when=lambda c: not c.described),
     # Many markers: effect against significance, so a large effect at row forty is not lost (pl.volcano reads
     # tl.compareGroups' effect and adjusted p).
     View("volcano", "Volcano", "Each feature's difference against how sure the test is", "scatter", "volcano",
          lambda c, o: dict(label=c.label, kind="volcano", pValue="pval_adj", top=10),
-         lambda c, o: _compare_title(c, o) + ", against the adjusted p",
+         lambda c, o: _compare_title(c, o) + (" and its adjusted p" if c.pairs else ", against the adjusted p"),
          when=lambda c: not c.described and c.what != "measure"),
     View("samples", "Samples", "The samples behind one feature", "dots", "compareGroups",
-         lambda c, o: dict(label=c.label, kind="samples", feature=_clean(o, "feature")), _samples_title,
+         lambda c, o: dict(label=c.label, kind="samples", feature=_pair_key(c, o)), _samples_title,
          controls=("feature",), quick=("feature",), when=lambda c: not c.described),
     # Owner D14 (mock-up M2): added with fewer than 3 per group, the shares side by side per image; no test.
     View("described", "Shares by group", "Each image's shares, side by side within each group", "grouped",
@@ -1976,12 +2018,11 @@ def _mixed_title(c, o) -> str:
 
 def _mixed_feature(c, o):
     """The feature the images view shows: the one chosen, else the lowest p (as the headline leads)."""
-    pick = _clean(o, "feature")
-    return pick or c.top
+    return _pair_key(c, o) or c.top
 
 
 def _mixed_samples_title(c, o) -> str:
-    name = _mixed_feature(c, o)
+    name = resultpairs.name(_mixed_feature(c, o) or "", c.pairs) or None
     shown = (("Share of " + name) if name else "The top cell type") if c.what != "result" else (name or "The top pair")
     return shown + " in each image" + (f", by {c.by}" if c.by else "")
 
@@ -1990,7 +2031,7 @@ def _mixed_samples_title(c, o) -> str:
 # read Compare groups': the effect with its interval and adjusted p, and each image's value in its group.
 CATALOGUE["mixed_model"] = (
     View("forest", "Differences", "Each feature's difference between the groups, with its interval", "forest",
-         "compareGroups", lambda c, o: dict(label=c.label, kind="forest"), _mixed_title),
+         "compareGroups", _forest, _mixed_title),
     View("samples", "Images", "The images behind one feature, in each group", "dots", "compareGroups",
          lambda c, o: dict(label=c.label, kind="samples", feature=_mixed_feature(c, o)), _mixed_samples_title,
          controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
@@ -2509,7 +2550,8 @@ def primary(tool_id, c: Ctx | None = None) -> View | None:
     wanted = DEFAULTS.get(FAMILY.get(tool_id), ())
     if c is not None and c.described:
         wanted = ("described",)
-    elif c is not None and FAMILY.get(tool_id) == "compare" and len(c.features) > MANY_TESTS:
+    elif c is not None and FAMILY.get(tool_id) == "compare" and len(c.features) > MANY_TESTS \
+            and not c.pairs:
         # Many markers compared: the volcano, where a forest of every one would be unreadable.
         wanted = ("volcano",) + tuple(wanted)
     elif c is not None and FAMILY.get(tool_id) == "survival" and c.what == "composition":
@@ -2686,6 +2728,8 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         # The colour map chosen on the page's scatter: SCIMAP Pro's own `cmap`, so the download draws it too.
         kwargs = {**kwargs, "cmap": CMAPS[chosen_cmap(o)]}
     out = {"name": view.id, "title": title, "fn": view.fn, "kwargs": kwargs, "kind": view.kind}
+    if c.pairs:
+        out["pairs"] = {**c.pairs, "axis": resultpairs.axis(c.pairs, c.pairs.get("group"), c.unit)}
     if c.group and c.names.get(c.group):
         # Clustering's suggested names beside its ids, on the page's figure and the download (figures._named_ticks).
         out["names"] = dict(c.names[c.group])

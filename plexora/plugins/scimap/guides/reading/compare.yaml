@@ -25,6 +25,9 @@ views:
     - see: Intervals all cross zero.
       may_mean: No detectable difference with these samples.
       or: 'The study is too small to detect one: absence of evidence.'
+    - see: A shorter distance, as measured, in the group that has more of that kind.
+      may_mean: The two kinds sit closer in that group.
+      or: 'There are only more of them: set **Distance** to Against chance.'
     - see: Large difference, wide interval.
       may_mean: A possible effect worth more samples.
       or: One sample drives it (check Samples view).

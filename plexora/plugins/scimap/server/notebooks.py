@@ -24,8 +24,8 @@ import threading
 import time
 
 from plexora.plugins.scimap.server import (
-    commit, context as ctx, edits, figures, install, lexicon, licence, lineage, modes, overlay, pseudo, results, runner,
-    store, tools, units, versions, working)
+    commit, context as ctx, edits, figures, install, lexicon, licence, lineage, modes, overlay, pseudo, resultpairs,
+    results, runner, store, tools, units, versions, working)
 from plexora.plugins.scimap.server.adapter import RunError
 
 
@@ -1225,6 +1225,9 @@ def _cell_view(cell, document, work, roles):
         # The fields shown only when another field reads ROIs, neighborhoods or aggregates (Marker expression's
         # comparison) read this list.
         out["areas"] = tools.columns_for("areas", roles, work)
+    if any(f.get("show_if_chance") for f in tool.get("fields", [])):
+        # The distance results that hold each image's distance against chance (Compare groups' Distance setting).
+        out["chance"] = [r for r in tools.columns_for("result", roles, work) if resultpairs.has_chance(work, r)]
     if cell["tool"] == "compare" and "by" in out["choice_defaults"] and not ran.get("by") and work.get("exists"):
         # The form shows what the step will compare: the condition compare_prefill proposes, never the first
         # sample column in table order, a patient id (PRINCIPLES-24).
