@@ -3315,6 +3315,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
 
             if install.has_function(SLIDE_CALL):
                 checks["slide_skipped"] = "one image"
+        from plexora.plugins.scimap.server import install as _install
+
         # The tissue pieces first (sp.detectSections, positions only): the QC review asks what they are.
         from plexora.plugins.scimap.server import pieces as _pieces
 
@@ -3341,7 +3343,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs["minNeighbors"] = moved["isolated"]
         checks.update(position={"metrics": qc, "crowded": crowded, "min_neighbors": moved.get("isolated", 1),
                                 "mads": moved.get("crowded", k), "default_mads": k,
-                                "edge": bool(p.get("edge"))})
+                                "edge": bool(p.get("edge")),
+                                "edge_rule": "outline" if _install.has_param("sp.spatialQcMetrics", "edgeDistance")
+                                else "hull"})
         if moved:
             checks["moved"] = moved
         # Each call names the review check it serves: the cell's checklist follows the running one.

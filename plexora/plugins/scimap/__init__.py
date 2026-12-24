@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261223_data_loading_video"
+VERSION = "20261223_tissue_edge"
 
 
 def _blueprint():

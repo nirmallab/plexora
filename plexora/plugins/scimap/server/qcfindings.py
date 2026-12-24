@@ -303,16 +303,22 @@ def _position(label, checks, kwargs, has) -> list[dict]:
     edge = f"{metrics}_isEdge"
     if has(edge):
         out_by_default = bool(position.get("edge", kwargs.get("dropEdge")))
+        # A SCIMAP Pro before `edgeDistance` took the cells nearest the image's convex hull, a fixed 2% of them.
+        outline = position.get("edge_rule") == "outline"
         out.append({"id": "edge", "group": "position", "title": "Tissue edge", "unit": "cells",
                     "short": "Cells on the outer edge of the tissue.",
-                    "what": "The cells on the outline of each image's tissue.",
-                    "rule": "On the outer boundary of the cells of their image.",
-                    "cause": "Edge cells are often cut, torn or lifting, and have neighbors on one side only.",
-                    "other": "Real cells; leaving them out matters most for neighbor counts.",
+                    "what": "The cells on the outline of each piece of tissue." if outline else
+                            "The cells nearest a line drawn around each image's tissue.",
+                    "rule": ("Within about two cells of the tissue's outline, or of a large hole or tear in it."
+                             if outline else "The outermost 2% of each image's cells."),
+                    "cause": "Stain often pools at the edge, so its cells can read unusually bright. Some are cut or "
+                             "lifting, and they have neighbors on one side only.",
+                    "other": "Real cells when the stain looks normal: check the image, and leave them out if the edge "
+                             "is bright.",
                     "test": {"obs": edge, "in": ["edge"]}, "measure": None,
                     "suggest": "exclude" if out_by_default else "keep",
                     "suggest_why": ("The step was set to suggest leaving edge cells out." if out_by_default else
-                                    "Edge cells are real cells; leave them out only for neighbor counts.")})
+                                    "Edge cells are real cells: leave them out if the image shows a bright edge.")})
     return out
 
 
