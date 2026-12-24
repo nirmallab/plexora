@@ -952,13 +952,13 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
         facts.append(_fact(f"{_cap(name(r['type']))}: {str(r['note'])[len('No fold: '):]}.", group=str(r["type"])))
     for r in folds[:3 - len(facts)]:
         e = _finite(r["effect"])
+        arm = other[0] if len(other) == 1 else r.get("group")  # three or more groups: the row's own
+        where = f" in {arm} vs {ref}" if arm else f" {vs}" if vs else ""
         if effect == "log2ShareRatio":
             # One wording either way: "0.62x the share in A vs B", never "1.6x less of the share A vs B".
-            where = f" in {other[0]} vs {ref}" if len(other) == 1 else f" {vs}" if vs else ""
             text = f"{_cap(name(r['type']))}: {_times(e)} the share{where}."
             tip = f"Ratio of the median shares (log2 {e:.2f})."
         else:
-            where = f" in {other[0]} vs {ref}" if len(other) == 1 else f" {vs}" if vs else ""
             text = f"{_cap(name(r['type']))}: shifted by {e:+.3g}{where}."
             tip = "Median difference between the groups (Hodges-Lehmann shift)."
         facts.append(_fact(text, tip=tip, group=str(r["type"])))

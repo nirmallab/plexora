@@ -194,6 +194,17 @@ def supports(feature: str) -> bool:
     return has_function(key) and (name is None or has_param(key, name))
 
 
+def has_kind(key: str, kind: str) -> bool:
+    """Whether the installed SCIMAP Pro's plot `ns.fn` draws the view `kind` (its module's `KINDS`): a view added to
+    a function that was already there, which no argument of it tells."""
+    import importlib
+
+    try:
+        return kind in (getattr(importlib.import_module(f"scimappro.{key}"), "KINDS", None) or ())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def feature_one_phenotype() -> bool:
     """Whether the installed SCIMAP Pro has the one phenotyping function (0.1.38: `sc.phenotype(method=)`)."""
     (key, name), _why = NEEDS["one_phenotype"]

@@ -2031,17 +2031,19 @@ def _result_pairs(eff, work) -> dict:
 
 
 def compare_order(path, label, *, by_p=False) -> tuple:
-    """`(features, baseline)` of a comparison: its features as SCIMAP Pro names them, in the order the headline and
-    the table read them (`headlines.rank_compare`), and the group the differences are read against."""
+    """`(features, baseline, one_test)` of a comparison: its features as SCIMAP Pro names them, in the order the
+    headline and the table read them (`headlines.rank_compare`), the group the differences are read against, and
+    whether three or more groups went into one test (no baseline was chosen)."""
     from plexora.plugins.scimap.server import headlines
 
     try:
         records, params = _stat_records(path, label)
     except (KeyError, OSError):
-        return [], None
+        return [], None, False
     baseline = str(params.get("reference") or "") or next(
         (str(r["effect_reference"]) for r in records if r.get("effect_reference")), "")
-    return list(dict.fromkeys(r["feature"] for r in headlines.rank_compare(records, by_p=by_p))), baseline or None
+    return list(dict.fromkeys(r["feature"] for r in headlines.rank_compare(records, by_p=by_p))), baseline or None, \
+        any(str(r.get("effect_group") or "nan") != "nan" for r in records)
 
 
 def mixed_order(path, label) -> list:
@@ -2088,12 +2090,17 @@ def compare_summary(path, label, work, eff=None):
     # The replicates behind each row's own test, per group (Statistics: n beside every result).
     counts = [c for c in frame.columns if str(c).startswith("n_") or c in ("nGroup", "nReference")]
     strata = "stratum" in frame.columns
+    # Three or more groups: which one a row's difference is of (each its own row, or the furthest from the baseline).
+    said = headlines.group_words(params)
+    arm = (lambda r: said.get(a := headlines._other_arm(r, groups, str(params.get("reference") or "")  # noqa: SLF001
+                                                        or r.get("effect_reference")), a)) if len(groups) > 2 else None
     kind = str(params.get("effectMeasure") or (records[0].get("effectType") if records else "") or "")
     shares = "share_difference" in frame.columns
     floors = any(headlines.floored(r) for r in records)
     rows = []
     for row in records:
-        rows.append([row["feature"]] + ([str(row.get("stratum") or "")] if strata else [])
+        rows.append([row["feature"]] + ([arm(row)] if arm else [])
+                    + ([str(row.get("stratum") or "")] if strata else [])
                     + [_num(row.get("effect"), 4), _num(row.get("ci_low"), 4), _num(row.get("ci_high"), 4)]
                     + ([_num(row.get("share_difference"), 2)] if shares else [])
                     + [_num(row.get(m), 4) for m in means]
@@ -2114,6 +2121,7 @@ def compare_summary(path, label, work, eff=None):
     first = {"result": "Pair", "expression": "Marker", "score": "Measure"}.get(
         what, headlines._capital(headlines.one_of(values)))  # noqa: SLF001
     columns = ([{"key": "type", "label": first}]
+               + ([{"key": "group", "label": "Group"}] if arm else [])
                + ([{"key": "stratum", "label": f"Within {params.get('strataBy')}"}] if strata else [])
                + [{"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect"), "num": True},
                 {"key": "lo", "label": f"{round(100 * level)}% low", "num": True},

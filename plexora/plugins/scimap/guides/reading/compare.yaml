@@ -36,6 +36,21 @@ views:
     mistakes: Calling p < 0.05 'important'; ignoring direction (which group is the baseline); treating images of
       one patient as replicates.
     next: Samples view; leave-one-out; plan cohort size; validate in an independent cohort.
+  groups:
+    question: Which groups differ from the baseline, in what, and which way?
+    patterns:
+    - see: One column strong in many rows.
+      may_mean: That group stands apart from the baseline.
+      or: 'A batch difference: that group was stained or imaged apart.'
+    - see: A row that deepens from group to group.
+      may_mean: A change that goes with the order of the groups.
+      or: The order of the columns, when the groups have none of their own.
+    - see: A strong color with no dot or star.
+      may_mean: A large difference these samples cannot confirm.
+      or: One sample drives it (check the Samples view).
+    cannot_conclude: Which group differs, from a star alone; a difference between two groups that are not the baseline.
+    mistakes: Reading a star after a name as every group differing; reading a grey square as no difference.
+    next: 'Choose a baseline under **Against** to test each group on its own; then the Samples view.'
   volcano:
     question: Which features differ most, and how sure is the test of each?
     patterns:

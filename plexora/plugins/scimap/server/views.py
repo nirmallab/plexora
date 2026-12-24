@@ -213,6 +213,11 @@ class Ctx:
     pair_keys: list = field(default_factory=list)
     #: Compare groups and Mixed model: the group the differences are read in, when there are two.
     versus: str | None = None
+    #: The group they are read against; whether three or more groups went into one test; and whether the By group
+    #: heatmap can be shown (three or more groups, not adjusted for a column, a SCIMAP Pro that draws it).
+    baseline: str | None = None
+    one_test: bool = False
+    by_group: bool = False
     #: An image is linked to these cells (a Plexora project the notebook holds): an Image overlay can be shown.
     linked: bool = False
     #: Cell-cell interaction: the neighbors the step scored, `{radius}` or `{knn}` (its own call's).
@@ -511,16 +516,21 @@ def _read_compared(c, eff, work) -> None:
             if c.tool == "mixed_model":
                 order = results.mixed_order(work["path"], c.label)
             else:
-                order, baseline = results.compare_order(work["path"], c.label, by_p=c.what == "result")
+                order, baseline, c.one_test = results.compare_order(work["path"], c.label, by_p=c.what == "result")
                 ref = ref or str(baseline or "")
         except Exception:  # noqa: BLE001 -- the names in their own order, SCIMAP Pro's own pick
             order = []
     c.top = order[0] if order else None
     groups = [str(g) for g in shown.get("groups") or {}]
     others = [g for g in groups if g != ref]
-    if ref in groups and len(others) == 1:
+    if ref in groups:
         said = headlines.group_words({"groupBy": k.get("groupBy"), "groups": groups})
-        c.versus = said.get(others[0], others[0])
+        c.baseline = said.get(ref, ref)
+        c.versus = said.get(others[0], others[0]) if len(others) == 1 else None
+        if c.tool == "compare" and len(others) > 1 and not k.get("strataBy"):
+            from plexora.plugins.scimap.server import install
+
+            c.by_group = install.has_kind("pl.compareGroups", "groups")
     if c.what == "result":
         c.pairs = {**(shown.get("result") or {}), "group": c.versus}
         c.pair_keys = order
@@ -1880,16 +1890,34 @@ def _forest(c, o) -> dict:
     return dict(label=c.label, kind="forest", **({"sortBy": "pval"} if c.pairs else {}))
 
 
+def _forest_title(c, o) -> str:
+    """The forest's title; with three or more groups, which group a row's difference is of."""
+    if not c.baseline or c.versus:
+        return _compare_title(c, o)
+    return _compare_title(c, o) + (f": the group furthest from {c.baseline}" if c.one_test else
+                                   f": each group against {c.baseline}")
+
+
+#: The most rows By group shows: more would not be read, and the table holds them all.
+GROUP_ROWS = 40
+
+
 CATALOGUE["compare"] = (
+    # Three or more groups: every one against the baseline in one picture (a volcano and a fold are of two).
+    View("groups", "By group", "Each group's difference from the baseline, one column per group", "grid",
+         "compareGroups",
+         lambda c, o: dict(label=c.label, kind="groups", top=GROUP_ROWS, **({"sortBy": "pval"} if c.pairs else {})),
+         lambda c, o: f"{_compare_title(c, o)}: each group against {c.baseline}",
+         when=lambda c: not c.described and c.by_group),
     View("forest", "Differences", "Each feature's difference between the groups, with its interval",
-         "forest", "compareGroups", _forest, _compare_title,
+         "forest", "compareGroups", _forest, _forest_title,
          when=lambda c: not c.described),
     # Many markers: effect against significance, so a large effect at row forty is not lost (pl.volcano reads
     # tl.compareGroups' effect and adjusted p).
     View("volcano", "Volcano", "Each feature's difference against how sure the test is", "scatter", "volcano",
          lambda c, o: dict(label=c.label, kind="volcano", pValue="pval_adj", top=10),
          lambda c, o: _compare_title(c, o) + (" and its adjusted p" if c.pairs else ", against the adjusted p"),
-         when=lambda c: not c.described and c.what != "measure"),
+         when=lambda c: not c.described and c.what != "measure" and not c.by_group),
     View("samples", "Samples", "The samples behind one feature", "dots", "compareGroups",
          lambda c, o: dict(label=c.label, kind="samples", feature=_pair_key(c, o)), _samples_title,
          controls=("feature",), quick=("feature",), when=lambda c: not c.described, defaults={"feature": _lead}),
@@ -2602,6 +2630,8 @@ def primary(tool_id, c: Ctx | None = None) -> View | None:
     wanted = DEFAULTS.get(FAMILY.get(tool_id), ())
     if c is not None and c.described:
         wanted = ("described",)
+    elif c is not None and c.by_group:
+        wanted = ("groups",) + tuple(wanted)
     elif c is not None and FAMILY.get(tool_id) == "compare" and len(c.features) > MANY_TESTS \
             and not c.pairs:
         # Many markers compared: the volcano, where a forest of every one would be unreadable.

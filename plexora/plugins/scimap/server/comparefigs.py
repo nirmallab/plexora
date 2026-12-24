@@ -6,6 +6,8 @@ share. No number is changed. `spec["compare"]` (`describe`) carries the words; `
 """
 from __future__ import annotations
 
+import re
+
 from plexora.plugins.scimap.server import resultpairs
 
 #: SCIMAP Pro's grey of a row that did not pass, too pale to see on its interval, and what is drawn instead.
@@ -23,7 +25,7 @@ HALF = 0.22
 
 
 def describe(c, kind) -> dict:
-    """`{kind, ends, value, share, zero, order}`: the two ends of the effect axis (`(less, more)`, None with three or more
+    """`{kind, ends, baseline, value, share, zero, order}`: the two ends of the effect axis (`(less, more)`, None with three or more
     groups, where a row's group varies), and the samples axis: its title, whether it is a share, its zero line; and the
     features in the headline's order."""
     group = c.versus
@@ -32,7 +34,7 @@ def describe(c, kind) -> dict:
         low, high = resultpairs.ends(c.pairs) if c.what == "result" else \
             (("less", "more") if c.what == "composition" else ("lower", "higher"))
         ends = (f"← {low} in {short(group)}", f"{high} in {short(group)} →")
-    out = {"kind": kind, "ends": ends, "share": c.what == "composition", "zero": None, "value": None,
+    out = {"kind": kind, "ends": ends, "baseline": short(c.baseline) if c.baseline else None, "share": c.what == "composition", "zero": None, "value": None,
            "order": [str(f) for f in c.features]}
     if c.what == "composition":
         out["value"] = "Share of cells"
@@ -48,15 +50,22 @@ def short(name, most=24) -> str:
     return name if len(name) <= most else name[:most - 1].rstrip() + "…"
 
 
-def effect_axis(title, compare, pairs=None) -> str | None:
-    """The effect axis' title: SCIMAP Pro's, plain, between the two directions."""
-    if pairs and pairs.get("axis"):
-        return pairs["axis"]
-    said = str(title or "").replace("Shift, Hodges-Lehmann", "Difference")
-    if not said:
-        return None
-    ends = compare.get("ends")
-    return f"{ends[0]}    {said}    {ends[1]}" if ends else said
+def effect_axis(title, compare, pairs=None, line=None) -> str | None:
+    """The effect axis' title: SCIMAP Pro's, plain, between the two directions; with three or more groups, with the
+    baseline every row is read against, on a line of its own when `line` (a break) is given."""
+    ends, base = compare.get("ends"), compare.get("baseline")
+    said = pairs["axis"] if pairs and pairs.get("axis") else str(title or "").replace("Shift, Hodges-Lehmann",
+                                                                                     "Difference")
+    if not said or (pairs and pairs.get("axis") and ends):
+        return said or None
+    if ends:
+        return f"{ends[0]}    {said}    {ends[1]}"
+    if not base:
+        return said
+    if line:
+        return f"{said}{line}{'from' if 'ifference' in said else 'against'} {base}"
+    return said.replace("ifference", f"ifference from {base}", 1) if "ifference" in said else \
+        said.replace(" (95% CI)", f", against {base} (95% CI)") if " (95% CI)" in said else f"{said}, against {base}"
 
 
 def _two_lines(title, ends) -> str:
@@ -89,6 +98,8 @@ def restyle(data, layout, spec) -> None:
         _forest(data, layout, compare, spec.get("pairs"))
     elif compare["kind"] == "samples":
         _samples(data, layout, compare)
+    elif compare["kind"] == "groups":
+        _groups(data, layout, compare, spec.get("pairs"))
     elif compare["kind"] == "volcano":
         _put(layout, "xaxis", _volcano_axis(compare, spec.get("pairs")))
         if "pval_adj" in str(_text(layout.get("yaxis"))):
@@ -104,7 +115,7 @@ def _put(layout, name, text) -> None:
 def _forest(data, layout, compare, pairs) -> None:
     from plexora.plugins.scimap.server import figures
 
-    title, rows = effect_axis(_text(layout.get("xaxis")), compare, pairs), []
+    given, rows, said = _text(layout.get("xaxis")), [], {}
     for trace in data:
         marker = trace.get("marker") or {}
         if trace.get("type") != "scatter" or not trace.get("error_x"):
@@ -114,22 +125,79 @@ def _forest(data, layout, compare, pairs) -> None:
             color = [QUIET if str(v).lower() == PALE else v for v in color]
         trace["marker"] = {**marker, "size": FOREST_DOT, "color": color}
         trace["error_x"] = {**trace["error_x"], "color": INTERVAL, "thickness": 1.6, "width": 3}
-        names = figures._decode(trace.get("y"))  # noqa: SLF001
-        rows += [str(v) for v in names if str(v) not in rows]
-    if title and compare.get("ends") and max((len(r) for r in rows), default=0) > ONE_LINE:
+        names = [str(v) for v in figures._decode(trace.get("y"))]  # noqa: SLF001
+        arms = _arms(trace)
+        if arms:
+            # Three or more groups: a row is one feature in one group, and its name says which.
+            said.update({f"{n} in {a}": (n, a) for n, a in zip(names, arms)})
+            names = [f"{n} in {a}" for n, a in zip(names, arms)]
+            trace["y"] = names
+        rows += [v for v in names if v not in rows]
+    narrow = max((len(r) for r in rows), default=0) > ONE_LINE
+    title = effect_axis(given, compare, pairs, line="<br>" if narrow else None)
+    if title and compare.get("ends") and narrow:
         title = _two_lines(title, compare["ends"])
     _put(layout, "xaxis", title)
     # SCIMAP Pro leaves pairs of one p in the file's order; the headline's order puts the largest first.
     rank = {name: i for i, name in enumerate(compare.get("order") or [])}
     if pairs and rank:
-        rows.sort(key=lambda r: rank.get(r, len(rank)))
+        rows.sort(key=lambda r: rank.get(said[r][0] if r in said else r, len(rank)))
     if rows and len(rows) <= figures.TICKS_ALL:
         # Names, never numbers: neighborhoods 0 to 7 were put on a number line, in that order and every other one
         # unlabelled, whatever their rank.
         layout["yaxis"] = {**(layout.get("yaxis") or {}), "type": "category", "categoryorder": "array",
                            "categoryarray": rows, "tickmode": "array", "tickvals": rows,
-                           "ticktext": [short(v, ROW_CHARS) for v in rows]}
+                           "ticktext": [f"{short(said[v][0], ROW_CHARS)}  <span style='color:#6b7689'>"
+                                        f"{short(said[v][1])}</span>" if v in said else short(v, ROW_CHARS)
+                                        for v in rows]}
         layout["height"] = int(max(200, min(900, 24 * len(rows) + 76)))
+
+
+def _arms(trace) -> list:
+    """The group each point of a forest is of, from the hover SCIMAP Pro gives it with three or more groups
+    ("comparison: C", or "effect between: C vs A")."""
+    found = re.search(r"(comparison|effect between): %\{customdata\[(\d+)\]\}", str(trace.get("hovertemplate")))
+    rows = trace.get("customdata")
+    if not found or not isinstance(rows, list):
+        return []
+    said = [str(row[int(found.group(2))]) for row in rows]
+    return [v.rsplit(" vs ", 1)[0] for v in said] if found.group(1) != "comparison" else said
+
+
+def _effect_name(compare, pairs, line) -> str:
+    """What a By group square is colored by, over two lines: beside a few rows one long line ran off the plot."""
+    if pairs and pairs.get("axis"):
+        return effect_axis("", compare, {"axis": pairs["axis"].replace(" (95% CI)", "")}, line)
+    return effect_axis("Log2 share ratio" if compare["share"] else "Difference", compare, None, line)
+
+
+def _groups(data, layout, compare, pairs) -> None:
+    """By group: whole row names with their star, the color bar and the key in the page's words."""
+    from plexora.plugins.scimap.server import figures
+
+    main = next((t for t in data if t.get("type") == "heatmap" and t.get("hovertemplate")), None)
+    if main is None:
+        return
+    rows, columns = ([str(v) for v in figures._decode(main.get(k))] for k in ("y", "x"))  # noqa: SLF001
+    for axis, names, most in (("yaxis", rows, ROW_CHARS), ("xaxis", columns, 34)):
+        layout[axis] = {**(layout.get(axis) or {}), "type": "category", "tickmode": "array", "tickvals": names,
+                        "ticktext": [short(v[:-2], most) + " *" if v.endswith(" *") else short(v, most)
+                                     for v in names]}
+    bar = main.setdefault("colorbar", {})
+    bar["title"] = {**(bar["title"] if isinstance(bar.get("title"), dict) else {}),
+                    "text": _effect_name(compare, pairs, "<br>"), "side": "right"}
+    for trace in data:
+        if trace.get("name"):
+            trace["name"] = _plain_key(str(trace["name"]))
+    layout["legend"] = {**(layout.get("legend") or {}), "orientation": "h", "x": 0, "xanchor": "left", "y": 1.0,
+                        "yanchor": "bottom"}
+    # Tall enough for the color bar's title beside a few rows.
+    layout["height"] = max(int(layout.get("height") or 0), 300)
+
+
+def _plain_key(text) -> str:
+    """The key's FDR as the page says it everywhere else."""
+    return re.sub(r"^FDR\b", "Adjusted p", text)
 
 
 def _samples(data, layout, compare) -> None:
@@ -185,7 +253,9 @@ def download(figure, spec) -> bool:
     """SCIMAP Pro's static figure the same way. `compare["rows"]`: a forest's features in the order drawn, whole."""
     compare = spec["compare"]
     axes = [a for a in figure.axes if a.get_visible()]
-    if compare["kind"] == "forest":
+    if compare["kind"] == "groups":
+        _groups_file(figure, axes, compare, spec.get("pairs"))
+    elif compare["kind"] == "forest":
         _forest_file(figure, axes, compare, spec.get("pairs"))
     elif compare["kind"] == "samples":
         for axis in axes:
@@ -225,22 +295,46 @@ def _forest_file(figure, axes, compare, pairs) -> None:
                         put([QUIET if to_hex(v) == PALE else v for v in colors])
             elif isinstance(artist, LineCollection):
                 artist.set_color(INTERVAL)
-        labels = axis.get_yticklabels()
-        ticks = list(axis.get_yticks())
-        here, left = left[:len(ticks)], left[len(ticks):]
-        if not here or len(here) != len(ticks) or len(labels) != len(ticks):
-            continue
-        said = [short(resultpairs.name(r, pairs) if pairs else r, ROW_CHARS) for r in here]
-        size = labels[0].get_fontsize()
-        longest = max((len(t.get_text()) for t in labels), default=0)
-        axis.set_yticks(ticks, said)
-        for label in axis.get_yticklabels():
-            label.set_fontsize(size)
-        grown = max(grown, (max(map(len, said)) - longest) * size * 0.5 / 72)
-    if grown > 0:
-        # The plot keeps its width: the figure grows by what the whole names take.
+        count = len(axis.get_yticks())
+        here, left = left[:count], left[count:]
+        grown = max(grown, _name_rows(axis, here, pairs))
+    _widen(figure, grown)
+
+
+def _name_rows(axis, rows, pairs) -> float:
+    """An axis' rows named whole, a star after the name kept; the inches the longer names take."""
+    labels, ticks = axis.get_yticklabels(), list(axis.get_yticks())
+    if not rows or len(rows) != len(ticks) or len(labels) != len(ticks):
+        return 0.0
+    said = [short(resultpairs.name(r, pairs) if pairs else r, ROW_CHARS)
+            + (" *" if label.get_text().endswith("*") else "") for r, label in zip(rows, labels)]
+    size = labels[0].get_fontsize()
+    longest = max((len(t.get_text()) for t in labels), default=0)
+    axis.set_yticks(ticks, said)
+    for label in axis.get_yticklabels():
+        label.set_fontsize(size)
+    return (max(map(len, said)) - longest) * size * 0.5 / 72
+
+
+def _widen(figure, inches) -> None:
+    """The plot keeps its width: the figure grows by what the whole names take."""
+    if inches > 0:
         width, height = figure.get_size_inches()
-        figure.set_size_inches((width + grown, height), forward=False)
+        figure.set_size_inches((width + inches, height), forward=False)
+
+
+def _groups_file(figure, axes, compare, pairs) -> None:
+    rows = compare.get("rows") or []
+    main = next((a for a in axes if a.images and len(a.get_yticks()) == len(rows)), None)
+    if main is None:
+        return
+    for axis in axes:
+        if axis is not main and axis.get_ylabel():
+            axis.set_ylabel(_effect_name(compare, pairs, "\n"))
+    for legend in figure.legends:
+        for text in legend.get_texts():
+            text.set_text(_plain_key(text.get_text()))
+    _widen(figure, _name_rows(main, rows, pairs))
 
 
 def _samples_file(axis, compare) -> None:

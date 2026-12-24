@@ -56,7 +56,8 @@ steps:
       more: >-
         Among the form's other settings: **Paired by** matches each patient's samples across two
         groups; **Adjusted for** compares within each level of a column such as site; **Against**
-        names one group as the baseline. Left empty, every group is tested at once.
+        names one group as the baseline. Left empty, every group is tested at once. With three or
+        more groups the result opens on **By group**: one row per result, one column per group.
     advance: manual
   - id: run
     title: Run the comparison

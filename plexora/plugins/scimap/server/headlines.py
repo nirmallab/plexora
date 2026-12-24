@@ -203,8 +203,7 @@ def _effect_phrase(row, groups, reference, pairs=None):
     e = _finite(row.get("effect"))
     other = row.get("effect_group")
     if not other or str(other) == "nan":
-        rest = [g for g in groups if str(g) != str(reference)]
-        other = rest[0] if len(rest) == 1 else (rest[0] if rest else "")
+        other = _other_arm(row, groups, reference)
     vs = f" in {other} vs {reference}" if reference not in (None, "") and other else ""
     lo, hi = _finite(row.get("ci_low")), _finite(row.get("ci_high"))
     level = _finite(row.get("ci_level"))
@@ -240,8 +239,10 @@ def floored(row) -> str:
 def _other_arm(row, groups, reference) -> str:
     other = row.get("effect_group")
     if not other or str(other) == "nan":
-        rest = [g for g in groups if str(g) != str(reference)]
-        other = rest[0] if rest else ""
+        rest = [str(g) for g in groups if str(g) != str(reference)]
+        # Three or more groups each tested against the baseline: a row is one of them (`group`).
+        own = str(row.get("group") or "")
+        other = own if own in rest else rest[0] if rest else ""
     return str(other)
 
 
@@ -444,7 +445,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
         contract["group_words"] = said
         groups = [said.get(x, x) for x in groups]
         reference = said.get(reference, reference)
-        rows = [{**r, **{k: said.get(str(r.get(k)), r.get(k)) for k in ("effect_group", "effect_reference")
+        rows = [{**r, **{k: said.get(str(r.get(k)), r.get(k)) for k in ("effect_group", "effect_reference", "group")
                          if r.get(k) is not None}} for r in rows]
         ranked = rank_compare(rows, by_p=bool(pairs))
     absent = [str(r.get("feature")) for r in rows if floored(r)]
@@ -454,6 +455,8 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
         return {"headline": {"strong": f"No effect measured for {len(rows)} {noun}",
                              "rest": "." + (" " + g["note"] if g["note"] else "")}, "contract": contract}
     lead = ranked[0]
+    # Three or more groups and no baseline chosen: one test over all of them, its effect the furthest group's.
+    one_test = len(groups) > 2 and str(lead.get("effect_group") or "nan") != "nan"
     lead_floor = floored(lead) in ("reference", "group")
     name = _capital(feature_name(lead.get("feature"), column) + _in_stratum(lead))
     if lead_floor:
@@ -462,31 +465,35 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     else:
         phrase, extra = _effect_phrase(lead, groups, reference, pairs)
         strong = f"{name}: {phrase}"
+        if one_test:
+            extra.insert(0, f"the group furthest from {reference}")
         # Statistics (owner): the n behind the lead, and its adjusted p when the design can reach one.
         tally = _arm_tally(lead, groups, per, reference, many)
         if tally:
             extra.append(tally)
         p_adj = _finite(lead.get("pval_adj"))
         if p_adj is not None and g["note"] is None:
-            extra.append(f"adjusted p {p_text(p_adj)}")
+            extra.append(f"adjusted p {p_text(p_adj)}" + (f", one test of all {len(groups)} groups" if one_test
+                                                          else ""))
         rest = f" ({'; '.join(extra)})" if extra else ""
     bits = []
     for r in ranked[1:3]:
         arm = floored(r)
         e, diff = _finite(r.get("effect")), _finite(r.get("share_difference"))
         said = feature_name(r.get("feature"), column)  # "cluster 3", never a bare "3"
+        where = f" in {_other_arm(r, groups, reference)}" if len(groups) > 2 else ""
         if arm in ("reference", "group"):
             bits.append(f"{said} {_absent(r, groups, reference, many, short=True)}")
         elif arm:
             continue
         elif lead_floor and diff is not None:
             # The lead is in points, so the rest of the sentence is too.
-            bits.append(f"{said} {diff:+.1f} points")
+            bits.append(f"{said} {diff:+.1f} points{where}")
         elif not lead_floor and e is not None:
-            bits.append(f"{said}{_in_stratum(r)} {times(e)}"
+            bits.append(f"{said}{_in_stratum(r)} {times(e)}{where}"
                         if str(r.get("effectType")) == "log2ShareRatio" or (pairs or {}).get("logged")
                         else f"{said}{_in_stratum(r)} {e:+.3g}"
-                        + (f" {pairs.get('unit') or 'px'}" if (pairs or {}).get("tool") == "distance" else ""))
+                        + (f" {pairs.get('unit') or 'px'}" if (pairs or {}).get("tool") == "distance" else "") + where)
     if bits:
         rest += "; then " + ", ".join(bits)
     rest += "."
@@ -495,6 +502,8 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     elif g["note"] is None:
         alpha = g["alpha"]
         hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < alpha)
+        if len(groups) > 2 and len({str(r.get("feature")) for r in rows}) < len(rows):
+            noun = "comparisons"  # each feature once per group, never "6 of 24 cell types"
         rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {alpha:g}." if hits else
                  f" None of {len(rows)} {noun} passes an adjusted p below {alpha:g}; that does not show they are "
                  "alike.")
