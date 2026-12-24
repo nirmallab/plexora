@@ -530,6 +530,7 @@ await check("re-reading the saved gates keeps the marker on screen", async () =>
         setGateMarker(name) { picked.push(name); this.gateMarker = name; },
         applySavedGating: proto.applySavedGating,
         reloadFromServer: proto.reloadFromServer,
+        savePending: proto.savePending,
     });
     self.api.getSavedGatingList = async () => [
         { channel: "CD3", gate_start: 250, gate_end: 3000, gate_active: true },
@@ -571,6 +572,87 @@ await check("a marker an automatic run gated keeps its dot when its gate is gone
     // Never gated, or cleared (no record): no dot.
     self.provenance = {};
     assert.equal(self.describeGateIndicator("CD8"), null);
+});
+
+await check("a save's echo arriving before its answer does not reload the gates", async () => {
+    const { self } = controller();
+    let answer;
+    self.api.written = new Set();
+    self.savesAnswered = proto.savesAnswered;
+    self._gatingSaveChain = new Promise((done) => { answer = done; });
+    const say = (revision) => {
+        for (const fn of windowListeners["plexora:agent-state-changed"] || []) {
+            fn({ detail: { plugin: "gating", kind: "gating.saved", payload: { revision } } });
+        }
+    };
+    say("r1");
+    await settle();
+    assert.equal(self.reloaded, 0);          // the answer is still on its way
+    self.api.written.add("r1");
+    answer();
+    await settle();
+    assert.equal(self.reloaded, 0);          // it was this tab's own
+    say("r2");
+    await settle();
+    assert.equal(self.reloaded, 1);          // another writer's is taken on
+});
+
+await check("a gate moved while the saved gates are read is saved, not dropped", async () => {
+    const reads = [];
+    let stored = { CD8: [300, 4000] };
+    const self = {
+        gateMarker: "CD8",
+        gatingList: { gating_channels: { CD8: [300, 4000] }, selections: {} },
+        sidebar: { isRestoring: () => false },
+        loadProvenance() {}, populateGateSelect() {},
+        applySavedGating(rows) {
+            rows.forEach((r) => { this.gatingList.gating_channels[r.channel] = [r.gate_start, r.gate_end]; });
+        },
+        reloadFromServer: proto.reloadFromServer, savePending: proto.savePending, flushSave: proto.flushSave,
+        async persistGatingList() { stored = plain(self.gatingList.gating_channels); },
+        api: {
+            async getSavedGatingList() {
+                const rows = Object.entries(stored).map(([channel, [a, b]]) => (
+                    { channel, gate_start: a, gate_end: b }));
+                if (!reads.length) {         // a hand on the slider while the first read is out
+                    self.gatingList.gating_channels.CD3 = [500, 3000];
+                    self._saveGatingTimer = 1;
+                }
+                reads.push(1);
+                return rows;
+            },
+        },
+    };
+    assert.equal(await self.reloadFromServer(), true);
+    assert.equal(reads.length, 2);
+    assert.deepEqual(plain(self.gatingList.gating_channels.CD3), [500, 3000]);
+});
+
+await check("a gate waiting behind a slow save is sent when the page leaves", async () => {
+    const sent = [];
+    const answers = [];
+    const self = {
+        sidebar: { isRestoring: () => false },
+        gates: "first",
+        scheduleSaveGating: proto.scheduleSaveGating, savePending: proto.savePending, flushSave: proto.flushSave,
+        persistGatingList() { sent.push(self.gates); return new Promise((done) => answers.push(done)); },
+    };
+    self.scheduleSaveGating();
+    await advance(401);
+    self.gates = "second";
+    self.scheduleSaveGating();
+    await advance(401);
+    self.gates = "third";
+    self.scheduleSaveGating();
+    await advance(401);
+    assert.deepEqual(sent, ["first"]);       // its answer is still on its way
+    assert.equal(self.savePending(), true);
+    self.flushSave({ keepalive: true });     // N, or the tab closed
+    assert.deepEqual(sent, ["first", "third"]);
+    answers.forEach((done) => done());
+    await advance(10);
+    assert.deepEqual(sent, ["first", "third"]);
+    assert.equal(self.savePending(), false);
 });
 
 await check("with smooth motion off, the gate is set at once", async () => {

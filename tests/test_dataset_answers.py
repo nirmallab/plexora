@@ -216,3 +216,19 @@ def test_a_tool_in_the_address_with_nothing_open_is_drawn_by_the_server(client, 
     data = _page_data(client, "/A?tool=gating")
     assert data["active_tool"] == "gating"
     assert data["ask_tool"] == ""
+
+
+def test_the_page_borrows_before_it_reads_a_value(client, tmp_path):
+    """A sibling's log1p switch is on the sample before its page asks for a column's range, so a gate carried
+    from that sibling is not drawn on raw values; the panel still says whose answers they are."""
+    _cohort(tmp_path)
+    confirm = [r["key"] for r in client.get("/A/tools/gating/requirements").get_json()["confirm"]]
+    client.post("/A/requirements", json={"confirm": confirm, "features_layer": "X", "features_log": True})
+    assert Project.load("A").log_transformed and not Project.load("B").log_transformed
+
+    data = _page_data(client, "/B?tool=gating")
+    assert Project.load("B").log_transformed
+    assert data["ask_tool"] == "gating"
+    assert client.get("/B/tools/gating/panel").get_json()["answered_from"] == "A"
+    assert client.get("/B/tools/gating/panel").get_json()["answered_from"] is None
+    assert _page_data(client, "/B?tool=gating")["active_tool"] == "gating"

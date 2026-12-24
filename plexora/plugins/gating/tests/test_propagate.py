@@ -160,3 +160,25 @@ def test_the_panels_first_save_of_its_defaults_is_nobodys_gate(client, tmp_path)
         {"datasource": "two", "filter": {}, "channels": {m: list(r) for m, r in ranges.items()}}))
     _save(client, "one", "CD3", 300.0, 900.0)
     assert _open(client, "two")["applied"] == {"CD3": "one"}
+
+
+def test_a_gate_set_while_the_carry_runs_is_kept(client, tmp_path, monkeypatch):
+    """Carrying writes one marker at a time; a gate saved on the image meanwhile is the person's."""
+    _cohort(tmp_path)
+    _save(client, "one", "CD3", 300.0, 900.0)
+    _save(client, "one", "CD8", 400.0, 900.0)
+    real = model.set_gate
+
+    def set_gate(ds, marker, low, high, **kw):
+        out = real(ds, marker, low, high, **kw)
+        monkeypatch.setattr(model, "set_gate", real)
+        other = next(m for m in MARKERS if m != marker)
+        _save(client, "two", other, 555.0, 900.0)
+        set_gate.other = other
+        return out
+
+    monkeypatch.setattr(model, "set_gate", set_gate)
+    applied = _open(client, "two")["applied"]
+    assert set_gate.other not in applied
+    assert _gate("two", set_gate.other)[0] == pytest.approx(555.0)
+    assert len(applied) == 1

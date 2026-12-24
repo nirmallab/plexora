@@ -705,6 +705,9 @@ def image_viewer(datasource):
     from plexora.server.models import dataset_answers
 
     dataset_answers.adopt_channel_names(datasource)
+    # Its table's answers too, before the page reads a value: the log1p switch
+    # changes every one of them.
+    borrowed = dataset_answers.adopt_for_page(datasource)
     project = Project.load(datasource)
     image_kind = project.image.kind
 
@@ -729,10 +732,10 @@ def image_viewer(datasource):
     # put before the panel. Drawn here, it opened on the guess: the dataset strip
     # and the notebook's "Gate in the image viewer" carry `?tool=gating` to the
     # next sample, which then read its matrix unlogged and nobody was asked
-    # (2026-12-15). The page's own borrowing from its dataset happens there too
-    # (tool_routes._with_dataset_answers).
+    # (2026-12-15). So is one whose answers were just borrowed: its panel says
+    # whose they are (tool_routes._with_dataset_answers).
     ask_tool = ''
-    if active is not None and active.requires.unconfirmed_from(project):
+    if active is not None and (borrowed or active.requires.unconfirmed_from(project)):
         ask_tool, active_tool, active = active.name, '', None
 
     # Layer sections are not tools and do not go through any of the above.

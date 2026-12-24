@@ -166,6 +166,37 @@ window.ScimapRelated = (function () {
         return { t, parts: parts.map((p) => p.map((l) => ids[l])), groups, groupOf, madeOf, keys, pending };
     }
 
+    /** One row taken out of its group, whatever it was joined to: `{joined, apart}` without it. Rows added to its
+     *  group follow the row they were dropped on, so those that followed this one follow another row that stays;
+     *  when none stays but them, the first is that row. */
+    function detached(clusters, root, state, id) {
+        const s = state || {};
+        const out = String(id);
+        const joined = Object.assign({}, s.joined || {});
+        const apart = (s.apart || []).map(String).filter((x) => x !== out);
+        delete joined[out];
+        const mine = Object.keys(joined).filter((k) => String(joined[k]) === out);
+        if (mine.length) {
+            const follows = (k) => {
+                const seen = new Set();
+                for (let at = String(k); joined[at] !== undefined && !seen.has(at); at = String(joined[at])) {
+                    if (String(joined[at]) === out) return true;
+                    seen.add(at);
+                }
+                return false;
+            };
+            const members = proposal(clusters, root, s).groups.find((m) => m.includes(out)) || [];
+            const stays = members.find((m) => m !== out && !follows(m));
+            const lead = stays === undefined ? mine[0] : stays;
+            mine.forEach((k) => { joined[k] = lead; });
+            if (stays === undefined) {
+                delete joined[lead];
+                if (!apart.includes(lead)) apart.push(lead);
+            }
+        }
+        return { joined, apart };
+    }
+
     /** A group's key for the name typed for it: its ids, sorted. */
     function groupKey(members) {
         return members.map(String).slice().sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join("|");
@@ -611,17 +642,15 @@ window.ScimapRelated = (function () {
         // -- the groups to merge, under the plot ------------------------------------------------------------------
         // Moving one row by hand (drag and drop, Add, ×, New group): kept as the same `apart` and `joined` changes.
         const moveTo = (id, anchor) => {
-            keep({ joined: Object.assign({}, local.opts.joined || {}, { [String(id)]: String(anchor) }),
-                apart: (local.opts.apart || []).filter((x) => x !== String(id)) });
+            const left = detached(clusters, root, state(), id);
+            keep({ joined: Object.assign(left.joined, { [String(id)]: String(anchor) }), apart: left.apart });
             paint();
         };
         // Out of its group, into Not in a group: out of any group it was added to, and kept apart from the cut's.
         const takeOut = (id) => {
             id = String(id);
-            const j = Object.assign({}, local.opts.joined || {});
-            delete j[id];
-            const apart = (local.opts.apart || []).filter((x) => x !== id).concat([id]);
-            keep({ joined: j, apart });
+            const left = detached(clusters, root, state(), id);
+            keep({ joined: left.joined, apart: left.apart.concat([id]) });
             paint();
         };
         // Break up a group: each of its rows on its own again, so all of them land in Not in a group; a group
@@ -873,5 +902,5 @@ window.ScimapRelated = (function () {
         return node;
     }
 
-    return { render, model: { tree, cutAt, groupsAt, cutFor, proposal, groupKey, mergedGroups, mergeNames, undoNames, changes, DEFAULT_CUT } };
+    return { render, model: { tree, cutAt, groupsAt, cutFor, proposal, detached, groupKey, mergedGroups, mergeNames, undoNames, changes, DEFAULT_CUT } };
 })();

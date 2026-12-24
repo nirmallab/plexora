@@ -14,7 +14,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261222_moved_gate_by_hand"
+VERSION = "20261224_gates_kept"
 
 
 def _blueprint():

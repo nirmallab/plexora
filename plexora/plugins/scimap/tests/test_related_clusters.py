@@ -225,6 +225,10 @@ const out = {
   order: root.leaves,
   plain: [at(0), at(40), at(100)],
   edited: [at(0, edits), at(40, edits), at(100, edits)],
+  taken: [["0", { joined: { "3": "0" } }], ["0", { apart: ["1"], joined: { "2": "0", "3": "0" } }]].map(([id, s]) => {
+    const left = M.detached(ids, root, Object.assign({ cut: 40 }, s), id);
+    return at(40, { joined: left.joined, apart: left.apart.concat([id]) });
+  }),
   merged: at(100, { merged: ["2", "3"] }),
   changes: M.changes(edits, (id) => ({ name: { "1": "T CD4", "3": "Tumor" }[id] })).map((c) => c.text),
   already: M.mergedGroups({ "0": "T", "1": "T", "2": "B", "9": "B" }, ids),
@@ -244,6 +248,8 @@ def test_the_cut_proposes_groups_and_the_changes_stay_when_it_moves():
     # Kept apart and added to another cluster's group, by cluster: the same at every cut.
     assert got["edited"] == [[["0", "3"]], [["0", "3"]], [["0", "2", "3"]]]
     assert got["merged"] == [["0", "1"]]
+    # 3 was dropped on 0's group: taking 0 out leaves 3 with 1; two that followed 0 alone stay together.
+    assert got["taken"] == [[["1", "3"]], [["2", "3"]]]
     assert got["changes"] == ["1 (T CD4) kept apart", "3 (Tumor) added to the group of 0"]
     assert got["already"] == [{"name": "T", "members": ["0", "1"]}]
 

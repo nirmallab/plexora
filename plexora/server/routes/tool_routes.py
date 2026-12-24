@@ -83,6 +83,9 @@ def _with_dataset_answers(datasource):
             # these are and the user can tell a table that differs.
             g.answered_from = donor
             project = Project.find(datasource)
+    if not g.get("answered_from"):
+        # Borrowed already, as the page opened.
+        g.answered_from = dataset_answers.take_untold(datasource)
     return project
 
 

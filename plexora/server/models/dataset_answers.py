@@ -28,7 +28,7 @@ sample in the same dataset that has -- when, and only when, they fit:
   names were all given.
 
 Pulled, not pushed: a sample borrows when it is about to ask (a tool opening,
-the requirements route) or to be shown (the viewer), so samples added to the
+the requirements route) or to be shown (its page, before it reads the table), so samples added to the
 dataset later are covered the same way, and nothing writes into forty records
 because one was answered.
 """
@@ -40,6 +40,10 @@ import re
 from dataclasses import replace
 
 log = logging.getLogger(__name__)
+
+#: Samples whose page borrowed their table's answers as it opened, by whose they
+#: are: told by the next tool panel (`take_untold`).
+_UNTOLD: dict = {}
 
 #: Names Plexora gives channels when nothing named them: `Channel 3`, or the
 #: image file's name and an index (`S1.ome.tiff_3`). A data node's tile key
@@ -153,6 +157,25 @@ def _borrowed(spec, theirs, keys):
     if roles:
         changes["roles"] = replace(spec.roles, **roles)
     return replace(spec, **changes)
+
+
+def adopt_for_page(name):
+    """`adopt_table_answers` as `name`'s page opens, before it reads a value.
+
+    The page reads the table's columns and their ranges as it loads. Borrowed
+    only when the tool's panel asked, a sibling's log1p switch came after them:
+    the page held raw values under a logged record, and a gate carried from
+    that sibling (6.2, on the log scale) was drawn on raw ones (2026-12-24).
+    """
+    donor = adopt_table_answers(name)
+    if donor:
+        _UNTOLD[name] = donor
+    return donor
+
+
+def take_untold(name):
+    """The sample `name`'s page borrowed its answers from, said once; or None."""
+    return _UNTOLD.pop(name, None)
 
 
 def adopt_table_answers(name):

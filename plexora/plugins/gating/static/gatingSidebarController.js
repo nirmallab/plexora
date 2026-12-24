@@ -2302,7 +2302,13 @@ class GatingSidebarController {
         if (this.sidebar.isRestoring()) return false;
         this.agentPreview = null;
         this.loadProvenance();
-        const rows = Array.isArray(read) ? read : await this.api.getSavedGatingList();
+        let rows = Array.isArray(read) ? read : await this.api.getSavedGatingList();
+        // A gate moved here and not saved yet, or moved while the list was
+        // being read, is not in it: saved first, and the list read again.
+        while (!read && Array.isArray(rows) && this.savePending()) {
+            await this.flushSave();
+            rows = await this.api.getSavedGatingList();
+        }
         if (!Array.isArray(rows)) return false;
         // The saved list is on the panel now: saves may go ahead.
         this._savedUnread = false;
@@ -2370,12 +2376,29 @@ class GatingSidebarController {
         this._saveGatingTimer = window.setTimeout(() => {
             // Nothing waiting any more (flushSave reads it).
             this._saveGatingTimer = null;
-            this._gatingSaveChain = (this._gatingSaveChain || Promise.resolve()).then(() => this.persistGatingList());
+            // Behind the save before it. A save is the whole list, so of those
+            // waiting only the last goes; flushSave takes its place.
+            const mine = this._saveQueued = {};
+            this._gatingSaveChain = (this._gatingSaveChain || Promise.resolve()).then(() => {
+                if (this._saveQueued !== mine) return null;
+                this._saveQueued = null;
+                return this.persistGatingList();
+            });
         }, 400);
     }
 
+    /** Whether a gate was moved here and its save has not been sent. */
+    savePending() {
+        return (this._saveGatingTimer !== null && this._saveGatingTimer !== undefined) || Boolean(this._saveQueued);
+    }
+
+    /** Every save sent so far, answered (`api.written` then knows its revision). */
+    savesAnswered() {
+        return Promise.resolve(this._gatingSaveChain).catch(() => null);
+    }
+
     /**
-     * Send a gate save still waiting on its debounce now, for a page that is
+     * Send a gate save still waiting on its debounce, or behind a slow save, now, for a page that is
      * leaving (views/datasetNav.js's walk): the timer would die with the
      * page, and a gate moved just before N with it. Straight to the request,
      * not through _gatingSaveChain, which would start it too late to be sent.
@@ -2383,9 +2406,10 @@ class GatingSidebarController {
      * one, and the read persistGatingList makes first cannot finish now.
      */
     flushSave({ keepalive = false } = {}) {
-        if (this._saveGatingTimer === null || this._saveGatingTimer === undefined) return null;
+        if (!this.savePending()) return null;
         window.clearTimeout(this._saveGatingTimer);
         this._saveGatingTimer = null;
+        this._saveQueued = null;
         if (this._savedUnread) return null;
         return this.persistGatingList({ keepalive });
     }

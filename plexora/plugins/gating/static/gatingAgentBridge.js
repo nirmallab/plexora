@@ -63,10 +63,14 @@
         const live = controller();
         if (!live?.reloadFromServer) return;
         // This tab's own slider save, echoed back: nothing to take on, and a
-        // reload here would land in the middle of a drag.
-        if (detail.kind === "gating.saved" && live.api?.written?.has(detail.payload?.revision)) return;
+        // reload here would land in the middle of a drag. The echo can arrive
+        // before the save's own answer, which is what names its revision.
+        const own = () => detail.kind === "gating.saved" && live.api?.written?.has(detail.payload?.revision);
+        if (own()) return;
+        const answered = detail.kind === "gating.saved" ? live.savesAnswered?.() : null;
         // A look still playing goes on showing its gate over the stored one.
-        live.reloadFromServer().then(() => window.PlexoraGatingShow?.repaint?.()).catch((error) => {
+        Promise.resolve(answered).then(() => (own() ? null : live.reloadFromServer()
+            .then(() => window.PlexoraGatingShow?.repaint?.()))).catch((error) => {
             console.error("gating: could not take on the agent's gates", error);
         });
     });

@@ -610,18 +610,18 @@
           "tool_panel_slot": "gating/panel.html"
         },
         "active_tool_scripts": [
-          "/plugins/gating/static/gatingApi.js?v=20261222_moved_gate_by_hand",
-          "/plugins/gating/static/csvGatingList.js?v=20261222_moved_gate_by_hand",
-          "/plugins/gating/static/gatingPlanes.js?v=20261222_moved_gate_by_hand",
-          "/plugins/gating/static/gatingClassifier.js?v=20261222_moved_gate_by_hand",
-          "/plugins/gating/static/gatingReviewChannels.js?v=20261222_moved_gate_by_hand",
-          "/plugins/gating/static/gatingReviewNotes.js?v=20261222_moved_gate_by_hand",
-          "/plugins/gating/static/gatingSidebarController.js?v=20261222_moved_gate_by_hand",
-          "/plugins/gating/static/gatingAgentShow.js?v=20261222_moved_gate_by_hand",
-          "/plugins/gating/static/gatingAgentBridge.js?v=20261222_moved_gate_by_hand"
+          "/plugins/gating/static/gatingApi.js?v=20261224_gates_kept",
+          "/plugins/gating/static/csvGatingList.js?v=20261224_gates_kept",
+          "/plugins/gating/static/gatingPlanes.js?v=20261224_gates_kept",
+          "/plugins/gating/static/gatingClassifier.js?v=20261224_gates_kept",
+          "/plugins/gating/static/gatingReviewChannels.js?v=20261224_gates_kept",
+          "/plugins/gating/static/gatingReviewNotes.js?v=20261224_gates_kept",
+          "/plugins/gating/static/gatingSidebarController.js?v=20261224_gates_kept",
+          "/plugins/gating/static/gatingAgentShow.js?v=20261224_gates_kept",
+          "/plugins/gating/static/gatingAgentBridge.js?v=20261224_gates_kept"
         ],
         "active_tool_styles": [
-          "/plugins/gating/static/gating.css?v=20261222_moved_gate_by_hand"
+          "/plugins/gating/static/gating.css?v=20261224_gates_kept"
         ],
         "ask_tool": "",
         "available_tools": [
@@ -950,15 +950,15 @@
         "/client/src/js/views/toolLoader.js?v=20261221_appfixes",
         "/client/src/js/services/pageBoot.js?v=20260825_app_shell",
         "/client/src/js/services/appRouter.js?v=20261222_scroll_router",
-        "/plugins/gating/static/gatingApi.js?v=20261222_moved_gate_by_hand",
-        "/plugins/gating/static/csvGatingList.js?v=20261222_moved_gate_by_hand",
-        "/plugins/gating/static/gatingPlanes.js?v=20261222_moved_gate_by_hand",
-        "/plugins/gating/static/gatingClassifier.js?v=20261222_moved_gate_by_hand",
-        "/plugins/gating/static/gatingReviewChannels.js?v=20261222_moved_gate_by_hand",
-        "/plugins/gating/static/gatingReviewNotes.js?v=20261222_moved_gate_by_hand",
-        "/plugins/gating/static/gatingSidebarController.js?v=20261222_moved_gate_by_hand",
-        "/plugins/gating/static/gatingAgentShow.js?v=20261222_moved_gate_by_hand",
-        "/plugins/gating/static/gatingAgentBridge.js?v=20261222_moved_gate_by_hand",
+        "/plugins/gating/static/gatingApi.js?v=20261224_gates_kept",
+        "/plugins/gating/static/csvGatingList.js?v=20261224_gates_kept",
+        "/plugins/gating/static/gatingPlanes.js?v=20261224_gates_kept",
+        "/plugins/gating/static/gatingClassifier.js?v=20261224_gates_kept",
+        "/plugins/gating/static/gatingReviewChannels.js?v=20261224_gates_kept",
+        "/plugins/gating/static/gatingReviewNotes.js?v=20261224_gates_kept",
+        "/plugins/gating/static/gatingSidebarController.js?v=20261224_gates_kept",
+        "/plugins/gating/static/gatingAgentShow.js?v=20261224_gates_kept",
+        "/plugins/gating/static/gatingAgentBridge.js?v=20261224_gates_kept",
         "/client/src/js/services/viewerLoader.js?v=20260915_center_loader",
         "/client/src/js/services/firstView.js?v=20261111_first_load",
         "/client/src/js/services/viewSnapshot.js?v=20261004_magic_select",
@@ -1029,7 +1029,7 @@
         "/client/src/css/quickView.css?v=20261221_guide_video",
         "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
         "/client/src/css/chatPanel.css?v=20261011_fold",
-        "/plugins/gating/static/gating.css?v=20261222_moved_gate_by_hand"
+        "/plugins/gating/static/gating.css?v=20261224_gates_kept"
       ],
       "tool_mounts": [
         [

@@ -48,6 +48,9 @@ CHECKS = [
     "an agent moving the panel to a marker saves nothing",
     "re-reading the saved gates keeps the marker on screen",
     "a marker an automatic run gated keeps its dot when its gate is gone",
+    "a save's echo arriving before its answer does not reload the gates",
+    "a gate moved while the saved gates are read is saved, not dropped",
+    "a gate waiting behind a slow save is sent when the page leaves",
     "with smooth motion off, the gate is set at once",
 ]
 

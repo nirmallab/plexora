@@ -264,7 +264,14 @@ def _propagate(name) -> dict:
         if row is not None and _same(row, {"gate_start": float(low), "gate_end": float(high)}):
             continue
         try:
-            model.set_gate(ds, marker, low, high)
+            # A gate saved here since `rows` was read is the person's: looked at again under the gates' own
+            # lock, so none lands between the look and the write.
+            with model._lock_for(name):
+                stands = _rows(model.gate_rows(ds)).get(marker)
+                if (_gated(stands, edge) and not _same(stands, row)) \
+                        or marker in (_read(_image_path(name)).get("own") or []):
+                    continue
+                model.set_gate(ds, marker, low, high)
         except (model.GateLocked, KeyError, ValueError):
             continue
         put[marker] = {"low": float(low), "high": float(high), "from": latest.get("project")}
