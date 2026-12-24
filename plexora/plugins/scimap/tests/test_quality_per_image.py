@@ -454,6 +454,28 @@ def test_no_stain_is_a_note_and_one_chosen_stain_a_headline(supported, retention
 
 
 @per_image
+def test_centred_values_without_raw_skip_the_cycles_and_say_so(supported, retention):
+    """z-scores hold no intensity to take a share of: SCIMAP Pro raises on them, and the step would stop with it.
+    With raw values kept, or the stains in obs, the check runs."""
+    held = {**CYCLIC, "markers": ORDER, "raw": False, "x_centred": True}
+    eff = tools.effective("quality", {"image_qc": False}, held, DOC, "q")
+    assert _call(eff) is None and any("only centered ones" in line for line in results._skipped_checks(eff))
+    for work in ({**held, "raw": True}, {**CYCLIC, "raw": False, "x_centred": True}):
+        assert _call(tools.effective("quality", {"image_qc": False}, work, DOC, "q"))
+
+
+def test_centred_values_are_told_from_the_first_rows():
+    from plexora.plugins.scimap.server import working
+
+    def facts(values):
+        return working._matrix_facts_of(False, [], lambda key: None, lambda: values)
+
+    rng = np.random.default_rng(0)
+    assert facts(rng.normal(size=(50, 4)))["x_centred"] is True
+    assert "x_centred" not in facts(rng.gamma(2, 500, (50, 4))) and "x_centred" not in facts(rng.random((50, 4)))
+
+
+@per_image
 def test_an_older_scimappro_says_the_cycles_were_not_checked(supported, monkeypatch):
     monkeypatch.setattr(tools, "channel_order", lambda work: ORDER)
     real = install.has_function

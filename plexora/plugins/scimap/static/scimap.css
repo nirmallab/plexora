@@ -3536,6 +3536,24 @@ input[type="checkbox"].sm-check {
     flex: none;
 }
 
+/* The legend's column under each plot at any width, as tall as its rows (scimapEmbed.css does it for a plot under
+   600 px): where the two stack, a plot is wider than that, and its legend had no height at all. */
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-side {
+    max-height: 260px;
+    width: auto !important;
+}
+
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-side > .sm-scol-sec.is-open,
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-side .sm-scol-sec.is-open > .sm-scol-body,
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-side .sm-emb-legend:not(.is-scale),
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-side .sm-emb-legend:not(.is-scale) .sm-emb-legend-list {
+    flex: 0 1 auto;
+}
+
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-side .sm-scol-grip {
+    display: none;
+}
+
 .sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legcol {
     max-width: none;
     min-width: 0;

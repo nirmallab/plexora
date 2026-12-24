@@ -1719,7 +1719,7 @@ def _matrix_facts_of(has_raw, layer_keys, uns_get, sample) -> dict:
     """
     layer_keys = [k for k in layer_keys if k is not None]
     has_raw = has_raw or "raw" in layer_keys
-    logged = None
+    logged, centred = None, False
     try:
         record = next((uns_get(k) for k in RECORD_KEYS if isinstance(uns_get(k), str)), None) \
             or uns_get("plexora")
@@ -1746,12 +1746,14 @@ def _matrix_facts_of(has_raw, layer_keys, uns_get, sample) -> dict:
             finite = rows[np.isfinite(rows)]
             # log1p of 16-bit intensities stays under ~11; raw intensities do not.
             logged = bool(finite.size) and float(finite.min()) >= 0 and float(finite.max()) <= 30
+            # z-scores, a batch-corrected matrix: many negatives (SCIMAP Pro's own bar).
+            centred = bool(finite.size) and float((finite < 0).mean()) > 0.01
         except Exception:  # noqa: BLE001
             logged = False
     # A key of None is the reader's name for X itself, not a layer.
     named = [str(k) for k in layer_keys if str(k) != "raw"]
     layers = (["raw"] if has_raw else []) + ["X"] + named
-    return {"raw": bool(has_raw), "x_logged": bool(logged), "layers": layers}
+    return {"raw": bool(has_raw), "x_logged": bool(logged), "layers": layers, **({"x_centred": True} if centred else {})}
 
 
 def _natural(values):

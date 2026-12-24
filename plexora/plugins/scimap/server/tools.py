@@ -1393,6 +1393,11 @@ def _cycle_checks(p, work, label, image, before, checks):
         checks["cycle_problem"] = ("Cells lost across cycles were not checked: this needs a newer SCIMAP Pro "
                                    "(pp.cycleRetention).")
         return
+    markers = {str(m) for m in work.get("markers") or []}
+    if work.get("x_centred") and not work.get("raw", True) and any(s in markers for s in picked or stains):
+        checks["cycle_problem"] = ("Cells lost across cycles were not checked: this data has no raw values, only "
+                                   "centered ones.")
+        return
     order = channel_order(work)
     groups = None if picked else _qc_cycle_groups(work)
     try:

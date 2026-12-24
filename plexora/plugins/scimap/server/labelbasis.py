@@ -102,12 +102,9 @@ def check_these(found, groups=None, n_images=1) -> list[dict]:
     likely = parent_negative_line(found)
     if likely:
         out.append(likely)
-    elif found.get("parentNegative"):
-        # No call took "(likely)" from it (the gate check blames that marker, or an older SCIMAP Pro): the count.
-        k = int(found["parentNegative"])
-        out.append({"kind": "computed",
-                    "text": f"{k:,} {'cell' if k == 1 else 'cells'} ({_pct(k / n if n else 0)}) named although a "
-                            "parent marker is negative: check that marker's gate."})
+    plain = parent_plain_line(found, beside=bool(likely))
+    if plain:
+        out.append(plain)
     lone = found.get("noOwnMarker") or []
     if lone:
         names = _join([f"{r['label']} {int(r['cells']):,}" for r in lone])
@@ -158,6 +155,39 @@ def parent_negative_line(found) -> dict | None:
         channels = marks[0].get("channels") or []
         line["marker"] = channels[0] if channels else marks[0]["marker"]
     return line
+
+
+#: A negative parent marker is named when it reads negative in this share of the cells the first one does.
+PARENT_SHARE = 0.05
+
+
+def parent_plain_line(found, beside=False) -> dict | None:
+    """The cells named with a negative parent whose label does not say "(likely)", with that marker and its gate:
+    where the gate check blames the marker's gate, or the likely calls were merged (SCIMAP Pro's
+    `parentNegativePlain`). "3,062 cells (91%) named although CD45 is negative: check its gate." `beside` the likely
+    calls' line, only the cells it does not count. A SCIMAP Pro without the markers: the count alone."""
+    n = int(found.get("cells") or 0)
+    marks = [m for m in found.get("parentNegativePlain") or () if m.get("marker") and int(m.get("cells") or 0) > 0]
+    if beside and not marks:
+        return None
+    k = int(marks[0]["cells"]) if beside else int(found.get("parentNegative") or 0)
+    if not k:
+        return None
+    marks = [m for m in marks if int(m["cells"]) >= PARENT_SHARE * int(marks[0]["cells"])]
+    if beside:
+        marks = marks[:1]  # the count is the first marker's own
+    which = _join_or([m["marker"] for m in marks[:PARENT_TYPES]]) if marks else "a parent marker"
+    line = {"kind": "computed",
+            "text": f"{k:,} {'more ' if beside else ''}{'cell' if k == 1 else 'cells'} ({_pct(k / n if n else 0)}) named "
+                    f"although {which} is negative: check "
+                    + ("its gate." if len(marks) == 1 else "their gates." if marks else "that marker's gate.")}
+    if len(marks) == 1:
+        line["marker"] = (marks[0].get("channels") or [marks[0]["marker"]])[0]
+    return line
+
+
+def _join_or(names) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
 
 
 def column_read(tool_id, eff) -> str | None:

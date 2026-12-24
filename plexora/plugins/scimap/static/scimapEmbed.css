@@ -3509,9 +3509,17 @@ button.sm-emb-pairchip-side > svg {
     }
 
     .sm-emb-row > .sm-side {
-        /* Its open section takes what the folded ones leave: a height to share. */
-        height: 260px;
+        /* As tall as its rows, up to a height its open section then scrolls in: five samples under Before and After
+           left 180 px of nothing over the table. */
+        max-height: 260px;
         width: auto !important;
+    }
+
+    .sm-emb-row > .sm-side > .sm-scol-sec.is-open,
+    .sm-emb-row > .sm-side .sm-scol-sec.is-open > .sm-scol-body,
+    .sm-emb-row > .sm-side .sm-emb-legend:not(.is-scale),
+    .sm-emb-row > .sm-side .sm-emb-legend:not(.is-scale) .sm-emb-legend-list {
+        flex: 0 1 auto;
     }
 
     .sm-emb-row > .sm-side .sm-scol-grip {

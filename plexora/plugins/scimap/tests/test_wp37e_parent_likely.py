@@ -63,6 +63,33 @@ def test_biologist_r5_08_wp37e_with_no_likely_call_the_count_line_stays():
     assert line["text"].startswith("12 cells (<0.1%) named although a parent marker is negative")
 
 
+def _plain(marks, parent, types=(), likely=()):
+    found = _found(list(types), list(likely), parent=parent)
+    found["parentNegativePlain"] = [{"marker": m, "id": "m:" + m.lower(), "channels": [ch], "cells": c}
+                                    for m, ch, c in marks]
+    return found
+
+
+def test_the_count_line_names_the_negative_parent_marker_and_opens_its_gate():
+    """The gate check blames CD45 everywhere: the line said "a parent marker" and left the reader to find which. A
+    marker negative in a handful of the cells is not named beside it."""
+    [line] = labelbasis.check_these(_plain([("CD45", "CD45_ch", 3055), ("CD3", "CD3", 1)], 3062))
+    assert line == {"kind": "computed", "marker": "CD45_ch",
+                    "text": "3,062 cells (5.1%) named although CD45 is negative: check its gate."}
+    [two] = labelbasis.check_these(_plain([("CD45", "CD45", 900), ("CD3", "CD3", 400)], 1000))
+    assert two["text"].endswith("named although CD45 or CD3 is negative: check their gates.") and "marker" not in two
+
+
+def test_cells_left_plain_in_one_image_are_said_beside_the_likely_calls():
+    """CD45 works in one image and its gate is too strict in another: the likely calls had a line and the other
+    image's cells had none."""
+    lines = labelbasis.check_these(_plain([("CD45", "CD45", 1530)], 1932, types=[("CD8 T cell", 397)],
+                                          likely=[("CD45", "CD45")]))
+    assert len(lines) == 2 and lines[0]["text"].startswith("Likely calls")
+    assert lines[1] == {"kind": "computed", "marker": "CD45",
+                        "text": "1,530 more cells (2.5%) named although CD45 is negative: check its gate."}
+
+
 def _example():
     sm = pytest.importorskip("scimappro")
     found = Path(sm.__file__).resolve().parents[1] / "tests" / "_data" / "scimapExampleData.h5ad"
