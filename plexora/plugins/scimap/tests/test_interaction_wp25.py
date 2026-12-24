@@ -310,3 +310,46 @@ def test_computational_r5_03_too_few_patients_to_test_is_said_and_the_unit_is_st
                       "descriptive": {"unit": "edge", "nReplicates": 470370}}
     assert results.interaction_unit({"unitOfReplication": "edge", "nReplicates": 9}, None) == {
         "unit": "edge", "nReplicates": 9}
+
+
+def test_a_site_nested_in_the_condition_is_never_the_unit(monkeypatch, roles):
+    """One image per patient, and every dMMR tumor in the cecum: each site falls inside one MMR status, yet the
+    unit is the image (one per patient), never the site."""
+    sites = {"pMMR": ["Rectum", "Rectum", "Sigmoid", "Sigmoid"], "dMMR": ["Cecum", "Cecum"]}
+    rows, k = {}, 0
+    for mmr, places in sites.items():
+        for site in places:
+            rows[f"i{k}"] = {"patient": f"P{k}", "MMR": mmr, "site": site}
+            k += 1
+    roles.update({"patient": "samples", "MMR": "samples", "site": "samples"})
+    work = {"images": sorted(rows), "image_column": "imageid",
+            "columns": [{"name": "patient", "n": 6}, {"name": "MMR", "n": 2}, {"name": "site", "n": 3}]}
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
+    assert tools.replicate_for({}, work, roles) == "imageid"
+    assert tools.compare_prefill({}, work, roles)["replicate"] == "imageid"
+    # The same without a patient column: a site is what a patient has, not the patient.
+    monkeypatch.setattr(tools, "_sample_rows",
+                        lambda document: {i: {c: v for c, v in r.items() if c != "patient"} for i, r in rows.items()})
+    assert tools.replicate_for({}, work, roles) == "imageid"
+
+
+def test_patients_numbered_one_two_three_are_still_the_unit(monkeypatch, roles):
+    rows = {f"i{k}": {"patient": str(k // 2 + 1), "condition": "ctrl" if k < 6 else "trt"} for k in range(12)}
+    roles.update({"patient": "samples", "condition": "samples"})
+    work = {"images": sorted(rows), "image_column": "imageid",
+            "columns": [{"name": "patient", "n": 6}, {"name": "condition", "n": 2}]}
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
+    assert tools.replicate_for({}, work, roles) == "patient"
+    assert tools.compare_prefill({}, work, roles)["by"] == "condition"
+
+
+def test_the_distance_guide_names_the_colors_the_plot_draws():
+    """Against chance draws closer in red (`views.CHANCE_CMAP`); its reading guide says the same."""
+    from pathlib import Path
+
+    from plexora.plugins.scimap.server import views
+
+    assert views.CHANCE_CMAP == "RdBu" and "below 0, red, closer" in views.CHANCE_TITLE
+    text = (Path(tools.__file__).parents[1] / "guides" / "reading" / "distance.yaml").read_text(encoding="utf-8")
+    assert "red (below 0) is closer" in text and "below 0 (red)" in text and "above 0 (blue)" in text
+    assert "The diagonal is red." in text and "blue (below 0)" not in text

@@ -53,17 +53,17 @@ views:
     question: Is each kind of cell closer to, or farther from, each other kind than the shuffled labels put it?
     note:
       observed: Color = log2 of the observed distance over the distance with the labels shuffled within each
-        image; blue (below 0) is closer than chance, red (above 0) farther. The median over images.
+        image; red (below 0) is closer than chance, blue (above 0) farther. The median over images.
       hypothesis: A pair well below 0 in every image is worth a look in the tissue and in Cell–cell interaction.
     patterns:
-    - see: A pair well below 0 (blue).
+    - see: A pair well below 0 (red).
       may_mean: The two kinds sit together more than their numbers alone would put them (shared niche, contact).
       or: Both kinds live in one compartment (a follicle, a tumor nest); the shuffle keeps positions, so a shared
         compartment reads as closer than chance.
-    - see: A pair well above 0 (red).
+    - see: A pair well above 0 (blue).
       may_mean: The kinds are kept apart (exclusion, separate compartments).
       or: One of the kinds is confined to a region the other avoids for reasons of tissue structure.
-    - see: The diagonal is blue.
+    - see: The diagonal is red.
       may_mean: Each kind clusters with its own kind (patches, nests).
       or: The labeling followed position (neighboring cells share signal).
     cannot_conclude: Attraction or avoidance beyond shared compartments (the shuffle keeps where {units} are but

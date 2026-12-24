@@ -4131,6 +4131,10 @@ def _sample_rows(document) -> dict:
 
 #: Sample columns named for the unit of replication, not a condition.
 _UNIT_NAME = re.compile(r"patient|donor|subject|participant|individual|mouse|animal|case|^sample|_id$|^id$", re.I)
+#: Sample columns named for what a patient is described by (where the tumor sits, its stage, its batch), never the
+#: unit of replication, even where each value happens to fall inside one condition.
+_TRAIT_NAME = re.compile(r"site|location|region|organ|tissue|anatom|side$|stage|grade|type|status|group|arm$|class|"
+                         r"cohort|batch|sex|gender|response|treat|condition|diagnos|histolog", re.I)
 
 
 def _tallies(document, work, roles):
@@ -4152,7 +4156,9 @@ def _tallies(document, work, roles):
     ids = {c for c, (counts, _m) in tallies.items() if counts and max(counts.values()) == 1}
     # A follow-up time or an age (numbers, many values) is neither a grouping nor a unit, even where two images
     # happen to share a value (Statistics: Survival reads such columns from the same table).
-    ids |= {c for c, (counts, _m) in tallies.items() if len(counts) > 3 and all(_is_number(v) for v in counts)}
+    # Patients numbered 1, 2, 3 stay the unit.
+    ids |= {c for c, (counts, _m) in tallies.items()
+            if len(counts) > 3 and not _UNIT_NAME.search(str(c)) and all(_is_number(v) for v in counts)}
     return candidates, tallies, [c for c in candidates if c not in ids]
 
 
@@ -4160,14 +4166,23 @@ def _nested_replicate(tallies, groupings):
     """A sample column that groups several images and nests inside another
     grouping with fewer values (a patient inside a condition); else a column
     named for the unit (patient, donor) that groups images and nests inside
-    every other grouping. None when neither."""
+    every other grouping. None when neither, and when a patient or donor
+    column already names one image each: the image is the unit then, whatever
+    else nests (a tumor site whose patients all share one MMR status). A
+    column named for a trait (site, stage) is never the unit."""
     def nests(inner, outer):
         """Every value of `inner` falls in one value of `outer`."""
         inner_m = tallies[inner][1]
         outer_of = {img: v for v, imgs in tallies[outer][1].items() for img in imgs}
         return all(len({outer_of.get(img) for img in imgs}) == 1 for imgs in inner_m.values())
 
+    images = {img for _counts, members in tallies.values() for imgs in members.values() for img in imgs}
+    if any(_UNIT_NAME.search(str(c)) and counts and len(counts) == len(images) for c, (counts, _m) in tallies.items()):
+        return None
+    groupings = [c for c in groupings if tallies[c][0]]  # a column with no value yet holds nothing to nest in
     for column in groupings:
+        if _TRAIT_NAME.search(str(column)) and not _UNIT_NAME.search(str(column)):
+            continue
         others = [o for o in groupings if o != column and nests(column, o)]
         if others and len(tallies[column][0]) > len(tallies[others[0]][0]):
             return column  # a patient with several images, inside one condition
