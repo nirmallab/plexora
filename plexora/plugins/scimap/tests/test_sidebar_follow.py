@@ -306,3 +306,31 @@ def test_a_cut_result_name_chip_gives_way_and_keeps_its_name_in_a_tooltip():
     assert 'h("span.sm-code-chip", null, label)' not in cells
     css = _js("scimap.css")
     assert ".sm-cell-head .sm-code-chip.is-cramped {" in css
+
+
+_ADDED = _PRELUDE + r"""
+let shown = null;
+const cells = ["a", "b"].map((id) => ({ id, tool: "umap" }));
+const ws = { view: { notebook: { cells } }, inspector: { root: { isConnected: false }, setPinned() {} } };
+const f = Object.create(F.Follow.prototype);
+Object.assign(f, { ws, pin: { cell: "a", panel: "p" }, lead: null, applied: "a", atTop: false, line: new Set(["a"]), band: new Set(["a"]),
+    visible: new Map([["a", 200]]), nodes: new Map(), main: null, rail: { mark() {} }, show() { shown = this.target().id; } });
+const seen = (id, on) => { const target = {}; f.nodes.set(id, target); f.idOf = () => id; f.onArea([{ target, isIntersecting: on, intersectionRect: { height: 90 } }]); };
+f.lookAt("b");
+const added = shown;
+const press = (id) => f.press({ target: { closest: (s) => (s === "[data-cell]" ? { dataset: { cell: id } } : null) } });
+press("b");                             // a click on its settings
+const worked = f.decideNow();
+seen("b", false);                       // first measured, below the fold: it still holds
+const below = f.decideNow();
+seen("b", true); seen("b", false);      // seen, then scrolled away: the sidebar follows the line again
+process.stdout.write(JSON.stringify({ added, pin: f.pin, worked, below, gone: f.decideNow() }));
+process.exit(0);
+"""
+
+
+def test_a_step_just_added_is_the_one_the_sidebar_shows():
+    got = _node(_ADDED, str(STATIC / "scimapFollow.js"))
+    assert got == {"added": "b", "pin": None, "worked": "b", "below": "b", "gone": "a"}
+    ws = _js("scimapWorkspace.js")
+    assert "this.follow.lookAt(cellId)" in _between(ws, "        stage(cellId) {", "startingRun(cellId) {")

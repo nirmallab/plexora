@@ -12,6 +12,8 @@
 //     the most of itself in view. A change waits for the scroll to settle.
 //   - At the top of a notebook that scrolls, with no steps, or on Prepare, it
 //     shows the notebook summary.
+//   - A step just added, or gone to from the rail, is shown at once wherever
+//     it stands, until the person scrolls or clicks elsewhere in the notebook.
 //   - It never changes while the pointer is over the sidebar, focus is inside
 //     it, or one of its menus is open; it catches up once they are left.
 //
@@ -391,8 +393,9 @@ window.ScimapFollow = (function () {
                 if (!id) return;
                 if (e.isIntersecting) this.visible.set(id, e.intersectionRect.height);
                 else {
-                    this.visible.delete(id);
-                    if (this.lead === id) this.lead = null;
+                    // It scrolled out of view. (A step just added is first measured below the fold: not that.)
+                    const left = this.visible.delete(id);
+                    if (left && this.lead === id) this.lead = null;
                     // The pinned step has scrolled wholly out of view: the sidebar follows again.
                     if (this.pin && this.pin.cell === id) this.setPin(pinNext(this.pin, { type: "gone", cell: id }));
                 }
@@ -541,7 +544,9 @@ window.ScimapFollow = (function () {
             const view = t && t.closest ? t.closest(".sm-view[data-panel]") : null;
             const step = view && view.closest("[data-cell]");
             if (view && step) { this.pinTo(step.dataset.cell, view.dataset.panel); return; }
-            if (this.lead) this.lead = null;
+            // Work inside the step gone to (its settings, its Run) keeps it.
+            const own = t && t.closest ? t.closest("[data-cell]") : null;
+            if (this.lead && !(own && own.dataset.cell === this.lead)) this.lead = null;
             const pin = pinNext(this.pin, { type: "press", inSidebar: false });
             if (pin !== this.pin) this.setPin(pin);
         }
@@ -553,8 +558,6 @@ window.ScimapFollow = (function () {
             const node = this.ws.cellNodes.get(id);
             if (!node || !this.main) return;
             this.ws.select(id);
-            if (this.pin) { this.pin = null; if (this.ws.inspector) this.ws.inspector.setPinned(null); }
-            this.lead = id;
             const m = this.main.getBoundingClientRect();
             const r = node.getBoundingClientRect();
             const line = m.height * LINE;
@@ -564,6 +567,13 @@ window.ScimapFollow = (function () {
             this.main.scrollTo({ top: Math.max(0, this.main.scrollTop + (r.top - m.top) - want), behavior: reduce ? "auto" : "smooth" });
             node.classList.add("is-flash");
             setTimeout(() => node.classList.remove("is-flash"), 900);
+            this.lookAt(id);
+        }
+
+        /** Show `id` in the sidebar, letting go of a pin, wherever the step stands; it holds until the person scrolls. */
+        lookAt(id) {
+            if (this.pin) { this.pin = null; if (this.ws.inspector) this.ws.inspector.setPinned(null); }
+            this.lead = id;
             this.schedule(true);
         }
     }

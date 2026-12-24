@@ -2420,6 +2420,8 @@ window.ScimapWorkspace = (function () {
             if (!node || !scroller) return;
             const top = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 16;
             scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+            // The last step cannot reach the reading line, so the sidebar is told, not left to follow the scroll.
+            if (this.follow) this.follow.lookAt(cellId);
             node.classList.add("is-flash");
             setTimeout(() => node.classList.remove("is-flash"), 900);
         }
