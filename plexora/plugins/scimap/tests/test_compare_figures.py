@@ -432,3 +432,13 @@ def test_grades_read_as_graded_in_the_count_line():
                                groups=["Absent", "Marked", "Mild", "Moderate"], per_group=[9, 3, 13, 8])["text"]
     assert "(9 Absent, 13 Mild, 8 Moderate, 3 Marked)" in said
     assert results.natural(["10", "2", "CD8", "CD10"]) == ["2", "10", "CD8", "CD10"]
+
+
+def test_leave_one_out_says_which_difference_it_speaks_of():
+    """One of eleven passes: the plot shows bars of the others crossing the middle, so the title names the one meant."""
+    from types import SimpleNamespace
+
+    said = lambda **k: views._left_out_title(SimpleNamespace(left_out={"unit": "patient", **k}), {})  # noqa: SLF001
+    assert said(tests=1, flips=0, passing=True) == "Without any one patient, the difference that passes keeps its direction"
+    assert said(tests=1, flips=1, passing=False) == "Without one patient, the difference changes direction"
+    assert said(tests=3, flips=0, passing=True) == "Without any one patient, all 3 differences that pass keep their direction"

@@ -1933,11 +1933,11 @@ def _pairs_title(c, o) -> str:
 def _left_out_title(c, o) -> str:
     """What leaving one sample out did, whole: every difference is counted, the plot shows the surest."""
     n, flips, unit = c.left_out["tests"], c.left_out["flips"], c.left_out["unit"]
-    that = " that pass" if c.left_out["passing"] else ""
+    that, one = (" that pass", "the difference that passes") if c.left_out["passing"] else ("", "the difference")
     if not flips:
-        return f"Without any one {unit}, " + ("the difference keeps its direction" if n == 1 else
+        return f"Without any one {unit}, " + (f"{one} keeps its direction" if n == 1 else
                                               f"all {n} differences{that} keep their direction")
-    return f"Without one {unit}, " + ("the difference changes direction" if n == 1 else
+    return f"Without one {unit}, " + (f"{one} changes direction" if n == 1 else
                                       f"{flips} of {n} differences{that} change direction")
 
 
