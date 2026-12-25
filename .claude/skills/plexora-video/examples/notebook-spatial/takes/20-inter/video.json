@@ -1,0 +1,1 @@
+{"name": "20-inter", "url": "@APP@/plugins/scimap/notebook/@CRC@", "ready": "document.readyState === 'complete' && document.querySelectorAll('.sm-cell[data-cell]').length > 4 && !!document.querySelector('.sm-main')", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

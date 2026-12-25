@@ -1,0 +1,1 @@
+{"name": "15-read", "url": "@APP@/plugins/scimap/notebook/@CRC@", "ready": "document.readyState === 'complete' && document.querySelectorAll('.sm-cell[data-cell]').length > 4 && !!document.querySelector('.sm-main') && [...document.querySelectorAll('.js-plotly-plot')].some((g) => g.offsetParent && g.querySelector('.main-svg'))", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

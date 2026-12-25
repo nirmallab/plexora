@@ -1,0 +1,186 @@
+[
+ [
+  "a01",
+  "Here are two colorectal tumors, from two patients. Each dot is a cell. Tumor is blue, and CD8 T cells are red."
+ ],
+ [
+  "a02",
+  "The one on the right can't repair its DNA properly. It's called mismatch repair deficient, or D M M R. Tumors like that often have more T cells, and they often respond better to immunotherapy."
+ ],
+ [
+  "a03",
+  "But the number of T cells is only half the story. Where are they? Do they reach the tumor? And is that different from one group of patients to the other?"
+ ],
+ [
+  "b01",
+  "We'll look at that in three ways. One. How far is a cell from the nearest cell of another type? That's distance."
+ ],
+ [
+  "b02",
+  "Two. Who sits right next to whom? That's cell to cell interaction."
+ ],
+ [
+  "b03",
+  "Three. Which mix of cells keeps turning up together? That's a neighborhood."
+ ],
+ [
+  "b04",
+  "Then we'll compare the two groups of patients on each one."
+ ],
+ [
+  "c01",
+  "This notebook has twelve patients. Four are deficient. The other eight are proficient, or P M M R. The cells already have their names, from the cell typing videos. So, add Spatial distance."
+ ],
+ [
+  "c02",
+  "It measures from every cell type to every other one. Check that it uses your cell types, and run it."
+ ],
+ [
+  "d01",
+  "Before we read it, one catch. Common cells are close to everything, just because there are so many of them."
+ ],
+ [
+  "d02",
+  "So we ask what we'd see by chance. Keep every cell where it is, and shuffle the names. Then measure again. SCIMAP Pro does this twenty times."
+ ],
+ [
+  "d03",
+  "Now you can compare. Is the real distance shorter than chance, or longer?"
+ ],
+ [
+  "e01",
+  "That's what this shows. Each square is one pair of cell types. Red is closer than chance. Blue is farther. White is about what you'd expect."
+ ],
+ [
+  "e02",
+  "Find CD4 T cells on the left, and go across to Epithelial. In these samples, that's mostly tumor. It's blue. CD4 T cells sit four and a half times farther from it than chance. They're in the tissue, but mostly not in the tumor."
+ ],
+ [
+  "e03",
+  "Always check that on the image. Choose Image overlay. Then pick the pair. From CD8 T cell, to Epithelial."
+ ],
+ [
+  "e04",
+  "Each line joins a T cell to its nearest tumor cell. Short red ones are in among the tumor. On the right, they're purple, and longer. Those T cells are outside, in the tissue around it."
+ ],
+ [
+  "f01",
+  "Next, who sits next to whom. Add Cell–cell interaction."
+ ],
+ [
+  "f02",
+  "The setting that matters is the radius. It's how close two cells must be to count as neighbors. These positions are in pixels, so ninety-two is thirty microns. That's two or three cells away. Then run it."
+ ],
+ [
+  "f03",
+  "Again, it's against chance, but here red means more often, and blue means less. Gray didn't pass the test, so leave it."
+ ],
+ [
+  "f04",
+  "Blood vessel cells are next to each other almost four times as often as chance. You'd expect that, so it's a good check. And CD4 T cells are next to tumor far less than chance. That agrees with the distance."
+ ],
+ [
+  "f05",
+  "On the image, it opens on a pair that stands out. CD4 T cells, and regulatory T cells. Each line is two neighbors, and the glow is where they crowd together."
+ ],
+ [
+  "f06",
+  "One thing to be careful with. This tells you two cells are neighbors. It doesn't tell you they're talking to each other."
+ ],
+ [
+  "g01",
+  "Pairs are a start, but tissue is more than pairs. Add Neighborhood detection. It looks at what surrounds each cell, and groups the cells with similar surroundings."
+ ],
+ [
+  "g02",
+  "You choose how many. Start with ten, use the same thirty microns, and run it."
+ ],
+ [
+  "g03",
+  "Now look at the names. CD4 T cell one, two and three. That's one neighborhood, cut into three. So ten is too many here. Try eight, and run it again."
+ ],
+ [
+  "g04",
+  "Better. Now each one has its own name. Red shows the cells it has more of than the rest of the tissue."
+ ],
+ [
+  "g05",
+  "This table shows how many patients each one was found in. Tumor is in all twelve. The B cell one is in only four, so it's marked doubtful."
+ ],
+ [
+  "g06",
+  "Press Use these names. They're only suggestions, so change what you like. Epithelial becomes Tumor. Then save."
+ ],
+ [
+  "g07",
+  "And here they are on the tissue. Tumor, muscle, blood vessels, and the immune cells between them."
+ ],
+ [
+  "h01",
+  "Now the question we started with. Is any of this different between the two groups? Add Compare groups."
+ ],
+ [
+  "h02",
+  "Choose the groups, and what counts as one sample. That's the patient. We have sixty-four thousand cells, but only twelve patients, and each patient counts once. Check that, and confirm."
+ ],
+ [
+  "h03",
+  "First, how many of each cell. The biggest difference is CD8 T cells. Their share is seven and a half times higher in the deficient tumors. That's what we'd expect."
+ ],
+ [
+  "h04",
+  "Here is every patient. Even with a difference that big, the two groups overlap."
+ ],
+ [
+  "h05",
+  "Now the distances. Compare the result from Spatial distance, and choose As measured. In the deficient tumors, tumor cells are closer to a CD4 T cell. So, are the T cells getting in?"
+ ],
+ [
+  "h06",
+  "Not so fast. These tumors have more T cells. In a crowded room, someone is always close to you. That doesn't mean they came over to say hello."
+ ],
+ [
+  "h07",
+  "So switch to Against chance, and run it again. Now look for tumor to CD4 T cell. It's not on the list anymore. They were closer because there were more of them."
+ ],
+ [
+  "h08",
+  "What comes up instead is tumor and macrophages. In every patient, tumor cells are farther from a macrophage than chance. But in the deficient group, that distance is about forty percent shorter."
+ ],
+ [
+  "h09",
+  "Does the interaction result agree? Yes. There, tumor and macrophages are neighbors almost twice as often. Two ways of measuring, and the same answer."
+ ],
+ [
+  "h10",
+  "And the neighborhoods. The CD4 T cell one is about four times larger in the deficient tumors."
+ ],
+ [
+  "i01",
+  "So how sure can we be? Not very. We compared more than a hundred pairs. Test that many, and a few will look different just by luck."
+ ],
+ [
+  "i02",
+  "The adjusted p value takes that into account. Below zero point zero five is the usual line, and nothing here gets there."
+ ],
+ [
+  "i03",
+  "It's also only four patients against eight, with one small piece of tissue from each. And all four deficient tumors come from the start of the colon. The others come from the far end. So it could be the place, and not the repair."
+ ],
+ [
+  "i04",
+  "That doesn't make it wrong. It makes it a lead. Something to test in more patients."
+ ],
+ [
+  "j01",
+  "So finish where you started, on the tissue. Here is tumor and its nearest macrophage. This patient is not deficient. The lines are long."
+ ],
+ [
+  "j02",
+  "And this one is. They're shorter. If you can't see it here, don't trust the plot."
+ ],
+ [
+  "z01",
+  "Compare with chance. Count patients, not cells. And go back to the image."
+ ]
+]

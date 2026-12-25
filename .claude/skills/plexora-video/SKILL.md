@@ -431,6 +431,10 @@ short temp path (or set `PV_ESPEAK_DATA`).
   - Cell types (`examples/notebook-gating`, `examples/notebook-clustering`): `states.sh` makes every state a take
     starts from and `snap.sh` saves and loads it, so takes that run something for real can be filmed again. The
     snapshot includes the scratch home's `spatialbridge` record; without it a loaded step reads "Needs fixing".
+  - Spatial analysis (`examples/notebook-spatial`): the last step cannot be scrolled to the top of the page, so the
+    HUD covers its lower rows; `ui.js scrollTo` adds room under it. For a form, centre x ≈ 940 at zoom 1.6 keeps the
+    Run button in view. For the tool list, centre x = 960 / zoom, or its left edge is cut.
+  - Hold the result's sentence against its plot. If the sentence names a row the plot does not show, that is an app bug.
 - **A ring on something that is not one element** (a table column, part of a plot): draw a helper element over it.
   It must take pointer events, or the recorder counts it as covered and hides the ring.
 - **A click on something that is still scrolling misses.** Start the tap after the scroll has ended. If the
