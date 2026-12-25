@@ -4,7 +4,7 @@ const chance = () => forest() && /Difference in distance against chance/.test(st
 PV.story({
   duration: 34.4, hd: false, fadeIn: 0.01, fadeOut: 0.01,
   hud: hud(4, 34.4, { from: -1 }),
-  screenPoses: { FORM: [940, 380, 1.6], RES: [950, 440, 1.4], ROW: [870, 330, 1.75], WIDE: [950, 470, 1.25] },
+  screenPoses: { FORM: [940, 380, 1.6], RES: [950, 440, 1.4], ROW: [890, 330, 1.7], WIDE: [950, 470, 1.25] },
   screenCam: [[0, "FORM"], [5.9, "FORM"], [6.0, "RES"], [6.6, "RES"], [7.8, "ROW"], [12.4, "ROW"], [14.0, "RES"], [21.8, "WIDE"], [22.9, "FORM"], [27.0, "FORM"], [27.1, "RES"], [34.4, "RES"]],
   voice: [[0.5, "h05"], [13.4, "h06"], [22.9, "h07"]],
   tracks: scrollEl(UI.main, [[0, null], [0.12, scrollTo(step(COMP), 110)], [5.92, scrollTo(step(COMP), 110)], [24.0, scrollTo(step(COMP), 110)], [27.02, scrollTo(step(COMP), 110)]], 0.03),
