@@ -9,6 +9,9 @@ views:
     - see: Separation far from 0.5, interval clear of it.
       may_mean: The feature is higher in one outcome in most samples.
       or: The outcomes also differ in batch, site or tissue region.
+    - see: A shorter distance, as measured, in the outcome that has more of that kind.
+      may_mean: The two kinds sit closer in that outcome.
+      or: 'There are only more of them: set **Distance** to Against chance.'
     - see: Intervals reaching 0.5.
       may_mean: No separation these samples can show.
       or: 'The cohort is too small to show one: absence of evidence.'

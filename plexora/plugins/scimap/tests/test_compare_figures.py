@@ -46,7 +46,7 @@ def ran(table, monkeypatch):
                         {"name": "condition", "n": 2, "kind": "category", "categories": ["ctrl", "trt"]}]}
     eff = tools.effective("compare", {"by": "condition", "what": "composition", "source": SOURCE,
                                       "reference": "ctrl"}, work, {"cells": []}, "c1")
-    for call in [*eff.get("before", ()), eff]:
+    for call in [*eff.get("before", ()), eff, *eff.get("after", ())]:
         adapter.execute(table, call["key"], dict(call["kwargs"]), label=call.get("label"))
     return eff, work, results.summarize("compare", eff, table, work)
 
@@ -151,7 +151,7 @@ def _three(path, monkeypatch, reference=None):
                         {"name": "stage", "n": 3, "kind": "category", "categories": list(STAGES)}]}
     params = {"by": "stage", "what": "composition", "source": SOURCE, **({"reference": reference} if reference else {})}
     eff = tools.effective("compare", params, work, {"cells": []}, "c1")
-    for call in [*eff.get("before", ()), eff]:
+    for call in [*eff.get("before", ()), eff, *eff.get("after", ())]:
         adapter.execute(path, call["key"], dict(call["kwargs"]), label=call.get("label"))
     return eff, work, results.summarize("compare", eff, path, work)
 
@@ -199,7 +199,7 @@ def test_by_group_opens_first_with_three_groups(staged, monkeypatch, reference):
     eff, work, body = _three(staged, monkeypatch, reference)
     c = views.context("compare", eff, work)
     ids = [v.id for v in views.offered("compare", c)]
-    assert ids == ["groups", "forest", "samples", "table"]          # a volcano is of two groups
+    assert [i for i in ids if i not in ("pairs", "left_out")] == ["groups", "forest", "samples", "table"]  # a volcano is of two groups
     assert [p["view"] for p in views.default_panels("compare", c)] == ["groups"]
     c.features = [str(i) for i in range(200)]
     assert [p["view"] for p in views.default_panels("compare", c)] == ["groups"]
@@ -270,7 +270,7 @@ def test_every_group_against_the_baseline(groups, brackets, over):
 def test_one_test_of_every_group_is_not_a_bracket():
     tests = {"baseline": "a", "omnibus": True, "by": {"c": 0.004}}
     drawn = comparefigs.tested_pairs(tests, ["a", "b", "c"])
-    assert drawn == {"brackets": [], "over": {}, "all": 0.004}
+    assert drawn == {"brackets": [], "over": {}, "all": 0.004, "differ": None}
 
 
 def test_a_p_never_rounds_across_the_line():
@@ -312,3 +312,93 @@ def test_each_level_of_an_adjusted_test_has_its_own_row():
     comparefigs.restyle(data, layout, {"compare": {"kind": "forest", "ends": None, "share": True, "tested": True}})
     assert _forest_p(layout) == {"B cell in left": "0.2", "B cell in right": "0.01"}
     assert all("<span" in t for t in layout["yaxis"]["ticktext"])
+
+
+# -- every pair of groups, and leaving one sample out ---------------------------------
+
+
+def _newer_pro():
+    if not tools.install_has("tl.compareGroups", "pairwise"):
+        pytest.skip("this SCIMAP Pro tests no pairs of groups")
+
+
+def test_three_groups_test_every_pair_and_say_which_differ(staged, monkeypatch):
+    _newer_pro()
+    eff, work, body = _three(staged, monkeypatch)
+    assert eff["kwargs"]["pairwise"] is True
+    labels = [c["label"] for c in body["table"]["columns"]]
+    said = {r[0]: r[labels.index("Pairs that differ")] for r in body["table"]["rows"]}
+    tested = results.compare_pairs(staged, eff["label"])
+    for feature, rows in tested.items():
+        assert len(rows) == 3
+        for a, b, p, _effect in rows:
+            assert (f"{a} > {b}" in str(said[feature]) or f"{b} > {a}" in str(said[feature])) == (p < 0.05)
+    c = views.context("compare", eff, work)
+    assert [v.id for v in views.offered("compare", c)] == ["groups", "forest", "samples", "pairs", "left_out", "table"]
+    lead = body["table"]["rows"][0][0]
+    drawn = figures.draw("compare", eff, staged, work, "pairs", {})
+    axis = drawn["figure"]["layout"]["yaxis"]
+    assert not drawn.get("error") and f"neighborhood {lead}" in drawn["title"].lower() and len(axis["ticktext"]) == 3
+    assert "the first group" in drawn["figure"]["layout"]["xaxis"]["title"]["text"]
+    samples = figures.draw("compare", eff, staged, work, "samples", {})["figure"]["layout"]
+    notes = [a["text"] for a in samples["annotations"] if "adj" in a["text"]]
+    assert sum(t.startswith("All 3 groups") for t in notes) == 1 and len(notes) == 4      # and a bracket a pair
+    for view in ("pairs", "samples"):
+        blob, _name = figures.export("compare", eff, staged, work, view, "svg", view=view)
+        assert b"All 3 groups" in blob or view == "pairs"
+
+
+def test_a_baseline_or_two_groups_test_no_pairs(staged, ran, monkeypatch):
+    assert "pairwise" not in ran[0]["kwargs"]
+    eff, work, _body = _three(staged, monkeypatch, "Normal")
+    assert "pairwise" not in eff["kwargs"]
+    assert "pairs" not in [v.id for v in views.offered("compare", views.context("compare", eff, work))]
+
+
+def test_an_older_pro_runs_the_comparison_alone(staged, monkeypatch):
+    monkeypatch.setattr(tools, "install_has", lambda key, name: False)
+    eff, work, _body = _three(staged, monkeypatch)
+    assert "pairwise" not in eff["kwargs"] and not eff.get("after")
+    ids = [v.id for v in views.offered("compare", views.context("compare", eff, work))]
+    assert "pairs" not in ids and "left_out" not in ids
+
+
+@pytest.mark.parametrize("n, differing, drawn, said", [
+    (3, 1, 3, None),                       # every pair of three, whether it differs or not
+    (5, 2, 2, "2 of 10 pairs differ"),     # past three, the ones that do
+    (5, 0, 0, "none of 10 pairs differs"),
+    (5, 8, 0, "8 of 10 pairs differ"),     # too many brackets to read
+])
+def test_the_pairs_that_get_a_bracket(n, differing, drawn, said):
+    names = [f"g{i}" for i in range(n)]
+    pairs = [(b, a, 0.5, 1.0) for i, a in enumerate(names) for b in names[i + 1:]]
+    pairs = [(a, b, 0.01 if i < differing else p, e) for i, (a, b, p, e) in enumerate(pairs)]
+    got = comparefigs.tested_pairs({"baseline": "g0", "omnibus": True, "by": {"g1": 0.004}, "pairs": pairs}, names)
+    assert len(got["brackets"]) == drawn and comparefigs._of_all(got, names) == said and got["all"] == 0.004
+    for level in {b[2] for b in got["brackets"]}:
+        spans = sorted(b[:2] for b in got["brackets"] if b[2] == level)
+        assert all(a[1] <= b[0] for a, b in zip(spans, spans[1:]))
+
+
+def test_leaving_one_out_names_the_sample_that_matters_most(ran, table):
+    eff, work, _body = ran
+    if not eff.get("after"):
+        pytest.skip("this SCIMAP Pro orders no leave-one-out")
+    step = eff["after"][0]
+    assert step["key"] == "tl.leaveOneOut" and step["optional"] and step["label"] == f"{eff['label']}_loo"
+    c = views.context("compare", eff, work)
+    assert c.left_out["unit"] == "image" and c.left_out["passing"] and c.left_out["flips"] == 0
+    drawn = figures.draw("compare", eff, table, work, "left_out", {})
+    layout = drawn["figure"]["layout"]
+    assert not drawn.get("error") and "without" in drawn["title"].lower()
+    beside = {a["text"] for a in layout["annotations"]}
+    assert beside & set(IMAGES) and not any("adj" in t for t in beside)     # a range is not a test
+    assert "95% CI" not in layout["xaxis"]["title"]["text"]
+    assert figures.export("compare", eff, table, work, "left_out", "svg", view="left_out")[0]
+
+
+def test_leaving_one_out_is_skipped_when_it_would_take_long(monkeypatch):
+    monkeypatch.setattr(tools, "install_has", lambda key, name: True)
+    assert tools.leave_one_out("compare_a", 40, 100)["kwargs"]["values"] == "compare_a"
+    assert tools.leave_one_out("compare_a", 200, 100) is None and tools.leave_one_out("compare_a", 0, 5) is None
+    assert not tools.tests_pairs({str(i): 3 for i in range(26)}) and tools.tests_pairs({str(i): 3 for i in range(25)})

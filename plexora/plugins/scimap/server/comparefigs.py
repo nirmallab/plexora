@@ -27,6 +27,11 @@ HALF = 0.22
 ALPHA, PASSES, NOT = 0.05, "#1d2939", "#667085"
 #: Up to this many groups against a baseline, a bracket each; more, and each p stands over its own group.
 MAX_BRACKETS = 3
+#: Every pair tested: a bracket each up to this many groups, past it the pairs that differ (as Abundance), and none
+#: once more than MAX_PAIR_BRACKETS of them do.
+ALL_PAIRS, MAX_PAIR_BRACKETS = 3, 6
+#: Leave one out: a difference that changes direction, amber.
+TURNS = "#b45309"
 #: By group writes each p in its square up to this many groups; more, and a dot marks the ones that pass.
 MAX_WRITTEN = 6
 #: The narrowest square of a file a p is written in, pt.
@@ -54,9 +59,17 @@ def describe(c, kind, feature=None) -> dict:
     if tests and kind == "samples":
         rows = tests["rows"]
         name = str(feature) if feature is not None else next(iter(c.pair_keys or c.features), None)
-        out["tests"] = {**tests, "rows": None, "by": rows.get(name) or {}}
+        out["tests"] = {**tests, "rows": None, "by": rows.get(name) or {},
+                        "pairs": (tests.get("pairs") or {}).get(name) or []}
     elif tests and kind == "groups":
         out["tests"] = tests
+    if kind == "pairs":
+        # A row is one pair, "B vs A": which way is which is said of its first group.
+        low, high = resultpairs.ends(c.pairs) if c.what == "result" else \
+            (("less", "more") if c.what == "composition" else ("lower", "higher"))
+        out.update(ends=(f"← {low} in the first group", f"{high} in the first group →"), baseline=None, order=[])
+    if kind == "left_out":
+        out["unit"] = c.left_out["unit"]
     if c.what == "composition":
         out["value"] = "Share of cells"
     elif c.what == "expression":
@@ -136,8 +149,9 @@ def _low(p) -> bool:
 
 def tested_pairs(tests, groups) -> dict:
     """What a Samples plot of these `groups` says of its test: `brackets`, `[(from, to, level, p)]` by the groups'
-    places, the short ones lowest; `over`, `{place: p}`, with too many for brackets; `all`, one test's p."""
-    out = {"brackets": [], "over": {}, "all": None}
+    places, the short ones lowest; `over`, `{place: p}`, with too many for brackets; `all`, one test's p; `differ`,
+    `(how many, of how many)` pairs, when only those that differ have a bracket."""
+    out = {"brackets": [], "over": {}, "all": None, "differ": None}
     by, spots = (tests or {}).get("by") or {}, {str(g): i for i, g in enumerate(groups)}
     if not by or len(groups) < 2:
         return out
@@ -145,21 +159,38 @@ def tested_pairs(tests, groups) -> dict:
         p = next(iter(by.values()))
         return {**out, "brackets": [(0, 1, 0, p)]} if p is not None else out
     if tests.get("omnibus"):
-        return {**out, "all": next(iter(by.values()))}
+        out["all"] = next(iter(by.values()))
+        every = [(spots[a], spots[b], p) for a, b, p, *_ in tests.get("pairs") or ()
+                 if a in spots and b in spots and p is not None]
+        shown = every
+        if len(groups) > ALL_PAIRS and every:
+            shown = [v for v in every if _low(v[2])]
+            out["differ"] = (len(shown), len(every))
+        return {**out, "brackets": _placed(shown) if len(shown) <= MAX_PAIR_BRACKETS else []}
     base = spots.get(str(tests.get("baseline")))
-    pairs = sorted(((spots[g], p) for g, p in by.items() if g in spots and p is not None and spots[g] != base),
-                   key=lambda v: (abs(v[0] - (base or 0)), v[0]))
+    pairs = {spots[g]: p for g, p in by.items() if g in spots and p is not None and spots[g] != base}
     if base is None or len(pairs) > MAX_BRACKETS:
-        return {**out, "over": dict(pairs)}
-    placed = []
-    for place, p in pairs:
-        low, high = sorted((base, place))
+        return {**out, "over": pairs}
+    return {**out, "brackets": _placed([(base, place, p) for place, p in pairs.items()])}
+
+
+def _placed(pairs) -> list:
+    """`[(from, to, level, p)]`: each bracket on the lowest level where it meets no other, the short ones first."""
+    out = []
+    for low, high, p in sorted(((*sorted((a, b)), p) for a, b, p in pairs), key=lambda v: (v[1] - v[0], v[0])):
         level = 0
-        while any(at == level and low < b and a < high for at, a, b in placed):
+        while any(at == level and low < b and a < high for a, b, at, _p in out):
             level += 1
-        placed.append((level, low, high))
-        out["brackets"].append((low, high, level, p))
+        out.append((low, high, level, p))
     return out
+
+
+def _of_all(drawn, groups) -> str | None:
+    """What the pairs left without a bracket would have said: "3 of 10 pairs differ"."""
+    if not drawn["differ"]:
+        return None
+    n, of = drawn["differ"]
+    return f"{n} of {of} pairs differ" if n else f"none of {of} pairs differs"
 
 
 def _roof(low, high, drawn) -> dict:
@@ -177,8 +208,10 @@ def _roof(low, high, drawn) -> dict:
 def restyle(data, layout, spec) -> None:
     """The page's figure, after `figures.restyle` gave it the page's look."""
     compare = spec["compare"]
-    if compare["kind"] == "forest":
+    if compare["kind"] in ("forest", "pairs"):
         _forest(data, layout, compare, spec.get("pairs"))
+    elif compare["kind"] == "left_out":
+        _left_out(data, layout, compare, spec.get("pairs"))
     elif compare["kind"] == "samples":
         _samples(data, layout, compare)
     elif compare["kind"] == "groups":
@@ -224,7 +257,7 @@ def _forest(data, layout, compare, pairs) -> None:
     _put(layout, "xaxis", title)
     # SCIMAP Pro leaves pairs of one p in the file's order; the headline's order puts the largest first.
     rank = {name: i for i, name in enumerate(compare.get("order") or [])}
-    if pairs and rank:
+    if rank and (pairs or compare["kind"] == "left_out"):
         rows.sort(key=lambda r: rank.get(said[r][0] if r in said else r, len(rank)))
     if rows and len(rows) <= figures.TICKS_ALL:
         # Names, never numbers: neighborhoods 0 to 7 were put on a number line, in that order and every other one
@@ -232,12 +265,73 @@ def _forest(data, layout, compare, pairs) -> None:
         layout["yaxis"] = {**(layout.get("yaxis") or {}), "type": "category", "categoryorder": "array",
                            "categoryarray": rows, "tickmode": "array", "tickvals": rows,
                            "ticktext": [f"{short(said[v][0], ROW_CHARS)}  <span style='color:#6b7689'>"
-                                        f"{short(said[v][1])}</span>" if v in said else short(v, ROW_CHARS)
+                                        f"{short(said[v][1])}</span>" if v in said else
+                                        pair_said(v) if compare["kind"] == "pairs" else short(v, ROW_CHARS)
                                         for v in rows]}
         layout["height"] = int(max(200, min(900, 24 * len(rows) + 76)))
     if compare.get("tested") and beside and len(dict(beside)) == len(beside):
         # By its place, never its name: plotly reads the name "4" as the fifth row.
         _p_column(layout, [(rows.index(row), p) for row, p in beside])
+
+
+def pair_said(row) -> str:
+    """A row of Pairs of groups, "B vs A", each group's name cut on its own."""
+    return " vs ".join(short(v) for v in str(row).split(" vs ")) if str(row).count(" vs ") == 1 else short(row, 52)
+
+
+def _left_out(data, layout, compare, pairs) -> None:
+    """Leave one out: the difference with every sample, the range it moves over without any one, and beside each row
+    the sample it moves most without. No p column: a range is not a test."""
+    from plexora.plugins.scimap.server import figures
+
+    def dots():
+        return [t for t in data if t.get("type") == "scatter" and t.get("error_x")]
+    _forest(data, layout, {**compare, "tested": False}, pairs)
+    beside = {}
+    for trace in dots():
+        found = re.search(r"that matters most: %\{customdata\[(\d+)\]\}", str(trace.get("hovertemplate")))
+        if found and isinstance(trace.get("customdata"), list):
+            names = [str(v) for v in figures._decode(trace.get("y"))]  # noqa: SLF001
+            beside.update(zip(names, (str(row[int(found.group(1))]) for row in trace["customdata"])))
+    rows, turned = (layout.get("yaxis") or {}).get("categoryarray") or [], False
+    for trace in dots():
+        marker, flips = trace.get("marker") or {}, _turns(trace.get("marker") or {})
+        n = len(trace["y"]) if isinstance(trace.get("y"), list) else len(rows)
+        flips = flips if isinstance(flips, list) else [flips] * n
+        trace["marker"] = {**marker, "color": [TURNS if f else QUIET for f in flips]}
+        trace["showlegend"] = False
+        turned = turned or any(flips)
+    title = _range_axis(compare, pairs)
+    _put(layout, "xaxis", _two_lines(title, compare["ends"]) if compare.get("ends") else title)
+    layout["showlegend"] = False
+    if beside:
+        _side_column(layout, "Moves most<br>without", [(rows.index(row), short(v, 14), QUIET) for row, v in beside.items()
+                                                       if row in rows],
+                     room=max([84] + [7 * min(14, len(v)) + 18 for v in beside.values()]))
+        layout["margin"]["t"] = max(36, layout["margin"].get("t") or 0)
+    if turned:
+        layout["annotations"] = [*(layout.get("annotations") or []), {
+            "text": f"<span style='color:{TURNS}'>●</span> changes direction", "xref": "paper", "yref": "paper", "x": 0,
+            "y": 1, "xanchor": "left", "yanchor": "bottom", "showarrow": False, "font": {"size": 11, "color": NOT}}]
+
+
+def _turns(marker):
+    """Which of SCIMAP Pro's dots are the grey of a difference that changes direction."""
+    grey = {"#bfbfbf", "#cccccc", "#c0c0c0", PALE}
+    color = marker.get("color")
+    return [str(v).lower() in grey for v in color] if isinstance(color, list) else str(color).lower() in grey
+
+
+def _range_axis(compare, pairs) -> str:
+    """Leave one out's axis: what a dot is, and that its bar is a range, never an interval."""
+    if pairs and pairs.get("axis"):
+        said = pairs["axis"]
+        what = "(95% CI)"
+        return said.replace(what, f"(bar: without any one {compare['unit']})") if what in said else said
+    said = f"{'Log2 share ratio' if compare['share'] else 'Difference'} (bar: without any one {compare['unit']})"
+    if compare.get("ends"):
+        return f"{compare['ends'][0]}    {said}    {compare['ends'][1]}"
+    return said
 
 
 def _hovered_p(trace) -> list:
@@ -259,15 +353,21 @@ def _hovered_p(trace) -> list:
 
 def _p_column(layout, beside) -> None:
     """Each row's adjusted p at the right of the plot, under one heading. `beside`: `(place, p)`."""
+    _side_column(layout, "<i>p</i><sub>adj</sub>", [(row, _plain(p), PASSES if _low(p) else NOT) for row, p in beside],
+                 room=P_COLUMN)
+
+
+def _side_column(layout, heading, rows, room) -> None:
+    """A column at the right of the plot: `(place, text, color)` a row, under one heading."""
     side = {"xref": "paper", "x": 1, "xanchor": "left", "xshift": 10, "showarrow": False, "align": "left"}
     notes = list(layout.get("annotations") or [])
-    notes.append({**side, "text": "<i>p</i><sub>adj</sub>", "yref": "paper", "y": 1, "yanchor": "bottom",
+    notes.append({**side, "text": heading, "yref": "paper", "y": 1, "yanchor": "bottom",
                   "font": {"size": 11, "color": NOT}})
-    notes += [{**side, "text": p_said(p).replace("<", "&lt;"), "yref": "y", "y": row, "yanchor": "middle",
-               "font": {"size": 11, "color": PASSES if _low(p) else NOT}} for row, p in beside]
+    notes += [{**side, "text": text, "yref": "y", "y": row, "yanchor": "middle", "font": {"size": 11, "color": color}}
+              for row, text, color in rows]
     layout["annotations"] = notes
     margin = layout.get("margin") or {}
-    layout["margin"] = {**margin, "r": max(P_COLUMN, margin.get("r") or 0), "t": max(20, margin.get("t") or 0)}
+    layout["margin"] = {**margin, "r": max(room, margin.get("r") or 0), "t": max(20, margin.get("t") or 0)}
     layout["height"] = int(layout.get("height") or 0) + 14 if layout.get("height") else None
 
 
@@ -406,7 +506,9 @@ def _brackets(layout, names, compare, ends) -> None:
     drawn = tested_pairs(compare.get("tests"), names)
     notes = list(layout.get("annotations") or [])
     if drawn["all"] is not None:
-        notes.append(_corner(f"All {len(names)} groups: {p_label(drawn['all'])}", drawn["all"]))
+        rest = _of_all(drawn, names)
+        notes.append(_corner(f"All {len(names)} groups: {p_label(drawn['all'])}" + (f" · {rest}" if rest else ""),
+                             drawn["all"]))
     if drawn["over"]:
         notes.append(_corner(f"<i>p</i><sub>adj</sub> against {short(compare['tests']['baseline'])}"))
     if drawn["all"] is not None or drawn["over"]:
@@ -429,6 +531,8 @@ def _brackets(layout, names, compare, ends) -> None:
         axis = layout["yaxis"]
         axis.pop("rangemode", None)
         axis.update(range=[at["bottom"], at["top"]], autorange=False)
+        # The dots keep their room under a stack of brackets.
+        layout["height"] += 26 * max(0, max([b[2] for b in drawn["brackets"]] or [0]) - 1)
         if compare["share"] and at["top"] > 1:
             axis.update(tickmode="array", tickvals=[0, 0.25, 0.5, 0.75, 1])  # no share is above 100%
     layout["annotations"] = notes
@@ -448,8 +552,10 @@ def download(figure, spec) -> bool:
     axes = [a for a in figure.axes if a.get_visible()]
     if compare["kind"] == "groups":
         _groups_file(figure, axes, compare, spec.get("pairs"))
-    elif compare["kind"] == "forest":
+    elif compare["kind"] in ("forest", "pairs"):
         _forest_file(figure, axes, compare, spec.get("pairs"))
+    elif compare["kind"] == "left_out":
+        _left_out_file(figure, axes, compare, spec.get("pairs"))
     elif compare["kind"] == "samples":
         for axis in axes:
             _samples_file(axis, compare)
@@ -499,16 +605,42 @@ def _forest_file(figure, axes, compare, pairs) -> None:
                 artist.set_color(INTERVAL)
         count = len(axis.get_yticks())
         here, left = left[:count], left[count:]
-        grown = max(grown, _name_rows(axis, here, pairs))
+        grown = max(grown, _name_rows(axis, here, pairs, compare["kind"] == "pairs"))
+        if axis.get_title(loc="left") in ("all", "all arms") or compare.get("title"):
+            axis.set_title(compare.get("title") or "", loc="left", fontsize=axis.xaxis.label.get_fontsize())
     _widen(figure, grown)
 
 
-def _name_rows(axis, rows, pairs) -> float:
-    """An axis' rows named whole, a star after the name kept; the inches the longer names take."""
+def _left_out_file(figure, axes, compare, pairs) -> None:
+    """The file of Leave one out: its dots and axis as the page has them, before the forest's own pass."""
+    from matplotlib.collections import PathCollection
+    from matplotlib.colors import to_hex
+
+    turns = {}
+    for axis in axes:
+        for artist in axis.collections:
+            if isinstance(artist, PathCollection) and len(artist.get_facecolors()):
+                turns[artist] = [_turns({"color": to_hex(v)}) for v in artist.get_facecolors()]
+    _forest_file(figure, axes, {**compare, "tested": False}, pairs)
+    for artist, flips in turns.items():
+        colors = [TURNS if f else QUIET for f in flips]
+        artist.set_facecolor(colors)
+        artist.set_edgecolor(colors)
+    for axis in axes:
+        if axis.get_xlabel():
+            axis.set_xlabel(_range_axis(compare, pairs))
+        for text in axis.texts:
+            if text.get_text().strip().startswith("without "):
+                text.set_text("  moves most " + text.get_text().strip())
+
+
+def _name_rows(axis, rows, pairs, groups=False) -> float:
+    """An axis' rows named whole, a star after the name kept; the inches the longer names take. `groups`: each row
+    is a pair of groups."""
     labels, ticks = axis.get_yticklabels(), list(axis.get_yticks())
     if not rows or len(rows) != len(ticks) or len(labels) != len(ticks):
         return 0.0
-    said = [short(resultpairs.name(r, pairs) if pairs else r, ROW_CHARS)
+    said = [(pair_said(r) if groups else short(resultpairs.name(r, pairs) if pairs else r, ROW_CHARS))
             + (" *" if label.get_text().endswith("*") else "") for r, label in zip(rows, labels)]
     size = labels[0].get_fontsize()
     longest = max((len(t.get_text()) for t in labels), default=0)
@@ -632,7 +764,8 @@ def _samples_file(axis, compare) -> None:
     # SCIMAP Pro's own line over the plot is the first group's test alone; the brackets say each.
     axis.set_title("")
     tests = compare.get("tests") or {}
-    known = {*(tests.get("by") or {}), str(tests.get("baseline"))}
+    known = {*(tests.get("by") or {}), str(tests.get("baseline")),
+             *(g for pair in tests.get("pairs") or () for g in pair[:2])}
     names = [_group(t.get_text(), known) or t.get_text() for t in axis.get_xticklabels()]
     drawn = tested_pairs(tests, names)
     look = {"fontsize": 6, "fontfamily": axis.yaxis.label.get_fontfamily(), "math_fontfamily": MATH}
@@ -641,7 +774,9 @@ def _samples_file(axis, compare) -> None:
     def color(p):
         return PASSES if _low(p) else NOT
     if drawn["all"] is not None:
-        axis.set_title(f"All {len(names)} groups: {p_label(drawn['all'], file=True)}", **look, color=color(drawn["all"]))
+        rest = _of_all(drawn, names)
+        axis.set_title(f"All {len(names)} groups: {p_label(drawn['all'], file=True)}" + (f" · {rest}" if rest else ""),
+                       **look, color=color(drawn["all"]))
     if drawn["over"]:
         axis.set_title(f"{p_name()} against {short(tests['baseline'])}", **look, color=NOT)
     if not values or not (drawn["brackets"] or drawn["over"]):

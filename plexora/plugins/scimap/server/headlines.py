@@ -72,6 +72,10 @@ def p_text(p) -> str:
         return "–"
     if p < 0.0001:
         return "< 0.0001"
+    if p >= 0.01 and f"{p:.2f}" == "0.05" and p != 0.05:
+        # Never rounded onto 0.05, which would leave open whether it passed: 0.046, 0.0523.
+        said = f"{p:.3f}"
+        return (said if (float(said) < 0.05) == (p < 0.05) else f"{p:.5f}").rstrip("0")
     return f"{p:.2g}" if p < 0.01 else f"{p:.2f}".rstrip("0").rstrip(".")
 
 
@@ -511,6 +515,41 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
+def pairs_differ(tested, said=None) -> str:
+    """The pairs of groups that differ for one feature, "B > A; C > A": the higher one first, "B vs A" when a group
+    holds too few cells to say how far. `tested`: `results.compare_pairs`' rows."""
+    said = said or {}
+    named = []
+    for group, reference, p, effect in tested or ():
+        if p is not None and p < ALPHA:
+            high, low = (reference, group) if effect and effect < 0 else (group, reference)
+            named.append(f"{said.get(high, high)} {'>' if effect else 'vs'} {said.get(low, low)}")
+    return "; ".join(named)
+
+
+def say_pairs(made, rows, tested, params, column=None) -> None:
+    """The headline of one test over three or more groups, then the pairs of groups its lead differs between. Nothing
+    when p is not read."""
+    contract = made["contract"]
+    if contract.get("note") or contract.get("drawn_by_hand") or not contract.get("can_reach_alpha", True) or not rows:
+        return
+    said = group_words(params)
+    lead = tested.get(str(rows[0].get("feature"))) or []
+    pairs = [(a, b) for a, b, p, _effect in lead if p is not None and p < ALPHA]
+    contract["pairs_tested"], contract["pairs_differ"] = len(lead), len(pairs)
+    if not lead:
+        return
+    name = _capital(feature_name(rows[0].get("feature"), column))
+    if not pairs:
+        text = f"{name}: no pair of groups differs on its own, of {len(lead)} tested."
+    elif len(pairs) == len(lead):
+        text = f"{name} differs between all {len(lead)} pairs of groups."
+    else:
+        text = f"{name} differs between {len(pairs)} of {len(lead)} pairs of groups" + (
+            ": " + " and ".join(f"{said.get(a, a)} vs {said.get(b, b)}" for a, b in pairs) if len(pairs) <= 2 else "") + "."
+    made["headline"]["rest"] = f"{made['headline']['rest']} {text}"
+
+
 def compare_described(shares, by, groups, *, sample_word="image", hand=False) -> dict:
     """Compare groups with fewer than MIN_SAMPLES per group, added anyway (owner D14, UX-R5-19): the shares side by
     side per image, no test, no p and no fold. `groups`: `{group: n images}`."""
@@ -527,7 +566,13 @@ def compare_described(shares, by, groups, *, sample_word="image", hand=False) ->
                          "drawn_by_hand": bool(hand), "by": by, "groups": dict(groups)}}
 
 
-def association(rows, params, *, column=None, measure=False, hand=False, sample_word="sample") -> dict:
+#: What each of the things an outcome is tested against is called, many of them.
+TESTED_NOUN = {"composition": "labels", "expression": "markers", "measure": "measures", "result": "pairs"}
+#: A pair's value above the other outcome's, as a sentence says it: "farther in responders".
+_PAIR_MORE = {"distance": "farther apart", "interaction": "neighbors more often"}
+
+
+def association(rows, params, *, column=None, what="composition", pairs=None, hand=False, sample_word="sample") -> dict:
     """Association with outcome: the feature that separates the two outcomes best, which way, by how much (the
     separation: the chance a responder is higher than a non-responder, 0.5 is chance, with its interval), on how
     many replicates, and its adjusted p. `rows`: `cl.responseAssociation`'s rows as dicts."""
@@ -548,7 +593,10 @@ def association(rows, params, *, column=None, measure=False, hand=False, sample_
                 "p_read": not hand, "describes": bool(hand) or not g["can_reach_alpha"], "drawn_by_hand": bool(hand),
                 "alpha": ALPHA, "can_reach_alpha": g["can_reach_alpha"], "min_p": g["min_p"],
                 "per_group": [int(n_r), int(n_o)] if n_o is not None else [], "groups": [responder, other]}
-    noun = "measures" if measure else "labels"
+    noun, share = TESTED_NOUN[what], what == "composition"
+    more = _PAIR_MORE.get((pairs or {}).get("tool"), "higher")
+    if pairs:
+        contract["more"] = more
     if not ranked:
         return {"headline": {"strong": f"No separation measured for {len(rows)} {noun}", "rest": "."},
                 "contract": contract}
@@ -558,15 +606,18 @@ def association(rows, params, *, column=None, measure=False, hand=False, sample_
     name = feature_name(lead.get("feature"), column)
     if higher in ("", "neither", "nan"):
         strong = f"{name}: no difference in medians between {responder} and {other}"
-    elif measure:
+    elif pairs:
+        strong = f"{name}: {more} in {higher}"
+    elif not share:
         strong = f"{name} is higher in {higher}"
     else:
         strong = f"Higher share of {name} in {higher}"
     extra = []
     a, b = _finite(lead.get("medianResponder")), _finite(lead.get("medianNonResponder"))
     if a is not None and b is not None:
-        extra.append(f"median {_share(a) if not measure else f'{a:.3g}'} vs "
-                     f"{_share(b) if not measure else f'{b:.3g}'}")
+        extra.append(f"median {_share(a) if share else f'{a:.3g}'} vs {_share(b) if share else f'{b:.3g}'}"
+                     + (f" {pairs.get('unit') or 'px'}" if (pairs or {}).get("tool") == "distance"
+                        and not pairs.get("chance") else ""))
     if auc is not None:
         extra.append(f"separation {auc:.2f}" + (f", 95% interval {lo:.2f} to {hi:.2f}" if lo is not None
                                                  and hi is not None else "") + ", where 0.5 is chance")
@@ -637,7 +688,17 @@ def hazard_text(value) -> str:
     return f"{v:.2f}"
 
 
-def survival(rows, params, *, column=None, measure=False, hand=False, sample_word="sample") -> dict:
+def _more_of(name, what, pairs) -> str:
+    """More of a feature, as Survival's headline starts: "A higher share of B cell", "Higher CD8", "Epithelial to
+    Macrophage farther apart"."""
+    if what == "composition":
+        return f"A higher share of {name}"
+    if pairs:
+        return f"{_capital(name)} {_PAIR_MORE.get(pairs.get('tool'), 'higher')}"
+    return f"Higher {name}" if what == "expression" else name
+
+
+def survival(rows, params, *, column=None, what="composition", pairs=None, hand=False, sample_word="sample") -> dict:
     """Survival: the feature whose hazard ratio is furthest from 1 among the ones that pass, else the lowest p;
     for a share, per 10 points of share (as SCIMAP Pro fits it from 0.1.35, its rows' `perUnit`; an older
     one's ratio is per whole share, 0 to 100%, and is rescaled here), with its interval, the replicates and
@@ -652,7 +713,7 @@ def survival(rows, params, *, column=None, measure=False, hand=False, sample_wor
     contract = {"effect": "hazard ratio", "n_tests": len(rows), "p_read": not hand, "describes": bool(hand),
                 "drawn_by_hand": bool(hand), "alpha": ALPHA,
                 "n": int(n) if n is not None else None, "events": int(events) if events is not None else None}
-    noun = "measures" if measure else "labels"
+    noun, share = TESTED_NOUN[what], what == "composition"
     if not ranked:
         return {"headline": {"strong": f"No hazard ratio could be fitted for {len(rows)} {noun}",
                              "rest": ". Too few events, or a feature that hardly varies between samples."},
@@ -664,15 +725,15 @@ def survival(rows, params, *, column=None, measure=False, hand=False, sample_wor
         contract["per"] = step
         per, scale = ("" if step == "1 unit" else f" per {step}"), 1.0
     else:
-        per = "" if measure else " per 10 points of share"
-        scale = 1.0 if measure else 0.1
+        per = " per 10 points of share" if share else ""
+        scale = 0.1 if share else 1.0
     hr_s = hr ** scale
     lo_s = lo ** scale if lo is not None and lo > 0 else None
     hi_s = hi ** scale if hi is not None and hi > 0 else None
     name = feature_name(lead.get("feature"), column)
-    what = name if measure else f"a higher share of {name}"
+    said = _more_of(name, what, pairs)
     direction = "a higher" if hr > 1 else "a lower"
-    strong = f"{what[:1].upper() + what[1:]} goes with {direction} risk of the event"
+    strong = f"{said[:1].upper() + said[1:]} goes with {direction} risk of the event"
     extra = [f"hazard ratio {hazard_text(hr_s)}{per}" + (f", 95% interval {hazard_text(lo_s)} to {hazard_text(hi_s)}"
                                                           if lo_s is not None and hi_s is not None else "")]
     if n is not None and events is not None:

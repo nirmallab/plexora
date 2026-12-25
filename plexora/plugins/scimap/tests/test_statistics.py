@@ -2,8 +2,8 @@
 
 - Compare groups compares a composition (any label column), marker expression, a numeric measure or a spatial
   result; Paired by, Adjusted for and Against; an older notebook's `what: shares` opens as `composition`.
-- Association with outcome (`cl.responseAssociation`) and Survival (`cl.survivalAnalysis`) test a share or a
-  measure against a sample column, each sample (or patient) counted once.
+- Association with outcome (`cl.responseAssociation`) and Survival (`cl.survivalAnalysis`) test a share, the
+  markers, a measure or a spatial result against a sample column, each sample (or patient) counted once.
 - Too few replicates is refused before anything runs, naming each group and how many; every result names its
   unit and n per group.
 - The Neighborhood detection step's "Compare by" offer adds Compare groups with
@@ -16,8 +16,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from plexora.plugins.scimap.server import (adapter, figures, graph, headlines, reading, results, tools,
-                                           views)
+from plexora.plugins.scimap.server import (adapter, comparefigs, figures, graph, headlines, install, reading,
+                                           results, tools, views)
 from plexora.plugins.scimap.server.adapter import RunError
 
 pytest.importorskip("scimappro")
@@ -169,7 +169,8 @@ def test_old_compare_params_open_as_the_new_ones(world):
         k = tools.effective("compare", params, work, {"cells": []}, "c1")["kwargs"]
         assert (k["what"], k["values"], k["groupBy"], k["minReplicates"]) == ("proportion", "ct", "condition", 3)
     assert tools.stat_what("compare", {"what": "score"}) == "measure"
-    assert tools.stat_what("association", {"what": "expression"}) == "composition"
+    assert tools.stat_what("association", {"what": "expression"}) == "expression"
+    assert tools.stat_what("survival", {"what": "nonsense"}) == "composition"
 
 
 def test_neighborhood_compare_offer_params_build_a_composition_of_the_neighborhoods(world):
@@ -454,6 +455,119 @@ def test_survival_runs_with_hazard_ratios_curves_and_a_plain_headline(world, coh
         assert drawn.get("figure") and not drawn.get("error"), drawn.get("error")
     facts = reading.in_result("survival", "forest", body, mode="imaging")
     assert facts and not reading.jargon_in(facts)
+
+
+# -- markers and spatial results against an outcome ---------------------------------------------------------------
+
+
+def _needs_new_pro():
+    if not install.supports("outcome_inputs"):
+        pytest.skip("this SCIMAP Pro takes no markers against an outcome")
+
+
+OUTCOMES = {"association": {"outcome": "response", "responder": "R", "replicate": "imageid"},
+            "survival": {"time": "os_months", "event": "dead", "replicate": "imageid"}}
+
+
+@pytest.mark.parametrize("tool", ["association", "survival"])
+@pytest.mark.parametrize("what", ["expression", "result"])
+def test_an_older_pro_says_it_cannot_test_them(world, monkeypatch, tool, what):
+    supports = install.supports
+    monkeypatch.setattr(install, "supports", lambda feature: feature != "outcome_inputs" and supports(feature))
+    with pytest.raises(ValueError, match="needs a newer SCIMAP Pro"):
+        tools.effective(tool, {**OUTCOMES[tool], "what": what}, _work(), {"cells": []}, "c1")
+
+
+@pytest.mark.parametrize("tool", ["association", "survival"])
+def test_each_markers_mean_is_tested_on_logged_values(world, cohort, tool):
+    _needs_new_pro()
+    work = _work(cohort)
+    eff = tools.effective(tool, {**OUTCOMES[tool], "what": "expression"}, work, {"cells": []}, "c1")
+    k = eff["kwargs"]
+    assert (k["features"] if tool == "association" else k["feature"]) == work["markers"] and k["layer"] == "log"
+    assert [b["key"] for b in eff["before"]] == ["pp.transform"] and "source" not in eff["inputs"]
+    assert "3 markers" in tools.chips(tool, eff, work)
+    if tool == "survival":
+        assert k["hazardPer"] == "sd"
+    _run(cohort, eff)
+    body = results.summarize(tool, eff, cohort, work)
+    assert body["table"]["columns"][0]["label"] == "Marker"
+    assert {r[0] for r in body["table"]["rows"]} == set(work["markers"])
+    said = headlines.text(body["headline"])
+    assert "of 3 markers" in said and "share" not in said and ("per 1 SD" in said) == (tool == "survival")
+    c = views.context(tool, eff, work)
+    assert c.features == [r[0] for r in body["table"]["rows"]]
+    for view in [v for v in views.offered(tool, c) if v.id != "table"]:
+        drawn = figures.draw(tool, eff, cohort, work, view.id)
+        assert drawn.get("figure") and not drawn.get("error"), drawn.get("error")
+        assert "share" not in drawn["title"].lower()
+        assert figures.export(tool, eff, cohort, work, view.id, "svg", view=view.id)[0]
+    one = tools.effective(tool, {**OUTCOMES[tool], "what": "expression", "markers": ["CD3"]}, work, {"cells": []}, "c1")
+    assert "1 marker" in tools.chips(tool, one, work)
+
+
+@pytest.fixture(scope="module")
+def distances(cohort, tmp_path_factory):
+    """The cohort with a Spatial distance result, and the notebook that holds it."""
+    import shutil
+
+    path = str(tmp_path_factory.mktemp("distances") / "cohort.h5ad")
+    shutil.copy(cohort, path)
+    adapter.execute(path, "sp.spatialDistance", {"phenotype": "ct", "imageId": "imageid", "nPerms": 20,
+                                                       "randomState": 0, "label": "distance_a"},
+                    label="distance_a")
+    return path, {"cells": [{"id": "c_d", "tool": "distance", "run": {"status": "done", "effective": {
+        "label": "distance_a", "kwargs": {}, "inputs": {"source": "ct"}}}}]}
+
+
+@pytest.mark.parametrize("tool", ["association", "survival"])
+def test_a_distance_result_is_tested_pair_by_pair(world, distances, tool):
+    _needs_new_pro()
+    path, doc = distances
+    world["distance_a"] = "result"
+    work = _work(path, uns=["distance_a", "distance_a_chance_samples"])
+    eff = tools.effective(tool, {**OUTCOMES[tool], "what": "result", "measured": "distance"}, work, doc, "c1")
+    assert (eff["kwargs"].get("features") or eff["kwargs"].get("feature")) == "distance_a"
+    assert eff["inputs"]["result"] == "distance_a" and "source" not in eff["inputs"]
+    assert "From distance_a" in tools.chips(tool, eff, work)
+    _run(path, eff)
+    body = results.summarize(tool, eff, path, work)
+    assert body["table"]["columns"][0]["label"] == "Pair" and len(body["table"]["rows"]) == 9
+    assert all(" to " in r[0] and "::" not in r[0] for r in body["table"]["rows"])
+    said = headlines.text(body["headline"])
+    assert "of 9 pairs" in said and ("farther apart" in said or "closer" in said) and "::" not in said
+    c = views.context(tool, eff, work)
+    picked = views.spec(tool, views.find(tool, "feature" if tool == "association" else "curve", c), c, {})
+    assert "::" in str(picked["kwargs"]["feature"]) and "::" not in picked["title"]
+
+
+def test_the_samples_behind_an_association_carry_its_adjusted_p(world, cohort):
+    work = _work(cohort)
+    eff = tools.effective("association", {**OUTCOMES["association"], "source": "ct"}, work, {"cells": []}, "c1")
+    _run(cohort, eff)
+    body = results.summarize("association", eff, cohort, work)
+    column = [c["label"] for c in body["table"]["columns"]].index("Adjusted p")
+    wanted = body["table"]["rows"][0][column]
+    drawn = figures.draw("association", eff, cohort, work, "feature")["figure"]["layout"]
+    notes = [a["text"] for a in drawn["annotations"] if "adj" in a["text"]]
+    assert notes == [comparefigs.p_label(wanted)]
+    assert drawn["yaxis"]["title"]["text"] == "Share of cells" and drawn["yaxis"]["tickformat"].endswith("%")
+    blob, _name = figures.export("association", eff, cohort, work, "feature", "svg", view="feature")
+    assert "AUC" not in blob.decode("utf-8", "ignore")      # the uncorrected p stood in that line
+
+
+def test_a_survival_band_has_no_dots_at_its_corners(world, cohort):
+    work = _work(cohort)
+    eff = tools.effective("survival", {**OUTCOMES["survival"], "source": "ct"}, work, {"cells": []}, "c1")
+    _run(cohort, eff)
+    data = figures.draw("survival", eff, cohort, work, "curve")["figure"]["data"]
+    bands = [t for t in data if t.get("fill") == "toself"]
+    assert bands and all(t["mode"] == "lines" for t in bands)
+
+
+def test_a_headlines_p_is_never_rounded_onto_the_line():
+    assert [headlines.p_text(p) for p in (0.046, 0.0523, 0.0499, 0.0501, 0.05, 0.2, 0.0123)] == \
+        ["0.046", "0.052", "0.0499", "0.05", "0.05", "0.2", "0.01"]
 
 
 # -- registered everywhere -------------------------------------------------------------------------------------

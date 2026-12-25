@@ -57,7 +57,8 @@ steps:
         Among the form's other settings: **Paired by** matches each patient's samples across two
         groups; **Adjusted for** compares within each level of a column such as site; **Against**
         names one group as the baseline. Left empty, every group is tested at once. With three or
-        more groups the result opens on **By group**: one row per result, one column per group.
+        more groups the result opens on **By group**: one row per result, one column per group. Every
+        pair of groups is tested too: **Pairs of groups** says which ones differ.
     advance: manual
   - id: run
     title: Run the comparison
@@ -92,5 +93,6 @@ steps:
       look: >-
         Each dot is one replicate: a {sample}, or a patient when **Count each** names a patient
         column. A difference carried by one unusual sample is weaker than it looks
-        in the summary; a difference where the groups barely overlap is stronger.
+        in the summary; a difference where the groups barely overlap is stronger. **Leave one out**
+        runs the comparison again without each sample in turn and names the one that matters most.
     advance: manual

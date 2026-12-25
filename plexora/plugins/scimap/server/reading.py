@@ -1017,7 +1017,9 @@ def _association(tool_id, view_id, body, opts, entry, mode):
             sep, lo, hi = headlines.separation({"auc": r.get("auc"), "auc_low": r.get("lo"),
                                                 "auc_high": r.get("hi"), "higherIn": higher},
                                                contract.get("responder"))
-            text = f"{_cap(name(r['feature']))} is higher in {higher}: separation {sep:.2f}"
+            more = contract.get("more")
+            text = f"{_cap(name(r['feature']))}{f': {more}' if more else ' is higher'} in {higher}" \
+                + (f", separation {sep:.2f}" if more else f": separation {sep:.2f}")
             if lo is not None and hi is not None:
                 text += f" (95% interval {lo:.2f} to {hi:.2f})"
             text += "."

@@ -12,8 +12,11 @@ views:
     - see: Intervals crossing 1.
       may_mean: No link these samples can show.
       or: 'Too few events to show one: absence of evidence.'
+    - see: Many markers, or many pairs, and a few that pass.
+      may_mean: Leads worth testing on their own.
+      or: Rows that move together; one link shows several times.
     cannot_conclude: Cause; that the feature predicts outcome in new patients.
-    mistakes: Reading a ratio per whole share (0 to 100%) as per point; ignoring how few events there were.
+    mistakes: Reading a ratio per whole share (0 to 100%) as per point, or one per 1 SD as per unit; ignoring how few events there were.
     next: Curves view; confirm in an independent cohort.
   curve:
     question: How long do samples above and below the feature's median go without the event?
@@ -34,6 +37,6 @@ views:
       may_mean: The fit did not converge.
       or: The feature hardly varies between samples, or there are too few events.
     cannot_conclude: Importance from p alone.
-    mistakes: Comparing ratios of shares with ratios of measures; their units differ.
+    mistakes: Comparing ratios of shares with ratios of markers or measures; their units differ.
     next: Look at the curves of the top rows.
 look_next: 'Confirm a link with survival in new {sample}s; with few events it is a lead, not a finding.'

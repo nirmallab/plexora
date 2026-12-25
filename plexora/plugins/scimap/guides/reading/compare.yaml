@@ -35,7 +35,7 @@ views:
       several images of one patient were each counted.
     mistakes: Calling p < 0.05 'important'; ignoring direction (which group is the baseline); treating images of
       one patient as replicates.
-    next: Samples view; leave-one-out; plan cohort size; validate in an independent cohort.
+    next: Samples view; Leave one out; plan cohort size; validate in an independent cohort.
   groups:
     question: Which groups differ from the baseline, in what, and which way?
     patterns:
@@ -50,7 +50,34 @@ views:
       or: One sample drives it (check the Samples view).
     cannot_conclude: Which group differs, from one p for a whole row; a difference between two groups that are not the baseline.
     mistakes: Reading the p beside a row as every group differing; reading a grey square as no difference.
-    next: 'Choose a baseline under **Against** to test each group on its own; then the Samples view.'
+    next: 'Pairs of groups says which differ; or choose a baseline under **Against**. Then the Samples view.'
+  pairs:
+    question: Which groups differ from which, in one row?
+    patterns:
+    - see: One group in every pair that differs.
+      may_mean: That group stands apart; the others are alike.
+      or: 'A batch difference: that group was stained or imaged apart.'
+    - see: Only the first and the last group differ.
+      may_mean: A change in small steps, each too small to show on its own.
+      or: Chance; one pair of many passed.
+    - see: The one test passes and no pair does.
+      may_mean: The groups differ, and these samples cannot say which.
+      or: 'More pairs, more correction: each pair is a harder test to pass.'
+    cannot_conclude: That two groups are the same because their pair did not pass; a trend.
+    mistakes: Reading pairs of a row whose one test did not pass; counting pairs that share a group as separate evidence.
+    next: Samples view; compare just the two groups that matter in a new cohort.
+  left_out:
+    question: Does any difference rest on one sample?
+    patterns:
+    - see: A short range that stays on one side of zero.
+      may_mean: No single sample carries the difference.
+      or: The samples share a bias that leaving one out cannot show.
+    - see: A range that reaches or crosses zero.
+      may_mean: One sample carries it; its name is beside the row.
+      or: The difference was near zero to begin with.
+    cannot_conclude: That the difference holds in new samples; the range is not a confidence interval.
+    mistakes: Leaving out the named sample to improve the result; reading a short range as significance.
+    next: Open the named sample in the viewer and check its quality; add samples.
   volcano:
     question: Which features differ most, and how sure is the test of each?
     patterns:
@@ -83,6 +110,6 @@ views:
       or: A technical problem in that image (check QC).
     cannot_conclude: Generalization beyond these samples.
     mistakes: Dropping the outlier without a reason.
-    next: Open the outlier in the viewer; rerun without it as a sensitivity check.
+    next: Open the outlier in the viewer; Leave one out shows the result without it.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'Confirm a difference in new {sample}s; with few in each group it is a lead, not a finding.'

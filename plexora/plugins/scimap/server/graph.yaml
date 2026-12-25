@@ -463,7 +463,7 @@ tools:
     not_for: []
 
   compare:
-    calls: [tl.compareGroups]
+    calls: [tl.compareGroups, tl.leaveOneOut]
     needs:
       - id: images
         if: {images: {min: 2}}
@@ -486,6 +486,8 @@ tools:
       - {slot: "uns:{label}", role: table}
     waives:
       "obs:imageid": the replicate column is passed by name
+      "uns:compareGroups_samples": the comparison before it in the same run wrote it
+      "uns:compareGroups_params": the comparison before it in the same run wrote it
     next:
       - {tool: composition, why: Look at the shares behind the test.}
       - {tool: association, why: Test the same shares against an outcome.}
@@ -822,6 +824,7 @@ functions:
     tl.groupDistinctness: cluster
     tl.nameClusters: cluster
     tl.compareGroups: compare
+    tl.leaveOneOut: compare
     cl.responseAssociation: association
     cl.survivalAnalysis: survival
     sp.spatialProximityScore: proximity
@@ -884,7 +887,7 @@ functions:
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
           pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment,
           pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore, pl.boundary,
-          pl.foldChange, pl.spatialPolarization]
+          pl.foldChange, pl.spatialPolarization, pl.leaveOneOut]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,
@@ -895,7 +898,7 @@ functions:
       im.suggestRegions, pl.segmentationPreview]
     the tutorials' example data, which a notebook in Plexora does not need: [io.fetchExampleData]
     plots of analyses the notebook does not offer: [pl.cohortDesign, pl.featureAssociation,
-      pl.leaveOneOut, pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]
+      pl.paga, pl.qc, pl.report, pl.spatialCommunication, pl.trajectory]
     preprocessing the notebook does not offer: [pp.calculateQcThresholds, pp.detectDoublets,
       pp.dropFeatures, pp.filterGenes, pp.qcMetrics, pp.regressOut,
       pp.scoreCellCycle, pp.subsample]
@@ -908,4 +911,4 @@ functions:
       sp.normalizeSpatialDensity, sp.spatialColocalization, sp.spatialNeighbors, sp.spatialSimilarityLookup,
       sp.tileTissue]
     statistics not offered yet: [tl.clusterQuality, tl.cohortDesign, tl.concatenate, tl.featureAssociation,
-      tl.gmmGate, tl.leaveOneOut, tl.populationArea, tl.pseudobulk, tl.summarizeSamples]
+      tl.gmmGate, tl.populationArea, tl.pseudobulk, tl.summarizeSamples]

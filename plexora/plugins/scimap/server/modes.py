@@ -97,6 +97,12 @@ TEXT = {
     "compare": {"summary": "Tests a share, {feature}, measure or spatial result between sample groups, "
                            "counting each sample once.",
                 "fields": {"markers": {"label": "{Features}", "help": "Leave empty to compare every {feature}."}}},
+    "association": {"summary": "Tests a share, {feature}, measure or spatial result against a two-group outcome "
+                               "(e.g. responders), counting each sample or patient once.",
+                    "fields": {"markers": {"label": "{Features}", "help": "Leave empty to test every {feature}."}}},
+    "survival": {"summary": "Tests a share, {feature}, measure or spatial result against time to an event, counting "
+                            "each sample or patient once.",
+                 "fields": {"markers": {"label": "{Features}", "help": "Leave empty to test every {feature}."}}},
     "regions": {"summary": "Labels each {unit} with its ROI. Draw ROIs here or in the viewer, or import "
                            "them; kept in sync."},
     "subset": {"summary": "Keeps the matching {units} as data for later steps. Nothing is deleted."},

@@ -222,6 +222,10 @@ class Ctx:
     #: Compares labels drawn by hand: described, so its plots show no p.
     hand: bool = False
     by_group: bool = False
+    #: A comparison of three or more groups tested every pair of them, and this SCIMAP Pro draws them.
+    pairwise: bool = False
+    #: Leaving out one sample at a time: where it is kept and what it did (`results.left_out`).
+    left_out: dict | None = None
     #: An image is linked to these cells (a Plexora project the notebook holds): an Image overlay can be shown.
     linked: bool = False
     #: Cell-cell interaction: the neighbors the step scored, `{radius}` or `{knn}` (its own call's).
@@ -384,14 +388,8 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     c.described = tool_id == "compare" and bool(shown.get("described"))
     if tool_id in STAT_FAMILIES and not c.described:
         c.what, c.features = _stat_features(tool_id, eff, c)
-        if tool_id == "survival" and label and work.get("path"):
-            # The curves open on the feature the Cox fits rank first.
-            try:
-                from plexora.plugins.scimap.server import results
-
-                c.top = results.stat_top(work.get("path"), label)
-            except Exception:  # noqa: BLE001 -- the curves fall back to the first feature
-                c.top = None
+        if tool_id in ("association", "survival") and label and work.get("path"):
+            _read_outcome(c, eff, work)
     if tool_id == "compare" and not c.described:
         _read_compared(c, eff, work)
     if tool_id == "hotspots":
@@ -538,12 +536,42 @@ def _read_compared(c, eff, work) -> None:
             from plexora.plugins.scimap.server import install
 
             c.by_group = install.has_kind("pl.compareGroups", "groups")
+    if c.tool == "compare" and work.get("path") and c.label:
+        from plexora.plugins.scimap.server import install
+
+        c.pairwise = bool(k.get("pairwise")) and install.has_kind("pl.compareGroups", "pairs") \
+            and bool(results.compare_pairs(work["path"], c.label))
+        named = shown.get("leave_one_out")
+        done = results.left_out(work["path"], named) if named else None
+        if done:
+            word = headlines._replicate_word(done["unit"], headlines._words(work).get("sample") or "image")[0]  # noqa: SLF001
+            c.left_out = {**done, "label": named, "unit": word.removeprefix("value of ")}
     if c.what == "result":
         c.pairs = {**(shown.get("result") or {}), "group": c.versus}
         c.pair_keys = order
         c.features = [resultpairs.name(key, c.pairs) for key in order]
     elif order:
         c.features = order
+
+
+def _read_outcome(c, eff, work) -> None:
+    """What an Association or Survival step's views open on: its features in the headline's order (the Feature
+    picker), the first of them, and a spatial result's pairs with their names in words."""
+    from plexora.plugins.scimap.server import results
+
+    try:
+        order = results.stat_order(work["path"], c.label)
+    except Exception:  # noqa: BLE001 -- the names in their own order, the first of them shown
+        order = []
+    c.top = order[0] if order else None
+    if c.what == "result":
+        c.pairs = {**((eff.get("display") or {}).get("result") or {}), "group": None}
+        c.pair_keys = order
+        c.features = [resultpairs.name(key, c.pairs) for key in order]
+    elif order:
+        c.features = order
+    if c.tool == "association":
+        c.tests = results.outcome_tests(work["path"], c.label)
 
 
 _WHAT = {"proportion": "composition", "expression": "expression", "score": "measure", "result": "result"}
@@ -558,7 +586,7 @@ def _stat_features(tool_id, eff, c) -> tuple:
         what = _WHAT.get(str(k.get("what") or "proportion"), "composition")
         values = k.get("values")
     else:
-        what = "measure" if inputs.get("measure") else "composition"
+        what = str((eff.get("display") or {}).get("what") or ("measure" if inputs.get("measure") else "composition"))
         values = k.get("features") if tool_id == "association" else k.get("feature")
     if what == "composition":
         return what, c.categories(values) if isinstance(values, str) else []
@@ -1885,6 +1913,22 @@ def _samples_title(c, o) -> str:
     return "Share of " + (said or f"the top {headlines.one_of(c.source)}") + " in each sample"
 
 
+def _pairs_title(c, o) -> str:
+    said = _feature_said(c, o) or "The top feature"
+    return ("Share of " + said if c.what == "composition" else said) + ": every pair of groups"
+
+
+def _left_out_title(c, o) -> str:
+    """What leaving one sample out did, whole: every difference is counted, the plot shows the surest."""
+    n, flips, unit = c.left_out["tests"], c.left_out["flips"], c.left_out["unit"]
+    that = " that pass" if c.left_out["passing"] else ""
+    if not flips:
+        return f"Without any one {unit}, " + ("the difference keeps its direction" if n == 1 else
+                                              f"all {n} differences{that} keep their direction")
+    return f"Without one {unit}, " + ("the difference changes direction" if n == 1 else
+                                      f"{flips} of {n} differences{that} change direction")
+
+
 def _pair_key(c, o):
     """The Feature shown, as SCIMAP Pro names it (a spatial result's pair is picked in words): the one picked,
     else the one the headline leads with."""
@@ -1928,6 +1972,13 @@ CATALOGUE["compare"] = (
     View("samples", "Samples", "The samples behind one feature", "dots", "compareGroups",
          lambda c, o: dict(label=c.label, kind="samples", feature=_pair_key(c, o)), _samples_title,
          controls=("feature",), quick=("feature",), when=lambda c: not c.described, defaults={"feature": _lead}),
+    View("pairs", "Pairs of groups", "Which groups differ, for one feature", "forest", "compareGroups",
+         lambda c, o: dict(label=c.label, kind="pairs", feature=_pair_key(c, o), sortBy="pval", top=GROUP_ROWS),
+         _pairs_title, controls=("feature",), quick=("feature",),
+         when=lambda c: not c.described and c.pairwise, defaults={"feature": _lead}),
+    View("left_out", "Leave one out", "Whether one sample carries a difference", "forest", "leaveOneOut",
+         lambda c, o: dict(label=c.left_out["label"], kind="effect", sortBy="pval"), _left_out_title,
+         when=lambda c: not c.described and bool(c.left_out)),
     # Owner D14 (mock-up M2): added with fewer than 3 per group, the shares side by side per image; no test.
     View("described", "Shares by group", "Each image's shares, side by side within each group", "grouped",
          "barplot", lambda c, o: _grouped(c, {**o, "groupby": c.by}),
@@ -1938,33 +1989,40 @@ CATALOGUE["compare"] = (
 
 
 def _feature_name(c, o, fallback) -> str:
-    pick = _clean(o, "feature")
-    if not pick:
-        return fallback
-    return ("Share of " + pick) if c.what == "composition" else pick
+    said = _feature_said(c, o)
+    return fallback if not said else ("Share of " + said) if c.what == "composition" else said
 
 
 def _curve_feature(c, o):
-    """The feature the curves show: the one chosen, else the one the Cox fits rank first, else the first."""
-    return _clean(o, "feature") or c.top or (c.features[0] if c.features else None)
+    """The feature the curves show, as SCIMAP Pro names it: the one chosen, else the one the Cox fits rank first,
+    else the first."""
+    return _pair_key(c, o) or (c.features[0] if c.features else None)
+
+
+def _outcome_title(c, said) -> str:
+    """"How well each pair's distance separates ..." for a spatial result, "each feature" otherwise."""
+    noun = {"distance": "pair's distance", "interaction": "pair of neighbors", "polarization": "pair"}.get(
+        (c.pairs or {}).get("tool"), "marker" if c.what == "expression" else "feature")
+    return said.format(noun)
 
 
 CATALOGUE["association"] = (
     # The separation per feature with its interval and the chance line at 0.5 (pl.responseAssociation).
     View("effect", "Separation", "How well each feature separates the two outcomes, with its interval", "forest",
          "responseAssociation", lambda c, o: dict(label=c.label, kind="effect"),
-         lambda c, o: "How well each feature separates the outcomes (0.5 is chance)"),
+         lambda c, o: _outcome_title(c, "How well each {} separates the outcomes (0.5 is chance)")),
     View("feature", "Samples", "The samples behind one feature, in the two outcomes", "dots",
-         "responseAssociation", lambda c, o: dict(label=c.label, kind="feature", feature=_clean(o, "feature")),
+         "responseAssociation", lambda c, o: dict(label=c.label, kind="feature", feature=_pair_key(c, o)),
          lambda c, o: _feature_name(c, o, "The top feature") + " in each sample, by outcome",
-         controls=("feature",), quick=("feature",)),
+         controls=("feature",), quick=("feature",), defaults={"feature": _lead}),
     TABLE,
 )
 CATALOGUE["survival"] = (
     # One hazard ratio per feature on a log axis (pl.survivalAnalysis kind="forest", the Cox fit).
     View("forest", "Hazard ratios", "Each feature's hazard ratio with its interval", "forest", "survivalAnalysis",
          lambda c, o: dict(label=c.label, kind="forest"),
-         lambda c, o: "Hazard ratio of each feature (above 1: more of it, more risk of the event)"
+         lambda c, o: _outcome_title(c, "Hazard ratio of each {} (above 1: more of it, more risk of the event)")
+         .replace("more of it", "a longer one" if (c.pairs or {}).get("tool") == "distance" else "more of it")
          + (", per whole share (0 to 100%)" if c.what == "composition" else "")),
     # Kaplan-Meier curves split at the feature's median, with the log-rank p and the number at risk.
     View("curve", "Curves", "Time without the event, above and below the median of one feature", "hist",
@@ -1972,8 +2030,8 @@ CATALOGUE["survival"] = (
          lambda c, o: dict(label=f"{c.label}_km", kind="curve", feature=[_curve_feature(c, o)]
                            if _curve_feature(c, o) else None),
          lambda c, o: ("Share of " if c.what == "composition" else "")
-         + (_label_said(c, _curve_feature(c, o)) or "Each feature") + ": above and below its median",
-         controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top}),
+         + (_feature_said(c, o) or _label_said(c, _curve_feature(c, o)) or "Each feature") + ": above and below its median",
+         controls=("feature",), quick=("feature",), defaults={"feature": _lead}),
     TABLE,
 )
 def _map(hint, title, color, *, controls=("image", "points"), quick=("image",), when=None, defaults=None):
@@ -2817,13 +2875,20 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         # The colour map chosen on the page's scatter: SCIMAP Pro's own `cmap`, so the download draws it too.
         kwargs = {**kwargs, "cmap": CMAPS[chosen_cmap(o)]}
     out = {"name": view.id, "title": title, "fn": view.fn, "kwargs": kwargs, "kind": view.kind}
-    if FAMILY.get(tool_id) in ("compare", "mixed_model") and view.fn in ("compareGroups", "volcano"):
+    by_outcome = view.fn == "responseAssociation" and view.id == "feature"
+    if by_outcome or (FAMILY.get(tool_id) in ("compare", "mixed_model")
+                      and view.fn in ("compareGroups", "volcano", "leaveOneOut")):
         # The words and marks of a comparison's plots, on the page and in the file (`comparefigs`).
         from plexora.plugins.scimap.server import comparefigs
 
-        out["compare"] = comparefigs.describe(c, kwargs.get("kind"), kwargs.get("feature"))
+        out["compare"] = comparefigs.describe(c, "left_out" if view.fn == "leaveOneOut" else
+                                              "samples" if by_outcome else kwargs.get("kind"),
+                                              kwargs.get("feature"))
+        if kwargs.get("kind") == "pairs":
+            out["compare"]["title"] = title.rsplit(":", 1)[0]
     if c.pairs:
-        out["pairs"] = {**c.pairs, "axis": resultpairs.axis(c.pairs, c.pairs.get("group"), c.unit)}
+        of = "the first group" if view.id == "pairs" else c.pairs.get("group")
+        out["pairs"] = {**c.pairs, "axis": resultpairs.axis(c.pairs, of, c.unit)}
     if c.group and c.names.get(c.group):
         # Clustering's suggested names beside its ids, on the page's figure and the download (figures._named_ticks).
         out["names"] = dict(c.names[c.group])

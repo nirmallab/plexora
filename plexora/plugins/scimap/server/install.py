@@ -109,6 +109,9 @@ NEEDS = {
     "pooled_arms": (("cl.responseAssociation", "nonResponder"),
                     "An outcome with more than two values needs SCIMAP Pro 0.1.35 or newer."),
     "hazard_per": (("cl.survivalAnalysis", "hazardPer"), "Needs SCIMAP Pro 0.1.35 or newer."),
+    # Association and Survival on each marker's mean per sample, or a spatial step's per-image result.
+    "outcome_inputs": (("cl.responseAssociation", "layer"),
+                       "Testing markers or a spatial result against an outcome needs a newer SCIMAP Pro."),
     # Gates put on one scale as they are read (`hl.syncFromViewer(layer=, log=)`): images whose
     # projects were gated with the log switch on and off go into one Cell types from gates run.
     "gate_scale": (("hl.syncFromViewer", "layer"),

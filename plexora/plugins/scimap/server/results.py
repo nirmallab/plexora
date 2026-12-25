@@ -2047,9 +2047,10 @@ def compare_order(path, label, *, by_p=False) -> tuple:
 
 
 def compare_tests(path, label) -> dict | None:
-    """The adjusted p of each test of a comparison, for its plots: `{baseline, omnibus, rows: {feature: {group: p}}}`.
-    `omnibus`: one test across every group per feature, so one p, under the group its difference is of. None when
-    each level of a column was tested on its own (one feature then has several)."""
+    """The adjusted p of each test of a comparison, for its plots: `{baseline, omnibus, rows: {feature: {group: p}},
+    pairs: {feature: [(group, reference, p, effect)]}}`. `omnibus`: one test across every group per feature, so one
+    p, under the group its difference is of; `pairs`, the test of every pair of groups beside it. None when each
+    level of a column was tested on its own (one feature then has several)."""
     try:
         records, params = _stat_records(path, label)
     except (KeyError, OSError):
@@ -2063,7 +2064,53 @@ def compare_tests(path, label) -> dict | None:
     for r in records:
         group = str(r.get("effect_group") if omnibus else r.get("group") or "")
         rows.setdefault(r["feature"], {})[group] = _finite_num(r.get("pval_adj"))
-    return {"baseline": baseline, "omnibus": omnibus, "rows": rows}
+    return {"baseline": baseline, "omnibus": omnibus, "rows": rows,
+            "pairs": compare_pairs(path, label) if params.get("pairwise") else {}}
+
+
+def outcome_tests(path, label) -> dict | None:
+    """The adjusted p of each feature of an Association step, as `compare_tests` gives a comparison's: one test per
+    feature, the responding outcome against the other."""
+    try:
+        records, params = _stat_records(path, label)
+    except (KeyError, OSError):
+        return None
+    if not records or "pval_adj" not in records[0]:
+        return None
+    group = str(params.get("responder") or "")
+    return {"baseline": str(params.get("nonResponder") or ""), "omnibus": False, "pairs": {},
+            "rows": {r["feature"]: {group: _finite_num(r.get("pval_adj"))} for r in records}}
+
+
+def compare_pairs(path, label) -> dict:
+    """`{feature: [(group, reference, adjusted p, effect)]}` of a comparison that tested every pair of groups, the
+    effect the group's over the reference's; {} when it did not."""
+    try:
+        frame = _uns_frame(path, f"{label}_pairs").reset_index()
+    except (KeyError, OSError):
+        return {}
+    out = {}
+    for r in frame.to_dict("records"):
+        out.setdefault(str(r.get("feature", r[frame.columns[0]])), []).append(
+            (str(r["group"]), str(r["reference"]), _finite_num(r.get("pval_adj")), _finite_num(r.get("effect"))))
+    return out
+
+
+def left_out(path, label) -> dict | None:
+    """What leaving out one sample at a time did to a comparison (`tl.leaveOneOut`): `{unit, passing, tests, flips}`,
+    the replicate left out and how many differences change direction, counted among those that pass an adjusted p
+    when any does (a difference near none changes direction by chance). None when it was not run."""
+    try:
+        frame, params = _uns_frame(path, label), _uns_dict(path, f"{label}_params")
+    except (KeyError, OSError):
+        return None
+    if "directionStable" not in frame.columns or not len(frame):
+        return None
+    pass_ = frame["pvalAdjFull"].astype(float) < 0.05
+    if pass_.any():
+        frame = frame[pass_]
+    return {"unit": str(params.get("replicateBy") or ""), "passing": bool(pass_.any()), "tests": len(frame),
+            "flips": int((frame["directionStable"] == 0).sum())}
 
 
 def mixed_order(path, label) -> list:
@@ -2117,9 +2164,15 @@ def compare_summary(path, label, work, eff=None):
     kind = str(params.get("effectMeasure") or (records[0].get("effectType") if records else "") or "")
     shares = "share_difference" in frame.columns
     floors = any(headlines.floored(r) for r in records)
+    # Every pair of groups, tested beside the one test of them all: which ones differ, in a column of its own.
+    tested = compare_pairs(path, label) if params.get("pairwise") and not hand else {}
+    if tested:
+        tested = {resultpairs.name(k, pairs) if pairs else k: v for k, v in tested.items()}
+        headlines.say_pairs(made, records, tested, params, values if what == "proportion" else None)
     rows = []
     for row in records:
         rows.append([row["feature"]] + ([arm(row)] if arm else [])
+                    + ([headlines.pairs_differ(tested.get(row["feature"]), said)] if tested else [])
                     + ([str(row.get("stratum") or "")] if strata else [])
                     + [_num(row.get("effect"), 4), _num(row.get("ci_low"), 4), _num(row.get("ci_high"), 4)]
                     + ([_num(row.get("share_difference"), 2)] if shares else [])
@@ -2142,6 +2195,7 @@ def compare_summary(path, label, work, eff=None):
         what, headlines._capital(headlines.one_of(values)))  # noqa: SLF001
     columns = ([{"key": "type", "label": first}]
                + ([{"key": "group", "label": "Group"}] if arm else [])
+               + ([{"key": "pairs", "label": "Pairs that differ"}] if tested else [])
                + ([{"key": "stratum", "label": f"Within {params.get('strataBy')}"}] if strata else [])
                + [{"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect"), "num": True},
                 {"key": "lo", "label": f"{round(100 * level)}% low", "num": True},
@@ -2175,12 +2229,17 @@ def _sig(v, digits=3):
 
 def stat_top(path, label):
     """The feature a Statistics result ranks first (lowest p): the one its curves and samples views open on."""
+    return next(iter(stat_order(path, label)), None)
+
+
+def stat_order(path, label) -> list:
+    """An Association or Survival result's features in the headline's order, the lowest p first."""
     try:
         frame = _uns_frame(path, label)
     except (KeyError, OSError):
-        return None
+        return []
     if not hasattr(frame, "columns") or "pval" not in frame.columns or not len(frame):
-        return None
+        return []
     import numpy as np
 
     frame = frame.reset_index()
@@ -2195,7 +2254,7 @@ def stat_top(path, label):
     elif "auc" in frame.columns:
         size = (frame["auc"].astype(float) - 0.5).abs().fillna(0.0).to_numpy()
     ranked = frame.assign(_p=p.astype(float).fillna(2.0), _size=-size).sort_values(["_p", "_size"], kind="stable")
-    return str(ranked[feature].iloc[0])
+    return [str(v) for v in ranked[feature]]
 
 
 def _stat_records(path, label):
@@ -2205,18 +2264,32 @@ def _stat_records(path, label):
         _uns_dict(path, f"{label}_params")
 
 
+#: What a Statistics table calls one of the things it tested.
+TESTED_WORD = {"composition": "Label", "expression": "Marker", "measure": "Measure", "result": "Pair"}
+
+
+def _outcome_read(records, eff, work):
+    """`(what, column, pairs, records)` of an Association or Survival result: what it tested, the label column whose
+    groups it names, and a spatial result's pairs, their rows named in words."""
+    inputs, shown = (eff or {}).get("inputs") or {}, (eff or {}).get("display") or {}
+    what = str(shown.get("what") or ("measure" if inputs.get("measure") else "composition"))
+    if what != "result":
+        return what, inputs.get("source") if what == "composition" else None, None, records
+    pairs = _result_pairs(eff, work)
+    return what, None, pairs, [{**r, "feature": resultpairs.name(r["feature"], pairs)} for r in records]
+
+
 def association_summary(path, label, work, eff):
     """Association with outcome: one row per feature, the best separation first, with its interval, the medians
     of the two outcomes and the samples in each; p only where it may be read."""
     from plexora.plugins.scimap.server import headlines
 
     records, params = _stat_records(path, label)
-    inputs = (eff or {}).get("inputs") or {}
-    measure = bool(inputs.get("measure"))
+    what, column, pairs, records = _outcome_read(records, eff, work)
     hand = _hand(work)
     sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
-    made = headlines.association(records, params, column=None if measure else inputs.get("source"),
-                                 measure=measure, hand=hand, sample_word=sample)
+    made = headlines.association(records, params, column=column, what=what, pairs=pairs, hand=hand,
+                                 sample_word=sample)
     responder, other = str(params.get("responder") or "responding"), str(params.get("nonResponder") or "other")
     order = sorted(records, key=lambda r: (_num(r.get("pval_adj"), 6) if _num(r.get("pval_adj"), 6) is not None
                                            else 1.0, -abs((_num(r.get("auc"), 6) or 0.5) - 0.5)))
@@ -2225,7 +2298,7 @@ def association_summary(path, label, work, eff):
              _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0)]
             + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)]) + [str(r.get("test") or "")]
             for r in order]
-    columns = ([{"key": "feature", "label": "Measure" if measure else "Label"},
+    columns = ([{"key": "feature", "label": TESTED_WORD[what]},
                 {"key": "higher", "label": "Higher in"},
                 {"key": "auc", "label": f"Chance {responder} is higher (0.5 = chance)", "num": True},
                 {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True},
@@ -2251,17 +2324,15 @@ def survival_summary(path, label, work, eff):
     from plexora.plugins.scimap.server import headlines
 
     records, params = _stat_records(path, label)
-    inputs = (eff or {}).get("inputs") or {}
-    measure = bool(inputs.get("measure"))
+    what, column, pairs, records = _outcome_read(records, eff, work)
     hand = _hand(work)
     sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
-    made = headlines.survival(records, params, column=None if measure else inputs.get("source"),
-                              measure=measure, hand=hand, sample_word=sample)
+    made = headlines.survival(records, params, column=column, what=what, pairs=pairs, hand=hand, sample_word=sample)
 
     # SCIMAP Pro 0.1.35 fits on the step it names in `perUnit` (10 points of share here); an older one fits per
     # whole share, and the per-10-points columns are derived beside it.
     step = headlines.hazard_step(records)
-    derive = not measure and step is None
+    derive = what == "composition" and step is None
 
     def tenth(v):
         v = _finite_num(v)
@@ -2278,8 +2349,8 @@ def survival_summary(path, label, work, eff):
             + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)])
             + [str(r.get("note") or "") if str(r.get("note") or "") != "nan" else ""]
             for r in order]
-    per = f"per {step}" if step else ("per unit" if measure else "per whole share")
-    columns = ([{"key": "feature", "label": "Measure" if measure else "Label"},
+    per = f"per {step}" if step else ("per whole share" if what == "composition" else "per unit")
+    columns = ([{"key": "feature", "label": TESTED_WORD[what]},
                 {"key": "hr", "label": f"Hazard ratio ({per})", "num": True},
                 {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True}]
                + ([] if not derive else [{"key": "hr10", "label": "Per 10 points of share", "num": True},
