@@ -2046,6 +2046,26 @@ def compare_order(path, label, *, by_p=False) -> tuple:
         any(str(r.get("effect_group") or "nan") != "nan" for r in records)
 
 
+def compare_tests(path, label) -> dict | None:
+    """The adjusted p of each test of a comparison, for its plots: `{baseline, omnibus, rows: {feature: {group: p}}}`.
+    `omnibus`: one test across every group per feature, so one p, under the group its difference is of. None when
+    each level of a column was tested on its own (one feature then has several)."""
+    try:
+        records, params = _stat_records(path, label)
+    except (KeyError, OSError):
+        return None
+    if not records or "pval_adj" not in records[0] or "stratum" in records[0]:
+        return None
+    omnibus = any(str(r.get("effect_group") or "nan") != "nan" for r in records)
+    baseline = str(params.get("reference") or "") or next(
+        (str(r["effect_reference"]) for r in records if r.get("effect_reference")), "")
+    rows = {}
+    for r in records:
+        group = str(r.get("effect_group") if omnibus else r.get("group") or "")
+        rows.setdefault(r["feature"], {})[group] = _finite_num(r.get("pval_adj"))
+    return {"baseline": baseline, "omnibus": omnibus, "rows": rows}
+
+
 def mixed_order(path, label) -> list:
     """Mixed model's features in its headline's order: the lowest adjusted p, then the largest effect."""
     try:

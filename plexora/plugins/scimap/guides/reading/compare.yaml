@@ -45,11 +45,11 @@ views:
     - see: A row that deepens from group to group.
       may_mean: A change that goes with the order of the groups.
       or: The order of the columns, when the groups have none of their own.
-    - see: A strong color with no dot or star.
+    - see: A strong color with a high adjusted p.
       may_mean: A large difference these samples cannot confirm.
       or: One sample drives it (check the Samples view).
-    cannot_conclude: Which group differs, from a star alone; a difference between two groups that are not the baseline.
-    mistakes: Reading a star after a name as every group differing; reading a grey square as no difference.
+    cannot_conclude: Which group differs, from one p for a whole row; a difference between two groups that are not the baseline.
+    mistakes: Reading the p beside a row as every group differing; reading a grey square as no difference.
     next: 'Choose a baseline under **Against** to test each group on its own; then the Samples view.'
   volcano:
     question: Which features differ most, and how sure is the test of each?

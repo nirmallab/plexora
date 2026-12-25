@@ -2,7 +2,8 @@
 
 SCIMAP Pro draws both (`pl.compareGroups`): a forest, and the samples behind one feature. What changes here is how
 they read: which way is which on the axis, dots large enough to see, a line at each group's median, percent for a
-share. No number is changed. `spec["compare"]` (`describe`) carries the words; `resultpairs` has a pair's own.
+share, and the adjusted p of each test as Abundance writes it: over a bracket, beside a row, in a square. No number is
+changed. `spec["compare"]` (`describe`) carries the words; `resultpairs` has a pair's own.
 """
 from __future__ import annotations
 
@@ -22,9 +23,21 @@ ROW_CHARS = 44
 ONE_LINE = 26
 #: Half the width of a median's line, of a group's width.
 HALF = 0.22
+#: A p below ALPHA, and one that is not.
+ALPHA, PASSES, NOT = 0.05, "#1d2939", "#667085"
+#: Up to this many groups against a baseline, a bracket each; more, and each p stands over its own group.
+MAX_BRACKETS = 3
+#: By group writes each p in its square up to this many groups; more, and a dot marks the ones that pass.
+MAX_WRITTEN = 6
+#: The narrowest square of a file a p is written in, pt.
+WRITTEN_PT = 18
+#: The maths letters nearest the figure's own font.
+MATH = "stixsans"
+#: The room of the forest's p column and of By group's, px.
+P_COLUMN = 58
 
 
-def describe(c, kind) -> dict:
+def describe(c, kind, feature=None) -> dict:
     """`{kind, ends, baseline, value, share, zero, order}`: the two ends of the effect axis (`(less, more)`, None with three or more
     groups, where a row's group varies), and the samples axis: its title, whether it is a share, its zero line; and the
     features in the headline's order."""
@@ -36,6 +49,14 @@ def describe(c, kind) -> dict:
         ends = (f"← {low} in {short(group)}", f"{high} in {short(group)} →")
     out = {"kind": kind, "ends": ends, "baseline": short(c.baseline) if c.baseline else None, "share": c.what == "composition", "zero": None, "value": None,
            "order": [str(f) for f in c.features]}
+    tests = getattr(c, "tests", None)
+    out["tested"] = not getattr(c, "hand", False)
+    if tests and kind == "samples":
+        rows = tests["rows"]
+        name = str(feature) if feature is not None else next(iter(c.pair_keys or c.features), None)
+        out["tests"] = {**tests, "rows": None, "by": rows.get(name) or {}}
+    elif tests and kind == "groups":
+        out["tests"] = tests
     if c.what == "composition":
         out["value"] = "Share of cells"
     elif c.what == "expression":
@@ -88,6 +109,68 @@ def _text(axis):
     return title.get("text") if isinstance(title, dict) else title
 
 
+# -- the adjusted p ----------------------------------------------------------
+
+
+def p_said(p) -> str:
+    """The p in few digits, never rounded onto the other side of 0.05: 0.0035, 0.046, 0.65, < 0.0001."""
+    from plexora.plugins.scimap.server import headlines
+
+    if p is None or not 0.01 <= p < 0.1:
+        return headlines.p_text(p)
+    said = f"{p:.3f}"
+    return (said if (float(said) < ALPHA) == (p < ALPHA) else f"{p:.5f}").rstrip("0")
+
+
+def p_label(p, file=False) -> str:
+    said = p_said(p)
+    name = r"$\mathit{p}_{\mathrm{adj}}$" if file else "<i>p</i><sub>adj</sub>"
+    if not file:
+        said = said.replace("<", "&lt;")
+    return f"{name} {said}" if p_said(p).startswith("<") else f"{name} = {said}"
+
+
+def _low(p) -> bool:
+    return p is not None and p < ALPHA
+
+
+def tested_pairs(tests, groups) -> dict:
+    """What a Samples plot of these `groups` says of its test: `brackets`, `[(from, to, level, p)]` by the groups'
+    places, the short ones lowest; `over`, `{place: p}`, with too many for brackets; `all`, one test's p."""
+    out = {"brackets": [], "over": {}, "all": None}
+    by, spots = (tests or {}).get("by") or {}, {str(g): i for i, g in enumerate(groups)}
+    if not by or len(groups) < 2:
+        return out
+    if len(groups) == 2:
+        p = next(iter(by.values()))
+        return {**out, "brackets": [(0, 1, 0, p)]} if p is not None else out
+    if tests.get("omnibus"):
+        return {**out, "all": next(iter(by.values()))}
+    base = spots.get(str(tests.get("baseline")))
+    pairs = sorted(((spots[g], p) for g, p in by.items() if g in spots and p is not None and spots[g] != base),
+                   key=lambda v: (abs(v[0] - (base or 0)), v[0]))
+    if base is None or len(pairs) > MAX_BRACKETS:
+        return {**out, "over": dict(pairs)}
+    placed = []
+    for place, p in pairs:
+        low, high = sorted((base, place))
+        level = 0
+        while any(at == level and low < b and a < high for at, a, b in placed):
+            level += 1
+        placed.append((level, low, high))
+        out["brackets"].append((low, high, level, p))
+    return out
+
+
+def _roof(low, high, drawn) -> dict:
+    """Where a Samples plot's brackets stand over its values: `{base, step, tick, top, bottom}` in the axis' units."""
+    span = (high - low) or abs(high) or 1.0
+    levels = max([b[2] + 1 for b in drawn["brackets"]] or [1 if drawn["over"] else 0])
+    base, step = high + 0.08 * span, 0.13 * span
+    return {"base": base, "step": step, "tick": 0.022 * span, "bottom": low - 0.05 * span,
+            "top": base + levels * step if levels else high + 0.06 * span}
+
+
 # -- the page ----------------------------------------------------------------
 
 
@@ -115,7 +198,7 @@ def _put(layout, name, text) -> None:
 def _forest(data, layout, compare, pairs) -> None:
     from plexora.plugins.scimap.server import figures
 
-    given, rows, said = _text(layout.get("xaxis")), [], {}
+    given, rows, said, beside = _text(layout.get("xaxis")), [], {}, []
     for trace in data:
         marker = trace.get("marker") or {}
         if trace.get("type") != "scatter" or not trace.get("error_x"):
@@ -128,10 +211,11 @@ def _forest(data, layout, compare, pairs) -> None:
         names = [str(v) for v in figures._decode(trace.get("y"))]  # noqa: SLF001
         arms = _arms(trace)
         if arms:
-            # Three or more groups: a row is one feature in one group, and its name says which.
+            # Three or more groups, or a test in each level of a column: a row's name says which it is.
             said.update({f"{n} in {a}": (n, a) for n, a in zip(names, arms)})
             names = [f"{n} in {a}" for n, a in zip(names, arms)]
             trace["y"] = names
+        beside += zip(names, _hovered_p(trace))
         rows += [v for v in names if v not in rows]
     narrow = max((len(r) for r in rows), default=0) > ONE_LINE
     title = effect_axis(given, compare, pairs, line="<br>" if narrow else None)
@@ -151,17 +235,55 @@ def _forest(data, layout, compare, pairs) -> None:
                                         f"{short(said[v][1])}</span>" if v in said else short(v, ROW_CHARS)
                                         for v in rows]}
         layout["height"] = int(max(200, min(900, 24 * len(rows) + 76)))
+    if compare.get("tested") and beside and len(dict(beside)) == len(beside):
+        # By its place, never its name: plotly reads the name "4" as the fifth row.
+        _p_column(layout, [(rows.index(row), p) for row, p in beside])
+
+
+def _hovered_p(trace) -> list:
+    """The adjusted p of each point, from the hover SCIMAP Pro gives it; the hover then says it as the page does."""
+    template = str(trace.get("hovertemplate"))
+    found, rows = re.search(r"FDR[^:<]*: %\{customdata\[(\d+)\]\}", template), trace.get("customdata")
+    trace["hovertemplate"] = re.sub(r"\bFDR\b", "Adjusted p", template)
+    if not found or not isinstance(rows, list):
+        return []
+
+    def number(value):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+    at = int(found.group(1))
+    return [[number(v[at]) for v in row] if row and isinstance(row[0], list) else number(row[at]) for row in rows]
+
+
+def _p_column(layout, beside) -> None:
+    """Each row's adjusted p at the right of the plot, under one heading. `beside`: `(place, p)`."""
+    side = {"xref": "paper", "x": 1, "xanchor": "left", "xshift": 10, "showarrow": False, "align": "left"}
+    notes = list(layout.get("annotations") or [])
+    notes.append({**side, "text": "<i>p</i><sub>adj</sub>", "yref": "paper", "y": 1, "yanchor": "bottom",
+                  "font": {"size": 11, "color": NOT}})
+    notes += [{**side, "text": p_said(p).replace("<", "&lt;"), "yref": "y", "y": row, "yanchor": "middle",
+               "font": {"size": 11, "color": PASSES if _low(p) else NOT}} for row, p in beside]
+    layout["annotations"] = notes
+    margin = layout.get("margin") or {}
+    layout["margin"] = {**margin, "r": max(P_COLUMN, margin.get("r") or 0), "t": max(20, margin.get("t") or 0)}
+    layout["height"] = int(layout.get("height") or 0) + 14 if layout.get("height") else None
 
 
 def _arms(trace) -> list:
-    """The group each point of a forest is of, from the hover SCIMAP Pro gives it with three or more groups
-    ("comparison: C", or "effect between: C vs A")."""
-    found = re.search(r"(comparison|effect between): %\{customdata\[(\d+)\]\}", str(trace.get("hovertemplate")))
-    rows = trace.get("customdata")
-    if not found or not isinstance(rows, list):
+    """What each point of a forest is of besides its feature, from the hover SCIMAP Pro gives it: its group with
+    three or more ("comparison: C", or "effect between: C vs A"), its level when each was tested on its own."""
+    template, rows = str(trace.get("hovertemplate")), trace.get("customdata")
+    if not isinstance(rows, list):
         return []
-    said = [str(row[int(found.group(2))]) for row in rows]
-    return [v.rsplit(" vs ", 1)[0] for v in said] if found.group(1) != "comparison" else said
+    parts = []
+    for name in ("comparison", "effect between", "stratum"):
+        found = re.search(name + r": %\{customdata\[(\d+)\]\}", template)
+        if found and not (name == "effect between" and parts):
+            said = [str(row[int(found.group(1))]) for row in rows]
+            parts.append([v.rsplit(" vs ", 1)[0] for v in said] if name == "effect between" else said)
+    return [" · ".join(v) for v in zip(*parts)]
 
 
 def _effect_name(compare, pairs, line) -> str:
@@ -193,6 +315,35 @@ def _groups(data, layout, compare, pairs) -> None:
                         "yanchor": "bottom"}
     # Tall enough for the color bar's title beside a few rows.
     layout["height"] = max(int(layout.get("height") or 0), 300)
+    ps, tests = _hovered_p(main), compare.get("tests")
+    if not tests or not ps:
+        return
+    if tests["omnibus"]:
+        # One test a row: its p beside the row, and no star to look up.
+        layout["yaxis"]["ticktext"] = [v[:-2] if v.endswith(" *") else v for v in layout["yaxis"]["ticktext"]]
+        _p_column(layout, [(i, next((p for p in line if p is not None), None)) for i, line in enumerate(ps)])
+        bar["xpad"] = P_COLUMN
+        layout["margin"]["r"] = 6
+        data[:] = [t for t in data if t is main or not _is_key(t)]
+    elif len(columns) <= MAX_WRITTEN:
+        main["text"] = [["" if p is None else f"<b>{_plain(p)}</b>" if _low(p) else _plain(p) for p in line]
+                        for line in ps]
+        main["texttemplate"], main["textfont"] = "%{text}", {"size": 11}
+        data[:] = [t for t in data if t is main or not _is_key(t)]
+        layout["annotations"] = [*(layout.get("annotations") or []), {
+            "text": f"In each square: <i>p</i><sub>adj</sub> against {compare.get('baseline')}, <b>bold</b> below {ALPHA:g}",
+            "xref": "paper", "yref": "paper", "x": 0, "y": 1, "xanchor": "left", "yanchor": "bottom",
+            "showarrow": False, "font": {"size": 11, "color": NOT}}]
+        layout["margin"] = {**(layout.get("margin") or {}), "t": 22}
+
+
+def _plain(p) -> str:
+    return p_said(p).replace("<", "&lt;")
+
+
+def _is_key(trace) -> bool:
+    """The dots or the star of what passes, said by the p itself once it is written."""
+    return trace.get("type") == "scatter" and "Adjusted p" in str(trace.get("name"))
 
 
 def _plain_key(text) -> str:
@@ -206,7 +357,7 @@ def _samples(data, layout, compare) -> None:
     from plexora.plugins.scimap.server import figures
 
     shapes = list(layout.get("shapes") or [])
-    names, labels = [], []
+    names, labels, ends = [], [], []
     for trace in data:
         if trace.get("type") != "box":
             continue
@@ -221,8 +372,10 @@ def _samples(data, layout, compare) -> None:
         names.append(group)
         labels.append(f"{short(group)}<br>n = {len(values)}")
         if len(values):
+            # A group is placed by its number: plotly reads the name "1" as the second group.
+            ends += [float(values.min()), float(values.max())]
             middle = float(np.median(values))
-            shapes.append({"type": "line", "xref": "x", "yref": "y", "x0": group, "x1": group, "y0": middle,
+            shapes.append({"type": "line", "xref": "x", "yref": "y", "x0": len(names) - 1, "x1": len(names) - 1, "y0": middle,
                            "y1": middle, "x0shift": -HALF, "x1shift": HALF, "line": {"color": MEDIAN, "width": 2.5}})
     if not names:
         return
@@ -244,6 +397,46 @@ def _samples(data, layout, compare) -> None:
         layout["yaxis"]["rangemode"] = "tozero"
     if compare["share"]:
         layout["yaxis"]["tickformat"] = ".2~%"
+    if ends:
+        _brackets(layout, names, compare, ends)
+
+
+def _brackets(layout, names, compare, ends) -> None:
+    """The adjusted p over the groups it compares, as Abundance draws it."""
+    drawn = tested_pairs(compare.get("tests"), names)
+    notes = list(layout.get("annotations") or [])
+    if drawn["all"] is not None:
+        notes.append(_corner(f"All {len(names)} groups: {p_label(drawn['all'])}", drawn["all"]))
+    if drawn["over"]:
+        notes.append(_corner(f"<i>p</i><sub>adj</sub> against {short(compare['tests']['baseline'])}"))
+    if drawn["all"] is not None or drawn["over"]:
+        layout["margin"] = {**(layout.get("margin") or {}), "t": 24}
+    if drawn["brackets"] or drawn["over"]:
+        fixed = compare["share"] or compare.get("zero")
+        at = _roof(min(ends + [0.0]) if fixed else min(ends), max(ends + [0.0]) if fixed else max(ends), drawn)
+        for a, b, level, p in drawn["brackets"]:
+            y = at["base"] + level * at["step"]
+            line = {"type": "line", "xref": "x", "yref": "y", "line": {"color": NOT, "width": 1}}
+            left, right = {"x0": a, "x0shift": 0.03}, {"x0": b, "x0shift": -0.03}
+            layout["shapes"] += [{**line, **left, "x1": b, "x1shift": -0.03, "y0": y, "y1": y}] + [
+                {**line, **side, "x1": side["x0"], "x1shift": side["x0shift"], "y0": y - at["tick"], "y1": y}
+                for side in (left, right)]
+            notes.append({"text": p_label(p), "xref": "x", "yref": "y", "x": (a + b) / 2, "y": y, "yanchor": "bottom",
+                          "showarrow": False, "font": {"size": 11, "color": PASSES if _low(p) else NOT}})
+        notes += [{"text": _plain(p), "xref": "x", "yref": "y", "x": i, "y": at["base"], "yanchor": "bottom",
+                   "showarrow": False, "font": {"size": 11, "color": PASSES if _low(p) else NOT}}
+                  for i, p in drawn["over"].items()]
+        axis = layout["yaxis"]
+        axis.pop("rangemode", None)
+        axis.update(range=[at["bottom"], at["top"]], autorange=False)
+        if compare["share"] and at["top"] > 1:
+            axis.update(tickmode="array", tickvals=[0, 0.25, 0.5, 0.75, 1])  # no share is above 100%
+    layout["annotations"] = notes
+
+
+def _corner(text, p=None) -> dict:
+    return {"text": text, "xref": "paper", "yref": "paper", "x": 1, "y": 1, "xanchor": "right", "yanchor": "bottom",
+            "showarrow": False, "font": {"size": 11, "color": PASSES if _low(p) else NOT}}
 
 
 # -- the download ------------------------------------------------------------
@@ -280,6 +473,15 @@ def _forest_file(figure, axes, compare, pairs) -> None:
     from matplotlib.collections import LineCollection, PathCollection
     from matplotlib.colors import to_hex
 
+    from matplotlib.text import Text
+
+    for artist in figure.findobj(Text):
+        found = re.match(r"\s*FDR (\S+)(\s+)?", artist.get_text())
+        if found:
+            rest = artist.get_text()[found.end():]
+            artist.set_math_fontfamily(MATH)
+            said = p_label(_float(found.group(1)), file=True) + ("   " if rest else "") if compare.get("tested") else ""
+            artist.set_text(said + rest)
     left = list(compare.get("rows") or [])
     grown = 0.0
     for axis in axes:
@@ -334,12 +536,71 @@ def _groups_file(figure, axes, compare, pairs) -> None:
     for legend in figure.legends:
         for text in legend.get_texts():
             text.set_text(_plain_key(text.get_text()))
-    _widen(figure, _name_rows(main, rows, pairs))
+    grown = _name_rows(main, rows, pairs)
+    tests = compare.get("tests")
+    if tests:
+        grown += _groups_p(figure, main, rows, tests, compare)
+    _widen(figure, grown)
+
+
+def _groups_p(figure, axis, rows, tests, compare) -> float:
+    """By group's adjusted p in the file; the inches a column of them takes."""
+    size = axis.get_yticklabels()[0].get_fontsize() if len(axis.get_yticks()) else 6
+    lines = [tests["rows"].get(str(r)) or {} for r in rows]
+    if tests["omnibus"]:
+        return 0.0  # the star after the name, and the forest beside it, say it
+    columns = [_group(t.get_text(), {g for line in lines for g in line}) for t in axis.get_xticklabels()]
+    wide = axis.get_position().width * figure.get_size_inches()[0] * 72 / max(1, len(columns))
+    if len(columns) > MAX_WRITTEN or not all(columns) or wide < WRITTEN_PT:
+        return 0.0  # the dots stay
+    for line in axis.lines:
+        line.set_visible(False)
+    colors = axis.images[0]
+    for r, line in enumerate(lines):
+        for c, group in enumerate(columns):
+            p = line.get(group)
+            if p is None:
+                continue
+            red, green, blue, _a = colors.cmap(colors.norm(axis.images[0].get_array()[r, c]))
+            dark = 0.299 * red + 0.587 * green + 0.114 * blue < 0.55
+            axis.text(c, r, p_said(p), ha="center", va="center", fontsize=min(size, 5.5),
+                      fontfamily=axis.yaxis.label.get_fontfamily(),
+                      fontweight="bold" if _low(p) else "normal", color="white" if dark else PASSES)
+    for legend in figure.legends:
+        for mark, text in zip(legend.legend_handles, legend.get_texts()):
+            if "Adjusted p" in text.get_text():
+                mark.set_visible(False)
+                text.set_math_fontfamily(MATH)
+                text.set_text(f"In each square: {p_name()} against {compare.get('baseline')}, bold below {ALPHA:g}")
+    return 0.0
+
+
+def p_name() -> str:
+    return r"$\mathit{p}_{\mathrm{adj}}$"
+
+
+def _group(label, groups):
+    """The group an axis label names: SCIMAP Pro cuts the middle out of a long one and writes its n under it."""
+    said = str(label).split("\n(n=")[0].replace("\n", " ").strip()
+    if said in groups:
+        return said
+    head, cut, tail = said.partition("…")
+    found = [g for g in groups if cut and g.startswith(head.strip()) and g.endswith(tail.strip())]
+    return found[0] if len(found) == 1 else None
+
+
+def _float(text):
+    try:
+        return float(text)
+    except ValueError:
+        return None
 
 
 def _samples_file(axis, compare) -> None:
     from matplotlib.collections import PathCollection
-    from matplotlib.ticker import FuncFormatter
+    from matplotlib.ticker import FixedLocator, FuncFormatter
+
+    values = [float(v) for a in axis.collections if isinstance(a, PathCollection) for v in a.get_offsets()[:, 1]]
 
     for artist in axis.collections:
         if isinstance(artist, PathCollection):
@@ -366,4 +627,34 @@ def _samples_file(axis, compare) -> None:
     if compare.get("zero"):
         axis.axhline(0, color="#8a93a1", linewidth=0.7, linestyle="--", zorder=1)
         axis.annotate(compare["zero"], (1, 0), xycoords=("axes fraction", "data"), xytext=(-2, 2),
-                      textcoords="offset points", ha="right", va="bottom", fontsize=6, color="#6b7689")
+                      textcoords="offset points", ha="right", va="bottom", fontsize=6, color="#6b7689",
+                      fontfamily=axis.yaxis.label.get_fontfamily())
+    # SCIMAP Pro's own line over the plot is the first group's test alone; the brackets say each.
+    axis.set_title("")
+    tests = compare.get("tests") or {}
+    known = {*(tests.get("by") or {}), str(tests.get("baseline"))}
+    names = [_group(t.get_text(), known) or t.get_text() for t in axis.get_xticklabels()]
+    drawn = tested_pairs(tests, names)
+    look = {"fontsize": 6, "fontfamily": axis.yaxis.label.get_fontfamily(), "math_fontfamily": MATH}
+    text = {"ha": "center", "va": "bottom", **look}
+
+    def color(p):
+        return PASSES if _low(p) else NOT
+    if drawn["all"] is not None:
+        axis.set_title(f"All {len(names)} groups: {p_label(drawn['all'], file=True)}", **look, color=color(drawn["all"]))
+    if drawn["over"]:
+        axis.set_title(f"{p_name()} against {short(tests['baseline'])}", **look, color=NOT)
+    if not values or not (drawn["brackets"] or drawn["over"]):
+        return
+    fixed = compare["share"] or compare.get("zero")
+    at = _roof(min(values + [0.0]) if fixed else min(values), max(values + [0.0]) if fixed else max(values), drawn)
+    for a, b, level, p in drawn["brackets"]:
+        y = at["base"] + level * at["step"]
+        axis.plot([a + 0.03, a + 0.03, b - 0.03, b - 0.03], [y - at["tick"], y, y, y - at["tick"]], color=NOT,
+                  linewidth=0.7, clip_on=False)
+        axis.text((a + b) / 2, y, p_label(p, file=True), color=color(p), **text)
+    for i, p in drawn["over"].items():
+        axis.text(i, at["base"], p_said(p), color=color(p), **text)
+    axis.set_ylim(at["bottom"], at["top"])
+    if compare["share"] and at["top"] > 1:
+        axis.yaxis.set_major_locator(FixedLocator([0, 0.25, 0.5, 0.75, 1]))

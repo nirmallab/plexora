@@ -4650,6 +4650,8 @@ def _figure_inputs(notebook_id, cell_id):
     edit = edits.edit_of(document, cell, work)
     effective = dict(edits.effective(run.get("effective") or {}, edit, work=work))
     display = {"color": _umap_color(cell, document, work)} if cell["tool"] == "umap" else {}
+    if results.hand_used(effective, hand_drawn(document)):
+        work = {**work, "_hand": True}  # a comparison of labels drawn by hand shows no p, as its table
     if edits.shown(edit):
         # v1-edit: its plots are kept apart from the step's own (the figure keys read `display`).
         display["edited"] = edit["run_id"]

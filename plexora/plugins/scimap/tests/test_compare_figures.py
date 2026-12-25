@@ -5,6 +5,8 @@
 - A sample's dot is large, each group has a median line, a share reads in percent, a pair against chance.
 - A forest's dots show whether they pass or not, its rows are named whole and never read as numbers.
 - With two groups the axis says which way is which.
+- Each test's adjusted p is on the plot, as Abundance writes it: over a bracket, beside a row, in a square; placed by
+  number, since plotly reads a neighborhood named "4" as the fifth row.
 """
 import anndata as ad
 import numpy as np
@@ -72,9 +74,10 @@ def test_a_samples_plot_shows_every_dot_and_the_median(ran, table):
     assert len(boxes) == 2 and all(t["marker"]["size"] == comparefigs.SAMPLE_DOT for t in boxes)
     assert all("%{text}" in t["hovertemplate"] and "%{y:.1%}" in t["hovertemplate"] for t in boxes)
     assert sorted(boxes[0]["text"]) == IMAGES[:4]
-    medians = [s for s in fig["layout"]["shapes"] if s["x0"] == s["x1"]]
+    medians = [s for s in fig["layout"]["shapes"] if s["line"]["color"] == comparefigs.MEDIAN]
+    assert [line["x0"] for line in medians] == [0, 1]
     for trace, line in zip(boxes, medians):
-        assert line["x0"] == trace["name"] and line["y0"] == pytest.approx(np.median(figures._decode(trace["y"])))
+        assert line["y0"] == pytest.approx(np.median(figures._decode(trace["y"])))
     assert fig["layout"]["yaxis"]["tickformat"].endswith("%")
     assert fig["layout"]["yaxis"]["title"]["text"] == "Share of cells"
 
@@ -206,10 +209,14 @@ def test_by_group_opens_first_with_three_groups(staged, monkeypatch, reference):
     main = next(t for t in data if t["type"] == "heatmap" and t.get("hovertemplate"))
     assert set(layout["xaxis"]["ticktext"]) == set(STAGES) - {reference or "Adenoma"}
     assert main["colorbar"]["title"]["text"] == f"Log2 share ratio<br>against {reference or 'Adenoma'}"
-    keys = " ".join(str(t.get("name")) for t in data)
-    assert "Adjusted p" in keys and "FDR" not in keys
-    starred = [t for t in layout["yaxis"]["ticktext"] if t.endswith(" *")]
-    assert bool(starred) == (reference is None)
+    assert not any("Adjusted p" in str(t.get("name")) for t in data)
+    assert "FDR" not in str(data) and "Adjusted p" in main["hovertemplate"]
+    said = " ".join(a["text"] for a in layout["annotations"])
+    if reference:                                       # one p a square
+        assert "In each square" in said and "against Normal" in said and main["texttemplate"] == "%{text}"
+        assert sum(t != "" for line in main["text"] for t in line) == 8
+    else:                                               # one p a row, so no star to look up
+        assert sum(a["yref"] == "y" for a in layout["annotations"]) == 4 and not any(t.endswith("*") for t in layout["yaxis"]["ticktext"])
     blob, _name = figures.export("compare", eff, staged, work, "groups", "svg", view="groups")
     assert "against " in blob.decode("utf-8", "ignore")
 
@@ -218,3 +225,90 @@ def test_two_groups_have_no_by_group(ran):
     eff, work, _body = ran
     c = views.context("compare", eff, work)
     assert "groups" not in [v.id for v in views.offered("compare", c)] and c.versus == "trt"
+
+
+# -- the adjusted p on the plots -------------------------------------------------
+
+
+def _forest_p(layout):
+    """`{feature: p as drawn}` of a page's forest, each found by the row it stands on."""
+    rows = layout["yaxis"]["categoryarray"]
+    return {rows[a["y"]]: a["text"] for a in layout["annotations"] if a["yref"] == "y"}
+
+
+def test_a_forest_writes_each_rows_own_p(ran, table):
+    eff, work, _body = ran
+    layout = figures.draw("compare", eff, table, work, "forest", {})["figure"]["layout"]
+    stored = results.compare_tests(table, eff["label"])
+    wanted = {f: comparefigs.p_said(by["trt"]).replace("<", "&lt;") for f, by in stored["rows"].items()}
+    assert _forest_p(layout) == wanted and len(set(wanted.values())) > 1 and layout["margin"]["r"] >= 50
+
+
+def test_two_groups_get_one_bracket_over_their_dots(ran, table):
+    eff, work, _body = ran
+    drawn = figures.draw("compare", eff, table, work, "samples", {})
+    layout = drawn["figure"]["layout"]
+    assert "8 replicates" in drawn["note"] and "FDR" not in drawn["note"] and "p =" not in drawn["note"]
+    label = next(a for a in layout["annotations"] if "adj" in a["text"])
+    p = results.compare_tests(table, eff["label"])["rows"][views.context("compare", eff, work).features[0]]["trt"]
+    assert label["text"] == comparefigs.p_label(p) and label["x"] == 0.5
+    top = next(s for s in layout["shapes"] if s["y0"] == s["y1"] == label["y"])
+    assert (top["x0"], top["x1"]) == (0, 1) and layout["yaxis"]["range"][1] > label["y"]
+
+
+@pytest.mark.parametrize("groups, brackets, over", [(3, 2, 0), (4, 3, 0), (6, 0, 5)])
+def test_every_group_against_the_baseline(groups, brackets, over):
+    names = [f"g{i}" for i in range(groups)]
+    tests = {"baseline": "g1", "omnibus": False, "by": {n: 0.01 * (i + 1) for i, n in enumerate(names) if n != "g1"}}
+    drawn = comparefigs.tested_pairs(tests, names)
+    assert len(drawn["brackets"]) == brackets and len(drawn["over"]) == over and drawn["all"] is None
+    for level in {b[2] for b in drawn["brackets"]}:     # none through another
+        spans = sorted(b[:2] for b in drawn["brackets"] if b[2] == level)
+        assert all(a[1] <= b[0] for a, b in zip(spans, spans[1:]))
+
+
+def test_one_test_of_every_group_is_not_a_bracket():
+    tests = {"baseline": "a", "omnibus": True, "by": {"c": 0.004}}
+    drawn = comparefigs.tested_pairs(tests, ["a", "b", "c"])
+    assert drawn == {"brackets": [], "over": {}, "all": 0.004}
+
+
+def test_a_p_never_rounds_across_the_line():
+    assert [comparefigs.p_said(p) for p in (0.0463, 0.04996, 0.0501, 0.0035, 0.651, 0.00001)] == \
+        ["0.046", "0.04996", "0.05", "0.0035", "0.65", "< 0.0001"]
+    assert comparefigs.p_label(0.00001) == "<i>p</i><sub>adj</sub> &lt; 0.0001"
+
+
+def test_groups_named_by_numbers_keep_their_own_median():
+    """A group named "1" is not the second one: its line stood under another group's dots."""
+    data = [{"type": "box", "name": n, "y": v} for n, v in (("2", [5.0, 5.0]), ("0", [1.0, 1.0]), ("1", [3.0, 3.0]))]
+    layout = {}
+    comparefigs.restyle(data, layout, {"compare": {"kind": "samples", "share": False, "value": "Mean", "tests": None}})
+    assert [(s["x0"], s["y0"]) for s in layout["shapes"]] == [(0, 5.0), (1, 1.0), (2, 3.0)]
+
+
+def test_labels_drawn_by_hand_show_no_p(ran, table):
+    eff, work, _body = ran
+    work = {**work, "_hand": True}
+    for view in ("forest", "samples"):
+        layout = figures.draw("compare", eff, table, work, view, {})["figure"]["layout"]
+        assert not any("adj" in a["text"] for a in layout.get("annotations") or [])
+        blob, _name = figures.export("compare", eff, table, work, view, "svg", view=view)
+        assert "FDR" not in blob.decode("utf-8", "ignore")
+
+
+def test_a_cut_label_finds_its_group():
+    groups = {"Healthy donor - adjacent", "Invasive carcinoma - stage II", "Tumor"}
+    assert comparefigs._group("Healthy donor …djacent\n(n=6)", groups) == "Healthy donor - adjacent"
+    assert comparefigs._group("Tumor\n(n=6)", groups) == "Tumor" and comparefigs._group("Other", groups) is None
+
+
+def test_each_level_of_an_adjusted_test_has_its_own_row():
+    """Adjusted for site: a feature's two tests lay on one row, with nothing to say which was which."""
+    data = [{"type": "scatter", "x": [1, 2], "y": ["B cell", "B cell"], "error_x": {"array": [1, 1]}, "marker": {},
+             "hovertemplate": "<b>%{y}</b><br>stratum: %{customdata[0]}<br>FDR: %{customdata[1]}<br>",
+             "customdata": [["left", "0.2"], ["right", "0.01"]]}]
+    layout = {"height": 300}
+    comparefigs.restyle(data, layout, {"compare": {"kind": "forest", "ends": None, "share": True, "tested": True}})
+    assert _forest_p(layout) == {"B cell in left": "0.2", "B cell in right": "0.01"}
+    assert all("<span" in t for t in layout["yaxis"]["ticktext"])

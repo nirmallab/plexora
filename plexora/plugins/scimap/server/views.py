@@ -217,6 +217,10 @@ class Ctx:
     #: heatmap can be shown (three or more groups, not adjusted for a column, a SCIMAP Pro that draws it).
     baseline: str | None = None
     one_test: bool = False
+    #: The adjusted p of each test, for the comparison's plots (`results.compare_tests`); None: none may be read.
+    tests: dict | None = None
+    #: Compares labels drawn by hand: described, so its plots show no p.
+    hand: bool = False
     by_group: bool = False
     #: An image is linked to these cells (a Plexora project the notebook holds): an Image overlay can be shown.
     linked: bool = False
@@ -512,6 +516,9 @@ def _read_compared(c, eff, work) -> None:
     shown, k = eff.get("display") or {}, eff.get("kwargs") or {}
     ref, order = str(k.get("reference") or ""), []
     if work.get("path") and c.label:
+        # Labels drawn by hand are described, never tested: no p on their plots, as in their table.
+        c.hand = bool(work.get("_hand"))
+        c.tests = None if c.hand else results.compare_tests(work["path"], c.label)
         try:
             if c.tool == "mixed_model":
                 order = results.mixed_order(work["path"], c.label)
@@ -2814,7 +2821,7 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         # The words and marks of a comparison's plots, on the page and in the file (`comparefigs`).
         from plexora.plugins.scimap.server import comparefigs
 
-        out["compare"] = comparefigs.describe(c, kwargs.get("kind"))
+        out["compare"] = comparefigs.describe(c, kwargs.get("kind"), kwargs.get("feature"))
     if c.pairs:
         out["pairs"] = {**c.pairs, "axis": resultpairs.axis(c.pairs, c.pairs.get("group"), c.unit)}
     if c.group and c.names.get(c.group):
