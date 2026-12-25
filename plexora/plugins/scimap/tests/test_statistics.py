@@ -375,6 +375,12 @@ def test_survival_headline_reads_the_step_scimappro_fitted():
     said = headlines.text(made["headline"])
     assert "hazard ratio 1.40 per 10 percentage points, 95% interval 1.10 to 1.80" in said
     assert made["contract"]["per"] == "10 percentage points"
+    # Per SD, however the SCIMAP Pro wrote a share's.
+    for step in ("1 SD (3.2 percentage points)", "1 SD (0.032)"):
+        said = headlines.text(headlines.survival([{**rows[0], "perUnit": step}], {"nSamples": 40, "nEvents": 25},
+                                                 column="ct")["headline"])
+        assert "hazard ratio 1.40 per SD (3.2 points of share), 95%" in said
+    assert headlines.step_words("1 SD (0.43)") == "SD (0.43)"
     # An older SCIMAP Pro: per whole share, rescaled here.
     old = headlines.text(headlines.survival([{**rows[0], "per": None, "perUnit": None, "hazardRatio": 1.4 ** 10,
                                               "ci_low": 1.1 ** 10, "ci_high": 1.8 ** 10}],
@@ -433,16 +439,16 @@ def test_survival_runs_with_hazard_ratios_curves_and_a_plain_headline(world, coh
     body = results.summarize("survival", eff, cohort, work)
     said = headlines.text(body["headline"])
     assert " goes with a " in body["headline"]["strong"] and "risk of the event" in body["headline"]["strong"]
-    assert ("per 10 points of share" in said or "per 10 percentage points" in said)
+    assert "per 10 points of share" in said or ("per SD (" in said and "points of share)" in said)
     assert "12 images," in said and " events" in said
     assert body["unit"]["text"] == "12 images, each counted once."
     labels = [c["label"] for c in body["table"]["columns"]]
     from plexora.plugins.scimap.server import install
 
     if install.supports("hazard_per"):
-        # SCIMAP Pro fits per 10 points of share and says so; no derived columns beside it.
-        assert eff["kwargs"]["hazardPer"] == 0.1
-        assert {"Hazard ratio (per 10 percentage points)", "n", "Events"} <= set(labels)
+        # Per SD: 10 points is nothing for a common label and more than any sample holds of a rare one.
+        assert eff["kwargs"]["hazardPer"] == "sd"
+        assert {"Hazard ratio (per SD)", "SD (points of share)", "n", "Events"} <= set(labels)
         assert "Per 10 points of share" not in labels
     else:
         assert "per 10 points of share" in said
@@ -453,8 +459,125 @@ def test_survival_runs_with_hazard_ratios_curves_and_a_plain_headline(world, coh
     for view_id in ("forest", "curve"):
         drawn = figures.draw("survival", eff, cohort, work, view_id)
         assert drawn.get("figure") and not drawn.get("error"), drawn.get("error")
+        assert figures.export("survival", eff, cohort, work, view_id, "svg", view=view_id)[0]
     facts = reading.in_result("survival", "forest", body, mode="imaging")
     assert facts and not reading.jargon_in(facts)
+
+
+def _needs_groups():
+    if not install.supports("sample_groups"):
+        pytest.skip("this SCIMAP Pro takes no sample groups in Survival")
+
+
+SURVIVAL = {"time": "os_months", "event": "dead", "replicate": "imageid"}
+
+
+def test_survival_by_sample_groups_and_adjusted_need_a_newer_pro(world, monkeypatch):
+    supports = install.supports
+    monkeypatch.setattr(install, "supports", lambda feature: feature != "sample_groups" and supports(feature))
+    for extra in ({"what": "group", "group": "response"}, {"source": "ct", "adjust": ["condition"]}):
+        with pytest.raises(ValueError, match="needs a newer SCIMAP Pro"):
+            tools.effective("survival", {**SURVIVAL, **extra}, _work(), {"cells": []}, "c1")
+    # Without them the step is what it was.
+    assert "covariates" not in tools.effective("survival", {**SURVIVAL, "source": "ct"}, _work(), {"cells": []},
+                                               "c1")["kwargs"]
+
+
+def test_survival_draws_a_curve_per_sample_group(world, cohort):
+    _needs_groups()
+    work = _work(cohort)
+    eff = tools.effective("survival", {**SURVIVAL, "what": "group", "group": "response"}, work, {"cells": []}, "c1")
+    k = eff["kwargs"]
+    assert (k["feature"], k["method"]) == ("response", "kaplanMeier") and "hazardPer" not in k
+    # The groups are the curves: no second run split at a median.
+    assert not [s for s in eff.get("after") or () if s["key"] == "cl.survivalAnalysis"]
+    assert "Groups response" in tools.chips("survival", eff, work) and "source" not in eff["inputs"]
+    _run(cohort, eff)
+    body = results.summarize("survival", eff, cohort, work)
+    said = headlines.text(body["headline"])
+    assert "by response" in said and "log-rank p " in said and "4 of 6 in" not in said
+    dead = {g: sum(1 for r in ROWS.values() if r["response"] == g and r["dead"] == "yes") for g in ("NR", "R")}
+    assert [r[:3] for r in body["table"]["rows"]] == [["NR", 6, dead["NR"]], ["R", 6, dead["R"]]]
+    assert f"{dead['NR']} of 6 in NR, {dead['R']} of 6 in R" in said
+    c = views.context("survival", eff, work)
+    assert [v.id for v in views.offered("survival", c)] == ["groups", "table"]
+    assert views.primary("survival", c).id == "groups"
+    drawn = figures.draw("survival", eff, cohort, work, "groups")
+    assert drawn.get("figure") and not drawn.get("error"), drawn.get("error")
+    assert drawn["title"] == "Time without the event, by response"
+    layout = drawn["figure"]["layout"]
+    notes = [a["text"] for a in layout["annotations"]]
+    # One test: its own p, corrected for nothing.
+    assert any("(log-rank)" in t and "adj" not in t for t in notes) and "Still followed" in notes
+    assert layout["yaxis"]["tickformat"] == ".0%"
+    assert figures.export("survival", eff, cohort, work, "groups", "svg", view="groups")[0]
+    facts = reading.in_result("survival", "groups", body, mode="imaging")
+    assert facts and not reading.jargon_in(facts)
+
+
+def test_survival_adjusts_for_words_and_numbers(world, cohort, monkeypatch):
+    _needs_groups()
+    rows = {img: {**row, "age": str(50 + 3 * (i % 5)), "stage": "II" if i % 3 else "III"}
+            for i, (img, row) in enumerate(ROWS.items())}
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
+    world.update(age="samples", stage="samples")
+    work = _work(cohort, rows=rows)
+    work["columns"] += [{"name": n, "kind": "category", "n": len(v), "categories": v} for n, v in
+                        (("age", sorted({r["age"] for r in rows.values()})), ("stage", ["II", "III"]))]
+    eff = tools.effective("survival", {**SURVIVAL, "source": "ct", "adjust": ["stage", "age"]}, work, {"cells": []},
+                          "c1")
+    k = eff["kwargs"]
+    assert k["covariates"] == [tools.CLINICAL_ADJUST + c for c in ("stage", "age")]
+    frame = k["clinical"]["__frame__"]
+    first = dict(zip(frame["columns"], frame["rows"][0]))
+    assert first[tools.CLINICAL_ADJUST + "stage"] == "III" and first[tools.CLINICAL_ADJUST + "age"] == 50.0
+    assert {"stage", "age"} <= set(eff["inputs"].values())
+    # The curves of the curves view are not adjusted, and do not say they are.
+    assert "covariates" not in next(s for s in eff["after"] if s["key"] == "cl.survivalAnalysis")["kwargs"]
+    assert "Adjusted for stage, age" in tools.chips("survival", eff, work)
+    _run(cohort, eff)
+    body = results.summarize("survival", eff, cohort, work)
+    said = headlines.text(body["headline"]) + " ".join(n["text"] for n in body.get("notes") or [])
+    assert "adjusted for stage and age" in said and "terms in the model" in said and tools.CLINICAL_ADJUST not in said
+    drawn = figures.draw("survival", eff, cohort, work, "forest")
+    assert drawn["title"].endswith("per SD, adjusted for stage, age")
+    assert views.primary("survival", views.context("survival", eff, work)).id == "forest"
+    assert figures.draw("survival", eff, cohort, work, "curve")["title"].endswith("its median, not adjusted")
+
+
+def test_survival_refuses_an_adjustment_it_cannot_make(world, monkeypatch):
+    _needs_groups()
+    one = {img: {**row, "site": "A"} for img, row in ROWS.items()}
+    many = {img: {**row, "site": img} for img, row in ROWS.items()}
+    for rows, column, said in ((one, "site", "one value across the 12 images"), (many, "site", "too many groups for"),
+                               (ROWS, "dead", "needs another column than dead")):
+        monkeypatch.setattr(tools, "_sample_rows", lambda document, rows=rows: rows)
+        monkeypatch.setattr(tools, "columns_for", lambda role, roles, work=None, real=tools.columns_for:
+                            [*real(role, roles, work), *(["site", "dead"] if role == "samples" else [])])
+        with pytest.raises(ValueError, match=said):
+            tools.effective("survival", {**SURVIVAL, "source": "ct", "adjust": [column]}, _work(), {"cells": []}, "c1")
+
+
+def test_a_choice_of_several_opens_with_what_is_chosen_not_with_everything():
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "static" / "scimapCells.js").read_text(encoding="utf-8")
+    for noun in ('noun: field.noun || "choices"', 'noun: "channels"'):
+        assert f"{noun}, multiple: true, allowEmpty: true" in js
+    # Never the step's own time, event or patient column.
+    assert '["time", "event", "replicate"].map' in js
+
+
+def test_the_curves_say_who_left_without_the_event():
+    from plexora.plugins.scimap.server import outcomefigs
+
+    # Ten followed: two with the event at 5, one lost at 5; one lost at 8; six at the end, one of them with the event.
+    times, at_risk = [0, 5, 8, 12], [10, 10, 7, 6]
+    share = [1.0, 0.8, 0.8, 0.8 * 5 / 6]
+    assert [t for t, _ in outcomefigs.ended_without(times, share, at_risk)] == [5, 8, 12]
+    assert [outcomefigs.followed(t, times, at_risk) for t in (0, 5, 6, 12, 13)] == [10, 10, 7, 6, 0]
+    assert outcomefigs.time_ticks(3500)[-1] <= 3500 and len(outcomefigs.time_ticks(3500)) <= 6
+    assert outcomefigs.ratio_ticks(0.2, 3.1) == [0.25, 0.5, 1, 2]
 
 
 # -- markers and spatial results against an outcome ---------------------------------------------------------------
@@ -494,7 +617,7 @@ def test_each_markers_mean_is_tested_on_logged_values(world, cohort, tool):
     assert body["table"]["columns"][0]["label"] == "Marker"
     assert {r[0] for r in body["table"]["rows"]} == set(work["markers"])
     said = headlines.text(body["headline"])
-    assert "of 3 markers" in said and "share" not in said and ("per 1 SD" in said) == (tool == "survival")
+    assert "of 3 markers" in said and "share" not in said and ("per SD (" in said) == (tool == "survival")
     c = views.context(tool, eff, work)
     assert c.features == [r[0] for r in body["table"]["rows"]]
     for view in [v for v in views.offered(tool, c) if v.id != "table"]:

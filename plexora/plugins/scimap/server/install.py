@@ -112,6 +112,10 @@ NEEDS = {
     # Association and Survival on each marker's mean per sample, or a spatial step's per-image result.
     "outcome_inputs": (("cl.responseAssociation", "layer"),
                        "Testing markers or a spatial result against an outcome needs a newer SCIMAP Pro."),
+    # Survival between groups of samples (a column of Sample details as the feature) and adjusted for its columns,
+    # words included. Both came with `reference`.
+    "sample_groups": (("cl.survivalAnalysis", "reference"),
+                      "Comparing or adjusting for sample groups in Survival needs a newer SCIMAP Pro."),
     # Gates put on one scale as they are read (`hl.syncFromViewer(layer=, log=)`): images whose
     # projects were gated with the log switch on and off go into one Cell types from gates run.
     "gate_scale": (("hl.syncFromViewer", "layer"),

@@ -681,6 +681,20 @@ def hazard_step(rows) -> str | None:
     return None
 
 
+def step_words(step, share=False) -> str:
+    """A `perUnit` as the page says it: "1 SD (3.2 percentage points)" is "SD (3.2 points of share)"; a share's SD
+    from a SCIMAP Pro that gave it as a fraction, "1 SD (0.032)", is the same."""
+    step = str(step or "")
+    found = re.fullmatch(r"1 SD \(([\d.e+-]+)( percentage points)?\)", step)
+    if not found:
+        return step
+    size = _finite(found.group(1))
+    if found.group(2) or (share and size is not None):
+        size = size if found.group(2) else 100 * size
+        return f"SD ({size:.2g} points of share)" if size < 100 else f"SD ({size:.0f} points of share)"
+    return f"SD ({found.group(1)})"
+
+
 def hazard_text(value) -> str:
     """A hazard ratio or its bound as a person reads it: "0.73", and past two decimals "<0.01" or ">100" (a fit
     on few events printed "95% interval 0.00 to 1323990370495895305191424.00")."""
@@ -704,11 +718,12 @@ def _more_of(name, what, pairs) -> str:
     return f"Higher {name}" if what == "expression" else name
 
 
-def survival(rows, params, *, column=None, what="composition", pairs=None, hand=False, sample_word="sample") -> dict:
+def survival(rows, params, *, column=None, what="composition", pairs=None, hand=False, sample_word="sample",
+             adjust=()) -> dict:
     """Survival: the feature whose hazard ratio is furthest from 1 among the ones that pass, else the lowest p;
-    for a share, per 10 points of share (as SCIMAP Pro fits it from 0.1.35, its rows' `perUnit`; an older
-    one's ratio is per whole share, 0 to 100%, and is rescaled here), with its interval, the replicates and
-    events behind it, and its adjusted p. `rows`: `cl.survivalAnalysis`' rows."""
+    per SD, or for a share an older SCIMAP Pro fitted per whole share (0 to 100%), rescaled here to 10 points of
+    it, with its interval, the replicates and events behind it, what it is adjusted for, and its adjusted p.
+    `rows`: `cl.survivalAnalysis`' rows."""
     params = params or {}
     replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
     one, many = _replicate_word(replicate, sample_word)
@@ -726,7 +741,7 @@ def survival(rows, params, *, column=None, what="composition", pairs=None, hand=
                 "contract": contract}
     lead = ranked[0]
     hr, lo, hi = (_finite(lead.get(k)) for k in ("hazardRatio", "ci_low", "ci_high"))
-    step = hazard_step([lead])
+    step = step_words(hazard_step([lead]), share)
     if step:
         contract["per"] = step
         per, scale = ("" if step == "1 unit" else f" per {step}"), 1.0
@@ -744,9 +759,12 @@ def survival(rows, params, *, column=None, what="composition", pairs=None, hand=
                                                           if lo_s is not None and hi_s is not None else "")]
     if n is not None and events is not None:
         extra.append(f"{int(n)} {plural(int(n), one, many)}, {int(events)} {plural(int(events), 'event')}")
+    if adjust:
+        extra.append(f"adjusted for {_and(adjust)}")
+        contract["adjusted"] = list(adjust)
     p_adj = _finite(lead.get("pval_adj"))
     if p_adj is not None and not hand:
-        extra.append(f"adjusted p {p_text(p_adj)}")
+        extra.append(f"{'p corrected for the number of tests' if adjust else 'adjusted p'} {p_text(p_adj)}")
     rest = f" ({'; '.join(extra)})."
     if hand:
         rest += " " + HAND_NOTE
@@ -759,7 +777,68 @@ def survival(rows, params, *, column=None, what="composition", pairs=None, hand=
     if events is not None and int(events) < 20:
         rest += f" With {int(events)} {plural(int(events), 'event')} this is a lead, not a finding."
         contract["few_events"] = True
-    return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
+            "notes": _adjusted_notes(params, adjust, one, many)}
+
+
+#: Events per term of a Cox fit under which its ratios are read with care.
+EVENTS_PER_TERM = 10
+
+
+def _adjusted_notes(params, adjust, one, many) -> list:
+    """What an adjustment left out or could not use: groups without the event, replicates without a value, and too
+    few events for the number of terms."""
+    if not adjust:
+        return []
+    said = []
+    for value in params.get("covariateNoEvents") if params.get("covariateNoEvents") is not None else ():
+        column, _, level = str(value).partition(": ")
+        said.append(f"No {one} with {column} {level} had the event, so the ratios come from the other {many}.")
+    left = int(_finite(params.get("nNoCovariate")) or 0)
+    if left:
+        said.append(f"{left} {plural(left, one, many)} without a value in {_and(adjust)} {plural(left, 'is', 'are')} "
+                    "left out.")
+    per, events = _finite(params.get("eventsPerParameter")), _finite(params.get("nEvents"))
+    if per and events and per < EVENTS_PER_TERM:
+        said.append(f"{events:.0f} events for {round(events / per)} terms in the model, where about "
+                    f"{EVENTS_PER_TERM} per term is wanted: read the ratios with care.")
+    return [{"text": t, "kind": "caveat"} for t in said]
+
+
+def survival_groups(row, params, groups, *, column, hand=False, sample_word="sample") -> dict:
+    """Survival of sample groups: whether the time to the event differs between them (one log-rank test), and how
+    many had it in each. `groups`: `[{group, n, events, median}]`."""
+    params = params or {}
+    replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
+    one, many = _replicate_word(replicate, sample_word)
+    n, events, p = sum(g["n"] for g in groups), sum(g["events"] for g in groups), _finite((row or {}).get("pval"))
+    contract = {"effect": "time to the event", "n_tests": 1, "p_read": not hand, "describes": bool(hand),
+                "drawn_by_hand": bool(hand), "alpha": ALPHA, "n": n, "events": events, "groups": groups,
+                "passing": int(p is not None and p < ALPHA) if not hand else 0}
+    shown = ", ".join(f"{g['events']} of {g['n']} in {g['group']}" for g in groups[:6]) \
+        + (f" and {len(groups) - 6} more groups" if len(groups) > 6 else "")
+    had = f"{many[:1].upper() + many[1:]} with the event: {shown}."
+    if hand:
+        return {"headline": {"strong": f"Time to the event by {column}", "rest": f". {had} {HAND_NOTE}"},
+                "contract": contract}
+    if p is not None and p < ALPHA:
+        strong, rest = f"Time to the event differs by {column}", f" (log-rank p {p_text(p)}). {had}"
+    else:
+        strong = f"No clear difference in time to the event by {column}"
+        rest = (f" (log-rank p {p_text(p)})" if p is not None else "") + f". {had} That does not show there is none."
+    notes = []
+    if events < 20:
+        rest += f" With {events} {plural(events, 'event')} this is a lead, not a finding."
+        contract["few_events"] = True
+    left = int(_finite(params.get("nSamples")) or 0) - n
+    if left > 0:
+        notes.append({"text": f"{left} {plural(left, one, many)} without a value in {column} "
+                              f"{plural(left, 'is', 'are')} left out.", "kind": "caveat"})
+    small = [g["group"] for g in groups if g["n"] < 5]
+    if small:
+        notes.append({"text": f"Fewer than 5 {many} in {_and(small)}: one {one} moves that curve a lot.",
+                      "kind": "caveat"})
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
 
 
 #: Said by every Advanced spatial step whose function tests nothing (SCIMAP Pro's own `not_when`).
@@ -2129,7 +2208,7 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
 
 
 __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
-           "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "survival",
+           "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "step_words", "survival", "survival_groups",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
            "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "polarization", "polarization_measured", "POLAR_UNIT",

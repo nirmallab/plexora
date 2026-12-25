@@ -100,8 +100,8 @@ TEXT = {
     "association": {"summary": "Tests a share, {feature}, measure or spatial result against a two-group outcome "
                                "(e.g. responders), counting each sample or patient once.",
                     "fields": {"markers": {"label": "{Features}", "help": "Leave empty to test every {feature}."}}},
-    "survival": {"summary": "Tests a share, {feature}, measure or spatial result against time to an event, counting "
-                            "each sample or patient once.",
+    "survival": {"summary": "Tests a share, {feature}, measure, spatial result or sample group against time to an "
+                            "event, counting each sample or patient once.",
                  "fields": {"markers": {"label": "{Features}", "help": "Leave empty to test every {feature}."}}},
     "regions": {"summary": "Labels each {unit} with its ROI. Draw ROIs here or in the viewer, or import "
                            "them; kept in sync."},

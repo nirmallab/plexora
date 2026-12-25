@@ -114,7 +114,7 @@ COLUMN_PRODUCTS = frozenset({"labels", "clusters", "neighborhoods", "same", "fla
 #: Resolved at the first run and pinned into the step's settings (proposal A5).
 PINNED_FIELDS = {"source": ("inputs", "source"), "by": ("inputs", "by"), "roi": ("inputs", "roi"),
                  "replicate": ("kwargs", "replicateBy"), "labels": ("inputs", "labels"),
-                 "patient": ("kwargs", "nestedIn"), "use": ("inputs", "use")}
+                 "patient": ("kwargs", "nestedIn"), "use": ("inputs", "use"), "group": ("inputs", "group")}
 #: The field kinds pinned at the first run (PINNED_FIELDS): columns, and the corrected input Clustering and UMAP use.
 PINNED_KINDS = frozenset({"column", "representation"})
 
@@ -138,9 +138,11 @@ SCIMAP_WHAT = {"composition": "proportion", "expression": "expression", "measure
 
 
 def stat_what(tool_id, params) -> str:
-    """What a Statistics step reads: composition, expression, measure or result. An older notebook's names
-    (`shares`) open as today's."""
+    """What a Statistics step reads: composition, expression, measure or result, and for Survival group. An older
+    notebook's names (`shares`) open as today's."""
     what = str((params or {}).get("what") or "composition")
+    if tool_id == "survival" and what == "group":
+        return what
     what = COMPARE_WHAT_OLD.get(what, what)
     return what if what in SCIMAP_WHAT else "composition"
 
@@ -444,12 +446,16 @@ TOOLS = {
     },
     "survival": {
         "name": "Survival", "icon": "survival", "call": "cl.survivalAnalysis", "produces": "table",
-        "summary": "Tests a share, marker, measure or spatial result against time to an event, counting each sample "
-                    "or patient once.",
+        "summary": "Tests a share, marker, measure, spatial result or sample group against time to an event, counting "
+                    "each sample or patient once.",
         "fields": [_f("what", "What", "segmented", "composition",
                       choices=[["composition", "Composition"], ["expression", "Marker expression"],
-                               ["measure", "Numeric measure"], ["result", "A spatial result"]],
-                      help=WHAT_HELP),
+                               ["measure", "Numeric measure"], ["result", "A spatial result"],
+                               ["group", "Sample groups"]],
+                      help="What is tested per sample: label shares, marker means, a number column's mean, a spatial "
+                           "step's result, or the group it is in."),
+                   _f("group", "Groups", "column", None, role="samples", show_if={"what": "group"},
+                      help="A sample column, such as an arm or a stage: one curve per group."),
                    _f("time", "Follow-up time", "column", None, role="time",
                       help="A sample column holding the time each was followed for, in one unit."),
                    _f("event", "Event", "column", None, role="event",
@@ -469,6 +475,11 @@ TOOLS = {
                       show_if={"what": "result"}, show_if_chance="result", help=CHANCE_HELP),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help=UNIT_HELP),
+                   _f("adjust", "Adjusted for", "columns", None, role="samples", group="advanced",
+                      show_if={"what": ["composition", "expression", "measure", "result"]},
+                      placeholder="None", noun="columns",
+                      help="Compares samples alike in these columns, such as age or stage. Numbers are read as a "
+                           "scale, words as groups. Each needs about 10 events."),
                    _f("label", "Result name", "label", None)],
     },
     "normalize": {
@@ -837,7 +848,9 @@ CHOICE_HELP = {
     **{(tool, "what"): {"composition": "Composition: each label's share per sample.",
                         "expression": "Marker expression: each marker's mean per sample.",
                         "measure": "Numeric measure: a number column's mean per sample.",
-                        "result": "A spatial result: a spatial step's value per sample."}
+                        "result": "A spatial result: a spatial step's value per sample.",
+                        **({"group": "Sample groups: a sample column, one curve per group."}
+                           if tool == "survival" else {})}
        for tool in ("compare", "association", "survival")},
     ("batch", "method"): {"harmony": "Harmony adjusts the principal components.",
                           "combat": "ComBat adjusts each marker's values in a layer of their own, then reduces "
@@ -934,7 +947,7 @@ ARTIFACT_PANEL = 12
 #: Images with fewer cells are judged together and left out of the image check.
 MIN_IMAGE_CELLS = 300
 #: Images (or replicates) a cross-image interaction test needs (one value, which the headline reads too).
-from plexora.plugins.scimap.server.headlines import ACROSS_MIN  # noqa: E402
+from plexora.plugins.scimap.server.headlines import ACROSS_MIN, _and  # noqa: E402
 #: A neighborhood counts in an image's evidence only with at least this many cells there
 #: (sp.domainEnrichment's `minCells`).
 NICHE_MIN_CELLS = 20
@@ -2048,7 +2061,7 @@ def _field_word(field, value, advanced) -> str:
         return _word(value) if value not in (None, "") else ""
     if kind == "channels":
         return ""
-    if kind in ("categories", "markers"):
+    if kind in ("categories", "markers", "columns"):
         if not value:
             return ""
         return _list_word(value if isinstance(value, (list, tuple)) else [value])
@@ -3402,11 +3415,14 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         kwargs, inputs, display, made = _survival(p, roles, work, document, source, label, image, inputs)
         before += made
         # The curves view: Kaplan-Meier curves of each feature split at its median, with the log-rank p, under a
-        # key of their own beside the Cox fit (SCIMAP Pro fits a share as a number, which draws no curve).
+        # key of their own beside the Cox fit (SCIMAP Pro fits a share as a number, which draws no curve). Groups
+        # of samples are the curves themselves.
         km = display["curves"]
-        after.append({"key": "cl.survivalAnalysis", "label": km,
-                      "writes": [f"uns:{km}{part}" for part in ("", "_features", "_curves", "_params")],
-                      "kwargs": {**kwargs, "method": "kaplanMeier", "threshold": "median", "label": km}})
+        if km != label:
+            after.append({"key": "cl.survivalAnalysis", "label": km,
+                          "writes": [f"uns:{km}{part}" for part in ("", "_features", "_curves", "_params")],
+                          "kwargs": {**{k: v for k, v in kwargs.items() if k != "covariates"}, "method": "kaplanMeier",
+                                     "threshold": "median", "label": km}})
     elif tool_id == "quality":
         before, after, checks = _quality_checks(p, work, document, label, image, xy)
         # The slide effect check (owner, 2026-12-06): are the images dominated by slide-specific effects, so
@@ -4498,6 +4514,8 @@ MIN_SURVIVAL = 5
 #: The clinical columns Survival hands SCIMAP Pro, read from the sample table (the time as a number, the event as
 #: 1 or 0); named apart from the obs columns they come from, so nothing has to agree with the text there.
 CLINICAL_TIME, CLINICAL_EVENT = "plexora_time", "plexora_event"
+#: The start of each Adjusted for column's name there; results say the name without it.
+CLINICAL_ADJUST = "plexora_adjust_"
 
 
 def _replicate_word(replicate, work) -> str:
@@ -4583,7 +4601,22 @@ def _survival(p, roles, work, document, source, label, image, inputs):
     replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
     if replicate in (time, event):
         raise ValueError("Count each sample by another column than the follow-up time or the event.")
-    what, features, matrix, display, made = _outcome_values(p, "survival", roles, work, document, source, inputs)
+    group = stat_what("survival", p) == "group"
+    if group:
+        features, matrix, made = _survival_group(p, roles, work, replicate, time, event), {}, []
+        what, display = "group", {"what": "group"}
+        inputs.pop("source", None)
+        inputs["group"] = features
+        tally = {}
+        for value in unit_values(document, work, replicate, features).values():
+            tally[value] = tally.get(value, 0) + 1
+        if len(tally) < 2:
+            raise ValueError(f"{features} has {'one value' if tally else 'no value'} across these samples: a "
+                             "comparison needs two groups.")
+        display["groups"] = dict(sorted(tally.items()))
+    else:
+        what, features, matrix, display, made = _outcome_values(p, "survival", roles, work, document, source, inputs)
+    adjust = [] if group else _adjusted(p, roles, work, replicate, time, event)
     numbers = set(number_columns(work))
     index, columns, kwargs_time, kwargs_event = None, [], time, event
     clinical = {}
@@ -4595,6 +4628,8 @@ def _survival(p, roles, work, document, source, label, image, inputs):
         clinical[CLINICAL_EVENT] = {u: read.get(v, None) for u, v in
                                     unit_values(document, work, replicate, event).items()}
         kwargs_event = CLINICAL_EVENT
+    for column in adjust:
+        clinical[CLINICAL_ADJUST + column] = _covariate(unit_values(document, work, replicate, column))
     unit = _replicate_word(replicate, work)
     if clinical:
         units_seen = sorted(set().union(*[set(v) for v in clinical.values()]))
@@ -4607,30 +4642,93 @@ def _survival(p, roles, work, document, source, label, image, inputs):
             from plexora.plugins.scimap.server.adapter import RunError
 
             raise RunError("too_few_samples",
-                           f"Testing needs {MIN_SURVIVAL} {unit}s with a follow-up time and an event; this data has "
+                           f"Testing needs {MIN_SURVIVAL} {unit}s with a follow-up time and an event"
+                           + (f", and {_and(adjust)}" if adjust else "") + "; this data has "
                            f"{len(complete)}. No test was run.",
                            {"reason": "too_few_samples", "unit": unit, "n": len(complete)},
                            title="Too few samples to test")
         if n_events == 0:
             raise ValueError(f"No {unit} has the event in {event}: there is nothing to test.")
+        if adjust:
+            _can_adjust(adjust, clinical, complete, n_events, unit)
     kwargs = {"time": kwargs_time, "event": kwargs_event, "feature": features, "replicateBy": replicate,
-              "method": "coxPH", "minReplicates": MIN_SURVIVAL, "label": label, **matrix}
+              "method": "kaplanMeier" if group else "coxPH", "minReplicates": MIN_SURVIVAL, "label": label, **matrix}
     from plexora.plugins.scimap.server import install
 
-    if what == "composition" and install.supports("hazard_per"):
-        # Per 10 points of share, computed by SCIMAP Pro (the rows say so in `perUnit`); a share handed over as
-        # a table is not recognised as one by its "auto".
-        kwargs["hazardPer"] = 0.1
-    elif what in ("expression", "result"):
-        # Per standard deviation: markers and distances each have a scale of their own, so a ratio per unit says
-        # nothing across them.
+    if what in ("expression", "result") or (what == "composition" and install.supports("hazard_per")):
+        # Per standard deviation: markers and distances each have a scale of their own, and 10 points of share is
+        # nothing for one cell type and more than any sample holds of another (its ratio read 0.000).
         kwargs["hazardPer"] = "sd"
+    if adjust:
+        kwargs["covariates"] = [CLINICAL_ADJUST + column for column in adjust]
+        # One input each, as every input is one column: a change to any of them outdates the step.
+        inputs.update({f"adjust_{i + 1}": column for i, column in enumerate(adjust)})
+        display["adjust"] = adjust
     if clinical:
         kwargs["clinical"] = {"__frame__": {"columns": columns,
                                             "rows": [[clinical[c].get(u) for c in columns] for u in index],
                                             "index": index}}
     inputs.update(time=time, event=event, replicate=replicate)
-    return kwargs, inputs, {**display, "curves": f"{label}_km"}, made
+    return kwargs, inputs, {**display, "curves": label if group else f"{label}_km"}, made
+
+
+def _survival_group(p, roles, work, replicate, time, event) -> str:
+    """The sample column whose groups Survival draws a curve each for."""
+    from plexora.plugins.scimap.server import install
+
+    if not install.supports("sample_groups"):
+        raise ValueError(install.why_not("sample_groups"))
+    taken = (replicate, time, event)
+    found = [c for c in columns_for("samples", roles, work) if c not in taken]
+    chosen = p.get("group") or (found[0] if found else None)
+    if chosen is None:
+        raise ValueError("Sample groups needs a sample column with two groups or more, such as an arm or a stage; add "
+                         "it in Sample details.")
+    if chosen in taken:
+        raise ValueError(f"Choose another column for the groups than {chosen}, which this step reads already.")
+    if chosen not in found:
+        raise ValueError(gone(chosen, "samples"))
+    return chosen
+
+
+def _adjusted(p, roles, work, replicate, time, event) -> list:
+    """The sample columns Survival is adjusted for, checked."""
+    from plexora.plugins.scimap.server import install
+
+    chosen = [str(c) for c in p.get("adjust") or [] if str(c).strip()]
+    if not chosen:
+        return []
+    if not install.supports("sample_groups"):
+        raise ValueError(install.why_not("sample_groups"))
+    found = columns_for("samples", roles, work)
+    for column in chosen:
+        if column not in found:
+            raise ValueError(gone(column, "samples"))
+        if column in (replicate, time, event):
+            raise ValueError(f"Adjusted for needs another column than {column}, which this step reads already.")
+    return list(dict.fromkeys(chosen))
+
+
+def _covariate(values) -> dict:
+    """A sample column as Survival adjusts for it: numbers when every value is one (age), words otherwise."""
+    try:
+        return {u: float(v) for u, v in values.items()}
+    except ValueError:
+        return dict(values)
+
+
+def _can_adjust(adjust, clinical, complete, n_events, unit) -> None:
+    """Refused before the run: a column with one value, or more groups than the events can tell apart."""
+    terms = 0
+    for column in adjust:
+        values = {clinical[CLINICAL_ADJUST + column][u] for u in complete}
+        if len(values) < 2:
+            raise ValueError(f"{column} has one value across the {len(complete)} {unit}s tested: there is nothing to "
+                             "adjust for.")
+        terms += 1 if all(isinstance(v, float) for v in values) else len(values) - 1
+    if n_events is not None and terms + 1 >= n_events:
+        raise ValueError(f"{_and(adjust)} split{'s' if len(adjust) == 1 else ''} the {unit}s into too many groups for "
+                         f"{n_events} events. Adjust for a column with fewer, such as stage without its letters.")
 
 
 #: The slices around each cell's outline measured with the contacts (Neighbors Touching).
@@ -5200,7 +5298,10 @@ def chips(tool_id, eff, work, ran=None) -> list:
         inputs = eff.get("inputs") or {}
         what = _tested_chip(eff, k.get("feature"))
         out += [f"Time {inputs.get('time') or k.get('time')}", f"Event {inputs.get('event') or k.get('event')}",
-                what, f"Each {k.get('replicateBy')} once"]
+                f"Groups {inputs['group']}" if inputs.get("group") else what, f"Each {k.get('replicateBy')} once"]
+        adjust = (eff.get("display") or {}).get("adjust")
+        if adjust:
+            out.append("Adjusted for " + ", ".join(str(c) for c in adjust))
     elif tool_id == "normalize":
         scaled = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.normalizeTotal"),
                       {})

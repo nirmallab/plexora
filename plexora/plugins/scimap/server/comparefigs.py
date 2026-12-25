@@ -142,9 +142,10 @@ def p_said(p) -> str:
     return (said if (float(said) < ALPHA) == (p < ALPHA) else f"{p:.5f}").rstrip("0")
 
 
-def p_label(p, file=False) -> str:
+def p_label(p, file=False, adjusted=True) -> str:
     said = p_said(p)
-    name = r"$\mathit{p}_{\mathrm{adj}}$" if file else "<i>p</i><sub>adj</sub>"
+    name = (r"$\mathit{p}_{\mathrm{adj}}$" if file else "<i>p</i><sub>adj</sub>") if adjusted else \
+        r"$\mathit{p}$" if file else "<i>p</i>"
     if not file:
         said = said.replace("<", "&lt;")
     return f"{name} {said}" if p_said(p).startswith("<") else f"{name} = {said}"

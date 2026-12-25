@@ -1,0 +1,239 @@
+"""Survival's plots in the page's words and at a readable size, on the page and in the file.
+
+SCIMAP Pro draws both (`pl.survivalAnalysis`): a forest of hazard ratios, and Kaplan-Meier curves. What changes here is
+how they read: which way is more risk, each row's adjusted p, plain numbers on the ratio's log axis; on the curves,
+percent, what the time and the event are, a tick for each patient whose follow-up ended without the event, and how many
+were still followed under the axis. No number is changed. `spec["outcome"]` (`describe`) carries the words.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from plexora.plugins.scimap.server import comparefigs
+
+#: A row that passes, as SCIMAP Pro colours a comparison's.
+PASSED = "#c1121f"
+#: Ratios written on the axis, those within its range.
+RATIOS = (0.001, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 10, 20, 100, 1000)
+#: At most this many times under the curves, and the room of one row of the numbers still followed, px.
+TIMES, ROW = 6, 17
+
+
+def describe(c, kind, feature=None) -> dict:
+    """`{kind, time, event, counted, per, tests, adjusted}`: the words of one plot, and the adjusted p of each test."""
+    said = c.outcome or {}
+    tests = (said.get("curve_tests") if kind == "curves" else said.get("tests")) or {}
+    # A spatial result's pairs are named in words on its figure.
+    named = dict(zip(c.pair_keys, c.features)) if c.pairs else {}
+    return {"kind": kind, "time": said.get("time"), "event": said.get("event"), "counted": c.counted,
+            "per": said.get("per"), "adjusted": said.get("adjusted") or [], "one_test": len(tests) == 1,
+            "tests": {} if c.hand else {named.get(k, k): p for k, p in tests.items()},
+            "p": None if c.hand else tests.get(str(feature))}
+
+
+def per_words(kwargs, what) -> str:
+    """" per SD", " per 10 points of share": the step a run's hazard ratios are given per."""
+    per = (kwargs or {}).get("hazardPer")
+    if per == "sd":
+        return " per SD"
+    if what != "composition":
+        return ""
+    return " per whole share (0 to 100%)" if per is None else f" per {100 * float(per):g} points of share"
+
+
+def _number(value) -> float | None:
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _axis_words(said) -> str:
+    return f"← less risk    Hazard ratio{said.get('per') or ''}    more risk →"
+
+
+def _event_words(said) -> str:
+    many = "images" if said.get("counted") == "image" else f"{said.get('counted') or 'sample'}s"
+    return f"{many[:1].upper() + many[1:]} without the event"
+
+
+def restyle(data, layout, spec) -> None:
+    """The page's figure, after `figures.restyle` gave it the page's look."""
+    said = spec["outcome"]
+    (_forest if said["kind"] == "ratios" else _curves)(data, layout, said)
+
+
+def _forest(data, layout, said) -> None:
+    from plexora.plugins.scimap.server import figures
+
+    rows, low, high = [], [], []
+    for trace in data:
+        if trace.get("type") != "scatter" or not trace.get("error_x"):
+            continue
+        names = [str(v) for v in figures._decode(trace.get("y"))]  # noqa: SLF001
+        values = [_number(v) for v in figures._decode(trace.get("x"))]  # noqa: SLF001
+        bars = trace["error_x"]
+        up = [_number(v) for v in figures._decode(bars.get("array"))]  # noqa: SLF001
+        down = [_number(v) for v in figures._decode(bars.get("arrayminus") or bars.get("array"))]  # noqa: SLF001
+        passes = [comparefigs._low(said["tests"].get(n)) for n in names]  # noqa: SLF001
+        trace["marker"] = {**(trace.get("marker") or {}), "size": comparefigs.FOREST_DOT,
+                           "color": [PASSED if p else comparefigs.QUIET for p in passes]}
+        trace["error_x"] = {**bars, "color": comparefigs.INTERVAL, "thickness": 1.6, "width": 3}
+        low += [v - d for v, d in zip(values, down) if v is not None and d is not None and v - d > 0]
+        high += [v + u for v, u in zip(values, up) if v is not None and u is not None]
+        rows += [n for n in names if n not in rows]
+    comparefigs._put(layout, "xaxis", _axis_words(said))  # noqa: SLF001
+    if low and high:
+        ticks = ratio_ticks(min(low), max(high))
+        layout["xaxis"] = {**layout["xaxis"], "tickmode": "array", "tickvals": ticks,
+                           "ticktext": [f"{v:g}" for v in ticks]}
+    if not rows or len(rows) > figures.TICKS_ALL:
+        return
+    layout["yaxis"] = {**(layout.get("yaxis") or {}), "type": "category", "categoryorder": "array",
+                       "categoryarray": rows, "tickmode": "array", "tickvals": rows,
+                       "ticktext": [comparefigs.short(v, comparefigs.ROW_CHARS) for v in rows]}
+    layout["height"] = int(max(200, min(900, 24 * len(rows) + 76)))
+    beside = [(i, said["tests"].get(n)) for i, n in enumerate(rows)]
+    if any(p is not None for _, p in beside):
+        comparefigs._p_column(layout, beside)  # noqa: SLF001
+
+
+def ratio_ticks(low, high) -> list:
+    """The ratios to write on a log axis from `low` to `high`; always 1, the line of no difference."""
+    found = [v for v in RATIOS if v == 1 or low * 0.9 <= v <= high * 1.1]
+    if len(found) < 3:
+        found = sorted({*found, *(v for v in (0.6, 0.8, 1.25, 1.6) if low * 0.9 <= v <= high * 1.1)})
+    return found if len(found) <= 8 else [v for v in found if v in (0.001, 0.01, 0.1, 1, 10, 100, 1000)]
+
+
+def time_ticks(end) -> list:
+    """Round times from 0 to the end of follow-up, at most TIMES of them."""
+    if not end or end <= 0:
+        return [0]
+    step = 10 ** math.floor(math.log10(end))
+    for size in (0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5):
+        if end / (size * step) <= TIMES - 1 + 1e-9:
+            step *= size
+            break
+    return [round(i * step, 6) for i in range(int(end / step + 1e-9) + 1)]
+
+
+def ended_without(times, share, at_risk) -> list:
+    """`[(time, share)]` of a curve where someone's follow-up ended without the event: everyone who left between
+    two times, less those the drop of the curve accounts for."""
+    out = []
+    for i, (when, now) in enumerate(zip(times, share)):
+        left = at_risk[i] - (at_risk[i + 1] if i + 1 < len(times) else 0)
+        before = share[i - 1] if i else 1.0
+        events = at_risk[i] * (1 - now / before) if before else 0
+        if left - events > 0.5:
+            out.append((when, now))
+    return out
+
+
+def _curves(data, layout, said) -> None:
+    from plexora.plugins.scimap.server import figures
+
+    groups, marks = [], []
+    for trace in data:
+        if trace.get("fill") == "toself" or trace.get("type") != "scatter" or not trace.get("customdata"):
+            continue
+        times = [float(v) for v in figures._decode(trace.get("x"))]  # noqa: SLF001
+        share = [float(v) for v in figures._decode(trace.get("y"))]  # noqa: SLF001
+        at_risk = [float(v if np.ndim(v) == 0 else v[0]) for v in figures._decode(trace["customdata"])]  # noqa: SLF001
+        name, color = str(trace.get("name")), (trace.get("line") or {}).get("color")
+        groups.append((name, color, times, at_risk))
+        trace["hovertemplate"] = ("%{y:.0%} without the event<br>%{customdata[0]:.0f} still followed"
+                                  f"<br>{said.get('time') or 'Time'} %{{x:.4g}}<extra>{name}</extra>")
+        ended = ended_without(times, share, at_risk)
+        if ended:
+            marks.append({"type": "scatter", "mode": "markers", "x": [t for t, _ in ended], "y": [y for _, y in ended],
+                          "marker": {"symbol": "line-ns-open", "size": 9, "color": color, "line": {"width": 1.6}},
+                          "legendgroup": trace.get("legendgroup"), "showlegend": False, "name": name,
+                          "hovertemplate": f"Follow-up ended here without the event<extra>{name}</extra>"})
+    data += marks
+    end = max((g[2][-1] for g in groups if g[2]), default=0)
+    ticks = time_ticks(end)
+    layout["yaxis"] = {**(layout.get("yaxis") or {}), "tickformat": ".0%", "range": [0, 1.04]}
+    comparefigs._put(layout, "yaxis", _event_words(said))  # noqa: SLF001
+    layout["xaxis"] = {**(layout.get("xaxis") or {}), "tickmode": "array", "tickvals": ticks,
+                       "range": [-0.02 * end, 1.03 * end] if end else None}
+    comparefigs._put(layout, "xaxis", said.get("time") or "Follow-up")  # noqa: SLF001
+    notes = [a for a in layout.get("annotations") or [] if not str(a.get("text", "")).startswith("p = ")]
+    if said.get("p") is not None:
+        notes.append({"text": comparefigs.p_label(said["p"], adjusted=not said["one_test"]) + " (log-rank)", "xref": "paper", "yref": "paper", "x": 0.015,
+                      "y": 0.03, "xanchor": "left", "yanchor": "bottom", "showarrow": False,
+                      "font": {"size": 12, "color": comparefigs.PASSES if comparefigs._low(said["p"])  # noqa: SLF001
+                               else comparefigs.NOT}})
+    if groups and end:
+        below = {"yref": "paper", "y": 0, "yanchor": "middle", "showarrow": False}
+        down = 62
+        notes.append({**below, "text": "Still followed", "xref": "paper", "x": 0, "xanchor": "left", "yshift": -down,
+                      "font": {"size": 11, "color": comparefigs.NOT}})
+        for i, (name, color, times, at_risk) in enumerate(groups):
+            shift = -(down + ROW * (i + 1))
+            notes.append({**below, "text": comparefigs.short(name, 16), "xref": "paper", "x": 0, "xanchor": "right",
+                          "xshift": -8, "yshift": shift, "font": {"size": 11, "color": color}})
+            notes += [{**below, "text": str(followed(when, times, at_risk)), "xref": "x", "x": when, "xanchor": "center",
+                       "yshift": shift, "font": {"size": 11, "color": comparefigs.PASSES}} for when in ticks]
+        margin = layout.get("margin") or {}
+        layout["margin"] = {**margin, "b": down + ROW * (len(groups) + 1)}
+        layout["height"] = 300 + layout["margin"]["b"]
+    layout["annotations"] = notes
+
+
+def followed(when, times, at_risk) -> int:
+    """How many were still followed at `when`: those whose own time is `when` or later."""
+    return int(next((n for t, n in zip(times, at_risk) if t >= when), 0))
+
+
+# -- the file ----------------------------------------------------------------
+
+
+def download(figure, spec) -> bool:
+    """SCIMAP Pro's static figure the same way: its axes in the page's words, each p adjusted."""
+    from matplotlib.collections import LineCollection, PathCollection
+    from matplotlib.text import Text
+    from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator, PercentFormatter
+
+    said = spec["outcome"]
+    axes = [a for a in figure.axes if a.get_visible()]
+    if said["kind"] == "ratios":
+        for axis in axes:
+            rows = {round(float(y), 3): t.get_text() for y, t in zip(axis.get_yticks(), axis.get_yticklabels())}
+            for artist in [t for t in axis.findobj(Text) if t.get_text().strip().startswith("n=")]:
+                at = artist.xy[1] if hasattr(artist, "xy") else artist.get_position()[1]
+                p = said["tests"].get(rows.get(round(float(at), 3)))
+                artist.set_math_fontfamily(comparefigs.MATH)
+                artist.set_text("  " + comparefigs.p_label(p, file=True) if p is not None else "")
+            for artist in axis.collections:
+                if isinstance(artist, PathCollection):
+                    artist.set_sizes([26.0])
+                    artist.set_color(comparefigs.QUIET)
+                elif isinstance(artist, LineCollection):
+                    artist.set_color(comparefigs.INTERVAL)
+            axis.set_xlabel(_axis_words(said))
+            low, high = axis.get_xlim()
+            axis.xaxis.set_major_locator(FixedLocator(ratio_ticks(max(low, 1e-9), high)))
+            axis.xaxis.set_minor_locator(NullLocator())
+            axis.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        return True
+    for axis in axes:
+        for artist in axis.texts:
+            if artist.get_text().startswith("p = ") and said.get("p") is not None:
+                artist.set_math_fontfamily(comparefigs.MATH)
+                artist.set_text(comparefigs.p_label(said["p"], file=True, adjusted=not said["one_test"]) + " (log-rank)")
+        if axis.get_ylabel() == "survival":
+            axis.set_ylabel(_event_words(said))
+            axis.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+        elif axis.get_ylabel() == "at risk":
+            axis.set_ylabel("still\nfollowed")
+        if axis.get_xlabel() == "time":
+            axis.set_xlabel(said.get("time") or "Follow-up")
+    return True
+
+
+__all__ = ["describe", "download", "ended_without", "followed", "per_words", "ratio_ticks", "restyle", "time_ticks"]

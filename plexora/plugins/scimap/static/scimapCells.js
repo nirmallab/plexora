@@ -410,7 +410,8 @@ window.ScimapCells = (function () {
         if (!field.show_if) return true;
         return Object.entries(field.show_if).every(([k, v]) => {
             const other = (fields || []).find((f) => f.name === k);
-            return (values[k] ?? (other ? other.default : null)) === v;
+            const value = values[k] ?? (other ? other.default : null);
+            return Array.isArray(v) ? v.includes(value) : value === v;
         });
     }
 
@@ -562,6 +563,7 @@ window.ScimapCells = (function () {
             return channelsControl(field, cell, ctx, values, set);
         case "category":
         case "categories":
+        case "columns":
             return categoryControl(field, cell, ctx, values, set);
         case "toggle": {
             const sw = window.ScimapUi.toggle({ on: Boolean(value), label: field.label, onChange: (on) => set(on, true) });
@@ -612,6 +614,12 @@ window.ScimapCells = (function () {
      *  nuclear stains left out). */
     function categoryItems(field, cell, ctx, values) {
         const work = ctx.work || {};
+        // Several columns (Survival's Adjusted for), the ones the server offers.
+        if (field.kind === "columns") {
+            // Never one the step already reads as something else: the follow-up time, the event, the patient.
+            const taken = ["time", "event", "replicate"].map((n) => values[n] || (cell.choice_defaults || {})[n]);
+            return ((cell.choices || {})[field.name] || []).map(String).filter((c) => !taken.includes(c));
+        }
         if (field.of === "@markers") {
             const stains = stainsOf(ctx);
             return (work.markers || []).map(String).filter((m) => !stains.has(m));
@@ -638,12 +646,12 @@ window.ScimapCells = (function () {
         }
         const picked = () => (Array.isArray(values[field.name]) ? values[field.name] : []).map(String)
             .filter((v) => items.includes(v));
-        const said = (list) => list.length ? list.join(", ") : "None chosen";
+        const said = (list) => list.length ? list.join(", ") : field.placeholder || "None chosen";
         const summary = h("span.sm-form-value", null, said(picked()));
         let changed = false;
         const choose = button("Choose", { class: "sm-btn-sm",
             onclick: (e) => window.ScimapUi.pickList(e.currentTarget, {
-                title: field.label, noun: field.noun || "choices", multiple: true, items, value: picked(),
+                title: field.label, noun: field.noun || "choices", multiple: true, allowEmpty: true, items, value: picked(),
                 onChange: (picked) => {
                     changed = true;
                     const kept = items.filter((c) => picked.includes(c));
@@ -666,7 +674,7 @@ window.ScimapCells = (function () {
         let changed = false;
         const choose = button("Choose", { class: "sm-btn-sm", disabled: !all.length,
             onclick: (e) => window.ScimapUi.pickList(e.currentTarget, {
-                title: field.label, noun: "channels", multiple: true, items: all, value: chosen,
+                title: field.label, noun: "channels", multiple: true, allowEmpty: true, items: all, value: chosen,
                 onChange: (picked) => {
                     changed = true;
                     const ordered = all.filter((c) => picked.includes(c));

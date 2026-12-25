@@ -16,8 +16,23 @@ views:
       may_mean: Leads worth testing on their own.
       or: Rows that move together; one link shows several times.
     cannot_conclude: Cause; that the feature predicts outcome in new patients.
-    mistakes: Reading a ratio per whole share (0 to 100%) as per point, or one per 1 SD as per unit; ignoring how few events there were.
+    mistakes: Reading a ratio per SD as per unit or per point of share (the SD is the typical spread between samples, in the table); ignoring how few events there were.
     next: Curves view; confirm in an independent cohort.
+  groups:
+    question: Do these groups of samples differ in how long they go without the event?
+    patterns:
+    - see: The curves part early and stay apart.
+      may_mean: The group goes with how soon the event comes.
+      or: The groups differ in something else, such as age, stage or treatment, that sets the outcome.
+    - see: One curve stays at the top.
+      may_mean: No one in that group had the event while followed.
+      or: The group is small, or was followed for a shorter time.
+    - see: The curves cross.
+      may_mean: The groups differ early and not late, or the reverse.
+      or: Too few are still followed late on to read the tail.
+    cannot_conclude: That belonging to the group causes the difference.
+    mistakes: Reading the tail when few are still followed; taking a tick (follow-up ended) for an event.
+    next: Test the cells with this column under Adjusted for.
   curve:
     question: How long do samples above and below the feature's median go without the event?
     patterns:
@@ -29,7 +44,7 @@ views:
       or: Too few samples remain at risk late on to read the tail.
     cannot_conclude: A cut-off for patients; the median is this cohort's own.
     mistakes: Reading the tail when few remain at risk.
-    next: Read the hazard ratios; check the number still at risk under the plot.
+    next: Read the hazard ratios; check the number still followed under the plot.
   table:
     question: The exact numbers behind the plot.
     patterns:
@@ -37,6 +52,6 @@ views:
       may_mean: The fit did not converge.
       or: The feature hardly varies between samples, or there are too few events.
     cannot_conclude: Importance from p alone.
-    mistakes: Comparing ratios of shares with ratios of markers or measures; their units differ.
+    mistakes: Reading a ratio without its SD; one SD is a few points of share for one label and many for another.
     next: Look at the curves of the top rows.
 look_next: 'Confirm a link with survival in new {sample}s; with few events it is a lead, not a finding.'

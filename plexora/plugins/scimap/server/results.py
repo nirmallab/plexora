@@ -2097,6 +2097,15 @@ def outcome_tests(path, label) -> dict | None:
             "rows": {r["feature"]: {group: _finite_num(r.get("pval_adj"))} for r in records}}
 
 
+def survival_tests(path, label) -> dict:
+    """`{feature: p}` of a Survival step's rows: corrected for the number of tests, a single test's its own."""
+    try:
+        records, _params = _stat_records(path, label)
+    except (KeyError, OSError):
+        return {}
+    return {r["feature"]: _finite_num(r.get("pval_adj")) for r in records}
+
+
 def compare_pairs(path, label) -> dict:
     """`{feature: [(group, reference, adjusted p, effect)]}` of a comparison that tested every pair of groups, the
     effect the group's over the reference's; {} when it did not."""
@@ -2333,20 +2342,32 @@ def association_summary(path, label, work, eff):
 
 
 def survival_summary(path, label, work, eff):
-    """Survival: one row per feature with its hazard ratio (per 10 points of share, or per whole share with the
-    per-10-points columns beside it from an older SCIMAP Pro), its interval, the samples and events, and p only
-    where it may be read."""
+    """Survival: one row per feature with its hazard ratio (per its own SD, given beside it; per whole share with
+    the per-10-points columns beside it from an older SCIMAP Pro), its interval, the samples and events, and p only
+    where it may be read. Sample groups: a row per group."""
     from plexora.plugins.scimap.server import headlines
 
     records, params = _stat_records(path, label)
+    inputs = (eff or {}).get("inputs") or {}
+    params = {**params, "covariateNoEvents": [plain_covariate(v) for v in _listed(params.get("covariateNoEvents"))]}
+    if inputs.get("group"):
+        return _survival_groups(path, label, work, records, params, inputs["group"])
     what, column, pairs, records = _outcome_read(records, eff, work)
     hand = _hand(work)
     sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
-    made = headlines.survival(records, params, column=column, what=what, pairs=pairs, hand=hand, sample_word=sample)
+    made = headlines.survival(records, params, column=column, what=what, pairs=pairs, hand=hand, sample_word=sample,
+                              adjust=((eff or {}).get("display") or {}).get("adjust") or ())
 
-    # SCIMAP Pro 0.1.35 fits on the step it names in `perUnit` (10 points of share here); an older one fits per
+    # SCIMAP Pro 0.1.35 fits on the step it names in `perUnit` (the row's own SD here); an older one fits per
     # whole share, and the per-10-points columns are derived beside it.
     step = headlines.hazard_step(records)
+    share = what == "composition"
+    sds = str(step or "").startswith("1 SD")
+
+    def spread(r):
+        v = _finite_num(r.get("per"))
+        return None if v is None else _sig(100 * v if share else v)
+
     derive = what == "composition" and step is None
 
     def tenth(v):
@@ -2360,17 +2381,18 @@ def survival_summary(path, label, work, eff):
     order = sorted(records, key=lambda r: _num(r.get("pval"), 8) if _num(r.get("pval"), 8) is not None else 2.0)
     rows = [[r["feature"], sig(r.get("hazardRatio")), sig(r.get("ci_low")), sig(r.get("ci_high"))]
             + ([tenth(r.get("hazardRatio")), tenth(r.get("ci_low")), tenth(r.get("ci_high"))] if derive else [])
-            + [_num(r.get("nSamples"), 0), _num(r.get("nEvents"), 0)]
+            + ([spread(r)] if sds else []) + [_num(r.get("nSamples"), 0), _num(r.get("nEvents"), 0)]
             + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)])
             + [str(r.get("note") or "") if str(r.get("note") or "") != "nan" else ""]
             for r in order]
-    per = f"per {step}" if step else ("per whole share" if what == "composition" else "per unit")
+    per = "per SD" if sds else f"per {step}" if step else ("per whole share" if what == "composition" else "per unit")
     columns = ([{"key": "feature", "label": TESTED_WORD[what]},
                 {"key": "hr", "label": f"Hazard ratio ({per})", "num": True},
                 {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True}]
                + ([] if not derive else [{"key": "hr10", "label": "Per 10 points of share", "num": True},
                                       {"key": "lo10", "label": "95% low", "num": True},
                                       {"key": "hi10", "label": "95% high", "num": True}])
+               + ([{"key": "sd", "label": "SD (points of share)" if share else "SD", "num": True}] if sds else [])
                + [{"key": "n", "label": "n", "num": True}, {"key": "events", "label": "Events", "num": True}]
                + ([] if hand else [{"key": "p", "label": "p", "num": True},
                                    {"key": "padj", "label": "Adjusted p", "num": True}])
@@ -2378,6 +2400,49 @@ def survival_summary(path, label, work, eff):
     return {**made, "events": params.get("nEvents"),
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
             "table": {"columns": columns, "rows": rows}}
+
+
+def _listed(value) -> list:
+    return [] if value is None else [value] if isinstance(value, str) else [str(v) for v in value]
+
+
+def plain_covariate(name) -> str:
+    """An Adjusted for column without the start the notebook gives it when it hands it over."""
+    from plexora.plugins.scimap.server import tools
+
+    return str(name).removeprefix(tools.CLINICAL_ADJUST)
+
+
+def survival_group_rows(path, label, params, column) -> list:
+    """`[{group, n, events, median}]` of a Survival by sample groups, in reading order: the replicates and events in
+    each, and the time by which half had the event (None when fewer did)."""
+    table, curves = _uns_frame(path, f"{label}_features"), _uns_frame(path, f"{label}_curves")
+    named = table[column].astype("string")
+    had = table[str(params.get("event"))].astype(float)
+    out = []
+    for group in sorted(curves["group"].astype(str).unique(), key=_natural):
+        mine = curves[curves["group"].astype(str) == group].sort_values("time")
+        half = mine[mine["survival"] <= 0.5]
+        held = (named == group).fillna(False).to_numpy(dtype=bool)
+        out.append({"group": group, "n": int(held.sum()), "events": int(had[held].sum()),
+                    "median": _sig(half["time"].iloc[0]) if len(half) else None})
+    return out
+
+
+def _survival_groups(path, label, work, records, params, column):
+    from plexora.plugins.scimap.server import headlines
+
+    hand = _hand(work)
+    groups = survival_group_rows(path, label, params, column)
+    made = headlines.survival_groups(records[0] if records else None, params, groups, column=column, hand=hand,
+                                     sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    return {**made, "events": params.get("nEvents"), "groups": [g["group"] for g in groups],
+            "per_group": [g["n"] for g in groups],
+            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "table": {"columns": [{"key": "feature", "label": column}, {"key": "n", "label": "n", "num": True},
+                                  {"key": "events", "label": "Events", "num": True},
+                                  {"key": "median", "label": "Median time to the event", "num": True}],
+                      "rows": [[g["group"], g["n"], g["events"], g["median"]] for g in groups]}}
 
 
 def _reach(eff, work) -> str:

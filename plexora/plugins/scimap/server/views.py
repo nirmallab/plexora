@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Callable
 
-from plexora.plugins.scimap.server import resultpairs
+from plexora.plugins.scimap.server import outcomefigs, resultpairs
 
 SECTIONS = ("data", "statistic", "order", "style")
 
@@ -228,6 +228,8 @@ class Ctx:
     pairwise: bool = False
     #: Leaving out one sample at a time: where it is kept and what it did (`results.left_out`).
     left_out: dict | None = None
+    #: Survival: its columns, step and tests in words (`_read_survival`).
+    outcome: dict | None = None
     #: An image is linked to these cells (a Plexora project the notebook holds): an Image overlay can be shown.
     linked: bool = False
     #: Cell-cell interaction: the neighbors the step scored, `{radius}` or `{knn}` (its own call's).
@@ -584,6 +586,24 @@ def _read_outcome(c, eff, work) -> None:
         c.features = order
     if c.tool == "association":
         c.tests = results.outcome_tests(work["path"], c.label)
+    if c.tool == "survival":
+        _read_survival(c, eff, work)
+
+
+def _read_survival(c, eff, work) -> None:
+    """The words and the p of a Survival step's plots (`outcomefigs`): the time and event columns, what a hazard
+    ratio is per and adjusted for, and each test's p, the curves' from their own run."""
+    from plexora.plugins.scimap.server import results
+
+    inputs, k = eff.get("inputs") or {}, eff.get("kwargs") or {}
+    c.hand = bool(work.get("_hand"))
+    curves = str((eff.get("display") or {}).get("curves") or f"{c.label}_km")
+    c.outcome = {"time": inputs.get("time") or k.get("time"), "event": inputs.get("event") or k.get("event"),
+                 "per": outcomefigs.per_words(k, c.what), "adjusted": (eff.get("display") or {}).get("adjust") or [], "curves": curves,
+                 "tests": results.survival_tests(work["path"], c.label),
+                 "curve_tests": results.survival_tests(work["path"], curves)}
+    if c.what == "group":
+        c.group = inputs.get("group")
 
 
 _WHAT = {"proportion": "composition", "expression": "expression", "score": "measure", "result": "result"}
@@ -600,6 +620,8 @@ def _stat_features(tool_id, eff, c) -> tuple:
     else:
         what = str((eff.get("display") or {}).get("what") or ("measure" if inputs.get("measure") else "composition"))
         values = k.get("features") if tool_id == "association" else k.get("feature")
+    if what == "group":
+        return what, [str(values)]
     if what == "composition":
         return what, c.categories(values) if isinstance(values, str) else []
     if what in ("expression", "measure"):
@@ -2029,21 +2051,36 @@ CATALOGUE["association"] = (
          controls=("feature",), quick=("feature",), defaults={"feature": _lead}),
     TABLE,
 )
+def _by_group(c) -> bool:
+    return c.what == "group"
+
+
+def _survival_title(c, _o) -> str:
+    said = _outcome_title(c, "Hazard ratio of each {}")
+    read = c.outcome or {}
+    adjusted = read.get("adjusted")
+    return said + (read.get("per") or "") + (f", adjusted for {', '.join(adjusted)}" if adjusted else "")
+
+
 CATALOGUE["survival"] = (
+    # One curve per group of samples, with one log-rank test (`cl.survivalAnalysis` on a sample column).
+    View("groups", "Curves", "Time without the event, one curve per group", "hist", "survivalAnalysis",
+         lambda c, o: dict(label=c.label, kind="curve", feature=[c.features[0]] if c.features else None,
+                           customColors=_custom_colors(c, c.group)),
+         lambda c, o: f"Time without the event, by {c.features[0] if c.features else 'group'}", when=_by_group),
     # One hazard ratio per feature on a log axis (pl.survivalAnalysis kind="forest", the Cox fit).
     View("forest", "Hazard ratios", "Each feature's hazard ratio with its interval", "forest", "survivalAnalysis",
          lambda c, o: dict(label=c.label, kind="forest"),
-         lambda c, o: _outcome_title(c, "Hazard ratio of each {} (above 1: more of it, more risk of the event)")
-         .replace("more of it", "a longer one" if (c.pairs or {}).get("tool") == "distance" else "more of it")
-         + (", per whole share (0 to 100%)" if c.what == "composition" else "")),
+         _survival_title, when=lambda c: not _by_group(c)),
     # Kaplan-Meier curves split at the feature's median, with the log-rank p and the number at risk.
     View("curve", "Curves", "Time without the event, above and below the median of one feature", "hist",
          "survivalAnalysis",
          lambda c, o: dict(label=f"{c.label}_km", kind="curve", feature=[_curve_feature(c, o)]
                            if _curve_feature(c, o) else None),
          lambda c, o: ("Share of " if c.what == "composition" else "")
-         + (_feature_said(c, o) or _label_said(c, _curve_feature(c, o)) or "Each feature") + ": above and below its median",
-         controls=("feature",), quick=("feature",), defaults={"feature": _lead}),
+         + (_feature_said(c, o) or _label_said(c, _curve_feature(c, o)) or "Each feature") + ": above and below its median"
+         + (", not adjusted" if (c.outcome or {}).get("adjusted") else ""),
+         controls=("feature",), quick=("feature",), defaults={"feature": _lead}, when=lambda c: not _by_group(c)),
     TABLE,
 )
 def _map(hint, title, color, *, controls=("image", "points"), quick=("image",), when=None, defaults=None):
@@ -2713,8 +2750,11 @@ def primary(tool_id, c: Ctx | None = None) -> View | None:
             and not c.pairs:
         # Many markers compared: the volcano, where a forest of every one would be unreadable.
         wanted = ("volcano",) + tuple(wanted)
-    elif c is not None and FAMILY.get(tool_id) == "survival" and c.what == "composition":
-        # A share's hazard ratio is per whole share (0 to 100%), a scale no forest reads well: the curves first.
+    elif c is not None and FAMILY.get(tool_id) == "survival" and c.what == "group":
+        wanted = ("groups",)
+    elif c is not None and FAMILY.get(tool_id) == "survival" and c.what == "composition" \
+            and not (c.outcome or {}).get("adjusted"):
+        # The curves say what happened to the patients; the forest, one ratio per label, is a card away.
         wanted = ("curve",) + tuple(wanted)
     elif c is not None and c.compared:
         # Marker expression comparing two values opens on the comparison.
@@ -2898,6 +2938,9 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
                                               kwargs.get("feature"))
         if kwargs.get("kind") == "pairs":
             out["compare"]["title"] = title.rsplit(":", 1)[0]
+    if view.fn == "survivalAnalysis" and c.outcome:
+        out["outcome"] = outcomefigs.describe(c, "ratios" if view.id == "forest" else "curves",
+                                              (kwargs.get("feature") or [None])[0])
     if c.pairs:
         of = "the first group" if view.id == "pairs" else c.pairs.get("group")
         out["pairs"] = {**c.pairs, "axis": resultpairs.axis(c.pairs, of, c.unit)}

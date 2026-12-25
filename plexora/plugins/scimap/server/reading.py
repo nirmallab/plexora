@@ -1047,9 +1047,30 @@ def _association(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [p, unit], could)
 
 
+def _survival_groups(contract, body):
+    """Survival of sample groups: the group most and the group least often with the event, and the one test."""
+    groups = [g for g in contract["groups"] if g.get("n")]
+    ranked = sorted(groups, key=lambda g: -g["events"] / g["n"])
+    facts = [_fact(f"{_cap(str(g['group']))}: {g['events']} of {g['n']} had the event"
+                   + (f", half of them by {g['median']:g}." if g.get("median") is not None else
+                      "; the curve never falls to half."),
+                   tip="Read from the group's curve: the time at which it falls to 50%.", group=str(g["group"]))
+             for g in (ranked[:1] + ranked[-1:] if len(ranked) > 1 else ranked)]
+    unit = _fact(f"Each sample counted once: {contract['n']} with {contract['events']} events.",
+                 tip=(body.get("unit") or {}).get("text")) if contract.get("n") is not None else None
+    p = _fact("These groups were drawn by hand: no p is read." if contract.get("drawn_by_hand") else
+              "The curves differ by more than chance would give (p below 0.05)." if contract.get("passing") else
+              "The curves differ by no more than chance could give; that does not show the groups are alike.")
+    could = _could("The groups may differ in other ways too, such as age or stage: Adjusted for in a second Survival "
+                   "step compares patients alike in them.")
+    return _fit(facts, [p, unit], could)
+
+
 def _survival(tool_id, view_id, body, opts, entry, mode):
     """Survival: the strongest hazard ratios, the samples and events behind them, and what p may say."""
     contract = body.get("contract") or {}
+    if contract.get("groups"):
+        return _survival_groups(contract, body)
     rows = [r for r in _stat_rows(body) if _finite(r.get("hr")) is not None]
     want = _clean_pick(opts)
     if want:

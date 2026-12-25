@@ -1192,7 +1192,7 @@ def _cell_view(cell, document, work, roles):
     # Never the step's own output (PRINCIPLES-02: Neighborhoods offered itself).
     mine = tools.own_outputs(cell)
     out["choices"] = {f["name"]: [c for c in tools.columns_for(f.get("role"), roles, work) if c not in mine]
-                      for f in tool.get("fields", []) if f["kind"] == "column"}
+                      for f in tool.get("fields", []) if f["kind"] in ("column", "columns")}
     # Clustering's and UMAP's Use: the marker values and each Batch correction of this data (none: no field).
     out["choices"].update({f["name"]: tools.use_choices(document, work)
                            for f in tool.get("fields", []) if f["kind"] == "representation"})
@@ -5849,6 +5849,8 @@ def _setting_rows(tool_id, left, right, work) -> list:
             return ", ".join(str(v) for v in value or ()) or "None chosen"
         if field["kind"] == "channels":
             return ", ".join(str(v) for v in value or ()) or "Automatic"
+        if field["kind"] == "columns":
+            return ", ".join(str(v) for v in value or ()) or "None"
         if field["kind"] == "segmented":
             return dict(field.get("choices") or []).get(value, value)
         if value is None:
@@ -5858,8 +5860,10 @@ def _setting_rows(tool_id, left, right, work) -> list:
     rows, same = [], []
     lp, rp = left.get("params") or {}, right.get("params") or {}
     def applies(field, params):
-        return all(params.get(k, next((f.get("default") for f in tool.get("fields") or [] if f["name"] == k), None)) == v
-                   for k, v in (field.get("show_if") or {}).items())
+        def holds(k, wanted):
+            value = params.get(k, next((f.get("default") for f in tool.get("fields") or [] if f["name"] == k), None))
+            return value in wanted if isinstance(wanted, (list, tuple)) else value == wanted
+        return all(holds(k, v) for k, v in (field.get("show_if") or {}).items())
 
     for field in tool.get("fields") or []:
         if field.get("display") or field["kind"] == "label":
