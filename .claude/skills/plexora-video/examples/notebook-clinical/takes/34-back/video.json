@@ -1,0 +1,1 @@
+{"name": "34-back", "url": "@APP@/CRC_04?tool=cell_explorer", "ready": "window.__plexoraReady && window.__plexora?.viewerSidebar", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

@@ -1,0 +1,138 @@
+[
+ [
+  "a01",
+  "In the last video, we compared groups of patients. This time, we'll ask what happened to them."
+ ],
+ [
+  "a02",
+  "These are the same thirty-three people with colorectal cancer, and they were followed for years. In twenty-three of them, the cancer came back. Twelve of them died."
+ ],
+ [
+  "a03",
+  "So, can the cells in the tumor tell us anything about that? There are two ways to ask. Did it come back, yes or no? And how soon?"
+ ],
+ [
+  "a04",
+  "We'll do both, because they don't always agree. And then we'll check if it's really about the cells."
+ ],
+ [
+  "b01",
+  "First, Plexora needs to know what happened. That belongs to the patient, so it goes in Sample details. Import your sheet, and the new columns sit next to the old ones."
+ ],
+ [
+  "b02",
+  "For yes or no, one column is enough. Did the cancer come back? For how soon, you need a second one, with the time. Here it's in days."
+ ],
+ [
+  "b03",
+  "If it never came back, the time is how long that person was followed. And watch out for a column called censored. It's the other way round. There, a one means it did not happen."
+ ],
+ [
+  "c01",
+  "Let's start with yes or no. Add Association with outcome. We'll test Composition, so how much of each cell type a patient has. The outcome is Recurred."
+ ],
+ [
+  "c02",
+  "Count each is patient, like before. And under Responding group, type the answer you care about. Here, that's yes. Then run it."
+ ],
+ [
+  "c03",
+  "Each row is a cell type, and the number is called separation. Say you pick one patient whose cancer came back, and one whose didn't. How often can this cell type tell you which is which? Half the time is just a coin toss. One would be perfect."
+ ],
+ [
+  "c04",
+  "B cells and CD8 T cells get it right more than eight times in ten. They're red, so they pass."
+ ],
+ [
+  "c05",
+  "Now open Samples, to see the patients behind it. The ones who stayed clear have more CD8 T cells. But not all of them. A few look just like the other group."
+ ],
+ [
+  "d01",
+  "You can ask the same thing about markers, distances, or neighborhoods. Remember the one we said we'd keep an eye on? B cells and CD4 T cells, living together. This time, it passes."
+ ],
+ [
+  "d02",
+  "This patient's cancer didn't come back. The neighborhood is in pink."
+ ],
+ [
+  "d03",
+  "This one's did."
+ ],
+ [
+  "e01",
+  "But yes or no throws something away. For this patient, the cancer was back in twenty-six days. For this one, it took four years. And we just called both of them a yes."
+ ],
+ [
+  "e02",
+  "A no isn't always a no, either. Patient forty was only followed for two hundred and four days. We don't know what happened after that."
+ ],
+ [
+  "e03",
+  "So for how soon, everyone counts for as long as we were watching them. And not a day longer."
+ ],
+ [
+  "f01",
+  "That's what Survival does. Add it, and pick the time and the event. Everything else you know already. Run it."
+ ],
+ [
+  "f02",
+  "Everyone starts at the top. Each time a cancer comes back, the line steps down. The small ticks are people we stopped following, and they were still fine."
+ ],
+ [
+  "f03",
+  "There are two lines, because it splits the patients in half. The ones with more CD8 T cells, and the ones with fewer. With fewer, half of them had it back within a year. With more, that took four years."
+ ],
+ [
+  "f04",
+  "The numbers underneath tell you how many people are still being followed. After a thousand days, the low group is down to one person. So don't read much into that end of the line."
+ ],
+ [
+  "f05",
+  "Splitting people in half is easy to picture, but it's a bit crude. Hazard ratios uses the actual amounts. Below one means less risk. For CD8 T cells it's zero point four two. So each typical step up in T cells goes with less than half the risk."
+ ],
+ [
+  "f06",
+  "But look at the p. Zero point zero five two. The yes or no test passed, and this one just misses. That happens. They're two different questions, so decide which one you're asking before you look."
+ ],
+ [
+  "g01",
+  "There's something else going on, though. Five of these tumors can't repair their DNA. So let's look at them on their own. Choose Sample groups, and then M M R. You get one line for each group."
+ ],
+ [
+  "g02",
+  "And look at that. In those five, the cancer never came back. Not once."
+ ],
+ [
+  "g03",
+  "So now we have a puzzle. Those five have more CD8 T cells, and they did better. Is it the T cells? Or is it the repair? They come together, so you can't tell just by looking."
+ ],
+ [
+  "g04",
+  "This is what Adjusted for is for. It's under More settings. Choose M M R, and now it compares patients who have the same repair status."
+ ],
+ [
+  "g05",
+  "CD8 T cells still point the same way. But the ratio moves closer to one, and the p goes from zero point zero five to zero point two. So at least some of what we saw could be the repair."
+ ],
+ [
+  "g06",
+  "You can adjust for age or stage, too. Just don't add everything. As a rule, you want about ten events for each thing in the model. We have twenty-three."
+ ],
+ [
+  "h01",
+  "What about survival itself? Same tool, but now the event is death. Nothing passes. That doesn't mean there's nothing there. Only twelve people died, and that's not enough to tell."
+ ],
+ [
+  "h02",
+  "So what can you say? In these patients, more B cells and CD8 T cells went with the cancer not coming back. What you can't say is that the T cells stopped it. Or that this would work for the next patient. That takes new patients."
+ ],
+ [
+  "h03",
+  "And one last thing. When you split people into high and low, don't keep moving the line until the p looks good. You'll always find a spot where it does."
+ ],
+ [
+  "z01",
+  "Pick your question first. Ask what else could explain it. Then check it in new patients."
+ ]
+]

@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of "Outcomes and survival" (video 8 of the notebook series).
+       ?part=intro    the patients, what happened to them, and two ways to ask (a01-a04)
+       ?part=time     what yes or no throws away (e01-e03)
+       ?part=puzzle   the T cells or the repair (g03)
+       ?part=claim    what may be said, and the line that moves (h02 h03)
+       ?part=end      the closing lines, then the logo card (z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style. The patients,
+     their days and the p values are real (make_assets.py). -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .pic { overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+  .pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; will-change: transform, opacity; }
+  .name { font-size: 32px; font-weight: 400; color: #eef1f4; white-space: nowrap; }
+  .sub { font-size: 24px; font-weight: 400; color: #9aa4ae; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .tag { font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 8px; white-space: nowrap; }
+  .tag.keep { color: #7fe0a6; background: rgba(46,160,100,0.18); box-shadow: inset 0 0 0 1.5px rgba(127,224,166,0.55); }
+  .tag.out { color: #ff9a80; background: rgba(232,93,63,0.18); box-shadow: inset 0 0 0 1.5px rgba(255,154,128,0.55); }
+  .head { font-size: 46px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .big { font-size: 132px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mk { font-size: 24px; font-weight: 500; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; font-weight: 500; padding: 9px 18px; border-radius: 9px; white-space: nowrap; color: #eef1f4;
+    background: rgba(255,255,255,0.09); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.22); }
+  .chip.on { color: #ffd9d9; background: rgba(255,60,60,0.20); box-shadow: inset 0 0 0 1.5px rgba(255,110,110,0.6); }
+  .chip.off { color: #8a939d; background: rgba(255,255,255,0.04); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.12); }
+  .call { font-size: 60px; font-weight: 300; letter-spacing: -0.015em; white-space: nowrap; }
+  .num { font-size: 92px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .paper { width: 680px; padding: 22px 26px; border-radius: 12px; background: rgba(17,20,25,0.94); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .paper b { display: block; font-size: 27px; font-weight: 400; line-height: 1.32; color: #eef1f4; }
+  .paper i { display: block; margin-top: 10px; font-style: normal; font-size: 22px; color: #9aa4ae; }
+  .setc { width: 500px; height: 500px; padding: 36px 40px; box-sizing: border-box; border-radius: 14px; background: rgba(17,20,25,0.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .setc h3 { margin: 0 0 28px; font-size: 46px; font-weight: 300; letter-spacing: -0.01em; }
+  .setc p { margin: 0 0 20px; font-size: 28px; line-height: 1.25; color: #dfe5ec; }
+  .setc p span { display: block; margin-top: 4px; font-size: 23px; color: #9aa4ae; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 62px; font-weight: 300; letter-spacing: -0.015em; }
+  .bar { width: 560px; height: 14px; border-radius: 7px; background: rgba(255,255,255,0.10); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; border-radius: 7px; }
+  .pct { font-size: 32px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cl { font-size: 26px; font-weight: 600; color: #fff; text-shadow: 0 0 5px #050607, 0 0 5px #050607, 0 0 3px #050607; font-variant-numeric: tabular-nums; }
+  .pt { font-size: 34px; font-weight: 300; color: #dfe5ec; white-space: nowrap; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+// the canvas draws at the page's device scale, so a DSF 3 render is as sharp as the text
+const cv = document.getElementById("cv"), DPR = window.devicePixelRatio || 1;
+cv.width = 1920 * DPR; cv.height = 1080 * DPR; cv.style.width = "1920px"; cv.style.height = "1080px";
+const cx = cv.getContext("2d"); cx.scale(DPR, DPR);
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const pic = (w, h, ...srcs) => add($(`<div class="pic" style="width:${w}px;height:${h}px">${srcs.map((s) => `<img src="${A}${s}.png">`).join("")}</div>`));
+const zoom = (el, k, i = 0) => { el.querySelectorAll("img")[i].style.transform = `scale(${k})`; };
+const T = {};
+const part = new URLSearchParams(location.search).get("part") || "intro";
+const D = window.DATA;
+
+// a canvas over the pictures (the page's own is under them)
+function over() {
+  const c = document.createElement("canvas"); c.className = "abs"; c.width = 1920 * DPR; c.height = 1080 * DPR;
+  c.style.width = "1920px"; c.style.height = "1080px"; stage.appendChild(c); const g = c.getContext("2d"); g.scale(DPR, DPR); return g;
+}
+
+// ================================ the patients =============================
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, e) => { const p = hex(a), q = hex(b); return `#${p.map((v, i) => Math.round(L(v, q[i], e)).toString(16).padStart(2, "0")).join("")}`; };
+const line = (g, x1, y1, x2, y2, col, w, a = 1) => { if (a <= 0) return; g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.globalAlpha = 1; };
+const circle = (g, x, y, r, { fill, stroke, w = 2, a = 1 } = {}) => { if (a <= 0) return; g.globalAlpha = a; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = w; g.stroke(); } g.globalAlpha = 1; };
+const PLAIN = "#8fa0b5", BACK = "#ff8f6b", CLEAR = "#5fc2a6", GOLD = "#e9c25a", GREY = "#9aa4ae";
+// a lane per patient, the shortest followed first: how long they were watched, and how it ended
+const P = [...D.patients].sort((a, b) => a.days - b.days), LX = 330, LY = 178, LH = 23.6, PX = 1300 / 2000;
+const lane = (i) => LY + i * LH, at = (days) => LX + days * PX;
+const YEARS = [0, 1, 2, 3, 4, 5];
+function axis(g, o) {                                   // years under the lanes
+  if (o <= 0) return; line(g, LX, lane(33) + 8, at(5.4 * 365.25), lane(33) + 8, "#4d535c", 1.5, o);
+  g.globalAlpha = o; g.fillStyle = GREY; g.font = "400 24px -apple-system, system-ui, sans-serif"; g.textAlign = "center";
+  YEARS.forEach((y) => { g.fillText(y === 5 ? "5 years" : String(y), at(y * 365.25), lane(33) + 46); }); g.globalAlpha = 1;
+}
+// one patient's lane, drawn as far as `e` of its length: a dot where the cancer came back, a tick where the watching ended
+function drawLane(g, p, i, e, a, { ends = 1, bold = 0 } = {}) {
+  const x = at(p.days), y = lane(i), c = p.back ? BACK : CLEAR; line(g, LX, y, L(LX, x, e), y, c, 4 + 4 * bold, a * 0.75);
+  if (p.back) circle(g, L(LX, x, e), y, (7 + 5 * bold) * ends, { fill: c, a }); else line(g, L(LX, x, e), y - 8 * ends - 5 * bold, L(LX, x, e), y + 8 * ends + 5 * bold, c, 3.5, a);
+}
+// ================================ opening ===================================
+// Narration a01-a04 at 3.2, 9.1, 19.2, 27.3
+const AT = { ttl: 0.3, dots: 2.9, n: 9.5, back: 14.2, died: 17.2, two: 22.4, yes: 24.0, soon: 25.8, cells: 29.6, out: 32.9 };
+const GRID = P.map((_, i) => [960 + ((i % 11) - 5) * 110, 400 + Math.floor(i / 11) * 110]);
+const SIDE = (() => { const n = { true: 0, false: 0 }, W = 6; return P.map((p) => { const k = n[p.back]++; return [(p.back ? 620 : 1340) + ((k % W) - (Math.min(W, (p.back ? 23 : 10)) - 1) / 2) * 74, 420 + Math.floor(k / W) * 74]; }); })();
+function buildIntro() {
+  T.ttl = add($(`<div class="ttl"><div class="lab"><i></i><span>Plexora · Single-cell analysis</span><i></i></div><div class="main">${words("Outcomes and survival")}</div></div>`));
+  T.n = [["33", "patients", "#eef1f4"], ["23", "cancer came back", BACK], ["12", "died", "#eef1f4"]].map(([a, b, c]) => { const n = lbl("num", a); n.style.color = c; const w = lbl("name", b); w.style.color = GREY; return { n, a: w }; });
+  T.q1 = lbl("call", "Did it come back?"); T.q2 = lbl("call", "How soon?"); T.q3 = lbl("call gold", "And is it really the cells?");
+  T.y = [["Yes", "23", BACK], ["No", "10", CLEAR]].map(([a, b, c]) => { const h = lbl("name", a), n = lbl("num", b); n.style.color = c; return { h, n }; });
+}
+function intro(t) {
+  const g = cx, out = 1 - acc(t, AT.out, 0.4), go = acc(t, 2.7, 0.5); g.clearRect(0, 0, 1920, 1080);
+  T.ttl.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.15, 0.5)}px`; });
+  T.ttl.querySelector(".lab").style.opacity = String(dec(t, 0.2, 0.4) * (1 - go)); rise(T.ttl, t, 0.3, 2.6); put(T.ttl, 960, 510);
+  const hue = (i) => mov(t, AT.back + i * 0.03, 0.4), split = mov(t, AT.yes, 1.0), lanes = mov(t, AT.soon, 1.2), dim = L(1, 0.3, mov(t, AT.cells, 0.6)), ring = (i) => mov(t, AT.died + i * 0.02, 0.4) * (1 - split);
+  P.forEach((p, i) => {
+    const on = dec(t, AT.dots + 0.3 + i * 0.035, 0.6), [x0, y0] = GRID[i], [x1, y1] = SIDE[i], c = mix(PLAIN, p.back ? BACK : CLEAR, p.back ? hue(i) : split);
+    const x = L(L(x0, x1, split), at(p.days), lanes), y = L(L(y0, y1, split), lane(i), lanes), a = on * out * dim;
+    if (lanes > 0) line(g, L(x, LX, lanes), y, x, y, c, 4, a * lanes * 0.75);
+    circle(g, x, y, L(L(34, 25, split), p.back ? 7 : 0.1, lanes) * on, { fill: c, a });
+    if (!p.back && lanes > 0.5) line(g, x, y - 8, x, y + 8, c, 3.5, a * (lanes - 0.5) * 2);
+    if (p.died) circle(g, x, y, 42, { stroke: "#eef1f4", w: 3, a: a * ring(i) });
+  });
+  axis(g, lanes * out * dim);
+  const o3 = out * (1 - acc(t, AT.yes - 0.5, 0.35));
+  T.n.forEach((q, i) => { const o = dec(t, [AT.n, AT.back, AT.died][i], 0.5) * o3, x = [420, 960, 1500][i]; put(q.n, x, 840, { o }); put(q.a, x, 918, { o }); });
+  put(T.q1, 960, 190, { o: dec(t, AT.yes - 0.1, 0.5) * out * (1 - acc(t, AT.soon - 0.2, 0.3)) }); put(T.q2, 960, 96, { o: dec(t, AT.soon + 0.3, 0.5) * out * (1 - acc(t, AT.cells - 0.3, 0.3)) });
+  put(T.q3, 1270, 400, { o: dec(t, AT.cells, 0.6) * out, s: 1.15 });
+  T.y.forEach((q, i) => { const x = i ? 1340 : 620, o = dec(t, AT.yes + 0.5, 0.5) * out * (1 - acc(t, AT.soon - 0.2, 0.3)); put(q.h, x, 330, { o }); put(q.n, x, 800, { o }); });
+}
+// ================================ what yes or no throws away ===================================
+// Narration e01-e03 at 0.5, 11.8, 20.4
+const TT = { a: 3.4, b: 6.5, both: 8.7, no: 12.4, gone: 17.0, all: 20.6, out: 26.3 };
+const I = (id) => P.findIndex((p) => p.id === id), A1 = I("P07"), A2 = I("P31"), NO = I("P40");
+function buildTime() {
+  T.h = lbl("call", "How long each patient was followed"); T.h.style.fontSize = "46px";
+  T.a = lbl("name", "Back in 26 days"); T.b = lbl("name", "Back in 4 years"); [T.a, T.b].forEach((e) => { e.style.color = BACK; });
+  T.y = [lbl("tag out", "Yes"), lbl("tag out", "Yes")]; T.n = lbl("name", "Followed for 204 days"); T.n.style.color = CLEAR; T.q = lbl("name", "And then? Nobody knows."); T.q.style.color = GREY;
+  T.w = lbl("num", "33"); T.ws = lbl("name", "still being<br>followed"); T.ws.style.color = GREY; T.ws.style.textAlign = "center";
+}
+function time(t) {
+  const g = cx, out = 1 - acc(t, TT.out, 0.4); g.clearRect(0, 0, 1920, 1080);
+  const f1 = mov(t, TT.a, 0.5) * (1 - mov(t, TT.no - 0.5, 0.5)), f2 = mov(t, TT.b, 0.5) * (1 - mov(t, TT.no - 0.5, 0.5)), f3 = mov(t, TT.no, 0.5) * (1 - mov(t, TT.all - 0.4, 0.5)), any = Math.max(f1, f3), sweep = mov(t, TT.all, 4.6), now = 2060 * sweep, run = t >= TT.all;
+  put(T.h, 960, 96, { o: dec(t, 0.3, 0.6) * out * (1 - 0.0 * any) });
+  P.forEach((p, i) => {
+    const me = i === A1 ? f1 : i === A2 ? f2 : i === NO ? f3 : 0, a = dec(t, 0.2, 0.6) * out * L(1, L(0.16, 1, me), any);
+    if (run) { drawLane(g, p, i, 1, a * 0.22); const e = Math.min(1, now / p.days); if (e > 0) drawLane(g, p, i, e, a, { ends: e >= 1 ? 1 : 0.35 }); }
+    else drawLane(g, p, i, 1, a, { bold: me });
+  });
+  axis(g, dec(t, 0.2, 0.6) * out);
+  if (run && sweep < 1) line(g, at(now), lane(0) - 14, at(now), lane(33) + 8, "#eef1f4", 2, 0.8 * out);
+  put(T.a, at(26) + 34, lane(A1), { ax: 0, o: f1 * out }); put(T.b, at(1481) + 34, lane(A2), { ax: 0, o: f2 * out });
+  const both = dec(t, TT.both, 0.5) * (1 - mov(t, TT.no - 0.5, 0.4)) * out; put(T.y[0], at(26) + 300, lane(A1), { ax: 0, o: both }); put(T.y[1], at(1481) + 290, lane(A2), { ax: 0, o: both });
+  const un = dec(t, TT.gone, 0.6) * f3 * out; put(T.n, at(204) + 34, lane(NO), { ax: 0, o: f3 * out * (1 - un) });
+  if (un > 0) { g.save(); g.setLineDash([3, 16]); line(g, at(204) + 26, lane(NO), at(1100), lane(NO), CLEAR, 4, un * 0.8); g.restore(); } put(T.q, at(1100) + 30, lane(NO), { ax: 0, o: un });
+  const left = P.filter((p) => p.days >= now).length; T.w.textContent = String(run ? left : 33); const w = dec(t, TT.all, 0.4) * out; put(T.w, 165, 430, { o: w }); put(T.ws, 165, 530, { o: w });
+}
+// ================================ the T cells or the repair ===================================
+// Narration g03 at 0.4
+const PT = { five: 0.6, more: 2.5, better: 4.7, t: 6.0, r: 7.5, both: 9.2, out: 12.0 };
+function buildPuzzle() {
+  const card = (a, b) => { const e = add($(`<div class="paper" style="width:500px;text-align:center"><b style="font-size:38px;font-weight:300">${a}</b><i>${b}</i></div>`)); return e; };
+  T.r = card("Can't repair DNA", "5 patients"); T.c = card("More CD8 T cells", "7% of their cells. Everyone else: 2%"); T.b = card("Never came back", "Back in 0 of 5. Everyone else: 23 of 28");
+  T.q1 = lbl("num gold", "?"); T.q2 = lbl("num gold", "?");
+}
+function puzzle(t) {
+  const g = cx, out = 1 - acc(t, PT.out, 0.4); g.clearRect(0, 0, 1920, 1080);
+  const X = { r: [960, 290], c: [470, 760], b: [1450, 760] }, pull = (a, b, e) => [L(a[0], b[0], e), L(a[1], b[1], e)];
+  const arrow = (a, b, e, col, w, o, dash) => { if (e <= 0 || o <= 0) return; const [x, y] = pull(a, b, e), k = Math.atan2(b[1] - a[1], b[0] - a[0]); g.save(); if (dash) g.setLineDash([4, 18]); line(g, a[0], a[1], x, y, col, w, o); g.restore(); if (e > 0.96) [-0.45, 0.45].forEach((d) => line(g, x, y, x - 26 * Math.cos(k + d), y - 26 * Math.sin(k + d), col, w, o)); };
+  arrow([830, 390], [560, 645], mov(t, PT.more, 0.8), PLAIN, 4, out);
+  const lit1 = mov(t, PT.t, 0.5), lit2 = mov(t, PT.r, 0.5), pulse = 0.75 + 0.25 * Math.cos((t - PT.both) * 3);
+  arrow([762, 760], [1160, 760], mov(t, PT.t, 0.8), GOLD, 5, out * (t > PT.both ? pulse : 1), true); arrow([1090, 390], [1360, 645], mov(t, PT.r, 0.8), GOLD, 5, out * (t > PT.both ? pulse : 1), true);
+  put(T.r, ...X.r, { o: dec(t, PT.five, 0.6) * out }); put(T.c, ...X.c, { o: dec(t, PT.more + 0.3, 0.6) * out }); put(T.b, ...X.b, { o: dec(t, PT.better, 0.6) * out });
+  put(T.q1, 960, 690, { o: lit1 * out }); put(T.q2, 1320, 470, { o: lit2 * out });
+}
+// ================================ what may be said, and the line that moves ===================================
+// Narration h02 h03 at 0.5, 16.2
+const CT = { s1: 2.2, y1: 5.2, s2: 7.3, n2: 8.8, s3: 10.3, n3: 13.1, line: 15.9, move: 18.4, spot: 22.6, out: 25.9 };
+const CX = (i) => 960 + (i - 16.5) * 44;                         // where the line stands between patient i-1 and i, fewest T cells first
+const BEST = D.cuts.reduce((a, b) => (b.p < a.p ? b : a)), PATH = [17, 7, 10, 8, 14, 23, 28, BEST.at];      // the median, then a search
+function buildClaim() {
+  const say = (a, tag, cls) => ({ a: lbl("call", a), b: lbl("tag " + cls, tag) });
+  T.s = [say("More B cells and CD8 T cells went with the cancer staying away.", "Yes, in these patients", "keep"), say("The T cells stopped it.", "No, not tested", "out"), say("It would work for the next patient.", "No, that takes new patients", "out")];
+  T.s.forEach((q) => { q.a.style.fontSize = "50px"; });
+  T.t = lbl("call", "33 patients, from the fewest CD8 T cells to the most"); T.t.style.fontSize = "46px"; T.lo = lbl("name", "Low"); T.hi = lbl("name", "High"); T.p = lbl("big", ""); T.ps = lbl("name", "p, not corrected for looking"); T.ps.style.color = GREY;
+  T.k = [["Came back", BACK], ["Did not", CLEAR]].map(([a, c]) => lbl("sub", `<span style="display:inline-block;width:18px;height:18px;border-radius:9px;background:${c};margin-right:12px;vertical-align:-1px"></span>${a}`));
+}
+function claim(t) {
+  const g = cx, gone = 1 - acc(t, CT.line - 0.5, 0.4), out = 1 - acc(t, CT.out, 0.4); g.clearRect(0, 0, 1920, 1080);
+  T.s.forEach((q, i) => { const y = 330 + i * 190; put(q.a, 240, y, { ax: 0, o: dec(t, [CT.s1, CT.s2, CT.s3][i], 0.6) * gone }); put(q.b, 240, y + 74, { ax: 0, o: dec(t, [CT.y1, CT.n2, CT.n3][i], 0.5) * gone }); });
+  const o = dec(t, CT.line, 0.6) * out, seg = (CT.spot - CT.move) / (PATH.length - 1), u = Math.max(0, Math.min(PATH.length - 1, (t - CT.move) / seg)), k = Math.floor(u), f = MOV(cl((u - k) * 1.35));
+  const x = k >= PATH.length - 1 ? CX(PATH[k]) : L(CX(PATH[k]), CX(PATH[k + 1]), f), i = Math.round((x - 960) / 44 + 16.5), cut = D.cuts.find((c) => c.at === Math.max(5, Math.min(28, i))), hit = mov(t, CT.spot, 0.4);
+  put(T.t, 960, 170, { o });
+  D.patients.forEach((p, j) => circle(g, CX(j) + 22, 470, 18 * dec(t, CT.line + j * 0.015, 0.5), { fill: p.back ? BACK : CLEAR, a: out }));
+  line(g, x, 380, x, 560, mix("#eef1f4", GOLD, hit), 4, o); put(T.lo, x - 26, 350, { ax: 1, o }); put(T.hi, x + 26, 350, { ax: 0, o });
+  T.p.textContent = cut.p < 0.01 ? cut.p.toFixed(4) : cut.p.toFixed(cut.p < 0.1 ? 3 : 2); T.p.style.color = mix("#eef1f4", GOLD, hit); put(T.p, 960, 740, { o }); put(T.ps, 960, 840, { o });
+  T.k.forEach((e, j) => put(e, 860 + j * 220, 950, { o }));
+}
+// ================================ end ===================================
+// z01 at 0.4 "Pick your question first (0.4). Ask what else could explain it (1.9). Then check it in new patients (3.8)."
+function buildEnd() {
+  T.l = ["Pick your question first.", "Ask what else could explain it.", "Check it in new patients."].map((x) => lbl("line2", words(x)));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  T.l.forEach((l, i) => { put(l, 960, 420 + i * 110); rise(l, t, [0.4, 1.9, 3.8][i], 5.8 + i * 0.05); });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.5, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 6.7);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 7.4, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 7.65);
+}
+
+const B = { intro: buildIntro, time: buildTime, puzzle: buildPuzzle, claim: buildClaim, end: buildEnd }[part];
+const R = { intro, time, puzzle, claim, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+</script>
+</body></html>
