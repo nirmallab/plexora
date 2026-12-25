@@ -74,6 +74,17 @@ window.ScimapPrepare = (function () {
 
     // -- samples and the results folder (drawn by the setup) ----------------------
 
+    /** The samples sheet's columns, each as wide as what it holds: past the page's width the sheet scrolls sideways,
+     *  its image names and headings standing still. Never narrower than what it shows, never one long value's width. */
+    function sheetGrid(images, table) {
+        const wide = (texts, around, least) => Math.min(280, Math.max(least, Math.ceil(7.4 * Math.max(0, ...texts.map((t) => String(t || "").length))) + around));
+        const rows = Object.values(table.rows || {});
+        const widths = table.columns.map((c) => Math.max(wide([c], 40, 104), wide(rows.map((v) => (v || {})[c]), 24, 104)));
+        const image = wide([...images, "Image imageid"], 28, 132);
+        return { gridTemplateColumns: "minmax(" + image + "px, 1.3fr) " + widths.map((w) => "minmax(" + w + "px, 1fr)").join(" ") + " 96px",
+            minWidth: image + widths.reduce((a, b) => a + b, 0) + 96 + "px" };
+    }
+
     /**
      * The sample sheet: one row per image, the columns the person adds.
      *
@@ -167,8 +178,8 @@ window.ScimapPrepare = (function () {
         function paint() {
             const at = where();
             const cols = table.columns;
-            const template = "minmax(0, 1.3fr) " + cols.map(() => "minmax(120px, 1fr)").join(" ") + " 96px";
-            const headRow = h("div.sm-meta-row.is-head", { role: "row", style: { gridTemplateColumns: template } },
+            const grid = sheetGrid(images, table);
+            const headRow = h("div.sm-meta-row.is-head", { role: "row", style: grid },
                 h("span.sm-meta-key", { role: "columnheader" }, h("span", null, "Image"), h("code", null, "imageid")));
             cols.forEach((c, i) => {
                 const name = h("input.sm-meta-col", { value: c, "aria-label": "Column name", spellcheck: "false", "data-c": String(i) });
@@ -187,7 +198,7 @@ window.ScimapPrepare = (function () {
             headRow.append(h("span.sm-meta-addcell", null, h("button.sm-meta-add", { type: "button", "aria-label": "Add a column",
                 title: "Add a column", onclick: addColumn }, icon("plus", "xs"), h("span", null, "Column"))));
             const body = images.map((image, r) => {
-                const row = h("div.sm-meta-row", { role: "row", style: { gridTemplateColumns: template } },
+                const row = h("div.sm-meta-row", { role: "row", style: grid },
                     h("span.sm-meta-image", { role: "rowheader", title: image }, image));
                 cols.forEach((c, i) => {
                     const value = ((table.rows || {})[image] || {})[c] || "";
@@ -274,10 +285,11 @@ window.ScimapPrepare = (function () {
         paint();
         paintMatch(data.match);
         return h("div.sm-prep-stack", null,
-            empty, sheet,
+            // Above the sheet: under it, a cohort of 43 images hid the way to fill it.
             h("div.sm-prep-inline", null,
                 button("Import CSV or Excel…", { icon: "upload", class: "sm-btn-sm", onclick: () => file.click() }), file,
                 match, note),
+            empty, sheet,
             h("span.sm-adv-note", null, "Matched to the cells by ", h("code", null, "imageid"), ". Kept once, with the " +
                 (data.context.kind === "dataset" ? "dataset" : "project") + " in Plexora; each column is written to every cell of its image when the data is prepared."),
             waits ? h("span.sm-adv-note.is-warn", null, icon("warning", "xs"), " Saved with the " +
@@ -522,5 +534,5 @@ window.ScimapPrepare = (function () {
         return parts.join(" · ");
     }
 
-    return { manager, done, subtitle, samplesBlock, folderBlock, addProjectsPopover };
+    return { manager, done, subtitle, samplesBlock, sheetGrid, folderBlock, addProjectsPopover };
 })();

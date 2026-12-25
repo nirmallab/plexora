@@ -1,13 +1,15 @@
-"""Survival's plots in the page's words and at a readable size, on the page and in the file.
+"""The plots of Survival, and Association with outcome's Separation, in the page's words and at a readable size, on the
+page and in the file.
 
-SCIMAP Pro draws both (`pl.survivalAnalysis`): a forest of hazard ratios, and Kaplan-Meier curves. What changes here is
-how they read: which way is more risk, each row's adjusted p, plain numbers on the ratio's log axis; on the curves,
-percent, what the time and the event are, a tick for each patient whose follow-up ended without the event, and how many
+SCIMAP Pro draws them (`pl.survivalAnalysis`, `pl.responseAssociation`): a forest of hazard ratios or of separations, and
+Kaplan-Meier curves. What changes here is how they read: which way is more risk, or which outcome is higher, each row's
+adjusted p, plain numbers on the ratio's log axis, the separation counted from chance both ways; on the curves, percent, what the time and the event are, a tick for each patient whose follow-up ended without the event, and how many
 were still followed under the axis. No number is changed. `spec["outcome"]` (`describe`) carries the words.
 """
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 
@@ -17,6 +19,8 @@ from plexora.plugins.scimap.server import comparefigs
 PASSED = "#c1121f"
 #: Ratios written on the axis, those within its range.
 RATIOS = (0.001, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 10, 20, 100, 1000)
+#: The separations written on their axis: chance in the middle, the outcome on either side.
+STEPS = [round(0.1 * i, 1) for i in range(11)]
 #: At most this many times under the curves, and the room of one row of the numbers still followed, px.
 TIMES, ROW = 6, 17
 
@@ -31,6 +35,18 @@ def describe(c, kind, feature=None) -> dict:
             "per": said.get("per"), "adjusted": said.get("adjusted") or [], "one_test": len(tests) == 1,
             "tests": {} if c.hand else {named.get(k, k): p for k, p in tests.items()},
             "p": None if c.hand else tests.get(str(feature))}
+
+
+def separation(c, groups, more="higher") -> dict:
+    """The words of Association with outcome's Separation, from `c.tests` (`results.outcome_tests`): which outcome each
+    side is higher in, and each row's adjusted p. `groups`: the two outcomes; `more`: what higher is called for a
+    spatial result's pairs ("farther apart")."""
+    named = dict(zip(c.pair_keys, c.features)) if c.pairs else {}
+    tests = c.tests or {}
+    rows = {named.get(n, n): next(iter(by.items()), (None, None)) for n, by in (tests.get("rows") or {}).items()}
+    left = tests.get("baseline") or "the other"
+    right = next((g for g, _ in rows.values() if g), None) or next((g for g in groups if g != left), "the outcome")
+    return {"kind": "separation", "left": left, "right": right, "more": more, "tests": {n: p for n, (_, p) in rows.items()}}
 
 
 def per_words(kwargs, what) -> str:
@@ -52,6 +68,9 @@ def _number(value) -> float | None:
 
 
 def _axis_words(said) -> str:
+    if said["kind"] == "separation":
+        left, right = (comparefigs.short(said[side], 24) for side in ("left", "right"))
+        return f"← {said['more']} in {left}    Separation (0.5 is chance)    {said['more']} in {right} →"
     return f"← less risk    Hazard ratio{said.get('per') or ''}    more risk →"
 
 
@@ -63,7 +82,7 @@ def _event_words(said) -> str:
 def restyle(data, layout, spec) -> None:
     """The page's figure, after `figures.restyle` gave it the page's look."""
     said = spec["outcome"]
-    (_forest if said["kind"] == "ratios" else _curves)(data, layout, said)
+    (_curves if said["kind"] == "curves" else _forest)(data, layout, said)
 
 
 def _forest(data, layout, said) -> None:
@@ -86,7 +105,13 @@ def _forest(data, layout, said) -> None:
         high += [v + u for v, u in zip(values, up) if v is not None and u is not None]
         rows += [n for n in names if n not in rows]
     comparefigs._put(layout, "xaxis", _axis_words(said))  # noqa: SLF001
-    if low and high:
+    if said["kind"] == "separation":
+        layout["xaxis"] = {**layout["xaxis"], "tickmode": "array", "tickvals": STEPS,
+                           "ticktext": [_from_chance(v) for v in STEPS]}
+        for trace in data:
+            if trace.get("error_x"):
+                _hover_separation(trace, said)
+    elif low and high:
         ticks = ratio_ticks(min(low), max(high))
         layout["xaxis"] = {**layout["xaxis"], "tickmode": "array", "tickvals": ticks,
                            "ticktext": [f"{v:g}" for v in ticks]}
@@ -99,6 +124,24 @@ def _forest(data, layout, said) -> None:
     beside = [(i, said["tests"].get(n)) for i, n in enumerate(rows)]
     if any(p is not None for _, p in beside):
         comparefigs._p_column(layout, beside)  # noqa: SLF001
+
+
+def _from_chance(auc) -> str:
+    """A separation read from the side it is higher in: 0.15 on the axis is 0.85 for the outcome on the left."""
+    return f"{max(auc, 1 - auc):g}"
+
+
+def _hover_separation(trace, said) -> None:
+    from plexora.plugins.scimap.server import figures
+
+    names = [str(v) for v in figures._decode(trace.get("y"))]  # noqa: SLF001
+    text = []
+    for name, v in zip(names, figures._decode(trace.get("x"))):  # noqa: SLF001
+        v, p = _number(v), said["tests"].get(name)
+        side = "" if v is None or v == 0.5 else f"<br>{said['more'].capitalize()} in {said['right' if v > 0.5 else 'left']}"
+        text.append("" if v is None else f"Separation {max(v, 1 - v):.2f}{side}"
+                    + (f"<br>{comparefigs.p_label(p)}" if p is not None else ""))
+    trace["text"], trace["hovertemplate"] = text, "%{y}<br>%{text}<extra></extra>"
 
 
 def ratio_ticks(low, high) -> list:
@@ -192,6 +235,9 @@ def followed(when, times, at_risk) -> int:
 
 # -- the file ----------------------------------------------------------------
 
+#: What SCIMAP Pro writes beside a row, which the page swaps for its p: "n=33, 23 events", "23 yes / 10 no".
+_COUNTS = re.compile(r"n=|\d+ .* / \d+ ")
+
 
 def download(figure, spec) -> bool:
     """SCIMAP Pro's static figure the same way: its axes in the page's words, each p adjusted."""
@@ -201,10 +247,10 @@ def download(figure, spec) -> bool:
 
     said = spec["outcome"]
     axes = [a for a in figure.axes if a.get_visible()]
-    if said["kind"] == "ratios":
+    if said["kind"] != "curves":
         for axis in axes:
             rows = {round(float(y), 3): t.get_text() for y, t in zip(axis.get_yticks(), axis.get_yticklabels())}
-            for artist in [t for t in axis.findobj(Text) if t.get_text().strip().startswith("n=")]:
+            for artist in [t for t in axis.findobj(Text) if _COUNTS.match(t.get_text().strip())]:
                 at = artist.xy[1] if hasattr(artist, "xy") else artist.get_position()[1]
                 p = said["tests"].get(rows.get(round(float(at), 3)))
                 artist.set_math_fontfamily(comparefigs.MATH)
@@ -212,10 +258,15 @@ def download(figure, spec) -> bool:
             for artist in axis.collections:
                 if isinstance(artist, PathCollection):
                     artist.set_sizes([26.0])
-                    artist.set_color(comparefigs.QUIET)
+                    ps = [said["tests"].get(rows.get(round(float(y), 3))) for y in artist.get_offsets()[:, 1]]
+                    artist.set_color([PASSED if comparefigs._low(p) else comparefigs.QUIET for p in ps])  # noqa: SLF001
                 elif isinstance(artist, LineCollection):
                     artist.set_color(comparefigs.INTERVAL)
             axis.set_xlabel(_axis_words(said))
+            if said["kind"] == "separation":
+                axis.xaxis.set_major_locator(FixedLocator(STEPS))
+                axis.xaxis.set_major_formatter(FuncFormatter(lambda v, _: _from_chance(round(v, 1))))
+                continue
             low, high = axis.get_xlim()
             axis.xaxis.set_major_locator(FixedLocator(ratio_ticks(max(low, 1e-9), high)))
             axis.xaxis.set_minor_locator(NullLocator())
@@ -236,4 +287,4 @@ def download(figure, spec) -> bool:
     return True
 
 
-__all__ = ["describe", "download", "ended_without", "followed", "per_words", "ratio_ticks", "restyle", "time_ticks"]
+__all__ = ["describe", "download", "ended_without", "followed", "per_words", "ratio_ticks", "restyle", "separation", "time_ticks"]

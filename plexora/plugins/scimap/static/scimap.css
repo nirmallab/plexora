@@ -2840,10 +2840,14 @@ input[type="checkbox"].sm-check {
 .sm-addp-foot { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 8px; }
 
 /* Sample metadata sheet */
-.sm-meta { border: 1px solid var(--border-subtle, #e4e7ee); border-radius: 8px; overflow: hidden; max-width: 760px; }
+.sm-meta { border: 1px solid var(--border-subtle, #e4e7ee); border-radius: 8px; overflow: auto; max-height: min(620px, 68vh); max-width: 760px; overscroll-behavior-x: contain; }
 .sm-meta-row { display: grid; align-items: center; height: 34px; border-bottom: 1px solid var(--sm-rule); font-size: 13px; }
 .sm-meta-row:last-child { border-bottom: 0; }
-.sm-meta-row.is-head { height: 32px; background: #f7f8fa; font-size: 12px; font-weight: 600; color: var(--text-secondary, #526075); }
+.sm-meta-row.is-head { position: sticky; top: 0; z-index: 2; height: 32px; background: #f7f8fa; font-size: 12px; font-weight: 600; color: var(--text-secondary, #526075); }
+/* The image names stand still while the sheet scrolls sideways. */
+.sm-meta-key, .sm-meta-image { position: sticky; left: 0; z-index: 1; height: 100%; box-sizing: border-box; box-shadow: 1px 0 0 var(--sm-rule); }
+.sm-meta-key { background: #f7f8fa; }
+.sm-meta-image { background: var(--surface, #fff); line-height: 33px; }
 .sm-meta-key { padding: 0 10px; display: flex; align-items: center; gap: 6px; color: var(--sm-ink); }
 .sm-meta-key .sm-ic { width: 11px; height: 11px; color: #8993a3; }
 .sm-meta-col, .sm-meta-cell {
@@ -12148,3 +12152,5 @@ button.sm-dva-st:hover, .sm-dva-st.is-open { background: var(--surface-2, #f2f4f
 html:has(#sm_workspace) {
     overflow: hidden;
 }
+/* Sample details asked for by name (scimapSetup.js, showSamples): its card clear of the top edge. */
+[data-guide="setup.step:samples"] { scroll-margin-top: 14px; }

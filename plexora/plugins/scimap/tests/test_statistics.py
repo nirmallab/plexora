@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from plexora.plugins.scimap.server import (adapter, comparefigs, figures, graph, headlines, install, reading,
+from plexora.plugins.scimap.server import (adapter, comparefigs, figures, graph, headlines, install, outcomefigs, reading,
                                            results, tools, views)
 from plexora.plugins.scimap.server.adapter import RunError
 
@@ -309,6 +309,35 @@ def test_association_separation_reads_from_the_side_it_is_higher_in():
     assert headlines.separation(stored, "R") == (0.88, 0.6, 0.97)
 
 
+def test_the_separation_plot_counts_from_chance_both_ways(world, cohort):
+    work = _work(cohort)
+    eff = tools.effective("association", {"outcome": "response", "source": "ct", "replicate": "imageid",
+                                          "responder": "R"}, work, {"cells": []}, "c1")
+    _run(cohort, eff)
+    body = results.summarize("association", eff, cohort, work)
+    figure = figures.draw("association", eff, cohort, work, "effect")["figure"]
+    axis, rows = figure["layout"]["xaxis"], figure["layout"]["yaxis"]["categoryarray"]
+    assert axis["title"]["text"] == "← higher in NR    Separation (0.5 is chance)    higher in R →"
+    words = dict(zip(axis["tickvals"], axis["ticktext"]))
+    assert words[0.1] == words[0.9] == "0.9" and words[0.5] == "0.5"
+    columns = [c["label"] for c in body["table"]["columns"]]
+    table = {r[0]: r[columns.index("Adjusted p")] for r in body["table"]["rows"]}
+    auc = {r[0]: r[2] for r in body["table"]["rows"]}
+    assert sorted(rows) == sorted(table)
+    far = [abs(auc[r] - 0.5) for r in rows]
+    assert far == sorted(far, reverse=True)                      # the strongest first, whichever side it is on
+    dots = next(t for t in figure["data"] if t.get("error_x"))
+    names = [str(v) for v in figures._decode(dots["y"])]
+    passed = [n for n, color in zip(names, dots["marker"]["color"]) if color == outcomefigs.PASSED]
+    assert sorted(passed) == sorted(n for n, p in table.items() if p < 0.05)
+    assert all(t.startswith("Separation 0.") or t.startswith("Separation 1") for t in dots["text"])
+    beside = [a["text"] for a in figure["layout"]["annotations"] if a.get("yref") == "y"]
+    assert len(beside) == len(rows)
+    blob, _name = figures.export("association", eff, cohort, work, "effect", "svg", view="effect")
+    said = blob.decode("utf-8", "ignore")
+    assert "higher in NR" in said and " NR / " not in said and "AUC" not in said
+
+
 RECIST = {img: {**row, "response": ("CR", "PR", "SD", "PD")[i % 4]} for i, (img, row) in enumerate(ROWS.items())}
 
 
@@ -569,8 +598,6 @@ def test_a_choice_of_several_opens_with_what_is_chosen_not_with_everything():
 
 
 def test_the_curves_say_who_left_without_the_event():
-    from plexora.plugins.scimap.server import outcomefigs
-
     # Ten followed: two with the event at 5, one lost at 5; one lost at 8; six at the end, one of them with the event.
     times, at_risk = [0, 5, 8, 12], [10, 10, 7, 6]
     share = [1.0, 0.8, 0.8, 0.8 * 5 / 6]
@@ -671,7 +698,9 @@ def test_the_samples_behind_an_association_carry_its_adjusted_p(world, cohort):
     body = results.summarize("association", eff, cohort, work)
     column = [c["label"] for c in body["table"]["columns"]].index("Adjusted p")
     wanted = body["table"]["rows"][0][column]
-    drawn = figures.draw("association", eff, cohort, work, "feature")["figure"]["layout"]
+    drawn = figures.draw("association", eff, cohort, work, "feature")
+    assert "AUC " in drawn["note"] and " p = " not in drawn["note"]     # one p, the adjusted one, on the plot
+    drawn = drawn["figure"]["layout"]
     notes = [a["text"] for a in drawn["annotations"] if "adj" in a["text"]]
     assert notes == [comparefigs.p_label(wanted)]
     assert drawn["yaxis"]["title"]["text"] == "Share of cells" and drawn["yaxis"]["tickformat"].endswith("%")

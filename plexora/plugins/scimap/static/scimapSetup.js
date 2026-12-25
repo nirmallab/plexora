@@ -161,7 +161,9 @@ window.ScimapSetup = (function () {
                 setTimeout(() => { if (this.refreshWaiting && this.main && !this.typing()) this.refresh(); }, 0);
             });
             this.wanted = step === "samples" ? "data" : step || null;
-            if (step === "samples") this.state.samplesOpen = true;
+            const samples = step === "samples";
+            if (samples) this.state.samplesOpen = true;
+            this.toSamples = samples;
             if (this.data) this.start();
             else {
                 // The title and the steps are drawn while the data loads, so the page does not move when it comes.
@@ -175,7 +177,7 @@ window.ScimapSetup = (function () {
                 this.rail.append(list);
                 this.stage.append(h("div.sm-setup-loading", null, h("span.sm-spin"), "Reading the data…"));
             }
-            return this.load().then(() => this.start());
+            return this.load().then(() => { this.toSamples = samples; this.start(); });
         }
 
         unmount() {
@@ -195,7 +197,7 @@ window.ScimapSetup = (function () {
             if (!this.state.step) {
                 this.editing = null;
                 let asked = this.wanted || remembered(this.nb.id);
-                if (asked === "samples") { asked = "data"; this.state.samplesOpen = true; }
+                if (asked === "samples") { asked = "data"; this.state.samplesOpen = this.toSamples = true; }
                 this.state.step = this.visible().some((s) => s.id === asked) ? asked : this.firstStep();
                 this.state.seen.add(this.state.step);
             }
@@ -513,7 +515,7 @@ window.ScimapSetup = (function () {
 
         async go(step, opts) {
             const o = opts || {};
-            if (o.samples) this.state.samplesOpen = true;
+            if (o.samples) this.state.samplesOpen = this.toSamples = true;
             if (o.advanced) this.state.advanced = true;
             if (this.saving || !step) return;
             if (step === this.state.step) {
@@ -547,7 +549,7 @@ window.ScimapSetup = (function () {
             if (this.running || this.saving || !step) return;
             const o = opts || {};
             if (this.editing) { this.go(step, o); return; }
-            if (o.samples) this.state.samplesOpen = true;
+            if (o.samples) this.state.samplesOpen = this.toSamples = true;
             if (o.advanced) this.state.advanced = true;
             if (typeof o.group === "number") this.state.group = o.group;
             const cell = this.prepare;
@@ -980,18 +982,26 @@ window.ScimapSetup = (function () {
                 requestAnimationFrame(() => requestAnimationFrame(() => node.classList.remove("is-enter")));
                 setTimeout(() => old.remove(), 240);
                 const main = this.main;
-                if (main && main.scrollTop > 0) main.scrollTo({ top: 0, behavior: "smooth" });
+                if (main && main.scrollTop > 0 && !this.toSamples) main.scrollTo({ top: 0, behavior: "smooth" });
             } else if (dir && dir !== "fade" && old && !reduced()) {
                 node.classList.add("is-enter", dir === "back" ? "is-from-left" : "is-from-right");
                 this.stage.innerHTML = "";
                 this.stage.append(node);
                 requestAnimationFrame(() => requestAnimationFrame(() => node.classList.remove("is-enter")));
                 const main = this.main;
-                if (main && main.scrollTop > 0) main.scrollTo({ top: 0, behavior: "smooth" });
+                if (main && main.scrollTop > 0 && !this.toSamples) main.scrollTo({ top: 0, behavior: "smooth" });
             } else {
                 this.stage.innerHTML = "";
                 this.stage.append(node);
             }
+            if (this.toSamples && step === "data") this.showSamples(node);
+            this.toSamples = false;
+        }
+
+        /** Sample details asked for by name: the page stands at its sheet, below however many projects there are. */
+        showSamples(node) {
+            const card = node.querySelector('[data-guide="setup.step:samples"]');
+            if (card) requestAnimationFrame(() => { if (card.isConnected) card.scrollIntoView({ block: "start" }); });
         }
 
         paintFoot(busyText) {

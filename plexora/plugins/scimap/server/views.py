@@ -571,7 +571,7 @@ def _read_compared(c, eff, work) -> None:
 def _read_outcome(c, eff, work) -> None:
     """What an Association or Survival step's views open on: its features in the headline's order (the Feature
     picker), the first of them, and a spatial result's pairs with their names in words."""
-    from plexora.plugins.scimap.server import results
+    from plexora.plugins.scimap.server import headlines, results
 
     try:
         order = results.stat_order(work["path"], c.label)
@@ -585,7 +585,10 @@ def _read_outcome(c, eff, work) -> None:
     elif order:
         c.features = order
     if c.tool == "association":
-        c.tests = results.outcome_tests(work["path"], c.label)
+        c.hand = bool(work.get("_hand"))
+        c.tests = None if c.hand else results.outcome_tests(work["path"], c.label)
+        c.outcome = outcomefigs.separation(c, list((eff.get("display") or {}).get("groups") or {}), headlines._PAIR_MORE.get(  # noqa: SLF001
+            (c.pairs or {}).get("tool"), "higher"))
     if c.tool == "survival":
         _read_survival(c, eff, work)
 
@@ -2041,9 +2044,10 @@ def _outcome_title(c, said) -> str:
 
 
 CATALOGUE["association"] = (
-    # The separation per feature with its interval and the chance line at 0.5 (pl.responseAssociation).
+    # The separation per feature with its interval and the chance line at 0.5 (pl.responseAssociation), the strongest
+    # first in either direction: that is what its `top` ranks by, and without it by the responding side alone.
     View("effect", "Separation", "How well each feature separates the two outcomes, with its interval", "forest",
-         "responseAssociation", lambda c, o: dict(label=c.label, kind="effect"),
+         "responseAssociation", lambda c, o: dict(label=c.label, kind="effect", top=len(c.features) or None),
          lambda c, o: _outcome_title(c, "How well each {} separates the outcomes (0.5 is chance)")),
     View("feature", "Samples", "The samples behind one feature, in the two outcomes", "dots",
          "responseAssociation", lambda c, o: dict(label=c.label, kind="feature", feature=_pair_key(c, o)),
@@ -2938,6 +2942,8 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
                                               kwargs.get("feature"))
         if kwargs.get("kind") == "pairs":
             out["compare"]["title"] = title.rsplit(":", 1)[0]
+    if view.fn == "responseAssociation" and view.id == "effect" and c.outcome:
+        out["outcome"] = c.outcome
     if view.fn == "survivalAnalysis" and c.outcome:
         out["outcome"] = outcomefigs.describe(c, "ratios" if view.id == "forest" else "curves",
                                               (kwargs.get("feature") or [None])[0])
