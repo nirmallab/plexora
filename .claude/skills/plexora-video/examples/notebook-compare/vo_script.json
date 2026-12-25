@@ -1,0 +1,202 @@
+[
+ [
+  "a01",
+  "You've named your cells, and you know where they sit. Now comes the question most of us started with. Is it different between my patients?"
+ ],
+ [
+  "a02",
+  "Here's a real study. Two hundred thousand cells, from forty-three pieces of colorectal cancer, and thirty-three patients."
+ ],
+ [
+  "a03",
+  "So what's the sample size? It isn't the cells. It isn't the pieces of tissue. It's the patients. Thirty-three."
+ ],
+ [
+  "a04",
+  "And you can group them in more than one way. Two groups: the tumor can repair its DNA, or it can't. Three groups: we also ask if the cancer came back. Or four: how many immune cells the pathologist saw."
+ ],
+ [
+  "a05",
+  "One tool handles all of these. But you don't read two groups the way you read four. So let's take them in turn."
+ ],
+ [
+  "b01",
+  "Start with two groups. Add Compare groups. First, what to compare. Composition means how much of each cell type a patient has."
+ ],
+ [
+  "b02",
+  "Then the groups. M M R tells us if the tumor can repair its DNA."
+ ],
+ [
+  "b03",
+  "Count each is the setting that matters most. Ten of these patients gave two pieces of tissue. It's set to patient, so the two pieces become one number. On image, those ten people would count twice."
+ ],
+ [
+  "b04",
+  "Under More settings, say what you're comparing against. That's P M M R, the common kind. Confirm, and run it."
+ ],
+ [
+  "c01",
+  "Here's how to read it. Each row is a cell type. The line in the middle means no difference. Dots on the right are higher in the deficient tumors. Dots on the left are lower."
+ ],
+ [
+  "c02",
+  "The bar is the range the real difference could be in. A long bar means we're not sure. If it crosses the middle, it could go either way."
+ ],
+ [
+  "c03",
+  "On the right is the adjusted p value. We asked eleven questions here, one for each cell type. Ask enough, and something looks different by luck. The adjusted p allows for that. Red means it's under zero point zero five."
+ ],
+ [
+  "c04",
+  "So, CD8 T cells. Deficient tumors have three point six times the share. That's the one we can stand behind. The others aren't equal. We just can't tell yet."
+ ],
+ [
+  "c05",
+  "Always look at Samples next. Every dot is a patient. Is it the whole group, or one odd patient? All five sit above the middle of the other group. But some of the others are just as high."
+ ],
+ [
+  "c06",
+  "Volcano shows the same results another way. Farther from the center is a bigger difference. Higher up is a smaller p. The dotted line is the cutoff. It's useful when you have hundreds of rows. With eleven, stay on Differences."
+ ],
+ [
+  "c07",
+  "And does the tissue agree? This tumor can't repair its DNA. The CD8 T cells are in red."
+ ],
+ [
+  "c08",
+  "This one can. There are hardly any."
+ ],
+ [
+  "d01",
+  "Next, the markers. Add another Compare groups, and choose Marker expression. Now each patient's number is the average of a marker, over all their cells."
+ ],
+ [
+  "d02",
+  "Nothing is red. CD3 and CD8 come closest, and those are T cell markers. So it points the same way."
+ ],
+ [
+  "d03",
+  "Why is it weaker? Because it's an average. If seven cells in a hundred are CD8 T cells, the other ninety-three water it down. So if you care about a kind of cell, count the cells."
+ ],
+ [
+  "e01",
+  "Now, where the cells sit. Choose A spatial result, and pick a step you've already run. Spatial distance, against chance."
+ ],
+ [
+  "e02",
+  "It's the same plot, but now the rows are pairs. Tumor to macrophage is at the top. It's shorter in the deficient tumors. But look at the p. It's nowhere near."
+ ],
+ [
+  "e03",
+  "That's because of how much we asked. A hundred and twenty-one pairs. That's a lot of chances to be fooled, so each one has to clear a higher bar."
+ ],
+ [
+  "e04",
+  "It doesn't mean the tissue is the same. It means five patients can't answer a hundred and twenty-one questions. So ask fewer."
+ ],
+ [
+  "e05",
+  "Neighborhoods are a good way to do that. There are only eight. It's Composition again, but change the labels, from cell types to neighborhoods."
+ ],
+ [
+  "e06",
+  "Nothing passes here either, but it's a lot closer. The top one is B cells and CD4 T cells living together. Let's keep an eye on that one."
+ ],
+ [
+  "f01",
+  "Now three groups. The deficient tumors, as before. And the rest split in two. The cancer came back, or it didn't."
+ ],
+ [
+  "f02",
+  "You could just test every pair. But each test is another chance to be wrong. Three groups make three pairs. Six groups make fifteen."
+ ],
+ [
+  "f03",
+  "So it goes in two steps. First one test, across all the groups. Does anything stand out? Then the pairs, to see which groups they are. And those get corrected too."
+ ],
+ [
+  "f04",
+  "It opens on By group. Each column is a group, and the color is how far it is from the baseline. Red is more, blue is less. The p on the right is that one test, for the whole row. CD8 T cells and B cells pass."
+ ],
+ [
+  "f05",
+  "So which groups differ? Open Pairs of groups, and choose CD8 T cell. It's the tumors that came back, against the deficient ones. The other two pairs don't pass."
+ ],
+ [
+  "f06",
+  "Markers work the same way. CD45 is on every immune cell. In Samples, each bracket is a pair. Tumors that came back had less of it than the ones that didn't."
+ ],
+ [
+  "f07",
+  "Careful with the words, though. This doesn't say that fewer immune cells made the cancer come back. It says the two go together, in these patients."
+ ],
+ [
+  "f08",
+  "And the neighborhoods. Remember the one with the B cells? When the cancer came back, it's almost gone. The p is zero point zero six six, so it just misses. That's a lead, not a finding."
+ ],
+ [
+  "f09",
+  "It's worth a look on the tissue, though. Here it is in pink, in a patient whose cancer didn't come back."
+ ],
+ [
+  "g01",
+  "Four groups. A pathologist graded the immune cells in every tumor. Absent, mild, moderate, or marked."
+ ],
+ [
+  "g02",
+  "In Samples, the middle line for CD8 T cells climbs with every grade. From under two percent, to almost seven. It looks convincing."
+ ],
+ [
+  "g03",
+  "But the p is zero point five three. Only three patients are marked, and the groups overlap. And this test doesn't know the grades have an order. It only asks if any group stands out."
+ ],
+ [
+  "g04",
+  "If one group is your control, say so. Set Against to Absent. Now each grade is compared with that one, and nothing else. That's three comparisons for each cell type, not six."
+ ],
+ [
+  "g05",
+  "You may have noticed the volcano is gone. A fold change is one group over another. With four groups, there's no single one to draw. So start with the heatmap, then go to the pairs."
+ ],
+ [
+  "h01",
+  "Sometimes your samples come in pairs. Before and after treatment, in the same person. Then tell it who goes with whom. That's Paired by, under More settings."
+ ],
+ [
+  "h02",
+  "Now each person is compared with themselves. The two groups overlap, so on their own they don't look very different. But almost everyone goes up."
+ ],
+ [
+  "h03",
+  "The other thing to check is what else is different. In our study, four of the five deficient tumors are from the right side of the colon. Most of the others are from the left. So is it the repair, or the side?"
+ ],
+ [
+  "h04",
+  "Adjusted for compares like with like. Left with left, and right with right. Choose Side, and run it."
+ ],
+ [
+  "h05",
+  "It won't do it. There's only one deficient tumor on the left, and you can't compare a group of one. That's not the tool being difficult. That's the study telling you what it can't answer."
+ ],
+ [
+  "i01",
+  "One last test. Would it hold up without one of the patients? Open Leave one out. It runs the comparison again and again, with a different patient missing each time."
+ ],
+ [
+  "i02",
+  "Here the bar shows how much the difference moves. For CD8 T cells, it stays on the right, whoever you leave out. If a bar crosses the middle, one person is deciding your result."
+ ],
+ [
+  "i03",
+  "And how small is too small? With three patients against three, the smallest p value you can get is zero point one. Even if the difference is huge."
+ ],
+ [
+  "i04",
+  "So what can we say? In these patients, deficient tumors have more CD8 T cells. Yes. The missing repair brings the T cells in. No. We didn't test that. The distances are the same in both groups. No. We just couldn't tell."
+ ],
+ [
+  "z01",
+  "Count patients. Ask one question first. Then try to break it."
+ ]
+]

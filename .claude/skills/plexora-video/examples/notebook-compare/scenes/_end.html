@@ -1,0 +1,26 @@
+// ================================ end ===================================
+// z01 at 0.4 "Compare with chance (0.4). Count patients, not cells (1.8). And go back to the image (3.4)."
+function buildEnd() {
+  T.l = ["Count patients.", "Ask one question first.", "Then try to break it."].map((x) => lbl("line2", words(x)));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  T.l.forEach((l, i) => { put(l, 960, 420 + i * 110); rise(l, t, [0.4, 1.8, 3.4][i], 5.8 + i * 0.05); });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.5, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 6.7);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 7.4, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 7.65);
+}
+
+const B = { intro: buildIntro, mean: buildMean, pairs: buildPairs, design: buildDesign, claim: buildClaim, end: buildEnd }[part];
+const R = { intro, mean, pairs, design, claim, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+</script>
+</body></html>

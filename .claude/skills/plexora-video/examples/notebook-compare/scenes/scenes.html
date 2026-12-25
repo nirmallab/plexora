@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of "Compare groups" (video 7 of the notebook series).
+       ?part=intro    cells, images, patients, and the groups they fall into (a01-a05)
+       ?part=pairs    one test, then every pair (f..)
+       ?part=design   paired samples, and holding a second column still (h..)
+       ?part=claim    what the numbers let you say (i..)
+       ?part=end      the closing lines, then the logo card (z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style. The cells, the
+     patients and the p values are real (make_assets.py). -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .pic { overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+  .pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; will-change: transform, opacity; }
+  .name { font-size: 32px; font-weight: 400; color: #eef1f4; white-space: nowrap; }
+  .sub { font-size: 24px; font-weight: 400; color: #9aa4ae; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .tag { font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 8px; white-space: nowrap; }
+  .tag.keep { color: #7fe0a6; background: rgba(46,160,100,0.18); box-shadow: inset 0 0 0 1.5px rgba(127,224,166,0.55); }
+  .tag.out { color: #ff9a80; background: rgba(232,93,63,0.18); box-shadow: inset 0 0 0 1.5px rgba(255,154,128,0.55); }
+  .head { font-size: 46px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .big { font-size: 132px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mk { font-size: 24px; font-weight: 500; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; font-weight: 500; padding: 9px 18px; border-radius: 9px; white-space: nowrap; color: #eef1f4;
+    background: rgba(255,255,255,0.09); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.22); }
+  .chip.on { color: #ffd9d9; background: rgba(255,60,60,0.20); box-shadow: inset 0 0 0 1.5px rgba(255,110,110,0.6); }
+  .chip.off { color: #8a939d; background: rgba(255,255,255,0.04); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.12); }
+  .call { font-size: 60px; font-weight: 300; letter-spacing: -0.015em; white-space: nowrap; }
+  .num { font-size: 92px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .paper { width: 680px; padding: 22px 26px; border-radius: 12px; background: rgba(17,20,25,0.94); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .paper b { display: block; font-size: 27px; font-weight: 400; line-height: 1.32; color: #eef1f4; }
+  .paper i { display: block; margin-top: 10px; font-style: normal; font-size: 22px; color: #9aa4ae; }
+  .setc { width: 500px; height: 500px; padding: 36px 40px; box-sizing: border-box; border-radius: 14px; background: rgba(17,20,25,0.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .setc h3 { margin: 0 0 28px; font-size: 46px; font-weight: 300; letter-spacing: -0.01em; }
+  .setc p { margin: 0 0 20px; font-size: 28px; line-height: 1.25; color: #dfe5ec; }
+  .setc p span { display: block; margin-top: 4px; font-size: 23px; color: #9aa4ae; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 62px; font-weight: 300; letter-spacing: -0.015em; }
+  .bar { width: 560px; height: 14px; border-radius: 7px; background: rgba(255,255,255,0.10); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; border-radius: 7px; }
+  .pct { font-size: 32px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cl { font-size: 26px; font-weight: 600; color: #fff; text-shadow: 0 0 5px #050607, 0 0 5px #050607, 0 0 3px #050607; font-variant-numeric: tabular-nums; }
+  .pt { font-size: 34px; font-weight: 300; color: #dfe5ec; white-space: nowrap; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+// the canvas draws at the page's device scale, so a DSF 3 render is as sharp as the text
+const cv = document.getElementById("cv"), DPR = window.devicePixelRatio || 1;
+cv.width = 1920 * DPR; cv.height = 1080 * DPR; cv.style.width = "1920px"; cv.style.height = "1080px";
+const cx = cv.getContext("2d"); cx.scale(DPR, DPR);
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const pic = (w, h, ...srcs) => add($(`<div class="pic" style="width:${w}px;height:${h}px">${srcs.map((s) => `<img src="${A}${s}.png">`).join("")}</div>`));
+const zoom = (el, k, i = 0) => { el.querySelectorAll("img")[i].style.transform = `scale(${k})`; };
+const T = {};
+const part = new URLSearchParams(location.search).get("part") || "intro";
+const D = window.DATA;
+
+// an outline from the segmentation mask, in fractions of a square picture at x, y (centre) of side s
+function trace(g, pts, x, y, s, col, w, a = 1) {
+  g.save(); g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.lineJoin = "round"; g.beginPath();
+  pts.forEach(([u, v], i) => (i ? g.lineTo(x + (u - 0.5) * s, y + (v - 0.5) * s) : g.moveTo(x + (u - 0.5) * s, y + (v - 0.5) * s)));
+  g.closePath(); g.stroke(); g.restore();
+}
+// a canvas over the pictures (the page's own is under them)
+function over() {
+  const c = document.createElement("canvas"); c.className = "abs"; c.width = 1920 * DPR; c.height = 1080 * DPR;
+  c.style.width = "1920px"; c.style.height = "1080px"; stage.appendChild(c); const g = c.getContext("2d"); g.scale(DPR, DPR); return g;
+}
+
+// ================================ the cells =============================
+const COL = { "Epithelial": "#5B8FD6", "CD4 T cell": "#F28E2B", "CD8 T cell": "#ff4d55", "Treg": "#D9A400", "Macrophage": "#2FA36B", "Endothelial": "#1FA8C9", "B cell": "#E377C2",
+  "T cell": "#E9A675", "Smooth muscle cell": "#A97B3F", "Immune": "#8D97A5", "Unknown": "#4d535c" };
+const NCOL = { "Tumor": "#5B8FD6", "CD4 T cell": "#F28E2B", "Macrophage": "#2FA36B", "Immune": "#8D97A5", "Endothelial": "#1FA8C9", "Smooth muscle": "#A97B3F", "B cell + CD4 T cell": "#E377C2", "Unknown": "#4d535c" };
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, e) => { const p = hex(a), q = hex(b); return `rgb(${p.map((v, i) => Math.round(L(v, q[i], e))).join(",")})`; };
+const FAINT = "#2b3038", KINDS = D.kinds, K = (n) => KINDS.indexOf(n);
+const hexOf = (c) => (c[0] === "#" ? c : "#" + c.match(/\d+/g).map((v) => (+v).toString(16).padStart(2, "0")).join(""));
+const line = (g, x1, y1, x2, y2, col, w, a = 1) => { g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.globalAlpha = 1; };
+const circle = (g, x, y, r, { fill, stroke, w = 2, a = 1 } = {}) => { g.globalAlpha = a; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = w; g.stroke(); } g.globalAlpha = 1; };
+// the corner of the tumor, cell by cell, in a square of side s at x, y (its corner); colour: a function of the cell and its index
+function tissue(g, x, y, s, colour, a = 1) {
+  g.save(); g.beginPath(); g.rect(x, y, s, s); g.clip(); g.globalAlpha = a;
+  D.crop.forEach((c, i) => { g.fillStyle = colour(c, i); g.beginPath(); for (let j = 0; j < c.p.length; j += 2) { const u = x + c.p[j] * s, v = y + c.p[j + 1] * s; j ? g.lineTo(u, v) : g.moveTo(u, v); } g.closePath(); g.fill(); });
+  g.restore();
+}
+const dot = (c) => `<span style="display:inline-block;width:20px;height:20px;border-radius:10px;background:${c};margin-right:14px;vertical-align:-1px"></span>`;
+
+// ================================ opening ===================================
+// Narration a01-a05 at 3.3, 11.9, 20.4, 28.2, 42.6
+const AT = { ttl: 0.3, tiles: 3.0, a01: 3.3, cells: 13.7, imgs: 15.6, pats: 18.1, no1: 22.5, no2: 24.0, yes: 25.6, two: 31.2, three: 34.8, four: 38.2, out: 49.3 };
+const HUE = { dMMR: "#e9c25a", pMMR: "#8fa0b5", "pMMR, recurred": "#8fa0b5", "pMMR, no recurrence": "#5fc2a6", Absent: "#5f6b7a", Mild: "#7d93b8", Moderate: "#b99be0", Marked: "#ff8f6b" };
+const ORDER = { mmr: ["pMMR", "dMMR"], group: ["pMMR, recurred", "pMMR, no recurrence", "dMMR"], til: ["Absent", "Mild", "Moderate", "Marked"] };
+const SAY = { pMMR: ["Can repair", "pMMR"], dMMR: ["Can't repair", "dMMR"], "pMMR, recurred": ["Came back", "pMMR"], "pMMR, no recurrence": ["Did not come back", "pMMR"], Absent: ["Absent", ""], Mild: ["Mild", ""], Moderate: ["Moderate", ""], Marked: ["Marked", ""] };
+const span = (n, w) => Array.from({ length: n }, (_, i) => 960 + (i - (n - 1) / 2) * w);
+function columns(key) {                       // where each patient's dot stands when the patients are split by `key`
+  const names = ORDER[key], xs = span(names.length, names.length === 2 ? 640 : names.length === 3 ? 520 : 420), at = {};
+  names.forEach((name, c) => { const list = D.patients.filter((p) => p[key] === name), W = list.length > 12 ? 6 : 5; list.forEach((p, i) => { const row = Math.floor(i / W), n = Math.min(W, list.length - row * W); at[p.id] = [xs[c] + ((i % W) - (n - 1) / 2) * 62, 440 + row * 62]; }); });
+  return { names, xs, at };
+}
+function buildIntro() {
+  T.ttl = add($(`<div class="ttl"><div class="lab"><i></i><span>Plexora · Single-cell analysis</span><i></i></div><div class="main">${words("Compare groups")}</div></div>`));
+  T.img = Object.fromEntries(D.images.map((q) => { const i = new Image(); i.src = `${A}t_${q.id}.png`; document.body.appendChild(i); i.style.display = "none"; return [q.id, i]; }));
+  T.n = [["cells", D.cells.toLocaleString("en-US")], ["pieces of tissue", String(D.images.length)], ["patients", String(D.patients.length)]].map(([a, b]) => ({ n: lbl("num", b), a: lbl("name", a) }));
+  T.q = lbl("call gold", "Sample size");
+  // the tiles: 11 a row; a patient's second piece slides under the first
+  T.home = {}; D.images.forEach((q, i) => { const c = i % 11, r = Math.floor(i / 11), n = Math.min(11, D.images.length - r * 11); T.home[q.id] = [960 + (c - (n - 1) / 2) * 148, 250 + r * 148]; });
+  T.pat = {}; D.patients.forEach((p, i) => { T.pat[p.id] = [960 + ((i % 11) - 5) * 148, 324 + Math.floor(i / 11) * 148]; });
+  T.co = { mmr: columns("mmr"), group: columns("group"), til: columns("til") };
+  T.h = { mmr: lbl("call", "Two groups"), group: lbl("call", "Three groups"), til: lbl("call", "Four groups") };
+  T.hs = { mmr: lbl("name", "Can the tumor repair its DNA?"), group: lbl("name", "And did the cancer come back?"), til: lbl("name", "How many immune cells did the pathologist see?") };
+  Object.values(T.hs).forEach((e) => { e.style.color = "#9aa4ae"; });
+  T.g = {}; for (const k of Object.keys(ORDER)) T.g[k] = ORDER[k].map((name) => ({ a: lbl("name", SAY[name][0]), b: lbl("sub", SAY[name][1]), n: lbl("num", String(D.patients.filter((p) => p[k] === name).length)) }));
+  return Promise.all(Object.values(T.img).map((i) => i.decode()));
+}
+function intro(t) {
+  const g = cx, out = 1 - acc(t, AT.out, 0.5); g.clearRect(0, 0, 1920, 1080);
+  const go = acc(t, 2.7, 0.5);
+  T.ttl.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.15, 0.5)}px`; });
+  T.ttl.querySelector(".lab").style.opacity = String(dec(t, 0.2, 0.4) * (1 - go)); rise(T.ttl, t, 0.3, 2.6); put(T.ttl, 960, 510);
+  const join = mov(t, AT.pats, 1.2), dots = mov(t, AT.two - 0.2, 0.9), dimTitle = L(0.16, 1, go);
+  const hue = mov(t, AT.two + 0.6, 0.5), e3 = mov(t, AT.three, 1.1), e4 = mov(t, AT.four, 1.1);
+  const seen = new Set();
+  D.images.forEach((q, i) => {
+    const second = seen.has(q.p); seen.add(q.p);
+    const on = dec(t, 0.1 + i * 0.03, 0.9), [hx, hy] = T.home[q.id], [px, py] = T.pat[q.p], shift = second ? [14, 14] : [0, 0];
+    let x = L(hx, px + shift[0] * (1 - dots), join), y = L(hy, py + shift[1] * (1 - dots), join);
+    const c2 = T.co.mmr.at[q.p], c3 = T.co.group.at[q.p], c4 = T.co.til.at[q.p];
+    x = L(x, L(L(c2[0], c3[0], e3), c4[0], e4), dots); y = L(y, L(L(c2[1], c3[1], e3), c4[1], e4), dots);
+    const s = L(L(136, 118, join), 44, dots) * on, a = on * dimTitle * out; if (second && dots > 0.98) return;
+    g.save(); g.globalAlpha = a * (second ? 1 - dots : 1); g.beginPath(); g.roundRect(x - s / 2, y - s / 2, s, s, L(8, 22, dots)); g.clip();
+    g.fillStyle = "#0a0c0f"; g.fillRect(x - s / 2, y - s / 2, s, s); g.globalAlpha *= 1 - dots; g.drawImage(T.img[q.id], x - s / 2, y - s / 2, s, s); g.globalAlpha = a * dots * (second ? 0 : 1);
+    if (dots > 0) { const p = D.patients.find((v) => v.id === q.p); g.fillStyle = mix("#c3ccd8", hexOf(mix(hexOf(mix(HUE[p.mmr], HUE[p.group], e3)), HUE[p.til], e4)), hue); g.fillRect(x - s / 2, y - s / 2, s, s); }
+    g.restore();
+    if (!second && join > 0 && dots < 1) { g.globalAlpha = a * join * (1 - dots) * 0.5; g.strokeStyle = "#fff"; g.lineWidth = 1.2; g.beginPath(); g.roundRect(x - s / 2, y - s / 2, s, s, 8); g.stroke(); g.globalAlpha = 1; }
+  });
+  const oN = out * (1 - acc(t, AT.two - 0.5, 0.4));
+  T.n.forEach((q, i) => {
+    const t0 = [AT.cells, AT.imgs, AT.pats][i], x = [380, 960, 1540][i], cross = [AT.no1, AT.no2, 1e9][i], off = mov(t, cross, 0.4), win = i === 2 ? mov(t, AT.yes, 0.5) : 0, o = dec(t, t0, 0.5) * oN * (1 - 0.6 * off);
+    q.n.style.color = win ? mix("#eef1f4", "#e9c25a", win) : "#eef1f4"; put(q.n, x, 888, { o }); put(q.a, x, 962, { o });
+    if (off > 0) line(g, x - q.n.offsetWidth / 2 - 10, 892, x - q.n.offsetWidth / 2 - 10 + (q.n.offsetWidth + 20) * off, 892, "#ff7a6b", 4, oN);
+  });
+  put(T.q, 960, 130, { o: dec(t, AT.no1 - 1.6, 0.5) * oN });
+  const when = { mmr: [AT.two, AT.three], group: [AT.three, AT.four], til: [AT.four, 1e9] };
+  for (const k of Object.keys(when)) {
+    const [t0, t1] = when[k], o = dec(t, t0, 0.6) * (1 - acc(t, t1 - 0.15, 0.3)) * out; put(T.h[k], 960, 150, { o }); put(T.hs[k], 960, 222, { o: dec(t, t0 + 0.4, 0.6) * (1 - acc(t, t1 - 0.15, 0.3)) * out });
+    T.g[k].forEach((q, i) => { const x = T.co[k].xs[i], u = dec(t, t0 + 0.9 + i * 0.25, 0.5) * (1 - acc(t, t1 - 0.15, 0.3)) * out; put(q.a, x, 340, { o: u }); put(q.b, x, 376, { o: u }); put(q.n, x, 800, { o: u }); });
+  }
+}
+// ================================ an average hides seven cells in a hundred ===================================
+// Narration d03 at 0.5
+const MT = { grid: 0.4, avg: 2.4, seven: 3.9, rest: 6.2, count: 9.4, out: 12.6 };
+const SEVEN = [13, 27, 34, 58, 62, 81, 96];
+function buildMean() {
+  T.g = lbl("name", "100 cells"); T.s = lbl("call", "7 CD8 T cells"); T.s.style.color = "#e0484d";
+  T.a = lbl("call", "Their average"); T.an = lbl("sub", "All 100 cells, mixed"); T.c = lbl("call", "Their count"); T.cn = lbl("sub", "Only the cells you asked about");
+}
+function mean(t) {
+  const g = cx, out = 1 - acc(t, MT.out, 0.4), hit = mov(t, MT.seven, 0.6), fade = mov(t, MT.count, 0.7), pour = mov(t, MT.rest, 1.4); g.clearRect(0, 0, 1920, 1080);
+  put(T.g, 560, 210, { o: dec(t, MT.grid, 0.6) * out * (1 - acc(t, MT.seven - 0.35, 0.35)) }); put(T.s, 560, 205, { o: dec(t, MT.seven + 0.05, 0.6) * out });
+  for (let i = 0; i < 100; i++) {
+    const x = 560 + ((i % 10) - 4.5) * 58, y = 570 + (Math.floor(i / 10) - 4.5) * 58, on = SEVEN.includes(i), r = 21 * dec(t, MT.grid + (i % 10 + Math.floor(i / 10)) * 0.03, 0.5);
+    circle(g, x, y, on ? r * L(1, 1.15, hit) : r, { fill: on ? mix("#5b6878", "#e0484d", hit) : "#5b6878", a: out * (on ? 1 : L(1, 0.35, fade)) });
+  }
+  // the average: one circle that has every cell's colour in it, 7 red in 100
+  const o = dec(t, MT.avg, 0.6) * out;
+  put(T.a, 1180, 340, { ax: 0, o: o * L(1, 0.5, fade) }); put(T.an, 1180, 392, { ax: 0, o: o * L(1, 0.5, fade) });
+  circle(g, 1080, 362, 62 * dec(t, MT.avg, 0.6), { fill: mix("#5b6878", "#e0484d", 0.07 * pour), a: out * L(1, 0.5, fade) });
+  // the count: the seven themselves
+  const k = dec(t, MT.count, 0.6) * out;
+  put(T.c, 1180, 690, { ax: 0, o: k }); put(T.cn, 1180, 742, { ax: 0, o: k });
+  SEVEN.forEach((_, i) => { const q = i ? [Math.cos((i - 1) * Math.PI / 3) * 42, Math.sin((i - 1) * Math.PI / 3) * 42] : [0, 0]; circle(g, 1080 + q[0], 712 + q[1], 19 * dec(t, MT.count + i * 0.06, 0.5), { fill: "#e0484d", a: out }); });
+}
+// ================================ one test, then the pairs ===================================
+// Narration f01-f03 at 0.5, 8.4, 17.3
+const PT = { split: 2.6, nodes: 8.9, lines: 10.4, six: 13.6, one: 18.6, all: 20.2, two: 22.6, gone: 27.9 };
+const ring6 = (n, r, x, y) => Array.from({ length: n }, (_, i) => [x + r * Math.cos(-Math.PI / 2 + i * 2 * Math.PI / n), y + r * Math.sin(-Math.PI / 2 + i * 2 * Math.PI / n)]);
+const G3 = ["#8fa0b5", "#5fc2a6", "#e9c25a"];
+function buildPairs() {
+  T.c2 = columns("mmr"); T.c3 = columns("group");
+  T.h = lbl("call", "Three groups");
+  T.g = ORDER.group.map((name) => ({ a: lbl("name", SAY[name][0]), b: lbl("sub", SAY[name][1]), n: lbl("num", String(D.patients.filter((p) => p.group === name).length)) }));
+  T.np = lbl("num", "3"); T.nl = lbl("name", "pairs"); T.ng = lbl("name", "3 groups"); T.ng6 = lbl("name", "6 groups"); T.np6 = lbl("num", "15");
+  T.s1 = lbl("call", "1&ensp;One test"); T.s1b = lbl("name", "Does anything stand out?"); T.s2 = lbl("call", "2&ensp;Then the pairs"); T.s2b = lbl("name", "Which groups are they?");
+  [T.s1b, T.s2b].forEach((e) => { e.style.color = "#9aa4ae"; });
+}
+function pairs(t) {
+  const g = cx; g.clearRect(0, 0, 1920, 1080);
+  const a = 1 - acc(t, PT.nodes - 0.4, 0.4), sp = mov(t, PT.split, 1.2), out = 1 - acc(t, PT.gone, 0.4);
+  put(T.h, 960, 150, { o: dec(t, 0.3, 0.6) * a });
+  D.patients.forEach((p, i) => {
+    const u = T.c2.at[p.id], v = T.c3.at[p.id], x = L(u[0], v[0], sp), y = L(u[1], v[1], sp), s = 44 * dec(t, 0.2 + i * 0.015, 0.6);
+    g.globalAlpha = a; g.fillStyle = mix(HUE[p.mmr], hexOf(HUE[p.group]), sp); g.beginPath(); g.roundRect(x - s / 2, y - s / 2, s, s, 22); g.fill(); g.globalAlpha = 1;
+  });
+  T.g.forEach((q, i) => { const o = dec(t, PT.split + 0.8 + i * 0.2, 0.5) * a, x = T.c3.xs[i]; put(q.a, x, 340, { o }); put(q.b, x, 376, { o }); put(q.n, x, 800, { o }); });
+  // three nodes and their pairs, then six
+  const n3 = ring6(3, 170, 960, 500), n6 = ring6(6, 210, 960, 480), to6 = mov(t, PT.six, 1.0), off = 1 - acc(t, PT.one - 0.5, 0.4), on = dec(t, PT.nodes, 0.5) * off;
+  if (on > 0) {
+    const at = (i) => (i < 3 ? [L(n3[i][0], n6[i * 2][0], to6), L(n3[i][1], n6[i * 2][1], to6)] : [L(960, n6[(i - 3) * 2 + 1][0], to6), L(490, n6[(i - 3) * 2 + 1][1], to6)]);
+    let k = 0;
+    for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) {
+      const first = i < 3 && j < 3, e = first ? mov(t, PT.lines + (i + j - 1) * 0.35, 0.5) : mov(t, PT.six + 0.7 + (k++) * 0.07, 0.4), [x1, y1] = at(i), [x2, y2] = at(j);
+      if (e > 0) line(g, x1, y1, x1 + (x2 - x1) * e, y1 + (y2 - y1) * e, "#e9c25a", 3, 0.75 * on);
+    }
+    for (let i = 0; i < 6; i++) { const [x, y] = at(i), r = 34 * (i < 3 ? 1 : to6); if (r > 0.5) { circle(g, x, y, r + 7, { fill: "#050607", a: on }); circle(g, x, y, r, { fill: i < 3 ? G3[i] : ["#b99be0", "#ff8f6b", "#1FA8C9"][i - 3], a: on }); } }
+  }
+  const swap = mov(t, PT.six + 0.5, 0.5);
+  put(T.ng, 960, 180, { o: on * (1 - swap) }); put(T.ng6, 960, 180, { o: on * swap });
+  put(T.np, 930, 812, { ax: 1, o: dec(t, PT.lines + 0.4, 0.5) * on * (1 - swap) }); put(T.np6, 930, 812, { ax: 1, o: on * dec(t, PT.six + 1.6, 0.5) }); put(T.nl, 954, 824, { ax: 0, o: dec(t, PT.lines + 0.4, 0.5) * on });
+  // the two steps
+  const s1 = dec(t, PT.one, 0.6) * out, s2 = dec(t, PT.two, 0.6) * out, A = ring6(3, 130, 520, 580), B2 = ring6(3, 130, 1400, 580);
+  put(T.s1, 520, 240, { o: s1 }); put(T.s1b, 520, 318, { o: dec(t, PT.all, 0.5) * out }); put(T.s2, 1400, 240, { o: s2 }); put(T.s2b, 1400, 318, { o: dec(t, PT.two + 1.2, 0.5) * out });
+  if (s1 > 0) { const e = mov(t, PT.all, 0.9); g.globalAlpha = out; g.strokeStyle = "#e9c25a"; g.lineWidth = 3.5; g.beginPath(); g.arc(520, 580, 200, -Math.PI / 2, -Math.PI / 2 + 6.2832 * e); g.stroke(); g.globalAlpha = 1; A.forEach(([x, y], i) => circle(g, x, y, 36, { fill: G3[i], a: s1 })); }
+  if (s2 > 0) {
+    [[0, 1], [1, 2], [0, 2]].forEach(([i, j], k) => { const e = mov(t, PT.two + 0.5 + k * 0.3, 0.5), hit = k === 2 ? mov(t, PT.two + 2.4, 0.5) : 0; if (e > 0) line(g, B2[i][0], B2[i][1], L(B2[i][0], B2[j][0], e), L(B2[i][1], B2[j][1], e), mix("#6b7480", "#e9c25a", hit), 3 + 4 * hit, out); });
+    B2.forEach(([x, y], i) => { circle(g, x, y, 43, { fill: "#050607", a: s2 }); circle(g, x, y, 36, { fill: G3[i], a: s2 }); });
+  }
+}
+// ================================ pairs of samples, and a second difference ===================================
+// Narration h01-h03 at 0.5, 10.4, 19.6. The before and after values are made up, and say so; the study's counts are real.
+const DT = { dots: 0.9, link: 6.2, up: 13.6, study: 19.2, right: 23.0, ask: 29.4, out: 33.0 };
+const BEFORE = [2.1, 3.0, 3.6, 4.4, 5.2, 6.1, 7.0, 7.8], AFTER = [3.2, 4.3, 4.7, 5.9, 4.8, 7.6, 8.1, 9.2];
+function buildDesign() {
+  T.b = lbl("name", "Before"); T.a = lbl("name", "After"); T.ex = lbl("sub", "Example data"); T.up = lbl("call", "7 of 8 go up");
+  T.rows = [["Deficient", "dMMR"], ["Proficient", "pMMR"]].map(([p, q]) => ({ a: lbl("name", p), b: lbl("sub", q) }));
+  T.cl = lbl("name", "Left side"); T.cr = lbl("name", "Right side"); T.q = lbl("call gold", "The repair, or the side?");
+  T.cn = {}; for (const m of ["dMMR", "pMMR"]) for (const s of ["Left", "Right"]) T.cn[m + s] = lbl("num", String(D.patients.filter((p) => p.mmr === m && p.side === s).length));
+}
+function design(t) {
+  const g = cx, gone = 1 - acc(t, DT.study - 0.4, 0.4), Y = (v) => 860 - v * 66; g.clearRect(0, 0, 1920, 1080);
+  const o = dec(t, 0.3, 0.5) * gone;
+  put(T.b, 700, 935, { o }); put(T.a, 1220, 935, { o }); put(T.ex, 960, 1010, { o }); put(T.up, 960, 150, { o: dec(t, DT.up + 0.3, 0.6) * gone });
+  if (gone > 0) {
+    const link = mov(t, DT.link, 1.0), up = mov(t, DT.up, 0.7);
+    line(g, 560, 885, 1360, 885, "#4d535c", 1.5, o);
+    BEFORE.forEach((v, i) => { const w = AFTER[i], y1 = Y(v), y2 = Y(w), e = cl(link * 1.8 - i * 0.1); if (e > 0) line(g, 700, y1, L(700, 1220, e), L(y1, y2, e), w > v ? mix("#6b7480", "#e9c25a", up) : "#6b7480", w > v ? 3 + up : 3, gone); });
+    BEFORE.forEach((v, i) => { circle(g, 700, Y(v), 17 * dec(t, DT.dots + i * 0.05, 0.5), { fill: "#8fa0b5", a: gone }); circle(g, 1220, Y(AFTER[i]), 17 * dec(t, DT.dots + 0.5 + i * 0.05, 0.5), { fill: "#5fc2a6", a: gone }); });
+  }
+  const on = dec(t, DT.study, 0.6) * (1 - acc(t, DT.out, 0.4)); if (on <= 0) { [T.cl, T.cr, T.q, ...T.rows.flatMap((r) => [r.a, r.b]), ...Object.values(T.cn)].forEach((e) => put(e, 0, -200, { o: 0 })); return; }
+  const lit = mov(t, DT.right, 0.6), XS = { Left: 800, Right: 1380 }, YS = { dMMR: 380, pMMR: 640 };
+  put(T.cl, XS.Left, 230, { o: on }); put(T.cr, XS.Right, 230, { o: on });
+  T.rows.forEach((r, i) => { const y = i ? YS.pMMR : YS.dMMR; put(r.a, 420, y - 16, { ax: 1, o: on }); put(r.b, 420, y + 22, { ax: 1, o: on }); });
+  line(g, 460, 505, 1700, 505, "#333a44", 1.5, on);
+  for (const m of ["dMMR", "pMMR"]) for (const s of ["Left", "Right"]) {
+    const list = D.patients.filter((p) => p.mmr === m && p.side === s), big = (m === "dMMR") === (s === "Right"), W = 7;
+    list.forEach((p, i) => { const r = Math.floor(i / W), n = Math.min(W, list.length - r * W), rows = Math.ceil(list.length / W), x = XS[s] - 60 + ((i % W) - (n - 1) / 2) * 52, y = YS[m] + (r - (rows - 1) / 2) * 52; circle(g, x, y, 19 * dec(t, DT.study + 0.3 + i * 0.03, 0.5), { fill: HUE[m], a: on * L(1, big ? 1 : 0.35, lit) }); });
+    put(T.cn[m + s], XS[s] + 190, YS[m], { o: on * dec(t, DT.study + 0.9, 0.5) * L(1, big ? 1 : 0.45, lit), s: 0.8 });
+  }
+  put(T.q, 960, 880, { o: dec(t, DT.ask, 0.6) * on });
+}
+// ================================ how few is too few, and what may be said ===================================
+// Narration i03 i04 at 0.5, 10.6. The smallest two-sided p of a rank test, n against n: 2 / C(2n, n)
+const CT = { dots: 0.8, p: 4.6, rest: 6.6, says: 10.3, s1: 12.2, y1: 15.6, s2: 16.6, n2: 19.2, s3: 21.0, n3: 23.4, out: 26.6 };
+function buildClaim() {
+  T.t = lbl("call", "Three against three"); T.big = lbl("big", "0.1"); T.bs = lbl("name", "the smallest p you can get"); T.bs.style.color = "#9aa4ae";
+  T.tab = [["4 against 4", "0.03"], ["5 against 5", "0.008"]].map(([a, b]) => ({ a: lbl("name", a), b: lbl("name", b) }));
+  const say = (a, tag, cls) => ({ a: lbl("call", a), b: lbl("tag " + cls, tag) });
+  T.s = [say("Deficient tumors have more CD8 T cells.", "Yes, in these patients", "keep"), say("The missing repair brings the T cells in.", "No, not tested", "out"), say("The distances are the same.", "No, we couldn't tell", "out")];
+  T.s.forEach((q) => { q.a.style.fontSize = "52px"; });
+}
+function claim(t) {
+  const g = cx, a = 1 - acc(t, CT.says - 0.4, 0.4), out = 1 - acc(t, CT.out, 0.4); g.clearRect(0, 0, 1920, 1080);
+  put(T.t, 960, 160, { o: dec(t, 0.3, 0.6) * a });
+  [[0, "#8fa0b5", [760, 700, 735]], [1, "#e9c25a", [330, 390, 355]]].forEach(([k, c, ys]) => ys.forEach((y, i) => circle(g, 430 + k * 330 + (i - 1) * 56, y, 24 * dec(t, CT.dots + k * 0.4 + i * 0.1, 0.5), { fill: c, a })));
+  line(g, 330, 850, 860, 850, "#4d535c", 1.5, dec(t, 0.6, 0.5) * a);
+  put(T.big, 1340, 420, { o: dec(t, CT.p, 0.5) * a }); put(T.bs, 1340, 530, { o: dec(t, CT.p + 0.4, 0.5) * a });
+  T.tab.forEach((q, i) => { const o = dec(t, CT.rest + i * 0.35, 0.5) * a, y = 660 + i * 62; put(q.a, 1190, y, { ax: 0, o }); put(q.b, 1490, y, { ax: 1, o }); });
+  T.s.forEach((q, i) => { const y = 330 + i * 190, o = dec(t, [CT.s1, CT.s2, CT.s3][i], 0.6) * out; put(q.a, 300, y, { ax: 0, o }); put(q.b, 300, y + 72, { ax: 0, o: dec(t, [CT.y1, CT.n2, CT.n3][i], 0.5) * out }); });
+}
+// ================================ end ===================================
+// z01 at 0.4 "Compare with chance (0.4). Count patients, not cells (1.8). And go back to the image (3.4)."
+function buildEnd() {
+  T.l = ["Count patients.", "Ask one question first.", "Then try to break it."].map((x) => lbl("line2", words(x)));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  cx.clearRect(0, 0, 1920, 1080);
+  T.l.forEach((l, i) => { put(l, 960, 420 + i * 110); rise(l, t, [0.4, 1.8, 3.4][i], 5.8 + i * 0.05); });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.5, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 6.7);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 7.4, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 7.65);
+}
+
+const B = { intro: buildIntro, mean: buildMean, pairs: buildPairs, design: buildDesign, claim: buildClaim, end: buildEnd }[part];
+const R = { intro, mean, pairs, design, claim, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+</script>
+</body></html>

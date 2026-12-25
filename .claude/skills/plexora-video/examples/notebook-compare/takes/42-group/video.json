@@ -1,0 +1,1 @@
+{"name": "42-group", "url": "@APP@/plugins/scimap/notebook/@CRC@", "ready": "document.readyState === 'complete' && document.querySelectorAll('.sm-cell[data-cell]').length > 4 && !!document.querySelector('.sm-main') && [...document.querySelectorAll('.sm-cell')].some((g) => g.offsetParent)", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}
