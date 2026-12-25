@@ -417,7 +417,12 @@ window.ScimapCells = (function () {
     function fieldControl(field, cell, ctx, values, refresh) {
         const set = (value, immediate) => {
             values[field.name] = value;
-            ctx.setParams(cell.id, { [field.name]: value }, immediate);
+            const changed = { [field.name]: value };
+            // A label picked from this column (Compare groups' Against) goes when the new column has no such label.
+            ((ctx.tools[cell.tool] || {}).fields || []).filter((f) => f.kind === "category" && f.of === field.name).forEach((f) => {
+                if (values[f.name] && !categoryItems(f, cell, ctx, values).includes(String(values[f.name]))) values[f.name] = changed[f.name] = null;
+            });
+            ctx.setParams(cell.id, changed, immediate);
             // A choice other fields show or hide on (Cell polarization's Each other, Compare against) redraws the form.
             const reveals = ((ctx.tools[cell.tool] || {}).fields || []).some((f) => f.show_if && field.name in f.show_if);
             if (field.kind === "segmented" || field.kind === "column" || field.kind === "representation" || reveals) refresh();
@@ -623,9 +628,12 @@ window.ScimapCells = (function () {
         const value = values[field.name];
         if (!items.length) return h("span.sm-form-help", null, field.empty || "Nothing to choose yet");
         if (field.kind === "category") {
+            // A saved label the column does not hold is shown as it is, never as unset: the run would still use it.
+            const gone = field.optional && value && !items.includes(String(value));
             const list = (field.optional ? [{ value: "", label: field.placeholder || "Automatic" }] : [])
+                .concat(gone ? [{ value: String(value), label: value + " (not in the column)" }] : [])
                 .concat(items.map((c) => ({ value: c, label: c })));
-            const current = value && items.includes(value) ? value : (field.optional ? "" : items[0]);
+            const current = value && (gone || items.includes(String(value))) ? String(value) : (field.optional ? "" : items[0]);
             return pickField(field.label, list, current, (v) => set(v || null, true));
         }
         const picked = () => (Array.isArray(values[field.name]) ? values[field.name] : []).map(String)

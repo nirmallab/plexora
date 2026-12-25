@@ -399,13 +399,16 @@ TOOLS = {
                       help=CHANCE_HELP),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help=UNIT_HELP),
-                   _f("pair", "Paired by", "column", None, role="samples", optional=True, group="advanced",
+                   _f("pair", "Paired by", "column", None, role="samples", optional=True, placeholder="None",
+                      group="advanced",
                       help="A column naming the pairs, such as a patient seen before and after. Two groups only."),
-                   _f("strata", "Adjusted for", "column", None, role="samples", optional=True, group="advanced",
+                   _f("strata", "Adjusted for", "column", None, role="samples", optional=True, placeholder="None",
+                      group="advanced",
                       help="Compares within each level of this column, such as site, so it cannot pass for the "
                            "difference tested. Each level needs 3 samples per group."),
-                   _f("reference", "Against", "text", None, optional=True, group="advanced",
-                      help="The baseline group the others are compared with. Empty: one test across every "
+                   _f("reference", "Against", "category", None, of="by", optional=True, placeholder="Not set",
+                      group="advanced",
+                      help="The baseline group the others are compared with. Not set: one test across every "
                            "group."),
                    _f("label", "Result name", "label", None)],
     },
@@ -744,12 +747,13 @@ TOOLS = {
                    _f("patient", "Patient", "column", None, role="samples",
                       help="The sample column naming each image's patient. Each patient gets its own baseline, "
                            "and the p-value rests on the patients, not the images."),
-                   _f("covariate", "Adjusted for", "column", None, role="samples", optional=True,
+                   _f("covariate", "Adjusted for", "column", None, role="samples", optional=True, placeholder="None",
                       group="advanced",
                       help="A sample column held constant while the groups are compared, such as the tissue "
                            "site."),
-                   _f("reference", "Against", "text", None, optional=True, group="advanced",
-                      help="The group every other is compared with. Left empty, the first in sorted order."),
+                   _f("reference", "Against", "category", None, of="by", optional=True, placeholder="Not set",
+                      group="advanced",
+                      help="The group every other is compared with. Not set: the first in sorted order."),
                    _f("label", "Result name", "label", None)],
     },
     "fold_change": {
