@@ -1522,6 +1522,10 @@ def _tiles_ahead(generation, datasource, channel, level, tile, quality, view, wi
         _log.debug("tile read-ahead not queued", exc_info=True)
 
 
+#: Reads of one tile before giving up on a server whose viewers keep opening other projects over it.
+TILE_READ_TRIES = 6
+
+
 def _get_tile_png_bytes(datasource, channel, level, tile, quality, view="", window=None):
     # ensure_loaded() must run BEFORE sampling load_generation: loading is what
     # bumps the generation, so sampling first would file the encoded bytes under
@@ -1554,8 +1558,26 @@ def _get_tile_png_bytes(datasource, channel, level, tile, quality, view="", wind
         return cached
 
     _perf.note("cache", "miss")
-    encoded, mimetype = data_model.encode_tile(datasource, channel, level, tile, quality,
-                                               view, window=window)
+    # Another project can open while this one's tile is being read (two viewers
+    # on one server): its mask file is then closed under the read, or the
+    # pixels are the other project's. Either way it is read again.
+    for attempt in range(TILE_READ_TRIES):
+        try:
+            encoded, mimetype = data_model.encode_tile(datasource, channel, level, tile,
+                                                       quality, view, window=window)
+        except data_model.NotLoaded:
+            raise
+        except Exception:
+            with data_model.load_lock:  # a load under way has closed the file, not yet said so
+                moved = data_model.load_generation != generation
+            if not moved or attempt == TILE_READ_TRIES - 1:
+                raise
+        else:
+            if (data_model.source == datasource
+                    and data_model.load_generation == generation):
+                break
+        generation = data_model.ensure_loaded(datasource)
+        key = _tile_key(generation, datasource, channel, level, tile, quality, view, window)
     if served_steps(reset=False):
         _perf.note("served", str(served_steps(reset=False)))
         # A section drawn up from a coarser level (its read was over budget):

@@ -64,10 +64,25 @@ _ROW_NOTE = re.compile(r"\s*\(n=[\d,]+\)$")
 _DIGITS = re.compile(r"(\d+)")
 
 
+def word_ranks(names):
+    """SCIMAP Pro's `wordRanks`: the rank of each name when they are all words of one scale; None with one older
+    than it (2026-12-25)."""
+    try:
+        from scimappro.pl._utils import wordRanks
+    except ImportError:
+        return None
+    return wordRanks(names)
+
+
 def natural(values):
     """Natural order, as SCIMAP Pro's `naturalOrder`: 0, 1, 2, ..., 10, and CD8
-    before CD10. A label's "(n=...)" note is not part of its name, so rows
-    with counts sort as their labels do (INTERPRETATION-R5-04)."""
+    before CD10; and grades as graded (absent, mild, moderate, marked). A label's "(n=...)" note is not part of its
+    name, so rows with counts sort as their labels do (INTERPRETATION-R5-04)."""
+    values = list(values)
+    ranks = word_ranks([_ROW_NOTE.sub("", str(v)) for v in values])
+    if ranks:
+        return sorted(values, key=lambda v: ranks[_ROW_NOTE.sub("", str(v))])
+
     def key(v):
         text = _ROW_NOTE.sub("", str(v))
         try:

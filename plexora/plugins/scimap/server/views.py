@@ -191,6 +191,8 @@ class Ctx:
     #: Distance gradients: the structure distances are measured from (one value of the reference column).
     #: Fold change: the reference it divides by.
     reference: str | None = None
+    #: Compare groups, Association and Survival: what one counted value belongs to, in a word ("patient").
+    counted: str = "sample"
     #: Mixed model: the column naming the patient each image is nested in.
     nested: str | None = None
     #: Cell composition split by another column than the image (its values stand where the images stand), and
@@ -388,6 +390,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     c.described = tool_id == "compare" and bool(shown.get("described"))
     if tool_id in STAT_FAMILIES and not c.described:
         c.what, c.features = _stat_features(tool_id, eff, c)
+        c.counted = _counted(eff)
         if tool_id in ("association", "survival") and label and work.get("path"):
             _read_outcome(c, eff, work)
     if tool_id == "compare" and not c.described:
@@ -503,6 +506,15 @@ def context(tool_id, eff, work, display=None) -> Ctx:
 STAT_FAMILIES = frozenset({"compare", "association", "survival"})
 #: More features than this and Compare groups opens on the volcano: a forest of every marker is unreadable.
 MANY_TESTS = 25
+
+
+def _counted(eff) -> str:
+    """What each value of a test across samples belongs to, in a word: "patient" when Count each is the patient
+    column; "sample" for the image column, and for a column whose name is no word."""
+    from plexora.plugins.scimap.server import headlines
+
+    word = headlines._replicate_word((eff.get("kwargs") or {}).get("replicateBy"), "sample")[0]  # noqa: SLF001
+    return "sample" if word.startswith("value of ") else word
 
 
 def _read_compared(c, eff, work) -> None:
@@ -1909,8 +1921,8 @@ def _samples_title(c, o) -> str:
     said = _feature_said(c, o)
     if c.what in ("expression", "measure", "result"):
         return (said or {"expression": "The top marker", "measure": "The measure"}.get(c.what, "The top pair")) \
-            + " in each sample"
-    return "Share of " + (said or f"the top {headlines.one_of(c.source)}") + " in each sample"
+            + f" in each {c.counted}"
+    return "Share of " + (said or f"the top {headlines.one_of(c.source)}") + f" in each {c.counted}"
 
 
 def _pairs_title(c, o) -> str:
@@ -2013,7 +2025,7 @@ CATALOGUE["association"] = (
          lambda c, o: _outcome_title(c, "How well each {} separates the outcomes (0.5 is chance)")),
     View("feature", "Samples", "The samples behind one feature, in the two outcomes", "dots",
          "responseAssociation", lambda c, o: dict(label=c.label, kind="feature", feature=_pair_key(c, o)),
-         lambda c, o: _feature_name(c, o, "The top feature") + " in each sample, by outcome",
+         lambda c, o: _feature_name(c, o, "The top feature") + f" in each {c.counted}, by outcome",
          controls=("feature",), quick=("feature",), defaults={"feature": _lead}),
     TABLE,
 )

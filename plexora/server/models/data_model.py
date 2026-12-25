@@ -1404,6 +1404,10 @@ def load_datasource(datasource_name, reload=False, wait_for_table=False, keep_im
                     if not _with_volume_extension(datasource_name, loaded_volume):
                         loaded_volume = _with_bricks(datasource_name, loaded_volume)
 
+            # Named first: a tile read meanwhile for the project before this one
+            # finds, once it is done, that the pixels may not be its own
+            # (`data_routes._get_tile_png_bytes`).
+            source = datasource_name
             datasource = loaded_datasource
             # An index never outlives the table it was built from: the callers
             # that load a project directly (not through load_ball_tree) would
@@ -1415,7 +1419,6 @@ def load_datasource(datasource_name, reload=False, wait_for_table=False, keep_im
             zarray = loaded_zarray
             metadata = loaded_metadata
             _image_opened_as = opened_as if not failures.get("image") else None
-            source = datasource_name
             outgoing_mask = _providers.segmentation
             _providers = resolved
             if outgoing_mask is not resolved.segmentation:

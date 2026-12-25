@@ -73,7 +73,7 @@ def describe(c, kind, feature=None) -> dict:
     if c.what == "composition":
         out["value"] = "Share of cells"
     elif c.what == "expression":
-        out["value"] = "Mean per sample"
+        out["value"] = f"Mean per {c.counted}"
     elif c.what == "result":
         out["value"], out["zero"] = resultpairs.value_axis(c.pairs, c.unit)
     return out

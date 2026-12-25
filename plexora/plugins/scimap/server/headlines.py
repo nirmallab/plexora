@@ -158,7 +158,13 @@ def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_grou
         one, many = _replicate_word(name, sample)
         split = ""
         if groups is not None and per_group is not None and len(groups) == len(per_group) and len(groups) > 1:
-            split = " (" + ", ".join(f"{int(k):,} {g}" for g, k in zip(groups, per_group)) + ")"
+            from plexora.plugins.scimap.server.results import word_ranks
+
+            # Grades as graded (absent, mild, marked); any other groups as the test lists them.
+            tally = list(zip(map(str, groups), per_group))
+            ranks = word_ranks([g for g, _k in tally])
+            tally = sorted(tally, key=lambda pair: ranks[pair[0]]) if ranks else tally
+            split = " (" + ", ".join(f"{int(k):,} {g}" for g, k in tally) + ")"
         out.update(unit=one, describes=False,
                    text=f"{n:,} {plural(n, one, many)}{split}, each counted once")
     else:

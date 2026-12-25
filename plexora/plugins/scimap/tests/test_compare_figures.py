@@ -8,6 +8,7 @@
 - Each test's adjusted p is on the plot, as Abundance writes it: over a bracket, beside a row, in a square; placed by
   number, since plotly reads a neighborhood named "4" as the fifth row.
 """
+import dataclasses
 import anndata as ad
 import numpy as np
 import pandas as pd
@@ -244,11 +245,23 @@ def test_a_forest_writes_each_rows_own_p(ran, table):
     assert _forest_p(layout) == wanted and len(set(wanted.values())) > 1 and layout["margin"]["r"] >= 50
 
 
+def test_the_plots_name_what_was_counted(ran):
+    """Counting patients, a plot says "patient", never "sample" (2026-12-25): its note, title and axis."""
+    for column, word in (("patient", "patient"), ("imageid", "sample"), ("Patient_ID", "sample"), (None, "sample")):
+        assert views._counted({"kwargs": {"replicateBy": column}}) == word
+    eff, work, _body = ran
+    c = dataclasses.replace(views.context("compare", eff, work), counted="patient", what="expression")
+    assert views._samples_title(c, {}).endswith(" in each patient")
+    assert comparefigs.describe(c, "groups")["value"] == "Mean per patient"
+    note = figures._pooling_note(views.find("compare", "samples", c), c, {}, {}, "33 replicates", "CD45")
+    assert note == "33 patients · One value per patient, each counted once"
+
+
 def test_two_groups_get_one_bracket_over_their_dots(ran, table):
     eff, work, _body = ran
     drawn = figures.draw("compare", eff, table, work, "samples", {})
     layout = drawn["figure"]["layout"]
-    assert "8 replicates" in drawn["note"] and "FDR" not in drawn["note"] and "p =" not in drawn["note"]
+    assert "8 samples" in drawn["note"] and "FDR" not in drawn["note"] and "p =" not in drawn["note"]
     label = next(a for a in layout["annotations"] if "adj" in a["text"])
     p = results.compare_tests(table, eff["label"])["rows"][views.context("compare", eff, work).features[0]]["trt"]
     assert label["text"] == comparefigs.p_label(p) and label["x"] == 0.5
@@ -402,3 +415,16 @@ def test_leaving_one_out_is_skipped_when_it_would_take_long(monkeypatch):
     assert tools.leave_one_out("compare_a", 40, 100)["kwargs"]["values"] == "compare_a"
     assert tools.leave_one_out("compare_a", 200, 100) is None and tools.leave_one_out("compare_a", 0, 5) is None
     assert not tools.tests_pairs({str(i): 3 for i in range(26)}) and tools.tests_pairs({str(i): 3 for i in range(25)})
+
+
+def test_grades_read_as_graded_in_the_count_line():
+    """Alphabetical would be Absent, Marked, Mild, Moderate (2026-12-25)."""
+    pytest.importorskip("scimappro.pl._utils")
+    from scimappro.pl import _utils
+
+    if not hasattr(_utils, "wordRanks"):
+        pytest.skip("this SCIMAP Pro is older than wordRanks")
+    said = headlines.unit_line({"unit": "patient", "nReplicates": 33}, {"images": ["a", "b"]}, tested=True,
+                               groups=["Absent", "Marked", "Mild", "Moderate"], per_group=[9, 3, 13, 8])["text"]
+    assert "(9 Absent, 13 Mild, 8 Moderate, 3 Marked)" in said
+    assert results.natural(["10", "2", "CD8", "CD10"]) == ["2", "10", "CD8", "CD10"]
