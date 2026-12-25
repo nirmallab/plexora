@@ -17,6 +17,13 @@ QUIET = "#5b6470"
 INTERVAL = "#aab2bf"
 MEDIAN = "#1f2733"
 FOREST_DOT, SAMPLE_DOT = 10, 11
+
+
+def volcano_dot(n) -> float:
+    """A volcano's dot, px: as large as a forest's with a panel's few rows, smaller once hundreds would touch."""
+    return FOREST_DOT if n <= 60 else max(4.0, FOREST_DOT * (60 / n) ** 0.35)
+
+
 #: Longest row name drawn whole: "Smooth muscle cell to Smooth muscle cell" and a little more.
 ROW_CHARS = 44
 #: A longer row name than this leaves the plot too narrow for the axis' words on one line.
@@ -220,6 +227,16 @@ def restyle(data, layout, spec) -> None:
         _put(layout, "xaxis", _volcano_axis(compare, spec.get("pairs")))
         if "pval_adj" in str(_text(layout.get("yaxis"))):
             _put(layout, "yaxis", "−log10 adjusted p")
+        dots = [t for t in data if str(t.get("type", "")).startswith("scatter") and "markers" in str(t.get("mode", ""))]
+        size = volcano_dot(sum(len(_values(t.get("x"))) for t in dots))
+        for trace in dots:
+            trace["marker"] = {**(trace.get("marker") or {}), "size": size, "opacity": 0.9}
+
+
+def _values(values) -> list:
+    from plexora.plugins.scimap.server import figures
+
+    return list(figures._decode(values)) if values is not None else []  # noqa: SLF001
 
 
 def _put(layout, name, text) -> None:
@@ -560,6 +577,11 @@ def download(figure, spec) -> bool:
         for axis in axes:
             _samples_file(axis, compare)
     elif compare["kind"] == "volcano":
+        from matplotlib.collections import PathCollection
+
+        dots = [a for a in figure.findobj(PathCollection) if len(a.get_offsets())]
+        for artist in dots:
+            artist.set_sizes([(volcano_dot(sum(len(a.get_offsets()) for a in dots)) * 0.51) ** 2])
         for axis in axes:
             said = _volcano_axis(compare, spec.get("pairs"))
             if said and axis.get_xlabel():

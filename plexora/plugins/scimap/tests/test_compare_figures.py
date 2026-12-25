@@ -95,6 +95,10 @@ def test_a_forest_names_its_rows_and_says_which_way_is_which(ran, table):
     volcano = figures.draw("compare", eff, table, work, "volcano", {})["figure"]["layout"]
     assert volcano["xaxis"]["title"]["text"].startswith("← less in trt")
     assert volcano["yaxis"]["title"]["text"] == "−log10 adjusted p"
+    drawn = figures.draw("compare", eff, table, work, "volcano", {})["figure"]["data"]
+    sizes = {t["marker"]["size"] for t in drawn if "markers" in str(t.get("mode"))}
+    assert sizes == {comparefigs.FOREST_DOT}       # four rows: no specks beside their names
+    assert 4 <= comparefigs.volcano_dot(5000) < comparefigs.volcano_dot(300) < comparefigs.volcano_dot(60) == 10
 
 
 @pytest.mark.parametrize("view", ["forest", "samples", "volcano"])
