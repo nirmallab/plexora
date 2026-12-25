@@ -154,6 +154,94 @@ def test_time_event_and_outcome_columns_are_found_by_their_values(world):
     assert tools.compare_prefill({"cells": []}, work, world)["by"] != "os_months"
 
 
+SHEET = ["patient", "MMR", "Side", "Recurred", "Recurrence days", "Died", "Survival days", "Stage", "Age"]
+SHEET_VALUES = {"patient": [f"P{i}" for i in range(8)], "MMR": ["dMMR", "pMMR"], "Side": ["Left", "Right"],
+                "Recurred": ["no", "yes"], "Died": ["no", "yes"], "Stage": ["I", "II", "III"],
+                "Recurrence days": ["26", "204", "397", "812", "1481"], "Survival days": ["90", "700", "1965"],
+                "Age": ["41", "55", "63", "69", "72"], "batch": ["a", "b"], "ct": ["B", "T"]}
+
+
+@pytest.fixture
+def sheet(monkeypatch):
+    """A sheet with two endpoints, its columns written to the file in another order."""
+    monkeypatch.setattr(tools, "sample_columns", lambda document: [*SHEET, "batch"])
+    work = {"exists": True, "image_column": "imageid", "uns": [], "images": ["a", "b"], "columns": [
+        {"name": n, "kind": "category", "n": len(v), "categories": v} for n, v in sorted(SHEET_VALUES.items())]}
+    return work, tools.column_roles({"cells": []}, work)
+
+
+def test_the_sample_columns_keep_the_sheets_order_on_every_start(sheet):
+    work, roles = sheet
+    assert list(roles) == ["ct", *SHEET, "batch"]
+    # A hash seed of its own is a new start of Plexora: the same first column in each.
+    import json
+    import subprocess
+    import sys
+
+    code = ("import json, sys; from plexora.plugins.scimap.server import tools\n"
+            "work, sheet = json.loads(sys.argv[1])\ntools.sample_columns = lambda d: sheet\n"
+            "print(json.dumps(list(tools.column_roles({'cells': []}, work))))")
+    import os
+
+    for seed in ("1", "2"):
+        out = subprocess.run([sys.executable, "-c", code, json.dumps([work, [*SHEET, "batch"]])], check=True,
+                             capture_output=True, text=True, env={**os.environ, "PYTHONHASHSEED": seed}).stdout
+        assert json.loads(out.strip().splitlines()[-1]) == list(roles)
+
+
+def test_an_event_goes_with_its_own_follow_up_time(sheet):
+    work, roles = sheet
+    pair = lambda **p: tools.survival_pair(p, roles, work)  # noqa: E731
+    assert pair() == ("Recurrence days", "Recurred")
+    assert pair(time="Survival days") == ("Survival days", "Died")
+    assert pair(event="Died") == ("Survival days", "Died")
+    assert pair(time="Recurrence days") == ("Recurrence days", "Recurred")
+    # What the person chose stays, whatever it is.
+    assert pair(time="Survival days", event="Recurred") == ("Survival days", "Recurred")
+    for time, event in (("OS_MONTHS", "OS_STATUS"), ("pfs_months", "progressed"), ("RFS time", "relapse"),
+                        ("Progression-free survival", "PFS event"), ("follow_up", None), ("Survival days", "vital")):
+        assert event is None or tools._endpoint(time) == tools._endpoint(event), time
+        assert event or tools._endpoint(time) is None
+
+
+def test_the_first_outcome_and_groups_are_the_likely_ones(sheet):
+    work, roles = sheet
+    assert tools.columns_for("outcome", roles, work)[:4] == ["Recurred", "Died", "MMR", "Side"]
+    groups = tools.survival_groups(roles, work, ("Recurrence days", "Recurred", "patient"))
+    assert groups[:3] == ["MMR", "Side", "Stage"] and {"batch", "Age", "Died"} < set(groups[3:])
+
+
+def test_another_time_lets_the_kept_event_go(sheet):
+    from plexora.plugins.scimap.server import notebooks
+
+    cell = {"id": "c", "tool": "survival", "pinned": ["event", "time"],
+            "params": {"time": "Recurrence days", "event": "Recurred"}}
+    notebooks._apply({"cells": [cell]}, {"op": "set_params", "id": "c", "params": {"time": "Survival days"}})
+    assert cell["params"] == {"time": "Survival days"} and cell["pinned"] == []
+    # An event the person chose is theirs.
+    cell.update(pinned=["time"], params={"time": "Recurrence days", "event": "Recurred"})
+    notebooks._apply({"cells": [cell]}, {"op": "set_params", "id": "c", "params": {"time": "Survival days"}})
+    assert cell["params"]["event"] == "Recurred"
+
+
+def test_the_form_shows_the_columns_the_run_would_read(sheet):
+    from plexora.plugins.scimap.server import notebooks
+
+    work, roles = sheet
+
+    def form(**params):
+        cell = {"id": "c", "tool": "survival", "params": params}
+        return notebooks._cell_view(cell, {"id": "n", "cells": [cell]}, work, roles)
+
+    new = form(what="group")["choice_defaults"]
+    assert (new["time"], new["event"], new["group"]) == ("Recurrence days", "Recurred", "MMR")
+    later = form(what="group", time="Survival days")
+    assert later["choice_defaults"]["event"] == "Died"
+    assert not {"Survival days", "Died"} & set(later["choices"]["group"])
+    # One chosen before stays on the form, so the run can say what is wrong with it.
+    assert "Died" in form(what="group", time="Survival days", group="Died")["choices"]["group"]
+
+
 # -- Compare groups: old notebooks, new fields ---------------------------------------------------------------
 
 

@@ -114,7 +114,11 @@ COLUMN_PRODUCTS = frozenset({"labels", "clusters", "neighborhoods", "same", "fla
 #: Resolved at the first run and pinned into the step's settings (proposal A5).
 PINNED_FIELDS = {"source": ("inputs", "source"), "by": ("inputs", "by"), "roi": ("inputs", "roi"),
                  "replicate": ("kwargs", "replicateBy"), "labels": ("inputs", "labels"),
-                 "patient": ("kwargs", "nestedIn"), "use": ("inputs", "use"), "group": ("inputs", "group")}
+                 "patient": ("kwargs", "nestedIn"), "use": ("inputs", "use"), "group": ("inputs", "group"),
+                 "outcome": ("inputs", "outcome"), "time": ("inputs", "time"), "event": ("inputs", "event")}
+#: Survival's two halves of one endpoint: another choice of one lets the other's kept default go, so it is the one
+#: that goes with the new choice (`survival_pair`), never the event of the time read before.
+SURVIVAL_PAIR = {"time": "event", "event": "time"}
 #: The field kinds pinned at the first run (PINNED_FIELDS): columns, and the corrected input Clustering and UMAP use.
 PINNED_KINDS = frozenset({"column", "representation"})
 
@@ -1602,16 +1606,19 @@ def column_roles(document, work) -> dict:
     groups passes on the role of what it named); a sample metadata column
     (patient, condition) is `samples`; a quality flag is `flags`; any other
     categorical column already in the working file (a phenotype column that
-    came with the data, say) counts as cell labels."""
+    came with the data, say) counts as cell labels.
+
+    In the file's own order, then the sample columns in the sheet's: the first of a role is what a step reads
+    when none is chosen, so the order never varies from one start of Plexora to the next."""
     roles = {}
     columns = (work or {}).get("columns") or []
-    present = {c["name"] for c in columns if c.get("kind") == "category"}
-    skip = {(work or {}).get("image_column") or "imageid"}
-    for name in present - skip:
-        roles[name] = "labels"
-    for name in sample_columns(document):
-        if name in present:
-            roles[name] = "samples"
+    present = dict.fromkeys(c["name"] for c in columns if c.get("kind") == "category")
+    skip = (work or {}).get("image_column") or "imageid"
+    sampled = [name for name in sample_columns(document) if name in present]
+    for name in present:
+        if name != skip and name not in sampled:
+            roles[name] = "labels"
+    roles.update(dict.fromkeys(sampled, "samples"))
     # Regions already in the file: a viewer's Map to cells, QC regions, a
     # column named for regions. Grouped and compared like the step's own.
     try:
@@ -1858,6 +1865,7 @@ def columns_for(role, roles, work=None) -> list:
 
         info = _category_info(work)
         two = [c for c, r in roles.items() if r == "samples" and len(info.get(c) or ()) == 2]
+        two.sort(key=lambda c: not (_OUTCOME.search(c) or event_values(info[c])))  # named like an outcome first
         if not install.supports("pooled_arms"):
             return two
         return two + [c for c, r in roles.items()
@@ -1875,6 +1883,16 @@ _BATCH_NAME = re.compile(r"batch|slide|^run|_run|tma|chip|scanner|site|cohort|do
 _TIME = re.compile(r"time|month|day|year|week|surviv|follow|duration|^os|_os|^pfs|_pfs|^dfs|^rfs|^efs|^ttp", re.I)
 #: An event column, by its name: death, status, event, relapse, progression.
 _EVENT = re.compile(r"event|death|dead|died|status|censor|relapse|recur|progress|vital", re.I)
+#: An outcome column, by its name: response, benefit, or an event.
+_OUTCOME = re.compile(r"respon|benefit|outcome|remission|" + _EVENT.pattern, re.I)
+#: What a follow-up time and its event are both about, by name, in the order looked for: "Recurrence days" goes with
+#: "Recurred", "PFS months" with "Progressed", "Survival days" with "Died". Death last: "Progression-free survival".
+_ENDPOINTS = tuple(re.compile(p, re.I) for p in (
+    r"recur|relaps|disease.?free|(?<![a-z])(rfs|dfs|rfi|dfi)(?![a-z])", r"progress|(?<![a-z])(pfs|pfi|ttp)(?![a-z])",
+    r"metasta|(?<![a-z])(dmfs|mfs)(?![a-z])", r"event.?free|(?<![a-z])efs(?![a-z])",
+    r"surviv|death|dead|died|deceas|alive|vital|mortal|(?<![a-z])(os|dss)(?![a-z])"))
+#: A column that counts time in its name is a time, never an event ("Recurrence days").
+_TIME_UNIT = re.compile(r"month|day|year|week", re.I)
 #: The two values an event column may hold, and which one is the event (SCIMAP Pro reads 1 as the event).
 EVENT_WORDS = {"1": 1, "0": 0, "1.0": 1, "0.0": 0, "true": 1, "false": 0, "yes": 1, "no": 0, "dead": 1,
                "alive": 0, "deceased": 1, "died": 1, "event": 1, "censored": 0}
@@ -1918,7 +1936,7 @@ def event_columns(roles, work) -> list:
     number column named like an event."""
     info = _category_info(work)
     found = [c for c, r in roles.items() if r == "samples" and event_values(info.get(c))]
-    return found + [c for c in number_columns(work) if _EVENT.search(c)]
+    return found + [c for c in number_columns(work) if _EVENT.search(c) and not _TIME_UNIT.search(c)]
 
 
 def time_columns(roles, work) -> list:
@@ -1929,6 +1947,49 @@ def time_columns(roles, work) -> list:
                and all(_is_number(v) for v in info[c]) and not event_values(info[c])]
     named = [c for c in numeric if _TIME.search(c)]
     return named + [c for c in numeric if c not in named] + [c for c in number_columns(work) if _TIME.search(c)]
+
+
+def _endpoint(column) -> int | None:
+    """What a follow-up time or an event is about, from its name (`_ENDPOINTS`), or None."""
+    return next((k for k, found in enumerate(_ENDPOINTS) if found.search(str(column))), None)
+
+
+def survival_pair(p, roles, work) -> tuple:
+    """`(time, event)` Survival reads: the ones chosen, and for one that is not, the column that goes with the
+    other. "Recurrence days" is never read with "Died" while the data has "Recurred": the hazard would be of
+    neither. Names decide first, then the columns nearest each other in the sheet."""
+    times, events = columns_for("time", roles, work), columns_for("event", roles, work)
+    time, event = p.get("time") or None, p.get("event") or None
+    place = {c: k for k, c in enumerate(roles)}
+
+    def goes_with(column, choices):
+        choices = [c for c in choices if c != column]
+        about = _endpoint(column)
+        same = [c for c in choices if about is not None and _endpoint(c) == about]
+        here = place.get(column, len(place))
+        return min(same or choices, key=lambda c: abs(place.get(c, len(place)) - here), default=None)
+
+    if time is None and event is None:
+        about = {_endpoint(c) for c in events} - {None}
+        time = next((c for c in times if _endpoint(c) in about), times[0] if times else None)
+    if time is None:
+        time = goes_with(event, times)
+    if event is None:
+        event = goes_with(time, events)
+    return time, event
+
+
+def survival_groups(roles, work, taken=()) -> list:
+    """The sample columns Survival can draw a curve each for: the likely groupings first (a stage, an arm), then
+    a batch, a patient id, an event, and columns of numbers or of many values."""
+    info = _category_info(work)
+
+    def unlikely(c):
+        values = info.get(c) or ()
+        return bool(_BATCH_NAME.search(c) or _UNIT_NAME.search(c) or event_values(values)
+                    or len(values) > MAX_OUTCOME_VALUES or (all(_is_number(v) for v in values) and (len(values) > 3 or _TIME.search(c))))
+
+    return sorted((c for c in columns_for("samples", roles, work) if c not in taken), key=unlikely)
 
 
 def availability(tool_id, document, work, status) -> dict:
@@ -4592,7 +4653,7 @@ def _survival(p, roles, work, document, source, label, image, inputs):
         raise ValueError(gone(time, "time"))
     if event and event not in events:
         raise ValueError(gone(event, "event"))
-    time, event = time or (times[0] if times else None), event or (events[0] if events else None)
+    time, event = survival_pair(p, roles, work)
     if time is None or event is None:
         raise ValueError("Survival needs a follow-up time and an event per sample, such as months and dead or "
                          "alive; add them in Sample details.")
@@ -4679,7 +4740,7 @@ def _survival_group(p, roles, work, replicate, time, event) -> str:
     if not install.supports("sample_groups"):
         raise ValueError(install.why_not("sample_groups"))
     taken = (replicate, time, event)
-    found = [c for c in columns_for("samples", roles, work) if c not in taken]
+    found = survival_groups(roles, work, taken)
     chosen = p.get("group") or (found[0] if found else None)
     if chosen is None:
         raise ValueError("Sample groups needs a sample column with two groups or more, such as an arm or a stage; add "

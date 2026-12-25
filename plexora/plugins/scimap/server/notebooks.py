@@ -1228,6 +1228,23 @@ def _cell_view(cell, document, work, roles):
     if any(f.get("show_if_chance") for f in tool.get("fields", [])):
         # The distance results that hold each image's distance against chance (Compare groups' Distance setting).
         out["chance"] = [r for r in tools.columns_for("result", roles, work) if resultpairs.has_chance(work, r)]
+    if cell["tool"] == "survival":
+        # What the step reads when none is chosen, as the run picks it: the event that goes with the time, and
+        # groups that are neither of them nor the patient (tools.survival_pair).
+        chosen = {k: v for k, v in (cell.get("params") or {}).items() if v}
+        now = {**ran, **chosen}
+        for one, other in tools.SURVIVAL_PAIR.items():
+            if chosen.get(one, ran.get(one)) != ran.get(one) and other not in chosen:
+                now.pop(other, None)
+        followed, event = tools.survival_pair(now, roles, work)
+        out["choice_defaults"].update(time=followed, event=event)
+        replicate = now.get("replicate") or tools.replicate_for(document, work, roles)
+        out["choice_defaults"]["replicate"] = replicate  # Adjusted for leaves it out too
+        groups = tools.survival_groups(roles, work, (followed, event, replicate))
+        if "group" in out["choices"]:
+            kept = [c for c in out["choices"]["group"] if c == chosen.get("group") and c not in groups]
+            out["choices"]["group"] = groups + kept
+            out["choice_defaults"]["group"] = ran.get("group") or (groups[0] if groups else None)
     if cell["tool"] == "compare" and "by" in out["choice_defaults"] and not ran.get("by") and work.get("exists"):
         # The form shows what the step will compare: the condition compare_prefill proposes, never the first
         # sample column in table order, a patient id (PRINCIPLES-24).
@@ -1860,6 +1877,11 @@ def _apply(document, op):
             cell["params"].pop(key, None)
         # A value the person set is theirs, no longer the pinned default.
         touched = set(given) | set(op.get("clear") or [])
+        for one, other in tools.SURVIVAL_PAIR.items():
+            if cell["tool"] == "survival" and one in touched and other not in touched \
+                    and other in (cell.get("pinned") or []):
+                cell["params"].pop(other, None)
+                cell["pinned"] = [f for f in cell["pinned"] if f != other]
         if cell.get("pinned") and touched & set(cell["pinned"]):
             cell["pinned"] = [f for f in cell["pinned"] if f not in touched]
         _follow_producer(document, cell, given)
