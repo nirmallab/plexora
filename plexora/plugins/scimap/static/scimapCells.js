@@ -787,7 +787,10 @@ window.ScimapCells = (function () {
         // A segmented field says what the choice made does, and changes with it (owner 2026-12-16).
         const current = values[f.name] ?? f.default;
         const chosen = f.choice_help && f.choice_help[String(current)];
-        const said = (cell.field_notes && cell.field_notes[f.name]) || chosen || f.help;
+        // A form drawn again before the server answered (More settings opened) has the note of the value typed, not the
+        // value before it.
+        const typed = values[f.name] ?? "", note = cell.field_notes && cell.field_notes[f.name];
+        const said = (note && typed !== "" && fieldNote(f.name, Number(typed), cell.field_basis)) || note || chosen || f.help;
         // An automatic value already says what it resolves to; help that only explains "Automatic" again would
         // sit beside it saying the same thing twice (2026-12-23).
         let help = said && !(auto && /^Automatic\b/.test(String(said))) ? helpLine(id, said) : null;

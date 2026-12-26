@@ -23,6 +23,8 @@ def test_the_number_field_rewrites_its_unit_as_it_is_typed():
     assert "unit.textContent = unitText(field, ctx, Number(input.value))" in live
     row = source[source.index("function fieldRow("):source.index("function form(")]
     assert "fieldNote(f.name, Number(input.value), cell.field_basis)" in row and "help.replaceWith(next)" in row
+    # Drawn again before the server answered (More settings opened), the note is the typed value's, not the one before.
+    assert "fieldNote(f.name, Number(typed), cell.field_basis)) || note" in row
 
 
 def test_the_radius_note_leads_with_the_value_and_carries_its_basis():
