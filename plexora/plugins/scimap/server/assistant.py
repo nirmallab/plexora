@@ -1,0 +1,690 @@
+"""The assistant of a notebook: conversations that work its steps.
+
+The conversation itself -- the model loop, approvals, scripts, compaction, the
+stored transcript -- is `spatialagents`', driven in this process as Plexora's
+own chat is (`plexora/ai/harness`). What is here is what makes it the
+notebook's:
+
+- **One notebook, one set of conversations.** A service per notebook, its
+  conversations kept in the notebook's own folder, so they open with it and
+  are deleted with it.
+- **Its tools are the notebook's** (`NotebookBackend`): `scimap.analyze` and
+  its neighbours from `capabilities.assistant_specs`, described by the one
+  registry (`registry.py`), plus a few of Plexora's read tools for the images.
+  The notebook is not an argument: the conversation has one, and every call is
+  bound to it.
+- **Its analyses are steps.** `analyze` runs the page's own operations through
+  the page's one queue. Each step says which conversation and turn made it, and
+  the transcript says which step a call made (a `step` event), which is what
+  lets the page put the words beside the work.
+- **It knows what the person did.** Before each message the model is told the
+  notebook in outline when it changed since it last looked (`_catch_up`).
+- **It stays within bounds** (`limits`): analyses, open plots, credits and
+  minutes a turn may use, after which it must say where it stands.
+
+Nothing here is imported by a notebook without the assistant: `available()`
+answers for a Plexora whose `spatialagents` is missing or too old.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import logging
+import threading
+import time
+from pathlib import Path
+
+from plexora.plugins.scimap.server.adapter import RunError
+
+log = logging.getLogger("plexora.scimap.assistant")
+
+#: What one turn may use before it has to stop and report. The person changes these in the message box's menu.
+LIMITS = {"steps": 12, "plots": 6, "credits": 0, "minutes": 10}
+#: The most each limit can be set to; 0 credits is "no limit of its own" (the wallet's still holds).
+LIMIT_RANGE = {"steps": (1, 60), "plots": (0, 40), "credits": (0, 2000), "minutes": (1, 120)}
+MODES = ("auto", "cowork", "manual", "plan")
+CREDIT_MICRO = 10_000
+META_KEY = "assistant"
+
+#: The notebook's own tools (capabilities.assistant_specs, questions.specs), by capability name.
+OWN = ("scimap.analyze", "scimap.notebook.read", "scimap.tool.search", "scimap.tool.describe", "scimap.step.look",
+       "scimap.step.change", "scimap.questions.read", "scimap.questions.record", "scimap.questions.test")
+#: Plexora's tools that help read a notebook's images. Reads only: what changes gates, ROIs or QC is the viewer's.
+FROM_PLEXORA = ("inspect_project", "list_channels", "render_region", "get_all_gates", "list_rois", "get_qc_results")
+
+
+def available() -> tuple[bool, str | None]:
+    """Whether this Plexora can hold a conversation at all, and why not."""
+    try:
+        import spatialagents.conversations  # noqa: F401
+        import spatialagents.policy  # noqa: F401
+    except ImportError:
+        return False, "This Plexora was installed without its AI parts."
+    from plexora import _work
+
+    if _work.mode() == "cooperative":
+        return False, "The assistant works in Plexora on your computer."
+    return True, None
+
+
+# -- what the model is told ------------------------------------------------------------------
+
+IDENTITY = (
+    "You are Biocognia Intelligence, working inside a Plexora notebook: an ordered list of analysis steps on one "
+    "single-cell spatial dataset. You and the person work on the same notebook. A step you add is an ordinary step: "
+    "they can open its settings, change it, run it again or remove it, and you can build on steps they made."
+)
+
+RULES = (
+    "Start from the question. The notebook in outline comes with the person's message when it changed; read a step "
+    "with scimap_read_notebook before relying on it, and reuse what is there instead of running it again.",
+    "The tool catalog below lists every tool by name and purpose. load_tool returns full definitions (ask for "
+    "several at once); call_tool runs one. The notebook is already chosen: no call names it.",
+    "scimap_analyze makes a whole analysis: the step, its run, its plots and, with `between`, the comparison across "
+    "samples. The analyses are listed under ANALYSES. scimap_describe_tool gives one's settings; scimap_find_tool "
+    "searches them and every other SCIMAP Pro function, which run as the tool `function`. Only names a tool "
+    "returned exist.",
+    "Open only the plots that answer the question, one or two for a step; the others stay one click away. Use "
+    "role `check` for supporting work (another seed, another radius): it is folded away on the page.",
+    "Say what a result shows, over how many samples or patients, and what it cannot show. A claim about groups "
+    "rests on samples or patients, never on cells. Say plainly which sentences are computed, which are your "
+    "reading and which are background knowledge. Cite a step as [step 4].",
+    "A hypothesis can only be supported by a comparison declared before its run (scimap_test_question). Anything "
+    "noticed afterwards is an observation: record it as a new hypothesis to test, and say so.",
+    "When a choice changes what a result may claim and the data does not settle it (the groups, what counts as one "
+    "sample, which cells), ask, with the options you see. A reply of needs_answer from a tool is such a question: "
+    "put it to the person in plain words.",
+    "Gates and ROIs are set by the person, by hand. When an analysis needs one, say which and why.",
+    "Be brief: the steps carry the numbers. End with what was found and, when one is worth taking, the next step. "
+    "Do not repeat a table the page already shows.",
+)
+
+SCRIPT_RULE = (
+    "When several calls follow from each other without your judgment in between (the same analysis over settings, "
+    "several steps read at once), write them as one run_program script: it returns only what you print, and every "
+    "analysis in it is still a step on the page.")
+
+
+def _programs() -> bool:
+    from spatialagents.runner import ChatProfile
+
+    return "programs" in {f.name for f in dataclasses.fields(ChatProfile)}
+
+
+def prefix(catalog_text: str) -> list:
+    """The system prompt: who it is, how it works, the notebook's analyses, one skill, then the tool catalog.
+    The same bytes for every notebook of one build: a notebook's own facts come with the messages."""
+    from spatialagents import prefix as shared
+
+    from plexora.plugins.scimap.server import registry
+
+    rules = [*RULES, SCRIPT_RULE] if _programs() else list(RULES)
+    said = "HOUSE RULES\n" + "\n".join(f"{n}. {rule}" for n, rule in enumerate(rules, 1)) \
+        + "\n\nANALYSES (id: purpose. Views: plots it can open)\n" + registry.index()
+    return shared.build_prefix(IDENTITY, said, _skill("biological-interpretation"), catalog_text,
+                               skill="biological-interpretation")
+
+
+def _skill(name) -> str:
+    try:
+        from scimappro.ai import readSkill
+
+        return str(readSkill(name) or "")
+    except Exception:  # noqa: BLE001 -- a SCIMAP Pro without skills still answers
+        return ""
+
+
+DISCLOSURE = "Answers are written by AI. Check them against the steps they cite."
+
+
+def profile():
+    from spatialagents.runner import ChatProfile
+    from spatialagents.tools import LIST_SKILLS, SERVER_INFO
+
+    from plexora.ai.harness.prefix import subagent_brief
+
+    return ChatProfile(
+        prefix=prefix, subagent_brief=subagent_brief, disclosure=DISCLOSURE, turn_task="chat.turn",
+        subagent_task="chat.subagent", feature="chat",
+        summary_heading="[Summary of the earlier conversation, made when it grew long]",
+        tool_descriptions={LIST_SKILLS: "SCIMAP Pro's guides: name and when to read each.",
+                           SERVER_INFO: "Which SCIMAP Pro and Plexora this is, and what this conversation may do."},
+        **({"programs": True} if _programs() else {}))
+
+
+# -- its tools -------------------------------------------------------------------------------
+
+
+class _Bound:
+    """The app's agent session with the conversation a call belongs to, which the capabilities read to say who
+    made a step (`capabilities.assistant_specs.author`)."""
+
+    def __init__(self, session, conversation):
+        self._session = session
+        self.conversation = conversation
+
+    def __getattr__(self, name):
+        return getattr(self._session, name)
+
+
+def _backend_class():
+    from plexora.ai.harness.backend import RegistryBackend
+
+    class NotebookBackend(RegistryBackend):
+        """The notebook's tools for one conversation."""
+
+        #: A step's result carries no project revision to guard.
+        revision_guard = None
+
+        def __init__(self, chat, conversation_id, session, *, notify=None):
+            super().__init__(session, link=None, notify=notify)
+            self.chat = chat
+            self.cid = conversation_id
+
+        # -- what it is given
+
+        def catalog(self, policy, *, viewer=False):
+            from plexora.agent import registry
+
+            entries = []
+            for name in (*OWN, *FROM_PLEXORA):
+                try:
+                    cap = registry.get(name)
+                except Exception:  # noqa: BLE001 -- a build without that plugin
+                    continue
+                if cap.egress in policy.egress and not cap.viewer_required:
+                    entries.append({"tool": cap.tool_name, "capability": cap.name, "purpose": cap.purpose,
+                                    "permission": "reversible_write" if cap.permission == "source_file_write"
+                                    else cap.permission})
+            return entries
+
+        def definition(self, tool):
+            """The capability's definition without what the conversation settles: which notebook, and that the person
+            asked (the approval, or the mode they chose, is that)."""
+            said = super().definition(tool)
+            schema = json.loads(json.dumps(said["input_schema"]))
+            for name in ("notebook_id", "confirm"):
+                (schema.get("properties") or {}).pop(name, None)
+            if "required" in schema:
+                schema["required"] = [r for r in schema["required"] if r not in ("notebook_id", "confirm")]
+            return {**said, "input_schema": schema}
+
+        def permission(self, tool, arguments):
+            """Running a step writes into the working file: Plexora's own copy of the data unless the person chose to
+            work in their file, or another notebook works in it too."""
+            said = super().permission(tool, arguments)
+            if said == "source_file_write" and self.chat.own_copy():
+                return "reversible_write"
+            return said
+
+        def cacheable(self, tool, arguments):
+            return False
+
+        # -- running a call
+
+        def invoke(self, tool, arguments, *, policy, approved=False):
+            from spatialagents.policy import elevated
+
+            from plexora.agent import registry
+
+            cap = self._capability(tool)
+            arguments = {k: v for k, v in dict(arguments or {}).items() if k not in ("notebook_id", "confirm")}
+            fields = getattr(cap.input_model, "model_fields", {})
+            if "notebook_id" in fields:
+                arguments["notebook_id"] = self.chat.notebook_id
+            if "confirm" in fields:  # it reached here: the runner has asked where it had to
+                arguments["confirm"] = True
+            turn = self.chat.turn(self.cid)
+            if cap.name in ("scimap.analyze", "scimap.questions.test"):
+                refused = turn.refusal()
+                if refused:
+                    return {"ok": False, "error": {"code": "limit_reached", "message": refused, "detail": None,
+                                                   "retryable": False}}
+                arguments = turn.placed(arguments) if cap.name == "scimap.analyze" else arguments
+            session = _Bound(self.session, {"kind": "assistant", "id": self.cid, "turn": turn.number,
+                                            "on_step": turn.made})
+            outcome = registry.invoke(session, cap.name, arguments, policy=elevated(policy, cap.permission),
+                                      audit=self.audit, link=self.link, notify=self.notify)
+            if outcome.get("ok") and cap.execution == "job":
+                outcome = self._waited(outcome)
+            turn.settle(outcome)
+            return outcome
+
+        def _waited(self, outcome):
+            """A job's own result: this conversation has nothing to do until it has one. Stop ends the step."""
+            from plexora.agent import jobs
+
+            job_id = (outcome.get("result") or {}).get("job_id")
+            store, stopped = jobs.store(), False
+            while True:
+                record = store.wait(job_id, 0.5) or {}
+                if record.get("status") in jobs.TERMINAL:
+                    break
+                if not stopped and self.chat.store.control(self.cid).get("stopped"):
+                    stopped = True
+                    self.chat.turn(self.cid).cancel()
+            if record["status"] == "done":
+                return {**outcome, "result": record.get("result")}
+            return {"ok": False, "error": record.get("error") or {
+                "code": "conflict", "message": "The step was stopped.", "detail": None, "retryable": False}}
+
+        # -- the guides
+
+        def skills(self):
+            try:
+                from scimappro.ai import _skills
+
+                return [{"name": r["name"], "title": r["name"].replace("-", " "), "when": r.get("description") or ""}
+                        for r in _skills.summaries()]
+            except Exception:  # noqa: BLE001 -- a SCIMAP Pro without skills still answers
+                return []
+
+        def read_skill(self, name):
+            text = _skill(name)
+            if not text:
+                raise KeyError(name)
+            return text
+
+        def server_info(self, policy, *, tools, viewer):
+            from plexora.agent.schemas import plexora_version
+            from plexora.plugins.scimap.server import install
+
+            return {"plexora_version": plexora_version(), "scimappro_version": install.engine_version(), "n_tools": tools,
+                    "policy": policy.describe(), "skills": [s["name"] for s in self.skills()]}
+
+    return NotebookBackend
+
+
+# -- one turn's bounds -----------------------------------------------------------------------
+
+
+class Turn:
+    """What one turn has done so far, against its limits; and where its next step goes."""
+
+    def __init__(self, chat, cid, number, anchor, limits):
+        self.chat, self.cid, self.number = chat, cid, number
+        self.anchor, self.limits = anchor, limits
+        self.started = time.monotonic()
+        self.steps, self.plots, self.charged = [], 0, 0
+        self.running = None
+        self.stop_at = None
+
+    def refusal(self) -> str | None:
+        """Why no further analysis may start, worded for the model; None while there is room."""
+        if len(self.steps) >= self.limits["steps"]:
+            self.stop_at = f"{self.limits['steps']} steps"
+        elif self.limits["credits"] and self.charged >= self.limits["credits"] * CREDIT_MICRO:
+            self.stop_at = f"{self.limits['credits']} credits"
+        elif time.monotonic() - self.started >= self.limits["minutes"] * 60:
+            self.stop_at = f"{self.limits['minutes']} minutes"
+        else:
+            return None
+        return (f"This turn has reached its limit of {self.stop_at}. Start no more analyses: say what was found, what "
+                "is still open and what you would run next. The person can answer to go on.")
+
+    def placed(self, arguments) -> dict:
+        """A new step goes after this turn's last one, or after what the question was asked about; past the plots
+        a turn may open, a step opens its first one only."""
+        out = dict(arguments)
+        if not out.get("cell_id") and not out.get("after"):
+            after = self.steps[-1] if self.steps else self.anchor
+            if after:
+                out["after"] = after
+        if self.plots >= self.limits["plots"] and out.get("views"):
+            out["views"] = out["views"][:1]
+        return out
+
+    def made(self, cell_id, stage):
+        """A step of this turn was added or is being run again: said in the transcript as it happens."""
+        if stage == "started":
+            self.running = cell_id
+            if cell_id not in self.steps:
+                self.steps.append(cell_id)
+        self.chat.store.append_event(self.cid, {"event": "step", "cell_id": cell_id, "stage": stage,
+                                                "turn": self.number})
+
+    def settle(self, outcome):
+        self.running = None
+        result = outcome.get("result") if isinstance(outcome, dict) else None
+        if isinstance(result, dict):
+            self.plots += sum(1 for p in result.get("plots") or [] if p.get("open"))
+
+    def cancel(self):
+        from plexora.plugins.scimap.server import notebooks
+
+        if self.running:
+            try:
+                notebooks.cancel_cell(self.chat.notebook_id, self.running)
+            except Exception:  # noqa: BLE001 -- a step that ended meanwhile is stopped already
+                log.debug("nothing to stop", exc_info=True)
+
+
+# -- the service of one notebook ----------------------------------------------------------------
+
+
+def _store_class():
+    from spatialagents.conversations import ConversationStore
+
+    class NotebookConversations(ConversationStore):
+        HOLDER = "another Plexora window"
+        #: Told every event, to keep a turn's own count (`NotebookChat._heard`).
+        heard = None
+
+        def append_event(self, conversation_id, event):
+            numbered = super().append_event(conversation_id, event)
+            if self.heard is not None:
+                self.heard(conversation_id, numbered)
+            return numbered
+
+    return NotebookConversations
+
+
+def _service_class():
+    from spatialagents.conversations import ChatService
+
+    class NotebookChat(ChatService):
+        """The conversations of one notebook."""
+
+        def __init__(self, notebook_id, root, *, gateway_factory=None, session=None, runner_options=None):
+            self.notebook_id = notebook_id
+            self.root = Path(root)
+            self._session = session
+            store = _store_class()(self.root)
+            store.heard = self._heard
+            super().__init__(store, gateway_factory=gateway_factory or _gateway, backend_factory=self._backend_of,
+                             profile=profile(), offload_root=self.root / "results", runner_options=runner_options)
+            self._turns: dict = {}
+
+        # -- what a conversation is given
+
+        def _backend_of(self, conversation_id):
+            return _backend_class()(self, conversation_id, self.session, notify=_notify)
+
+        @property
+        def session(self):
+            if self._session is None:
+                from plexora.agent.session import AgentSession
+
+                self._session = AgentSession()
+            return self._session
+
+        def own_copy(self) -> bool:
+            from plexora.plugins.scimap.server import store
+
+            work = store.load(self.notebook_id).get("working") or {}
+            return work.get("mode") != "in_place" and not work.get("shared")
+
+        # -- a message
+
+        def ask(self, text, *, conversation_id=None, after=None, about=None, images=(), limits=None,
+                origin=None) -> dict:
+            """The person's message: started (a new conversation when there is none), placed in the notebook after
+            the step it was asked at, with what changed since the model last looked."""
+            from plexora.plugins.scimap.server import notebooks, store
+
+            text = str(text or "").strip()
+            if not text and not images:
+                raise RunError("invalid_input", "Write a message first.")
+            document = store.load(self.notebook_id)
+            cells = [c["id"] for c in document["cells"]]
+            if about and about not in cells:
+                about = None
+            anchor = after if after in cells else (about or (cells[-1] if cells else None))
+            policy = self.policy()
+            cid = conversation_id or self.current()
+            if cid and not self.store.exists(cid):
+                cid = None
+            if not cid:
+                cid = self.start(policy, title=_title(text))["conversation_id"]
+                self.mark(cid, notebook_id=self.notebook_id)
+            elif self.running(cid):
+                raise RunError("busy", "It is still answering. Stop it, or wait for it to finish.")
+            elif not self.store.load(cid).get("title"):
+                self.mark(cid, title=_title(text))
+            number = int(self.store.load(cid).get("turns") or 0) + 1
+            self._turns[cid] = Turn(self, cid, number, anchor, limits or self.settings()["limits"])
+            self._catch_up(cid, policy)
+            if about:
+                cell = notebooks._find(document, about)  # noqa: SLF001
+                from plexora.plugins.scimap.server import agentsteps
+
+                self.note(cid, f"[The person is asking about step {cells.index(about) + 1}, "
+                               f"{agentsteps.step_name(cell)} (cell_id {about}).]")
+            self.store.append_event(cid, {"event": "anchor", "after": anchor, "turn": number,
+                                          **({"about": about} if about else {}),
+                                          **({"origin": origin} if origin else {})})
+            sent = self.send(cid, text, images, policy=policy)
+            self._remember(current=cid)
+            return sent
+
+        def _catch_up(self, cid, policy):
+            """The notebook in outline when it changed since this conversation last looked, and how much the
+            conversation may do when that changed: notes the model reads before the message."""
+            from spatialagents.policy import autonomy_note
+
+            from plexora.plugins.scimap.server import agentsteps
+
+            record = self.store.load(cid)
+            seen = agentsteps.outline(self.notebook_id)
+            body = json.dumps(seen, ensure_ascii=False, separators=(",", ":"), default=str)
+            facts = {}
+            if body != record.get("outline"):
+                before = json.loads(record["outline"]) if record.get("outline") else {}
+                changed = {k: v for k, v in seen.items() if v != before.get(k)} if before else seen
+                self.note(cid, "[The notebook now" + (", what changed" if before else "") + ": "
+                          + json.dumps(changed, ensure_ascii=False, separators=(",", ":"), default=str) + "]")
+                facts["outline"] = body
+            mode = autonomy_note(policy)
+            if mode != record.get("told_mode"):
+                self.note(cid, f"[{mode}]")
+                facts["told_mode"] = mode
+            words = str(self.settings().get("instructions") or "").strip()
+            if words != (record.get("told_words") or ""):
+                self.note(cid, f"[Standing instructions from the person: {words}]" if words
+                          else "[Standing instructions withdrawn: none apply now.]")
+                facts["told_words"] = words
+            if facts:
+                self.mark(cid, **facts)
+
+        def turn(self, cid) -> Turn:
+            held = self._turns.get(cid)
+            if held is None:  # opened again after a restart, mid-conversation
+                number = int(self.store.load(cid).get("turns") or 0)
+                held = self._turns[cid] = Turn(self, cid, number, None, self.settings()["limits"])
+            return held
+
+        def _heard(self, cid, event):
+            from plexora.plugins.scimap.server import credits
+
+            if event.get("event") == "paused":
+                credits.refused(event.get("reason"))
+            if event.get("event") == "usage":
+                credits.spent(event.get("balance_micro"))
+                held = self._turns.get(cid)
+                if held is not None:
+                    held.charged += int(event.get("charged_micro") or 0)
+            if event.get("event") == "turn_finished":
+                held = self._turns.get(cid)
+                if held is not None and held.stop_at:
+                    self.store.append_event(cid, {"event": "limit", "reached": held.stop_at, "turn": held.number})
+                    held.stop_at = None
+                self._looked(cid)
+
+        def _looked(self, cid):
+            """What the model knows of the notebook at the end of its turn: its own steps are not news to it."""
+            from plexora.plugins.scimap.server import agentsteps
+
+            try:
+                self.mark(cid, outline=json.dumps(agentsteps.outline(self.notebook_id), ensure_ascii=False,
+                                                  separators=(",", ":"), default=str))
+            except Exception:  # noqa: BLE001 -- a notebook deleted meanwhile
+                log.debug("the notebook could not be read after a turn", exc_info=True)
+
+        def control(self, conversation_id, action):
+            said = super().control(conversation_id, action)
+            if action == "stop":
+                held = self._turns.get(conversation_id)
+                if held is not None:
+                    held.cancel()
+            return said
+
+        # -- settings, kept with the notebook
+
+        def settings(self) -> dict:
+            from plexora.plugins.scimap.server import store
+
+            kept = store.get_meta(self.notebook_id, META_KEY, None) or {}
+            return {"mode": kept.get("mode") if kept.get("mode") in MODES else "cowork",
+                    "limits": {**LIMITS, **{k: v for k, v in (kept.get("limits") or {}).items() if k in LIMITS}},
+                    "instructions": str(kept.get("instructions") or ""), "current": kept.get("current")}
+
+        def _remember(self, **fields):
+            from plexora.plugins.scimap.server import store
+
+            store.update_meta(self.notebook_id, META_KEY, lambda kept: {**(kept or {}), **fields}, None)
+
+        def configure(self, given) -> dict:
+            fields = {}
+            if "mode" in given:
+                if given["mode"] not in MODES:
+                    raise RunError("invalid_input", f"The mode is one of {', '.join(MODES)}.")
+                fields["mode"] = given["mode"]
+            if "instructions" in given:
+                fields["instructions"] = str(given["instructions"] or "")[:4000]
+            if isinstance(given.get("limits"), dict):
+                kept = dict(self.settings()["limits"])
+                for name, value in given["limits"].items():
+                    if name not in LIMITS:
+                        raise RunError("invalid_input", f"There is no limit called {name}.")
+                    low, high = LIMIT_RANGE[name]
+                    try:
+                        kept[name] = min(high, max(low, int(value)))
+                    except (TypeError, ValueError):
+                        raise RunError("invalid_input", f"The {name} limit is a whole number.") from None
+                fields["limits"] = kept
+            self._remember(**fields)
+            return self.settings()
+
+        def policy(self):
+            from plexora.agent.policy import Policy
+
+            mode = self.settings()["mode"]
+            return dataclasses.replace(Policy(), principal="notebook", allow_source_writes=True,
+                                       autonomy="cowork" if mode == "plan" else mode, plan_mode=mode == "plan")
+
+        # -- the conversations
+
+        def current(self) -> str | None:
+            cid = self.settings().get("current")
+            return cid if cid and self.store.exists(cid) else None
+
+        def choose(self, conversation_id) -> dict:
+            """Show another of the notebook's conversations, or none (the next message starts one)."""
+            if conversation_id and not self.store.exists(conversation_id):
+                raise RunError("invalid_input", "That conversation is no longer here.")
+            self._remember(current=conversation_id or None)
+            return {"current": conversation_id or None}
+
+        def listing(self) -> list:
+            rows = []
+            for r in self.store.list(limit=200):
+                if int(r.get("turns") or 0):
+                    rows.append({"id": r["session_id"], "title": r.get("title") or "Untitled",
+                                 "created_at": r.get("created_at"), "turns": r.get("turns"),
+                                 "running": self.running(r["session_id"])})
+            return rows
+
+    return NotebookChat
+
+
+def _title(text) -> str:
+    line = " ".join(str(text).split())
+    return line if len(line) <= 60 else line[:57].rstrip() + "…"
+
+
+def _notify(project, plugin, kind, body):
+    from plexora import api
+
+    return api.notify_viewers(project, plugin, kind, body)
+
+
+#: A test's gateway, in place of the BioCognia one.
+_GATEWAY = None
+
+
+def set_gateway(factory) -> None:
+    global _GATEWAY
+    _GATEWAY = factory
+    forget_all()
+
+
+def _gateway():
+    if _GATEWAY is not None:
+        return _GATEWAY()
+    return _PayingGateway()
+
+
+class _PayingGateway:
+    """The gateway of whichever licence pays now, asked at each call: a licence added while a conversation is open
+    pays for its next message, and a missing one is a pause rather than a failure to open."""
+
+    dev = False
+
+    def messages(self, request, **options):
+        from plexora.plugins.scimap.server import credits
+
+        return credits.gateway().messages(request, **options)
+
+    def __getattr__(self, name):
+        from plexora.plugins.scimap.server import credits
+
+        return getattr(credits.gateway(), name)
+
+
+_SERVICES: dict = {}
+_LOCK = threading.Lock()
+
+
+def service(notebook_id):
+    """The conversations of `notebook_id`, one service per notebook in this process."""
+    from plexora.plugins.scimap.server import store
+
+    ok, why = available()
+    if not ok:
+        raise RunError("unavailable", why)
+    if not store.exists(notebook_id):
+        raise store.UnknownNotebook(notebook_id)
+    root = store.notebook_dir(notebook_id) / "assistant"
+    with _LOCK:
+        held = _SERVICES.get(notebook_id)
+        if held is None or held.root != root:
+            held = _SERVICES[notebook_id] = _service_class()(notebook_id, root)
+        return held
+
+
+def forget(notebook_id) -> None:
+    """A notebook is being deleted: stop what its conversations are doing and let go of them."""
+    with _LOCK:
+        held = _SERVICES.pop(notebook_id, None)
+    if held is None:
+        return
+    for cid in list(held._threads):  # noqa: SLF001
+        if held.running(cid):
+            held.control(cid, "stop")
+            held.wait(cid, 5)
+
+
+def forget_all() -> None:
+    for notebook_id in list(_SERVICES):
+        forget(notebook_id)
+
+
+def exists(notebook_id) -> bool:
+    """Whether a conversation was ever held in this notebook, without starting anything."""
+    from plexora.plugins.scimap.server import store
+
+    try:
+        return any((store.notebook_dir(notebook_id) / "assistant").glob("*/session.json"))
+    except Exception:  # noqa: BLE001
+        return False

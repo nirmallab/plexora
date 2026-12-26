@@ -39,6 +39,7 @@ VERSION = "20261226_every8"
 
 def _blueprint():
     from plexora.plugins.scimap.server.routes import scimap_bp
+    from plexora.plugins.scimap.server import assistant_routes, questions_routes  # noqa: F401 -- on the same blueprint
 
     return scimap_bp
 

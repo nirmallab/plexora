@@ -479,6 +479,12 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.nested = k.get("nestedIn")
         c.by = k.get("groupBy") if k.get("groupBy") in columns else None
         _read_compared(c, eff, work)
+    if tool_id == "function":
+        # Any SCIMAP Pro function (functionstep.py): what ran, every column on the cells, and the labels a number
+        # it wrote is split by.
+        c.function = eff.get("key")
+        c.on_cells = {col["name"]: col.get("kind") for col in work.get("columns") or []}
+        c.group = c.group or (eff.get("display") or {}).get("group")
     if tool_id == "fold_change":
         ref = [str(v) for v in (eff.get("kwargs") or {}).get("fromGroup") or ()]
         c.reference = (", ".join(ref[:2]) + (f" and {len(ref) - 2} more" if len(ref) > 2 else "")) if ref else None

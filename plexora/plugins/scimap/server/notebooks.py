@@ -1312,6 +1312,10 @@ def _cell_view(cell, document, work, roles):
 
         out["gated"] = sorted(gates.state(document))
     out["data_id"] = data_id_of(document, cell)
+    if cell["tool"] == "function":
+        from plexora.plugins.scimap.server import functionstep
+
+        out["function"] = functionstep.form(cell, document, work, roles)
     if document.get("adopted") and (cell.get("run") or {}).get("status") == "done":
         from plexora.plugins.scimap.server import datacard
 
@@ -1728,6 +1732,9 @@ def apply_ops(notebook_id, ops, expected_revision=None) -> dict:
                     # form's own first save (`auto`) does not.
                     if not op.get("auto"):
                         found.pop("staged", None)
+                        if found.get("by"):
+                            # A person's change on the assistant's step (or back) is said on it.
+                            found["by"] = {**found["by"], "edited": not op.get("agent")}
             elif target and op.get("op") == "move_cell":
                 found = next((c for c in document["cells"] if c["id"] == target), None)
                 if found is not None:
@@ -1793,6 +1800,10 @@ def _apply(document, op):
         # Only a page's tool pick is staged; an agent's or a follow-up's step never is.
         if op.get("staged") and tool_id != "prepare":
             cell["staged"] = True
+        if isinstance(op.get("by"), dict):
+            # Who added it, when it was not the person: the assistant, with its conversation and message
+            # (agentsteps.py). The step is an ordinary one in every other way.
+            cell["by"] = {k: op["by"][k] for k in ("kind", "conversation", "turn", "role") if op["by"].get(k)}
         # A radius from the cells' own spacing, for new steps only (PR-6). Polarization keeps its own 60 px:
         # at one ring of neighbors most cells have too few carriers to score.
         if tool_id != "polarization" and "radius" in {f["name"] for f in tools.TOOLS[tool_id].get("fields", [])} \
@@ -2523,6 +2534,7 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
                                            "error": exc.to_dict(), **stamp})
             raise
         _pin(notebook_id, cell_id, tool_id, effective, stamp)
+        stamp["initiated_by"] = initiated_by
         return _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp)
 
     job = runner.Job("run", work_fn, notebook_id=notebook_id, cell_id=cell_id,
@@ -3905,7 +3917,7 @@ def delete_notebooks(ids, data=False) -> dict:
     are never touched. `{deleted, removed, kept, library: {removed, kept}}`."""
     import shutil
 
-    from plexora.plugins.scimap.server import sharing
+    from plexora.plugins.scimap.server import assistant, sharing
 
     documents = {}
     for notebook_id in dict.fromkeys(str(i) for i in ids):
@@ -3936,6 +3948,7 @@ def delete_notebooks(ids, data=False) -> dict:
     deleted = []
     for notebook_id in documents:
         shutil.rmtree(store.cache_dir(notebook_id), ignore_errors=True)
+        assistant.forget(notebook_id)
         store.delete(notebook_id)
         deleted.append(notebook_id)
     removed, kept = [], []
@@ -5679,6 +5692,8 @@ def history(notebook_id, cell_id) -> dict:
             "result": _result_line(notebook_id, run),
             "software": (run.get("software") or {}).get("scimappro"),
             "error": run.get("error"),
+            # Who asked for this version: "viewer" (the person), "assistant", "agent" (another program).
+            "by": run.get("initiated_by"),
         })
     return {"cell_id": cell_id, "tool": cell["tool"], "versions": rows,
             "current": next((r["version"] for r in rows if r["current"]), None),

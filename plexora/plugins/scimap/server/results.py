@@ -3789,7 +3789,10 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "region_expression":
         body = pseudobulk_table(path, label, kwargs, drawn)
     else:
-        body = {}
+        from plexora.plugins.scimap.server import registry
+
+        entry = registry.added(tool_id)
+        body = entry.summarize(eff, path, work) if entry is not None and entry.summarize else {}
     from plexora.plugins.scimap.server import labelbasis
 
     if tool_id in labelbasis.SPATIAL:
@@ -3812,7 +3815,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     # Cell polarization's test across images, when the step made one.
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
               or (tool_id == "polarization" and (body.get("contract") or {}).get("p_read")
-                  and (body.get("contract") or {}).get("across"))) and not described
+                  and (body.get("contract") or {}).get("across"))
+              or (tool_id == "function" and (body.get("contract") or {}).get("tested"))) and not described
     body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tested,
                                        groups=groups, per_group=per, hand=drawn)
     if isinstance(body.get("enrichment"), dict):

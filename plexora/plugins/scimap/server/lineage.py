@@ -555,7 +555,8 @@ def record(document, cell, effective, work, calls, file=None) -> dict:
                          | {(effective.get("display") or {}).get("color")} - {None}):
         if f"obs:{column}" not in reads_:
             reads_.append(f"obs:{column}")
-    reads_ = [s for s in reads_ if s not in _PASSING]
+    # Prepare's own bookkeeping columns are nobody's input, though a call that scans every column lists them.
+    reads_ = [s for s in reads_ if s not in _PASSING and not s.startswith("obs:plexora_")]
     sections_now = workspace_sections(file) or {}
     stamp = lambda sec: (sections_now.get(sec) or {}).get("stamp")  # noqa: E731
 

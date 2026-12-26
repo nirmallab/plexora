@@ -1059,7 +1059,7 @@ def _micron_call(document, work, tool_id, image, xy):
     """SCIMAP Pro's `pp.micronCoordinates` call when this spatial step's images are in pixels of different
     sizes (WP29, QA-DATA-16), else None. Refused, never pooled, when they are in different units and an image
     has no pixel size (`units.scale`); a SCIMAP Pro without the call refuses too."""
-    if tool_id not in units.SPATIAL:
+    if tool_id not in units.SPATIAL and tool_id != "function":
         return None
     found = units.scale(document, work)
     if found["refuse"]:
@@ -3087,6 +3087,12 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
 
         made = subsetstep.plan(document, work, p, cell_id)
         return {**made, "extra": {}, "advanced": {}, "display": {}}
+    from plexora.plugins.scimap.server import registry
+
+    entry = registry.added(tool_id)
+    if entry is not None and entry.plan is not None:
+        # A tool that arrived whole (registry.register) turns its own settings into its call.
+        return {"extra": {}, "advanced": {}, "display": {}, **entry.plan(p, work, document, cell_id)}
     xy = {"xCoordinate": work.get("x_column") or "X_centroid",
           "yCoordinate": work.get("y_column") or "Y_centroid"}
     scaled = _micron_call(document, work, tool_id, image, xy)
@@ -5458,6 +5464,11 @@ def _rep_words(rep) -> str:
 def chips(tool_id, eff, work, ran=None) -> list:
     """The settings line under a completed step's title. `ran` is the run's
     recorded lineage: what SCIMAP Pro reports it read wins over the form."""
+    from plexora.plugins.scimap.server import registry
+
+    entry = registry.added(tool_id)
+    if entry is not None and entry.chips is not None:
+        return list(entry.chips(eff, work))
     k = eff.get("kwargs") or {}
     out = []
     n_markers = len(work.get("markers") or [])
@@ -5749,3 +5760,9 @@ def chips(tool_id, eff, work, ran=None) -> list:
     for name, value in (eff.get("extra") or {}).items():
         out.append(f"{name} = {value!r}")
     return out
+
+
+# Tools that arrive whole, through the registry (registry.register): last, once everything above exists.
+from plexora.plugins.scimap.server import functionstep  # noqa: E402
+
+functionstep.install()

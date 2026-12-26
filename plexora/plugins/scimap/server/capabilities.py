@@ -403,7 +403,7 @@ def notebook_specs():
 
     common = dict(owner=NOTEBOOK_OWNER, version="1", tags=("scimap", "notebook", "analysis"),
                   remote_safe=False)
-    return [
+    return assistant_specs(Base, common) + [
         {**common, "name": "scimap.tools.list", "tool_name": "scimap_list_tools",
          "purpose": "The SCIMAP notebook's analysis tools and the settings each takes.",
          "permission": "read", "input_model": Empty, "handler": tools_list},
@@ -431,6 +431,237 @@ def notebook_specs():
         {**common, "name": "scimap.result.show", "tool_name": "scimap_show_step",
          "purpose": "Colour the image viewer's cells by a step's result (optionally a few groups).",
          "permission": "reversible_write", "input_model": ShowInput, "handler": show},
+    ]
+
+
+def assistant_specs(Base, common):
+    """What the assistant works a notebook with (agentsteps.py): whole analyses rather than clicks. Each is the
+    page's own operations on the page's own steps, described by the one registry (registry.py)."""
+    from pydantic import Field
+
+    from plexora.plugins.scimap.server import agentsteps, functionstep, notebooks, registry
+
+    class Between(Base):
+        by: str = Field(description="The sample column that holds the groups, e.g. a condition or response.")
+        replicate: str | None = Field(None, description="What counts as one sample: the patient column when a "
+                                                        "patient has several images. Left out: the notebook's own.")
+        test: str | None = Field(None, description='"compare" (the default), "association" or "survival".')
+        settings: dict[str, Any] = Field(default_factory=dict, description="Other settings of that tool.")
+
+    class AnalyzeInput(Base):
+        notebook_id: str
+        tool: str | None = Field(None, description="A tool id (scimap.tool.describe says what each takes). "
+                                                   '"function" runs any other SCIMAP Pro function: params '
+                                                   '{"function": "ns.name", "arguments": {...}}.')
+        params: dict[str, Any] = Field(default_factory=dict, description="Only what differs from the defaults.")
+        views: list[str] | None = Field(None, description="The plots to open, by id, most telling first. Left "
+                                                          "out: the tool's own. Every other plot stays one click "
+                                                          "away on the step.")
+        between: Between | None = Field(None, description="Also compare the result between groups of samples: "
+                                                          "a second step, testing across samples.")
+        cell_id: str | None = Field(None, description="Change and rerun this step instead of adding one; its "
+                                                      "earlier result is kept as a version.")
+        after: str | None = Field(None, description="Put the new step after this cell_id. Left out: at the end.")
+        role: Literal["result", "check"] = Field("result", description='"check": supporting work (a rerun with '
+                                                 "another seed, a sanity check), folded away on the page.")
+        agreed: bool = Field(False, description="Only after the person agreed to what a needs_answer reply asked.")
+        confirm: bool = Field(False, description="True: the person asked for this analysis, which writes its result "
+                                                 "into the notebook's working file.")
+        on_clash: Literal["overwrite", "keep_both"] | None = None
+
+    class DescribeInput(Base):
+        tool: str | None = Field(None, description="A tool id.")
+        function: str | None = Field(None, description="Or a SCIMAP Pro function without a tool, ns.name.")
+
+    class SearchInput(Base):
+        query: str = Field(description="What to learn or compute, in plain words.")
+        limit: int = Field(8, ge=1, le=20)
+
+    class ChangeInput(Base):
+        notebook_id: str
+        cell_id: str
+        action: Literal["remove", "restore", "move", "views", "stop"]
+        views: list[str] | None = Field(None, description="For action views: the plots to show.")
+        position: int | None = Field(None, ge=1, description="For action move: the step number it should have.")
+
+    class LookInput(Base):
+        notebook_id: str
+        cell_id: str
+        view: str = Field(description="A plot id listed under the step's `plots`.")
+        settings: dict[str, Any] = Field(default_factory=dict, description="The plot's own settings.")
+
+    class ReadInput(Base):
+        notebook_id: str
+        cell_id: str | None = Field(None, description="One step's result; left out, the whole notebook in outline.")
+        table: str | None = Field(None, description="One of the step's other_tables.")
+        offset: int = Field(0, ge=0)
+        rows: int = Field(agentsteps.TABLE_ROWS, ge=1, le=200)
+
+    class TestInput(Base):
+        tool: str = Field(description="The analysis that would show it.")
+        params: dict[str, Any] = Field(default_factory=dict)
+        between: Between | None = Field(None, description="The groups to compare. Left out only for a tool that "
+                                                          "tests by itself (interaction: against chance).")
+        row: list[str] = Field(description="What the hypothesis is about, as named in the data: one cell type or "
+                                           "marker, or the two cell types of a pair.")
+        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart"]
+        group: str | None = Field(None, description="With `between`: the group that should be higher or lower.")
+        why: str | None = Field(None, description="Why these settings, in a few words.")
+
+    class RecordInput(Base):
+        notebook_id: str
+        kind: Literal["question", "hypothesis", "test", "critique", "addressed", "edit", "close", "reopen"]
+        text: str | None = None
+        question: str | None = Field(None, description="A question id.")
+        hypothesis: str | None = Field(None, description="A hypothesis id.")
+        role: Literal["main", "rival"] | None = Field(None, description="rival: another explanation of the same "
+                                                                        "observation.")
+        test: TestInput | None = Field(None, description="What would show it, declared before it is run.")
+        critique: str | None = Field(None, description="For kind addressed: the objection's id.")
+        note: str | None = None
+
+    class RunTestInput(Base):
+        notebook_id: str
+        hypothesis: str
+        after: str | None = None
+        confirm: bool = Field(False, description="True: the person asked for this test, which writes its result into "
+                                                 "the notebook's working file.")
+
+    class NotebookOnly(Base):
+        notebook_id: str
+
+    def _pure(given):
+        """A declared test's fields as the questions module takes them."""
+        given = dict(given or {})
+        between = given.pop("between", None)
+        if between:
+            given["between"] = {**(between.get("settings") or {}),
+                                **{k: v for k, v in between.items() if k != "settings" and v is not None}}
+        return given or None
+
+    def ask(call, inp):
+        from plexora.plugins.scimap.server import questions
+
+        data = _data(inp)
+        made = questions.record(data["notebook_id"], data["kind"], text=data.get("text"),
+                                question=data.get("question"), hypothesis=data.get("hypothesis"),
+                                role=data.get("role"), test=_pure(data.get("test")), note=data.get("note"),
+                                critique=data.get("critique"), by=author(call))
+        if made.get("hypothesis") and data["kind"] in ("hypothesis", "test"):
+            made["expects"] = questions.expectation(questions.load(data["notebook_id"])["hypotheses"]
+                                                    [made["hypothesis"]].get("test"))
+        return made
+
+    def run_test(call, inp):
+        from plexora.plugins.scimap.server import questions
+
+        data = _data(inp)
+        return questions.test(data["notebook_id"], data["hypothesis"], after=data.get("after"),
+                              by=author(call, "result"), on_step=_heard(call))
+
+    def read_questions(call, inp):
+        from plexora.plugins.scimap.server import questions
+
+        out = questions.ledger(_data(inp)["notebook_id"])
+        for q in out["questions"]:
+            for h in q["hypotheses"]:
+                for key in ("effect", "tone", "sign", "held", "by"):
+                    h.pop(key, None)
+        return out
+
+    def _heard(call):
+        return (getattr(getattr(call, "session", None), "conversation", None) or {}).get("on_step")
+
+    def author(call, role=None):
+        who = getattr(getattr(call, "session", None), "conversation", None) or {}
+        return {"kind": who.get("kind") or "agent", "conversation": who.get("id"), "turn": who.get("turn"),
+                "role": role}
+
+    def analyze(call, inp):
+        data = _data(inp)
+        between = data.get("between")
+        if between:
+            between = {k: v for k, v in {**(between.pop("settings", None) or {}), **between}.items() if v is not None}
+        return agentsteps.analyze(
+            data["notebook_id"], data.get("tool"), data.get("params"), cell_id=data.get("cell_id"),
+            after=data.get("after"), views=data.get("views"), between=between, confirm=bool(data.get("agreed")),
+            on_clash=data.get("on_clash"), by=author(call, data.get("role") or "result"),
+            on_step=_heard(call))
+
+    def describe(call, inp):
+        data = _data(inp)
+        if data.get("function"):
+            refused = functionstep.refusal(data["function"])
+            if refused:
+                raise _error("invalid_input", refused)
+            return functionstep.describe(data["function"])
+        try:
+            return registry.record(str(data.get("tool") or ""))
+        except KeyError:
+            raise _error("invalid_input", registry.check(data.get("tool"), {})[0]) from None
+
+    def search(call, inp):
+        data = _data(inp)
+        return {"found": registry.search(data["query"], data.get("limit") or 8)}
+
+    def change(call, inp):
+        data = _data(inp)
+        return agentsteps.change(data["notebook_id"], data["cell_id"], data["action"], views=data.get("views"),
+                                 position=data.get("position"))
+
+    def look(call, inp):
+        data = _data(inp)
+        return agentsteps.picture(data["notebook_id"], data["cell_id"], data["view"], data.get("settings"))
+
+    def read(call, inp):
+        data = _data(inp)
+        if not data.get("cell_id"):
+            return agentsteps.outline(data["notebook_id"])
+        if data.get("table") or data.get("offset"):
+            found = agentsteps.table(notebooks.summary(data["notebook_id"], data["cell_id"]), data.get("table"),
+                                     data.get("offset") or 0, data.get("rows") or agentsteps.TABLE_ROWS)
+            return {"cell_id": data["cell_id"], "table": found}
+        return agentsteps.digest(data["notebook_id"], data["cell_id"], rows=data.get("rows") or agentsteps.TABLE_ROWS)
+
+    return [
+        {**common, "name": "scimap.analyze", "tool_name": "scimap_analyze",
+         "purpose": "Run one analysis in a notebook from start to finish: add its step (or change one), run it, "
+                    "open its plots and, when asked, compare the result between groups of samples. Returns what "
+                    "it found, over how many samples, and its first rows.",
+         "permission": "source_file_write", "source_file_write": True, "persistent": True, "reversible": False,
+         "execution": "job", "egress": "aggregates", "input_model": AnalyzeInput, "handler": analyze},
+        {**common, "name": "scimap.tool.describe", "tool_name": "scimap_describe_tool",
+         "purpose": "One analysis tool whole: what it is for and not for, its settings with defaults, its plots, "
+                    "how its result is tested between groups, and what comes next.",
+         "permission": "read", "input_model": DescribeInput, "handler": describe},
+        {**common, "name": "scimap.tool.search", "tool_name": "scimap_find_tool",
+         "purpose": "Find the analysis for a question: the notebook's tools and every other SCIMAP Pro function.",
+         "permission": "read", "input_model": SearchInput, "handler": search},
+        {**common, "name": "scimap.notebook.read", "tool_name": "scimap_read_notebook",
+         "purpose": "A notebook in outline (data, every step with what it found, what can run), or one step's "
+                    "result and tables.",
+         "permission": "read", "egress": "aggregates", "cacheable": False, "input_model": ReadInput, "handler": read},
+        {**common, "name": "scimap.step.look", "tool_name": "scimap_look_at_plot",
+         "purpose": "See one of a step's plots as an image. Only when the numbers do not settle the question.",
+         "permission": "read", "egress": "rendered_pixels", "visual_output": True, "input_model": LookInput,
+         "handler": look},
+        {**common, "name": "scimap.step.change", "tool_name": "scimap_change_step",
+         "purpose": "Remove, restore, move or stop a step, or choose the plots it shows.",
+         "permission": "reversible_write", "persistent": True, "input_model": ChangeInput, "handler": change},
+        {**common, "name": "scimap.questions.read", "tool_name": "scimap_read_questions",
+         "purpose": "The notebook's questions: each hypothesis, its declared test, what the data says about it now, "
+                    "its limits and open objections.",
+         "permission": "read", "egress": "aggregates", "cacheable": False, "input_model": NotebookOnly,
+         "handler": read_questions},
+        {**common, "name": "scimap.questions.record", "tool_name": "scimap_record_question",
+         "purpose": "Write down a question, a hypothesis or a rival one, the test that would show it (before it is "
+                    "run), or an objection to a hypothesis.",
+         "permission": "reversible_write", "persistent": True, "input_model": RecordInput, "handler": ask},
+        {**common, "name": "scimap.questions.test", "tool_name": "scimap_test_question",
+         "purpose": "Run a hypothesis's declared test as notebook steps and return the verdict, over samples and "
+                    "corrected for the hypotheses tested with it.",
+         "permission": "source_file_write", "source_file_write": True, "persistent": True, "reversible": False,
+         "execution": "job", "egress": "aggregates", "input_model": RunTestInput, "handler": run_test},
     ]
 
 

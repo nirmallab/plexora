@@ -1,0 +1,372 @@
+"""The notebook, worked by the assistant: the same steps a person makes.
+
+One call, `analyze`, does what a person does with a step: choose the tool,
+set it, run it, open the plots that answer the question and, when asked,
+compare the result between groups of samples. Every one of those is the
+notebook's own operation (`notebooks.apply_ops`, `run_cell`, `summary`), so
+the step that results is an ordinary step: its form opens on the settings
+used, it can be changed and run again by hand, and it is exported and
+versioned like any other. What the model is sent back is `digest`: the
+result as the page words it, cut to what fits in a prompt.
+
+Nothing here knows a tool by name. What a tool is, takes, draws and tests is
+`registry.record`; a function without a card is the `function` step.
+"""
+
+from __future__ import annotations
+
+from plexora.plugins.scimap.server.adapter import RunError
+
+#: Rows of a table a model is sent; `rows` pages through the rest.
+TABLE_ROWS = 12
+#: How long one call waits for its step before it says it is still running.
+WAIT_SECONDS = 600
+#: Statistical steps a `between` can ask for, by what it is given.
+_AUTO = "compare"
+
+
+def _document(notebook_id):
+    from plexora.plugins.scimap.server import store
+
+    return store.load(notebook_id)
+
+
+def _number(notebook, cell_id) -> int | None:
+    return next((i + 1 for i, c in enumerate(notebook["cells"]) if c["id"] == cell_id), None)
+
+
+def step_name(cell) -> str:
+    from plexora.plugins.scimap.server import functionstep, tools
+
+    if cell.get("tool") == functionstep.TOOL:
+        return functionstep.title((cell.get("params") or {}).get("function"))
+    return (tools.TOOLS.get(cell.get("tool")) or {}).get("name") or str(cell.get("tool"))
+
+
+# -- what the model reads --------------------------------------------------------------------
+
+
+def _text(value) -> str:
+    if isinstance(value, dict):
+        return f"{value.get('strong') or ''}{value.get('rest') or value.get('text') or ''}".strip()
+    return str(value or "").strip()
+
+
+def table(body, name=None, offset=0, limit=TABLE_ROWS) -> dict | None:
+    """One of a result's tables as rows of plain values: its main one, or a function step's other ones by name."""
+    found = body.get("table") if not name else \
+        next((t for t in [body.get("table"), *(body.get("tables") or [])] if t and t.get("name") == name), None)
+    if not found or not found.get("rows"):
+        return None
+    rows = found["rows"]
+    offset, limit = max(0, int(offset or 0)), max(1, min(int(limit or TABLE_ROWS), 200))
+    return {"columns": [c["label"] for c in found["columns"]], "rows": rows[offset:offset + limit],
+            "of": found.get("total") or len(rows), **({"from": offset} if offset else {})}
+
+
+def _group_rows(body) -> dict | None:
+    """The groups a labelling step made, as a small table."""
+    groups = body.get("groups")
+    if body.get("table") or not isinstance(groups, list) or not groups or not isinstance(groups[0], dict):
+        return None
+    total = body.get("n_cells") or sum(int(g.get("count") or 0) for g in groups) or 1
+    names = {str(r.get("cluster")): (r.get("suggested") or r.get("name")) for r in body.get("names") or []
+             if isinstance(r, dict)}
+    rows = [[g.get("name") or g.get("id"), g.get("count"), round(100.0 * float(g.get("count") or 0) / total, 1)]
+            + ([names.get(str(g.get("id")))] if names else []) for g in groups]
+    return {"columns": ["group", "cells", "% of cells"] + (["suggested name"] if names else []),
+            "rows": rows[:TABLE_ROWS * 2], "of": len(rows)}
+
+
+def _pair_rows(body, limit=TABLE_ROWS) -> dict | None:
+    """The pairs of cell types a spatial step tested, strongest evidence first: its matrix as rows."""
+    pairs = body.get("pairs")
+    if body.get("table") or not isinstance(pairs, list) or not pairs or "log_ratio" not in (pairs[0] or {}):
+        return None
+    ranked = sorted((r for r in pairs if r.get("log_ratio") is not None),
+                    key=lambda r: (r["p_adjusted"] if r.get("p_adjusted") is not None else 2, -abs(r["log_ratio"])))
+    return {"columns": ["pair", "times chance", "above chance in", "adjusted p"], "of": len(pairs),
+            "rows": [[f"{r['from']} next to {r['to']}", round(2 ** r["log_ratio"], 2),
+                      f"{r.get('above')} of {r.get('n_images')} images", r.get("p_adjusted")] for r in ranked[:limit]]}
+
+
+def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
+    """A finished step in the page's own words: what it found, over how many samples, what it cannot say, its
+    first rows, and the plots it can open."""
+    from plexora.plugins.scimap.server import notebooks, views
+
+    document = _document(notebook_id)
+    cell = notebooks._find(document, cell_id)  # noqa: SLF001
+    body = notebooks.summary(notebook_id, cell_id)
+    contract = body.get("contract") if isinstance(body.get("contract"), dict) else {}
+    said = [n.get("text") for n in body.get("notes") or [] if isinstance(n, dict) and n.get("text")]
+    said += [_text(w) for w in body.get("warnings") or []]
+    out = {
+        "step": _number(document, cell_id), "cell_id": cell_id, "tool": cell["tool"], "name": step_name(cell),
+        "result": _text(body.get("headline")), "over": (body.get("unit") or {}).get("text"),
+        "tested_between_samples": bool(contract.get("tested")) or None,
+        "reading": _text((body.get("interpretation") or {})) or None,
+        "check": _text(body.get("check")) or None,
+        "notes": said[:6], "table": table(body, limit=rows) or _group_rows(body) or _pair_rows(body, rows),
+        "other_tables": [t["name"] for t in body.get("tables") or [] if t.get("name")],
+        "saved_as": (((notebooks._shown_run(cell) or {}).get("effective") or {}).get("label")),  # noqa: SLF001
+    }
+    shown = {p.get("view") for p in cell.get("views") or []}
+    family = views.FAMILY.get(cell["tool"])
+    try:
+        run, work, effective, display = _drawing(notebook_id, document, cell)
+        offered = views.offered(cell["tool"], views.context(cell["tool"], effective, work, display))
+        shown = shown or {p["view"] for p in views.default_panels(cell["tool"],
+                                                                  views.context(cell["tool"], effective, work, display))}
+    except Exception:  # noqa: BLE001 -- the numbers are the answer; the plots are listed when they can be
+        offered = views.CATALOGUE.get(family, ())
+    out["plots"] = [{"view": v.id, "name": v.name, **({"open": True} if v.id in shown else {})}
+                    for v in offered if v.id not in ("overlay", "table")]
+    return {k: v for k, v in out.items() if v not in (None, "", [], {})}
+
+
+def _drawing(notebook_id, document, cell):
+    from plexora.plugins.scimap.server import notebooks
+
+    run = notebooks._shown_run(cell) or {}  # noqa: SLF001
+    work = notebooks.work_for(document, cell)
+    return run, work, run.get("effective") or {}, (run.get("effective") or {}).get("display") or {}
+
+
+def outline(notebook_id) -> dict:
+    """The whole notebook in a page of text: the data, each step in one line with what it found, and what could
+    come next -- what the page's own sidebar shows."""
+    from plexora.plugins.scimap.server import notebooks, tools
+
+    shown = notebooks.view(notebook_id)
+    nb, work = shown["notebook"], shown["working"]
+    groupings, numbers = [], []
+    for c in work.get("columns") or []:
+        if c.get("kind") == "category":
+            values = [str(v) for v in c.get("categories") or []]
+            groupings.append(f"{c['name']} ({c.get('n') or len(values)}: {', '.join(values[:8])}"
+                             + (", …" if len(values) > 8 else "") + ")")
+        else:
+            numbers.append(c["name"])
+    markers = work.get("markers") or []
+    lines = []
+    for i, c in enumerate(nb["cells"], 1):
+        if c["tool"] == "prepare":
+            lines.append(f"{i}. Prepare data [{c['id']}]: {c['state']}")
+            continue
+        found = _said(notebook_id, c)
+        who = "assistant" if (c.get("by") or {}).get("kind") == "assistant" else "person"
+        why = (c.get("stale") or {}).get("reason") if c["state"] == "outdated" else None
+        lines.append(f"{i}. {step_name(c)} [{c['id']}, {c['tool']}, {who}]: {c['state']}"
+                     + (f" ({why})" if why else "")
+                     + (f"; {', '.join(map(str, c['chips'][:4]))}" if c.get("chips") else "")
+                     + (f". {found}" if found else ""))
+    ready = [i for i, v in shown["availability"].items()
+             if v.get("enabled") and i in tools.TOOLS and not tools.TOOLS[i].get("viewer")]
+    blocked = {i: v.get("reason") for i, v in shown["availability"].items()
+               if i in tools.TOOLS and not tools.TOOLS[i].get("retired") and not v.get("enabled") and not v.get("hidden") and v.get("reason")}
+    return {"title": nb["title"],
+            "data": {"cells": work.get("n_cells"), "images": len(work.get("images") or []),
+                     "image_column": work.get("image_column"),
+                     "markers": markers[:60] + (["…"] if len(markers) > 60 else []), "n_markers": len(markers),
+                     "groupings": groupings[:40], "number_columns": numbers[:30], "prepared": bool(work.get("exists"))},
+            "steps": lines, "ready": ready, "blocked": blocked,
+            **({"questions": asked} if (asked := _questions(notebook_id, shown)) else {})}
+
+
+def _questions(notebook_id, shown) -> list:
+    from plexora.plugins.scimap.server import questions
+
+    try:
+        return questions.brief(notebook_id, shown)
+    except Exception:  # noqa: BLE001 -- the steps are the outline; the questions are listed when they can be
+        return []
+
+
+def _said(notebook_id, cell) -> str:
+    """A step's headline from the cached summary, never a recomputation: an outline must be instant."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    run = notebooks._shown_run(cell) or {}  # noqa: SLF001
+    if not run.get("run_id"):
+        return ""
+    try:
+        body = store.get_result(notebook_id, run["run_id"])
+        return _text((body or {}).get("headline"))
+    except Exception:  # noqa: BLE001 -- an outline without a finding is still an outline
+        return ""
+
+
+# -- what it does -------------------------------------------------------------------------------
+
+
+def _refuse(message, **detail):
+    raise RunError("invalid_input", message, detail or None)
+
+
+def _checked(tool, params):
+    from plexora.plugins.scimap.server import functionstep, registry
+
+    if tool in registry.BY_HAND:
+        _refuse(f"{registry.record(tool)['name']} is set by hand: ask the person to do it on the page.", tool=tool)
+    wrong = registry.check(tool, params)
+    if tool == functionstep.TOOL and not wrong:
+        refused = functionstep.refusal(str((params or {}).get("function") or ""))
+        if refused:
+            wrong = [refused]
+    if wrong:
+        _refuse(" ".join(w if w.endswith((".", "?")) else w + "." for w in wrong[:5]), tool=tool)
+
+
+def _run(notebook_id, cell_id, *, confirm=False, on_clash=None, wait=WAIT_SECONDS, by="assistant") -> dict:
+    """Run a step and wait: `{status, ...}`; what it asks a person to settle comes back as `needs`."""
+    from plexora.plugins.scimap.server import notebooks, runner
+
+    if confirm:
+        document = _document(notebook_id)
+        cell = notebooks._find(document, cell_id)  # noqa: SLF001
+        asked = notebooks.compare_confirm(document, cell, notebooks.work_for(document, cell)) \
+            if cell["tool"] == "compare" else None
+        if asked:
+            notebooks.apply_ops(notebook_id, [{"op": "set_params", "id": cell_id, "agent": True, "params": {
+                "by": (cell.get("params") or {}).get("by") or asked["by"],
+                "replicate": (cell.get("params") or {}).get("replicate") or asked["replicate"], "confirmed": True}}])
+    try:
+        queued = notebooks.run_cell(notebook_id, cell_id, initiated_by=by, on_clash=on_clash, confirm=confirm)
+    except RunError as exc:
+        reason = (exc.detail or {}).get("reason") if isinstance(exc.detail, dict) else None
+        if reason in ("confirm", "clash", "shared"):
+            return {"status": "needs_answer", "needs": reason, "question": str(exc),
+                    "how": {"confirm": "Say these choices to the person, then call again with agreed: true.",
+                            "clash": "Ask whether to replace it (on_clash: overwrite) or keep both (keep_both).",
+                            "shared": "Ask first, then call again with agreed: true."}[reason]}
+        raise
+    job = runner.wait(queued["job_id"], wait) or {}
+    if job.get("status") in ("queued", "running"):
+        return {"status": "running", "job_id": queued["job_id"],
+                "how": "It is still running. Read the step again later; do not start it twice."}
+    if job.get("status") != "done":
+        return {"status": job.get("status") or "unknown", "error": (job.get("error") or {}).get("message")}
+    return {"status": "done"}
+
+
+def _panels(tool, wanted):
+    """`views` as the step's plot panels: ids checked against the tool's own views."""
+    from plexora.plugins.scimap.server import views
+
+    known = {v.id for v in views.CATALOGUE.get(views.FAMILY.get(tool), ())}
+    panels = []
+    for v in wanted or []:
+        panel = {"view": v} if isinstance(v, str) else dict(v)
+        if panel.get("view") not in known:
+            _refuse(f"{tool} has no view {panel.get('view')!r}; it has {', '.join(sorted(known - {'overlay'})) or 'none'}.")
+        panels.append(panel)
+    return panels
+
+
+def _comparison(notebook_id, cell_id, tool, between) -> tuple:
+    """`(tool, params)` of the statistical step that reads this step's result: the pairing the registry states."""
+    from plexora.plugins.scimap.server import notebooks, registry, tools
+
+    said = (registry.record(tool).get("statistics") or {}).get("between_groups")
+    if not said:
+        _refuse(f"The result of {registry.record(tool)['name']} is not compared between samples.")
+    cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+    eff = (notebooks._shown_run(cell) or {}).get("effective") or {}  # noqa: SLF001
+    known = {"@label": eff.get("label"), "@source": (eff.get("inputs") or {}).get("source")}
+    params = {k: known.get(v, v) if isinstance(v, str) else v for k, v in said["params"].items()}
+    given = dict(between)
+    test = str(given.pop("test", None) or _AUTO)
+    if test != said["tool"] and test not in said.get("also", ()):
+        _refuse(f"{test} does not read this result; use {', '.join([said['tool'], *said.get('also', ())])}.")
+    fields = {f["name"] for f in tools.TOOLS[test]["fields"]}
+    params = {k: v for k, v in params.items() if k in fields}
+    return test, {**params, **given}
+
+
+def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, views=None, between=None,
+            data_id=None, confirm=False, on_clash=None, by=None, wait=WAIT_SECONDS, on_step=None) -> dict:
+    """Make one analysis: the step, its run, its plots and, with `between`, the comparison across samples.
+
+    `cell_id` changes and reruns a step that is there (the old result stays as a version) instead of adding one.
+    `between`: `{by, replicate, ...}`, the settings of the comparison; `test` picks association or survival.
+    `on_step(cell_id, stage)` hears a step start and how it ended, as it happens."""
+    from plexora.plugins.scimap.server import notebooks
+
+    if cell_id:
+        cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+        if tool and tool != cell["tool"]:
+            _refuse(f"That step is {step_name(cell)}, not {tool}. Leave cell_id out to add a new step.")
+        tool = cell["tool"]
+        _checked(tool, params)
+        ops = [{"op": "set_params", "id": cell_id, "params": params, "agent": True}] if params else []
+    else:
+        if not tool:
+            _refuse("Name the tool to use.")
+        _checked(tool, params)
+        ops = [{"op": "add_cell", "tool": tool, "params": params or {}, "offer": True,
+                **({"after": after} if after else {}), **({"data_id": data_id} if data_id else {}),
+                **({"by": by} if by else {})}]
+    panels = _panels(tool, views)
+    if panels and cell_id:
+        ops.append({"op": "set_views", "id": cell_id, "views": panels})
+    elif panels:
+        ops[0]["views"] = panels
+    if ops:
+        notebooks.apply_ops(notebook_id, ops)
+    made = cell_id or ops[0]["_created"]
+    who = (by or {}).get("kind") or "agent"
+    if on_step:
+        on_step(made, "started")
+    try:
+        ran = _run(notebook_id, made, confirm=confirm, on_clash=on_clash, wait=wait, by=who)
+    except Exception:
+        if on_step:
+            on_step(made, "failed")
+        raise
+    if on_step:
+        on_step(made, ran["status"])
+    out = {"cell_id": made, **ran}
+    if ran["status"] != "done":
+        return out
+    out.update(digest(notebook_id, made))
+    if between:
+        test, settings = _comparison(notebook_id, made, tool, between)
+        _checked(test, settings)
+        out["comparison"] = analyze(notebook_id, test, settings, after=made, confirm=True, by=by, wait=wait,
+                                    on_step=on_step)
+    return out
+
+
+def change(notebook_id, cell_id, action, *, views=None, position=None, by=None) -> dict:
+    """The edits a person makes on a step's head: `remove`, `restore`, `move`, `views`, `stop`, `keep`."""
+    from plexora.plugins.scimap.server import notebooks
+
+    if action == "stop":
+        return {"cell_id": cell_id, "stopped": bool(notebooks.cancel_cell(notebook_id, cell_id))}
+    cell = None
+    if action != "restore":
+        cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+    ops = {"remove": {"op": "remove_cell", "id": cell_id}, "restore": {"op": "restore_deleted", "id": cell_id},
+           "move": {"op": "move_cell", "id": cell_id, "to": max(0, int(position or 1) - 1)},
+           "views": {"op": "set_views", "id": cell_id,
+                     "views": _panels((cell or {}).get("tool"), views) if action == "views" else None}}
+    if action not in ops:
+        _refuse(f"unknown change {action!r}; one of {', '.join([*ops, 'stop'])}")
+    if action == "remove" and (cell.get("tool") == "prepare"):
+        _refuse("Prepare data stays: every step reads it.")
+    notebooks.apply_ops(notebook_id, [ops[action]])
+    return {"cell_id": cell_id, "done": action, "undo": "restore" if action == "remove" else None}
+
+
+def picture(notebook_id, cell_id, view, opts=None) -> dict:
+    """A step's plot as the page draws it, for the model to look at."""
+    from plexora.plugins.scimap.server import notebooks
+
+    cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+    entry = notebooks.view_for(notebook_id, cell_id, view, opts or {})
+    if entry.get("error") or entry.get("unavailable"):
+        _refuse(entry.get("error") or entry["unavailable"])
+    data, name = notebooks.figure_file(notebook_id, cell_id, view, "png", view=view, opts=opts or {})
+    return {"cell_id": cell_id, "step": step_name(cell), "view": view, "title": entry.get("title"),
+            "note": entry.get("note"), "_images": [data]}
