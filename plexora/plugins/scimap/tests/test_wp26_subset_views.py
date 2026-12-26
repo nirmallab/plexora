@@ -91,6 +91,15 @@ def test_beginner_r5_01_beginner_02_name_groups_on_a_subset_lists_leiden_r1(scop
         notebooks.column_summary("nb_wp26", "leiden_r1")
 
 
+def test_the_groups_to_name_come_in_the_colors_the_plots_draw_them_in(scoped, monkeypatch):
+    # Without them the page's own first colors stood in: domain_2 had the color domain_10 has on the tissue.
+    pytest.importorskip("scimappro")
+    monkeypatch.setattr(notebooks, "_column_colors", lambda work, column: {"0": "#111111", "1": "#222222"} if column == "leiden_r1" else None)
+    assert notebooks.column_summary("nb_wp26", "leiden_r1", cell_id="ng")["colors"] == {"0": "#111111", "1": "#222222"}
+    monkeypatch.setattr(notebooks, "_column_colors", lambda work, column: None)
+    assert "colors" not in notebooks.column_summary("nb_wp26", "leiden_r1", cell_id="ng")
+
+
 def test_beginner_r5_01_the_pca_view_draws_the_subsets_x_pca(scoped):
     info = notebooks.embedding_info("nb_wp26", "pc")
     assert "X_pca" in [e["key"] for e in info["embeddings"]]

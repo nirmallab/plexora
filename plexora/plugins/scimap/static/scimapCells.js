@@ -1149,7 +1149,8 @@ window.ScimapCells = (function () {
     function nameTable(cell, ctx, summary, local, source) {
         const U = window.ScimapUi;
         const names = Object.assign({}, cell.params.names || {});
-        const colorOf = ctx.colorOf(source);
+        const stored = summary.colors || {}, lookup = ctx.colorOf(source);
+        const colorOf = (id, i) => stored[String(id)] || lookup(id, i);
         const groups = summary.groups || [];
         const limit = local.showAll ? groups.length : 12;
         const shown = groups.slice(0, limit);
@@ -1919,7 +1920,7 @@ window.ScimapCells = (function () {
                     "data-tooltip": "The " + unit + " that holds the most of this neighborhood's cells, and how much of them." },
                     r.top && r.top.share != null ? [h("span.sm-niche-top", null, r.top.name), " " + Math.round(r.top.share * 100) + "%"] : "–") : null,
                 // Before Check stability runs the column says nothing ("Not checked" on every row): it is left out.
-                niches.ran ? h("td" + (st ? "" : ".is-muted"), st ? { "data-tooltip": st[1] } : null, st ? st[0] : "–") : null,
+                niches.ran ? h("td.sm-niche-stable" + (st ? "" : ".is-muted"), st ? { "data-tooltip": st[1] } : null, st ? st[0] : "–") : null,
                 h("td", null, verdict));
         });
         const table = h("table.sm-table.sm-niche-table", null,

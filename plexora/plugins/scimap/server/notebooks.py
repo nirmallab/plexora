@@ -5019,7 +5019,10 @@ def column_summary(notebook_id, name, cell_id=None) -> dict:
     if name not in {c["name"] for c in work.get("columns") or []}:
         raise RunError("invalid_input", f"The working file has no column {name!r}.")
     with _reading(work["path"]):
-        return results.clean(results.labels_summary(work["path"], name, work))
+        body = results.clean(results.labels_summary(work["path"], name, work))
+    # The dots in the plots' colors, as the step's own tables have them (_expression_names_only).
+    colors = _column_colors(work, name)
+    return {**body, "colors": colors} if colors else body
 
 
 FLAGS_BY_TYPE_KEY = "{run_id}:flags_by_type:{types}:{stamp}"
