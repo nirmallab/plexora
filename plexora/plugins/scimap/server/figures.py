@@ -2408,7 +2408,8 @@ def _flat_bar(data, layout) -> int:
         text = str((title.get("text") if isinstance(title, dict) else title) or "").replace("<br>", " ")
         bar.update(orientation="h", x=1, xanchor="right", y=1, yanchor="bottom", lenmode="pixels",
                    len=max(260, min(400, 6 * len(text))),  # the title centers on the bar and is cut past it
-                   ypad=8 + heads, xpad=0, title={**(title if isinstance(title, dict) else {}), "text": text, "side": "top"})
+                   ypad=8 + heads, xpad=0,
+                   title={**(title if isinstance(title, dict) else {}), "text": text, "side": "top"})
     if bars:
         layout["legend"] = {**(layout.get("legend") or {}), "orientation": "h", "x": 0, "xanchor": "left",
                             "y": 1.0 + heads / max(60.0, float(layout["height"]) - 96), "yanchor": "bottom"}

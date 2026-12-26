@@ -219,3 +219,21 @@ def test_one_row_keeps_a_color_bar_that_reads(step, tissue):
     assert bar["orientation"] == "h" and bar["len"] >= 260 and "<br>" not in bar["title"]["text"]
     tall = _draw(eff, tissue, work, "chance", {})
     assert not any((t.get("colorbar") or {}).get("orientation") == "h" for t in tall["figure"]["data"])
+
+
+def test_a_small_square_matrix_keeps_its_color_bar_beside_it_and_group_names_get_room():
+    from plexora.plugins.scimap.server import figures
+
+    bar = {"title": {"text": "log2 distance vs chance (median over images)"}}
+    names = ["A", "B", "C"]
+    square = {"data": [{"type": "heatmap", "x": names, "y": names, "z": [[0, 1, 2]] * 3, "colorbar": dict(bar)}],
+              "layout": {}}
+    fig, _ = figures.restyle(square, {"fn": "spatialDistance", "kwargs": {}})
+    assert fig["data"][0]["colorbar"].get("orientation") != "h"
+    wide = {"data": [{"type": "heatmap", "x": ["i1", "i2", "i3", "i4"], "y": ["A to B"], "z": [[0, 1, 2, 3]],
+                      "colorbar": dict(bar)}], "layout": {}}
+    plain, _ = figures.restyle({**wide, "data": [dict(wide["data"][0], colorbar=dict(bar))]},
+                               {"fn": "spatialDistance", "kwargs": {}})
+    wide["layout"] = {"annotations": [{"name": "column group", "text": "dMMR"}]}
+    grouped, _ = figures.restyle(wide, {"fn": "spatialDistance", "kwargs": {}})
+    assert grouped["data"][0]["colorbar"]["ypad"] > plain["data"][0]["colorbar"]["ypad"]

@@ -332,11 +332,11 @@ TOOLS = {
                            "Choose the patient when one has several images."),
                    # INTERPRETATION-R5-01: the headline's kinds, as Cell-cell interaction's.
                    # What the headline names, not what is computed: never part of the result's name.
-                   _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
+                   _f("min_cells", "Name types with at least", "number", 50, min=0, max=100000, step=10,
                       unit="cells", group="advanced", naming=False,
-                      help="The headline names pairs of kinds at least this large in a typical image. "
-                           "Smaller kinds stay in the matrix."),
-                   _f("min_share", "Headline kinds' share at least", "number", 0.5, min=0, max=100, step=0.1,
+                      help="The headline names only cell types this large in a typical image. "
+                           "Smaller types stay in the matrix."),
+                   _f("min_share", "And at least", "number", 0.5, min=0, max=100, step=0.1,
                       unit="% of an image", group="advanced", naming=False),
                    _f("label", "Result name", "label", None)],
     },
@@ -360,11 +360,11 @@ TOOLS = {
                       help="With 3+ images, each pair is tested across them, each of these counted once. Choose the patient "
                            "when one has several images."),
                    # INTERPRETATION-R5-01: the headline's kinds; smaller ones stay in the matrix.
-                   _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
+                   _f("min_cells", "Name types with at least", "number", 50, min=0, max=100000, step=10,
                       unit="cells", group="advanced", naming=False,
-                      help="The headline names pairs of kinds at least this large in a typical image. "
-                           "Smaller kinds stay in the matrix."),
-                   _f("min_share", "Headline kinds' share at least", "number", 0.5, min=0, max=100, step=0.1, unit="% of an image",
+                      help="The headline names only cell types this large in a typical image. "
+                           "Smaller types stay in the matrix."),
+                   _f("min_share", "And at least", "number", 0.5, min=0, max=100, step=0.1, unit="% of an image",
                       group="advanced", naming=False),
                    _f("label", "Result name", "label", None)],
     },
