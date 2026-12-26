@@ -1217,6 +1217,14 @@ def _cell_view(cell, document, work, roles):
                 document, work, cell, (cell.get("params") or {}).get("source") or out["choice_defaults"].get("source"))
         except Exception:  # noqa: BLE001 -- the form falls back to its own guess
             pass
+    # What each column a label is chosen from holds (Boundaries' Edge of, Hotspots' Cell type): the page's own list is
+    # the whole data's, which lacks a column made on a subset of the cells.
+    lists = {f["of"] for f in tool.get("fields", [])
+             if f["kind"] in ("category", "categories") and not str(f.get("of") or "@").startswith("@")}
+    if lists:
+        held = {c["name"]: c.get("categories") or () for c in work.get("columns") or []}
+        out["column_values"] = {c: [str(v) for v in held[c]]
+                                for of in lists for c in out["choices"].get(of) or () if c in held}
     if cell["tool"] == "composition" and "split_by" in out["choices"]:
         # Split by never offers the step's own Cell labels column.
         reads = (cell.get("params") or {}).get("source") or out["choice_defaults"].get("source")

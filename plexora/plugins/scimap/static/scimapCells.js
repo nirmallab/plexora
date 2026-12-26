@@ -643,7 +643,7 @@ window.ScimapCells = (function () {
             return ((Array.isArray(held) ? held : held[field.side]) || []).map(String);
         }
         const info = (work.columns || []).find((c) => c.name === read);
-        return ((info && info.categories) || []).map(String);
+        return ((cell.column_values || {})[read] || (info && info.categories) || []).map(String);
     }
 
     /** One label of a column (Hotspots' cell type), or several (Proximity score's cell types). */

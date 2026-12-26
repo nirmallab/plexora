@@ -713,8 +713,7 @@ TOOLS = {
     },
     "boundary": {
         "name": "Boundaries", "icon": "voronoi", "call": "sp.boundaryAnalysis", "produces": "boundary",
-        "summary": "The cells on the interface between two regions, and which cell types stand at the edge of one "
-                   "region more or less than expected.",
+        "summary": "The cells on the interface between two regions, and which cell types stand there.",
         "fields": [_f("source", "Regions", "column", None, role="areas",
                       help="ROIs, neighborhoods or aggregates: the regions whose edges are found."),
                    _f("focus", "Edge of", "category", None, of="source", optional=True, placeholder="Every region",

@@ -297,6 +297,25 @@ def picked_digest(notebook_id) -> str | None:
     return hashlib.sha1(json.dumps(chosen, sort_keys=True).encode()).hexdigest()[:10]
 
 
+#: Cell aggregates' name for a cell in no patch (SCIMAP Pro's word: its place is too mixed).
+NO_PATCH = "non-significant"
+
+
+def _kin(cats, columns, held) -> dict | None:
+    """The colours of a column of patches (Cell aggregates): each patch in the colour its cell type already has, the
+    cells in no patch a quiet grey. None for any other column, or when no column holds those types."""
+    if NO_PATCH not in cats:
+        return None
+    kinds = {c for c in cats if c != NO_PATCH}
+    for column in columns or ():
+        name, theirs = str(column.get("name")), {str(c) for c in column.get("categories") or ()}
+        if kinds and NO_PATCH not in theirs and kinds <= theirs:
+            known = held.get(name) or {}
+            if kinds <= set(known):
+                return {**{c: known[c] for c in kinds}, NO_PATCH: KEEP_COLOR}
+    return None
+
+
 def settle(notebook_id, columns) -> dict:
     """The notebook's colours for `columns` (`[{name, categories, colors}]`, the
     working file's label columns): `{column: {category: colour}}` over each
@@ -309,14 +328,16 @@ def settle(notebook_id, columns) -> dict:
         known = current.get(name) or {}
         if any(c not in known for c in cats):
             wanted[name] = (cats, column.get("colors") or {})
+
+    def grow(value):
+        value = dict(value or {})
+        # A column of patches after the cell types it takes its colours from.
+        for name, (cats, proposed) in sorted(wanted.items(), key=lambda w: NO_PATCH in w[1][0]):
+            value[name] = extend(value.get(name) or {}, cats, _kin(cats, columns, value) or proposed)
+        return value
+
     if wanted and notebook_id:
         from plexora.plugins.scimap.server import store
-
-        def grow(value):
-            value = dict(value or {})
-            for name, (cats, proposed) in wanted.items():
-                value[name] = extend(value.get(name) or {}, cats, proposed)
-            return value
 
         try:
             current = store.update_meta(notebook_id, META_KEY, grow, {})
@@ -325,8 +346,7 @@ def settle(notebook_id, columns) -> dict:
         except Exception:  # noqa: BLE001 -- a document outside the store: the same rule, not kept
             current = grow(current)
     elif wanted:
-        for name, (cats, proposed) in wanted.items():
-            current[name] = extend(current.get(name) or {}, cats, proposed)
+        current = grow(current)
     out = {}
     for column in columns or ():
         name = str(column.get("name"))

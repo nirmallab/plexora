@@ -258,3 +258,28 @@ def test_the_places_stand_from_inside_out():
     assert natural(["outside", "inner edge", "outer edge", "inside"]) == ["inside", "inner edge", "outer edge",
                                                                           "outside"]
     assert natural(["b", "a"]) == ["a", "b"]
+
+
+def test_a_step_on_a_subset_offers_the_labels_of_a_column_made_there(monkeypatch):
+    """Edge of was empty ("Nothing to choose yet") on Passed quality: the page read the whole data's columns."""
+    from plexora.plugins.scimap.server import notebooks
+
+    monkeypatch.setattr(tools, "column_roles", lambda document, work: {"patches": "aggregates", "ct": "labels"})
+    subset = {"exists": True, "path": None, "markers": ["m"], "images": ["a"], "layers": [], "uns": [], "columns": [
+        {"name": "patches", "kind": "category", "n": 3, "categories": ["Epithelial", "B cell", "non-significant"]},
+        {"name": "ct", "kind": "category", "n": 2, "categories": ["Epithelial", "B cell"]}]}
+    step = {"id": "c", "tool": "hotspots", "params": {}, "run": None, "stale": None}
+    view = notebooks._cell_view(step, {"cells": [step], "context": {}}, subset, {"patches": "aggregates", "ct": "labels"})
+    assert view["column_values"]["ct"] == ["Epithelial", "B cell"]
+
+
+def test_a_patch_has_the_color_of_its_cell_type():
+    types = {"name": "ct", "categories": ["B cell", "Epithelial", "T cell"],
+             "colors": {"B cell": "#111111", "Epithelial": "#222222", "T cell": "#333333"}}
+    patches = {"name": "patches", "categories": ["B cell", "Epithelial", "non-significant"],
+               "colors": {"B cell": "#0072B2", "Epithelial": "#C68800", "non-significant": "#009E73"}}
+    for columns in ([types, patches], [patches, types]):
+        got = palette.settle(None, columns)["patches"]
+        assert got == {"B cell": "#111111", "Epithelial": "#222222", "non-significant": palette.KEEP_COLOR}
+    # No column holds its types: its own colors, as before.
+    assert palette.settle(None, [patches])["patches"]["Epithelial"] == "#C68800"
