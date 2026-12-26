@@ -3616,7 +3616,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             # of a slide are far from everything.
             kwargs["minCells"] = DISTANCE_MIN_CELLS
         if kwargs.get("nPerms") and len((work or {}).get("images") or []) >= ACROSS_MIN \
-                and install.has_function("tl.summarizeSamples"):
+                and install.has_function("tl.summarizeSamples") and install.distance_against_chance_per_image():
             # As Cell-cell interaction's: each pair's log ratio to chance in each replicate, against 0.
             replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
             across = f"{label}_across"

@@ -213,6 +213,18 @@ def exact_chance() -> bool:
         return False
 
 
+@functools.lru_cache(maxsize=1)
+def distance_against_chance_per_image() -> bool:
+    """Whether `sp.spatialDistance(nPerms=)` keeps each image's distance against chance (`{label}_chance_samples`),
+    which the test across images reads. SCIMAP Pro 0.1.47 and before do not, and no argument tells."""
+    import importlib
+
+    try:
+        return hasattr(importlib.import_module("scimappro.sp.spatialDistance"), "_chancePerImage")
+    except Exception:  # noqa: BLE001 -- no SCIMAP Pro here: the step runs without the test
+        return False
+
+
 def has_kind(key: str, kind: str) -> bool:
     """Whether the installed SCIMAP Pro's plot `ns.fn` draws the view `kind` (its module's `KINDS`): a view added to
     a function that was already there, which no argument of it tells."""
