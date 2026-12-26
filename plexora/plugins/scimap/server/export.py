@@ -619,8 +619,12 @@ def _questions_html(document) -> str:
     """The questions first, each hypothesis with its verdict, the numbers behind it and the steps they come from."""
     from plexora.plugins.scimap.server import questions
 
+    try:
+        asked = questions.ledger(document["id"])["questions"]
+    except store.UnknownNotebook:  # a document that is not saved has none
+        return ""
     parts = []
-    for q in questions.ledger(document["id"])["questions"]:
+    for q in asked:
         parts.append(f"<section><h2>{html.escape(q['text'])}</h2>")
         for h in q["hypotheses"]:
             steps = ", ".join(f"{s['number']:02d} {s['name']}" for s in h["steps"] if s.get("number"))
