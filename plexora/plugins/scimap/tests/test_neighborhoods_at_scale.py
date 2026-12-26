@@ -130,6 +130,14 @@ def test_the_matrix_and_the_bars_read_in_words_and_in_number_order(cohort):
     assert sorted(["b", "10", "2", "a"], key=results._natural) == ["2", "10", "a", "b"]
 
 
+def test_the_heatmaps_note_names_two_that_are_alike_and_counts_the_rest():
+    note = "9 rows (nbh) x 4 columns (ct); against every cell pooled; " + "; ".join(
+        f"domain_{i}, domain_{i + 1} hold nearly the same mix" for i in range(0, 8, 2))
+    said = figures._pairs_note({"fn": "domainEnrichment"}, None, note)
+    assert said.count("same mix") == 2 and said.endswith("; 2 more alike") and "against every cell pooled" in said
+    assert figures._pairs_note({"fn": "domainEnrichment"}, None, "9 rows") == "9 rows"
+
+
 def test_in_your_result_reads_by_image():
     rows = [{"id": "domain_0", "present": 20, "n_images": 33, "top": {"name": "P27", "share": 0.56}},
             {"id": "domain_1", "present": 33, "n_images": 33, "top": {"name": "P29", "share": 0.07}}]

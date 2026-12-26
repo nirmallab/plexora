@@ -74,6 +74,7 @@ def test_a_samples_plot_shows_every_dot_and_the_median(ran, table):
     boxes = [t for t in fig["data"] if t["type"] == "box"]
     assert len(boxes) == 2 and all(t["marker"]["size"] == comparefigs.SAMPLE_DOT for t in boxes)
     assert all("%{text}" in t["hovertemplate"] and "%{y:.1%}" in t["hovertemplate"] for t in boxes)
+    assert all(t["hoveron"] == "points" for t in boxes)
     assert sorted(boxes[0]["text"]) == IMAGES[:4]
     medians = [s for s in fig["layout"]["shapes"] if s["line"]["color"] == comparefigs.MEDIAN]
     assert [line["x0"] for line in medians] == [0, 1]

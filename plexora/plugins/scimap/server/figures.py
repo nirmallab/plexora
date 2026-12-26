@@ -2035,6 +2035,13 @@ def _interaction_download(figure, spec) -> bool:
 
 def _pairs_note(spec, c, note) -> str:
     """How many of the step's pairs a view shows, and how Across radii reads its images."""
+    if spec.get("fn") == "domainEnrichment":
+        # The neighborhoods that hold one mix: two named, the rest counted (40 neighborhoods can hold ten such pairs).
+        said, alike = [], []
+        for part in (note or "").split("; "):
+            (alike if part.endswith("hold nearly the same mix") else said).append(part)
+        more = [f"{len(alike) - 2} more alike"] if len(alike) > 2 else []
+        return "; ".join(said + alike[:2] + more)
     if spec.get("fn") != "spatialCooccurrence" or not c.ranked:
         return note
     shown = re.match(r"(\d+) pairs?\b", note or "")

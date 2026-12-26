@@ -493,7 +493,8 @@ def _samples(data, layout, compare) -> None:
         values = values[np.isfinite(values)]
         trace["marker"] = {**(trace.get("marker") or {}), "size": SAMPLE_DOT, "opacity": 0.85,
                            "line": {"color": "#ffffff", "width": 1}}
-        trace.update(showlegend=False, jitter=0.35, pointpos=0)
+        # The dots answer the cursor; the box is not drawn, and its six figures lay over the plot.
+        trace.update(showlegend=False, jitter=0.35, pointpos=0, hoveron="points")
         trace["hovertemplate"] = "<b>%{text}</b><br>" + ("%{y:.1%}" if compare["share"] else "%{y:.3g}") \
             + "<extra></extra>"
         names.append(group)
