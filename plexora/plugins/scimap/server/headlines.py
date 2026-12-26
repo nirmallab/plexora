@@ -60,6 +60,11 @@ def _finite(value):
     return v if math.isfinite(v) else None
 
 
+def none_pass(n, noun="") -> str:
+    """" None of 7 pairs passes", or of one " It does not pass"."""
+    return " It does not pass" if n == 1 else " " + " ".join(["None of", f"{n:,}", *([noun] if noun else []), "passes"])
+
+
 def plural(n, one, many=None) -> str:
     return one if n == 1 else (many or one + "s")
 
@@ -523,7 +528,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
         if len(groups) > 2 and len({str(r.get("feature")) for r in rows}) < len(rows):
             noun = "comparisons"  # each feature once per group, never "6 of 24 cell types"
         rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {alpha:g}." if hits else
-                 f" None of {len(rows)} {noun} passes an adjusted p below {alpha:g}; that does not show they are "
+                 f"{none_pass(len(rows), noun)} an adjusted p below {alpha:g}; that does not show they are "
                  "alike.")
         contract["passing"] = hits
     left = len(every) - len(rows)
@@ -707,7 +712,7 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
         hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < ALPHA)
         contract["passing"] = hits
         rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
-                 f" None of {len(rows)} {noun} passes an adjusted p below {ALPHA:g}; that does not show they "
+                 f"{none_pass(len(rows), noun)} an adjusted p below {ALPHA:g}; that does not show they "
                  "do not matter.")
     if lo is not None and hi is not None and lo <= 0.5 <= hi:
         rest += " Its interval reaches 0.5: with this many samples the separation could be chance."
@@ -836,7 +841,7 @@ def survival(rows, params, *, column=None, what="composition", pairs=None, hand=
         hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < ALPHA)
         contract["passing"] = hits
         rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
-                 f" None of {len(rows)} {noun} passes an adjusted p below {ALPHA:g}; that does not show they "
+                 f"{none_pass(len(rows), noun)} an adjusted p below {ALPHA:g}; that does not show they "
                  "do not matter.")
     if events is not None and int(events) < 20:
         rest += f" With {int(events)} {plural(int(events), 'event')} this is a lead, not a finding."
@@ -1046,7 +1051,7 @@ def polarization(rows, *, images=1, blocks=0, toward_column=None, group_column=N
         rest = (f" (score {lead['effect']:+.3f}, adjusted p {p_text(p)}, {blocks:,} spatial blocks)."
                 if p is not None else f" (score {lead['effect']:+.3f}).")
         rest += (f" {len(hits)} of {len(usable)} tested pairs pass an adjusted p below {ALPHA:g}." if hits else
-                 f" None of {len(usable)} tested pairs passes an adjusted p below {ALPHA:g}; that does not show "
+                 f"{none_pass(len(usable), 'tested pairs')} an adjusted p below {ALPHA:g}; that does not show "
                  "the cells point nowhere.")
     else:
         seen = int(lead.get("images") or images)
@@ -1452,7 +1457,7 @@ def mixed_model(rows, params, *, groups=None, images=None, per_patient=None, com
         hits = sum(1 for r in fitted if (_finite(r.get("pval_adj")) or 1.0) < ALPHA)
         contract["passing"] = hits
         rest += (f" {hits} of {len(fitted)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
-                 f" None of {len(fitted)} {noun} passes an adjusted p below {ALPHA:g}; that does not show they are "
+                 f"{none_pass(len(fitted), noun)} an adjusted p below {ALPHA:g}; that does not show they are "
                  "alike.")
     rest += spread
     if short:
@@ -2053,7 +2058,7 @@ def region_expression(rows, target, reference, params, *, hand=False) -> dict:
     elif g["note"] is None:
         hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < g["alpha"])
         rest += (f" {hits} of {len(rows)} pass an adjusted p below {g['alpha']:g}." if hits else
-                 f" None of {len(rows)} passes an adjusted p below {g['alpha']:g}; that does not show they are alike.")
+                 f"{none_pass(len(rows), '')} an adjusted p below {g['alpha']:g}; that does not show they are alike.")
         contract["passing"] = hits
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 

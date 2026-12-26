@@ -260,7 +260,7 @@ def test_the_patients_behind_a_pair_are_counted_and_too_few_is_said():
     done = {**few, "feature": "A toward B", "test": "mannwhitney", "nGroup": 4, "nReference": 9, "effect": 0.02,
             "ci_low": -0.1, "ci_high": 0.1, "pval": 0.5, "pval_adj": 0.5, "effect_group": "dMMR"}
     both = headlines.compare([done, few], params, noun="pairs", pairs=POLAR)
-    assert "4 vs 9 patients" in both["headline"]["rest"] and "None of 1 chosen pairs" in both["headline"]["rest"]
+    assert "4 vs 9 patients" in both["headline"]["rest"] and "It does not pass" in both["headline"]["rest"]
     assert both["notes"][0]["text"].startswith("1 more was measured in fewer than 3 patients")
 
 
@@ -333,3 +333,10 @@ def test_a_spatial_pairs_samples_count_the_ones_drawn():
     assert figures._measured_note(note, fig) == note.replace("33 patients", "3 of 33 patients", 1)
     assert figures._measured_note("3 patients · One", fig) == "3 patients · One"  # everyone has a value
     assert figures._measured_note("", fig) == "" and figures._measured_note(note, {}) == note
+
+
+def test_one_pair_that_does_not_pass_is_said_as_one():
+    from plexora.plugins.scimap.server.headlines import none_pass
+
+    assert none_pass(1, "chosen pairs") == " It does not pass"
+    assert none_pass(1243, "pairs") == " None of 1,243 pairs passes" and none_pass(7) == " None of 7 passes"
