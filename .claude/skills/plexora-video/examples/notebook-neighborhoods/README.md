@@ -15,9 +15,10 @@ PLEXORA_PYTHON=<plexora env python> [PV_SCIMAPPRO=<a newer SCIMAP Pro>] \
 
 It starts from the Compare groups video: its demo folder and its state A (cells named, no spatial step). Build
 `../notebook-compare` in the same work dir first, or link its `snaps`, `home` and `lic`. Needs a SCIMAP Pro after 0.1.47
-(`sp.domainEnrichment(replicateBy=)`, By image). Port 8799.
+(`sp.domainEnrichment(replicateBy=)`, By image): on 0.1.47 the step runs, but counts images, and has no Count each or By image. Port 8799.
 
-@@LENGTH@@
+Length 8:20. Chapters: 1:10 run it, 2:01 what each one holds, 3:02 on the tissue, 3:48 does it hold, 5:15 name them,
+5:57 between groups, 7:40 what you can say.
 
 ## Story
 
@@ -70,3 +71,5 @@ the patients. Then compare the groups.
   only after the check.
 - A step added again after it was dropped is named `_2`: make the states from A, never by dropping.
 - Views over two lines need `\\s*` in the name ("Image\\s*overlay", "Marker\\s*heatmap", "Leave one\\s*out").
+- The Samples axis is a fraction (0.26), not percent: rings placed at 26 miss the plot.
+- A cursor parked over a table header opens its tooltip: park it in the margin.
