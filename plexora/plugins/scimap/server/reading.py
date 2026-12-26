@@ -1889,10 +1889,43 @@ def _gradients(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _region_edge(tool_id, body, w):
+    """Boundaries around one region: the cell types that pass on each side of its edge, how many patients agree, and
+    how much of the region is edge."""
+    from plexora.plugins.scimap.server.headlines import ALPHA, times
+
+    contract, focus = body["contract"], str(body["focus"])
+    across = contract.get("across") or {}
+    name = _labels_namer(tool_id, body)
+    unit = f"{across.get('unit') or w['sample']}"
+    facts = []
+    for place, where in (("outer edge", f"Just outside {focus}"), ("inner edge", f"Just inside {focus}")):
+        rows = sorted((r for r in body.get("edges") or () if r["place"] == place), key=lambda r: -abs(r["log_ratio"]))
+        hits = [r for r in rows if r.get("p_adjusted") is not None and r["p_adjusted"] < ALPHA]
+        if hits:
+            said = _and([f"{'more' if r['log_ratio'] > 0 else 'fewer'} {name(r['type'])} ({times(r['log_ratio'])})"
+                         for r in hits[:3]])
+            more = f", and {len(hits) - 3} more" if len(hits) > 3 else ""
+            facts.append(_fact(f"{where}: {said} than expected{more}.", group=str(hits[0]["type"]),
+                               tip=f"Adjusted p < {ALPHA:g} across {across.get('n')} {unit}s, each counted once."))
+        elif rows and across.get("n_tested"):
+            facts.append(_fact(f"{where}: no cell type passes the test."))
+    share = _finite(contract.get("edge_share"))
+    if share is not None:
+        facts.append(_fact(f"{_pct(100 * share)} of the {w['units']} of {focus} are on its inner edge"
+                           f"{' (median)' if len(body.get('images') or []) > 1 else ''}."))
+    caveat = _fact("Expected is each cell type's share of that whole side. A common type is common at the edge too.")
+    could = _could(f"A type short at the outer edge may be kept away from {focus}, or may sit in structures of its own "
+                   "further out.")
+    return _fit(facts, [caveat], could)
+
+
 def _boundary(tool_id, view_id, body, opts, entry, mode):
     """Boundaries: the share of cells on an interface, the largest interface and its make-up, and that nothing is
     tested."""
     w = _words(mode)
+    if body.get("focus"):
+        return _region_edge(tool_id, body, w)
     contract = body.get("contract") or {}
     facts = []
     share = _finite(contract.get("interface"))

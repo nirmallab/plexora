@@ -123,11 +123,15 @@ def distinct(series):
 #: is warm when hot and cool when cold, and a cell Check quality keeps is a quiet grey under the coloured flags.
 SEMANTIC = {"hot": "#D55E00", "cold": "#0072B2", "none": "#B9C0CB"}
 KEEP, KEEP_COLOR = "keep", "#C9CED6"
+#: Boundaries around one region: its edge in two strong colours, the rest of each side a pale one of the same.
+ZONES = {"inside": "#F2C6A0", "inner edge": "#D55E00", "outer edge": "#0072B2", "outside": "#C3D3DF"}
 
 
 def _semantic(names) -> dict | None:
-    """The fixed colours of a hot / cold / none column, else None."""
+    """The fixed colours of a hot / cold / none column, or of the places around an edge, else None."""
     names = {str(n) for n in names}
+    if names and names <= set(ZONES):
+        return {n: ZONES[n] for n in names}
     if names and names <= set(SEMANTIC) and names & {"hot", "cold"}:
         return {n: SEMANTIC[n] for n in names}
     return None

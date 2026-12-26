@@ -150,8 +150,8 @@ TEXT = {
                              "labels": {"label": "{Identity}s",
                                         "help": "By cell type view only: each {identity}'s distance from the "
                                                 "structure. Only {features} get a trend score."}}},
-    "boundary": {"summary": "The {units} on the interface between two regions, and what each interface is made "
-                            "of, each {sample} on its own. No test.",
+    "boundary": {"summary": "The {units} on the interface between two regions, and which {identity}s stand at the "
+                            "edge of one region more or less than expected.",
                  "line": "The {units} on the interface between two regions.",
                  "fields": {"labels": {"label": "{Unit} labels"}}},
     "mixed_model": {"summary": "Group differences with several {sample}s per patient, counting each patient "

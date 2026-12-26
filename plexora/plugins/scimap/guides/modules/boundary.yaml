@@ -34,6 +34,7 @@ steps:
     text:
       how: |-
         - **Regions**: ROIs, neighborhoods or aggregates.
+        - **Edge of**: one region, such as the tumor, to ask who stands at its edge. Empty finds every edge.
         - **{Unit} labels**: which {identity}s sit on each interface.
       more: >-
         **Radius** (in {coord_unit}) and **Foreign neighbors** decide how thick an interface is; quote both.
