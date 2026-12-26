@@ -2246,6 +2246,9 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
                 elif bar.get("orientation") != "h" and len(text) * 5.6 > layout["height"] - 86 and ", " in text and "<br>" not in text:
                     # Longer than its bar beside a few rows (Cell polarization, By cell type): on two lines.
                     bar["title"]["text"] = "<br>".join(text.rsplit(", ", 1))
+                    if float((layout.get("legend") or {}).get("x") or 0) > 1:
+                        # The key stood clear of one line of it, and touched the second.
+                        layout["legend"]["x"] = float(layout["legend"]["x"]) + 0.035
         # Gaps only between the cells of a small table of categories, where a
         # cell is large enough to read as one (OWNER-06): with many columns
         # the gaps would cover the data. On a 2-D density they draw a grid

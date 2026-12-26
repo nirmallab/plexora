@@ -307,14 +307,14 @@ def test_a_heatmaps_heads_and_bar_title_are_whole():
         names = [f"r{i}" for i in range(rows)]
         fig = {"data": [{"type": "heatmap", "x": ["a", "b"], "y": names, "z": [[0.1, 0.2]] * rows,
                          "colorbar": {"title": {"text": title}}}],
-               "layout": {"xaxis": {"type": "category"}, "yaxis": {"type": "category"},
+               "layout": {"xaxis": {"type": "category"}, "yaxis": {"type": "category"}, "legend": {"x": 1.2},
                           "annotations": [{"name": "column group", "text": t} for t in heads]}}
         out = figures.restyle(fig, {"fn": "spatialPolarization", "kwargs": {}})[0]
-        return out["layout"]["margin"]["t"], out["data"][0]["colorbar"]["title"]["text"]
+        return out["layout"]["margin"]["t"], out["data"][0]["colorbar"]["title"]["text"], out["layout"]["legend"]["x"]
 
     long = "Toward (mean score), mean of 42 images"
-    assert drawn(16, long, ("Left (n=12)", "Right (n=13)")) == (24, long)
-    assert drawn(6, long) == (6, "Toward (mean score)<br>mean of 42 images")
+    assert drawn(16, long, ("Left (n=12)", "Right (n=13)")) == (24, long, 1.2)
+    assert drawn(6, long) == (6, "Toward (mean score)<br>mean of 42 images", pytest.approx(1.235))  # the key clears it
 
 
 def test_by_distance_marks_where_toward_turns_to_away():
