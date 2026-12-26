@@ -722,7 +722,7 @@ TOOLS = {
                       needs=("sp.spatialGradients", "minDistance"),
                       unit="px", optional=True, placeholder="0", group="advanced",
                       help="Cells closer than this are left out. Light from a bright structure reaches the cells "
-                           "beside it: a trend that stays without them is not that light."),
+                           "beside it: a trend that stays without them is less likely to be that light."),
                    _f("max_distance", "Farthest distance", "number", None, min=1, max=100000, step=1,
                       unit="px", optional=True, placeholder="Every cell", group="advanced",
                       help="Cells farther than this from the structure are left out. Empty keeps every cell, "

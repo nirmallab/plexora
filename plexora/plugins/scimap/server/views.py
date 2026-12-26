@@ -2555,6 +2555,10 @@ def _gradient_map(c, o):
         out["_within"] = [c.group, g]
     out["_color_title"] = (_profile_feature(c, o) if marker else f"Distance to {c.reference or 'the structure'}") + (
         _in_kind(c, o) if g != WITHIN_ALL else "")
+    out["_color_note"] = (f"{c.read_layer or 'X'} values" if marker
+                          else {"px": "Pixels", "um": "Microns", "µm": "Microns"}.get(c.unit, c.unit or ""))
+    if not marker and c.far:
+        out["_color_range"] = [0.0, float(c.far)]  # the distances the step read; farther is the far end's color
     return out
 
 
@@ -3169,10 +3173,10 @@ _GRADIENT_TISSUE = View("tissue", "Tissue map", "Each cell's distance to the str
 
 
 def _gradient_overlay(c, o):
-    """Distance on its own scale, up to the farthest one read; a marker's values over its own stain."""
+    """A marker's values over its own stain; the distance over the nuclei."""
     if o.get("tint") == "marker":
         return {"channels": [m for m in [_profile_feature(c, o)] if m], "legend": "scale"}
-    return {"range": [0.0, float(c.far)] if c.far else None}
+    return {}
 
 
 CATALOGUE["gradients"] += (_GRADIENT_TISSUE,)
@@ -3540,7 +3544,8 @@ def scatter_spec(fn, kwargs, c: Ctx, o) -> dict:
     if kwargs.get("_within"):
         out["color"] = embedding.only(*kwargs["_within"], out["color"])
     if kwargs.get("_color_title"):
-        out["color_title"] = kwargs["_color_title"]  # what Color by and the legend call the view's own color
+        # What Color by and the legend call the view's own color, its unit, and its range when it isn't the data's own.
+        out.update({k: kwargs["_" + k] for k in ("color_title", "color_note", "color_range") if kwargs.get("_" + k)})
     if kwargs.get("_scale") == "log":
         out["scale"] = "log"  # a number coloured by log1p, its legend in real units (scimapEmbed.js)
     if fn == "spatialScatterPlot":

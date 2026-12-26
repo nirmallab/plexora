@@ -164,6 +164,10 @@ def test_the_tissue_shows_the_marker_in_one_kind_of_cell(ran, cohort):
     assert np.isfinite(values[mac]).all() and np.isnan(values[~mac]).all() and meta["kind"] == "number"
     far = views.spec("gradients", view, c, {})["scatter"]
     assert far["color"] == f"{eff['label']}_distance" and far["cmap"] == "nearness"
+    assert far["color_range"] == [0.0, float(c.far)], "the scale ends where the step stopped reading"
+    assert "color_range" not in spec["scatter"] and spec["scatter"]["color_note"] == "log values"
+    if view.id == "overlay":
+        assert spec["scatter"]["overlay"]["channels"] == ["PDL1"], "the marker's own stain under its values"
 
 
 @needs_new

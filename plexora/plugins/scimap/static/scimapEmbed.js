@@ -1410,7 +1410,10 @@ window.ScimapEmbed = (function () {
                 this.imageState.polar = asked.key;
                 return asked.channels;
             }
-            if (before.length) return before;
+            // The step's own marker (Distance gradients): its stain comes in with it, and goes when it does.
+            const under = this.ownStain(frame), was = this.imageState.under || null;
+            this.imageState.under = under;
+            if (before.length && (under === was || (!under && !(before.length === 1 && before[0].name === was)))) return before;
             const named = ((this.scatter && this.scatter.overlay && this.scatter.overlay.channels) || [])
                 .filter((n) => have.has(n));
             const names = named.length ? named : [frame.nuclear || (frame.channels || [])[0]].filter(Boolean);
@@ -1418,6 +1421,13 @@ window.ScimapEmbed = (function () {
             const underScale = named.length === 1 && this.scatter.overlay.legend === "scale";
             return names.slice(0, 6).map((name, k) => ({ name, visible: true,
                 color: underScale ? "#d9d9d9" : IMAGE_COLORS[k % IMAGE_COLORS.length] }));
+        }
+
+        /** The stain under the step's own marker color, by name; null when the color is something else. */
+        ownStain(frame) {
+            const ov = ownColor(this.scatter) && this.scatter.overlay;
+            const name = ov && ov.legend === "scale" && (ov.channels || []).length === 1 ? ov.channels[0] : null;
+            return name && ((frame && frame.channels) || []).includes(name) ? name : null;
         }
 
         /** The channels a polarization pair is read against, and the pair they are for: `{key, channels}`, or null. */
@@ -1431,10 +1441,12 @@ window.ScimapEmbed = (function () {
                          .filter(([name]) => name).map(([name, color]) => ({ name, visible: true, color })) };
         }
 
-        /** Another pair asked about on an open image: its own channels. */
-        followPolarPair() {
-            const asked = this.tissue && this.polarImage(this.tissue.frame);
-            if (!asked || asked.key === this.imageState.polar) return;
+        /** Another pair, or another marker of the step's own, asked about on an open image: its own channels. */
+        followAsked() {
+            if (!this.tissue) return;
+            const asked = this.polarImage(this.tissue.frame);
+            if ((!asked || asked.key === this.imageState.polar)
+                && this.ownStain(this.tissue.frame) === (this.imageState.under || null)) return;
             this.imageState.channels = this.imageChannels(this.tissue.frame);
             this.tissue.setChannels(this.imageState.channels);
             this.channelControls().set(this.tissue.frame, this.imageState.channels);
@@ -1448,7 +1460,7 @@ window.ScimapEmbed = (function () {
             if (!this.wantsImage() || !this.state.info) { this.closeImage(false); return; }
             const image = this.state.image || "";
             if (this.tissue && this.tissueImage === image) {
-                this.followPolarPair();
+                this.followAsked();
                 this.tissue.follow();
                 return;
             }
@@ -1864,10 +1876,11 @@ window.ScimapEmbed = (function () {
         }
 
         /** A pair map's colour range: the one the person set (`range`), else `fallback` (the data's 1st–99th
-         *  percentile). Other maps keep their own. */
+         *  percentile), or the one a step's own color comes with (`scatter.color_range`). Other maps keep their own. */
         colorRange(fallback) {
-            if (!this.hasPair()) return fallback;
-            const r = this.overlaySpec().range;
+            const own = this.hasPair() ? null : ownColor(this.scatter);
+            if (!this.hasPair() && !(own && own.value === this.state.column && this.scatter.color_range)) return fallback;
+            const r = own ? this.scatter.color_range : this.overlaySpec().range;
             const lo = r ? Number(r[0]) : NaN, hi = r ? Number(r[1]) : NaN;
             return Number.isFinite(lo) && Number.isFinite(hi) && hi > lo ? [lo, hi] : fallback;
         }
@@ -2437,7 +2450,7 @@ window.ScimapEmbed = (function () {
             }
             this.paintPairChip();
             this.paintColors();
-            this.followPolarPair();
+            this.followAsked();
             this.paintPairImage();
             this.placeDots();
             this.paintPolarKey();
@@ -4124,7 +4137,9 @@ window.ScimapEmbed = (function () {
                 const [lo, hi] = this.colorRange(meta.range);
                 const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
                 const log = this.logScale();
-                legend.setAttribute("data-tip", title + "|" + "|" + (meta.marker ? "marker, " : "") + "1st–99th percentile"
+                const own = viewed && viewed.value === this.state.column ? this.scatter : null;
+                legend.setAttribute("data-tip", title + "|" + "|" + (meta.marker ? "marker, " : "")
+                    + (own && own.color_range ? "the range the step read" : "1st–99th percentile")
                     + (log ? ", log scale" : ""));
                 const means = this.selectionMeans();
                 legend.classList.toggle("has-sel", Boolean(means));
@@ -4144,6 +4159,7 @@ window.ScimapEmbed = (function () {
                 ramp.classList.toggle("has-ticks", ramp.children.length > 0);
                 append(legend, named
                         ? h("span.sm-emb-scale-name.is-words", null, named.scale, h("span.sm-emb-scale-kind", null, log ? " · log scale" : " · linear scale"))
+                        : own && this.legendSec ? h("span.sm-emb-scale-name.is-words", null, own.color_note || "")
                         : h("span.sm-emb-scale-name", null, title),
                     h("span.sm-emb-scale-end", null, lo.toFixed(digits)),
                     ramp,
