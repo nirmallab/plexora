@@ -1,6 +1,6 @@
 """Synthesise each narration line with Kokoro (local, no account, nothing to license).
 
-    tts-venv/bin/python tts.py [voice] [speed]      # default af_heart 0.95
+    tts-venv/bin/python tts.py [voice] [speed] [id ...]      # default af_heart 0.95; ids: only these lines again
 
 Reads vo_script.json ([[id, text], ...]); writes vo/<id>.wav (24 kHz, silence
 trimmed) and vo/durations.json -- time the storyboard's `voice` cues from it.
@@ -32,8 +32,12 @@ k = Kokoro(f"{here}/tts/kokoro-v1.0.onnx", f"{here}/tts/voices-v1.0.bin",
            espeak_config=EspeakConfig(data_path=espeak_data()))
 lang = "en-us" if voice[0] == "a" else "en-gb"
 os.makedirs("vo", exist_ok=True)
-out = {}
+out, only = {}, set(sys.argv[3:])
+if only:
+    out = json.load(open("vo/durations.json"))["durations"]
 for key, text in json.load(open("vo_script.json")):
+    if only and key not in only:
+        continue
     a, sr = k.create(text, voice=voice, speed=speed, lang=lang)
     # trim the model's leading / trailing silence to 40 / 80 ms
     idx = np.nonzero(np.abs(a) > 0.01)[0]
