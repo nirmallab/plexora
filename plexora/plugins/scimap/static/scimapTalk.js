@@ -1,0 +1,281 @@
+// The conversation as the notebook shows it: no DOM, no requests.
+//
+// The transcript is a list of events (server/assistant.py). `reduce` folds
+// them into turns: one message from the person, what was said and done about
+// it, and the steps it added. `placed` says where each part stands between
+// the notebook's steps: the message after the step it was asked at, a
+// sentence after the last step made before it was said. Both are plain
+// functions of their arguments, so the page can be drawn again from the
+// events alone, and tests drive them with node.
+window.ScimapTalk = (function () {
+    "use strict";
+
+    // What the assistant did without making a step, in the past tense: the folded line's words.
+    const WORDS = {
+        scimap_read_notebook: "read the notebook",
+        scimap_find_tool: "searched the analyses",
+        scimap_describe_tool: "read an analysis's settings",
+        scimap_look_at_plot: "looked at a plot",
+        scimap_change_step: "changed a step",
+        scimap_read_questions: "read the questions",
+        scimap_record_question: "wrote to Questions",
+        run_program: "ran a script",
+        read_skill: "read a guide",
+        list_skills: "read a guide",
+        spawn_agents: "worked on parts side by side",
+        render_region: "looked at the tissue",
+        inspect_project: "read the image's details",
+        list_channels: "read the channels",
+        get_all_gates: "read the gates",
+        list_rois: "read the ROIs",
+        get_qc_results: "read the quality checks",
+    };
+    // The step is what these show; bookkeeping shows nothing.
+    const MAKES_STEP = new Set(["scimap_analyze", "scimap_test_question"]);
+    const SILENT = new Set(["load_tool", "call_tool", "server_info", "todo", "update_checklist"]);
+
+    function words(name) {
+        return WORDS[name] || String(name || "").replace(/^(scimap|scimappro|plexora)_/, "").replace(/_/g, " ");
+    }
+
+    function blank() {
+        return { turns: [], seq: 0 };
+    }
+
+    /** `state` with `events` added, in place. */
+    function reduce(state, events) {
+        (events || []).forEach((e) => {
+            if (e.seq !== undefined) {
+                if (e.seq <= state.seq) return;
+                state.seq = e.seq;
+            }
+            one(state, e);
+        });
+        return state;
+    }
+
+    function one(state, e) {
+        const turn = state.turns[state.turns.length - 1];
+        if (e.event === "anchor") {
+            state.turns.push({ n: e.turn, after: e.after || null, about: e.about || null, origin: e.origin || null, text: "",
+                at: e.at || null, state: "running", items: [], cells: [], last: null, decided: null });
+            return;
+        }
+        if (!turn) return;
+        const last = turn.items[turn.items.length - 1];
+        const add = (item) => { item.after = turn.last; item.id = turn.n + "." + turn.items.length; turn.items.push(item); return item; };
+        switch (e.event) {
+        case "user_message":
+            turn.text = e.text || "";
+            break;
+        case "text_delta":
+            if (e.agent) break;
+            if (last && last.kind === "text" && last.live) last.text += e.text || "";
+            else add({ kind: "text", text: e.text || "", live: true });
+            break;
+        case "text":
+            if (e.agent || !String(e.text || "").trim()) break;
+            if (last && last.kind === "text" && last.live) { last.text = e.text; last.live = false; }
+            else add({ kind: "text", text: e.text, live: false });
+            break;
+        case "cites": {
+            const said = [...turn.items].reverse().find((i) => i.kind === "text");
+            if (said) said.cites = Object.assign({}, e.steps);
+            break;
+        }
+        case "tool_call": {
+            if (SILENT.has(e.tool)) break;
+            const call = { id: e.tool_use_id, tool: e.tool, purpose: (e.arguments || {}).purpose || null, ok: null, why: null,
+                step: MAKES_STEP.has(e.tool) };
+            if (last && last.kind === "work" && last.after === turn.last) last.calls.push(call);
+            else add({ kind: "work", calls: [call] });
+            break;
+        }
+        case "tool_result":
+            turn.items.forEach((i) => i.kind === "work" && i.calls.forEach((c) => {
+                if (c.id !== e.tool_use_id) return;
+                c.ok = e.ok !== false;
+                c.why = e.ok === false ? String(e.message || (e.error && (e.error.message || e.error)) || e.summary || "") : null;
+            }));
+            break;
+        case "step":
+            if (e.stage === "reused") {
+                // A step that was there and says the same: read, not made. It is no part of what the turn added.
+                const used = last && last.kind === "used" ? last : add({ kind: "used", cells: [] });
+                if (!used.cells.includes(e.cell_id)) used.cells.push(e.cell_id);
+                break;
+            }
+            if (!turn.cells.includes(e.cell_id)) turn.cells.push(e.cell_id);
+            turn.last = e.cell_id;
+            turn.doing = e.stage === "started" ? e.cell_id : null;
+            break;
+        case "approval_requested":
+            add({ kind: "approval", approval: e.approval_id, tool: e.tool, purpose: e.purpose || "", args: e.arguments || {}, status: "pending" });
+            break;
+        case "approval_decided":
+            turn.items.forEach((i) => { if (i.kind === "approval" && i.approval === e.approval_id) i.status = e.status; });
+            break;
+        case "paused":
+            turn.state = "paused";
+            add({ kind: "paused", reason: e.reason || null, text: e.message || "" });
+            break;
+        case "stopped":
+            turn.state = "stopped";
+            add({ kind: "note", text: "Stopped." });
+            break;
+        case "error":
+            turn.state = "failed";
+            add({ kind: "error", code: e.code || null, text: e.message || "It could not answer." });
+            break;
+        case "limit": {
+            const t = state.turns.find((x) => x.n === e.turn) || turn;
+            t.items.push({ kind: "limit", id: t.n + "." + t.items.length, after: t.last, text: e.reached });
+            break;
+        }
+        case "decided": {
+            const t = state.turns.find((x) => x.n === e.turn);
+            if (t) t.decided = e.keep ? "kept" : "discarded";
+            break;
+        }
+        case "turn_finished":
+            turn.doing = null;
+            turn.items.forEach((i) => { if (i.live) i.live = false; });
+            if (turn.state === "running") turn.state = "done";
+            break;
+        default:
+        }
+    }
+
+    /**
+     * The conversation's parts in reading order, each with the step it stands
+     * after (null: before the first step). A step that is gone hands its place
+     * to the part before it, so removing a step never loses what was said.
+     */
+    function placed(state, cellIds) {
+        const have = new Set(cellIds);
+        const out = [];
+        let at = null;
+        state.turns.forEach((turn, k) => {
+            if (turn.after && have.has(turn.after)) at = turn.after;
+            const push = (kind, item, key) => out.push({ kind, item, turn, key: turn.n + ":" + key, after: at,
+                last: k === state.turns.length - 1 });
+            push("asked", null, "asked");
+            turn.items.forEach((item) => {
+                if (item.after && have.has(item.after)) at = item.after;
+                if (item.kind === "work" && !workWords(item)) return;
+                push(item.kind, item, item.id);
+            });
+            // What it adds still running: a step stands after everything said before it, so nothing follows here.
+            const cells = turn.cells.filter((c) => have.has(c));
+            if (cells.length) at = lastOf(cells, cellIds) || at;
+            if (turn.state !== "running") push("end", null, "end");
+        });
+        return out;
+    }
+
+    function lastOf(cells, order) {
+        let best = null;
+        order.forEach((id) => { if (cells.includes(id)) best = id; });
+        return best;
+    }
+
+    /** The folded line of a stretch of work: "Read the notebook, looked at a plot"; "" when every call made a step. */
+    function workWords(item) {
+        const said = [];
+        item.calls.forEach((c) => {
+            if (c.step && c.ok !== false) return;
+            const w = c.step ? "an analysis did not run" : words(c.tool);
+            if (!said.includes(w)) said.push(w);
+        });
+        if (!said.length) return "";
+        const line = said.slice(0, 3).join(", ") + (said.length > 3 ? " and more" : "");
+        return line.charAt(0).toUpperCase() + line.slice(1);
+    }
+
+    /** Runs of steps made as checks (`by.role`), which the page folds: `[{key, cells}]`. */
+    function checks(cells) {
+        const out = [];
+        let run = null;
+        (cells || []).forEach((c) => {
+            const by = c.by || {};
+            if (by.kind === "assistant" && by.role === "check") {
+                if (!run) { run = { key: c.id, cells: [] }; out.push(run); }
+                run.cells.push(c.id);
+            } else run = null;
+        });
+        return out;
+    }
+
+    // -- its words, as nodes ----------------------------------------------------------------
+    //
+    // The answer's markdown: paragraphs, lists, bold, italic, code and tables, as a small tree the page turns
+    // into nodes. Never HTML: what a model writes is text.
+
+    function blocks(text) {
+        const lines = String(text || "").replace(/\r/g, "").split("\n");
+        const out = [];
+        let i = 0;
+        const list = (re, kind) => {
+            const items = [];
+            while (i < lines.length && re.test(lines[i])) {
+                let item = lines[i].replace(re, "");
+                i += 1;
+                while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !re.test(lines[i])) { item += " " + lines[i].trim(); i += 1; }
+                items.push(inline(item));
+            }
+            out.push({ kind, items });
+        };
+        while (i < lines.length) {
+            const line = lines[i];
+            if (!line.trim()) { i += 1; continue; }
+            if (/^\s*[-*•]\s+/.test(line)) { list(/^\s*[-*•]\s+/, "ul"); continue; }
+            if (/^\s*\d+[.)]\s+/.test(line)) { list(/^\s*\d+[.)]\s+/, "ol"); continue; }
+            if (/^#{1,4}\s+/.test(line)) { out.push({ kind: "h", parts: inline(line.replace(/^#{1,4}\s+/, "")) }); i += 1; continue; }
+            if (/^\s*```/.test(line)) {
+                const code = [];
+                i += 1;
+                while (i < lines.length && !/^\s*```/.test(lines[i])) { code.push(lines[i]); i += 1; }
+                i += 1;
+                out.push({ kind: "pre", text: code.join("\n") });
+                continue;
+            }
+            if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] || "")) {
+                const cut = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+                const head = cut(line);
+                const rows = [];
+                i += 2;
+                while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(cut(lines[i])); i += 1; }
+                out.push({ kind: "table", head, rows });
+                continue;
+            }
+            const para = [];
+            while (i < lines.length && lines[i].trim() && !/^\s*([-*•]|\d+[.)])\s+|^#{1,4}\s+|^\s*```/.test(lines[i])) {
+                if (para.length && /^\s*\|.*\|\s*$/.test(lines[i])) break;
+                para.push(lines[i].trim());
+                i += 1;
+            }
+            out.push({ kind: "p", parts: inline(para.join(" ")) });
+        }
+        return out;
+    }
+
+    /** `[{t: "text"|"b"|"i"|"code"|"step", s}]`; a citation is one part per step number. */
+    function inline(text) {
+        const out = [];
+        const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[steps?\s+([\d,\s\u2013and-]+)\]|(?<![\w*])\*([^*\s][^*]*)\*(?![\w*])/gi;
+        let from = 0;
+        let m;
+        while ((m = re.exec(text))) {
+            if (m.index > from) out.push({ t: "text", s: text.slice(from, m.index) });
+            if (m[1] !== undefined) out.push({ t: "b", s: m[1] });
+            else if (m[2] !== undefined) out.push({ t: "code", s: m[2] });
+            else if (m[3] !== undefined) (m[3].match(/\d+/g) || []).forEach((k) => out.push({ t: "step", s: k }));
+            else out.push({ t: "i", s: m[4] });
+            from = m.index + m[0].length;
+        }
+        if (from < text.length) out.push({ t: "text", s: text.slice(from) });
+        return out;
+    }
+
+    return { blank, reduce, placed, checks, words, workWords, blocks, inline };
+})();

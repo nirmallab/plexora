@@ -309,6 +309,29 @@ window.ScimapApi = (function () {
         settings: (id) => request("GET", nb(id) + "/settings"),
         previewSettings: (id, changes) => request("POST", nb(id) + "/settings/preview", { changes }),
         applySettings: (id, changes) => request("POST", nb(id) + "/settings", { changes }),
+        // The registry the page and the assistant share (server/registry_routes.py).
+        findTools: (words, limit) => request("GET", "/api/registry/search?q=" + encodeURIComponent(words) + "&limit=" + (limit || 6), undefined, { quiet: true }),
+        otherFunctions: (id) => request("GET", "/api/registry/functions?notebook=" + encodeURIComponent(id), undefined, { quiet: true }),
+        // The questions this notebook asks, and the tests declared for them (server/questions_routes.py).
+        questions: (id, options) => request("GET", nb(id) + "/questions" + (options && (options.forms || options.map)
+            ? "?" + [options.forms ? "forms=1" : "", options.map ? "map=1" : ""].filter(Boolean).join("&") : ""), undefined, { quiet: true }),
+        sayQuestion: (id, body) => request("POST", nb(id) + "/questions", body),
+        testQuestion: (id, hypothesis) => request("POST", nb(id) + "/questions/test", { hypothesis }),
+        // The message box (server/assistant_routes.py).
+        assistant: {
+            state: (id) => request("GET", nb(id) + "/assistant", undefined, { quiet: true }),
+            configure: (id, fields) => request("PATCH", nb(id) + "/assistant", fields),
+            credits: (id, refresh) => request("GET", nb(id) + "/assistant/credits" + (refresh ? "?refresh=1" : ""), undefined, { quiet: true }),
+            message: (id, body) => request("POST", nb(id) + "/assistant/messages", body, { quiet: true }),
+            events: (id, conversation, after, wait) => request("GET", nb(id) + "/assistant/events?conversation=" + encodeURIComponent(conversation)
+                + "&after=" + (after || 0) + "&wait=" + (wait || 0), undefined, { quiet: true }),
+            stop: (id, conversation) => request("POST", nb(id) + "/assistant/control", { conversation, action: "stop" }, { quiet: true }),
+            approve: (id, conversation, approval, yes) => request("POST", nb(id) + "/assistant/approve",
+                { conversation, approval, decision: yes ? "approve" : "deny" }, { quiet: true }),
+            choose: (id, conversation) => request("POST", nb(id) + "/assistant/choose", { conversation }),
+            turn: (id, conversation, turn, keep) => request("POST", nb(id) + "/assistant/turns", { conversation, turn, keep }),
+            forget: (id, conversation) => request("DELETE", nb(id) + "/assistant/" + encodeURIComponent(conversation)),
+        },
         overlay: () => request("GET", "/api/overlay"),
         clearOverlay: () => request("DELETE", "/api/overlay"),
     };

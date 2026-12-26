@@ -65,6 +65,13 @@ window.ScimapIcons = (function () {
         refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
         stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
         figure: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="18" height="8" rx="1"/>',
+        // The message box: who added a step, how much it does by itself, send, "/" and a question.
+        assistant: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
+        modes: '<rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+        send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+        slash: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M14 8l-4 8"/>',
+        question: '<circle cx="12" cy="5.5" r="2.3"/><circle cx="5.5" cy="18" r="2.3"/><circle cx="18.5" cy="18" r="2.3"/><path d="M11 7.6 6.6 16M13 7.6l4.4 8.4M8 18h8"/>',
+        code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>',
         dots: '<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
         // Two groups of samples side by side (Association with outcome): not `dots`, which is a "more" menu.
         strip: '<path d="M3 3v18h18"/><circle cx="9" cy="8" r="1.5" fill="currentColor" stroke="none"/><circle cx="8" cy="12.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="10" cy="16" r="1.5" fill="currentColor" stroke="none"/><circle cx="16" cy="5.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="17.5" cy="9.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.5" cy="13" r="1.5" fill="currentColor" stroke="none"/>',

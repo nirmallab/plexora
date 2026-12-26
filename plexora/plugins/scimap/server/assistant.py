@@ -31,6 +31,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import re
 import threading
 import time
 from pathlib import Path
@@ -46,6 +47,8 @@ LIMIT_RANGE = {"steps": (1, 60), "plots": (0, 40), "credits": (0, 2000), "minute
 MODES = ("auto", "cowork", "manual", "plan")
 CREDIT_MICRO = 10_000
 META_KEY = "assistant"
+#: How an answer cites steps: [step 4], [steps 4, 5 and 7].
+CITED = re.compile(r"\[steps? ([\d,\s\u2013and-]+)\]", re.I)
 
 #: The notebook's own tools (capabilities.assistant_specs, questions.specs), by capability name.
 OWN = ("scimap.analyze", "scimap.notebook.read", "scimap.tool.search", "scimap.tool.describe", "scimap.step.look",
@@ -395,6 +398,8 @@ def _service_class():
             super().__init__(store, gateway_factory=gateway_factory or _gateway, backend_factory=self._backend_of,
                              profile=profile(), offload_root=self.root / "results", runner_options=runner_options)
             self._turns: dict = {}
+            #: Conversations whose last turn has said its last word.
+            self._over: set = set()
 
         # -- what a conversation is given
 
@@ -417,6 +422,16 @@ def _service_class():
 
         # -- a message
 
+        def working(self, cid) -> bool:
+            """Whether a turn is under way. Its thread ends a moment after its last event: a message sent then
+            waits for that moment instead of being refused."""
+            if not self.running(cid):
+                return False
+            if cid in self._over:
+                self.wait(cid, 5)
+                return self.running(cid)
+            return True
+
         def ask(self, text, *, conversation_id=None, after=None, about=None, images=(), limits=None,
                 origin=None) -> dict:
             """The person's message: started (a new conversation when there is none), placed in the notebook after
@@ -438,7 +453,7 @@ def _service_class():
             if not cid:
                 cid = self.start(policy, title=_title(text))["conversation_id"]
                 self.mark(cid, notebook_id=self.notebook_id)
-            elif self.running(cid):
+            elif self.working(cid):
                 raise RunError("busy", "It is still answering. Stop it, or wait for it to finish.")
             elif not self.store.load(cid).get("title"):
                 self.mark(cid, title=_title(text))
@@ -504,12 +519,30 @@ def _service_class():
                 held = self._turns.get(cid)
                 if held is not None:
                     held.charged += int(event.get("charged_micro") or 0)
+            if event.get("event") in ("text", "done"):
+                self._cited(cid, event.get("text"))
+            if event.get("event") == "anchor":
+                self._over.discard(cid)
             if event.get("event") == "turn_finished":
+                self._over.add(cid)
                 held = self._turns.get(cid)
                 if held is not None and held.stop_at:
                     self.store.append_event(cid, {"event": "limit", "reached": held.stop_at, "turn": held.number})
                     held.stop_at = None
                 self._looked(cid)
+
+        def _cited(self, cid, text):
+            """The steps an answer cites by number, kept by id: the numbers move when steps are added, moved or
+            removed, and a citation must keep leading to the step it was written about."""
+            from plexora.plugins.scimap.server import store
+
+            numbers = {int(n) for found in CITED.findall(str(text or "")) for n in re.findall(r"\d+", found)}
+            if not numbers:
+                return
+            cells = store.load(self.notebook_id)["cells"]
+            steps = {str(n): cells[n - 1]["id"] for n in sorted(numbers) if 1 <= n <= len(cells)}
+            if steps:
+                self.store.append_event(cid, {"event": "cites", "steps": steps})
 
         def _looked(self, cid):
             """What the model knows of the notebook at the end of its turn: its own steps are not news to it."""

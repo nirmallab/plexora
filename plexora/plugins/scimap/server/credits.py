@@ -96,8 +96,12 @@ def spent(balance_micro) -> None:
     if balance_micro is None:
         return
     with _lock:
-        if _read["body"] is not None:
-            _read["body"]["account"]["available_micro"] = int(balance_micro)
+        body = _read["body"]
+        if body is not None and body.get("account"):
+            used = int(body["account"].get("available_micro") or 0) - int(balance_micro)
+            if used > 0:
+                body["rows"] = [*body["rows"], {"day": time.strftime("%Y-%m-%d", time.gmtime()), "charged_micro": used}]
+            body["account"]["available_micro"] = int(balance_micro)
 
 
 def refused(code) -> None:
@@ -167,7 +171,7 @@ def state(client_factory=None, *, refresh=False, turns=()) -> dict:
     if _cap_reached(account):
         name = "cap"
     elif left < CREDIT_MICRO:
-        name = "out" if used or account.get("prepaid_micro") or account.get("allowance_period") else "never"
+        name = "out" if used or costs or account.get("prepaid_micro") or account.get("allowance_period") else "never"
     else:
         name = "low" if questions < LOW_QUESTIONS else "ok"
     return {**_say(name, account), "credits": _credits(left), "used": _credits(used), "days_counted": DAYS,

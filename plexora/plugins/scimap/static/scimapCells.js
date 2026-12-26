@@ -121,7 +121,7 @@ window.ScimapCells = (function () {
         const parts = [
             h("span.sm-cell-num", null, num(ctx.index(cell.id))),
             icon(tool.icon),
-            h("h2.sm-cell-title", null, tool.name),
+            h("h2.sm-cell-title", null, (cell.function && cell.function.key && cell.function.name) || tool.name),
         ];
         if (opts.settings) {
             // Settings take the step: the head says so and offers the way back.
@@ -208,6 +208,9 @@ window.ScimapCells = (function () {
             pill = h("button.sm-state-btn", { type: "button", "aria-label": "Run details", "data-tooltip": "Run details" + took,
                 onclick: (e) => { e.stopPropagation(); runDetails(e.currentTarget, run, ctx); } }, shown);
         }
+        // Who added it, when that was the assistant (scimapAssistant.js): the way back to the message.
+        const mark = window.ScimapAssistant ? window.ScimapAssistant.mark(cell, ctx) : null;
+        if (mark) parts.push(mark);
         parts.push(pill);
         if (opts.progress) {
             // Annotation's own progress, apart from the step's state.
@@ -585,6 +588,18 @@ window.ScimapCells = (function () {
             input.addEventListener("change", () => set(input.value.trim() || null, true));
             return input;
         }
+        case "function":
+            return window.ScimapFunction.pick(field, cell, ctx, value, (v) => set(v, true));
+        case "select":
+            return pickField(field.label, (field.default === null ? [{ value: "", label: "Automatic" }] : [])
+                .concat(field.choices.map(([v, text]) => ({ value: v, label: text }))), value ?? "", (v) => set(v === "" ? null : v, true));
+        case "literal": {
+            const input = h("input.sm-input.is-mono", { type: "text", "aria-label": field.label, spellcheck: "false", style: { width: "200px" },
+                value: value === null || value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value),
+                placeholder: field.placeholder || "Automatic" });
+            input.addEventListener("change", () => set(input.value.trim() || null, true));
+            return input;
+        }
         default:
             return null;
         }
@@ -820,6 +835,12 @@ window.ScimapCells = (function () {
     }
 
     function form(cell, ctx, opts) {
+        // A SCIMAP Pro function's settings are its own (scimapFunction.js): the same form, over that function's fields.
+        if (cell.tool === "function" && window.ScimapFunction) {
+            const own = window.ScimapFunction.unfold(cell, ctx);
+            cell = own.cell;
+            ctx = own.ctx;
+        }
         const tool = ctx.tools[cell.tool];
         const local = ctx.local(cell.id);
         const values = Object.assign({}, cell.params || {});

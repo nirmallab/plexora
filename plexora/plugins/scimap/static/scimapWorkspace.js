@@ -371,6 +371,7 @@ window.ScimapWorkspace = (function () {
             window.removeEventListener("pagehide", this.onHide);
             if (this.onResize) window.removeEventListener("resize", this.onResize);
             if (this.inspector) this.inspector.destroy();
+            if (this.assistant) this.assistant.destroy();
             if (this.follow) this.follow.destroy();
             // A sheet open as the page goes is closed as a sheet (its own close hooks run: the builder keeps its
             // tree and forgets an unanswered choice), not left behind for the next visit.
@@ -888,6 +889,9 @@ window.ScimapWorkspace = (function () {
                 }
             });
             this.main.append(this.column);
+            // The questions the notebook asks (scimapQuestions.js), and the message box under the steps.
+            if (window.ScimapQuestions && !this.questions) this.questions = new window.ScimapQuestions.Questions(this);
+            if (window.ScimapAssistant) window.ScimapAssistant.attach(this);
             // The plot sidebar follows the step in view; the rail of steps at the column's edge (scimapFollow.js).
             if (window.ScimapFollow) {
                 this.follow = new window.ScimapFollow.Follow(this);
@@ -1403,7 +1407,8 @@ window.ScimapWorkspace = (function () {
                 this.titleMeta = h("span.sm-title-meta");
                 this.titleActions = h("div.sm-title-actions");
                 this.titleRow = h("div.sm-titlebar", null,
-                    h("div.sm-titlebar-text", null, this.titleInput, this.titleMeta), this.titleActions);
+                    h("div.sm-titlebar-text", null, this.titleInput, this.titleMeta), this.titleActions,
+                    this.questions ? this.questions.tabs() : null);
             }
             if (document.activeElement !== this.titleInput) this.titleInput.value = nb.title;
             const w = this.view.working || {};
@@ -1485,8 +1490,15 @@ window.ScimapWorkspace = (function () {
                 if (anchor.nextSibling !== node) anchor.after(node);
                 anchor = node;
             };
+            // What was said stands between the steps, and a run of checks folds into one line (scimapAssistant.js).
+            const talk = this.assistant || null;
+            if (talk) {
+                talk.begin();
+                anchor = talk.place("", anchor);
+            }
             nb.cells.forEach((cell) => {
                 cards.filter((c) => c.before === cell.id).forEach(placeCard);
+                if (talk) anchor = talk.before(cell, anchor);
                 const signature = this.signature(cell);
                 // v1-edit came or went (a merge, its undo, History's switch): the step's result and plots are
                 // another column's now, under the same run (owner 2026-12-16).
@@ -1511,14 +1523,22 @@ window.ScimapWorkspace = (function () {
                 }
                 if (anchor.nextSibling !== node) anchor.after(node);
                 node.classList.toggle("is-selected", cell.id === this.selectedId);
+                node.classList.toggle("is-tucked", Boolean(talk && talk.tucked(cell)));
                 anchor = node;
-                // What comes next stands under the step, outside its card.
+                if (this.questions) anchor = this.questions.changesAfter(cell.id, anchor);
+                if (talk) anchor = talk.place(cell.id, anchor);
+                // What comes next stands under the step and what was said about it, outside its card.
                 if (node.smAfter) {
-                    if (node.nextSibling !== node.smAfter) node.after(node.smAfter);
+                    // A step the conversation or the assistant went on from has had its next one.
+                    node.smAfter.classList.toggle("is-tucked", node.classList.contains("is-tucked")
+                        || Boolean(cell !== nb.cells[nb.cells.length - 1]
+                            && ((cell.by && cell.by.kind === "assistant") || (talk && talk.follows(cell.id)))));
+                    if (anchor.nextSibling !== node.smAfter) anchor.after(node.smAfter);
                     anchor = node.smAfter;
                 }
                 if (guidedNext(cell)) lastNextId = cell.id;
             });
+            if (talk) talk.done();
             cards.filter((c) => !c.before).forEach(placeCard);
             nb.cells.forEach((cell) => {
                 const n = this.cellNodes.get(cell.id);
@@ -1527,6 +1547,7 @@ window.ScimapWorkspace = (function () {
             this.paintEmpty(nb, anchor);
             this.paintFinal(anchor);
             this.painted = true;
+            if (this.questions) this.questions.sync();
             if (this.follow) this.follow.sync();
         }
 
@@ -1560,7 +1581,9 @@ window.ScimapWorkspace = (function () {
         paintEmpty(nb, anchor) {
             // In a guided analysis the Next block under Prepare leads; the start cards would compete with it.
             const guided = window.ScimapWorkflow && window.ScimapWorkflow.active(this);
-            const showEmpty = !guided && (nb.cells.length === 0 || (nb.cells.length === 1 && nb.cells[0].tool === "prepare" && nb.cells[0].state === "done"));
+            // Once a conversation is under way, what it adds comes here instead.
+            const talking = this.assistant && this.assistant.talk && this.assistant.talk.turns.length > 0;
+            const showEmpty = !guided && !talking && (nb.cells.length === 0 || (nb.cells.length === 1 && nb.cells[0].tool === "prepare" && nb.cells[0].state === "done"));
             if (this.afterNode) {
                 const only = nb.cells.length === 1 && nb.cells[0].tool === "prepare" && nb.cells[0].state !== "done";
                 if (only) anchor.after(this.afterNode);
@@ -1604,6 +1627,7 @@ window.ScimapWorkspace = (function () {
                 this.locals.get(cell.id) && this.locals.get(cell.id).version,
                 cell.tool === "celltypes" ? [cell.params.rules, cell.params.states, cell.params.engine, cell.gated] : null, cell.params.source,
                 Cells().shownRun(cell) ? null : cell.params.method, cell.params.graph,
+                cell.tool === "function" ? cell.params.function : null, cell.by ? cell.by.kind : null,
                 cell.tool === "prepare" ? [cell.params, this.view.notebook.results_dir, this.view.notebook.context,
                     this.view.notebook.memory, (this.view.working || {}).reading] : null, cell.version, cell.versions,
                 this.workflowKey(), cell.edit ? [cell.edit.shown, cell.edit.column, cell.edit.chip] : null]);
@@ -1731,6 +1755,8 @@ window.ScimapWorkspace = (function () {
                 pickData: (anchor) => this.pickData(anchor),
                 dataTip: () => (this.dataPickerStep() ? "The data the selected step works on" : "The data new steps start on"),
                 unpin: () => this.follow && this.follow.unpin(),
+                // Hypotheses the data settled, for Found so far (scimapQuestions.js).
+                claims: () => (this.questions ? this.questions.found() : []),
                 goNext: (next) => {
                     if (next.kind === "stage" && Flow) Flow.open(this, next.id);
                     else if (next.kind === "tool") this.addTool(next.tool, next.params || {}, next.after);
@@ -3086,6 +3112,7 @@ window.ScimapWorkspace = (function () {
             const node = cellId ? this.cellNodes.get(cellId) : null;
             if (node) node.classList.add("is-selected");
             this.followStep(cellId, this.pressTarget);
+            if (changed && this.assistant) this.assistant.pointedAt();
             if (changed) {
                 // The top bar reports the selected step's data (the sidebar's summary too); the guided list marks its step.
                 this.paintHeader();
@@ -3144,6 +3171,7 @@ window.ScimapWorkspace = (function () {
                         .concat((nb.deleted || []).slice(-5).reverse().map((d) => ({ label: d.name, icon: "undo",
                             onSelect: () => this.undoDelete(d.id) }))) : []),
                     { sep: true },
+                    ...(window.ScimapAssistant && this.assistant ? [window.ScimapAssistant.menuItem(this)] : []),
                     { label: "Delete notebook", icon: "trash", danger: true, onSelect: () => this.confirmDeleteNotebook() });
                 this.menu(anchor, items, { scroll: true });
             }).catch((err) => this.refusal(err));
@@ -3573,6 +3601,9 @@ window.ScimapWorkspace = (function () {
                     action.run();
                 } }, action.label) : null);
             this.root.append(node);
+            // Above the message box, never on it.
+            const dock = this.root.querySelector(".sm-as-dock:not([hidden])");
+            if (dock) node.style.bottom = Math.round(window.innerHeight - dock.getBoundingClientRect().top + 2) + "px";
             this.toastNode = node;
             clearTimeout(this.toastTimer);
             this.toastTimer = setTimeout(() => node.remove(), 4200);

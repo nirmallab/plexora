@@ -265,7 +265,7 @@ window.ScimapUi = (function () {
 
         const visible = () => items.filter((it) => {
             if (tab === "selected" && !(tabSet && tabSet.has(it.value))) return false;
-            return !query || String(it.label).toLowerCase().includes(query);
+            return !query || String(it.label).toLowerCase().includes(query) || (it.find && it.find.toLowerCase().includes(query));
         });
 
         function paintCount() {
@@ -307,7 +307,9 @@ window.ScimapUi = (function () {
             const matches = visible();
             const shown = matches.length > PICK_LIMIT ? matches.slice(0, PICK_LIMIT) : matches;
             rows = shown.map((it, i) => {
-                const row = h("div.sm-ui-opt", { role: "option", title: String(it.label) }, mark(), marked(String(it.label), query, cuts[String(it.label)]),
+                const row = h("div.sm-ui-opt", { role: "option", title: String(it.label) },
+                    // A list of things to do, not of one value to hold: no mark to fill.
+                    o.plain ? null : mark(), marked(String(it.label), query, cuts[String(it.label)]),
                     multiple && all.length > 2 ? h("button.sm-ui-only", { type: "button", tabindex: "-1",
                         "data-tooltip": "Only this one", onclick: (e) => { e.stopPropagation(); only(it.value); } }, "Only") : null);
                 row._value = it.value;

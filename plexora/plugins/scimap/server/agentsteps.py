@@ -284,11 +284,40 @@ def _comparison(notebook_id, cell_id, tool, between) -> tuple:
     return test, {**params, **given}
 
 
+_NOT_SETTINGS = ("confirmed",)  # what a person agreed to, not what the step computes
+
+
+def _already(notebook_id, op) -> str | None:
+    """The step that is there and says what `op` (an add_cell) would: the same tool, settings and data, done and
+    current. Running it again would only repeat it."""
+    import copy
+
+    from plexora.plugins.scimap.server import notebooks
+
+    def settings(cell):
+        return {k: v for k, v in (cell.get("params") or {}).items() if v is not None and k not in _NOT_SETTINGS}
+
+    document = copy.deepcopy(_document(notebook_id))
+    like = [c["id"] for c in document["cells"] if c["tool"] == op["tool"]]
+    if not like:
+        return None
+    trial = copy.deepcopy(op)
+    notebooks._apply(document, trial)  # noqa: SLF001 -- on the copy: the step as it would be made
+    made = notebooks._find(document, trial["_created"])  # noqa: SLF001
+    states = {c["id"]: c.get("state") for c in notebooks.view(notebook_id, guide=False)["notebook"]["cells"]}
+    for cell in reversed([c for c in document["cells"] if c["id"] in like]):
+        if states.get(cell["id"]) == "done" and settings(cell) == settings(made) \
+                and (cell.get("data_id") or None) == (made.get("data_id") or None):
+            return cell["id"]
+    return None
+
+
 def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, views=None, between=None,
             data_id=None, confirm=False, on_clash=None, by=None, wait=WAIT_SECONDS, on_step=None) -> dict:
     """Make one analysis: the step, its run, its plots and, with `between`, the comparison across samples.
 
     `cell_id` changes and reruns a step that is there (the old result stays as a version) instead of adding one.
+    Without it, a step that already says the same is used as it is (`reused`).
     `between`: `{by, replicate, ...}`, the settings of the comparison; `test` picks association or survival.
     `on_step(cell_id, stage)` hears a step start and how it ended, as it happens."""
     from plexora.plugins.scimap.server import notebooks
@@ -308,24 +337,32 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
                 **({"after": after} if after else {}), **({"data_id": data_id} if data_id else {}),
                 **({"by": by} if by else {})}]
     panels = _panels(tool, views)
-    if panels and cell_id:
+    there = None if cell_id else _already(notebook_id, ops[0])
+    if there:
+        ops, cell_id = [], there
+    if panels and cell_id and not there:
         ops.append({"op": "set_views", "id": cell_id, "views": panels})
-    elif panels:
+    elif panels and not there:
         ops[0]["views"] = panels
     if ops:
         notebooks.apply_ops(notebook_id, ops)
     made = cell_id or ops[0]["_created"]
     who = (by or {}).get("kind") or "agent"
-    if on_step:
-        on_step(made, "started")
-    try:
-        ran = _run(notebook_id, made, confirm=confirm, on_clash=on_clash, wait=wait, by=who)
-    except Exception:
+    if there:
+        ran = {"status": "done", "reused": True}
         if on_step:
-            on_step(made, "failed")
-        raise
-    if on_step:
-        on_step(made, ran["status"])
+            on_step(made, "reused")
+    else:
+        if on_step:
+            on_step(made, "started")
+        try:
+            ran = _run(notebook_id, made, confirm=confirm, on_clash=on_clash, wait=wait, by=who)
+        except Exception:
+            if on_step:
+                on_step(made, "failed")
+            raise
+        if on_step:
+            on_step(made, ran["status"])
     out = {"cell_id": made, **ran}
     if ran["status"] != "done":
         return out

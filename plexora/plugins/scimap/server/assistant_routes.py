@@ -148,7 +148,7 @@ def _conversation(chat, given) -> str:
 #: What an event tells the page. Usage and the model's own bookkeeping stay out: the ring reads the balance.
 SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "step",
          "approval_requested", "approval_decided", "error", "paused", "stopped", "limit", "decided", "checklist",
-         "done", "turn_finished", "control")
+         "done", "turn_finished", "control", "cites")
 
 
 @_route("/events", methods=["GET"])
@@ -159,9 +159,10 @@ def assistant_events(notebook_id):
     cid = _conversation(chat, request.args.get("conversation"))
     after = max(0, request.args.get("after", 0, type=int) or 0)
     wait = 0.0 if _work.mode() == "cooperative" else min(WAIT_S, max(0.0, request.args.get("wait", 0, type=float)))
-    said = chat.events(cid, after, wait if chat.running(cid) else 0.0)
+    said = chat.events(cid, after, wait if chat.running(cid) and cid not in chat._over else 0.0)  # noqa: SLF001
     return _ok(conversation=cid, events=[e for e in said["events"] if e.get("event") in SHOWN], after=said["after"],
-               running=said["running"], pending=said["control"]["pending_approvals"])
+               running=said["running"] and cid not in chat._over,  # noqa: SLF001
+               pending=said["control"]["pending_approvals"])
 
 
 @_route("/control", methods=["POST"])

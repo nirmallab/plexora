@@ -87,7 +87,7 @@ def investigate(body, state):
          ("scimap_analyze", {"tool": "interaction", "params": {}, "views": ["matrix"],
                              "between": {"by": "arm", "replicate": "patient"}})),
         ("I'll repeat that with a wider neighborhood to see whether it depends on the radius.",
-         ("scimap_analyze", {"tool": "interaction", "params": {}, "views": [], "role": "check"})),
+         ("scimap_analyze", {"tool": "interaction", "params": {"radius": 60}, "views": [], "role": "check"})),
         ("Last, the mixtures of cells that recur.",
          ("scimap_analyze", {"tool": "neighborhoods", "params": {"n": 5}, "views": ["enrichment"]})),
     ]
@@ -176,7 +176,13 @@ def main(argv=None):
             from plexora.plugins.scimap.tests import demo_cohort
 
             notebook_id = demo_cohort.notebook(root)
-    gateway = FakeGateway(Brain(), credits_micro=int(given.credits * credits.CREDIT_MICRO), markup=2.0)
+    brain = Brain()
+
+    def answer(packet, body):
+        # Refused like the real gateway once nothing is left.
+        return brain(packet, body) if gateway.credits > 0 else (402, "insufficient_credits")
+
+    gateway = FakeGateway(answer, credits_micro=int(given.credits * credits.CREDIT_MICRO), markup=2.0)
     gateway.__enter__()
     assistant.set_gateway(lambda: client(gateway))
     if given.state:

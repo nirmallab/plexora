@@ -1,0 +1,934 @@
+// Biocognia Intelligence in the notebook: the message box under the steps, and
+// the conversation between them.
+//
+// The box belongs to the notebook, not to the assistant alone: "/" and "+" add
+// a step or a question with no licence and no credit, and words the assistant
+// cannot answer now are matched against the analyses instead. What is said
+// stands between the steps it is about (scimapTalk.js decides where); what is
+// done is an ordinary step, marked with who added it.
+//
+// The page follows a running answer with a held request
+// (`/assistant/events`), and a step it announces with the notebook's own
+// view, as a step run by hand is followed. Nothing is asked of the server
+// while nothing runs.
+window.ScimapAssistant = (function () {
+    "use strict";
+    const { h, icon, button, iconButton, n } = window.ScimapDom;
+    const Talk = window.ScimapTalk;
+
+    const HIDDEN = "plexora:scimap-assistant-hidden";
+    const LOW_SAID = "plexora:scimap-assistant-low";
+    const MODES = [
+        ["auto", "Automatic", "Auto", "Runs what can be undone. Asks before anything else."],
+        ["cowork", "Co-working", "Co-work", "Runs routine steps. Asks what to compare and what counts as one sample."],
+        ["manual", "Manual", "Manual", "Reads results. Asks before every step."],
+        ["plan", "Plan Mode", "Plan", "Writes the whole plan first and runs it once you agree."],
+    ];
+
+    function hidden() {
+        try { return window.localStorage.getItem(HIDDEN) === "1"; } catch (err) { return false; }
+    }
+
+    function setHidden(on) {
+        try {
+            if (on) window.localStorage.setItem(HIDDEN, "1");
+            else window.localStorage.removeItem(HIDDEN);
+        } catch (err) { /* this visit only */ }
+    }
+
+    class Assistant {
+        constructor(ws) {
+            this.ws = ws;
+            this.talk = Talk.blank();
+            this.nodes = new Map();
+            this.open = new Set();     // folded lines and check groups opened
+            this.state = null;         // GET /assistant
+            this.credits = null;
+            this.running = false;
+            this.pending = [];
+            this.queued = null;
+            this.pointed = undefined;  // the step the next message is about: undefined follows the selected step
+            this.poll = 0;
+            this.build();
+            this.onFocus = () => this.returned();
+            window.addEventListener("focus", this.onFocus);
+        }
+
+        get api() { return window.ScimapApi.assistant; }
+        get id() { return this.ws.notebookId; }
+        cells() { return (this.ws.view && this.ws.view.notebook.cells) || []; }
+        cell(id) { return this.cells().find((c) => c.id === id) || null; }
+        number(id) { return this.cells().findIndex((c) => c.id === id) + 1; }
+        usable() { return Boolean(this.state && this.state.available); }
+        canSend() { return !this.credits || this.credits.can_send; }
+
+        destroy() {
+            this.gone = true;
+            this.poll += 1;
+            clearInterval(this.clock);
+            clearTimeout(this.chase);
+            if (this.grown) this.grown.disconnect();
+            window.removeEventListener("focus", this.onFocus);
+            this.dock.remove();
+            this.nodes.forEach((v) => v.node.remove());
+        }
+
+        // -- what the page opens with ----------------------------------------------------
+
+        async load() {
+            try {
+                this.state = await this.api.state(this.id);
+            } catch (err) {
+                this.state = { available: false };
+            }
+            if (this.gone) return;
+            // A Plexora that cannot hold a conversation (the website, an install without its AI parts) keeps
+            // the notebook as it was.
+            this.dock.hidden = false;
+            this.dock.classList.toggle("is-plain", !this.usable());
+            this.paintBox();
+            if (!this.usable()) return;
+            this.readCredits();
+            if (this.state.current) this.follow(this.state.current);
+        }
+
+        async readCredits(refresh) {
+            try {
+                const said = await this.api.credits(this.id, refresh);
+                if (this.gone) return;
+                this.credits = said.credits;
+            } catch (err) {
+                return;
+            }
+            this.paintRing();
+            this.paintBox();
+            this.paintNotice();
+            this.paintEntries();
+        }
+
+        /** Back on the page: credits bought in another tab show at once, and a paused answer can go on. */
+        returned() {
+            if (!this.usable() || this.running) return;
+            const paused = this.lastTurn() && this.lastTurn().state === "paused";
+            if (paused || !this.canSend() || (this.credits && this.credits.state === "low")) this.readCredits(true);
+        }
+
+        lastTurn() { return this.talk.turns[this.talk.turns.length - 1] || null; }
+
+        // -- following a conversation --------------------------------------------------------
+
+        /** Show `conversation` and follow it while it runs. */
+        async follow(conversation, from) {
+            const mine = this.poll += 1;
+            if (conversation !== this.conversation || from === undefined) {
+                this.talk = Talk.blank();
+                this.after = 0;
+            }
+            if (from !== undefined && conversation === this.conversation) this.after = Math.min(this.after || 0, from);
+            this.conversation = conversation;
+            let failures = 0;
+            let first = true;
+            while (!this.gone && this.poll === mine && this.conversation === conversation) {
+                let said;
+                try {
+                    said = await this.api.events(this.id, conversation, this.after, first ? 0 : 12);
+                    failures = 0;
+                } catch (err) {
+                    failures += 1;
+                    if (failures > 5 || (err.status && err.status < 500)) { this.setRunning(false); return; }
+                    await new Promise((done) => setTimeout(done, 800 * failures));
+                    continue;
+                }
+                if (this.gone || this.poll !== mine) return;
+                this.heard(said, first);
+                first = false;
+                if (!said.running && !said.events.length) return;
+                // A server that cannot hold a request (one worker) is asked at a walking pace instead.
+                if (said.running && !said.events.length) await new Promise((done) => setTimeout(done, 250));
+            }
+        }
+
+        heard(said, first) {
+            this.after = said.after;
+            this.pending = said.pending || [];
+            const before = JSON.stringify(this.shape());
+            Talk.reduce(this.talk, said.events);
+            const steps = !first && said.events.some((e) => e.event === "step" || e.event === "decided");
+            const was = this.running;
+            this.setRunning(said.running);
+            if (steps) this.readSteps();
+            if (JSON.stringify(this.shape()) !== before) this.paintEntries();
+            else this.paintLive();
+            if (was && !said.running) this.finished();
+            this.keepInView();
+        }
+
+        /** What of the conversation is laid out: when it stays the same, only the words being written move. */
+        shape() {
+            return this.talk.turns.map((t) => [t.n, t.state, t.decided, t.last, t.cells.length, t.items.map((i) => [i.kind, i.after, i.live, i.status,
+                i.calls && i.calls.map((c) => c.ok), i.cites, i.live ? null : (i.text || "").length])]);
+        }
+
+        async readSteps() {
+            if (this.reading) { this.readAgain = true; return; }
+            this.reading = true;
+            try {
+                const answer = await window.ScimapApi.view(this.id);
+                if (!this.gone) this.ws.apply(answer.view);
+            } catch (err) { /* the page's own poll reads it */ }
+            this.reading = false;
+            if (this.readAgain) { this.readAgain = false; this.readSteps(); }
+        }
+
+        finished() {
+            this.readCredits();
+            this.readSteps();
+            // Its last figures are still being drawn: the answer under them stays in view until they are.
+            clearTimeout(this.chase);
+            this.chase = setTimeout(() => { this.chasing = false; }, 6000);
+            if (window.ScimapQuestions && this.ws.questions) this.ws.questions.changed();
+            if (this.queued) {
+                const next = this.queued;
+                this.queued = null;
+                this.send(next);
+            }
+        }
+
+        setRunning(on) {
+            if (this.running === Boolean(on)) { if (on) this.paintStatus(); return; }
+            this.running = Boolean(on);
+            this.box.classList.toggle("is-running", this.running);
+            clearInterval(this.clock);
+            if (this.running) {
+                this.since = this.since || Date.now();
+                this.clock = setInterval(() => this.paintStatus(), 1000);
+            } else this.since = null;
+            this.paintBox();
+            this.paintStatus();
+        }
+
+        // -- sending ------------------------------------------------------------------------
+
+        async send(given, options) {
+            const o = options || {};
+            const text = String(given || "").trim();
+            if (!text || this.sending) return;
+            if (this.running) {
+                // Said while it works: it goes next, as one more message.
+                this.queued = this.queued ? this.queued + "\n" + text : text;
+                this.input.value = "";
+                this.grow();
+                this.paintStatus();
+                return;
+            }
+            if (!this.usable() || !this.canSend()) {
+                if (this.usable()) await this.readCredits(true);
+                if (!this.usable() || !this.canSend()) { this.instead(text); return; }
+            }
+            this.sending = true;
+            this.paintBox();
+            const cells = this.cells();
+            const about = o.about !== undefined ? o.about : this.about();
+            try {
+                await this.ws.flush();
+                if (this.ws.questions && this.ws.questions.mode !== "steps") this.ws.questions.show("steps");
+                const sent = await this.api.message(this.id, { text, after: cells.length ? cells[cells.length - 1].id : null,
+                    about: about || null, conversation: this.conversation || null, origin: o.origin || null });
+                if (!o.origin) { this.input.value = ""; this.grow(); }
+                this.pointed = undefined;
+                this.suggested = null;
+                this.sticky = true;
+                this.chasing = true;
+                this.sending = false;
+                this.setRunning(true);
+                this.follow(sent.conversation, sent.conversation === this.conversation ? sent.after : undefined);
+            } catch (err) {
+                this.sending = false;
+                if (err.code === "no_credit") {
+                    this.credits = err.body.credits || this.credits;
+                    this.paintRing();
+                    this.instead(text);
+                } else this.ws.refusal(err);
+            }
+            this.paintBox();
+        }
+
+        /** The assistant cannot answer now: the analyses the words name, which run without it. */
+        async instead(text) {
+            this.suggested = { text, found: null };
+            this.paintNotice();
+            try {
+                const said = await window.ScimapApi.findTools(text, 4);
+                this.suggested = { text, found: said.found.filter((f) => f.tool === "function" || this.ws.tools[f.tool]) };
+            } catch (err) {
+                this.suggested = { text, found: [] };
+            }
+            this.paintNotice();
+        }
+
+        stop() {
+            if (!this.conversation) return;
+            this.stopping = true;
+            this.paintStatus();
+            this.api.stop(this.id, this.conversation).catch((err) => this.ws.refusal(err)).then(() => { this.stopping = false; });
+        }
+
+        async configure(fields) {
+            try {
+                const said = await this.api.configure(this.id, fields);
+                this.state.settings = said.settings;
+            } catch (err) { this.ws.refusal(err); }
+            this.paintBox();
+        }
+
+        async choose(conversation) {
+            this.poll += 1;
+            this.setRunning(false);
+            this.conversation = conversation || null;
+            this.talk = Talk.blank();
+            this.after = 0;
+            this.paintEntries();
+            try {
+                await this.api.choose(this.id, conversation || null);
+            } catch (err) { this.ws.refusal(err); return; }
+            this.state.current = conversation || null;
+            if (conversation) this.follow(conversation);
+            else this.input.focus();
+        }
+
+        async decide(turn, keep) {
+            try {
+                const said = await this.api.turn(this.id, this.conversation, turn.n, keep);
+                turn.decided = keep ? "kept" : "discarded";
+                if (said.view) this.ws.apply(said.view);
+                if (!keep) this.ws.toast(said.cells.length + (said.cells.length === 1 ? " step" : " steps") + " discarded. The notebook menu restores them.");
+            } catch (err) { this.ws.refusal(err); }
+            this.paintEntries();
+        }
+
+        async answer(item, yes) {
+            item.status = yes ? "approved" : "denied";
+            this.paintEntries();
+            try {
+                await this.api.approve(this.id, this.conversation, item.approval, yes);
+            } catch (err) {
+                item.status = "pending";
+                this.paintEntries();
+                this.ws.refusal(err);
+            }
+        }
+
+        // -- the conversation between the steps -------------------------------------------------
+
+        /** Before the column's steps are placed: what stands where. */
+        begin() {
+            const ids = this.cells().map((c) => c.id);
+            this.plan = new Map();
+            if (!hidden()) {
+                Talk.placed(this.talk, ids).forEach((p) => {
+                    const at = p.after || "";
+                    if (!this.plan.has(at)) this.plan.set(at, []);
+                    this.plan.get(at).push(p);
+                });
+            }
+            this.groups = new Map();
+            Talk.checks(this.cells()).forEach((g) => g.cells.forEach((id) => this.groups.set(id, g)));
+            this.used = new Set();
+        }
+
+        /** Before `cell`'s node: the line of a run of checks. Returns the last node placed. */
+        before(cell, anchor) {
+            const g = this.groups.get(cell.id);
+            if (!g || g.cells[0] !== cell.id) return anchor;
+            const cells = g.cells.map((id) => this.cell(id)).filter(Boolean);
+            const busy = cells.filter((c) => c.state === "running" || c.state === "queued").length;
+            const bad = cells.filter((c) => c.state === "failed").length;
+            const open = this.open.has("checks:" + g.key);
+            return this.put("checks:" + g.key, JSON.stringify([open, cells.length, busy, bad]), () =>
+                h("button.sm-as-checks", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle("checks:" + g.key) },
+                    icon(open ? "chevD" : "chevR", "xs"), h("strong", null, "Checks"),
+                    h("span", null, cells.length + (cells.length === 1 ? " step" : " steps")
+                        + (busy ? " · running" : bad ? " · " + bad + " did not run" : ""))), anchor);
+        }
+
+        /** Whether `cell` is a check folded away. */
+        tucked(cell) {
+            const g = this.groups && this.groups.get(cell.id);
+            return Boolean(g && !this.open.has("checks:" + g.key));
+        }
+
+        /** Whether anything was said after `id`. */
+        follows(id) { return Boolean(this.plan && (this.plan.get(id) || []).length); }
+
+        /** After `id`'s node ("" for the top): what was said there. */
+        place(id, anchor) {
+            (this.plan.get(id) || []).forEach((p) => {
+                const said = this.entry(p);
+                if (said) anchor = this.put(p.key, said.sig, said.draw, anchor);
+            });
+            return anchor;
+        }
+
+        put(key, sig, draw, anchor) {
+            let held = this.nodes.get(key);
+            if (!held || held.sig !== sig) {
+                const node = draw();
+                if (held) held.node.replaceWith(node);
+                held = { sig, node };
+                this.nodes.set(key, held);
+            }
+            this.used.add(key);
+            if (anchor.nextSibling !== held.node) anchor.after(held.node);
+            return held.node;
+        }
+
+        done() {
+            for (const [key, held] of this.nodes) {
+                if (!this.used.has(key)) { held.node.remove(); this.nodes.delete(key); }
+            }
+        }
+
+        paintEntries() {
+            if (this.gone || !this.ws.column) return;
+            this.ws.paintColumn();
+            this.paintStatus();
+        }
+
+        toggle(key) {
+            if (this.open.has(key)) this.open.delete(key);
+            else this.open.add(key);
+            this.paintEntries();
+        }
+
+        /** Words arriving: the paragraph being written is drawn again alone. */
+        paintLive() {
+            const turn = this.lastTurn();
+            const item = turn && turn.items[turn.items.length - 1];
+            if (!item || item.kind !== "text") return;
+            const held = this.nodes.get(turn.n + ":" + item.id);
+            if (!held) return;
+            held.node.replaceChildren(...this.prose(item));
+        }
+
+        entry(p) {
+            const { turn, item } = p;
+            if (p.kind === "asked") {
+                if (turn.origin === "continue") return null;
+                const about = turn.about && this.cell(turn.about) && turn.about !== turn.after ? turn.about : null;
+                return { sig: JSON.stringify([turn.text, about && this.number(about)]), draw: () => h("div.sm-as-asked", { "data-turn": turn.n },
+                    about ? this.stepLink(about, "sm-as-about") : null, h("div.sm-as-bubble", null, turn.text)) };
+            }
+            if (p.kind === "text") {
+                return { sig: JSON.stringify([item.live ? "live" : item.text, this.citeKey(item)]),
+                    draw: () => h("div.sm-as-text", { "aria-live": item.live ? "polite" : null }, this.prose(item)) };
+            }
+            if (p.kind === "used") {
+                const cells = item.cells.filter((id) => this.cell(id));
+                return { sig: JSON.stringify(cells.map((id) => this.number(id))), draw: () => h("p.sm-as-used", null,
+                    cells.length ? "Used " : "Used a step that was removed.",
+                    cells.map((id, k) => [k ? " " : "", this.stepLink(id, "sm-as-cite")])) };
+            }
+            if (p.kind === "work") {
+                const key = "work:" + p.key;
+                const open = this.open.has(key);
+                return { sig: JSON.stringify([open, item.calls]), draw: () => h("div.sm-as-work", null,
+                    h("button.sm-as-fold", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle(key) },
+                        icon(open ? "chevD" : "chevR", "xs"), h("span", null, Talk.workWords(item))),
+                    open ? h("ul.sm-as-calls", null, item.calls.filter((c) => !c.step || c.ok === false).map((c) => h("li", { class: c.ok === false ? "is-bad" : null },
+                        c.purpose || Talk.words(c.tool), c.why ? h("span", null, " · " + c.why) : null))) : null) };
+            }
+            if (p.kind === "approval") return this.approval(p, item);
+            if (p.kind === "paused") return this.paused(p, item);
+            if (p.kind === "limit") {
+                return { sig: JSON.stringify([item.text, p.last, this.running]), draw: () => h("div.sm-as-line", null,
+                    h("span", null, "Reached the limit of " + item.text + " for one message."),
+                    p.last && !this.running ? button("Continue", { class: "sm-btn-sm", onclick: () => this.goOn() }) : null) };
+            }
+            if (p.kind === "error") {
+                return { sig: item.text + p.last, draw: () => h("div.sm-as-line.is-bad", { role: "alert" }, h("span", null, item.text),
+                    p.last ? button("Try again", { class: "sm-btn-sm", onclick: () => this.goOn("Try that again.") }) : null) };
+            }
+            if (p.kind === "note") return { sig: item.text, draw: () => h("div.sm-as-line", null, h("span", null, item.text)) };
+            if (p.kind === "end") return this.ending(p);
+            return null;
+        }
+
+        approval(p, item) {
+            const args = item.args || {};
+            const tool = this.ws.tools[args.tool];
+            const name = tool ? tool.name : Talk.words(item.tool);
+            const params = Object.entries(args.params || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) =>
+                k.replace(/_/g, " ") + " " + (typeof v === "object" ? JSON.stringify(v) : v)).slice(0, 4).join(" · ");
+            const between = args.between ? "Compared by " + args.between.by + (args.between.replicate ? ", one sample is one " + args.between.replicate : "") : "";
+            const live = item.status === "pending" && this.pending.some((a) => a.approval_id === item.approval);
+            return { sig: JSON.stringify([item.status, live]), draw: () => (item.status === "pending" && (live || this.running)
+                ? h("section.sm-as-card", { role: "group", "aria-label": "Run " + name + "?" },
+                    h("div.sm-as-card-head", null, h("strong", null, "Run " + name + "?"), h("span.sm-as-wait", null, "Waiting for you")),
+                    params || between ? h("p", null, [params, between].filter(Boolean).join(". ")) : null,
+                    h("div.sm-as-actions", null, button("Run", { kind: "primary", onclick: () => this.answer(item, true) }),
+                        button("Skip", { onclick: () => this.answer(item, false) })))
+                : h("div.sm-as-line", null, h("span", null, (item.status === "approved" ? "You agreed to " : "Not run: ") + name + "."))) };
+        }
+
+        paused(p, item) {
+            const c = this.credits || {};
+            const ready = this.canSend();
+            const money = !item.reason || c.state !== "ok" || /credit|payment|limit|ai_|licen/.test(item.reason);
+            const text = !p.last ? "Paused here." : ready ? "Paused here. The steps above are kept and it can go on."
+                : "Paused. " + (c.message || item.text) + (p.turn.cells.length ? " The " + (p.turn.cells.length === 1 ? "step" : p.turn.cells.length + " steps")
+                    + " above are kept." : "");
+            return { sig: JSON.stringify([text, ready, p.last, this.running]), draw: () => h("section.sm-as-card", null,
+                h("p", null, text),
+                p.last && !this.running ? h("div.sm-as-actions", null,
+                    button("Continue", { kind: ready ? "primary" : null, disabled: !ready, onclick: () => this.goOn() }),
+                    !ready && c.action && money ? this.link(c.action) : null,
+                    ready ? null : button("Check again", { kind: "quiet", onclick: () => this.readCredits(true) })) : null) };
+        }
+
+        /** Under a finished answer: keep or discard what it added, when that was more than a step or two. */
+        ending(p) {
+            const turn = p.turn;
+            const cells = turn.cells.filter((id) => this.cell(id));
+            if (turn.decided === "discarded" && !cells.length) {
+                return { sig: "discarded", draw: () => h("p.sm-as-used", null, turn.cells.length + " steps discarded.") };
+            }
+            if (!p.last || turn.decided || cells.length < 2 || this.running) return null;
+            return { sig: String(cells.length), draw: () => h("div.sm-as-line.is-end", null,
+                h("span", null, "Added " + cells.length + " steps."),
+                button("Keep", { class: "sm-btn-sm", onclick: () => this.decide(turn, true) }),
+                button("Discard", { kind: "quiet", class: "sm-btn-sm", onclick: () => this.decide(turn, false) })) };
+        }
+
+        goOn(text) {
+            this.send(text || "Continue where you stopped.", { origin: "continue", about: null });
+        }
+
+        citeKey(item) {
+            return item.cites ? Object.values(item.cites).map((id) => this.number(id)) : null;
+        }
+
+        /** An answer's words as nodes; `[step 4]` leads to that step, numbered as it is now. */
+        prose(item) {
+            const part = (x) => {
+                if (x.t === "b") return h("strong", null, x.s);
+                if (x.t === "i") return h("em", null, x.s);
+                if (x.t === "code") return h("code", null, x.s);
+                if (x.t === "step") {
+                    const id = item.cites && item.cites[x.s];
+                    if (id && this.cell(id)) return this.stepLink(id, "sm-as-cite", true);
+                    return h("span.sm-as-cite.is-gone", { "data-tooltip": id ? "This step was removed" : null }, "step " + x.s);
+                }
+                return x.s;
+            };
+            const parts = (list) => list.map(part);
+            const nodes = Talk.blocks(item.text).map((b) => {
+                if (b.kind === "ul" || b.kind === "ol") return h(b.kind, null, b.items.map((i) => h("li", null, parts(i))));
+                if (b.kind === "h") return h("p.sm-as-h", null, h("strong", null, parts(b.parts)));
+                if (b.kind === "pre") return h("pre", null, b.text);
+                if (b.kind === "table") {
+                    return h("div.sm-as-table", null, h("table", null, h("thead", null, h("tr", null, b.head.map((c) => h("th", null, parts(c))))),
+                        h("tbody", null, b.rows.map((r) => h("tr", null, r.map((c) => h("td", null, parts(c))))))));
+                }
+                return h("p", null, parts(b.parts));
+            });
+            return nodes;
+        }
+
+        stepName(id) {
+            const cell = this.cell(id);
+            if (!cell) return "";
+            const fn = cell.function && cell.function.name;
+            return fn || (this.ws.tools[cell.tool] || { name: cell.tool }).name;
+        }
+
+        stepLink(id, cls, short) {
+            const num = String(this.number(id)).padStart(2, "0");
+            const name = this.stepName(id);
+            return h("button." + cls, { type: "button", "aria-label": "Go to step " + num + ", " + name, "data-tooltip": short ? name : null,
+                onclick: () => this.goTo(id) }, short ? "step " + this.number(id) : num + " " + name);
+        }
+
+        goTo(id) {
+            const g = this.groups && this.groups.get(id);
+            if (g && !this.open.has("checks:" + g.key)) this.toggle("checks:" + g.key);
+            this.ws.ctx().goStep(id);
+        }
+
+        /** The mark on a step the assistant added: back to the message it was added for. */
+        async goToTurn(by) {
+            if (by.conversation && by.conversation !== this.conversation) {
+                if (!((this.state && this.state.conversations) || []).some((c) => c.id === by.conversation)) {
+                    try { this.state = await this.api.state(this.id); } catch (err) { return; }
+                }
+                if (!((this.state || {}).conversations || []).some((c) => c.id === by.conversation)) {
+                    this.ws.toast("That conversation was deleted.");
+                    return;
+                }
+                await this.choose(by.conversation);
+                await new Promise((done) => setTimeout(done, 400));
+            }
+            const held = this.nodes.get(by.turn + ":asked");
+            if (held) held.node.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+
+        /** Follow the end of the notebook while it answers, unless the person scrolled away from it. */
+        keepInView() {
+            const main = this.ws.main;
+            if (!main || !this.sticky || !this.chasing) return;
+            requestAnimationFrame(() => { if (this.sticky && this.chasing) main.scrollTop = main.scrollHeight; });
+        }
+
+        // -- the message box -----------------------------------------------------------------
+
+        build() {
+            this.notice = h("div.sm-as-notice", { hidden: true, role: "status" });
+            this.status = h("div.sm-as-status", { hidden: true, role: "status" });
+            this.input = h("textarea", { rows: "1", "aria-label": "Message", maxlength: "8000",
+                oninput: () => { this.grow(); this.paintSend(); if (this.suggested && !this.input.value.trim()) { this.suggested = null; this.paintNotice(); } },
+                onkeydown: (e) => this.typed(e) });
+            this.addButton = iconButton("plus", "Add", (e) => this.addMenu(e.currentTarget));
+            this.slash = iconButton("slash", "Add a step  /", (e) => this.steps(e.currentTarget));
+            this.chip = h("span.sm-as-chip");
+            this.ring = h("button.sm-as-ring", { type: "button", "aria-haspopup": "dialog", onclick: (e) => this.creditCard(e.currentTarget),
+                html: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle class="sm-as-ring-track" cx="9" cy="9" r="7"/>'
+                    + '<circle class="sm-as-ring-fill" cx="9" cy="9" r="7" pathLength="100"/></svg>' });
+            this.ring.hidden = true;
+            this.mode = h("button.sm-as-mode", { type: "button", "aria-haspopup": "menu", onclick: (e) => this.modeMenu(e.currentTarget) });
+            this.go = h("button.sm-as-send", { type: "button", onclick: () => (this.running && !this.input.value.trim() ? this.stop() : this.send(this.input.value)) });
+            this.box = h("div.sm-as-box", { onclick: (e) => { if (e.target === e.currentTarget || e.target.classList.contains("sm-as-row")) this.input.focus(); } },
+                this.input, h("div.sm-as-row", null, this.addButton, this.slash, this.chip, h("span.sm-spacer"), this.ring, this.mode, this.go));
+            this.foot = h("p.sm-as-foot", { hidden: true });
+            this.dock = h("div.sm-as-dock", { hidden: true, role: "region", "aria-label": "Ask or add" },
+                h("div.sm-as-inner", null, this.notice, this.status, this.box, this.foot));
+        }
+
+        mount(main) {
+            main.classList.add("has-dock");
+            main.append(this.dock);
+            if (!this.onScroll) {
+                // Only a hand on the page lets go of the end; the page's own moves (a figure drawing above) do not.
+                this.onHand = () => { this.hand = Date.now(); };
+                this.onScroll = () => {
+                    const m = this.ws.main;
+                    if (m.scrollHeight - m.scrollTop - m.clientHeight < 80) this.sticky = true;
+                    else if (Date.now() - (this.hand || 0) < 600) this.sticky = false;
+                };
+            }
+            main.addEventListener("scroll", this.onScroll, { passive: true });
+            ["wheel", "touchmove", "pointerdown", "keydown"].forEach((kind) => main.addEventListener(kind, this.onHand, { passive: true }));
+            if (this.grown) this.grown.disconnect();
+            if (typeof ResizeObserver === "function") {
+                this.grown = new ResizeObserver(() => this.keepInView());
+                this.grown.observe(this.ws.column);
+            }
+            this.paintBox();
+        }
+
+        typed(e) {
+            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+                e.preventDefault();
+                e.stopPropagation();
+                this.send(this.input.value);
+            } else if (e.key === "/" && !this.input.value) {
+                e.preventDefault();
+                this.steps(this.slash);
+            } else if (e.key === "Escape") {
+                this.input.blur();
+            }
+        }
+
+        grow() {
+            this.input.style.height = "auto";
+            this.input.style.height = Math.min(180, this.input.scrollHeight) + "px";
+        }
+
+        /** The step the next message is about: the one selected, unless the person let go of it. */
+        about() {
+            if (this.pointed !== undefined) return this.pointed;
+            const id = this.ws.selectedId;
+            return id && this.cell(id) && this.cell(id).tool !== "prepare" ? id : null;
+        }
+
+        /** The selection moved: the box is about that step again. */
+        pointedAt() {
+            this.pointed = undefined;
+            this.paintChip();
+        }
+
+        paintChip() {
+            if (!this.ws.view) return;
+            const view = this.ws.questions ? this.ws.questions.mode : "steps";
+            const id = view === "steps" ? this.about() : null;
+            this.chip.className = "sm-as-chip" + (id ? " is-step" : "");
+            const name = id ? String(this.number(id)).padStart(2, "0") + " " + this.stepName(id)
+                : view === "questions" ? "Questions" : view === "map" ? "Map" : this.ws.view.notebook.context.name;
+            this.chip.setAttribute("data-tooltip", id ? "The message is about this step" : "The message is about the whole notebook");
+            this.chip.replaceChildren(h("span.sm-as-chip-dot", { "aria-hidden": "true" }), h("span.sm-as-chip-name", null, name),
+                ...(id ? [h("button.sm-as-chip-x", { type: "button", "aria-label": "Ask about the whole notebook instead",
+                    onclick: () => { this.pointed = null; this.paintChip(); } }, icon("x", "xs"))] : []));
+        }
+
+        paintBox() {
+            const settings = (this.state && this.state.settings) || { mode: "cowork" };
+            const mode = MODES.find((m) => m[0] === settings.mode) || MODES[1];
+            this.mode.hidden = !this.usable() || Boolean(this.credits && ["never", "no_access"].includes(this.credits.state));
+            this.mode.replaceChildren(icon("modes", "sm"), h("span", null, mode[2]));
+            this.mode.setAttribute("aria-label", "How much it does by itself: " + mode[1]);
+            this.mode.setAttribute("data-tooltip", mode[3]);
+            this.input.placeholder = this.running ? "Add something while it works"
+                : !this.usable() || !this.canSend() ? "Name an analysis to add it" : "Ask about this notebook, or add a step";
+            this.foot.hidden = !this.talk.turns.length;
+            this.foot.textContent = (this.state && this.state.disclosure) || "";
+            this.paintChip();
+            this.paintSend();
+            this.paintRing();
+            this.paintNotice();
+        }
+
+        paintSend() {
+            const stop = this.running && !this.input.value.trim();
+            const label = stop ? "Stop" : this.usable() && this.canSend() ? "Send" : "Find an analysis";
+            this.go.setAttribute("aria-label", label);
+            this.go.setAttribute("data-tooltip", label);
+            this.go.disabled = this.sending || (!stop && !this.input.value.trim());
+            this.go.replaceChildren(icon(stop ? "stop" : this.usable() && this.canSend() ? "send" : "search", "sm"));
+        }
+
+        /** While it works: what it is doing, for how long, and what was typed meanwhile. */
+        paintStatus() {
+            const turn = this.lastTurn();
+            this.status.hidden = !this.running;
+            this.box.classList.toggle("has-status", this.running);
+            if (!this.running) return;
+            const waiting = turn && turn.items.some((i) => i.kind === "approval" && i.status === "pending");
+            const item = turn && turn.items[turn.items.length - 1];
+            const open = item && item.kind === "work" ? item.calls.find((c) => c.ok === null && !c.step) : null;
+            const doing = this.stopping ? "Stopping…" : waiting ? "Waiting for you"
+                : turn && turn.doing && this.cell(turn.doing) ? "Running " + this.stepName(turn.doing)
+                    : open ? Talk.words(open.tool).replace(/^./, (c) => c.toUpperCase()).replace(/^Read /, "Reading ").replace(/^Looked /, "Looking ")
+                        .replace(/^Searched /, "Searching ").replace(/^Ran /, "Running ").replace(/^Wrote /, "Writing ").replace(/^Changed /, "Changing ")
+                        : item && item.live ? "Writing" : "Thinking";
+            const seconds = Math.round((Date.now() - (this.since || Date.now())) / 1000);
+            const made = turn ? turn.cells.length : 0;
+            const limits = ((this.state || {}).settings || {}).limits || {};
+            const parts = [h("span.sm-as-doing", null, h("span.sm-as-pulse", { "aria-hidden": "true" }), doing)];
+            if (made) parts.push(h("span", null, made + (limits.steps ? " of " + limits.steps : "") + " steps"));
+            if (seconds > 4) parts.push(h("span", null, window.ScimapDom.clock(seconds)));
+            if (this.queued) {
+                parts.push(h("span.sm-as-queued", null, "Next: " + this.queued), iconButton("x", "Take it back", () => {
+                    this.input.value = this.queued;
+                    this.queued = null;
+                    this.grow();
+                    this.paintStatus();
+                    this.paintSend();
+                }));
+            }
+            this.status.replaceChildren(...parts);
+        }
+
+        // -- credits ------------------------------------------------------------------------
+
+        paintRing() {
+            const c = this.credits;
+            const tone = !c ? "" : c.state === "low" ? "is-low" : c.can_send || c.state === "never" ? "" : "is-out";
+            this.ring.hidden = !c || !this.usable() || c.state === "no_access" || c.state === "off" || c.state === "unavailable";
+            this.ring.className = "sm-as-ring " + tone;
+            const share = c && typeof c.share === "number" ? c.share : 0;
+            const fill = this.ring.querySelector(".sm-as-ring-fill");
+            // A sliver stays visible for as long as there is any credit.
+            fill.style.strokeDasharray = (c && c.credits ? Math.max(4, share * 100) : 0) + " 100";
+            const label = !c || c.credits === undefined ? "AI credits" : n(c.credits) + " AI credits left";
+            this.ring.setAttribute("aria-label", label);
+            this.ring.setAttribute("data-tooltip", label);
+        }
+
+        creditCard(anchor) {
+            const c = this.credits || {};
+            const days = c.days || [];
+            const top = Math.max(1, ...days.map((d) => d.credits));
+            const card = h("div.sm-as-credits", { role: "dialog", "aria-label": "AI credits" },
+                h("div.sm-as-credits-head", null, h("strong", null, c.credits === undefined ? "AI credits" : n(c.credits) + " credits left"),
+                    c.questions ? h("span", null, "about " + n(c.questions) + (c.questions === 1 ? " question" : " questions")) : null),
+                c.message ? h("p", null, c.message) : null,
+                c.used !== undefined && c.state !== "never" ? h("div.sm-as-credits-bar", { role: "img", "aria-label": Math.round((c.share || 0) * 100) + "% left" },
+                    h("span", { style: { width: Math.round((c.share || 0) * 100) + "%" } })) : null,
+                days.length > 1 ? h("div.sm-as-credits-days", { role: "img", "aria-label": "Credits used by day" },
+                    days.slice(-30).map((d) => h("span", { style: { height: Math.max(6, d.credits / top * 100) + "%" }, "data-tooltip": d.day + ": " + n(d.credits) }))) : null,
+                c.used !== undefined && c.state !== "never" ? h("p.sm-as-credits-used", null, n(c.used) + " used in the last " + (c.days_counted || 30) + " days") : null,
+                (c.recent || []).length ? h("ul", null, h("li.sm-as-credits-label", null, "In this notebook"),
+                    c.recent.slice(0, 4).map((r) => h("li", null, h("span", null, r.title), h("span", null, n(r.credits))))) : null,
+                h("div.sm-as-credits-foot", null, c.action || c.manage ? this.link(c.action || c.manage) : null,
+                    h("span.sm-spacer"), button("Refresh", { kind: "quiet", class: "sm-btn-sm", onclick: () => {
+                        this.readCredits(true).then(() => { if (card.isConnected) { window.ScimapUi.close(); this.creditCard(anchor); } });
+                    } })));
+            window.ScimapUi.float(anchor, card, { side: "up" });
+        }
+
+        link(action) {
+            return h("a.sm-btn.sm-btn-sm", { href: action.url, target: "_blank", rel: "noopener" }, h("span", null, action.label), icon("external", "xs"));
+        }
+
+        /** Above the box, only when something stands in the way: the reason once asked, the analyses that need no
+         *  assistant, or that credit is nearly gone (once a day). */
+        paintNotice() {
+            const c = this.credits;
+            const parts = [];
+            if (this.suggested) {
+                const s = this.suggested;
+                const why = !this.usable() ? null : c && !c.can_send ? c.message : null;
+                parts.push(h("div.sm-as-notice-text", null, why || "The assistant is not available here.",
+                    c && !c.can_send && c.action ? this.link(c.action) : null,
+                    iconButton("x", "Close", () => { this.suggested = null; this.paintNotice(); })));
+                if (s.found && s.found.length) {
+                    parts.push(h("div.sm-as-notice-steps", null, h("span", null, "You can run these yourself:"),
+                        s.found.slice(0, 3).map((f) => button(f.name, { class: "sm-btn-sm", title: f.purpose, onclick: () => this.addFound(f) }))));
+                } else if (s.found) {
+                    parts.push(h("div.sm-as-notice-steps", null, h("span", null, "No analysis matches those words."),
+                        button("See every analysis", { class: "sm-btn-sm", onclick: () => this.ws.openLibrary() })));
+                }
+            } else if (c && c.state === "low" && !this.lowSaid()) {
+                parts.push(h("div.sm-as-notice-text", null, c.message, c.action ? this.link(c.action) : null,
+                    iconButton("x", "Close", () => { this.sayLow(); this.paintNotice(); })));
+            }
+            this.notice.hidden = !parts.length;
+            this.notice.replaceChildren(...parts);
+        }
+
+        lowSaid() {
+            try { return window.localStorage.getItem(LOW_SAID) === new Date().toDateString(); } catch (err) { return true; }
+        }
+
+        sayLow() {
+            try { window.localStorage.setItem(LOW_SAID, new Date().toDateString()); } catch (err) { this.lowSaid = () => true; }
+        }
+
+        // -- its menus ----------------------------------------------------------------------
+
+        addFound(f) {
+            this.suggested = null;
+            this.input.value = "";
+            this.grow();
+            this.paintBox();
+            if (f.tool === "function") this.ws.addTool("function", { function: f.function }, null, { stage: false });
+            else this.ws.pickTool(f.tool);
+        }
+
+        /** "/": every analysis by name, and SCIMAP Pro's other functions. */
+        steps(anchor) {
+            const a = this.ws.view.availability || {};
+            const items = [];
+            this.ws.catalog.forEach((group) => group.tools.forEach((t) => {
+                if (t.id === "function" || (a[t.id] && a[t.id].enabled === false)) return;
+                if (!items.some((i) => i.value === t.id)) items.push({ value: t.id, label: t.name });
+            }));
+            items.push({ value: "function", label: "SCIMAP Pro function…" });
+            window.ScimapUi.pickList(anchor, { title: "Add a step", noun: "analyses", items, value: null, search: true, plain: true, onChange: (id) => {
+                window.ScimapUi.close();
+                if (id === "function") this.ws.addTool("function", {}, null, { stage: false });
+                else this.ws.pickTool(id);
+            } });
+        }
+
+        addMenu(anchor) {
+            const items = [{ label: "Step…", icon: "plus", onSelect: () => this.steps(this.slash) }];
+            if (this.ws.questions) items.push({ label: "Question…", icon: "question", onSelect: () => this.ws.questions.ask() });
+            if (this.usable()) {
+                items.push({ sep: true }, { label: "New conversation", icon: "pen", disabled: !this.conversation || this.running,
+                    onSelect: () => this.choose(null) });
+                const earlier = (this.state.conversations || []).filter((c) => c.id !== this.conversation).slice(0, 8);
+                if (earlier.length) items.push({ label: "Earlier conversations", heading: true });
+                earlier.forEach((c) => items.push({ label: c.title, icon: "history", disabled: this.running, onSelect: () => this.choose(c.id) }));
+                if (this.conversation) {
+                    items.push({ sep: true }, { label: "Delete this conversation", icon: "trash", danger: true, disabled: this.running,
+                        onSelect: () => this.forget() });
+                }
+                // The list read at the boot misses conversations started since.
+                this.api.state(this.id).then((s) => { this.state = s; }).catch(() => null);
+            }
+            this.ws.menu(anchor, items, { scroll: true });
+        }
+
+        forget() {
+            const cid = this.conversation;
+            this.ws.dialog((close) => [
+                h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Delete this conversation?"))),
+                h("div.sm-dialog-body", null, h("p", null, "Its messages are deleted. The steps it added stay in the notebook.")),
+                h("div.sm-dialog-foot", null, button("Cancel", { onclick: close }), button("Delete", { kind: "danger", onclick: async () => {
+                    close();
+                    try {
+                        const said = await this.api.forget(this.id, cid);
+                        this.state.conversations = said.conversations;
+                    } catch (err) { this.ws.refusal(err); return; }
+                    this.choose(null);
+                } })),
+            ], { alert: true, width: 420 });
+        }
+
+        modeMenu(anchor) {
+            const now = this.state.settings.mode;
+            const item = ([id, label, , what]) => ({ label, icon: id === now ? "check" : null, current: id === now, title: what,
+                onSelect: () => this.configure({ mode: id }) });
+            this.ws.menu(anchor, [{ label: "Before it asks you", heading: true }, ...MODES.slice(0, 3).map(item), { sep: true }, item(MODES[3]),
+                { sep: true }, { label: "Limits and instructions…", onSelect: () => this.settings() }]);
+        }
+
+        /** What one message may use, and what the assistant is always told in this notebook. */
+        settings() {
+            const s = this.state.settings;
+            const ranges = this.state.ranges || {};
+            const inputs = {};
+            const field = (name, label, unit) => {
+                const [low, high] = ranges[name] || [0, 100];
+                inputs[name] = h("input.sm-input.is-number", { type: "number", min: low, max: high, value: String(s.limits[name] || (name === "credits" ? "" : 0)),
+                    placeholder: name === "credits" ? "None" : null, "aria-label": label });
+                return h("label.sm-as-limit", null, h("span", null, label), h("span.sm-as-limit-in", null, inputs[name], unit ? h("span", null, unit) : null));
+            };
+            const words = h("textarea.sm-input.sm-as-words", { rows: "4", maxlength: "4000", "aria-label": "Instructions",
+                placeholder: "One sample is one patient. Batch 3 was stained again." });
+            words.value = s.instructions || "";
+            this.ws.dialog((close) => [
+                h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Limits and instructions"), h("p", null, "For this notebook.")), iconButton("x", "Close", close)),
+                h("div.sm-dialog-body", null, h("strong.sm-as-set-title", null, "One message may use"),
+                    h("div.sm-as-limits", null, field("steps", "Steps"), field("plots", "Open plots"), field("minutes", "Time", "min"), field("credits", "Credits")),
+                    h("strong.sm-as-set-title", null, "Always keep in mind"), words),
+                h("div.sm-dialog-foot", null, button("Cancel", { onclick: close }), button("Save", { kind: "primary", onclick: async () => {
+                    const limits = {};
+                    Object.entries(inputs).forEach(([k, node]) => { limits[k] = Number(node.value) || 0; });
+                    close();
+                    await this.configure({ limits, instructions: words.value });
+                } })),
+            ], { width: 520 });
+        }
+    }
+
+    /** The workspace drew its shell: the assistant that belongs to it, unless the person hid it. */
+    function attach(ws) {
+        if (!ws.assistant) {
+            ws.assistant = new Assistant(ws);
+            ws.assistant.load();
+        }
+        if (!hidden()) ws.assistant.mount(ws.main);
+        return ws.assistant;
+    }
+
+    /** The notebook menu's row: for whoever wants the notebook as it was. */
+    function menuItem(ws) {
+        return { label: hidden() ? "Show the message box" : "Hide the message box", icon: hidden() ? "eye" : "eyeOff", onSelect: () => {
+            setHidden(!hidden());
+            if (hidden()) { ws.main.classList.remove("has-dock"); ws.assistant.dock.remove(); } else ws.assistant.mount(ws.main);
+            ws.paintColumn();
+        } };
+    }
+
+    /** Who added a step, in its head: a way back to the message it was added for. */
+    function mark(cell, ctx) {
+        const by = cell.by;
+        if (!by || by.kind !== "assistant") return null;
+        return h("button.sm-as-mark", { type: "button", "aria-label": "Added by the assistant. Show the message",
+            "data-tooltip": "Added by the assistant. Change, run or delete it like any step.",
+            onclick: (e) => { e.stopPropagation(); if (ctx.ws && ctx.ws.assistant && !hidden()) ctx.ws.assistant.goToTurn(by); } },
+        icon("assistant", "xs"), h("span", null, "Assistant"));
+    }
+
+    return { attach, menuItem, mark, hidden };
+})();

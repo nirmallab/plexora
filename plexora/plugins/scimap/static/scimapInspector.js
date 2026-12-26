@@ -305,9 +305,12 @@ window.ScimapInspector = (function () {
         }
 
         foundSection(items) {
-            if (!items.length) return null;
+            // What the notebook's hypotheses came to leads: each says how it stands and opens its page.
+            const claims = this.ctx.claims ? this.ctx.claims() : [];
+            if (!items.length && !claims.length) return null;
             const go = (id) => (this.ctx.goStep ? this.ctx.goStep(id) : null);
-            return this.sumSection("found", "Found so far", h("ul.sm-insp-found", null, items.map((it) =>
+            return this.sumSection("found", "Found so far", h("ul.sm-insp-found", null, claims.map((c) => h("li", null, h("p.sm-insp-found-text", null, c.text),
+                h("button.sm-insp-found-step", { type: "button", onclick: c.go }, h("span", null, c.word), icon("chevR", "xs")))), items.map((it) =>
                 h("li", null, h("p.sm-insp-found-text", { "data-tooltip": it.text.length > 110 ? it.text : null }, it.text),
                     h("button.sm-insp-found-step", { type: "button", "aria-label": "Go to step " + it.index + ": " + it.name,
                         onclick: () => go(it.cell) }, h("span", null, String(it.index).padStart(2, "0") + " " + it.name),

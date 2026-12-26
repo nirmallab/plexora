@@ -34,12 +34,12 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261226_every8"
+VERSION = "20261226_intel1"
 
 
 def _blueprint():
     from plexora.plugins.scimap.server.routes import scimap_bp
-    from plexora.plugins.scimap.server import assistant_routes, questions_routes  # noqa: F401 -- on the same blueprint
+    from plexora.plugins.scimap.server import assistant_routes, questions_routes, registry_routes  # noqa: F401 -- on the same blueprint
 
     return scimap_bp
 
@@ -163,9 +163,16 @@ PLUGIN = Plugin(
         # The Advanced analysis library: its diagrams, and the cards over the notebook.
         "scimapDiagrams.js",
         "scimapAnalysisLibrary.js",
+        # The message box and the conversation between the steps, the questions the notebook asks and their map,
+        # and the settings of a SCIMAP Pro function run as a step.
+        "scimapTalk.js",
+        "scimapAssistant.js",
+        "scimapQuestions.js",
+        "scimapFunction.js",
         "scimapWorkspace.js",
     ),
-    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css", "scimapRegions.css", "scimapSubsets.css", "scimapQc.css"),
+    styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css", "scimapRegions.css", "scimapSubsets.css", "scimapQc.css",
+            "scimapAssistant.css"),
     # On every viewer page: re-applies the overlay a step put on the image
     # (it persists across the projects of a dataset) and offers the way back
     # to the notebook. Asks the server nothing until a step has been viewed.

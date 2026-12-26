@@ -307,7 +307,7 @@ def test(notebook_id, hypothesis_id, *, by=None, after=None, on_step=None, wait=
     made = []
 
     def heard(cell_id, stage):
-        if stage == "started":
+        if stage in ("started", "reused"):
             made.append(cell_id)
             _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(
                 error=None, ran={"cell": made[0], "answer": made[-1], "at": time.time(),
