@@ -3267,6 +3267,7 @@ window.ScimapEmbed = (function () {
                 this.syncImage();
             } else if (this.tissue && JSON.stringify(spec.overlay) !== JSON.stringify(before.overlay)) {
                 if (((spec.overlay || {}).focus || null) !== ((before.overlay || {}).focus || null)) this.paintColors();
+                this.followAsked();
                 this.paintCellsOnImage();
             }
             if (moved || JSON.stringify(spec.pair || null) !== JSON.stringify(before.pair || null)) this.loadPair();

@@ -171,7 +171,7 @@ window.ScimapFollow = (function () {
             return Array.isArray(v) ? v.includes(now) : now === v;
         });
         (tool.fields || []).forEach((f) => {
-            if (out.length >= (max || 5) || SKIP.has(f.kind) || f.group === "advanced" || f.display || f.show_if_area || f.show_if_several || !shownIf(f)) return;
+            if (out.length >= (max || 5) || SKIP.has(f.kind) || f.group === "advanced" || f.display || f.show_if_area || f.show_if_several || f.show_if_chance || !shownIf(f)) return;
             let v = p[f.name] !== undefined && p[f.name] !== null && p[f.name] !== "" ? p[f.name] : f.default;
             let text = "";
             if (f.kind === "markers") {

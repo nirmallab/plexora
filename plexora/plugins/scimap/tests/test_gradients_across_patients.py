@@ -315,3 +315,16 @@ def test_every_plot_holds_at_hundreds_of_images_and_forty_types(large):
     assert images["figure"]["layout"]["xaxis"]["showticklabels"] is False
     assert [a["text"].split(" ")[0] for a in images["figure"]["layout"]["annotations"]] == ["A", "B", "C"]
     assert gradientfigs.export(spec, "none.h5ad", large, eff, "png")[:4] == b"\x89PNG"
+
+
+def test_structure_offers_the_labels_of_a_column_made_on_a_subset(monkeypatch):
+    """Structure read "Nothing to choose yet" on Passed quality: the page knew the whole data's columns only."""
+    from plexora.plugins.scimap.server import notebooks
+
+    roles = {"ct": "labels"}
+    monkeypatch.setattr(tools, "column_roles", lambda document, work: roles)
+    subset = {"exists": True, "path": None, "markers": ["m"], "images": ["a"], "layers": [], "uns": [], "columns": [
+        {"name": "ct", "kind": "category", "n": 2, "categories": ["Mac", "Tumor"]}]}
+    step = {"id": "c", "tool": "gradients", "params": {}, "run": None, "stale": None}
+    view = notebooks._cell_view(step, {"cells": [step], "context": {}}, subset, roles)  # noqa: SLF001
+    assert view["column_values"] == {"ct": ["Mac", "Tumor"]} and view["choice_defaults"]["source"] == "ct"

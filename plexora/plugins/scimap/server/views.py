@@ -3181,7 +3181,7 @@ def _gradient_overlay(c, o):
 
 CATALOGUE["gradients"] += (_GRADIENT_TISSUE,)
 _add_overlay("gradients", _GRADIENT_TISSUE, "Each cell's distance to the structure, or a marker's values, on the image",
-             extra=_gradient_overlay, defaults={"mask": "centroids"})
+             extra=_gradient_overlay, defaults={"mask": "filled"})
 
 
 FAMILY = {
