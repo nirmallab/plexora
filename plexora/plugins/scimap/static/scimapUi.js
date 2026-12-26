@@ -59,6 +59,9 @@ window.ScimapUi = (function () {
         let left = o.align === "end" ? r.right - width : r.left;
         if (left + width > vw - M) left = r.right - width;
         left = Math.max(M, Math.min(vw - width - M, left));
+        // Choosing rewrites the words beside the control and moves it along its row: the menu stays under the pointer.
+        if (!entry.at || entry.at.width !== width) entry.at = { left, width };
+        left = entry.at.left;
         const below = vh - r.bottom - GAP - M;
         const above = r.top - GAP - M;
         const natural = Math.min(node.scrollHeight, o.maxHeight || 520);
@@ -90,7 +93,7 @@ window.ScimapUi = (function () {
             close(true);
         };
         entry.onScroll = (e) => { if (!node.contains(e.target)) place(entry); };
-        entry.onResize = () => place(entry);
+        entry.onResize = () => { entry.at = null; place(entry); };
         current = entry;
         host().append(node);
         anchor.classList.add("is-open");

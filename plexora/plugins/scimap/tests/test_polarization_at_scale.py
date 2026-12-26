@@ -323,3 +323,13 @@ def test_by_distance_marks_where_toward_turns_to_away():
     fig = {"data": [{"type": "scatter", "mode": "lines", "x": [15, 25], "y": [-0.05, 0.03]}], "layout": {}}
     shapes = figures.restyle(fig, {"fn": "spatialPolarization", "kwargs": {"kind": "distance"}})[0]["layout"]["shapes"]
     assert [(s["y0"], s["y1"], s["yref"]) for s in shapes] == [(0, 0, "y")]
+
+
+def test_a_spatial_pairs_samples_count_the_ones_drawn():
+    from plexora.plugins.scimap.server import figures
+
+    fig = {"data": [{"type": "box", "y": [0.1, None, 0.3]}, {"type": "box", "y": [0.2, float("nan")]}]}
+    note = "33 patients · One value per patient with the pair measured"
+    assert figures._measured_note(note, fig) == note.replace("33 patients", "3 of 33 patients", 1)
+    assert figures._measured_note("3 patients · One", fig) == "3 patients · One"  # everyone has a value
+    assert figures._measured_note("", fig) == "" and figures._measured_note(note, {}) == note
