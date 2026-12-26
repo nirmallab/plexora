@@ -80,7 +80,7 @@ FIELD_ARGS = {
                   "nBins": "bins", "maxDistance": "max_distance", "minCells": "min_cells", "label": "label",
                   "xCoordinate": None, "yCoordinate": None},
     "boundary": {"region": "source", "phenotype": "labels", "graphMethod": None, "radius": "radius",
-                 "minForeign": "min_foreign", "label": "label", "xCoordinate": None, "yCoordinate": None},
+                 "minForeign": "min_foreign", "focus": "focus", "label": "label", "xCoordinate": None, "yCoordinate": None},
     # Random slopes (`repeatedBy`, `randomSlopes`), a crossed batch (`crossedBy`) and the method stay open to the
     # box; the patients-per-group floor is the step's own refusal.
     "mixed_model": {"values": "source", "groupBy": "by", "replicateBy": None, "nestedIn": "patient",

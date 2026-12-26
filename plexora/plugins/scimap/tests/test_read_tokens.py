@@ -114,9 +114,10 @@ def test_advqa_r4_09_a_rebuilt_graph_outdates_the_umap_that_read_it(sections):
     assert shown["stale"]["reason"].startswith("Clustering rewrote connectivities at ")
 
 
-def test_a_comparison_says_its_spatial_step_now_writes_another_result(sections):
+def test_a_comparison_says_its_spatial_step_now_writes_another_result(sections, monkeypatch):
     """An interaction rerun at another radius writes another stored result. The comparison pointed at the old one says
     so and can be switched; a step that only happens to read a shared record is left alone."""
+    monkeypatch.setitem(WORK, "uns", ["interaction_r40", "interaction_r300"])
     sections.update({"uns:interaction_r40": {"stamp": "A"}, "uns:interaction_r300": {"stamp": "B"}})
     near = cell("c_i", "interaction", run("interaction_r300", writes=[tok("uns", "interaction_r300", "B")]))
     comp = cell("c_g", "compare", run("compare_result", reads=[tok("uns", "interaction_r40", "A", "c_i")],
@@ -129,7 +130,7 @@ def test_a_comparison_says_its_spatial_step_now_writes_another_result(sections):
     notebooks._apply(document, {"op": "switch", "id": "c_g", "from": "interaction_r40", "to": "interaction_r300"})
     assert comp["params"]["result"] == "interaction_r300"
 
-    other = cell("c_o", "umap", run("umap", reads=[tok("uns", "interaction_r40", "A", "c_i")], inputs={}))
+    other = cell("c_o", "composition", run("comp", key=None, reads=[tok("uns", "interaction_r40", "A", "c_i")]))
     assert view_of({"cells": [near, other]}, "c_o")["state"] == "done"
 
 

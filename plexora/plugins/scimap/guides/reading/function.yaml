@@ -1,0 +1,93 @@
+# How to read this: the views a function step opens on (server/functionstep.py). Any SCIMAP Pro function can stand
+# behind them, so the words say how to read the plot and leave what it means to the function's own summary.
+family: function
+line: null
+views:
+  table:
+    question: What did the function write?
+    patterns:
+    - see: Rows sorted by an adjusted p-value.
+      may_mean: The first rows stand out from the rest of this table.
+      or: Many rows were tested, and the function did not count one value per {sample}.
+    cannot_conclude: A difference between conditions, unless the step says it tests between {sample}s.
+    mistakes: Reading a small p-value without the size of the effect beside it.
+    next: Compare groups to test across {sample}s, when the result can be compared.
+  volcano:
+    question: Which rows have both a large effect and a small p-value?
+    patterns:
+    - see: Points far to one side and high up.
+      may_mean: A large effect that is unlikely to be chance.
+      or: Thousands of {units} counted as if independent make small effects look certain.
+    - see: Points high up and near the middle.
+      may_mean: A small effect measured in many {units}.
+      or: No effect that matters.
+    cannot_conclude: That a point holds in other patients.
+    mistakes: Reading height as the size of the effect; height is the p-value.
+    next: Table view for the numbers behind a point.
+  scale:
+    question: At which distance are two kinds found together more than chance?
+    patterns:
+    - see: A line above chance only at short distance.
+      may_mean: The two kinds touch or nearly touch.
+      or: Both are packed in the same dense region.
+    - see: A line above chance at every distance.
+      may_mean: Both kinds share a region of the tissue.
+      or: The tissue piece is uneven, with empty areas counted as tissue.
+    cannot_conclude: That the {units} signal to each other.
+    mistakes: Reading one distance alone.
+    next: Cell–cell interaction at the distance where the line leaves chance, compared between groups.
+  spread:
+    question: How does the value differ between groups of {units}?
+    patterns:
+    - see: One group's values sit apart from the others.
+      may_mean: Those {units} differ in what the function measures.
+      or: One {sample} supplies most of that group.
+    cannot_conclude: A difference between conditions; every dot is a {unit}, not a patient.
+    mistakes: Reading a wide shape as more {units}; it is a wider spread.
+    next: Tissue map for where the high values are.
+  signals:
+    question: Which pairs of cell types score for which signal?
+    patterns:
+    - see: A strong score between two types.
+      may_mean: One expresses the ligand and the other its receptor, near each other.
+      or: Both genes are high everywhere in the tissue.
+    cannot_conclude: That the signal is sent or received; expression is not signalling.
+    mistakes: Reading an empty cell as no contact; it may be too few {units}.
+    next: The tissue map of the two types; protein staining of the pair.
+  graph:
+    question: Which groups connect to which?
+    patterns:
+    - see: A thick line between two groups.
+      may_mean: Their {units} grade into each other.
+      or: One population was split in two.
+    cannot_conclude: Direction or time; a connection has neither.
+    mistakes: Reading distance on the page as difference.
+    next: The markers that change along a connection.
+  design:
+    question: How do the {sample}s fall into the groups?
+    patterns:
+    - see: A group filled from one batch only.
+      may_mean: Group and batch cannot be told apart in these {sample}s.
+      or: Metadata was filled in wrongly.
+    cannot_conclude: Anything about the biology; this is the design, not a result.
+    mistakes: Counting {sample}s where patients are the unit.
+    next: Correct the metadata, or name the confounder beside every comparison.
+  ranked:
+    question: Which features go most with the outcome?
+    patterns:
+    - see: A few long bars, then a drop.
+      may_mean: Those features go with the outcome in these {sample}s.
+      or: With many features and few {sample}s, some rank high by chance.
+    cannot_conclude: Prediction in new patients; rank is not a test in new data.
+    mistakes: Reading the order without the p-values.
+    next: Test the top feature in {sample}s not used here.
+  tissue:
+    question: Where in the tissue are the values?
+    patterns:
+    - see: High values gathered in one area.
+      may_mean: What the function measures belongs to that region.
+      or: Staining or segmentation is uneven there.
+    cannot_conclude: A pattern across patients from one {sample}.
+    mistakes: Comparing colors between {sample}s without checking they share one scale.
+    next: Other {sample}s in the same view, then a test across them.
+look_next: 'Ask the same of other patients. One function run on one set of cells describes those cells.'

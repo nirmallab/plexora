@@ -21,7 +21,9 @@ def test_sidebar_runs_in_the_order_of_a_first_analysis():
                      "compare", "association", "survival",
                      # The Advanced analysis library: spatial steps used less often, then a mixed model and fold change.
                      "proximity", "aggregates", "hotspots", "gradients", "boundary", "polarization", "mixed_model",
-                     "fold_change"]
+                     "fold_change",
+                     # Any other SCIMAP Pro function, last (functionstep.py).
+                     "function"]
     assert [title for _key, title, _ids in tools.CATEGORIES] == ["QC", "Gating", "Phenotyping", "Distribution",
                                                                   "Spatial", "Statistics",
                                                                   "Advanced analysis"]

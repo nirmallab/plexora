@@ -691,7 +691,8 @@ def install() -> None:
                   {"name": "function", "label": "Function", "kind": "function", "default": None},
                   {"name": "arguments", "label": "Settings", "kind": "arguments", "default": None},
                   {"name": "label", "label": "Result name", "kind": "label", "default": None}]},
-        graph={"calls": [], "gives": [{"slot": "uns:{label}", "role": "table"}], "next": [], "not_for": []},
+        graph={"calls": [], "gives": [{"slot": "uns:{label}", "role": "table",
+                                         "external": "each function names its own outputs (_outputs)"}], "next": [], "not_for": []},
         views=_views(), opens=("table",),
         plan=plan, summarize=summarize, chips=chips, describe=describe,
         reads=("images", "coords", "pieces", "markers", "policy")))

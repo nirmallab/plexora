@@ -9,7 +9,7 @@ notebook's:
   conversations kept in the notebook's own folder, so they open with it and
   are deleted with it.
 - **Its tools are the notebook's** (`NotebookBackend`): `scimap.analyze` and
-  its neighbours from `capabilities.assistant_specs`, described by the one
+  its neighbors from `capabilities.assistant_specs`, described by the one
   registry (`registry.py`), plus a few of Plexora's read tools for the images.
   The notebook is not an argument: the conversation has one, and every call is
   bound to it.

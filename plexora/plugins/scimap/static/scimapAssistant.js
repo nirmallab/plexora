@@ -281,7 +281,8 @@ window.ScimapAssistant = (function () {
             this.paintBox();
         }
 
-        async choose(conversation) {
+        /** Go on with another conversation, brought into view at `turn` or its last one; null starts a new one. */
+        async choose(conversation, turn) {
             this.poll += 1;
             this.setRunning(false);
             this.conversation = conversation || null;
@@ -292,8 +293,10 @@ window.ScimapAssistant = (function () {
                 await this.api.choose(this.id, conversation || null);
             } catch (err) { this.ws.refusal(err); return; }
             this.state.current = conversation || null;
-            if (conversation) this.follow(conversation);
-            else this.input.focus();
+            if (conversation) {
+                this.toShow = turn || "last";
+                this.follow(conversation);
+            } else this.input.focus();
         }
 
         async decide(turn, keep) {
@@ -393,6 +396,16 @@ window.ScimapAssistant = (function () {
             if (this.gone || !this.ws.column) return;
             this.ws.paintColumn();
             this.paintStatus();
+            if (this.toShow && this.talk.turns.length) {
+                const turn = this.toShow === "last" ? this.lastTurn().n : this.toShow;
+                this.toShow = null;
+                this.showTurn(turn);
+            }
+        }
+
+        showTurn(turn) {
+            const held = this.nodes.get(turn + ":asked");
+            if (held) held.node.scrollIntoView({ behavior: "smooth", block: "center" });
         }
 
         toggle(key) {
@@ -564,11 +577,10 @@ window.ScimapAssistant = (function () {
                     this.ws.toast("That conversation was deleted.");
                     return;
                 }
-                await this.choose(by.conversation);
-                await new Promise((done) => setTimeout(done, 400));
+                await this.choose(by.conversation, by.turn);
+                return;
             }
-            const held = this.nodes.get(by.turn + ":asked");
-            if (held) held.node.scrollIntoView({ behavior: "smooth", block: "center" });
+            this.showTurn(by.turn);
         }
 
         /** Follow the end of the notebook while it answers, unless the person scrolled away from it. */
@@ -737,9 +749,15 @@ window.ScimapAssistant = (function () {
             const fill = this.ring.querySelector(".sm-as-ring-fill");
             // A sliver stays visible for as long as there is any credit.
             fill.style.strokeDasharray = (c && c.credits ? Math.max(4, share * 100) : 0) + " 100";
-            const label = !c || c.credits === undefined ? "AI credits" : n(c.credits) + " AI credits left";
+            const label = c && c.state === "cap" ? "AI limit for this month reached" : this.known() ? n(c.credits) + " AI credits left" : "AI credits";
             this.ring.setAttribute("aria-label", label);
             this.ring.setAttribute("data-tooltip", label);
+        }
+
+        /** Whether the balance was read: offline, no number is said rather than 0. */
+        known() {
+            const c = this.credits;
+            return Boolean(c && c.credits !== undefined && c.state !== "offline");
         }
 
         creditCard(anchor) {
@@ -747,14 +765,14 @@ window.ScimapAssistant = (function () {
             const days = c.days || [];
             const top = Math.max(1, ...days.map((d) => d.credits));
             const card = h("div.sm-as-credits", { role: "dialog", "aria-label": "AI credits" },
-                h("div.sm-as-credits-head", null, h("strong", null, c.credits === undefined ? "AI credits" : n(c.credits) + " credits left"),
+                h("div.sm-as-credits-head", null, h("strong", null, c.state === "cap" ? "Monthly limit reached" : this.known() ? n(c.credits) + " credits left" : "AI credits"),
                     c.questions ? h("span", null, "about " + n(c.questions) + (c.questions === 1 ? " question" : " questions")) : null),
                 c.message ? h("p", null, c.message) : null,
-                c.used !== undefined && c.state !== "never" ? h("div.sm-as-credits-bar", { role: "img", "aria-label": Math.round((c.share || 0) * 100) + "% left" },
+                c.used !== undefined && this.known() && c.state !== "never" ? h("div.sm-as-credits-bar", { role: "img", "aria-label": Math.round((c.share || 0) * 100) + "% left" },
                     h("span", { style: { width: Math.round((c.share || 0) * 100) + "%" } })) : null,
                 days.length > 1 ? h("div.sm-as-credits-days", { role: "img", "aria-label": "Credits used by day" },
                     days.slice(-30).map((d) => h("span", { style: { height: Math.max(6, d.credits / top * 100) + "%" }, "data-tooltip": d.day + ": " + n(d.credits) }))) : null,
-                c.used !== undefined && c.state !== "never" ? h("p.sm-as-credits-used", null, n(c.used) + " used in the last " + (c.days_counted || 30) + " days") : null,
+                c.used !== undefined && this.known() && c.state !== "never" ? h("p.sm-as-credits-used", null, n(c.used) + " used in the last " + (c.days_counted || 30) + " days") : null,
                 (c.recent || []).length ? h("ul", null, h("li.sm-as-credits-label", null, "In this notebook"),
                     c.recent.slice(0, 4).map((r) => h("li", null, h("span", null, r.title), h("span", null, n(r.credits))))) : null,
                 h("div.sm-as-credits-foot", null, c.action || c.manage ? this.link(c.action || c.manage) : null,

@@ -108,7 +108,7 @@ def test_the_two_steps_follow_batch_one_in_advanced():
                                                                 "boundary"]
     assert tools.TOOLS["gradients"]["call"] == "sp.spatialGradients"
     assert tools.TOOLS["boundary"]["call"] == "sp.boundaryAnalysis"
-    assert tools.TOOLS["boundary"]["summary"].endswith("No test.")
+    assert tools.TOOLS["boundary"]["summary"].endswith("which cell types stand there.")
     more = {f["name"] for f in tools.TOOLS["gradients"]["fields"] if f.get("group") == "advanced"}
     assert more == {"bins", "max_distance", "min_cells"}
     assert {f["name"] for f in tools.TOOLS["boundary"]["fields"] if f.get("group") == "advanced"} == {

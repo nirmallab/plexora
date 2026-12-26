@@ -718,7 +718,7 @@ tools:
     not_for: []
 
   boundary:
-    calls: [sp.boundaryAnalysis, pp.micronCoordinates]
+    calls: [sp.boundaryAnalysis, tl.summarizeSamples, pp.micronCoordinates]
     needs:
       - id: areas
         if: {role: areas}

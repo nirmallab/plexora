@@ -67,7 +67,12 @@ _DIGITS = re.compile(r"(\d+)")
 
 def word_ranks(names):
     """SCIMAP Pro's `wordRanks`: the rank of each name when they are all words of one scale; None with one older
-    than it (2026-12-25)."""
+    than it (2026-12-25). The places around an edge (Boundaries) stand from inside out."""
+    from plexora.plugins.scimap.server.palette import ZONES
+
+    names = list(names)
+    if names and set(names) <= set(ZONES):
+        return {n: i for i, n in enumerate(ZONES)}
     try:
         from scimappro.pl._utils import wordRanks
     except ImportError:
@@ -3122,6 +3127,91 @@ def gradients_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
+def edge_types(path, label) -> list:
+    """The cell types a Boundaries step scored at its region's edge, commonest first; [] for a step without one."""
+    from plexora.plugins.scimap.server import resultpairs
+
+    try:
+        frame = _uns_frame(path, f"{label}{resultpairs.EDGE}")
+    except KeyError:
+        return []
+    here = frame[frame["place"].astype(str) != "inner edge"]
+    return [str(k) for k in here.groupby(here["phenotype"].astype(str))["cells"].sum()
+            .sort_values(ascending=False, kind="stable").index]
+
+
+def _edge_rows(path, label) -> tuple:
+    """`(rows, across)` of a Boundaries step around one region: per cell type and place the typical log ratio, how
+    many images or patients have more and fewer, and the adjusted p of the test across them (None without one)."""
+    from plexora.plugins.scimap.server import headlines, resultpairs
+
+    key = f"{label}_across"
+    try:
+        test, params = _uns_frame(path, key), _uns_dict(path, f"{key}_params")
+        units = _samples_frame(path, key)
+    except KeyError:
+        test, params = None, {}
+        units = _samples_frame(path, f"{label}{resultpairs.EDGE}")
+    rows = []
+    for name in units.columns:
+        kind, _, place = str(name).rpartition(resultpairs.SEPARATOR)
+        values = units[name].astype(float).dropna()
+        if not kind or not len(values):
+            continue
+        held = test.loc[name] if test is not None and name in test.index else {}
+        tested = len(held) and str(held.get("test", "")) != "insufficient"
+        rows.append({"type": kind, "place": place, "log_ratio": float(values.median()),
+                     "more": int((values > 0).sum()), "fewer": int((values < 0).sum()), "n": int(len(values)),
+                     "p": _finite_num(held.get("pval")) if tested else None,
+                     "p_adjusted": _finite_num(held.get("pval_adj")) if tested else None})
+    n = int(params.get("nReplicates") or len(units))
+    across = None if test is None else {
+        "n": n, "min_p": _finite_num(params.get("minP")), "can_reach_alpha": bool(params.get("canReachAlpha")),
+        "n_tested": sum(r["p_adjusted"] is not None for r in rows),
+        "hits": sum(r["p_adjusted"] is not None and r["p_adjusted"] < headlines.ALPHA for r in rows)}
+    return rows, across
+
+
+def region_edge_summary(path, label, work, eff):
+    """Boundaries around one region: which cell types stand at its edge more or less than their share of that side
+    (`uns[label_edge]`), tested across patients when there are three images or more, and how much of the region is
+    edge."""
+    from plexora.plugins.scimap.server import headlines, lexicon, resultpairs
+
+    k = (eff or {}).get("kwargs") or {}
+    focus = str(k.get("focus"))
+    params = _uns_dict(path, f"{label}{resultpairs.EDGE}_params")
+    rows, across = _edge_rows(path, label)
+    image = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
+    unit = str(((eff or {}).get("across") or {}).get("replicate") or "")
+    unit = image if not unit or unit == (work or {}).get("image_column", "imageid") else unit
+    if across:
+        across["unit"] = unit
+    whole = _uns_frame(path, label)
+    mine = whole[whole["region"].astype(str) == focus]
+    shares = [float(v) for v in mine["shareOfRegion"]]
+    made = headlines.region_edge(rows, across, focus=focus, shares=shares, reach=_reach(eff, work),
+                                 foreign=_finite_num(k.get("minForeign")), sample_word=image,
+                                 left_out=[v for v in str(params.get("exclude") or "").split(", ") if v],
+                                 labels=((eff or {}).get("inputs") or {}).get("labels") or k.get("phenotype"))
+    places = {p: i for i, p in enumerate(("outer edge", "inner edge", "inside"))}
+    rows.sort(key=lambda r: (places.get(r["place"], 9), -r["log_ratio"]))
+    said = {"inside": f"Inside {focus}", "inner edge": "Inner edge", "outer edge": "Outer edge"}
+    columns = [{"key": "type", "label": "Cell type"}, {"key": "place", "label": "Where"},
+               {"key": "ratio", "label": "Times expected", "num": True},
+               {"key": "more", "label": f"{unit.capitalize()}s with more", "num": True},
+               {"key": "fewer", "label": f"{unit.capitalize()}s with fewer", "num": True}]
+    table = [[r["type"], said.get(r["place"], r["place"]), _num(2.0 ** r["log_ratio"], 2), r["more"], r["fewer"]]
+             + ([_num(r["p"], 4), _num(r["p_adjusted"], 4)] if across else []) for r in rows]
+    if across:
+        columns += [{"key": "p", "label": "p", "num": True}, {"key": "padj", "label": "Adjusted p", "num": True}]
+    images = [str(i) for i in _uns_dict(path, f"{label}_rings").get("images", ())]
+    return {**made, "images": images, "edges": rows, "focus": focus,
+            "experimental_unit": {"unit": unit if across else params.get("unitOfReplication"),
+                                  "nReplicates": across["n"] if across else params.get("nReplicates")},
+            "table": {"columns": columns, "rows": table}}
+
+
 def boundary_summary(path, label, work, eff):
     """Boundaries: SCIMAP Pro's interfaces (`uns[label]`), one row per image and ordered pair of regions -- the
     region's cells on its edge with the other, and their share of the region -- with the interface cells per
@@ -3129,6 +3219,8 @@ def boundary_summary(path, label, work, eff):
     (`uns[label_composition]`). Directed: a thin rim around a large region is most of the rim and little of it."""
     from plexora.plugins.scimap.server import headlines, tools
 
+    if ((eff or {}).get("kwargs") or {}).get("focus") and edge_types(path, label):
+        return region_edge_summary(path, label, work, eff)
     try:
         frame = _uns_frame(path, label)
         records = [{"image": str(r.get("image")), "region": str(r.get("region")), "faces": str(r.get("faces")),
@@ -3814,7 +3906,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     # Marker expression comparing two values runs Expression between ROIs' test.
     # Cell polarization's test across images, when the step made one.
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
-              or (tool_id == "polarization" and (body.get("contract") or {}).get("p_read")
+              or (tool_id in ("polarization", "boundary") and (body.get("contract") or {}).get("p_read")
                   and (body.get("contract") or {}).get("across"))
               or (tool_id == "function" and (body.get("contract") or {}).get("tested"))) and not described
     body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tested,

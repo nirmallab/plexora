@@ -84,7 +84,8 @@ _PICK = r"""
 const lists = [];
 global.window = { ScimapDom: new Proxy({}, { get: () => () => ({}) }), ScimapApi: {},
     ScimapFormat: { count: (n) => (n >= 1000 ? Math.round(n / 1000) + "K" : String(n)) },
-    ScimapUi: { pickList: (anchor, o) => lists.push(o) } };
+    ScimapUi: { pickList: (anchor, o) => lists.push(o) },
+    ScimapFunction: { toolOf: (cell, tools) => tools[cell.tool] } };
 require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
 const W = window.ScimapWorkspace.Workspace.prototype;
 const subsetStep = { id: "c7", tool: "subset", data_id: "main", run: { status: "done", effective: { data: { id: "d_c7" } } } };
@@ -225,7 +226,8 @@ const mk = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat(
 const text = (n) => (n == null ? "" : typeof n === "string" ? n : (n.kids || []).map(text).join(" "));
 const STATES = { done: { action: null, word: "Done" }, running: { action: "Stop", word: "Running" } };
 global.window = { ScimapDom: { h: mk, icon: (name) => ({ tag: "icon", attrs: { name }, kids: [] }) },
-    ScimapKit: { STATES, stateOf: (s) => s, stateWord: (s) => STATES[s].word } };
+    ScimapKit: { STATES, stateOf: (s) => s, stateWord: (s) => STATES[s].word },
+    ScimapFunction: { toolOf: (cell, tools) => tools[cell.tool] } };
 global.document = { createElement: () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} }, append() {},
     addEventListener() {}, setAttribute() {} }) };
 const fs = require("fs"), vm = require("vm");

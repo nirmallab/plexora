@@ -187,6 +187,12 @@ class Ctx:
     #: so the views name them and a long list opens on the volcano.
     what: str | None = None
     features: list = field(default_factory=list)
+    #: Boundaries around one region: the region, the places a cell type is scored at, and the types scored there
+    #: (`results.edge_types`).
+    edge_of: str | None = None
+    edge_types: list = field(default_factory=list)
+    #: The sample column counting the patients a step tested across.
+    replicate: str | None = None
     #: Cell composition's scale for cells per mm² (`{microns, bin}`), when every image has one (BIOLOGIST-10).
     density: dict | None = None
     #: Cell composition of a Cell types step's named states (`<label>_state`): the label column they refine,
@@ -466,6 +472,18 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     if tool_id == "boundary":
         # The cell labels each interface's make-up is split by (and coloured as the notebook keeps them).
         c.group = inputs.get("labels") if inputs.get("labels") in columns else None
+        focus = (eff.get("kwargs") or {}).get("focus")
+        if focus and c.group and label and work.get("path"):
+            from plexora.plugins.scimap.server import results
+
+            try:
+                c.edge_types = results.edge_types(work["path"], label)
+            except Exception:  # noqa: BLE001 -- no table yet: the views of every interface
+                c.edge_types = []
+        if focus:
+            c.edge_of = str(focus)
+            c.significance = across_test(eff, work)
+            c.replicate = inputs.get("replicate") if inputs.get("replicate") in columns else None
     if tool_id == "batch":
         # The components before and after the correction, each colored by the batch (or by a column chosen).
         c.reps = {"before": shown.get("uncorrected"), "after": shown.get("rep")}
@@ -505,7 +523,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.compared = {"label": label, "target": k.get("target"), "reference": k.get("reference"),
                       "unit": k.get("replicateBy") or image}
     own = {label, source, image}
-    if tool_id in ("distance", "interaction", "polarization", "neighborhoods"):
+    if tool_id in ("distance", "interaction", "polarization", "neighborhoods", "boundary"):
         # The sample table's columns, one value per image (tools.image_groups).
         c.image_groups = [name for name in (display or {}).get("image_groups") or () if name in columns
                           and name not in own and 1 < len(c.categories(name)) <= IMAGE_GROUPS_MAX]
@@ -798,6 +816,15 @@ def controls(c: Ctx) -> dict:
                     "note": "The type measured to. Every cell type: each cell colored by the type nearest to it."
                     if c.tool == "distance" else "Their neighbors."},
         "markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers, "noun": "markers"},
+        # Boundaries around one region: where, and which cell types.
+        "edge_place": {"label": "Where", "section": "data", "type": "segment",
+                       "choices": _seg(("inside", "Inside"), ("inner edge", "Inner"), ("outer edge", "Outer")),
+                       "note": "Inside: against the whole image. Inner edge: against all of the inside. Outer edge: "
+                               "against everything outside."},
+        "edge_types": {"label": "Cell types", "section": "data", "type": "multi", "choices": c.edge_types,
+                       "noun": "cell types", "defaulted": True},
+        "edge_color": {"label": "Color", "section": "style", "type": "segment",
+                       "choices": _seg(("place", "Place"), ("types", "Cell types"))},
         # Related clusters (`RELATED`): the markers its matrix shows, none chosen meaning the default set, and what
         # the tree is built from.
         "related_markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers,
@@ -2400,14 +2427,72 @@ CATALOGUE["gradients"] = (
 )
 # Boundaries: SCIMAP Pro's region-by-region matrix and interface make-up (pl.boundary), the interface cells on
 # the tissue, and the interfaces of each image.
+EDGE_CMAP = "RdBu_r"
+
+
+def _at_edge(c, o):
+    """Every cell type at every place around one region, over all images; gray where the test across patients does
+    not pass."""
+    out = dict(label=c.label, kind="edge", phenotypes=_clean(o, "edge_types"), cmap=EDGE_CMAP)
+    if c.significance and o.get("significant") and not _significant_off(c):
+        out.update(significance=c.significance["key"], pVal=p_cut(o))
+    return out
+
+
+def _edge_images(c, o):
+    return dict(label=c.label, kind="images", place=o.get("edge_place") or "outer edge",
+                phenotypes=_clean(o, "edge_types"), groupBy=image_group(c, o), cmap=EDGE_CMAP)
+
+
+def _edge_images_title(c, o):
+    place = {"inside": f"Inside {c.edge_of}", "inner edge": f"Just inside {c.edge_of}"}.get(
+        o.get("edge_place"), f"Just outside {c.edge_of}")
+    by = image_group(c, o)
+    return f"{place}, in each image" + (f", by {by}" if by else "")
+
+
+def _edge_depth(c, o):
+    by = image_group(c, o)
+    return dict(label=c.label, kind="depth", phenotypes=_clean(o, "edge_types"), groupBy=by, replicateBy=c.replicate,
+                customColors=_custom_colors(c, by or c.group))
+
+
+def _around_one(c) -> bool:
+    return bool(c.edge_of and c.edge_types)
+
+
+_EDGE_TISSUE = {"label": "See the edge in tissue", "view": "tissue", "set": {}}
+_EDGE_DEPTH = {"label": "{y} by distance from the edge", "view": "depth", "set": {"edge_types": "y"}}
+_EDGE_IMAGES = {"label": "In each image", "view": "images", "set": {}}
+
 CATALOGUE["boundary"] = (
+    # Around one region (Edge of): who stands at its edge, by the test across patients, by distance, image by image.
+    View("edge", "At the edge", "Each cell type inside the region, on each side of its edge, against its share there",
+         "grid", "boundary", _at_edge, lambda c, o: f"Cell types at the edge of {c.edge_of}, against expected",
+         controls=("edge_types",) + SIGNIFICANCE, quick=("significant",), axes={"x": "edge_place", "y": "kind"},
+         when=_around_one, defaults=dict(SIGNIFICANCE_DEFAULTS), actions=(_EDGE_DEPTH, _EDGE_IMAGES)),
+    View("depth", "By distance", "Each cell type's share on the way into the region", "polar_distance", "boundary",
+         _edge_depth, lambda c, o: f"Cell types by distance from the edge of {c.edge_of}",
+         controls=("edge_types", "image_group"), quick=("edge_types", "image_group"), when=_around_one,
+         defaults={"image_group": ""}),
+    View("images", "By image", "Each cell type at one place, in each image", "grid", "boundary",
+         _edge_images, _edge_images_title, controls=("image_group", "edge_place", "edge_types"),
+         quick=("edge_place", "image_group"), axes={"x": "image", "y": "kind"},
+         when=lambda c: _around_one(c) and c.many,
+         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "", "edge_place": "outer edge"},
+         actions=({"label": "See in tissue", "view": "tissue", "set": {"image": "x"}},)),
     View("meets", "Which regions meet", "Of each region's cells, the share on its edge with each other region",
          "grid", "boundary", lambda c, o: dict(label=c.label, kind="heatmap", values="shareOfRegion"),
-         "Share of each region's cells on its edge with another"),
+         "Share of each region's cells on its edge with another", when=lambda c: not c.edge_of),
     View("makeup", "What sits on each edge", "The cell types on each interface", "hbars", "boundary",
          lambda c, o: dict(label=c.label, kind="composition", customColors=_custom_colors(c, c.group)),
-         lambda c, o: f"{_said_first(c.group)} on each interface", when=lambda c: bool(c.group)),
-    _map("Interface and interior cells", lambda c, o: "Interface cells", lambda c, o: c.label),
+         lambda c, o: f"{_said_first(c.group)} " + (f"around the edge of {c.edge_of}" if c.edge_of
+                                                    else "on each interface"), when=lambda c: bool(c.group)),
+    _map("Where the edge runs", lambda c, o: f"The edge of {c.edge_of}" if c.edge_of and o.get("edge_color") != "types"
+         else _said_first(c.group) if c.edge_of else "Interface cells",
+         lambda c, o: (c.group if o.get("edge_color") == "types" and c.group else f"{c.label}_zone") if c.edge_of
+         else c.label, controls=("edge_color", "image", "points"), quick=("edge_color", "image"),
+         defaults={"edge_color": "place"}),
     TABLE,
 )
 
@@ -2841,7 +2926,7 @@ _with_overlay("proximity", "The cells the zone reaches, on the image")
 _with_overlay("aggregates", "Each patch on the image", defaults={"mask": "filled"})
 _with_overlay("hotspots", "Hot and cold cells on the image")
 _with_overlay("quality", "The flagged cells on the image: is it the staining, the segmentation or the tissue?")
-_with_overlay("boundary", "Interface and interior cells on the image")
+_with_overlay("boundary", "Where the edge runs, on the image")
 # Over the image the cells are colored by strength under their arrows (owner, 2026-12-14).
 _with_overlay("polarization", "The vectors on the image: which way each cell's marker points",
               defaults={"mask": "centroids", "polar_layers": "both", "polar_color": "strength"})
@@ -2923,7 +3008,7 @@ DEFAULTS = {
     "aggregates": ("tissue",),
     "hotspots": ("tissue",),
     "gradients": ("profile",),
-    "boundary": ("meets",),
+    "boundary": ("edge", "meets"),
     "polarization": ("matrix", "tissue"),
     "mixed_model": ("forest",),
     "fold_change": ("heatmap",),
@@ -3035,6 +3120,8 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines",
          # Cell-cell interaction's By image and Across radii.
          "image_group", "pair_count",
+         # Boundaries around one region.
+         "edge_place", "edge_types", "edge_color",
          # A pair on the tissue (`pair_spec`).
          "pair_from", "pair_to", "pair_density", "near",
          # Cell polarization's tissue map (`polar_spec`): the marker, what is drawn and how it is colored, and the
@@ -3186,6 +3273,10 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         own = (c.graph or {}).get("radius")
         out["radii"] = {"unit": unit, "own": min(shown, key=lambda r: abs(r - own * (
             c.um_per_px if unit != c.unit and c.um_per_px else 1.0))) if own else None}
+    if view.fn == "boundary" and kwargs.get("kind") == "depth":
+        # Its distances are read in µm when the pixels' size is known.
+        out["edge_axis"] = {"unit": near_unit(c), "scale": c.um_per_px if c.unit != "µm" and c.um_per_px else 1.0,
+                            "of": c.edge_of}
     if c.group and c.names.get(c.group):
         # Clustering's suggested names beside its ids, on the page's figure and the download (figures._named_ticks).
         out["names"] = dict(c.names[c.group])

@@ -51,7 +51,8 @@ class World:
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             said = self.events(conversation)
-            if not said["running"] or said["pending"]:
+            # An approval is on record a moment before it is announced; the page draws it from the announcement.
+            if not said["running"] or (said["pending"] and "approval_requested" in kinds(said)):
                 return said
             time.sleep(0.05)
         raise AssertionError("the turn did not end")
@@ -75,13 +76,13 @@ class World:
 def made(tmp_path_factory):
     from spatialagents.testing import FakeGateway, client
 
-    from plexora import create_app
+    import plexora
 
     root = tmp_path_factory.mktemp("assistant")
     with pytest.MonkeyPatch.context() as patch:
         use_data_root(patch, root)
         patch.setenv("PLEXORA_TELEMETRY", "off")
-        app = create_app()
+        app = plexora.app  # the one app of this process: a plugin's routes are registered once
         with app.app_context():
             notebook = demo_cohort.notebook(root, cells=200)
         brain = demo_assistant.Brain()

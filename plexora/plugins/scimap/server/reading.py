@@ -166,7 +166,8 @@ def check(family=None) -> list[str]:
         offered = {v.id for v in views.CATALOGUE.get(fam, ())}
         if data.get("family") != fam:
             problems.append(f"{fam}: family is {data.get('family')!r}")
-        if not isinstance(data.get("line"), str) or not data["line"].startswith("Could mean"):
+        # `line: null`, written out: a family whose results are too unlike each other for one reading.
+        if not ("line" in data and data["line"] is None) and not str(data.get("line") or "").startswith("Could mean"):
             problems.append(f"{fam}: no 'Could mean' line")
         if not isinstance(data.get("look_next"), str) or not data["look_next"].strip():
             problems.append(f"{fam}: no look_next")
@@ -992,7 +993,9 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
     lead = facts[0]["target"]["group"] if facts else None
     tail = ("; a change in one share also moves the others." if effect == "log2ShareRatio" else
             "; the groups may also differ in batch or tissue region.")
-    could = _could(f"{_cap(name(lead))} may truly differ between the groups{tail}", group=lead) if lead else None
+    # A guess about the first row only where a row passed: with none, the p line already says what is not known.
+    could = (_could(f"{_cap(name(lead))} may truly differ between the groups{tail}", group=lead)
+             if lead and contract.get("passing") and not contract.get("drawn_by_hand") else None)
     return _fit(facts, [p, unit], could)
 
 
@@ -1889,10 +1892,43 @@ def _gradients(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _region_edge(tool_id, body, w):
+    """Boundaries around one region: the cell types that pass on each side of its edge, how many patients agree, and
+    how much of the region is edge."""
+    from plexora.plugins.scimap.server.headlines import ALPHA, times
+
+    contract, focus = body["contract"], str(body["focus"])
+    across = contract.get("across") or {}
+    name = _labels_namer(tool_id, body)
+    unit = f"{across.get('unit') or w['sample']}"
+    facts = []
+    for place, where in (("outer edge", f"Just outside {focus}"), ("inner edge", f"Just inside {focus}")):
+        rows = sorted((r for r in body.get("edges") or () if r["place"] == place), key=lambda r: -abs(r["log_ratio"]))
+        hits = [r for r in rows if r.get("p_adjusted") is not None and r["p_adjusted"] < ALPHA]
+        if hits:
+            said = _and([f"{'more' if r['log_ratio'] > 0 else 'fewer'} {name(r['type'])} ({times(r['log_ratio'])})"
+                         for r in hits[:3]])
+            more = f", and {len(hits) - 3} more" if len(hits) > 3 else ""
+            facts.append(_fact(f"{where}: {said} than expected{more}.", group=str(hits[0]["type"]),
+                               tip=f"Adjusted p < {ALPHA:g} across {across.get('n')} {unit}s, each counted once."))
+        elif rows and across.get("n_tested"):
+            facts.append(_fact(f"{where}: no cell type passes the test."))
+    share = _finite(contract.get("edge_share"))
+    if share is not None:
+        facts.append(_fact(f"{_pct(100 * share)} of the {w['units']} of {focus} are on its inner edge"
+                           f"{' (median)' if len(body.get('images') or []) > 1 else ''}."))
+    caveat = _fact("Expected is each cell type's share of that whole side. A common type is common at the edge too.")
+    could = _could(f"A type short at the outer edge may be kept away from {focus}, or may sit in structures of its own "
+                   "further out.")
+    return _fit(facts, [caveat], could)
+
+
 def _boundary(tool_id, view_id, body, opts, entry, mode):
     """Boundaries: the share of cells on an interface, the largest interface and its make-up, and that nothing is
     tested."""
     w = _words(mode)
+    if body.get("focus"):
+        return _region_edge(tool_id, body, w)
     contract = body.get("contract") or {}
     facts = []
     share = _finite(contract.get("interface"))
@@ -2012,6 +2048,25 @@ def _fold_change(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _function(tool_id, view_id, body, opts, entry, mode):
+    """A function step (functionstep.py): the first row of a table ranked by p, by its own columns, and whether
+    anything was tested between samples. No reading is written for a function, so none is made up."""
+    table = body.get("table") or {}
+    keys = [c.get("key") for c in table.get("columns") or []]
+    facts = []
+    rank = next((k for k in ("pval_adj", "p_adj") if k in keys), None)
+    if rank and table.get("rows"):
+        top = table["rows"][0]
+        name = [str(v) for c, v in zip(table["columns"], top) if not c.get("num") and v not in (None, "")][:2]
+        p = _finite(top[keys.index(rank)])
+        if name and p is not None:
+            facts.append(_fact(f"Smallest adjusted p-value: {_and(name)}, {'under 0.001' if p < 0.001 else f'{p:.2g}'}.",
+                               tip="The first row of the table."))
+    if not (body.get("contract") or {}).get("tested"):
+        facts.append(_fact("Describes these cells. Nothing is tested between samples."))
+    return _fit(facts, [], None)
+
+
 _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression, "embedding": _embedding,
              "graph": _graph, "normalized": _normalized, "composition": _composition, "compare": _compare,
              "quality": _quality, "interaction": _interaction, "distance": _distance,
@@ -2019,7 +2074,8 @@ _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression
              "association": _association, "survival": _survival, "proximity": _proximity,
              "polarization": _polarization,
              "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary,
-             "mixed_model": _mixed_model, "fold_change": _fold_change, "batch": _batch}
+             "mixed_model": _mixed_model, "fold_change": _fold_change, "batch": _batch,
+             "function": _function}
 _TOOLS = {"region_expression": _regions}
 
 

@@ -658,7 +658,7 @@ window.ScimapCells = (function () {
             return ((Array.isArray(held) ? held : held[field.side]) || []).map(String);
         }
         const info = (work.columns || []).find((c) => c.name === read);
-        return ((info && info.categories) || []).map(String);
+        return ((cell.column_values || {})[read] || (info && info.categories) || []).map(String);
     }
 
     /** One label of a column (Hotspots' cell type), or several (Proximity score's cell types). */
@@ -2160,7 +2160,9 @@ window.ScimapCells = (function () {
         const nameOf = source && ctx.nameOf ? ctx.nameOf(source, cell.data_id || "main") : () => null;
         const named = groupAt >= 0 && rows.some((r) => nameOf(r[groupAt]));
         const body = h("tbody", null, rows.slice(0, limit).map((r) => h("tr", null,
-            r.map((v, i) => h("td" + (table.columns[i] && table.columns[i].num ? ".is-num" : ""), null, fmt(v),
+            r.map((v, i) => h("td" + (table.columns[i] && table.columns[i].num ? ".is-num" : ""), null,
+                // A p of 0.00001 is not 0.
+                v === 0 && /^p(adj)?$/.test((table.columns[i] || {}).key || "") ? "< 0.0001" : fmt(v),
                 i === groupAt && named ? nameTag(nameOf(v), { focusable: false }) : null)))));
         return h("div.sm-stack", null, named ? inferredNote() : null,
             h("div.sm-plain-scroll", null, h("table.sm-table", null, h("thead", null, head), body)),

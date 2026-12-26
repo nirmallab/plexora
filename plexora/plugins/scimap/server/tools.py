@@ -713,10 +713,13 @@ TOOLS = {
     },
     "boundary": {
         "name": "Boundaries", "icon": "voronoi", "call": "sp.boundaryAnalysis", "produces": "boundary",
-        "summary": "The cells on the interface between two regions, and what each interface is made of, "
-                   "each image on its own. No test.",
+        "summary": "The cells on the interface between two regions, and which cell types stand there.",
         "fields": [_f("source", "Regions", "column", None, role="areas",
                       help="ROIs, neighborhoods or aggregates: the regions whose edges are found."),
+                   _f("focus", "Edge of", "category", None, of="source", optional=True, placeholder="Every region",
+                      takes=("sp.boundaryAnalysis", "focus"),
+                      help="One region, such as the tumor: who stands at its edge, on each side. Empty finds the "
+                           "edges between every two regions."),
                    _f("labels", "Cell labels", "column", None, role="labels", optional=True,
                       help="Says which cell types sit on each interface. Automatic uses the labels this "
                            "notebook's spatial steps read, else the latest."),
@@ -1643,6 +1646,10 @@ def shortcut_availability(shortcut_id, base, document, work) -> dict:
 # -- what exists in a notebook --------------------------------------------
 
 
+#: Marks a spatial result whose name is also a cell column in `column_roles`: the two have a role each.
+RESULT = "uns:"
+
+
 def column_roles(document, work) -> dict:
     """`{column: role}` for every categorical column a step can read.
 
@@ -1687,8 +1694,12 @@ def column_roles(document, work) -> dict:
         column = eff.get("label")
         if cell["tool"] in resultpairs.COMPARED and column and column in uns \
                 and f"{column}_samples" in uns:
-            # A per-image table Compare groups can test between conditions (BIOLOGIST-08).
-            roles[column] = "result"
+            # A per-image table Compare groups can test between conditions (BIOLOGIST-08). Where the step also wrote
+            # an obs column of this name (Boundaries, Proximity), the column keeps its own role below.
+            if f"{column}{resultpairs.EDGE}_samples" in uns:
+                # Boundaries around one region: who stands at its edge, before how much of it is edge.
+                roles[f"{column}{resultpairs.EDGE}"] = "result"
+            roles[f"{RESULT}{column}" if column in present else column] = "result"
         if produces == "same":
             produces = roles.get((eff.get("inputs") or {}).get("source"))
         if produces in ("clusters", "neighborhoods", "aggregates", "flags"):
@@ -1740,8 +1751,9 @@ def column_roles(document, work) -> dict:
             # (`<label>_faces`, "none" inside) is for the tissue map.
             if column in present:
                 roles[column] = "regions"
-            if f"{column}_faces" in present:
-                roles[f"{column}_faces"] = "details"
+            for part in ("_faces", "_zone"):
+                if f"{column}{part}" in present:
+                    roles[f"{column}{part}"] = "details"
     return roles
 
 
@@ -1881,7 +1893,7 @@ def columns_for(role, roles, work=None) -> list:
     if role == "result":
         # Compare groups on a spatial result: the per-image tables of this notebook's distance and
         # interaction steps (BIOLOGIST-08).
-        return [c for c, r in roles.items() if r == "result"]
+        return [c.removeprefix(RESULT) for c, r in roles.items() if r == "result"]
     if role == "clusters_first":
         order = {"clusters": 0, "neighborhoods": 1, "labels": 2}
         return sorted((c for c, r in roles.items() if r in order), key=lambda c: order[roles[c]])
@@ -3727,6 +3739,19 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         before += made
     elif tool_id == "boundary":
         kwargs = _boundary(p, work, document, roles, source, label, space, xy, inputs)
+        from plexora.plugins.scimap.server import install
+
+        if (kwargs.get("focus") and kwargs.get("phenotype") and install.has_function("tl.summarizeSamples")
+                and len((work or {}).get("images") or []) >= ACROSS_MIN):
+            # Each cell type's per-image score at the edge against 0, each patient counted once.
+            replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+            across = f"{label}_across"
+            after.append({"key": "tl.summarizeSamples", "label": across, "unit": True,
+                          "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                          "kwargs": {"values": f"{label}{resultpairs.EDGE}", "nullValue": 0.0,
+                                     "replicateBy": replicate, "label": across, "recompute": True}})
+            inputs["replicate"] = replicate
+            across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "mixed_model":
         kwargs, display = _mixed_model(p, roles, work, document, source, label, image, inputs)
     elif tool_id == "fold_change":
@@ -4122,6 +4147,8 @@ def _latest(choices, document):
         label = ((cell.get("run") or {}).get("effective") or {}).get("label")
         if label in choices:
             produced.append(label)
+        if label and f"{label}{resultpairs.EDGE}" in choices:
+            produced.append(f"{label}{resultpairs.EDGE}")
     return produced[-1] if produced else choices[0]
 
 
@@ -5231,7 +5258,8 @@ INTERFACE, INTERIOR = "interface", "interior"
 
 def _boundary(p, work, document, roles, source, label, image, xy, inputs):
     """Boundaries: `sp.boundaryAnalysis` on a partition of the tissue (ROIs, neighborhoods, aggregates), each
-    image on its own; with cell labels, what each interface is made of. No test."""
+    image on its own; with cell labels, what each interface is made of. With Edge of, one region against everything
+    around it, and each cell type scored there against its share of that side."""
     regions = _category_info(work).get(source)
     if regions is not None and len(regions) < 2:
         raise ValueError(f"{source} holds one region; an interface needs two to be between.")
@@ -5243,8 +5271,14 @@ def _boundary(p, work, document, roles, source, label, image, xy, inputs):
         types = None
     if types:
         inputs["labels"] = types
-    return {"region": source, "phenotype": types, "graphMethod": "radius", "radius": float(p.get("radius", 30)),
-            "minForeign": share / 100.0, "imageId": image, "label": label, **xy}
+    out = {"region": source, "phenotype": types, "graphMethod": "radius", "radius": float(p.get("radius", 30)),
+           "minForeign": share / 100.0, "imageId": image, "label": label, **xy}
+    focus = str(p.get("focus") or "").strip()
+    if focus and install_has("sp.boundaryAnalysis", "focus"):
+        if regions is not None and focus not in regions:
+            raise ValueError(f"{focus} is not in {source}. Choose one of its regions in Edge of, or leave it empty.")
+        out["focus"] = focus
+    return out
 
 
 def _mixed_model(p, roles, work, document, source, label, image, inputs):
@@ -5698,8 +5732,11 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += [f"Regions {k.get('region')}"]
         if k.get("phenotype"):
             out.append(f"Cell types {k.get('phenotype')}")
+        if k.get("focus"):
+            out.append(f"Edge of {k['focus']}")
+        across = _across_chip(eff, work)
         out += [_radius_chip(k, work), f"Foreign {100 * float(k.get('minForeign') or 0.25):g}%", "Per image",
-                "No test"]
+                *(across or ["No test"])]
     elif tool_id == "mixed_model":
         inputs = eff.get("inputs") or {}
         what = f"From {inputs['result']}" if inputs.get("result") else f"Share of {k.get('values')}"

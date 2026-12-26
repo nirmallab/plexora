@@ -196,6 +196,17 @@ def test_owner_wp19_compare_tested_reads_p_only_when_reachable():
     assert "no p is read" in _texts(said) and "pass an adjusted p" not in _texts(said)
 
 
+def test_compare_guesses_at_a_difference_only_where_one_passed():
+    """"CD8 T cell may truly differ between the groups" stood under "None of 30 passes"."""
+    table = {"columns": [{"key": "type"}, {"key": "effect"}, {"key": "group"}], "rows": [["B cell", 1.0, "tumor"]]}
+    contract = {"groups": ["normal", "tumor"], "reference": "normal", "effect": "log2ShareRatio",
+                "per_group": [5, 28], "n_tests": 30, "alpha": 0.05, "can_reach_alpha": True}
+    for passing in (0, 1):
+        said = reading.in_result("compare", "forest", {"table": table, "contract": {**contract, "passing": passing}},
+                                 mode="imaging")
+        assert any(s["kind"] == "hypothesis" for s in said) is bool(passing)
+
+
 def test_owner_wp19_compare_described_says_no_test():
     body = {**COMPOSITION, "described": True,
             "image_groups": {"a": "reactive", "b": "normal", "c": "reactive", "d": "reactive"}}

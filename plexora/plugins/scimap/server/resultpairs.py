@@ -26,6 +26,10 @@ VALUES = {
     "boundary": {"title": "Difference in how much of each region is at an edge",
                  "axis": "Difference in share of the region", "ends": ("less", "more"), "value": "Share of the region",
                  "unit": "points", "one": "Edge", "many": "edges", "parts": "{0}, edge facing {1}"},
+    "boundary_edge": {"title": "Difference in who stands at the edge",
+                      "axis": "Log2 difference in cells, against expected", "ends": ("fewer", "more"),
+                      "value": "Log2 cells against expected", "zero": "as expected", "unit": "ratio",
+                      "one": "Cell type", "many": "scores", "parts": "{0}, {1}"},
     "proximity": {"title": "Difference in the shared zone", "axis": "Difference in share of cells",
                   "ends": ("less", "more"), "value": "Share of cells", "unit": "points", "one": "Score",
                   "many": "scores", "names": {"Proximity Volume": "All cells in the zone",
@@ -42,9 +46,12 @@ VALUES = {
                 "many": "cell types"},
 }
 #: The steps whose stored result the Statistics tools read (cell density is computed by the comparison itself).
-COMPARED = frozenset({*WORDS, *VALUES} - {"density"})
+COMPARED = frozenset({*WORDS, *VALUES} - {"density", "boundary_edge"})
 #: The suffix of a distance result measured against its label shuffles (`sp.spatialDistance` with shuffles).
 CHANCE = "_chance"
+#: The suffix of a Boundaries result's second table: each cell type at one region's edge (`sp.boundaryAnalysis(focus=)`).
+#: It is offered beside the first as a result of its own.
+EDGE = "_edge"
 #: The group of a polarization pair read in every cell (`PD-1::PD-L1::all`), and how a form offers it.
 EVERY, EVERY_SAID = "all", "All cells"
 _IN_EVERY = re.compile(rf"{SEPARATOR}{EVERY}(?![\w-])(?! \w)")
@@ -55,6 +62,10 @@ def describe(document, work, result, measured=None) -> dict:
     chance (the default wherever the step holds them: a plain distance falls when a kind is only more common)."""
     tool = next((c.get("tool") for c in (document or {}).get("cells") or []
                  if (((c.get("run") or {}).get("effective") or {}).get("label")) == result), None)
+    if tool is None and str(result).endswith(EDGE):
+        whole = describe(document, work, str(result)[:-len(EDGE)])
+        if whole["tool"] == "boundary":
+            return {"tool": "boundary_edge", "chance": False}
     chance = tool == "distance" and measured != "distance" and has_chance(work, result)
     # Geary's C runs the other way: a patterned gene has a low one.
     flipped = tool == "svg" and any(str(((c["run"]["effective"] or {}).get("kwargs") or {}).get("method")) == "geary"
@@ -184,6 +195,8 @@ def effect(size, pairs, unit="px", um_per_px=None) -> str | None:
         return None
     if entry:
         low, high = entry["ends"]
+        if entry.get("unit") == "ratio":
+            return f"{times(size)} the cells (against expected)"
         if entry.get("unit") == "points":
             return f"{points(abs(size))} points {low if size < 0 else high}"
         if entry.get("unit"):
@@ -206,6 +219,8 @@ def interval(lo, hi, pairs, unit="px") -> str | None:
     if lo is None or hi is None:
         return None
     entry = value(pairs)
+    if entry and entry.get("unit") == "ratio":
+        return f"{times(lo)} to {times(hi)}"
     if entry:
         return (f"{points(lo, '+')} to {points(hi, '+')} points" if entry.get("unit") == "points"
                 else f"{lo:+,.3g} to {hi:+,.3g}" + (f" {entry['unit']}" if entry.get("unit") else ""))

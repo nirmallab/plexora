@@ -77,7 +77,7 @@ def test_the_page_shows_a_slow_request_a_pressed_run_and_next_outside_the_step()
     assert "const BUSY_AFTER = 400;" in api_js and "busy(true)" in api_js and "busy(false)" in api_js
     ws = _js("scimapWorkspace.js")
     assert "startingRun(cellId)" in ws and '"Starting…"' in ws
-    assert "node.after(node.smAfter)" in ws
+    assert "anchor.after(node.smAfter)" in ws
     # A changed results folder is what Prepare's setup shows from then on.
     assert "setup.data.results_dir = this.view.notebook.results_dir;" in ws
     setup = _js("scimapSetup.js")

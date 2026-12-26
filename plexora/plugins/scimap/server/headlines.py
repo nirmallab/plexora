@@ -499,6 +499,9 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
             extra.append(f"adjusted p {p_text(p_adj)}" + (f", one test of all {len(groups)} groups" if one_test
                                                           else ""))
         rest = f" ({'; '.join(extra)})" if extra else ""
+    from plexora.plugins.scimap.server import resultpairs
+
+    ratio = (resultpairs.value(pairs) or {}).get("unit") == "ratio"
     bits = []
     for r in ranked[1:3]:
         arm = floored(r)
@@ -514,7 +517,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
             bits.append(f"{said} {diff:+.1f} points{where}")
         elif not lead_floor and e is not None:
             bits.append(f"{said}{_in_stratum(r)} {times(e)}{where}"
-                        if str(r.get("effectType")) == "log2ShareRatio" or (pairs or {}).get("logged")
+                        if str(r.get("effectType")) == "log2ShareRatio" or (pairs or {}).get("logged") or ratio
                         else f"{said}{_in_stratum(r)} {_signed(e, pairs)}"
                         + (f" {pairs.get('unit') or 'px'}" if (pairs or {}).get("tool") == "distance" else "") + where)
     if bits:
@@ -1389,6 +1392,73 @@ def boundary(records, per_image, *, composition=None, regions="", reach="", fore
         contract["makeup_said"] = {str(c["phenotype"]): feature_name(c["phenotype"], labels) for c in made}
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
             "notes": [{"text": t, "kind": "caveat"} for t in notes if t]}
+
+
+def _edge_said(row, focus, labels, first=False) -> str:
+    """One cell type at one place around a region: "fewer CD4 T cells just outside Tumor (0.53x expected)"."""
+    many = "more" if row["log_ratio"] > 0 else "fewer"
+    where = {"outer edge": f"just outside {focus}", "inner edge": f"just inside {focus}",
+             "inside": f"inside {focus} as a whole"}.get(row["place"], row["place"])
+    name = feature_name(row["type"], labels)
+    said = f"{many} {name}{'' if name.endswith('s') else 's'} {where} ({times(row['log_ratio'])} expected"
+    return (said[:1].upper() + said[1:] if first else said) + ")"
+
+
+def region_edge(rows, across, *, focus, shares=(), reach="", foreign=None, sample_word="image", left_out=(),
+                labels=None) -> dict:
+    """Boundaries around one region: the cell types that stand on either side of its edge more or less than their
+    share of that side. `rows`: `[{type, place, log_ratio, more, fewer, n, p_adjusted}]`; `across`: the test across
+    images or patients (`{n, unit, n_tested, hits, can_reach_alpha, min_p}`) or None; `shares`: the share of the
+    region's cells on its inner edge, per image; `left_out`: the types the region is made of."""
+    share = f"at least {100 * float(foreign):g}% of its" if isinstance(foreign, (int, float)) else "some"
+    contract = {"p_read": bool(across and across.get("n_tested")), "test": "signed-rank" if across else None,
+                "across": across, "focus": focus, "edge_share": _median(list(shares)) if shares else None}
+    notes = []
+    at = [r for r in rows if r["place"] in ("outer edge", "inner edge")]
+    hits = sorted((r for r in at if r.get("p_adjusted") is not None and r["p_adjusted"] < ALPHA),
+                  key=lambda r: (str(r["type"]).lower() in NOT_A_TYPE, r["p_adjusted"], -abs(r["log_ratio"])))
+    units = ""
+    if across and across.get("n_tested"):
+        units = f"{int(across['n'])} {plural(int(across['n']), across.get('unit') or sample_word)}"
+    if not at:
+        headline = {"strong": f"Too few cells at the edge of {focus} to compare its cell types", "rest": "."}
+    elif hits:
+        lead = hits[0]
+        # The other side of the edge next, when something passes there: the two sides are two answers.
+        second = next((r for r in hits[1:] if r["place"] != lead["place"]), None)
+        agree = lead["more"] if lead["log_ratio"] > 0 else lead["fewer"]
+        rest = f", in {agree} of {lead['n']} {plural(lead['n'], across.get('unit') or sample_word)}"
+        if second:
+            rest += f"; {_edge_said(second, focus, labels)}"
+        n_types = len({r["type"] for r in hits})
+        rest += (f". {n_types} cell {plural(n_types, 'type')} {plural(n_types, 'differs', 'differ')} at the edge across "
+                 f"{units} (adjusted p < {ALPHA:g}).")
+        headline = {"strong": _edge_said(lead, focus, labels, first=True), "rest": rest}
+        contract.update(lead=[lead["type"], lead["place"]])
+    elif units and across.get("can_reach_alpha"):
+        headline = {"strong": f"No cell type stands at the edge of {focus} more or less than expected",
+                    "rest": f" across {units} (adjusted p < {ALPHA:g}); that does not show they are spread evenly."}
+    else:
+        lead = max(at, key=lambda r: abs(r["log_ratio"]))
+        headline = {"strong": _edge_said(lead, focus, labels, first=True),
+                    "rest": f", the largest difference at the edge in "
+                            f"{'this ' + sample_word if lead['n'] == 1 else str(lead['n']) + ' ' + sample_word + 's'}. "
+                            "Not tested: too few to test across."}
+        if units and across.get("min_p") is not None:
+            headline["rest"] = (f", the largest difference at the edge. With {units} the smallest possible p is "
+                                f"{across['min_p']:.3g}, so none can pass.")
+    if shares:
+        span = (f" (from {_share(min(shares))} to {_share(max(shares))} by {sample_word})" if len(shares) > 1 else "")
+        word = "A median " if len(shares) > 1 else ""
+        notes.append(f"{word}{_share(_median(list(shares)))} of the cells of {focus} are on its inner edge{span}.")
+    if left_out:
+        named = ", ".join(feature_name(v, labels) for v in left_out)
+        notes.append(f"{named} {plural(len(left_out), 'is', 'are')} left out of the shares: {focus} is made of "
+                     f"{plural(len(left_out), 'it', 'them')}.")
+    notes.append(f"A cell is at the edge when it has {share} neighbors{(' ' + reach.lstrip(', ')) if reach else ''} on "
+                 "the other side. Another radius moves the line.")
+    notes.append("Standing at an edge is a place, not a cause: it does not say a cell is held there.")
+    return {"headline": headline, "contract": contract, "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
 #: What `tl.mixedModel`'s `test` column says of a feature it fitted (else `insufficient` or `failed`).

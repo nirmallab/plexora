@@ -11,6 +11,8 @@ window.ScimapQuestions = (function () {
     const { h, icon, button, iconButton } = window.ScimapDom;
 
     const VIEWS = [["steps", "Steps"], ["questions", "Questions"], ["map", "Map"]];
+    // No verdict on the data as it is now.
+    const UNDECIDED = ["untested", "running", "outdated"];
     const FILTERS = [["all", "All"], ["answered", "Answered"], ["open", "Open"], ["outdated", "Out of date"]];
     const STATES = { answered: ["Answered", "good"], open: ["Open", "plain"], outdated: ["Out of date", "warn"] };
 
@@ -100,14 +102,15 @@ window.ScimapQuestions = (function () {
                 const rows = [];
                 said.questions.forEach((q) => q.hypotheses.forEach((x) => {
                     const old = was.get(x.id);
-                    if (!old || old.status === x.status || x.status === "running") return;
-                    // Only a verdict that had been given can change: a first test is news where it was started.
-                    const from = old.status === "running" ? this.prior && this.prior.get(x.id) : old;
-                    if (!from || ["untested", "running"].includes(from.status) || from.status === x.status) return;
+                    if (!old || old.status === x.status || UNDECIDED.includes(x.status)) return;
+                    // Only a verdict that had been given can change: a first test is news where it was started. One
+                    // that went out of date on the way is told from what it said before.
+                    const from = UNDECIDED.includes(old.status) ? this.prior && this.prior.get(x.id) : old;
+                    if (!from || from.status === x.status) return;
                     rows.push({ id: x.id, text: x.text, from, to: x });
                 }));
                 if (!this.prior) this.prior = new Map();
-                said.questions.forEach((q) => q.hypotheses.forEach((x) => { if (x.status !== "running") this.prior.set(x.id, x); }));
+                said.questions.forEach((q) => q.hypotheses.forEach((x) => { if (!UNDECIDED.includes(x.status)) this.prior.set(x.id, x); }));
                 if (rows.length) {
                     const step = rows[0].to.steps[rows[0].to.steps.length - 1];
                     this.changes = { cell: step ? step.cell_id : null, rows };
@@ -116,7 +119,7 @@ window.ScimapQuestions = (function () {
                 }
             } else {
                 this.prior = new Map();
-                said.questions.forEach((q) => q.hypotheses.forEach((x) => { if (x.status !== "running") this.prior.set(x.id, x); }));
+                said.questions.forEach((q) => q.hypotheses.forEach((x) => { if (!UNDECIDED.includes(x.status)) this.prior.set(x.id, x); }));
             }
             if (this.mode !== "steps") this.paint();
             this.ws.paintOverview();
