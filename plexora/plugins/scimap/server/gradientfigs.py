@@ -267,7 +267,7 @@ def _heat(rows, cols, z, gray, text, hover, limit, ends, columns=None) -> dict:
     import numpy as np
 
     data = [{"type": "heatmap", "x": cols, "y": rows, "z": z, "zmin": -limit, "zmax": limit, "colorscale": SCALE,
-             "text": text, "texttemplate": "%{text}", "textfont": {"size": 13, "color": INK}, "customdata": hover,
+             "text": text, "texttemplate": "%{text}", "textfont": {"size": 15}, "customdata": hover,   # the star takes a color that reads on its square
              "hovertemplate": "%{customdata}<extra></extra>", "hoverongaps": False,
              "colorbar": {"title": {"text": "Trend with distance", "side": "right"}, "x": 1.01,
                           "tickvals": [-limit, 0, limit],
@@ -510,6 +510,7 @@ def _against(spec, path, c, unit, column) -> dict:
     for trace in fig["data"]:
         if trace.get("name") == f"{_short(c)} itself":
             trace["marker"]["size"] = 12
+            fig["layout"]["xaxis"]["range"] = [-0.04 * max(xs), 1.06 * max(xs)]     # clear of the axis's numbers
     if log and xs:
         _log_x(fig, [x for x in xs if x > 0])
     parts = [("Each step is the same distance in every image" if stepped else
@@ -726,7 +727,8 @@ def export(spec, path, c, eff, fmt, hidden=()) -> bytes:
         for i, row in enumerate(heat[0].get("text") or ()):
             for j, mark in enumerate(row):
                 if mark:
-                    ax.text(j + 0.5, i + 0.62, mark, ha="center", va="center", fontsize=8, color=INK)
+                    dark = abs(z[i, j]) > 0.6 * heat[0]["zmax"]
+                    ax.text(j + 0.5, i + 0.62, mark, ha="center", va="center", fontsize=9, color="white" if dark else INK)
         ax.invert_yaxis()
         ax.set_yticks(np.arange(len(rows)) + 0.5, rows, **text)
         shown = (layout.get("xaxis") or {}).get("showticklabels") is not False

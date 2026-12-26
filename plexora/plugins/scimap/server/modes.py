@@ -153,7 +153,7 @@ TEXT = {
                                                  "empty for every {feature}."},
                              "labels": {"label": "{Identity}s",
                                         "help": "Each {feature} is also read inside each of these. Over all {units} "
-                                                "it can seem to change only because one {identity} gets rarer."}}},
+                                                "a {feature} can seem to change only because one {identity} gets rarer."}}},
     "boundary": {"summary": "The {units} on the interface between two regions, and which {identity}s stand there.",
                  "line": "The {units} on the interface between two regions.",
                  "fields": {"labels": {"label": "{Unit} labels"}}},

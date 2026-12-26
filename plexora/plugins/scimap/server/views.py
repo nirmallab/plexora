@@ -3616,7 +3616,7 @@ def catalogue(tool_id, c: Ctx) -> dict:
         hint = lexicon.fill(v.hint.replace("{coord_unit}", c.unit), c.mode)
         views.append({
             "id": v.id, "name": v.name, "hint": hint, "icon": v.icon, "kind": v.kind, "cost": v.cost,
-            "controls": names, "quick": list(v.quick), "defaults": given, "on_plot": list(v.on_plot),
+            "controls": names, "quick": [k for k in v.quick if k in names or k not in v.controls], "defaults": given, "on_plot": list(v.on_plot),
             "axes": {axis: {"role": role, **roles.get(role, {})} for axis, role in v.axes.items()},
             # Only actions that land on a view this step offers (PR-4: a drill entry always draws).
             "actions": [dict(a, view=_in_place(a["view"], offered_ids)) if a.get("view") else dict(a)
