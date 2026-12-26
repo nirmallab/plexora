@@ -194,7 +194,7 @@ def assistant_turn(notebook_id):
     chat, body = _chat(notebook_id), _body()
     cid = _conversation(chat, body.get("conversation"))
     turn, keep = body.get("turn"), bool(body.get("keep"))
-    if chat.running(cid):
+    if chat.working(cid):
         raise RunError("busy", "It is still working. Stop it first.")
     cells = [c["id"] for c in store.load(notebook_id)["cells"]
              if (c.get("by") or {}).get("conversation") == cid and (c.get("by") or {}).get("turn") == turn]

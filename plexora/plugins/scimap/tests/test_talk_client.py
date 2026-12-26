@@ -1,0 +1,72 @@
+"""The conversation as the page reads it (static/scimapTalk.js): events in, parts placed between the steps out."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+TALK = Path(__file__).resolve().parents[1] / "static" / "scimapTalk.js"
+
+
+def run(script):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    done = subprocess.run([node, "-e", "global.window={};require(process.argv[1]);const T=window.ScimapTalk;"
+                           "const say=(x)=>console.log(JSON.stringify(x));" + script, str(TALK)],
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return [json.loads(line) for line in done.stdout.splitlines()]
+
+
+TURN = """
+const E=[{event:"anchor",after:"a",turn:1},{event:"user_message",text:"q"},{event:"text_delta",text:"I'll "},
+ {event:"text",text:"I'll look"},{event:"tool_call",tool:"scimap_analyze",tool_use_id:"x",arguments:{}},
+ {event:"step",cell_id:"b",stage:"started",turn:1},{event:"step",cell_id:"b",stage:"done",turn:1},
+ {event:"tool_result",tool_use_id:"x",ok:true},{event:"text",text:"Found [step 2]"},
+ {event:"cites",steps:{2:"b"}},{event:"turn_finished"}].map((e,i)=>({seq:i+1,...e}));
+const S=T.reduce(T.blank(),E);
+"""
+
+
+def test_what_is_said_stands_around_the_step_it_led_to():
+    placed, text = run(TURN + 'say(T.placed(S,["a","b","c"]).map(p=>[p.kind,p.after]));'
+                       'say(S.turns[0].items.filter(i=>i.kind==="text").map(i=>i.text))')
+    assert placed == [["asked", "a"], ["text", "a"], ["text", "b"], ["end", "b"]]
+    assert text == ["I'll look", "Found [step 2]"]
+
+
+def test_a_removed_step_loses_none_of_the_words():
+    placed, = run(TURN + 'say(T.placed(S,["a","c"]).map(p=>[p.kind,p.after]))')
+    assert [k for k, _ in placed] == ["asked", "text", "text", "end"]
+    assert {after for _, after in placed} == {"a"}
+
+
+def test_a_step_that_was_reused_is_not_one_the_turn_added():
+    turn, = run(TURN + 'const R=T.reduce(S,[{seq:20,event:"anchor",after:"b",turn:2},{seq:21,event:"user_message",text:"again"},'
+                '{seq:22,event:"step",cell_id:"b",stage:"reused",turn:2},{seq:23,event:"turn_finished"}]);'
+                'const t=R.turns[1];say([t.cells,t.items.map(i=>[i.kind,i.cells])])')
+    assert turn == [[], [["used", ["b"]]]]
+
+
+def test_an_event_seen_twice_counts_once():
+    first, again = run(TURN + "say(S.turns[0].items.length);say(T.reduce(S,E).turns.length)")
+    assert first >= 2 and again == 1
+
+
+def test_pause_and_stop_end_a_turn_with_its_reason():
+    states = run(TURN + 'const go=(x)=>T.reduce(T.blank(),[{seq:1,event:"anchor",after:null,turn:1},'
+                 '{seq:2,event:"user_message",text:"q"},{seq:3,...x},{seq:4,event:"turn_finished"}]).turns[0].state;'
+                 'say([go({event:"paused",reason:"credits"}),go({event:"stopped"}),go({event:"error",message:"x"})])')
+    assert states == [["paused", "stopped", "failed"]]
+
+
+def test_an_answer_is_read_as_words_never_as_markup():
+    blocks, = run('say(T.blocks("**Yes** <img src=x onerror=y> [steps 2 and 3].\\n\\n- one\\n- two\\n\\n|a|b|\\n|--|--|\\n|1|2|"))')
+    said = json.dumps(blocks)
+    assert "<img src=x onerror=y>" in said  # a text node's words
+    assert '"step"' in said

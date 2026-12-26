@@ -284,18 +284,16 @@ def _comparison(notebook_id, cell_id, tool, between) -> tuple:
     return test, {**params, **given}
 
 
-_NOT_SETTINGS = ("confirmed",)  # what a person agreed to, not what the step computes
-
-
 def _already(notebook_id, op) -> str | None:
-    """The step that is there and says what `op` (an add_cell) would: the same tool, settings and data, done and
-    current. Running it again would only repeat it."""
+    """The step that is there and says what `op` (an add_cell) would: the same call on the same data, done and
+    current. Running it again would only repeat it. The calls are compared as they run, with every default in
+    them, so a setting left empty and the value it stands for are one."""
     import copy
 
-    from plexora.plugins.scimap.server import notebooks
+    from plexora.plugins.scimap.server import notebooks, tools
 
-    def settings(cell):
-        return {k: v for k, v in (cell.get("params") or {}).items() if v is not None and k not in _NOT_SETTINGS}
+    def call(effective):
+        return (effective.get("key"), {k: v for k, v in (effective.get("kwargs") or {}).items() if k != "label"})
 
     document = copy.deepcopy(_document(notebook_id))
     like = [c["id"] for c in document["cells"] if c["tool"] == op["tool"]]
@@ -304,10 +302,15 @@ def _already(notebook_id, op) -> str | None:
     trial = copy.deepcopy(op)
     notebooks._apply(document, trial)  # noqa: SLF001 -- on the copy: the step as it would be made
     made = notebooks._find(document, trial["_created"])  # noqa: SLF001
+    try:
+        wanted = call(tools.effective(op["tool"], made["params"], notebooks.work_for(document, made), document,
+                                      made["id"]))
+    except Exception:  # noqa: BLE001 -- settings that make no call are refused where they run, with the reason
+        return None
     states = {c["id"]: c.get("state") for c in notebooks.view(notebook_id, guide=False)["notebook"]["cells"]}
     for cell in reversed([c for c in document["cells"] if c["id"] in like]):
-        if states.get(cell["id"]) == "done" and settings(cell) == settings(made) \
-                and (cell.get("data_id") or None) == (made.get("data_id") or None):
+        if states.get(cell["id"]) == "done" and (cell.get("data_id") or None) == (made.get("data_id") or None) \
+                and call((notebooks._shown_run(cell) or {}).get("effective") or {}) == wanted:  # noqa: SLF001
             return cell["id"]
     return None
 

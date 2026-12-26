@@ -91,13 +91,13 @@ def register(entry: Registration) -> Registration:
     for key in ("name", "icon", "summary", "fields"):
         if entry.form.get(key) in (None, "") and key != "fields" or key not in entry.form:
             raise ValueError(f"{entry.id}: the form needs {key}")
+    if entry.category in tools.LIBRARY and not entry.card:
+        raise ValueError(f"{entry.id}: a tool of the library needs a card")
     _ADDED[entry.id] = entry
     tools.TOOLS[entry.id] = {"call": None, **entry.form}
     tools.CATEGORIES = tuple(
         (key, title, tuple(i for i in ids if i != entry.id) + ((entry.id,) if key == entry.category else ()))
         for key, title, ids in tools.CATEGORIES)
-    if entry.category in tools.LIBRARY and not entry.card:
-        raise ValueError(f"{entry.id}: a tool of the library needs a card")
     if entry.card:
         tools.CARDS[entry.id] = dict(entry.card)
     if entry.run_label:
@@ -110,6 +110,7 @@ def register(entry: Registration) -> Registration:
     graph.ADDED[entry.id] = dict(entry.graph)
     graph.load.cache_clear()
     record.cache_clear()
+    _shelf.cache_clear()
     return entry
 
 
@@ -271,41 +272,97 @@ def index() -> str:
     return "\n".join(lines)
 
 
-def search(query, limit=8) -> list:
-    """The analyses that answer `query`, best first: the notebook's tools, then SCIMAP Pro's other functions, each
-    as what it is for and how to run it."""
+_COMMON_WORDS = frozenset(
+    "a an and are as at be between by can cell cells did do does each every find for from get group groups has have "
+    "how i in into is it its kind kinds many me most my of on or other sample samples show sit than that the their "
+    "them there these they this to two type types use using want what when where which who whom why will with you "
+    "your".split())
+
+#: What people say, in the words the analyses are described with.
+_EVERYDAY = (
+    ("next to", "neighbor"), ("beside", "neighbor"), ("adjacent", "neighbor"), ("touch", "neighbor"),
+    ("surround", "neighbor"), ("sit together", "neighbor"), ("together", "neighbor"), ("near", "distance"),
+    ("close", "distance"), ("far", "distance"), ("percent", "share composition"), ("proportion", "share composition"),
+    ("abundan", "share composition"), ("frequency", "share composition"), ("how many", "composition"),
+    ("respon", "compare"), ("differ", "compare"), ("versus", "compare"), (" vs", "compare"), ("outcome", "association"),
+    ("prognos", "survival"), ("death", "survival"), ("niche", "neighborhood"), ("microenvironment", "neighborhood"),
+    ("signal", "communication"), ("ligand", "communication"), ("crosstalk", "communication"),
+    ("phenotyp", "cell types names"), ("annotat", "names"), ("artifact", "quality"), ("bad cell", "quality"), ("debris", "quality"), ("batch", "batch correct"),
+)
+
+
+def _words(text) -> list:
+    """`text` as the plain words it is searched by: no endings, one spelling of neighbor and tumor."""
     import re
+
+    out = []
+    for w in re.findall(r"[a-z0-9]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", str(text)).lower()):
+        if w in _COMMON_WORDS or len(w) < 2:
+            continue
+        w = w.replace("bour", "bor").replace("mour", "mor")
+        for end in ("ations", "ation", "ings", "ing", "ies", "ion", "ed", "es", "s", "e"):
+            if w.endswith(end) and len(w) - len(end) >= 4:
+                w = w[: -len(end)]
+                break
+        out.append(w)
+    return out
+
+
+@functools.lru_cache(maxsize=1)
+def _shelf() -> tuple:
+    """`(entries, rarity)`: every analysis with the weight each of its words has, and how telling each word is."""
+    import math
 
     from plexora.plugins.scimap.server import functionstep
 
-    words = {w[:-1] if len(w) > 4 and w.endswith("s") else w
-             for w in re.findall(r"[a-z0-9]+", str(query).lower()) if len(w) > 2} - _COMMON_WORDS
-    found = []
+    entries = []
 
-    def score(name, *texts):
-        name = name.lower()
-        body = " ".join(str(t) for t in texts if t).lower()
-        return sum((4 if w in name else 0) + (1 if w in body else 0) for w in words)
+    def put(entry, first, *fields):
+        weights: dict = {}
+        for weight, text in fields:
+            for w in _words(text):
+                weights[w] = max(weights.get(w, 0), weight)
+        entries.append((entry, first, weights))
 
     for tool_id in offered():
+        if tool_id == functionstep.TOOL:
+            continue
         said = record(tool_id)
-        synonyms = [s for f in functions(tool_id)[:1] for s in f.get("synonyms") or []]
-        points = score(f"{tool_id} {said['name']}", said["purpose"], " ".join(said.get("use_when") or []),
-                       " ".join(synonyms))
-        if points and tool_id != functionstep.TOOL:
-            found.append((points + 1, {"tool": tool_id, "name": said["name"], "purpose": said["purpose"]}))
+        put({"tool": tool_id, "name": said["name"], "purpose": said["purpose"]}, 1.15,
+            (4, f"{tool_id} {said['name']}"), (3, " ".join(s for f in functions(tool_id)[:1]
+                                                          for s in f.get("synonyms") or [])),
+            (2.5, said["purpose"]), (1, " ".join(said.get("use_when") or [])))
     for entry in functionstep.listing():
-        points = score(f"{entry['key']} {entry['name']}", entry["summary"], entry["find"])
+        put({"tool": functionstep.TOOL, "function": entry["key"], "name": entry["name"], "purpose": entry["summary"]},
+            1.0, (4, f"{entry['key'].split('.')[-1]} {entry['name']}"), (2.5, entry["summary"]), (1, entry["find"]))
+    seen: dict = {}
+    for _entry, _first, weights in entries:
+        for w in weights:
+            seen[w] = seen.get(w, 0) + 1
+    return tuple(entries), {w: math.log(1 + len(entries) / n) for w, n in seen.items()}
+
+
+def search(query, limit=8) -> list:
+    """The analyses that answer `query`, best first: the notebook's tools and SCIMAP Pro's other functions, each as
+    what it is for and how to run it. A rare word counts for more than one every analysis uses."""
+    text = f" {str(query).lower()} "
+    asked = dict.fromkeys(_words(query), 1.0)
+    for heard, meant in _EVERYDAY:
+        if heard in text:
+            for w in _words(meant):
+                asked.setdefault(w, 0.8)
+    entries, rarity = _shelf()
+    found = []
+    for entry, first, weights in entries:
+        points = first * sum(share * weights[w] * rarity[w] for w, share in asked.items() if w in weights)
         if points:
-            found.append((points, {"tool": functionstep.TOOL, "function": entry["key"], "name": entry["name"],
-                                   "purpose": entry["summary"]}))
+            found.append((points, entry))
+    if not found:
+        return []
     found.sort(key=lambda f: -f[0])
-    return [entry for _points, entry in found[:max(1, int(limit))]]
-
-
-_COMMON_WORDS = frozenset(
-    "the and for with from that this are how what which does each other between using use cell type kind group "
-    "sample".split())
+    best = found[0][0]
+    # What only shares a passing word with the best answers is left out, not listed under them.
+    return [dict(entry) for points, entry in found[:max(1, int(limit))] if points >= best * 0.2]
 
 
 # -- settings, checked before a step is made ----------------------------------------------
