@@ -121,15 +121,17 @@ def test_a_hidden_group_leaves_the_download_and_the_others_keep_their_bars():
     assert not figures.hide_groups(fig, ["nothing"])
 
 
-def test_the_profile_download_is_themed_and_leaves_hidden_images_out(monkeypatch):
-    from plexora.plugins.scimap.server import figures
-
-    lines = [{"image": n, "x": [1, 2], "y": [1.0, 0.5]} for n in ("a", "b", "c")]
-    monkeypatch.setattr(figures, "_profile_lines", lambda spec, data: ("CD3", [dict(x) for x in lines]))
-    monkeypatch.setattr(figures, "_profile_axes", lambda c, feature: ("distance", "CD3"))
-    drawn = {}
+def test_a_hidden_line_leaves_the_distance_profile_download(monkeypatch):
+    """A legend click hides a line in the file too, and the others keep their colours."""
     import matplotlib.axes
 
+    from plexora.plugins.scimap.server import gradientfigs
+
+    lines = [{"type": "scatter", "mode": "lines+markers", "name": n, "x": [1, 2], "y": [1.0, 0.5],
+              "line": {"color": color}} for n, color in (("a", "#111111"), ("b", "#222222"), ("c", "#333333"))]
+    monkeypatch.setattr(gradientfigs, "entry", lambda spec, path, c, eff: {
+        "figure": {"data": [dict(t) for t in lines], "layout": {"showlegend": True}}})
+    drawn = {}
     real = matplotlib.axes.Axes.plot
 
     def spy(self, *args, **kwargs):
@@ -137,10 +139,11 @@ def test_the_profile_download_is_themed_and_leaves_hidden_images_out(monkeypatch
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(matplotlib.axes.Axes, "plot", spy)
-    figures.profile_export({"kwargs": {}, "title": "t"}, None, None, {}, "png")
+    spec = {"kwargs": {"draw": "against"}, "title": "t"}
+    gradientfigs.export(spec, None, None, {}, "png")
     every = dict(drawn)
     drawn.clear()
-    svg = figures.profile_export({"kwargs": {}, "title": "t"}, None, None, {}, "svg", hidden=["a"])
+    svg = gradientfigs.export(spec, None, None, {}, "svg", hidden=["a"])
     assert set(drawn) == {"b", "c"} and drawn["b"] == every["b"] and drawn["c"] == every["c"]
     assert b"<svg" in svg
 

@@ -79,6 +79,7 @@ FIELD_ARGS = {
                  "together": "celltype", "atLeast": "at_least", "overlap": None, "fixed": "fixed"},
     "gradients": {"reference": "source", "referenceValue": "reference", "features": "markers", "layer": None,
                   "nBins": "bins", "maxDistance": "max_distance", "minCells": "min_cells", "label": "label",
+                  "groupBy": "labels", "minDistance": "min_distance", "binBy": None, "minReference": None,
                   "xCoordinate": None, "yCoordinate": None},
     "boundary": {"region": "source", "phenotype": "labels", "graphMethod": None, "radius": "radius",
                  "minForeign": "min_foreign", "focus": "focus", "label": "label", "xCoordinate": None, "yCoordinate": None},

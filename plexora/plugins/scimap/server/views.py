@@ -164,6 +164,13 @@ class Ctx:
     #: columns its images can stand by.
     ranked: tuple = ()
     image_groups: list = field(default_factory=list)
+    #: Distance gradients: the kinds of cell the trends were read in (`all` first), whether the steps of distance are
+    #: the same in every image, the values read, how far it measured, and what one tested value belongs to.
+    within: list = field(default_factory=list)
+    stepped: bool = False
+    read_layer: str | None = None
+    far: float | None = None
+    top_within: str | None = None
     #: Cell polarization: whether it tested (else an older step that measured only), whether its neighbors were the
     #: cells that touch (`graphMethod="contact"`), what the markers were tested toward (markers or cell types), the
     #: cell types results were split by, the ROI column, and the feature the top marker points toward most.
@@ -438,13 +445,19 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.what = "expression"
         c.reference = shown.get("reference") or (eff.get("kwargs") or {}).get("referenceValue")
         c.group = inputs.get("labels") if inputs.get("labels") in columns else None
+        k = eff.get("kwargs") or {}
+        c.stepped = k.get("binBy") == "distance"
+        c.read_layer = None if k.get("layer") in (None, "X") else str(k["layer"])
+        c.far = k.get("maxDistance")
         if label and work.get("path"):
             try:
-                from plexora.plugins.scimap.server import results
+                from plexora.plugins.scimap.server import gradientfigs, results
 
-                c.top = results.gradients_top(work.get("path"), label)
+                c.within = [gradientfigs.said_cells(g) for g in gradientfigs.kinds(work["path"], label)]
+                c.top, c.top_within = results.gradients_top(work["path"], label)
             except Exception:  # noqa: BLE001 -- the profile falls back to the first marker
                 c.top = None
+            c.significance = across_test(eff, work)
     if tool_id == "polarization":
         # The markers it measured (the marker every view picks among), what they were tested toward, the cell types
         # and ROIs results were split by, and the pair with the largest effect, which the views open on.
@@ -524,7 +537,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.compared = {"label": label, "target": k.get("target"), "reference": k.get("reference"),
                       "unit": k.get("replicateBy") or image}
     own = {label, source, image}
-    if tool_id in ("distance", "interaction", "polarization", "neighborhoods", "boundary", "hotspots"):
+    if tool_id in ("distance", "interaction", "polarization", "neighborhoods", "boundary", "hotspots", "gradients"):
         # The sample table's columns, one value per image (tools.image_groups).
         c.image_groups = [name for name in (display or {}).get("image_groups") or () if name in columns
                           and name not in own and 1 < len(c.categories(name)) <= IMAGE_GROUPS_MAX]
@@ -990,6 +1003,11 @@ def controls(c: Ctx) -> dict:
         "near": {"label": "Near within", "section": "style", "type": "range", "min": 5, "max": 100, "step": 5,
                  "unit": near_unit(c), "requires": "pair_density",
                  "note": "A cell counts as near when the nearest cell of the type measured to is this close."},
+        # Distance gradients: the cells a trend is read in, and what its tissue map colors.
+        "within": {"label": "In cells", "section": "data", "type": "one", "choices": c.within or [WITHIN_ALL]},
+        "tint": {"label": "Show", "section": "data", "type": "segment",
+                 "choices": _seg(("distance", "Distance"), ("marker", "Marker")),
+                 "note": "Distance: red near the structure, blue far. Marker: the values the trend was read from."},
         # Cell polarization: the pair shown (a marker, what it points toward, the cells it is read in), the number a
         # heatmap shows, and on its tissue map what is drawn and how each arrow is colored.
         "polar_marker": {"label": "Marker", "section": "data", "type": "one", "choices": c.features or c.markers},
@@ -1048,7 +1066,7 @@ def _significant_note(c: Ctx) -> str:
     from plexora.plugins.scimap.server.headlines import plural
 
     n, unit = int(sig.get("n") or 0), str(sig.get("unit") or "image")
-    out = (f"Keeps the pairs whose adjusted p across the {n} {plural(n, unit)} is below the cut; "
+    out = (f"Keeps the {'trends' if c.tool == 'gradients' else 'pairs'} whose adjusted p across the {n} {plural(n, unit)} is below the cut; "
            f"each {unit} counted once (signed-rank).")
     if not sig.get("can_reach") and sig.get("min_p") is not None:
         out += f" With {n} {plural(n, unit)} the smallest possible p is {sig['min_p']:.3g}."
@@ -2469,6 +2487,83 @@ def _profile_feature(c, o):
     return c.top if c.top in c.features else (c.features[0] if c.features else None)
 
 
+#: How the kinds of cell list every cell.
+WITHIN_ALL = resultpairs.EVERY_SAID
+
+
+def _within(c, o) -> str:
+    """The kind of cell a trend is shown in: the one chosen, else the one the headline names, else all cells."""
+    pick = _clean(o, "within")
+    return pick if pick in c.within else c.top_within if c.top_within in c.within else WITHIN_ALL
+
+
+def _in_kind(c, o) -> str:
+    g = _within(c, o)
+    return " in all cells" if g == WITHIN_ALL else f" in {_label_said(replace_group(c), g)}"
+
+
+def replace_group(c):
+    """The step with its cell labels as the column a label's name is read from (its source holds the structure)."""
+    return replace(c, source=c.group)
+
+
+def _gradient(draw):
+    """One of the page's own plots of the step (gradientfigs.DRAWN), with its settings."""
+    def kw(c, o):
+        sig = c.significance and bool(o.get("significant")) and not _significant_off(c)
+        g = _within(c, o)
+        return dict(draw=draw, label=c.label, feature=_profile_feature(c, o),
+                    within=resultpairs.EVERY if g == WITHIN_ALL else g, by=image_group(c, o), log=(o.get("scale") or "linear") == "log",
+                    markers=_clean(o, "markers") if draw == "trends" else None,
+                    cut=p_cut(o) if draw == "trends" and sig else None)
+    return kw
+
+
+def _gradient_title(what):
+    def title(c, o):
+        by = image_group(c, o)
+        by = f", by {by}" if by else ""
+        shown = f"{_profile_feature(c, o)}{_in_kind(c, o)}"
+        if what == "trends":
+            return f"Which markers change with distance to {_from(c)}"
+        if what == "against":
+            return f"{shown} against distance to {_from(c)}" + by
+        if what == "patients":
+            return f"{shown}: the trend in each {_unit_word(c)}" + by
+        if what == "mix":
+            return f"Which cells are there at each distance to {_from(c)}"
+        return f"{_profile_feature(c, o)}: the trend in each image" + by
+    return title
+
+
+def _unit_word(c) -> str:
+    return str((c.significance or {}).get("unit") or "image")
+
+
+def _gradient_color(c, o):
+    return _profile_feature(c, o) if o.get("tint") == "marker" else f"{c.label}_distance"
+
+
+def _gradient_map(c, o):
+    """The tissue colored by distance or by the marker, in every cell or in one kind (the others gray)."""
+    marker, g = o.get("tint") == "marker", _within(c, {"within": o.get("within") or WITHIN_ALL})
+    out = _scatter(c, {**o, "color": None}, _gradient_color(c, o))
+    out["colorBy"] = [_gradient_color(c, o)]
+    if marker and c.read_layer:
+        out["layer"] = c.read_layer
+    if g != WITHIN_ALL and c.group:
+        out["_within"] = [c.group, g]
+    out["_color_title"] = (_profile_feature(c, o) if marker else f"Distance to {c.reference or 'the structure'}") + (
+        _in_kind(c, o) if g != WITHIN_ALL else "")
+    return out
+
+
+def _gradient_map_title(c, o):
+    what = _profile_feature(c, o) if o.get("tint") == "marker" else f"Distance to {_from(c)}"
+    kind = _in_kind(c, o) if (o.get("within") or WITHIN_ALL) != WITHIN_ALL else ""
+    return f"{what}{kind} in " + (_one(c, o) or "the tissue")
+
+
 def _from(c) -> str:
     if not c.reference:
         return "the structure"
@@ -2477,16 +2572,41 @@ def _from(c) -> str:
     return f"the nearest {headlines.feature_name(c.reference, c.source)}"
 
 
-# Distance gradients: SCIMAP Pro stores each image's binned profile (`uns[label_profile]`) and draws none of it,
-# so the profile is drawn as lines from that table (figures.profile_figure), never recomputed; how far each cell
-# type sits is SCIMAP Pro's violin of the distance column it wrote.
+# Distance gradients: SCIMAP Pro stores the trends, the profile behind them and the test across patients, and draws
+# none of them, so the page does (gradientfigs), never recomputing; how far each cell type sits is SCIMAP Pro's violin
+# of the distance column it wrote.
+#: A heatmap square to the same trend: against distance, patient by patient, on the tissue.
+_TREND = {"feature": "y", "within": "x"}
 CATALOGUE["gradients"] = (
-    View("profile", "Against distance", "Each image's mean of one marker in each distance bin", "scatter", None,
-         lambda c, o: dict(label=c.label, feature=_profile_feature(c, o), images=_clean(o, "images"),
-                           log=(o.get("scale") or "linear") == "log"),
-         lambda c, o: f"{_profile_feature(c, o)} against distance to {_from(c)}",
-         controls=("feature", "images", "scale"), quick=("feature", "scale"), kind="lines",
-         when=lambda c: bool(c.features)),
+    View("trends", "Heatmap", "Every marker in every cell type: which way it changes with distance", "grid", None,
+         _gradient("trends"), _gradient_title("trends"), controls=("markers",) + SIGNIFICANCE, kind="lines",
+         axes={"x": "within", "y": "marker"}, when=lambda c: bool(c.features) and bool(c.label),
+         defaults=dict(SIGNIFICANCE_DEFAULTS),
+         actions=({"label": "Against distance", "view": "profile", "set": _TREND},
+                  {"label": "In each sample", "view": "samples", "set": _TREND},
+                  {"label": "See in tissue", "view": "tissue", "set": {**_TREND, "tint": {"value": "marker"}},
+                   "pair": True})),
+    View("profile", "Against distance", "One marker at each distance, in one kind of cell", "scatter", None,
+         _gradient("against"), _gradient_title("against"),
+         controls=("feature", "within", "image_group", "scale"), quick=("feature", "within", "image_group", "scale"),
+         kind="lines", when=lambda c: bool(c.features),
+         defaults={"feature": lambda c: _profile_feature(c, {}), "within": lambda c: _within(c, {}),
+                   "image_group": "", "scale": "linear"}),
+    View("samples", "Samples", "One trend in each sample: how many agree", "bars", None,
+         _gradient("patients"), _gradient_title("patients"), controls=("feature", "within", "image_group"),
+         quick=("feature", "within", "image_group"), kind="lines", when=lambda c: bool(c.features) and c.many,
+         defaults={"feature": lambda c: _profile_feature(c, {}), "within": lambda c: _within(c, {}),
+                   "image_group": ""}),
+    View("mix", "Cells by distance", "Which cells are there at each distance", "stacked", None,
+         _gradient("mix"), _gradient_title("mix"), kind="lines", when=lambda c: c.stepped and len(c.within) > 1),
+    View("images", "By image", "One marker in every cell type of each image", "grid", None,
+         _gradient("images"), _gradient_title("images"), controls=("feature", "image_group"),
+         quick=("feature", "image_group"), kind="lines", axes={"x": "image", "y": "within"},
+         when=lambda c: bool(c.features) and c.many,
+         defaults={"feature": lambda c: _profile_feature(c, {}),
+                   "image_group": lambda c: c.image_groups[0] if c.image_groups else ""},
+         actions=({"label": "See in tissue", "view": "tissue",
+                   "set": {"image": "x", "within": "y", "tint": {"value": "marker"}}, "pair": True},)),
     View("bytype", "By cell type", "How far each cell type's cells sit from the structure", "violin", "violin",
          lambda c, o: dict(keys=[f"{c.label}_distance"], groupBy=c.group, subset=_clean(o, "images"),
                            imageId=c.image, customColors=_custom_colors(c, c.group)),
@@ -3039,9 +3159,25 @@ _add_overlay("composition", _map("", lambda c, o: f"{_said_first(c.source)}", la
 _add_overlay("markers", _map("", lambda c, o: f"{_said_first(c.group)}", lambda c, o: c.group,
                              when=lambda c: bool(c.images) and bool(c.group)),
              "The groups the markers were found for, on the image")
-_add_overlay("gradients", _map("", lambda c, o: f"Distance to {_from(c)}", lambda c, o: f"{c.label}_distance",
-                               when=lambda c: bool(c.images) and bool(c.label)),
-             "Each cell's distance to the structure, on the image")
+_GRADIENT_TISSUE = View("tissue", "Tissue map", "Each cell's distance to the structure, or a marker's values", "map",
+                        "spatialScatterPlot", _gradient_map, _gradient_map_title,
+                        controls=("tint", "feature", "within", "image", "points"),
+                        quick=("tint", "feature", "within", "image"), kind="embedding",
+                        defaults={"points": 1.0, "tint": "distance", "within": WITHIN_ALL,
+                                  "feature": lambda c: _profile_feature(c, {})},
+                        when=lambda c: bool(c.images) and bool(c.label))
+
+
+def _gradient_overlay(c, o):
+    """Distance on its own scale, up to the farthest one read; a marker's values over its own stain."""
+    if o.get("tint") == "marker":
+        return {"channels": [m for m in [_profile_feature(c, o)] if m], "legend": "scale"}
+    return {"range": [0.0, float(c.far)] if c.far else None}
+
+
+CATALOGUE["gradients"] += (_GRADIENT_TISSUE,)
+_add_overlay("gradients", _GRADIENT_TISSUE, "Each cell's distance to the structure, or a marker's values, on the image",
+             extra=_gradient_overlay, defaults={"mask": "centroids"})
 
 
 FAMILY = {
@@ -3076,7 +3212,7 @@ DEFAULTS = {
     "proximity": ("scores",),
     "aggregates": ("tissue",),
     "hotspots": ("tissue",),
-    "gradients": ("profile",),
+    "gradients": ("trends", "profile"),
     "boundary": ("edge", "meets"),
     "polarization": ("matrix", "tissue"),
     "mixed_model": ("forest",),
@@ -3197,6 +3333,7 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "pair_from", "pair_to", "pair_density", "near",
          # Cell polarization's tissue map (`polar_spec`): the marker, what is drawn and how it is colored, and the
          # arrows' length, opacity and the weakest strength drawn, set on the plot's own panel.
+         "within", "tint",
          "polar_marker", "polar_toward", "polar_group", "polar_image", "polar_value", "polar_layers", "polar_color", "polar_scale",
          "polar_opacity", "polar_min", "polar_contacts", "polar_significant", "polar_pval",
          # The colour range a person set on a pair map (`range` above, a distance's) and on its density.
@@ -3315,6 +3452,8 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
     o = {**base, **opts}
     title = view.title(c, o) if callable(view.title) else (view.title or view.name)
     kwargs = view.kw(c, o) if view.kw else {}
+    if c.tool == "gradients" and view.fn in SCATTER_FNS and o.get("tint") != "marker" and not chosen_cmap(o):
+        o = {**o, "cmap": "nearness"}
     if view.fn in SCATTER_FNS and chosen_cmap(o):
         # The colour map chosen on the page's scatter: SCIMAP Pro's own `cmap`, so the download draws it too.
         kwargs = {**kwargs, "cmap": CMAPS[chosen_cmap(o)]}
@@ -3396,6 +3535,12 @@ def scatter_spec(fn, kwargs, c: Ctx, o) -> dict:
 
     out = {"color": one(kwargs.get("colorBy")), "layer": kwargs.get("layer"),
            "points": float(o.get("points") or 1.0), "cmap": chosen_cmap(o)}
+    if c.tool == "gradients" and out["color"] == f"{c.label}_distance":
+        out["cmap"] = out["cmap"] or "nearness"  # red near, blue far, as every distance on the tissue
+    if kwargs.get("_within"):
+        out["color"] = embedding.only(*kwargs["_within"], out["color"])
+    if kwargs.get("_color_title"):
+        out["color_title"] = kwargs["_color_title"]  # what Color by and the legend call the view's own color
     if kwargs.get("_scale") == "log":
         out["scale"] = "log"  # a number coloured by log1p, its legend in real units (scimapEmbed.js)
     if fn == "spatialScatterPlot":
@@ -3428,6 +3573,7 @@ def _roles(c: Ctx) -> dict:
         "toward": {"opt": None, "column": None},
         "polar_group": {"opt": None, "column": c.group},
         "roi": {"opt": None, "column": c.polar_roi},
+        "within": {"opt": None, "column": None},
     }
 
 
@@ -3450,6 +3596,7 @@ def catalogue(tool_id, c: Ctx) -> dict:
                  and (k != "sample" or sample_columns(c))
                  # Cell polarization: Cells only where results were split by cell type, Contacts only over the
                  # cells that touch, Toward only after the test.
+                 and (k != "within" or len(c.within) > 1) and (k != "image_group" or c.image_groups)
                  and (k != "polar_group" or c.polar_groups) and (k != "polar_contacts" or c.contact)
                  and (k != "polar_toward" or c.towards)]
         if v.kind == "embedding" and v.fn in SCATTER_FNS:

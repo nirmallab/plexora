@@ -697,7 +697,7 @@ tools:
     not_for: []
 
   gradients:
-    calls: [sp.spatialGradients, pp.transform, pp.micronCoordinates]
+    calls: [sp.spatialGradients, tl.summarizeSamples, pp.transform, pp.micronCoordinates]
     needs:
       - id: labels
         if: {role: labels}

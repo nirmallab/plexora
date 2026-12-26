@@ -1395,7 +1395,7 @@ def gradients(records, reference, *, alpha=ALPHA, far="", left_out=(), min_cells
              "Cells are not independent, so p-values get small long before a trend is large."]
     gone = ""
     if left_out:
-        why = f"no {ref} cells" + (f", or fewer than {int(min_cells):,} cells" if min_cells else "")
+        why = f"too few {ref} cells" + (f", or fewer than {int(min_cells):,} others" if min_cells else "")
         gone = f" Left out: {_and(list(left_out)[:4])}{' and more' if len(left_out) > 4 else ''} ({why})."
     moving = [(f, rows) for f, rows in ranked
               if any(_finite(r.get("p")) is not None and r["p"] < alpha for r in rows)]
@@ -1425,6 +1425,101 @@ def gradients(records, reference, *, alpha=ALPHA, far="", left_out=(), min_cells
         rest += f" Then {', '.join(more)}."
     contract.update(lead=name, rho=med, agree=len(agree))
     return {"headline": {"strong": strong, "rest": rest + gone}, "contract": contract, "notes": out_notes}
+
+
+def trend_rank(trends, alpha=ALPHA) -> list:
+    """Distance gradients' trends, tested across the patients, the one to name first: those that pass, never first one
+    that could be the structure's own light; inside the cells that carry the marker (`carrier`) before the others,
+    where a neighbor's light can make one, and any cell type before all cells, which also carry the mix; then the
+    surest, the largest among equals. `trends`: `[{marker, cells, n, median, p, near, far, light, carrier}]`."""
+    most = max((t["n"] for t in trends), default=0)
+    typed = any(t["cells"] != "all" for t in trends)
+
+    def key(t):
+        passes = t["p"] is not None and t["p"] < alpha
+        return (not passes, bool(t["light"]), t["n"] * 2 < most, typed and t["cells"] == "all",
+                typed and not t.get("carrier"),
+                t["p"] if t["p"] is not None else 1.0, -abs(t["median"]), t["marker"], t["cells"])
+
+    return sorted(trends, key=key)
+
+
+def trends(found, reference, *, n, unit="image", min_p=None, reach="", left_out=(), min_cells=None, column=None,
+           types=None, feature_word="marker", sample_word="image", alpha=ALPHA) -> dict:
+    """Distance gradients over three images or more: the surest trend across the patients, inside a cell type where
+    the step read them, with how many patients agree. Notes name what a trend can be instead: the structure's own
+    light, or the mix of cells."""
+    ref = feature_name(reference, column) if reference not in (None, "") else "the structure"
+    ranked = trend_rank(found, alpha)
+    kept = [t for t in ranked if t["p"] is not None and t["p"] < alpha]
+    many = plural(2, unit)
+
+    def named(t):
+        return t["marker"] + ("" if t["cells"] == "all" and not types else " in all cells" if t["cells"] == "all"
+                              else f" in {feature_name(t['cells'], types)}")
+
+    contract = {"reference": reference, "alpha": alpha, "p_read": True, "across": True, "unit": unit, "n": n,
+                "test": "signed-rank", "names": list(dict.fromkeys(t["marker"] for t in ranked)), "tested": len(found),
+                "passed": len(kept), "left_out": list(left_out)}
+    gone = ""
+    if left_out:
+        why = f"too few {ref} cells" + (f", or fewer than {int(min_cells):,} others" if min_cells else "")
+        gone = f" Left out: {_and(list(left_out)[:4])}{' and more' if len(left_out) > 4 else ''} ({why})."
+    notes = [{"text": f"Each {sample_word} gives one trend for each {feature_word}"
+              + (" in each cell type" if types else "") + f" (Spearman{reach}); the test asks if the {many} agree "
+              f"(signed-rank, each {unit} counted once, adjusted over all {len(found):,}).", "kind": "caveat"}]
+    if min_p is not None and min_p >= alpha:
+        notes.append({"text": f"With {count(n, unit)} the smallest possible p is {min_p:.3g}: nothing can pass.",
+                      "kind": "warning"})
+    light = list(dict.fromkeys(t["marker"] for t in kept if t["light"]))
+    if light:
+        notes.append({"text": f"{_and(light[:4])}{' and more' if len(light) > 4 else ''} "
+                              f"{'falls' if len(light) == 1 else 'fall'} with distance and "
+                              f"{'is' if len(light) == 1 else 'are'} brighter in {ref} itself than in the cells beside "
+                              "it: light from it could look the same.", "kind": "warning"})
+    by = {(t["marker"], t["cells"]): t for t in found}
+    mixed, opposite = [], []
+    for t in kept:
+        if t["cells"] != "all" or not types:
+            continue
+        inside = [v for (m, g), v in by.items() if m == t["marker"] and g != "all"]
+        held = [v for v in inside if v["p"] is not None and v["p"] < alpha]
+        turned = next((v for v in held if v.get("carrier") and v["median"] * t["median"] < 0), None)
+        if turned:
+            opposite.append((t, turned))
+        elif inside and not any(v["median"] * t["median"] > 0 for v in held):
+            mixed.append(t)
+    if opposite:
+        t, v = opposite[0]
+        way = ("rises", "falls") if t["median"] > 0 else ("falls", "rises")
+        notes.append({"text": f"{t['marker']} {way[0]} over all cells but {way[1]} inside "
+                              f"{feature_name(v['cells'], types)}, the cells that carry it: over all cells you read "
+                              "which cells are there, not how they change.", "kind": "caveat"})
+    if mixed:
+        way = "rises or falls" if len(mixed) > 1 else "rises" if mixed[0]["median"] > 0 else "falls"
+        notes.append({"text": f"{_and([t['marker'] for t in mixed[:4]])} {way} "
+                              "over all cells but not the same way inside any cell type: that is which cells are there, "
+                              "not cells that change.", "kind": "caveat"})
+    if not kept:
+        return {"headline": {"strong": f"No {feature_word} rises or falls with distance from {ref} across the {many}",
+                             "rest": f" ({count(len(found), 'trend')}, {count(n, unit)})." + gone},
+                "contract": contract, "notes": notes}
+    lead = kept[0]
+    way = "falls" if lead["median"] < 0 else "rises"
+    agree = lead["near"] if lead["median"] < 0 else lead["far"]
+    contract.update(lead=lead["marker"], cells=lead["cells"], rho=lead["median"], agree=agree)
+    strong = f"{named(lead)} {way} with distance from {ref} in {agree} of {lead['n']} {many}"
+    rest = (f" ({'higher' if way == 'falls' else 'lower'} near it; median trend {lead['median']:+.2f}, adjusted p "
+            f"{p_text(lead['p'])}).")
+    seen, more = {lead["marker"]}, []
+    for t in kept[1:]:
+        if t["marker"] not in seen and not t["light"] and len(more) < 2:
+            seen.add(t["marker"])
+            more.append(f"{named(t)} {'falls' if t['median'] < 0 else 'rises'}")
+    if more:
+        rest += f" Then {_and(more)}."
+    rest += f" {len(kept):,} of {len(found):,} trends hold across the {many}."
+    return {"headline": {"strong": strong, "rest": rest + gone}, "contract": contract, "notes": notes}
 
 
 def boundary(records, per_image, *, composition=None, regions="", reach="", foreign=None,
@@ -2599,5 +2694,5 @@ __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "I
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
            "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "polarization", "polarization_measured", "POLAR_UNIT", "POLAR_UNIT_ACROSS", "polar_alike",
            "POLAR_COLOR_NOTE", "polar_interface", "aggregates",
-           "hotspots", "gradient_rank", "gradients", "boundary", "mixed_model", "fold_change", "MIXED_FITTED",
+           "hotspots", "gradient_rank", "gradients", "trend_rank", "trends", "boundary", "mixed_model", "fold_change", "MIXED_FITTED",
            "DISTANCE_MIN_CELLS", "sparse_targets_note"]

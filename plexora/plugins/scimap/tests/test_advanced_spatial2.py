@@ -110,7 +110,7 @@ def test_the_two_steps_follow_batch_one_in_advanced():
     assert tools.TOOLS["boundary"]["call"] == "sp.boundaryAnalysis"
     assert tools.TOOLS["boundary"]["summary"].endswith("which cell types stand there.")
     more = {f["name"] for f in tools.TOOLS["gradients"]["fields"] if f.get("group") == "advanced"}
-    assert more == {"bins", "max_distance", "min_cells"}
+    assert more == {"bins", "min_distance", "max_distance", "min_cells"}
     assert {f["name"] for f in tools.TOOLS["boundary"]["fields"] if f.get("group") == "advanced"} == {
         "radius", "min_foreign"}
 
@@ -148,12 +148,12 @@ def test_gradients_arguments_and_refusals(world):
     k = eff["kwargs"]
     assert eff["key"] == "sp.spatialGradients" and eff["label"] == "gradients_Tumor_b8_md200"
     assert (k["reference"], k["referenceValue"], k["nBins"], k["maxDistance"], k["minCells"]) == (
-        "ct", "Tumor", 8, 200.0, 10)
+        "ct", "Tumor", 8, 200.0, 30)
     # Every marker but the nuclear stain, logged first (never raw intensities).
     assert k["features"] == ["CD3", "KRT"] and k["layer"] == "log"
     assert [b["key"] for b in eff["before"]] == ["pp.transform"]
     assert eff["display"] == {"names": ["CD3", "KRT"], "reference": "Tumor", "types": "ct"}
-    assert eff["inputs"] == {"source": "ct", "reference": "Tumor", "labels": "ct"}
+    assert eff["inputs"] == {"source": "ct", "reference": "Tumor", "labels": "ct", "replicate": "imageid"}
     chips = tools.chips("gradients", eff, work)
     assert chips[:3] == ["From Tumor of ct", "2 markers", "8 bins"] and "Within 200 px" in chips
     # No farthest distance: SCIMAP Pro's own None, every cell.
@@ -196,7 +196,7 @@ def test_gradients_headline_names_the_marker_that_moves_and_what_a_trend_cannot_
     assert said.startswith("CD3 falls with distance from Tumor in 2 of 2 images (higher near it; Spearman ρ -0.50, "
                            "the median).")
     assert "at a false discovery rate of 0.05 within it, cells within 200 µm." in said
-    assert "Then KRT rises." in said and "Left out: c (no Tumor cells, or fewer than 10 cells)." in said
+    assert "Then KRT rises." in said and "Left out: c (too few Tumor cells, or fewer than 10 others)." in said
     assert "peaks partway out scores near zero" in said and "not independent" in said
     assert made["contract"]["lead"] == "CD3" and made["contract"]["names"][0] == "CD3"
     none = headlines.gradients([r for r in rows if r["feature"] == "CD8"], "Tumor")
@@ -282,23 +282,24 @@ def test_gradients_runs_with_trends_a_profile_drawn_from_the_stored_table_and_a_
     said = headlines.text(body["headline"])
     # CD3 falls away from the tumor in both images that have one; img2 has none and is left out.
     assert said.startswith("CD3 falls with distance from Tumor in 2 of 2 images"), said
-    assert "Left out: img2 (no Tumor cells, or fewer than 10 cells)." in said
+    assert "Left out: img2 (too few Tumor cells, or fewer than 30 others)." in said
     assert body["left_out"] == ["img2"] and body["images"] == ["img0", "img1"]
-    assert body["names"][0] == "CD3" and {r[1] for r in body["table"]["rows"]} == {"img0", "img1"}
+    assert body["names"][0] == "CD3" and {r[-4] for r in body["table"]["rows"]} == {"img0", "img1"}
     assert body["unit"]["text"].endswith("each counted separately – describes these images.")
     c = views.context("gradients", eff, work)
     assert c.top == "CD3" and c.reference == "Tumor" and c.group == "ct"
-    assert [v.id for v in views.offered("gradients", c)] == ["profile", "bytype", "table"]
-    assert views.primary("gradients", c).id == "profile"
+    assert [v.id for v in views.offered("gradients", c)] == [
+        "trends", "profile", "samples", *(["mix"] if c.stepped else []), "images", "bytype", "table", "tissue"]
+    assert views.primary("gradients", c).id == "trends"
     drawn = figures.draw("gradients", eff, tissue, work, "profile")
     assert drawn.get("figure") and not drawn.get("error"), drawn.get("error")
-    traces = drawn["figure"]["data"]
-    assert [t["name"] for t in traces] == ["img0", "img1"] and all(len(t["x"]) == 6 for t in traces)
-    assert traces[0]["y"][0] > traces[0]["y"][-1]  # CD3 is higher near the tumor
-    assert drawn["title"] == "CD3 against distance to the nearest Tumor"
-    assert "_profile" in drawn["call"] and "bins" in drawn["note"]
-    one = figures.draw("gradients", eff, tissue, work, "profile", {"feature": "KRT", "images": ["img1"]})
-    assert [t["name"] for t in one["figure"]["data"]] == ["img1"] and one["title"].startswith("KRT")
+    traces = {t["name"]: t for t in drawn["figure"]["data"]}
+    middle = traces["Median image"]["y"]
+    assert middle[0] > middle[-1]  # CD3 is higher near the tumor
+    assert drawn["title"].startswith("CD3") and drawn["title"].endswith("against distance to the nearest Tumor")
+    assert "_profile" in drawn["call"]
+    one = figures.draw("gradients", eff, tissue, work, "profile", {"feature": "KRT", "within": "All cells"})
+    assert one["title"].startswith("KRT")
     png, name = figures.export("gradients", eff, tissue, work, "profile", "png", view="profile")
     assert png[:4] == b"\x89PNG" and name == "gradients_Tumor_b6_profile.png"
     violin = figures.draw("gradients", eff, tissue, work, "bytype")

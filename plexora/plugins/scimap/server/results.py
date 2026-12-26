@@ -3135,58 +3135,107 @@ def hotspots_top(path, label):
 
 
 def _gradient_records(path, label) -> list:
-    """SCIMAP Pro's trend table (`uns[label]`), one row per marker and image: `{feature, image, rho, p, cells}`,
-    `p` adjusted within the image."""
+    """SCIMAP Pro's trend table (`uns[label]`), one row per marker, kind of cell and image: `{feature, group, image,
+    rho, p, cells}`, `p` adjusted within the image."""
     frame = _uns_frame(path, label).reset_index()
     feature = "feature" if "feature" in frame.columns else frame.columns[0]
-    return [{"feature": str(r.get(feature)), "image": str(r.get("image")), "rho": _finite_num(r.get("rho")),
-             "p": _finite_num(r.get("pval_adj")), "cells": _count(r.get("nCells"))}
-            for r in frame.to_dict("records")]
+    group = frame["group"].astype(str) if "group" in frame.columns else ["all"] * len(frame)
+    return [{"feature": str(f), "group": str(g), "image": str(i), "rho": _finite_num(r), "p": _finite_num(p),
+             "cells": _count(n)} for f, g, i, r, p, n in zip(frame[feature], group, frame["image"], frame["rho"],
+                                                             frame["pval_adj"], frame["nCells"])]
+
+
+def _gradient_trends(path, label) -> list:
+    """The step's test across patients, one entry a trend: `{marker, cells, n, median, p, near, far, light, carrier}`;
+    empty without one."""
+    from plexora.plugins.scimap.server import gradientfigs
+
+    test = gradientfigs.across(path, label)
+    carry = gradientfigs.carriers(path, label) if test else {}
+    return [{"marker": m, "cells": g, **row, "light": gradientfigs.own_light(path, label, m, g, row["median"]),
+             "carrier": carry.get(m) == g}
+            for (m, g), row in (test or {"rows": {}})["rows"].items() if row["median"] is not None]
 
 
 def gradients_top(path, label):
-    """The marker a Distance gradients headline names: its profile opens on it."""
-    from plexora.plugins.scimap.server import headlines
+    """`(marker, cells)` a Distance gradients headline names: its views open on it. The cells as the page lists
+    them ("All cells")."""
+    from plexora.plugins.scimap.server import gradientfigs, headlines
 
-    ranked = headlines.gradient_rank(_gradient_records(path, label))
-    return ranked[0][0] if ranked else None
+    trends = headlines.trend_rank(_gradient_trends(path, label))
+    if trends:
+        return trends[0]["marker"], gradientfigs.said_cells(trends[0]["cells"])
+    ranked = headlines.gradient_rank([r for r in _gradient_records(path, label) if r["group"] == "all"])
+    return (ranked[0][0] if ranked else None), gradientfigs.EVERY_SAID
 
 
 def gradients_summary(path, label, work, eff):
-    """Distance gradients: SCIMAP Pro's trend of each marker against the distance to the structure, per image
-    (Spearman, adjusted within the image), and the images it left out (no structure there, or fewer cells than
-    the step's floor)."""
-    from plexora.plugins.scimap.server import headlines, units
+    """Distance gradients: each marker's trend against the distance to the structure, over all cells and inside each
+    cell type, tested across the patients (`tl.summarizeSamples`); with fewer than three images, each image's own
+    trends (Spearman, adjusted within the image). And the images left out (no structure there, or too few cells)."""
+    from plexora.plugins.scimap.server import gradientfigs, headlines, units
 
-    records = _gradient_records(path, label)
     params = _uns_dict(path, f"{label}_params")
     k = (eff or {}).get("kwargs") or {}
-    reference = k.get("referenceValue") or params.get("referenceValue")
-    measured = natural({r["image"] for r in records})
+    inputs = (eff or {}).get("inputs") or {}
+    reference = inputs.get("reference") or k.get("referenceValue") or params.get("referenceValue")
+    measured = natural(gradientfigs.samples(path, label).index)
     left_out = [str(i) for i in work.get("images") or [] if str(i) not in set(measured)]
-    far = _finite_num(k.get("maxDistance"))
     um = (work or {}).get("coordinate_unit") == "um" or k.get("xCoordinate") == units.X_UM
+    unit = "µm" if um else "px"
     words = headlines._words(work)  # noqa: SLF001
-    made = headlines.gradients(records, reference, far=f", cells within {far:g} {'µm' if um else 'px'}" if far else "",
-                               left_out=left_out, min_cells=k.get("minCells"),
-                               column=((eff or {}).get("inputs") or {}).get("source"),
-                               sample_word=words.get("sample") or "image", feature_word=words.get("feature") or "marker")
-    order = {f: i for i, (f, _rows) in enumerate(headlines.gradient_rank(records))}
+    sample, feature = words.get("sample") or "image", words.get("feature") or "marker"
+    near, far = _finite_num(k.get("minDistance")), _finite_num(k.get("maxDistance"))
+    reach = (f", cells {near:g} to {far:g} {unit} away" if near and far else f", cells within {far:g} {unit}" if far
+             else f", cells beyond {near:g} {unit}" if near else "")
+    measured_cells = params.get("nCells")
+    base = {"reference": reference, "images": measured, "left_out": left_out,
+            **({"n_cells": int(measured_cells)} if isinstance(measured_cells, (int, np.integer)) else {})}
+    test, trends = gradientfigs.across(path, label), _gradient_trends(path, label)
+    if trends:
+        word = test["unit"] if test["unit"] and test["unit"] != (work.get("image_column") or "imageid") else sample
+        made = headlines.trends(trends, reference, n=test["n"], unit=word, min_p=test["min_p"], reach=reach,
+                                left_out=left_out, min_cells=k.get("minCells"), column=inputs.get("source"),
+                                types=inputs.get("labels") if k.get("groupBy") else None, feature_word=feature,
+                                sample_word=sample)
+        many = headlines.plural(2, word)
+        rows = [[t["marker"], gradientfigs.said_cells(t["cells"]), _num(t["median"], 3), t["near"], t["far"], t["n"],
+                 _sig(t["p"]), "yes" if t["light"] else ""] for t in headlines.trend_rank(trends)]
+        columns = [{"key": "feature", "label": feature.capitalize()}, {"key": "cells", "label": "In cells"},
+                   {"key": "rho", "label": "Median trend (ρ)", "num": True},
+                   {"key": "near", "label": "Falls in", "num": True},
+                   {"key": "far", "label": "Rises in", "num": True},
+                   {"key": "n", "label": many.capitalize(), "num": True},
+                   {"key": "p", "label": "Adjusted p", "num": True},
+                   {"key": "light", "label": f"Could be light from {headlines.feature_name(reference, inputs.get('source'))}"}]
+        return {**made, **base, "names": list(dict.fromkeys(t["marker"] for t in headlines.trend_rank(trends))),
+                "trends": [{key: t[key] for key in ("marker", "cells", "median", "p", "n", "near", "far", "light", "carrier")}
+                           for t in headlines.trend_rank(trends)][:MAX_TRENDS], "tested_unit": word,
+                "experimental_unit": {"unit": word, "nReplicates": test["n"]},
+                "table": {"columns": columns, "rows": rows}}
+    records = [r for r in _gradient_records(path, label) if r["rho"] is not None]
+    over_all = [r for r in records if r["group"] == "all"]
+    made = headlines.gradients(over_all, reference, far=reach, left_out=left_out, min_cells=k.get("minCells"),
+                               column=inputs.get("source"), sample_word=sample, feature_word=feature)
+    order = {f: i for i, (f, _rows) in enumerate(headlines.gradient_rank(over_all))}
     place = {img: i for i, img in enumerate(measured)}
+    typed = any(r["group"] != "all" for r in records)
     records.sort(key=lambda r: (order.get(r["feature"], len(order)), place.get(r["image"], 0)))
-    rows = [[r["feature"], r["image"], _num(r["rho"], 3), _sig(r["p"]) if r["p"] is not None else None, r["cells"]]
-            for r in records]
-    columns = [{"key": "feature", "label": (words.get("feature") or "marker").capitalize()},
+    rows = [[r["feature"], *([gradientfigs.said_cells(r["group"])] if typed else []), r["image"], _num(r["rho"], 3),
+             _sig(r["p"]) if r["p"] is not None else None, r["cells"]] for r in records]
+    columns = [{"key": "feature", "label": feature.capitalize()},
+               *([{"key": "group", "label": "In cells"}] if typed else []),
                {"key": "image", "label": "Image"},
                {"key": "rho", "label": "Trend with distance (Spearman ρ)", "num": True},
                {"key": "p", "label": "Adjusted p (within the image)", "num": True},
                {"key": "cells", "label": "Cells measured", "num": True}]
-    # The cells the trends were measured on (the structure's own and those beyond the farthest distance left out).
-    measured_cells = params.get("nCells")
-    return {**made, "names": list(order), "reference": reference, "images": measured, "left_out": left_out,
-            **({"n_cells": int(measured_cells)} if isinstance(measured_cells, (int, np.integer)) else {}),
+    return {**made, **base, "names": list(order),
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
             "table": {"columns": columns, "rows": rows}}
+
+
+#: The most trends the "In your result" lines read (the table holds them all).
+MAX_TRENDS = 4000
 
 
 def edge_types(path, label) -> list:
@@ -3965,7 +4014,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     # Marker expression comparing two values runs Expression between ROIs' test.
     # Cell polarization's test across images, when the step made one.
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
-              or (tool_id in ("polarization", "boundary") and (body.get("contract") or {}).get("p_read")
+              or (tool_id in ("polarization", "boundary", "gradients") and (body.get("contract") or {}).get("p_read")
                   and (body.get("contract") or {}).get("across"))) and not described
     body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tested,
                                        groups=groups, per_group=per, hand=drawn)

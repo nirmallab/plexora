@@ -6,11 +6,13 @@ done_when: {cell: {tool: gradients, is: result}}
 intro:
   what: >-
     Measures each {unit}'s distance to the nearest {unit} of a structure (an ROI, a neighborhood or a
-    {identity}) in its own {sample}, and whether each {feature} rises or falls along that distance.
+    {identity}) in its own {sample}, and whether each {feature} rises or falls along that distance: in all cells,
+    and inside each {identity}.
   why: >-
-    It turns "these {units} sit away from the tumor edge" into a trend per {sample}, with a profile to look at.
+    It turns "this {feature} looks brighter near the tumor" into one trend per patient, and tests whether the
+    patients agree.
   how: >-
-    Choose the column and the structure in it, the {features}, then press Run. See each {sample}'s profile.
+    Choose the column and the structure in it, the {features}, then press Run. Start from the Heatmap.
 steps:
   - id: add
     title: How does it change with distance?
@@ -33,10 +35,11 @@ steps:
     text:
       how: |-
         - **Measure from**: the column that holds the structure: {identity}s, ROIs, neighborhoods or aggregates.
-        - **Structure**: the value in it, such as Tumor. Name it: SCIMAP Pro would otherwise take the column's first value.
+        - **Structure**: the value in it, such as Tumor. Several values count as one structure.
+        - **Cell types**: each {feature} is also read inside each of these.
       more: >-
-        **Distance bins**, **Farthest distance** (in {coord_unit}) and **Fewest cells** are among the form's
-        other settings.
+        **Farthest distance** (in {coord_unit}) keeps a far corner of the tissue from counting as much as the edge.
+        **Nearest distance** leaves out the cells touching the structure, where its light can reach.
     advance: manual
   - id: run
     title: Measure the gradients
@@ -48,10 +51,11 @@ steps:
     complete: {when: {cell: {ref: "@add", is: result}}, on: click}
     advance: auto
   - id: profile
-    title: See each {sample}'s profile
-    target: {anchor: cell.figure, cell: "@add", panel: profile}
+    title: See which {features} change
+    target: {anchor: cell.figure, cell: "@add", panel: trends}
     text:
       look: >-
-        Each line is one {sample}: the mean of the {feature} in each distance bin. The trend counts a steady
-        rise or fall only, so a {feature} that peaks partway out reads as no trend here; the line shows it.
+        Red is higher near the structure, blue higher far from it, gray is not significant across the patients.
+        Read the rows of each {identity}: the all cells row also moves when the mix of {units} changes. Press a
+        square to see it against distance.
     advance: manual

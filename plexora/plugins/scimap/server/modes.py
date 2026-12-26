@@ -146,14 +146,14 @@ TEXT = {
                             "marker": {"label": "{Features}", "noun": "{features}",
                                        "placeholder": "The first {feature}"}}},
     "gradients": {"summary": "How each {feature} changes with distance from a structure, such as an ROI or a "
-                             "{identity}, each {sample} on its own.",
+                             "{identity}, in all {units} and in each {identity}, tested across {sample}s.",
                   "line": "How {features} change with distance from a structure.",
                   "fields": {"markers": {"label": "{Features}",
                                          "help": "The {features} scored for a rise or fall with distance. Leave "
                                                  "empty for every {feature}."},
                              "labels": {"label": "{Identity}s",
-                                        "help": "By cell type view only: each {identity}'s distance from the "
-                                                "structure. Only {features} get a trend score."}}},
+                                        "help": "Each {feature} is also read inside each of these. Over all {units} "
+                                                "it can seem to change only because one {identity} gets rarer."}}},
     "boundary": {"summary": "The {units} on the interface between two regions, and which {identity}s stand there.",
                  "line": "The {units} on the interface between two regions.",
                  "fields": {"labels": {"label": "{Unit} labels"}}},
@@ -356,9 +356,15 @@ def _for_mode(tool, mode):
     """The tool without the fields meant only for the other kind of data
     (`only`: "counts" or "imaging")."""
     kind = "counts" if str(mode or "").startswith("st-") else "imaging"
-    if not any(f.get("only") not in (None, kind) for f in tool.get("fields") or ()):
-        return tool
-    return {**tool, "fields": [f for f in tool["fields"] if f.get("only") in (None, kind)]}
+    fields = [f for f in tool.get("fields") or () if f.get("only") in (None, kind) and _held(f)]
+    return tool if len(fields) == len(tool.get("fields") or ()) else {**tool, "fields": fields}
+
+
+def _held(field) -> bool:
+    """Whether the installed SCIMAP Pro has the argument a field sets (`needs`: the function and the argument)."""
+    from plexora.plugins.scimap.server import install
+
+    return not field.get("needs") or install.has_param(*field["needs"])
 
 
 def _worded(tool, mode, defaults):

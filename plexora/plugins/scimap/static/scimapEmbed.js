@@ -864,6 +864,11 @@ window.ScimapEmbed = (function () {
 
     // -- the controller ------------------------------------------------------
 
+    /** A view's own color that is no column as it stands, with what to call it (`scatter.color_title`). */
+    function ownColor(scatter) {
+        return scatter && scatter.color && scatter.color_title ? { value: scatter.color, label: scatter.color_title } : null;
+    }
+
     class Embed {
         constructor(options) {
             this.o = Object.assign({ theme: "light", base: defaultBase() }, options || {});
@@ -3144,6 +3149,10 @@ window.ScimapEmbed = (function () {
             const extra = this.o.extraColors;
             const mine = extra ? extra.items() : [];
             if (mine.length) groups.unshift({ title: extra.title, items: mine.map((it) => ({ value: it.value, label: it.label })) });
+            // The view's own color, when it is not a column as it stands (Distance gradients: a marker in one kind
+            // of cell), named as the view says it.
+            const own = ownColor(this.scatter);
+            if (own) groups.unshift({ title: "This step", items: [{ value: own.value, label: own.label }] });
             this.colorPicker.setGroups(groups);
             this.lastGroups = groups;
             this.lastRamp = this.cmapName();
@@ -3223,7 +3232,8 @@ window.ScimapEmbed = (function () {
                 this.state.layer = spec.layer || null;
                 if (spec.color) {
                     this.state.column = spec.color;
-                    this.colorPicker.setValue(spec.color);
+                    if (spec.color_title && this.state.info) this.paintSelects();
+                    else this.colorPicker.setValue(spec.color);
                 }
             }
             const cmapWas = this.cmapName();
@@ -4100,7 +4110,8 @@ window.ScimapEmbed = (function () {
             const collapsed = !this.legendSec && this.settings.legend === false;
             const named = this.pairLegendTitle(meta);
             // A colour of the page's own (`extraColors`) says what it is in `title`; its `column` is only its key.
-            const title = named ? named.title : meta.title || meta.column;
+            const viewed = ownColor(this.scatter);
+            const title = named ? named.title : viewed && viewed.value === this.state.column ? viewed.label : meta.title || meta.column;
             if (this.legendSec) {
                 this.legendSec.setTitle(title);
                 this.legendSec.setCount(meta.kind === "category" ? meta.categories.length + (meta.missing ? 1 : 0) : "");
@@ -4113,7 +4124,7 @@ window.ScimapEmbed = (function () {
                 const [lo, hi] = this.colorRange(meta.range);
                 const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
                 const log = this.logScale();
-                legend.setAttribute("data-tip", meta.column + "|" + "|" + (meta.marker ? "marker, " : "") + "1st–99th percentile"
+                legend.setAttribute("data-tip", title + "|" + "|" + (meta.marker ? "marker, " : "") + "1st–99th percentile"
                     + (log ? ", log scale" : ""));
                 const means = this.selectionMeans();
                 legend.classList.toggle("has-sel", Boolean(means));
@@ -4133,7 +4144,7 @@ window.ScimapEmbed = (function () {
                 ramp.classList.toggle("has-ticks", ramp.children.length > 0);
                 append(legend, named
                         ? h("span.sm-emb-scale-name.is-words", null, named.scale, h("span.sm-emb-scale-kind", null, log ? " · log scale" : " · linear scale"))
-                        : h("span.sm-emb-scale-name", null, meta.column),
+                        : h("span.sm-emb-scale-name", null, title),
                     h("span.sm-emb-scale-end", null, lo.toFixed(digits)),
                     ramp,
                     h("span.sm-emb-scale-end", null, hi.toFixed(digits)),

@@ -1906,7 +1906,74 @@ def _hotspots(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _trends(view_id, body, opts, entry, mode):
+    """Distance gradients tested across patients: the trend on show, how many agree, and what else it could be."""
+    from plexora.plugins.scimap.server import headlines
+
+    w = _words(mode)
+    found = body.get("trends") or []
+    unit = str(body.get("tested_unit") or w["sample"])
+    many = headlines.plural(2, unit)
+    shows = (entry or {}).get("shows") or {}
+    ref = _labels_namer("gradients", {**body, "label_column": None})(body.get("reference"))
+    alpha = (body.get("contract") or {}).get("alpha") or 0.05
+    typed = any(t["cells"] != "all" for t in found)
+    carrier = {t["marker"]: t["cells"] for t in found if t.get("carrier")}
+    pick, within = (opts or {}).get("feature"), shows.get("within") or (opts or {}).get("within")
+    within = "all" if within == "All cells" else within
+    facts, could = [], None
+    if view_id == "trends":
+        kept = [t for t in found if t["p"] is not None and t["p"] < alpha]
+        facts.append(_fact(f"{_int(len(kept))} of {_int(len(found))} trends hold across the {many}."))
+        clean = [t for t in kept if not t["light"]]
+        for way, sign in (("higher near", -1), ("higher far from", 1)):
+            mine = [t for t in clean if t["median"] * sign > 0 and (t["cells"] != "all" or not typed)][:3]
+            if mine:
+                named = _and([t["marker"] + (f" in {t['cells']}" if typed else "") for t in mine])
+                facts.append(_fact(f"{headlines._capital(way)} {ref}: {named}.", group=mine[0]["marker"]))  # noqa: SLF001
+        light = list(dict.fromkeys(t["marker"] for t in kept if t["light"]))
+        caveat = _fact(f"{_and(light[:3])}: brighter in {ref} itself, so its light on the cells beside it could look "
+                       "the same." if light else
+                       f"A {w['feature']} that peaks partway out reads as no trend; see it against distance.")
+        return _fit(facts, [caveat], None)
+    mine = next((t for t in found if t["marker"] == pick and t["cells"] == within), None) or (
+        found[0] if found and not pick else None)
+    if mine is None:
+        return _fit([_fact(f"Too few {many} to test this trend.")], [], None)
+    said = mine["marker"] + (f" in {mine['cells']}" if mine["cells"] != "all" else " in all cells" if typed else "")
+    falls = mine["median"] < 0
+    held = mine["p"] is not None and mine["p"] < alpha
+    facts.append(_fact(f"{said} {'falls' if falls else 'rises'} with distance in "
+                       f"{_int(mine['near'] if falls else mine['far'])} of {_int(mine['n'])} {many} (median trend "
+                       f"{mine['median']:+.2f}).", group=mine["marker"]))
+    facts.append(_fact((f"The {many} agree" if held else f"The {many} do not agree enough to say")
+                       + f": adjusted p {headlines.p_text(mine['p'])}."))
+    every = next((t for t in found if t["marker"] == mine["marker"] and t["cells"] == "all"), None)
+    if every and held and mine["cells"] != "all" and (every["p"] or 1.0) < alpha and every["median"] * mine["median"] < 0:
+        facts.append(_fact("Over all cells it goes the other way: that is the mix of cells."))
+    if mine["light"]:
+        caveat = _fact(f"{ref} itself is brighter in it than the cells beside it: its light could look the same.")
+    elif mine["cells"] != "all" and carrier.get(mine["marker"], mine["cells"]) != mine["cells"]:
+        caveat = _fact(f"{carrier[mine['marker']]} cells carry more {mine['marker']}: light from one beside these "
+                       "cells could make the trend.")
+    elif mine["cells"] == "all":
+        caveat = _fact("Over all cells a trend can come from which cells are there. Read it inside a cell type.")
+    else:
+        caveat = _fact("The rank trend says which way, not how much; read the size on the vertical axis.")
+    if held and not mine["light"]:
+        could = _could(f"{said} may follow {ref}; a neighbor's light, or staining that changes across the "
+                       f"{w['sample']}, can look the same.", group=mine["marker"])
+    return _fit(facts, [caveat], could)
+
+
 def _gradients(tool_id, view_id, body, opts, entry, mode):
+    if body.get("trends"):
+        return _trends(view_id, body, opts, entry, mode) if view_id in ("trends", "profile", "samples") else \
+            _fit([], [], None)
+    return _own_trends(tool_id, view_id, body, opts, entry, mode)
+
+
+def _own_trends(tool_id, view_id, body, opts, entry, mode):
     """Distance gradients: for the marker on show, which way it moves with distance in how many images, the image
     where it moves most, the images left out, and what a rank trend cannot see."""
     w = _words(mode)

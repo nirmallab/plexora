@@ -702,28 +702,34 @@ TOOLS = {
     },
     "gradients": {
         "name": "Distance gradients", "icon": "compass", "call": "sp.spatialGradients", "produces": "table",
-        "summary": "How each marker changes with distance from a structure, such as an ROI or a cell type, "
-                   "each image on its own.",
+        "summary": "How each marker changes with distance from a structure, such as an ROI or a cell type, in all "
+                   "cells and in each cell type, tested across images.",
         "fields": [_f("source", "Measure from", "column", None, role="labels",
                       help="The column that holds the structure: cell types, ROIs, neighborhoods or aggregates."),
-                   _f("reference", "Structure", "category", None, of="source", optional=True,
-                      placeholder="Choose one",
-                      help="The value that is the structure, such as the Tumor cell type or an ROI. Each cell's "
-                           "distance is to the nearest cell holding it, in its own image."),
+                   _f("reference", "Structure", "categories", None, of="source", noun="values", optional=True,
+                      placeholder="Choose one or more",
+                      help="What is the structure, such as the Tumor cell type or an ROI. Each cell's distance is "
+                           "to the nearest cell of it, in its own image. Several count as one structure."),
                    _f("markers", "Markers", "markers", None,
                       help="The markers scored for a rise or fall with distance. Leave empty for every marker."),
                    _f("labels", "Cell types", "column", None, role="labels", optional=True,
-                      help="By cell type view only: each cell type's distance from the structure. Only markers get a "
-                    "trend score."),
+                      help="Each marker is also read inside each of these. Over all cells a marker can seem to change "
+                           "only because one cell type gets rarer."),
                    _f("bins", "Distance bins", "number", 10, min=3, max=50, step=1, group="advanced",
-                      help="Points on each image's profile, cut at its own distance quantiles. More bins show "
-                           "more shape, with fewer cells behind each."),
+                      help="Steps of distance on the profile, the same in every image. More steps show more shape, "
+                           "with fewer cells behind each."),
+                   _f("min_distance", "Nearest distance", "number", None, min=0, max=100000, step=1, short="nd",
+                      needs=("sp.spatialGradients", "minDistance"),
+                      unit="px", optional=True, placeholder="0", group="advanced",
+                      help="Cells closer than this are left out. Light from a bright structure reaches the cells "
+                           "beside it: a trend that stays without them is not that light."),
                    _f("max_distance", "Farthest distance", "number", None, min=1, max=100000, step=1,
                       unit="px", optional=True, placeholder="Every cell", group="advanced",
                       help="Cells farther than this from the structure are left out. Empty keeps every cell, "
                            "so a far corner of the tissue counts as much as the edge."),
-                   _f("min_cells", "Fewest cells", "number", 10, min=3, max=10000, step=1, group="advanced",
-                      help="An image with fewer cells than this is left out."),
+                   _f("min_cells", "Fewest cells", "number", 30, min=3, max=10000, step=1, group="advanced",
+                      help="A cell type is read in an image only with this many cells, and an image with fewer is "
+                           "left out."),
                    _f("label", "Result name", "label", None)],
     },
     "boundary": {
@@ -3781,6 +3787,16 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "gradients":
         kwargs, made, display = _gradients(p, work, document, roles, source, label, image, xy, inputs)
         before += made
+        # Each marker's trend in each image, against 0 across the patients: a cell's own p says little.
+        if len((work or {}).get("images") or []) >= ACROSS_MIN and _has_function("tl.summarizeSamples"):
+            replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+            across = f"{label}_across"
+            after.append({"key": "tl.summarizeSamples", "label": across, "unit": True,
+                          "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                          "kwargs": {"values": label, "nullValue": 0.0, "replicateBy": replicate,
+                                     "label": across, "recompute": True}})
+            inputs["replicate"] = replicate
+            across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "boundary":
         kwargs = _boundary(p, work, document, roles, source, label, space, xy, inputs)
         from plexora.plugins.scimap.server import install
@@ -4555,6 +4571,12 @@ def too_few(by, tally, replicate, work, describe=True):
                     title="Too few samples to test", action=action)
 
 
+def _has_function(key) -> bool:
+    from plexora.plugins.scimap.server import install
+
+    return install.has_function(key)
+
+
 def install_has(key, name) -> bool:
     """Whether the installed SCIMAP Pro's `key` takes the argument `name`."""
     from plexora.plugins.scimap.server import install
@@ -5297,9 +5319,11 @@ def _whole(p, name, default, low, high, words) -> int:
 
 def _gradients(p, work, document, roles, source, label, image, xy, inputs):
     """Distance gradients: `sp.spatialGradients`, each cell's distance to the nearest cell of the structure (one
-    value of the reference column) in its own image, and a rank trend of each marker's logged values against it,
-    per image. SCIMAP Pro reads markers or number columns only, so cell types are a view of the distances
-    (`display.types`), never a trend. `(kwargs, before, display)`."""
+    or more values of the reference column) in its own image, and a rank trend of each marker's logged values
+    against it, per image: over all cells, and inside each cell type where the SCIMAP Pro can (`groupBy`).
+    `(kwargs, before, display)`."""
+    from plexora.plugins.scimap.server import install
+
     value = _values_of(source, p.get("reference"), work, "a value")
     if not value:
         have = _category_info(work).get(source) or []
@@ -5315,21 +5339,36 @@ def _gradients(p, work, document, roles, source, label, image, xy, inputs):
     if not features:
         raise ValueError("This data has no markers to measure.")
     bins = _whole(p, "bins", 10, 3, 50, "Distance bins")
-    min_cells = _whole(p, "min_cells", 10, 3, 100000, "Fewest cells")
+    min_cells = _whole(p, "min_cells", 30, 3, 100000, "Fewest cells")
     far = p.get("max_distance")
     far = float(far) if far not in (None, "") else None
     if far is not None and far <= 0:
         raise ValueError("The farthest distance must be above 0, or empty to keep every cell.")
+    near = float(p.get("min_distance") or 0)
+    if far is not None and near >= far:
+        raise ValueError("The nearest distance must be below the farthest.")
     # Logged values, never raw intensities or counts (the matrix every expression step reads).
     matrix, made = matrix_for(work, None, takes_log=False)
     types = _cell_types(p, roles, document, prefer=source)
-    kwargs = {"reference": source, "referenceValue": value[0], "features": list(features),
-              "layer": matrix["layer"], "nBins": bins, "maxDistance": far, "minCells": min_cells,
-              "imageId": image, "label": label, **xy}
-    inputs["reference"] = value[0]
+    kwargs = {"reference": source, "referenceValue": value[0] if len(value) == 1 else value,
+              "features": list(features), "layer": matrix["layer"], "nBins": bins, "maxDistance": far,
+              "minCells": min_cells, "imageId": image, "label": label, **xy}
+    if install.has_param("sp.spatialGradients", "groupBy"):
+        # The same steps of distance in every image, so the images can be put on one plot; an image with a
+        # handful of the structure's cells is left out, as Spatial distance leaves it out.
+        kwargs.update(binBy="distance", minReference=min(GRADIENT_REFERENCE, min_cells),
+                      **({"groupBy": types} if types else {}), **({"minDistance": near} if near else {}))
+    elif near:
+        raise ValueError("Nearest distance needs a newer SCIMAP Pro.")
+    said = " or ".join(value)
+    inputs["reference"] = said
     if types:
         inputs["labels"] = types
-    return kwargs, made, {"names": list(features), "reference": value[0], "types": types}
+    return kwargs, made, {"names": list(features), "reference": said, "types": types}
+
+
+#: Distance gradients reads an image only with this many cells of the structure in it.
+GRADIENT_REFERENCE = 20
 
 
 #: Boundaries' interface call (`sp.boundaryAnalysis`): a cell is on the interface or not.
@@ -5803,8 +5842,14 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "gradients":
         unit = _run_unit(k, work)
         n = len(k.get("features") or ())
-        out += [f"From {k.get('referenceValue')} of {k.get('reference')}", f"{n} marker{'' if n == 1 else 's'}",
+        value = k.get("referenceValue")
+        value = " or ".join(value) if isinstance(value, (list, tuple)) else value
+        out += [f"From {value} of {k.get('reference')}", f"{n} marker{'' if n == 1 else 's'}",
                 f"{int(k.get('nBins') or 10)} bins"]
+        if k.get("groupBy"):
+            out.append(f"In each {k['groupBy']}")
+        if k.get("minDistance"):
+            out.append(f"Beyond {float(k['minDistance']):g} {unit}")
         if k.get("maxDistance") is not None:
             out.append(f"Within {float(k['maxDistance']):g} {unit}")
         out += ["Spearman", "Per image"]

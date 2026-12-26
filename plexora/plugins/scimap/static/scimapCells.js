@@ -2135,7 +2135,8 @@ window.ScimapCells = (function () {
             });
         }
         const limit = local.plainAll ? rows.length : 200;
-        const fmt = (v) => v === null || v === undefined ? "—" : typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: 4 }) : String(v);
+        // A small p is never a plain 0.
+        const fmt = (v) => v === null || v === undefined ? "—" : typeof v === "number" ? v > 0 && v < 0.00005 ? "<0.0001" : v.toLocaleString(undefined, { maximumFractionDigits: 4 }) : String(v);
         const head = h("tr", null, table.columns.map((c, i) => h("th.is-sortable" + (c.num ? ".is-num" : ""), {
             "aria-sort": sort && sort.i === i ? (sort.dir > 0 ? "ascending" : "descending") : null,
             onclick: () => { local.plainSort = { i, dir: sort && sort.i === i ? -sort.dir : (c.num ? -1 : 1) }; ctx.rerender(cell.id); },

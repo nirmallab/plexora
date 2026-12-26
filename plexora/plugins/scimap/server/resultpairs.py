@@ -18,7 +18,8 @@ SEPARATOR = "::"
 #: `{tool: {title, axis, ends, value, zero, unit, one, many, names}}` of the steps whose features are not read as pairs:
 #: the forest's title, what its axis is the difference of, `(lower, higher)` in words, one sample's axis and what 0
 #: is on it, the effect's `unit` ("points" for a share), and what one feature is called, and many. `names`: SCIMAP
-#: Pro's own column names in the page's words; `parts`: the words an `A::B` name is said with.
+#: Pro's own column names in the page's words; `parts`: the words an `A::B` name is said with; `every`: what `::all`
+#: is said as.
 VALUES = {
     "hotspots": {"title": "Difference in the share of hot and cold cells", "axis": "Difference in share of cells",
                  "ends": ("less", "more"), "value": "Share of cells", "unit": "points", "one": "Hotspot",
@@ -44,7 +45,8 @@ VALUES = {
     "gradients": {"title": "Difference in the trend with distance", "axis": "Difference in trend (Spearman rho)",
                   "ends": ("falls more with distance", "rises more with distance"),
                   "value": "Trend with distance (Spearman rho)", "zero": "no trend", "said": "trend with distance",
-                  "one": "Marker", "many": None},
+                  # Read inside each cell type: `PD-L1::Macrophage`, and `PD-L1::all` over every cell.
+                  "every": " in all cells", "parts": "{0} in {1}", "one": "Marker", "many": None},
     "svg": {"title": "Difference in spatial patterning", "axis": "Difference in Moran's I",
             "ends": ("less patterned", "more patterned"), "value": "Moran's I", "zero": "no pattern",
             "said": "Moran's I", "one": "Marker", "many": None},
@@ -145,6 +147,7 @@ def name(feature, pairs) -> str:
     text = str(feature)
     entry = value(pairs)
     if entry:
+        text = _IN_EVERY.sub(entry["every"], text) if entry.get("every") else text
         for own, said in (entry.get("names") or {}).items():
             text = text.replace(own, said)
         first, _, second = text.partition(SEPARATOR)

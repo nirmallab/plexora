@@ -176,23 +176,26 @@ def test_the_log_spread_is_ticked_in_full():
     assert axis["tickvals"] == [5, 10, 20, 50, 100, 200, 500]
 
 
-def test_the_gradient_profile_on_a_log_axis():
+def test_the_gradient_profile_on_a_log_axis(monkeypatch):
     import pandas as pd
 
+    from plexora.plugins.scimap.server import gradientfigs
+
+    # A run made before the profile had steps (its own quantiles in each image), read at common distances.
     frame = pd.DataFrame({"image": ["a"] * 4, "distance": [8.0, 30.0, 120.0, 450.0], "nCells": [10, 10, 10, 10],
-                          "CD3": [1.0, 0.8, 0.5, 0.2]})
-    data = SimpleNamespace(uns={"grad_profile": frame})
+                          "CD3": [1.0, 0.8, 0.5, 0.2], "group": "all"})
+    monkeypatch.setattr(gradientfigs, "profile", lambda path, label: frame)
+    monkeypatch.setattr(gradientfigs, "samples", lambda path, label: pd.DataFrame({"CD3": [-0.4]}, index=["a"]))
+    monkeypatch.setattr(gradientfigs, "_structure_mean", lambda *a: None)
     g = _ctx("gradients", "grad", "kmeans", {"reference": "0"})
     g.features = ["CD3"]
     view = views.find("gradients", "profile", g)
-    log = figures.profile_entry(views.spec("gradients", view, g, {"scale": "log", "feature": "CD3"}), data, g, {})
-    axis = log["figure"]["layout"]["xaxis"]
-    assert axis["type"] == "log" and axis["ticktext"] == ["10", "20", "50", "100", "200"]
-    lin = figures.profile_entry(views.spec("gradients", view, g, {"feature": "CD3"}), data, g, {})
+    spec = views.spec("gradients", view, g, {"scale": "log", "feature": "CD3"})
+    axis = gradientfigs.entry(spec, "none.h5ad", g, {})["figure"]["layout"]["xaxis"]
+    assert axis["type"] == "log" and "100" in axis["ticktext"] and "0" not in axis["ticktext"]
+    lin = gradientfigs.entry(views.spec("gradients", view, g, {"feature": "CD3"}), "none.h5ad", g, {})
     assert lin["figure"]["layout"]["xaxis"].get("type") != "log"
-    png = figures.profile_export(views.spec("gradients", view, g, {"scale": "log", "feature": "CD3"}), data, g, WORK,
-                                 "png")
-    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert gradientfigs.export(spec, "none.h5ad", g, {}, "png")[:8] == b"\x89PNG\r\n\x1a\n"
 
 
 # -- the downloads, through SCIMAP Pro --------------------------------------------------------------------------------

@@ -414,11 +414,32 @@ def _result_values(work, key) -> np.ndarray:
     return values
 
 
+#: A colour read in one value of a label column only: `only:|<column>|<value>|<colour>` (`only`). The colon marks a
+#: stored result's column for the page (scimapEmbed.load), which then never swaps it for a column of its own.
+ONLY = "only:|"
+
+
+def only(held, value, column) -> str:
+    return f"{ONLY}{held}|{value}|{column}"
+
+
 def color(work, column, layer=None) -> tuple[dict, np.ndarray]:
     """`(meta, values)`: uint16 codes and categories for a label column, or
     float32 values and a display range for a number or a marker (read from
     `layer` when one is named), or a stored result's per-cell column."""
     path = work["path"]
+    if str(column).startswith(ONLY):
+        # A number shown in one kind of cell: the others have none, and the scale is that kind's own.
+        _, held, value, inner = str(column).split("|", 3)
+        meta, values = color(work, inner, layer)
+        cats, codes = categorical_codes(path, held)
+        if meta["kind"] != "number" or value not in cats:
+            raise ValueError(f"{value} is not a value of {held}.")
+        values = np.where(codes == cats.index(value), values, np.nan).astype(np.float32)
+        finite = values[np.isfinite(values)]
+        lo, hi = (float(v) for v in np.percentile(finite, [1, 99])) if finite.size else (0.0, 1.0)
+        return {**meta, "column": column, "title": f"{inner} in {value}", "marker": False,
+                "range": [lo, hi if hi > lo else lo + 1.0]}, values
     kinds = {c["name"]: c.get("kind") for c in work.get("columns") or []}
     if column in kinds and kinds[column] in ("category", "id"):
         cats, codes = categorical_codes(path, column)
