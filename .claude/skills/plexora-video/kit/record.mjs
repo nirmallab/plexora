@@ -186,7 +186,7 @@ for (let n = 0; n <= TO; n++) {
     const h0 = Date.now();
     let last = h0;
     while (!(await page.evaluate(() => window.__promo.holdCheck()))) {
-      if (Date.now() - h0 > fx.hold.max * 1000) throw new Error(`frame ${n}: wait "${fx.hold.label}" timed out`);
+      if (Date.now() - h0 > fx.hold.max * 1000 * (Number(process.env.PV_WAIT_SCALE) || 1)) throw new Error(`frame ${n}: wait "${fx.hold.label}" timed out`);
       await sleep(100);
       const d = Date.now() - last;
       last = Date.now();
