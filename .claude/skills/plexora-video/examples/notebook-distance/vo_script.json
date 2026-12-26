@@ -1,0 +1,166 @@
+[
+ [
+  "a01",
+  "How close do T cells get to the tumor? It sounds like an easy thing to measure. In this video we'll measure it, and see where the answer can fool you."
+ ],
+ [
+  "a02",
+  "Take this CD8 T cell, and draw a line to the closest tumor cell. Sixty-nine microns. That's the distance we mean. Not the average to all of them. Only the nearest."
+ ],
+ [
+  "a03",
+  "Now do that for every cell, to every cell type. That's two hundred thousand cells, from thirty-three patients with colorectal cancer. Then, for each image, keep the middle value."
+ ],
+ [
+  "a04",
+  "It has a direction, too. From this T cell, the nearest tumor cell is sixty-nine microns away. But that tumor cell has another T cell much closer, at twenty. So T cell to tumor, and tumor to T cell, are two different questions."
+ ],
+ [
+  "a05",
+  "Now, the catch. In this patient, a T cell has a macrophage about nine microns away. The nearest B cell is about twenty-four. So do T cells prefer macrophages? Not necessarily. There are seven times more of them. When there's a lot of something, there's always one nearby."
+ ],
+ [
+  "a06",
+  "So we need to know what chance looks like. Keep every cell exactly where it is. Shuffle the names, and measure again."
+ ],
+ [
+  "a07",
+  "By chance, the nearest tumor cell would be about eight microns away. The real one is seventy-five. Now that means something."
+ ],
+ [
+  "a08",
+  "If you've used Cell–cell interaction, that one asks who is next door. This one asks how far. So it still works when two types never touch."
+ ],
+ [
+  "b01",
+  "Let's run it. Add Spatial distance, and check that it's reading your cell types."
+ ],
+ [
+  "b02",
+  "Summary is what gets kept for each image. Median is the middle cell. Mean can be pulled up by a few cells that are very far away. So I'd stay with the median."
+ ],
+ [
+  "b03",
+  "Under More settings, Shuffles is how many times the names get mixed. Twenty is enough here. I tried two hundred. It took eight times longer, and gave nearly the same answer. Just don't set it to zero, or you lose the comparison with chance."
+ ],
+ [
+  "b04",
+  "And set Count each to patient. Some people gave two images, and this way each person still counts once. Now run it."
+ ],
+ [
+  "c01",
+  "It opens on Against chance. Read it from the row, to the column. So this square is CD4 T cells, to their nearest epithelial cell. Red means closer than chance. Blue means farther. One is twice the distance. Two is four times."
+ ],
+ [
+  "c02",
+  "Start with the diagonal. That's each type to its own kind. Blood vessel cells are at less than a third of the distance you'd get by chance. Well, that's what a vessel is. So it's a good check."
+ ],
+ [
+  "c03",
+  "Now look at this column. It's the distance to epithelial, which is mostly tumor here. Nearly everything is dark blue. CD4 T cells are almost five times farther away than chance. And they're farther in all forty-three images."
+ ],
+ [
+  "c04",
+  "The reds are quieter. CD4 T cells to regulatory T cells is about three quarters of the chance distance. That's small. But it's closer in thirty-six of thirty-nine images, so it holds."
+ ],
+ [
+  "c05",
+  "Gray squares didn't pass the test across patients, so leave them alone. And that test needs at least six patients. With fewer, nothing can pass."
+ ],
+ [
+  "c06",
+  "And be careful with this column. Tumor cells grow in nests. The shuffle breaks those nests up, and spreads the names everywhere. So anything outside a nest will look far away. It tells you they're apart. It doesn't tell you that something is keeping them apart."
+ ],
+ [
+  "c07",
+  "With thirty cell types, this gets big. So use From and To, to keep the ones you're asking about. Or under Display, change the order, and the types that behave alike sit together."
+ ],
+ [
+  "d01",
+  "Matrix is the distance itself, as it was measured. These are pixels. In these images, three pixels is about one micron."
+ ],
+ [
+  "d02",
+  "Look down the macrophage column. Everything is close to one. Now the B cells. Everything is far. But that's mostly counting. There are thirty-four thousand macrophages here, and two and a half thousand B cells. So use this one to say how far. And use Against chance to say if that's unusual."
+ ],
+ [
+  "d03",
+  "And one number can hide a lot. Distribution shows the spread. Under From, keep only the CD8 T cells. To a macrophage, they're all close. To epithelial, some are right beside it, and others are hundreds of pixels away. Split by puts your groups next to each other."
+ ],
+ [
+  "e01",
+  "So does it hold in every image? By image gives each image a column, and each pair a row. The closest pairs are at the top, the farthest at the bottom."
+ ],
+ [
+  "e02",
+  "Read along a row. This is CD8 T cells to epithelial. It's blue in all forty-three. But look, some are much paler than others."
+ ],
+ [
+  "e03",
+  "Group images by puts each group side by side. And As measured switches to the distance itself."
+ ],
+ [
+  "e04",
+  "Now let's see a dark one. Click it, and then, See in tissue."
+ ],
+ [
+  "e05",
+  "Every line goes from a CD8 T cell, to its nearest tumor cell. Red dots are near, and blue dots are far. See how many lines end at the same few cells? Those are at the edge of the tumor. The T cells are down here, and the tumor is up there."
+ ],
+ [
+  "e06",
+  "Now a pale one. Change the image to CRC twenty-three. It's the same kind of tumor, and it's full of T cells too. But the lines are so short, you can hardly see them. These T cells are in between the tumor cells."
+ ],
+ [
+  "e07",
+  "Two patients, and two very different pictures. An average would have hidden that."
+ ],
+ [
+  "g01",
+  "Now the question most people come for. Is it different between my groups? Add Compare groups. Choose A spatial result, and then this step. We'll compare M M R, so whether the tumor can repair its DNA."
+ ],
+ [
+  "g02",
+  "Before you run it, choose your pairs. Eleven cell types make a hundred and twenty-one. My question is about the tumor. So, between Epithelial, and the T cells and macrophages. That's ten, because each one goes both ways."
+ ],
+ [
+  "g03",
+  "Then Distance gives you two choices. Let's take As measured first, because that's what most people would do."
+ ],
+ [
+  "g04",
+  "Three of them pass. When the tumor can't repair its DNA, a tumor cell has a macrophage and a T cell closer by. That's an exciting result. So let's try to break it."
+ ],
+ [
+  "g05",
+  "What could do this on its own? Well, count the cells. These tumors have about three hundred and twenty CD8 T cells in an image. The others have ninety. With that many, one is always going to be close. So switch to Against chance, and run it again."
+ ],
+ [
+  "g06",
+  "Now nothing passes. For CD8 T cells, the adjusted p went from zero point zero four, to zero point nine eight. So the difference was mostly how many there are, not where they are."
+ ],
+ [
+  "g07",
+  "Macrophages are more interesting. These tumors don't have more of them, and they're still about a third closer. But the adjusted p is zero point one one. So it's a lead. It's something to test in the next set of patients."
+ ],
+ [
+  "g08",
+  "If you have three groups or more, you set it up the same way. It opens on By group, with a column for each of the others against the first, and one p for the whole row. Then Pairs of groups tells you which ones differ. Here, none of them do."
+ ],
+ [
+  "h01",
+  "And check that it isn't one person. Here's the first comparison again. Leave one out repeats it, each time without someone. If a bar crosses the middle, one patient is deciding your answer. The three that passed stay on one side. So it isn't one patient. But it won't tell you that there are simply more cells. Comparing with chance does that. So use both."
+ ],
+ [
+  "h02",
+  "So what can we say? T cells are farther from the tumor than chance, in all thirty-three patients. Yes. The tumor is pushing them away. We don't know that. We measured where they are, not why."
+ ],
+ [
+  "h03",
+  "The nearest CD8 T cell is closer when the tumor can't repair its DNA. It is. But there are more of them, and against chance, the difference is gone. And macrophages are closer to those tumors. Not yet. That one needs more patients."
+ ],
+ [
+  "z01",
+  "Near can just mean many. So compare with chance. And look at every patient."
+ ]
+]
