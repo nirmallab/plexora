@@ -74,7 +74,7 @@ window.ScimapData = (function () {
         obsm: ["obsm", "Several numbers per cell, such as positions or an embedding (UMAP, PCA)."],
         obsp: ["obsp", "A cell-by-cell graph, such as the neighbors of each cell; stored as pairs."],
         varm: ["varm", "Several numbers per marker, such as the loadings of a PCA."],
-        uns: ["uns", "Everything else: settings, colours and the records of each step."],
+        uns: ["uns", "Everything else: settings, colors and the records of each step."],
     };
 
     // -- requests ----------------------------------------------------------------

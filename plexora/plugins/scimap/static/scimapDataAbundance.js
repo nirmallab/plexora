@@ -1565,7 +1565,7 @@ window.ScimapDataAbundance = (function () {
             return h("section.sm-dvd-panel", null,
                 h("header.sm-dvd-panel-head", null, h("h3", null, pops.length + (pops.length === 1 ? " population" : " populations") + " by " + by),
                     h("span.sm-dvd-panel-sub", null, MEASURES.find((x) => x.value === st.measure).label + (pops[0].split.level === "image" || pops[0].split.level === "none" ? "" : " · " + st.opts.center + " of each group's images") +
-                        " · blue low, red high" + (rowsScaled ? ", each row against its own mean" : "") + (lettered ? "" : " · hover a square for its value") + " · grey squares have no gate")),
+                        " · blue low, red high" + (rowsScaled ? ", each row against its own mean" : "") + (lettered ? "" : " · hover a square for its value") + " · gray squares have no gate")),
                 plot, summary(pops));
         }
 

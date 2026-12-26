@@ -207,7 +207,7 @@ window.ScimapEmbed = (function () {
     const PICK_PRESETS = [
         { label: "Blue", hex: "#0072b2" }, { label: "Orange", hex: "#c68800" }, { label: "Green", hex: "#009e73" },
         { label: "Pink", hex: "#cc79a7" }, { label: "Sky blue", hex: "#4a9ccb" }, { label: "Vermilion", hex: "#d55e00" },
-        { label: "Olive", hex: "#9f9728" }, { label: "Grey", hex: "#606060" }, { label: "Red", hex: "#d62728" },
+        { label: "Olive", hex: "#9f9728" }, { label: "Gray", hex: "#606060" }, { label: "Red", hex: "#d62728" },
         { label: "Purple", hex: "#aa40fc" }, { label: "Brown", hex: "#8c564b" }, { label: "Black", hex: "#000000" },
         { label: "White", hex: "#ffffff" },
     ];
@@ -564,11 +564,11 @@ window.ScimapEmbed = (function () {
         return stops.slice(k);
     }
 
-    /** The dots a pair is about (drawn at the full `alpha`) are larger and over the rest, the rarer the larger, up
+    /** The dots a pair is about (drawn at `alpha` or over) are larger and over the rest, the rarer the larger, up
      *  to twice: at a cell's own size 200 CD8 T cells among 6,700 could not be found on the image. */
     function pairLift(rgba, n, alpha) {
         let k = 0;
-        for (let i = 3; i < 4 * n; i += 4) if (rgba[i] === alpha) k += 1;
+        for (let i = 3; i < 4 * n; i += 4) if (rgba[i] >= alpha) k += 1;
         return { lift: k ? Math.max(1, Math.min(2, 0.6 * Math.sqrt(n / k))) : 1, liftAt: (alpha - 0.5) / 255 };
     }
 
@@ -733,6 +733,10 @@ window.ScimapEmbed = (function () {
     const NEAR_DEFAULT = 20;
     // Under a pair the image steps back (owner, 2026-12-11): to 55% under the cell types, 38% under distances.
     const PAIR_IMAGE = 0.55;
+    // A cell with none of the other type near, on the dark image: a From cell (what is asked about) is seen and as
+    // large as one that has, a To cell stays a tint.
+    const PAIR_PALE_FROM = 0.75;
+    const PAIR_PALE_TO = 0.45;
     const PAIR_IMAGE_DISTANCE = 0.38;
     //: A distance pair's To cells, against the From cells' full strength.
     const PAIR_TO_ALPHA = 0.5;
@@ -1636,9 +1640,9 @@ window.ScimapEmbed = (function () {
             if (spec && p.meta.tool === "interaction") {
                 const a = spec.from || null, b = spec.to || null;
                 title((a || "Every type") + " – " + (b || "Every type"), "Cell–cell interaction");
-                const pale = this.tissue ? 0.36 : 0.26;
                 [[a, b], [b, a]].forEach(([one, other], i) => {
                     if (!one || (i === 1 && a === b)) return;
+                    const pale = !this.tissue ? 0.26 : i === 0 ? PAIR_PALE_FROM : PAIR_PALE_TO;
                     swatch(other ? one + ", next to " + other : one + ", with a neighbor", own(one), 1);
                     swatch(other ? one + ", no " + other + " near" : one + ", no neighbor", own(one), pale);
                 });
@@ -2078,7 +2082,8 @@ window.ScimapEmbed = (function () {
             const mask = new Uint8Array(n * 4);
             const faint = this.tissue || this.glass ? [150, 158, 172] : [211, 217, 226];
             const faintAlpha = Math.round(alpha * 0.5);
-            const paleAlpha = Math.round(alpha * (this.tissue ? 0.36 : 0.26));
+            const paleFrom = Math.round(alpha * (this.tissue ? PAIR_PALE_FROM : 0.26));
+            const paleTo = Math.round(alpha * (this.tissue ? PAIR_PALE_TO : 0.26));
             const put = (o, c, a, onMask) => {
                 rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = a;
                 if (onMask) { mask[o] = c[0]; mask[o + 1] = c[1]; mask[o + 2] = c[2]; mask[o + 3] = a; }
@@ -2093,7 +2098,8 @@ window.ScimapEmbed = (function () {
                     const code = typeOf(i);
                     const c = own[code] || own[(f & P_FROM) && fromCode >= 0 ? fromCode : toCode] || faint;
                     if (f & (P_FROM_WITH | P_TO_WITH)) put(o, c, alpha, true);
-                    else if (((f & P_FROM) && spec.from) || ((f & P_TO) && spec.to)) put(o, c, paleAlpha, true);
+                    else if ((f & P_FROM) && spec.from) put(o, c, paleFrom, true);
+                    else if ((f & P_TO) && spec.to) put(o, c, paleTo, true);
                     else put(o, faint, faintAlpha, false);
                 }
             } else {
@@ -2296,7 +2302,7 @@ window.ScimapEmbed = (function () {
                 if (a && b) {
                     lines.push(h("br"), num(m.n_from_with) + " of " + num(m.n_from) + " " + a + " next to " + b);
                     if (a !== b) lines.push("; " + num(m.n_to_with) + " of " + num(m.n_to) + " " + b + " next to " + a);
-                    lines.push(". Pale: none near. Grey: other cells.");
+                    lines.push(". Pale: none near. Gray: other cells.");
                 } else {
                     lines.push(h("br"), num(a ? m.n_from_with : m.n_to_with) + " of " + num(a ? m.n_from : m.n_to) + " " + (a || b)
                         + " have a neighbor; their neighbors in their own colors.");
@@ -2632,7 +2638,7 @@ window.ScimapEmbed = (function () {
                 const off = on ? "The Contacts layer colors the borders; the arrows are white" : null;
                 const color = window.ScimapUi.segmented({ label: "Color by", value: spec.color || "toward",
                     choices: [{ value: "toward", label: "Toward", disabled: off,
-                                tip: "Red toward the " + (touch ? "touching cells" : "neighbors") + " carrying the Toward choice, blue away, grey where the cell was not scored" },
+                                tip: "Red toward the " + (touch ? "touching cells" : "neighbors") + " carrying the Toward choice, blue away, gray where the cell was not scored" },
                               { value: "strength", label: "Strength", disabled: off, tip: "How strongly the marker is gathered to one side" }],
                     onChange: (v) => set("polar_color", v) });
                 box.append(color.node);
@@ -2690,7 +2696,7 @@ window.ScimapEmbed = (function () {
             if (contacts) level = level ? level + "; arrows white" : "";
             if (level) rows.push(h("span.sm-emb-polarkey-level", null, level));
             if (min > 0) rows.push(h("span.sm-emb-polarkey-level", null, "Strength ≥ " + fig(min * (p.meta.strength_max || 1))));
-            k.setAttribute("aria-label", label + ". " + (none ? "Grey: " + none + ". " : "") + level + ". Adjust the arrows");
+            k.setAttribute("aria-label", label + ". " + (none ? "Gray: " + none + ". " : "") + level + ". Adjust the arrows");
             k.append(...rows);
         }
 
@@ -3361,7 +3367,8 @@ window.ScimapEmbed = (function () {
                 return;
             }
             const paired = this.pair ? this.pairColors(n, alpha) : (this.pairMask = null);
-            this.gl.setStyle(paired ? pairLift(paired, n, alpha) : { lift: 1, liftAt: 2 });
+            const about = this.tissue && this.pair && this.pair.meta.tool === "interaction" ? Math.round(alpha * PAIR_PALE_FROM) : alpha;
+            this.gl.setStyle(paired ? pairLift(paired, n, about) : { lift: 1, liftAt: 2 });
             if (paired) {
                 this.gl.setShown(null);
                 this.gl.setColors(paired);

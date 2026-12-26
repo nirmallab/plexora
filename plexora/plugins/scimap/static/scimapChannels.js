@@ -80,7 +80,7 @@ window.ScimapChannels = (function () {
 
         const chips = h("div.sm-chan-chips");
         const more = h("button.sm-chan-btn", { type: "button", "aria-label": "Channels", "aria-expanded": "false",
-                                                "data-tip": "Channels, colours and contrast" }, icon("chevD", 15));
+                                                "data-tip": "Channels, colors and contrast" }, icon("chevD", 15));
         const bar = h("div.sm-chan-bar.sm-glass", null, chips, h("span.sm-chan-rule"), more);
         const root = h("div.sm-chan", { role: "group", "aria-label": "Image channels", hidden: true }, bar);
 

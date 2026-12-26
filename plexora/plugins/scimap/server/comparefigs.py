@@ -45,6 +45,8 @@ MAX_WRITTEN = 6
 WRITTEN_PT = 18
 #: The maths letters nearest the figure's own font.
 MATH = "stixsans"
+#: By group's group names stand over the squares past this many rows: under them they were off the screen.
+NAMES_ON_TOP = 18
 #: The room of the forest's p column and of By group's, px.
 P_COLUMN = 58
 
@@ -76,7 +78,7 @@ def describe(c, kind, feature=None) -> dict:
             (("less", "more") if c.what == "composition" else ("lower", "higher"))
         out.update(ends=(f"← {low} in the first group", f"{high} in the first group →"), baseline=None, order=[])
     if kind == "left_out":
-        out["unit"] = c.left_out["unit"]
+        out["unit"], out["flips"] = c.left_out["unit"], c.left_out["flips"]
     if c.what == "composition":
         out["value"] = "Share of cells"
     elif c.what == "expression":
@@ -331,6 +333,11 @@ def _left_out(data, layout, compare, pairs) -> None:
         layout["annotations"] = [*(layout.get("annotations") or []), {
             "text": f"<span style='color:{TURNS}'>●</span> changes direction", "xref": "paper", "yref": "paper", "x": 0,
             "y": 1, "xanchor": "left", "yanchor": "bottom", "showarrow": False, "font": {"size": 11, "color": NOT}}]
+    elif compare.get("flips") and rows:
+        # The title counts every difference; the plot shows the surest, which may all hold.
+        layout["annotations"] = [*(layout.get("annotations") or []), {
+            "text": f"The {len(rows)} surest keep their direction", "xref": "paper", "yref": "paper", "x": 0, "y": 1,
+            "xanchor": "left", "yanchor": "bottom", "showarrow": False, "font": {"size": 11, "color": NOT}}]
 
 
 def _turns(marker):
@@ -423,6 +430,8 @@ def _groups(data, layout, compare, pairs) -> None:
         layout[axis] = {**(layout.get(axis) or {}), "type": "category", "tickmode": "array", "tickvals": names,
                         "ticktext": [short(v[:-2], most) + " *" if v.endswith(" *") else short(v, most)
                                      for v in names]}
+    if len(rows) > NAMES_ON_TOP:
+        layout["xaxis"]["side"] = "top"
     bar = main.setdefault("colorbar", {})
     bar["title"] = {**(bar["title"] if isinstance(bar.get("title"), dict) else {}),
                     "text": _effect_name(compare, pairs, "<br>"), "side": "right"}

@@ -168,7 +168,7 @@ window.ScimapPieces = (function () {
         });
         const perImage = h("div", null,
             h("div.sm-qr-pieces-key", null, h("h3.sm-qr-sec-title", null, "Pieces found, per image"),
-                h("span.sm-muted", null, "Colour = piece · grey = fragment")),
+                h("span.sm-muted", null, "Color = piece · gray = fragment")),
             h("div.sm-qr-pieces-grid", null, tiles));
         node.append(...[lead, cards, mixed, ...notes, refused, foot, perImage].filter(Boolean));
         return node;

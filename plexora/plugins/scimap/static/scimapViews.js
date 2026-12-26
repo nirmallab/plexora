@@ -1015,7 +1015,7 @@ window.ScimapViews = (function () {
         eye.hidden = false;
         eye.classList.toggle("is-lifted", lifted);
         eye.setAttribute("aria-pressed", String(lifted));
-        const tip = lifted ? "Grey the squares that are not significant" : "Show the colours under the grey: the trend, not a result";
+        const tip = lifted ? "Gray out the squares that are not significant" : "Show the colors under the gray: the trend, not a result";
         eye.setAttribute("aria-label", tip);
         eye.setAttribute("data-tooltip", tip);
         eye.replaceChildren(icon(lifted ? "eyeOff" : "eye", "xs"));
@@ -1266,6 +1266,8 @@ window.ScimapViews = (function () {
         const view = p && viewOf(s, p.view);
         const a = view && pairAction(s, view);
         const vals = a && pt ? pointVals(pt) : null;
+        // A click's menu has the pair and its actions: the card stays out from under it.
+        if (drillAnchor && drillAnchor.classList.contains("is-open")) return;
         const fits = Boolean(vals && actionFits(s, a, vals));
         // plotly's label is hidden only where the card takes its place.
         div.classList.toggle("sm-pair-hover", fits);

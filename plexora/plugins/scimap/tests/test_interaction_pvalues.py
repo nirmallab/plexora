@@ -187,7 +187,7 @@ def test_the_control_opens_off_when_the_images_cannot_reach_the_cut(ran, monkeyp
     # A cut on the slider (up to 0.2) can still be reached: the toggle stays on offer, off by default.
     assert not cat["controls"]["significant"].get("disabled")
     spec = {"fn": "spatialCooccurrence", "kwargs": {"significance": "co_across", "pVal": 0.05}}
-    assert figures._significance_note(spec, c, "") == "Grey: adjusted p ≥ 0.05 across 4 images"
+    assert figures._significance_note(spec, c, "") == "Gray: adjusted p ≥ 0.05 across 4 images"
     # Turned on, the plot says why every square is grey, over it.
     assert figures.significance_notice(spec, c) == (
         "No pair reaches p < 0.05; with 4 images the smallest possible p is 0.125.")
@@ -244,7 +244,7 @@ def test_significant_only_greys_every_pair_at_or_above_the_cut_mirrors_too(ran):
     assert "10::2" in set(map(str, table.index)) and "2::10" not in set(map(str, table.index))
     entry = figures.draw("interaction", eff, path, work, "matrix", {"significant": True, "pval": 0.05})
     assert "significance=" in entry["call"] and "pVal=0.05" in entry["call"]
-    assert "Grey: adjusted p ≥ 0.05 across 7 images" in entry["note"]
+    assert "Gray: adjusted p ≥ 0.05 across 7 images" in entry["note"]
     main = _main(entry)
     rows, cols = _labels(main)
     z = np.array(figures._decode(main["z"]), dtype="float64").reshape(len(rows), len(cols))

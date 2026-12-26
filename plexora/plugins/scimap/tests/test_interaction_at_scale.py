@@ -310,3 +310,74 @@ const cell = { choices: { result: ["old", "new"] }, pair_kinds: { old: ["B"], ne
 const read = (values, c) => categoryItems(field, { ...cell, ...c }, { work: { columns: [] } }, values);
 process.stdout.write(JSON.stringify([read({}), read({ result: "old" }), read({}, { pair_kinds: undefined })]));""")
     assert got == [["B", "T"], ["B"], []]
+
+
+def test_a_figures_gray_is_spelled_as_the_page_spells_it():
+    """SCIMAP Pro's line under a plot says "grey"; the page, its guides and its other notes say "gray"."""
+    from plexora.plugins.scimap.server import figures
+
+    drawn = {"layout": {"title": {"subtitle": {"text": "11 x 11 pairs; grey squares did not pass the cut"}}}}
+    assert figures._subtitle(drawn) == "11 x 11 pairs; gray squares did not pass the cut"
+    assert figures._american("Grey, greyed, Greyson") == "Gray, grayed, Greyson"
+
+
+def test_clustered_reorders_both_axes_of_the_half_matrix(step, tissue):
+    """The Order control did nothing on the half matrix: dozens of types stayed by name. The page and the axis it
+    keeps take SCIMAP Pro's one order, the pairs still over the diagonal."""
+    eff, work = step
+    named, sorted_ = (next(t for t in figures.draw("interaction", eff, tissue, work, "matrix", {"order": how})["figure"]["data"]
+                           if t.get("type") == "heatmap" and t.get("hovertemplate")) for how in ("name", "cluster"))
+    names = lambda trace, axis: [str(v).split(" (n=")[0] for v in figures._decode(trace[axis])]  # noqa: E731, SLF001
+    if names(sorted_, "y") == names(named, "y"):
+        pytest.skip("this SCIMAP Pro leaves the half matrix by name, or the tree agrees with the names")
+    assert names(sorted_, "y") == names(sorted_, "x") and sorted(names(sorted_, "y")) == sorted(names(named, "y"))
+    layout = figures.draw("interaction", eff, tissue, work, "matrix", {"order": "cluster"})["figure"]["layout"]
+    assert layout["yaxis"].get("autorange") == "reversed"
+
+
+def test_a_long_by_group_names_its_groups_over_the_squares():
+    """66 pairs over three groups are taller than the window: the names under them were off the screen."""
+    from plexora.plugins.scimap.server import comparefigs
+
+    def drawn(n):
+        rows = [f"Pair {i}" for i in range(n)]
+        data = [{"type": "heatmap", "hovertemplate": "%{z}", "y": rows, "x": ["B", "C"], "z": [[0.1, 0.2]] * n}]
+        layout = {}
+        comparefigs._groups(data, layout, {"share": False, "baseline": "A", "ends": None}, None)
+        return layout["xaxis"].get("side")
+    assert drawn(66) == "top" and drawn(5) is None
+
+
+def test_leave_one_out_says_when_the_rows_shown_all_hold():
+    """Its title counts every pair ("17 of 66 change direction"); the plot shows the surest, where none may."""
+    from plexora.plugins.scimap.server import comparefigs
+
+    def said(flips, colors):
+        rows = ["a", "b"]
+        data = [{"type": "scatter", "x": [1.0, 2.0], "y": rows, "error_x": {"array": [0.1, 0.1]},
+                 "marker": {"color": colors}}]
+        layout = {"yaxis": {"categoryarray": rows}, "xaxis": {"title": {"text": "Difference"}}}
+        comparefigs._left_out(data, layout, {"kind": "left_out", "unit": "patient", "flips": flips, "ends": None,
+                                             "baseline": None, "share": False, "order": rows}, None)
+        return " ".join(str(a["text"]) for a in layout.get("annotations") or [])
+    assert "The 2 surest keep their direction" in said(17, ["#4a5262", "#4a5262"])
+    assert "changes direction" in said(17, ["#bfbfbf", "#4a5262"]) and "surest" not in said(0, ["#4a5262", "#4a5262"])
+
+
+def test_the_hover_card_stays_out_from_under_a_clicks_menu():
+    script = (STATIC / "scimapViews.js").read_text()
+    body = script[script.index("function pairHover("):]
+    assert body.index('drillAnchor.classList.contains("is-open")') < body.index("card = { key")
+
+
+def test_the_cells_asked_about_are_as_large_with_no_neighbor_as_with_one():
+    """CD8 T cells next to tumor (2026-12-25): 130 of 153 have none near, and were specks under a pixel wide."""
+    got = _page(_function("pairLift", "scimapEmbed.js") + """
+const alpha = 230, about = Math.round(alpha * 0.75), n = 3344;
+const rgba = new Uint8Array(4 * n).fill(Math.round(alpha * 0.45));
+for (let i = 0; i < 153; i += 1) rgba[4 * i + 3] = i < 23 ? alpha : about;
+const at = pairLift(rgba, n, about);
+process.stdout.write(JSON.stringify([at.lift, about / 255 > at.liftAt, Math.round(alpha * 0.5) / 255 > at.liftAt]));""")
+    assert got == [2, True, False]
+    source = (STATIC / "scimapEmbed.js").read_text(encoding="utf-8")
+    assert "const PAIR_PALE_FROM = 0.75;" in source and "const PAIR_PALE_TO = 0.45;" in source
