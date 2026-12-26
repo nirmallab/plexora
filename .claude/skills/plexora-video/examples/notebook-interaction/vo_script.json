@@ -1,0 +1,166 @@
+[
+ [
+  "a01",
+  "Cells have neighbors, just like we do. In this video we'll find out who lives next to whom, and whether it means anything."
+ ],
+ [
+  "a02",
+  "Take this CD8 T cell. Draw a circle around it, thirty microns in every direction. Every cell inside is a neighbor."
+ ],
+ [
+  "a03",
+  "Now do that for all two hundred thousand cells, from thirty-three patients with colorectal cancer. On average, each cell has about thirty-five neighbors."
+ ],
+ [
+  "a04",
+  "You could just count them. But four in ten of these cells are tumor. So plenty of cells will have a tumor cell next door, whatever else is going on."
+ ],
+ [
+  "a05",
+  "So first, we need to know what luck looks like. Keep every cell exactly where it is. Take the names off, shuffle them, and put them back. Then count again."
+ ],
+ [
+  "a06",
+  "Do that a thousand times. If the real number is higher than luck, these two types are together. If it's lower, they're apart."
+ ],
+ [
+  "a07",
+  "And that's all it can tell you. That two cells are next door. Not that they're talking."
+ ],
+ [
+  "b01",
+  "Let's run it. Add Cell–cell interaction, and check that it's reading your cell types."
+ ],
+ [
+  "b02",
+  "Next, what counts as a neighbor? Within a radius means everyone inside that circle. Nearest cells means the closest few, however far away they are. That helps when some samples are packed and others are sparse. We'll use the radius."
+ ],
+ [
+  "b03",
+  "How big should it be? Ten microns is touching. Thirty is a few cells away. A hundred is the same corner of the tissue. Thirty is a good place to start. These positions are in pixels, so that's ninety-two."
+ ],
+ [
+  "b04",
+  "Under More settings, Permutations is the number of shuffles. A thousand is plenty. And set Count each to patient. Some people gave two images, and this way each person still counts once. Now run it."
+ ],
+ [
+  "c01",
+  "Each square is a pair of cell types. Red means they're next to each other more than chance. Blue means less. The scale goes in doubles. One is twice as often. Minus one is half as often."
+ ],
+ [
+  "c02",
+  "There's only half a square, because B cells next to T cells is the same as T cells next to B cells."
+ ],
+ [
+  "c03",
+  "Start with the diagonal. That's each type next to its own kind. Blood vessel cells are together more than four times as often as chance. Well, of course they are. That's what a vessel is. So it's a good check. If this looked wrong, I'd go back to my cell types."
+ ],
+ [
+  "c04",
+  "Then look for the blue. This is epithelial, which is mostly tumor here. Nearly everything keeps away from it. Regulatory T cells are next to tumor only a fifth as often as chance."
+ ],
+ [
+  "c05",
+  "Gray squares didn't pass the test across patients, so leave them alone. And that test needs at least six patients. With fewer, it can't pass, however clear the picture looks."
+ ],
+ [
+  "c06",
+  "With thirty cell types, this gets big. So use From and To, to keep the ones you're asking about. Or under Display, change the order, and the types that behave alike sit together."
+ ],
+ [
+  "d01",
+  "Network is the same result, drawn another way. A line means two types are together more than chance. The thicker the line, the stronger it is. Here, the immune cells make their own little group."
+ ],
+ [
+  "d02",
+  "Edges lets you choose what gets a line. Only the strongest pairs, or the ones that keep apart as well. And one warning. Where the dots sit means nothing. Only the lines do."
+ ],
+ [
+  "e01",
+  "Now, do you believe it? Go and look. Click a square. CD4 T cells and CD8 T cells, about twice as often as chance. Then, See in tissue."
+ ],
+ [
+  "e02",
+  "Each line joins two neighbors. The glow shows where there are lots of them. But be careful with it. Where cells are crowded, there are always lots of pairs. So the glow tells you where to look. It doesn't prove anything."
+ ],
+ [
+  "e03",
+  "Now the opposite. Change the pair to CD8 T cells and epithelial. In this patient, only fifteen in a hundred have a tumor cell close by. The pale ones have none. So the T cells are in the tissue, but most of them aren't next to the tumor."
+ ],
+ [
+  "f01",
+  "That's one image. Do the others agree? By image gives every image its own column. Each row is a pair. The ones most together are at the top, and the ones most apart are at the bottom."
+ ],
+ [
+  "f02",
+  "So read along a row. This one is epithelial and regulatory T cells. It's below chance in all forty-three. That's about as solid as it gets."
+ ],
+ [
+  "f03",
+  "Now this one. B cells next to T cells. Gray means there were too few cells to judge. That's half the images. So I wouldn't build anything on it."
+ ],
+ [
+  "f04",
+  "And Group images by puts each group side by side. Choose M M R, so whether the tumor can repair its DNA. Now you can see if one side looks different. It's only a look, though. The test comes later."
+ ],
+ [
+  "f05",
+  "The other thing to check is the radius. We picked thirty microns. Would ten have told a different story? Open Across radii, and press Compute."
+ ],
+ [
+  "f06",
+  "The line at zero is chance. The dotted one is the radius you ran. Now look at the bottom. These are all with tumor. Up close, they're far below chance. As the circle grows, they climb. So they share the area, but they keep their distance."
+ ],
+ [
+  "f07",
+  "The immune cells at the top hardly change. So that isn't about touching. They simply live in the same part of the tissue."
+ ],
+ [
+  "g01",
+  "Now the question most people come for. Is it different between my groups? Add Compare groups. Choose A spatial result, and then this step. We'll compare M M R, and count each patient once."
+ ],
+ [
+  "g02",
+  "Each row is a pair. On the right, they're next to each other more often in the tumors that can't repair their DNA. On the left, less often. And nothing passes."
+ ],
+ [
+  "g03",
+  "But look at how much we asked. Eleven cell types make sixty-six pairs. Thirty would make four hundred and sixty-five. And the more you ask, the harder it is for any of them to pass."
+ ],
+ [
+  "g04",
+  "So ask for less. But choose before you look, or it doesn't count. My question is, who gets next to the tumor? So, between Epithelial, and the T cells and macrophages. That's five pairs, not sixty-six."
+ ],
+ [
+  "g05",
+  "Now tumor and macrophages are on top, one point seven times as often. And the adjusted p went from zero point five three, to zero point zero eight. Same patients. Fewer questions."
+ ],
+ [
+  "g06",
+  "It still doesn't pass. So it's a lead. But now you know exactly what to test in the next set of patients."
+ ],
+ [
+  "g07",
+  "If you have three groups or more, nothing changes in how you set it up. It opens on By group, with a column for each one, and one p for the whole row. Then Pairs of groups tells you which ones differ. The Compare groups video goes through all of that."
+ ],
+ [
+  "h01",
+  "Two things can still fool you. The first is numbers. In the full list, CD8 T cells next to each other came out on top. But open the notes. The tumors that can't repair their DNA have more CD8 T cells. And the more there are, the lower this score gets. So the difference may be about how many, not where."
+ ],
+ [
+  "h02",
+  "The second is one unusual patient. Leave one out runs the comparison again and again, each time without someone. If a bar crosses the middle, one person is deciding your answer. Here, the top twenty all hold."
+ ],
+ [
+  "h03",
+  "So what can we say? CD8 T cells are next to tumor less than chance, in all thirty-three patients. Yes. The tumor is keeping them out. We don't know that. We measured where they are, not why."
+ ],
+ [
+  "h04",
+  "CD4 and CD8 T cells are talking to each other. No. They're neighbors, and that's all we know. And macrophages get closer to the tumor when it can't repair its DNA. Not yet. That one needs more patients."
+ ],
+ [
+  "z01",
+  "Compare with chance. Check every patient. Then go and look at the tissue."
+ ]
+]
