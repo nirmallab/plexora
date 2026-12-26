@@ -626,6 +626,8 @@ window.ScimapEmbed = (function () {
     //: The colours a channel takes when the image opens, in order: the nuclear stain blue (the main viewer's
     //: first), then colours apart from it and each other on black.
     const IMAGE_COLORS = ["#3d7bff", "#22e07a", "#ff4d4d", "#ffd23d", "#e64dff", "#2de2e6"];
+    /** Cell polarization over the image: the marker apart from its green neighbors, where they meet white. */
+    const POLAR_COLORS = { nuclear: "#3d7bff", toward: "#22e07a", marker: "#ff5ad0" };
 
     const HEAT_BINS = 160;
     const HEAT_SIGMA = 2.2;
@@ -733,6 +735,8 @@ window.ScimapEmbed = (function () {
     const NEAR_DEFAULT = 20;
     // Under a pair the image steps back (owner, 2026-12-11): to 55% under the cell types, 38% under distances.
     const PAIR_IMAGE = 0.55;
+    /** Under Cell polarization's arrows: bright enough to see the stain an arrow stands for. */
+    const POLAR_IMAGE = 0.85;
     // A cell with none of the other type near, on the dark image: a From cell (what is asked about) is seen and as
     // large as one that has, a To cell stays a tint.
     const PAIR_PALE_FROM = 0.75;
@@ -1394,6 +1398,13 @@ window.ScimapEmbed = (function () {
         imageChannels(frame) {
             const have = new Set(frame.channels || []);
             const before = (this.imageState.channels || []).filter((c) => have.has(c.name));
+            // Cell polarization: the marker and what it points toward, over the nuclei, so an arrow can be checked
+            // against the stain it stands for. The reader's own channels stay until another pair is asked about.
+            const asked = this.polarImage(frame);
+            if (asked && asked.key !== this.imageState.polar) {
+                this.imageState.polar = asked.key;
+                return asked.channels;
+            }
             if (before.length) return before;
             const named = ((this.scatter && this.scatter.overlay && this.scatter.overlay.channels) || [])
                 .filter((n) => have.has(n));
@@ -1404,6 +1415,26 @@ window.ScimapEmbed = (function () {
                 color: underScale ? "#d9d9d9" : IMAGE_COLORS[k % IMAGE_COLORS.length] }));
         }
 
+        /** The channels a polarization pair is read against, and the pair they are for: `{key, channels}`, or null. */
+        polarImage(frame) {
+            const spec = this.polarSpec(), have = new Set((frame && frame.channels) || []);
+            if (!spec || !spec.marker || !have.has(spec.marker)) return null;
+            const to = spec.to !== spec.marker && have.has(spec.to) ? spec.to : null;
+            const nuclear = frame.nuclear && frame.nuclear !== spec.marker && frame.nuclear !== to ? frame.nuclear : null;
+            return { key: spec.marker + "|" + (to || ""),
+                     channels: [[nuclear, POLAR_COLORS.nuclear], [to, POLAR_COLORS.toward], [spec.marker, POLAR_COLORS.marker]]
+                         .filter(([name]) => name).map(([name, color]) => ({ name, visible: true, color })) };
+        }
+
+        /** Another pair asked about on an open image: its own channels. */
+        followPolarPair() {
+            const asked = this.tissue && this.polarImage(this.tissue.frame);
+            if (!asked || asked.key === this.imageState.polar) return;
+            this.imageState.channels = this.imageChannels(this.tissue.frame);
+            this.tissue.setChannels(this.imageState.channels);
+            this.channelControls().set(this.tissue.frame, this.imageState.channels);
+        }
+
         /** Open, switch or close the image to match the view and the image chosen. */
         async syncImage() {
             const seq = (this.imageSeq = (this.imageSeq || 0) + 1);
@@ -1411,7 +1442,11 @@ window.ScimapEmbed = (function () {
             if (this.state.info && this.isSpatial() && this.scatter && this.scatter.overlay) this.sayNoPicture(this.picture());
             if (!this.wantsImage() || !this.state.info) { this.closeImage(false); return; }
             const image = this.state.image || "";
-            if (this.tissue && this.tissueImage === image) { this.tissue.follow(); return; }
+            if (this.tissue && this.tissueImage === image) {
+                this.followPolarPair();
+                this.tissue.follow();
+                return;
+            }
             let frame = null;
             try {
                 frame = await this.data.frame(image, this.state.info.stamp);
@@ -2060,7 +2095,7 @@ window.ScimapEmbed = (function () {
         paintPairImage() {
             if (!this.tissue || !this.tissue.setImageOpacity) return;
             const p = this.pair;
-            if (this.polar) { this.tissue.setImageOpacity(PAIR_IMAGE); return; }
+            if (this.polar) { this.tissue.setImageOpacity(POLAR_IMAGE); return; }
             this.tissue.setImageOpacity(!p ? 1 : p.meta.tool === "distance" && p.spec.to ? PAIR_IMAGE_DISTANCE : PAIR_IMAGE);
         }
 
@@ -2397,6 +2432,7 @@ window.ScimapEmbed = (function () {
             }
             this.paintPairChip();
             this.paintColors();
+            this.followPolarPair();
             this.paintPairImage();
             this.placeDots();
             this.paintPolarKey();

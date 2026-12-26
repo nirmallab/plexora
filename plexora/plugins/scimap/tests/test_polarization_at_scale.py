@@ -5,6 +5,11 @@
 - The shared-direction note counts the images of each marker; one line per marker and image ran to a paragraph.
 - By image has the images as columns, standing group by group.
 """
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -268,3 +273,27 @@ def test_a_comparison_nothing_could_be_tested_in_shows_its_samples():
     assert ids(ctx)[0] == "forest" and "left_out" in ids(ctx)
     ctx.untested = True
     assert ids(ctx) == ["samples", "table"]
+
+
+def test_the_image_overlay_shows_the_pair_it_is_asked_about():
+    """The marker and what it points toward are lit with the nuclei, follow the pair, and give way to the reader's own."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    embed = Path(views.__file__).parents[1] / "static" / "scimapEmbed.js"
+    script = f"""
+const fs = require('fs');
+globalThis.window = globalThis; globalThis.document = {{ addEventListener() {{}} }};
+globalThis.ScimapDom = new Proxy({{}}, {{ get: () => () => ({{}}) }});
+(0, eval)(fs.readFileSync({json.dumps(str(embed))}, 'utf8'));
+const E = window.ScimapEmbed.Embed.prototype, frame = {{ channels: ['DNA', 'PD-1', 'PD-L1', 'CD45'], nuclear: 'DNA' }};
+const me = Object.create(E); me.imageState = {{ channels: [] }};
+const show = (marker, to) => {{ me.scatter = {{ polar: {{ marker, to }} }}; me.imageState.channels = me.imageChannels(frame); return me.imageState.channels.map((c) => c.name); }};
+const out = [show('PD-1', 'PD-L1')];
+me.imageState.channels = [{{ name: 'CD45', visible: true }}];
+out.push(show('PD-1', 'PD-L1'), show('CD45', 'PD-1'), show('PD-1', 'CD8 T cell'));
+console.log(JSON.stringify(out));
+"""
+    got = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=60)
+    assert got.returncode == 0, got.stderr[-800:]
+    assert json.loads(got.stdout) == [["DNA", "PD-L1", "PD-1"], ["CD45"], ["DNA", "PD-1", "CD45"], ["DNA", "PD-1"]]
