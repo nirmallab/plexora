@@ -1,0 +1,1138 @@
+[
+ {
+  "workflow": "W1 cluster and name",
+  "arm": "single",
+  "model_calls": 9,
+  "tool_calls": 8,
+  "input_tokens": 81420,
+  "cache_read": 70646,
+  "cache_write": 10747,
+  "output_tokens": 2389,
+  "first_call_tokens": 6384,
+  "result_chars": 13547,
+  "compute_s": 44.53,
+  "model_s": 32.0,
+  "cost_usd": 0.06494,
+  "journaled": [
+   "custom.snippet",
+   "pp.neighbors",
+   "pp.pca",
+   "tl.cluster",
+   "tl.nameClusters"
+  ],
+  "digest": {
+   "obs:leiden": "6ebc9a73f9d4",
+   "uns:cluster_names": "5ad7aeef78bf"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W1 cluster and name",
+  "arm": "batched",
+  "model_calls": 9,
+  "tool_calls": 8,
+  "input_tokens": 81420,
+  "cache_read": 70646,
+  "cache_write": 10747,
+  "output_tokens": 2389,
+  "first_call_tokens": 6384,
+  "result_chars": 13548,
+  "compute_s": 32.53,
+  "model_s": 32.0,
+  "cost_usd": 0.06494,
+  "journaled": [
+   "custom.snippet",
+   "pp.neighbors",
+   "pp.pca",
+   "tl.cluster",
+   "tl.nameClusters"
+  ],
+  "digest": {
+   "obs:leiden": "6ebc9a73f9d4",
+   "uns:cluster_names": "5ad7aeef78bf"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W1 cluster and name",
+  "arm": "plan",
+  "model_calls": 9,
+  "tool_calls": 8,
+  "input_tokens": 98261,
+  "cache_read": 83072,
+  "cache_write": 15162,
+  "output_tokens": 2464,
+  "first_call_tokens": 6384,
+  "result_chars": 27236,
+  "compute_s": 48.93,
+  "model_s": 32.7,
+  "cost_usd": 0.07921,
+  "journaled": [
+   "custom.snippet",
+   "pl.spatialScatterPlot",
+   "pp.neighbors",
+   "pp.pca",
+   "tl.cluster",
+   "tl.nameClusters"
+  ],
+  "digest": {
+   "obs:leiden": "6ebc9a73f9d4",
+   "uns:cluster_names": "5ad7aeef78bf"
+  },
+  "answer": null,
+  "approvals": 1,
+  "compactions": 0
+ },
+ {
+  "workflow": "W1 cluster and name",
+  "arm": "program",
+  "model_calls": 5,
+  "tool_calls": 8,
+  "input_tokens": 39886,
+  "cache_read": 30778,
+  "cache_write": 9093,
+  "output_tokens": 1467,
+  "first_call_tokens": 6416,
+  "result_chars": 8312,
+  "compute_s": 44.53,
+  "model_s": 19.0,
+  "cost_usd": 0.04359,
+  "journaled": [
+   "pp.neighbors",
+   "pp.pca",
+   "tl.cluster",
+   "tl.nameClusters"
+  ],
+  "digest": {
+   "obs:leiden": "6ebc9a73f9d4",
+   "uns:cluster_names": "5ad7aeef78bf"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W1 cluster and name",
+  "arm": "retry",
+  "model_calls": 6,
+  "tool_calls": 13,
+  "input_tokens": 49837,
+  "cache_read": 40105,
+  "cache_write": 9714,
+  "output_tokens": 1899,
+  "first_call_tokens": 6416,
+  "result_chars": 10242,
+  "compute_s": 26.56,
+  "model_s": 24.1,
+  "cost_usd": 0.05133,
+  "journaled": [
+   "pp.neighbors",
+   "pp.neighbors",
+   "pp.pca",
+   "pp.pca",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.nameClusters",
+   "tl.nameClusters"
+  ],
+  "digest": {
+   "obs:leiden": "6ebc9a73f9d4",
+   "uns:cluster_names": "5ad7aeef78bf"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W2 composition by stage",
+  "arm": "single",
+  "model_calls": 9,
+  "tool_calls": 8,
+  "input_tokens": 78441,
+  "cache_read": 68112,
+  "cache_write": 10302,
+  "output_tokens": 2312,
+  "first_call_tokens": 6381,
+  "result_chars": 12177,
+  "compute_s": 7.09,
+  "model_s": 31.3,
+  "cost_usd": 0.06255,
+  "journaled": [
+   "tl.cohortDesign",
+   "tl.compareGroups"
+  ],
+  "digest": {
+   "uns:by_stage": "91b4123c355e"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W2 composition by stage",
+  "arm": "batched",
+  "model_calls": 8,
+  "tool_calls": 8,
+  "input_tokens": 69504,
+  "cache_read": 59178,
+  "cache_write": 10302,
+  "output_tokens": 2108,
+  "first_call_tokens": 6381,
+  "result_chars": 12177,
+  "compute_s": 5.71,
+  "model_s": 28.3,
+  "cost_usd": 0.05872,
+  "journaled": [
+   "tl.cohortDesign",
+   "tl.compareGroups"
+  ],
+  "digest": {
+   "uns:by_stage": "91b4123c355e"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W2 composition by stage",
+  "arm": "plan",
+  "model_calls": 7,
+  "tool_calls": 6,
+  "input_tokens": 64544,
+  "cache_read": 52831,
+  "cache_write": 11692,
+  "output_tokens": 1843,
+  "first_call_tokens": 6381,
+  "result_chars": 16484,
+  "compute_s": 6.58,
+  "model_s": 24.8,
+  "cost_usd": 0.05827,
+  "journaled": [
+   "tl.cohortDesign",
+   "tl.compareGroups",
+   "tl.leaveOneOut"
+  ],
+  "digest": {
+   "uns:by_stage": "91b4123c355e"
+  },
+  "answer": null,
+  "approvals": 1,
+  "compactions": 0
+ },
+ {
+  "workflow": "W2 composition by stage",
+  "arm": "program",
+  "model_calls": 5,
+  "tool_calls": 8,
+  "input_tokens": 40847,
+  "cache_read": 31420,
+  "cache_write": 9412,
+  "output_tokens": 1549,
+  "first_call_tokens": 6413,
+  "result_chars": 9312,
+  "compute_s": 5.08,
+  "model_s": 19.8,
+  "cost_usd": 0.04533,
+  "journaled": [
+   "tl.cohortDesign",
+   "tl.compareGroups"
+  ],
+  "digest": {
+   "uns:by_stage": "91b4123c355e"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W2 composition by stage",
+  "arm": "retry",
+  "model_calls": 6,
+  "tool_calls": 13,
+  "input_tokens": 51576,
+  "cache_read": 41292,
+  "cache_write": 10266,
+  "output_tokens": 2058,
+  "first_call_tokens": 6413,
+  "result_chars": 11962,
+  "compute_s": 6.27,
+  "model_s": 25.5,
+  "cost_usd": 0.05454,
+  "journaled": [
+   "tl.cohortDesign",
+   "tl.cohortDesign",
+   "tl.compareGroups",
+   "tl.compareGroups"
+  ],
+  "digest": {
+   "uns:by_stage": "91b4123c355e"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W3 pairs of types by stage",
+  "arm": "single",
+  "model_calls": 7,
+  "tool_calls": 6,
+  "input_tokens": 64870,
+  "cache_read": 53333,
+  "cache_write": 11516,
+  "output_tokens": 1978,
+  "first_call_tokens": 6388,
+  "result_chars": 15918,
+  "compute_s": 11.48,
+  "model_s": 26.0,
+  "cost_usd": 0.05928,
+  "journaled": [
+   "custom.snippet",
+   "sp.spatialColocalization"
+  ],
+  "digest": {
+   "uns:pairs": "65a7af492264"
+  },
+  "answer": [
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Long-duration",
+    2.844
+   ],
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Onset",
+    2.631
+   ],
+   [
+    "neuroendocrine|pancreatic_beta",
+    "Onset",
+    2.554
+   ],
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Non-diabetic",
+    2.328
+   ],
+   [
+    "neuroendocrine|pancreatic_beta",
+    "Non-diabetic",
+    2.307
+   ],
+   [
+    "pancreatic_alpha|pancreatic_beta",
+    "Onset",
+    2.24
+   ],
+   [
+    "pancreatic_alpha|pancreatic_beta",
+    "Non-diabetic",
+    2.171
+   ],
+   [
+    "cd4_t|cd8_t",
+    "Onset",
+    2.077
+   ],
+   [
+    "cd4_t|immune",
+    "Onset",
+    1.639
+   ],
+   [
+    "cd8_t|immune",
+    "Long-duration",
+    1.482
+   ]
+  ],
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W3 pairs of types by stage",
+  "arm": "batched",
+  "model_calls": 7,
+  "tool_calls": 6,
+  "input_tokens": 64870,
+  "cache_read": 53333,
+  "cache_write": 11516,
+  "output_tokens": 1978,
+  "first_call_tokens": 6388,
+  "result_chars": 15918,
+  "compute_s": 11.11,
+  "model_s": 26.0,
+  "cost_usd": 0.05928,
+  "journaled": [
+   "custom.snippet",
+   "sp.spatialColocalization"
+  ],
+  "digest": {
+   "uns:pairs": "65a7af492264"
+  },
+  "answer": [
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Long-duration",
+    2.844
+   ],
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Onset",
+    2.631
+   ],
+   [
+    "neuroendocrine|pancreatic_beta",
+    "Onset",
+    2.554
+   ],
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Non-diabetic",
+    2.328
+   ],
+   [
+    "neuroendocrine|pancreatic_beta",
+    "Non-diabetic",
+    2.307
+   ],
+   [
+    "pancreatic_alpha|pancreatic_beta",
+    "Onset",
+    2.24
+   ],
+   [
+    "pancreatic_alpha|pancreatic_beta",
+    "Non-diabetic",
+    2.171
+   ],
+   [
+    "cd4_t|cd8_t",
+    "Onset",
+    2.077
+   ],
+   [
+    "cd4_t|immune",
+    "Onset",
+    1.639
+   ],
+   [
+    "cd8_t|immune",
+    "Long-duration",
+    1.482
+   ]
+  ],
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W3 pairs of types by stage",
+  "arm": "plan",
+  "model_calls": 8,
+  "tool_calls": 7,
+  "input_tokens": 79591,
+  "cache_read": 66955,
+  "cache_write": 12612,
+  "output_tokens": 2257,
+  "first_call_tokens": 6388,
+  "result_chars": 19315,
+  "compute_s": 11.94,
+  "model_s": 29.7,
+  "cost_usd": 0.06754,
+  "journaled": [
+   "custom.snippet",
+   "sp.spatialColocalization"
+  ],
+  "digest": {
+   "uns:pairs": "65a7af492264"
+  },
+  "answer": [
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Long-duration",
+    2.844
+   ],
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Onset",
+    2.631
+   ],
+   [
+    "neuroendocrine|pancreatic_beta",
+    "Onset",
+    2.554
+   ],
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Non-diabetic",
+    2.328
+   ],
+   [
+    "neuroendocrine|pancreatic_beta",
+    "Non-diabetic",
+    2.307
+   ],
+   [
+    "pancreatic_alpha|pancreatic_beta",
+    "Onset",
+    2.24
+   ],
+   [
+    "pancreatic_alpha|pancreatic_beta",
+    "Non-diabetic",
+    2.171
+   ],
+   [
+    "cd4_t|cd8_t",
+    "Onset",
+    2.077
+   ],
+   [
+    "cd4_t|immune",
+    "Onset",
+    1.639
+   ],
+   [
+    "cd8_t|immune",
+    "Long-duration",
+    1.482
+   ]
+  ],
+  "approvals": 1,
+  "compactions": 0
+ },
+ {
+  "workflow": "W3 pairs of types by stage",
+  "arm": "program",
+  "model_calls": 5,
+  "tool_calls": 6,
+  "input_tokens": 40287,
+  "cache_read": 31061,
+  "cache_write": 9211,
+  "output_tokens": 1593,
+  "first_call_tokens": 6420,
+  "result_chars": 8666,
+  "compute_s": 8.99,
+  "model_s": 20.2,
+  "cost_usd": 0.0452,
+  "journaled": [
+   "sp.spatialColocalization"
+  ],
+  "digest": {
+   "uns:pairs": "65a7af492264"
+  },
+  "answer": [
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Long-duration",
+    2.844
+   ],
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Onset",
+    2.631
+   ],
+   [
+    "neuroendocrine|pancreatic_beta",
+    "Onset",
+    2.554
+   ],
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Non-diabetic",
+    2.328
+   ],
+   [
+    "neuroendocrine|pancreatic_beta",
+    "Non-diabetic",
+    2.307
+   ],
+   [
+    "pancreatic_alpha|pancreatic_beta",
+    "Onset",
+    2.24
+   ],
+   [
+    "pancreatic_alpha|pancreatic_beta",
+    "Non-diabetic",
+    2.171
+   ],
+   [
+    "cd4_t|cd8_t",
+    "Onset",
+    2.077
+   ],
+   [
+    "cd4_t|immune",
+    "Onset",
+    1.639
+   ],
+   [
+    "cd8_t|immune",
+    "Long-duration",
+    1.482
+   ]
+  ],
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W3 pairs of types by stage",
+  "arm": "retry",
+  "model_calls": 6,
+  "tool_calls": 9,
+  "input_tokens": 50173,
+  "cache_read": 40450,
+  "cache_write": 9705,
+  "output_tokens": 2152,
+  "first_call_tokens": 6420,
+  "result_chars": 10198,
+  "compute_s": 7.55,
+  "model_s": 26.4,
+  "cost_usd": 0.05391,
+  "journaled": [
+   "sp.spatialColocalization",
+   "sp.spatialColocalization"
+  ],
+  "digest": {
+   "uns:pairs": "65a7af492264"
+  },
+  "answer": [
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Long-duration",
+    2.844
+   ],
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Onset",
+    2.631
+   ],
+   [
+    "neuroendocrine|pancreatic_beta",
+    "Onset",
+    2.554
+   ],
+   [
+    "neuroendocrine|pancreatic_alpha",
+    "Non-diabetic",
+    2.328
+   ],
+   [
+    "neuroendocrine|pancreatic_beta",
+    "Non-diabetic",
+    2.307
+   ],
+   [
+    "pancreatic_alpha|pancreatic_beta",
+    "Onset",
+    2.24
+   ],
+   [
+    "pancreatic_alpha|pancreatic_beta",
+    "Non-diabetic",
+    2.171
+   ],
+   [
+    "cd4_t|cd8_t",
+    "Onset",
+    2.077
+   ],
+   [
+    "cd4_t|immune",
+    "Onset",
+    1.639
+   ],
+   [
+    "cd8_t|immune",
+    "Long-duration",
+    1.482
+   ]
+  ],
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W4 spatial RNA",
+  "arm": "single",
+  "model_calls": 14,
+  "tool_calls": 13,
+  "input_tokens": 140125,
+  "cache_read": 127312,
+  "cache_write": 12771,
+  "output_tokens": 3648,
+  "first_call_tokens": 6392,
+  "result_chars": 19800,
+  "compute_s": 52.83,
+  "model_s": 49.2,
+  "cost_usd": 0.09395,
+  "journaled": [
+   "custom.snippet",
+   "pp.neighbors",
+   "pp.normalizeTotal",
+   "pp.pca",
+   "pp.transform",
+   "sc.rankFeatures",
+   "sp.spatiallyVariableFeatures",
+   "tl.cluster"
+  ],
+  "digest": {
+   "obs:leiden": "8ea973a25571",
+   "uns:rankFeatures": "7b32d6473969",
+   "uns:spatiallyVariableFeatures": "62becdbaa9da"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W4 spatial RNA",
+  "arm": "batched",
+  "model_calls": 12,
+  "tool_calls": 13,
+  "input_tokens": 118080,
+  "cache_read": 105273,
+  "cache_write": 12771,
+  "output_tokens": 3237,
+  "first_call_tokens": 6392,
+  "result_chars": 19799,
+  "compute_s": 54.45,
+  "model_s": 43.2,
+  "cost_usd": 0.08542,
+  "journaled": [
+   "custom.snippet",
+   "pp.neighbors",
+   "pp.normalizeTotal",
+   "pp.pca",
+   "pp.transform",
+   "sc.rankFeatures",
+   "sp.spatiallyVariableFeatures",
+   "tl.cluster"
+  ],
+  "digest": {
+   "obs:leiden": "8ea973a25571",
+   "uns:rankFeatures": "7b32d6473969",
+   "uns:spatiallyVariableFeatures": "62becdbaa9da"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W4 spatial RNA",
+  "arm": "plan",
+  "model_calls": 9,
+  "tool_calls": 9,
+  "input_tokens": 106991,
+  "cache_read": 89027,
+  "cache_write": 17937,
+  "output_tokens": 2593,
+  "first_call_tokens": 6392,
+  "result_chars": 35808,
+  "compute_s": 56.35,
+  "model_s": 33.9,
+  "cost_usd": 0.08863,
+  "journaled": [
+   "custom.snippet",
+   "pl.spatialScatterPlot",
+   "pp.neighbors",
+   "pp.normalizeTotal",
+   "pp.pca",
+   "pp.transform",
+   "sc.rankFeatures",
+   "sp.spatiallyVariableFeatures",
+   "tl.cluster"
+  ],
+  "digest": {
+   "obs:leiden": "8ea973a25571",
+   "uns:rankFeatures": "7b32d6473969",
+   "uns:spatiallyVariableFeatures": "62becdbaa9da"
+  },
+  "answer": null,
+  "approvals": 1,
+  "compactions": 0
+ },
+ {
+  "workflow": "W4 spatial RNA",
+  "arm": "program",
+  "model_calls": 5,
+  "tool_calls": 12,
+  "input_tokens": 40310,
+  "cache_read": 30883,
+  "cache_write": 9412,
+  "output_tokens": 1647,
+  "first_call_tokens": 6424,
+  "result_chars": 9276,
+  "compute_s": 50.37,
+  "model_s": 20.7,
+  "cost_usd": 0.04621,
+  "journaled": [
+   "pp.neighbors",
+   "pp.normalizeTotal",
+   "pp.pca",
+   "pp.transform",
+   "sc.rankFeatures",
+   "sp.spatiallyVariableFeatures",
+   "tl.cluster"
+  ],
+  "digest": {
+   "obs:leiden": "8ea973a25571",
+   "uns:rankFeatures": "7b32d6473969",
+   "uns:spatiallyVariableFeatures": "62becdbaa9da"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W4 spatial RNA",
+  "arm": "retry",
+  "model_calls": 6,
+  "tool_calls": 21,
+  "input_tokens": 50682,
+  "cache_read": 40439,
+  "cache_write": 10225,
+  "output_tokens": 2259,
+  "first_call_tokens": 6424,
+  "result_chars": 11798,
+  "compute_s": 49.57,
+  "model_s": 27.3,
+  "cost_usd": 0.05628,
+  "journaled": [
+   "pp.neighbors",
+   "pp.neighbors",
+   "pp.normalizeTotal",
+   "pp.normalizeTotal",
+   "pp.pca",
+   "pp.pca",
+   "pp.transform",
+   "pp.transform",
+   "sc.rankFeatures",
+   "sc.rankFeatures",
+   "sp.spatiallyVariableFeatures",
+   "sp.spatiallyVariableFeatures",
+   "tl.cluster",
+   "tl.cluster"
+  ],
+  "digest": {
+   "obs:leiden": "8ea973a25571",
+   "uns:rankFeatures": "7b32d6473969",
+   "uns:spatiallyVariableFeatures": "62becdbaa9da"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W5 choose a resolution",
+  "arm": "single",
+  "model_calls": 24,
+  "tool_calls": 23,
+  "input_tokens": 258486,
+  "cache_read": 243027,
+  "cache_write": 15387,
+  "output_tokens": 6161,
+  "first_call_tokens": 6379,
+  "result_chars": 27966,
+  "compute_s": 10.77,
+  "model_s": 83.5,
+  "cost_usd": 0.14883,
+  "journaled": [
+   "pp.neighbors",
+   "pp.pca",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality"
+  ],
+  "digest": {
+   "obs:r2": "2a34d556ef92",
+   "obs:r4": "64b11f612abc",
+   "obs:r6": "6f1f47179ea1",
+   "obs:r8": "ae2cb50956ce",
+   "obs:r10": "098f9883110c",
+   "obs:r12": "3a98d1fb783a"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W5 choose a resolution",
+  "arm": "batched",
+  "model_calls": 9,
+  "tool_calls": 23,
+  "input_tokens": 85846,
+  "cache_read": 70432,
+  "cache_write": 15387,
+  "output_tokens": 3088,
+  "first_call_tokens": 6379,
+  "result_chars": 27967,
+  "compute_s": 33.2,
+  "model_s": 38.3,
+  "cost_usd": 0.08349,
+  "journaled": [
+   "pp.neighbors",
+   "pp.pca",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality"
+  ],
+  "digest": {
+   "obs:r2": "2a34d556ef92",
+   "obs:r4": "64b11f612abc",
+   "obs:r6": "6f1f47179ea1",
+   "obs:r8": "ae2cb50956ce",
+   "obs:r10": "098f9883110c",
+   "obs:r12": "3a98d1fb783a"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W5 choose a resolution",
+  "arm": "plan",
+  "model_calls": 21,
+  "tool_calls": 25,
+  "input_tokens": 425920,
+  "cache_read": 336228,
+  "cache_write": 89629,
+  "output_tokens": 5843,
+  "first_call_tokens": 6379,
+  "result_chars": 43272,
+  "compute_s": 30.99,
+  "model_s": 77.1,
+  "cost_usd": 0.34987,
+  "journaled": [
+   "pl.spatialScatterPlot",
+   "pl.spatialScatterPlot",
+   "pl.spatialScatterPlot",
+   "pl.spatialScatterPlot",
+   "pl.spatialScatterPlot",
+   "pl.spatialScatterPlot",
+   "pp.neighbors",
+   "pp.pca",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality"
+  ],
+  "digest": {
+   "obs:r2": "2a34d556ef92",
+   "obs:r4": "64b11f612abc",
+   "obs:r6": "6f1f47179ea1",
+   "obs:r8": "ae2cb50956ce",
+   "obs:r10": "098f9883110c",
+   "obs:r12": "3a98d1fb783a"
+  },
+  "answer": null,
+  "approvals": 1,
+  "compactions": 3
+ },
+ {
+  "workflow": "W5 choose a resolution",
+  "arm": "program",
+  "model_calls": 5,
+  "tool_calls": 23,
+  "input_tokens": 40562,
+  "cache_read": 30758,
+  "cache_write": 9789,
+  "output_tokens": 1550,
+  "first_call_tokens": 6411,
+  "result_chars": 10486,
+  "compute_s": 47.86,
+  "model_s": 19.8,
+  "cost_usd": 0.04615,
+  "journaled": [
+   "pp.neighbors",
+   "pp.pca",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality"
+  ],
+  "digest": {
+   "obs:r2": "2a34d556ef92",
+   "obs:r4": "64b11f612abc",
+   "obs:r6": "6f1f47179ea1",
+   "obs:r8": "ae2cb50956ce",
+   "obs:r10": "098f9883110c",
+   "obs:r12": "3a98d1fb783a"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W5 choose a resolution",
+  "arm": "retry",
+  "model_calls": 6,
+  "tool_calls": 43,
+  "input_tokens": 52012,
+  "cache_read": 40830,
+  "cache_write": 11164,
+  "output_tokens": 2065,
+  "first_call_tokens": 6411,
+  "result_chars": 14752,
+  "compute_s": 14.9,
+  "model_s": 25.6,
+  "cost_usd": 0.05676,
+  "journaled": [
+   "pp.neighbors",
+   "pp.neighbors",
+   "pp.pca",
+   "pp.pca",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.cluster",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality",
+   "tl.clusterQuality"
+  ],
+  "digest": {
+   "obs:r2": "2a34d556ef92",
+   "obs:r4": "64b11f612abc",
+   "obs:r6": "6f1f47179ea1",
+   "obs:r8": "ae2cb50956ce",
+   "obs:r10": "098f9883110c",
+   "obs:r12": "3a98d1fb783a"
+  },
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W6 screen the columns",
+  "arm": "single",
+  "model_calls": 16,
+  "tool_calls": 15,
+  "input_tokens": 138378,
+  "cache_read": 128067,
+  "cache_write": 10263,
+  "output_tokens": 3925,
+  "first_call_tokens": 6387,
+  "result_chars": 12049,
+  "compute_s": 2.64,
+  "model_s": 54.0,
+  "cost_usd": 0.09062,
+  "journaled": [],
+  "digest": {},
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W6 screen the columns",
+  "arm": "batched",
+  "model_calls": 5,
+  "tool_calls": 15,
+  "input_tokens": 38966,
+  "cache_read": 28688,
+  "cache_write": 10263,
+  "output_tokens": 1673,
+  "first_call_tokens": 6387,
+  "result_chars": 12049,
+  "compute_s": 2.84,
+  "model_s": 20.9,
+  "cost_usd": 0.04816,
+  "journaled": [],
+  "digest": {},
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W6 screen the columns",
+  "arm": "program",
+  "model_calls": 5,
+  "tool_calls": 15,
+  "input_tokens": 37547,
+  "cache_read": 28816,
+  "cache_write": 8716,
+  "output_tokens": 1410,
+  "first_call_tokens": 6419,
+  "result_chars": 7136,
+  "compute_s": 2.59,
+  "model_s": 18.5,
+  "cost_usd": 0.04168,
+  "journaled": [],
+  "digest": {},
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ },
+ {
+  "workflow": "W6 screen the columns",
+  "arm": "retry",
+  "model_calls": 6,
+  "tool_calls": 27,
+  "input_tokens": 46618,
+  "cache_read": 37422,
+  "cache_write": 9178,
+  "output_tokens": 1789,
+  "first_call_tokens": 6419,
+  "result_chars": 8570,
+  "compute_s": 2.81,
+  "model_s": 23.1,
+  "cost_usd": 0.04836,
+  "journaled": [],
+  "digest": {},
+  "answer": null,
+  "approvals": 0,
+  "compactions": 0
+ }
+]
