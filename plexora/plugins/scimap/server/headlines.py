@@ -45,6 +45,8 @@ HAND_NOTE = "Groups drawn by hand on this data – describes, does not test."
 INTERACTION_NULL = ("Chance is the labels shuffled over the whole image, positions kept; tissue compartments "
                     "produce this too, and being neighbors does not show signalling.")
 DISTANCE_NULL = "Chance is the labels shuffled within each image, positions kept."
+#: Labels that name no cell type: no line or map opens on them.
+NOT_A_TYPE = frozenset({"unknown", "other", "unassigned", "none", "nan", ""})
 
 
 # -- small words -------------------------------------------------------------
@@ -141,13 +143,14 @@ def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_grou
     out = {"unit": name or sample, "n": n if n is not None else (n_images if not name else None),
            "n_images": n_images, "describes": True, "hand": bool(hand)}
     described = record.get("descriptive") or {}
-    if described.get("unit") == "edge" and name and isinstance(n, int):
-        # Cell-cell interaction with its cross-image test: the test's replicate
-        # is the unit, the neighbor pairs the descriptive n (POWER-USER-R5-01).
+    if described and name and isinstance(n, int):
+        # A spatial step with its cross-image test: the test's replicate is the unit; the neighbor pairs (or a
+        # distance's cells) are the descriptive n (POWER-USER-R5-01).
         one, many = _replicate_word(name, sample)
-        edges = described.get("nReplicates")
-        pairs = f", {edges:,} neighbor pairs" if isinstance(edges, int) else ""
-        out.update(unit=one, pairs=True,
+        edge, edges = described.get("unit") == "edge", described.get("nReplicates")
+        pairs = (f", {edges:,} neighbor pairs" if isinstance(edges, int) else "") if edge else \
+            f", {n_cells:,} {cells}" if isinstance(n_cells, int) else ""
+        out.update(unit=one, **({"pairs": True} if edge else {}),
                    text=f"{n:,} {plural(n, one, many)}, each counted once in the test across images "
                         f"({images}{pairs})")
     elif name == "edge":
@@ -1782,10 +1785,11 @@ def _across_hits(readable, across) -> list:
                   key=lambda p: -abs(p["log_ratio"]))
 
 
-def _across_line(readable, across, n_images=0, column=None) -> str:
+def _across_line(readable, across, n_images=0, column=None, named=True) -> str:
     """The cross-image test in words, p read only as a gate: the pairs that
     differ from chance across the replicates, or why the test cannot say.
-    Under ACROSS_MIN images the step makes no test, and says so."""
+    Under ACROSS_MIN images the step makes no test, and says so. `named` false: how many of the tested pairs, for a
+    line that has named its pairs already."""
     if not across:
         n = int(n_images or 0)
         if 1 < n < ACROSS_MIN:
@@ -1805,6 +1809,9 @@ def _across_line(readable, across, n_images=0, column=None) -> str:
     if not hits:
         return (f" Across {units}, no pair differs from chance at an adjusted p below {ALPHA:g}; "
                 "that does not show they are like chance.")
+    if not named:
+        return (f" Across {units}, {len(hits)} of {int(across['n_tested'])} pairs differ from chance at an adjusted p "
+                f"below {ALPHA:g}.")
     named = ", ".join(f"{_pair_name(feature_name(p['from'], column), feature_name(p['to'], column))} "
                       f"({times(p['log_ratio'])})" for p in hits[:3])
     more = f" and {len(hits) - 3} more" if len(hits) > 3 else ""
@@ -1836,7 +1843,7 @@ def _distance_words(value) -> str:
 
 
 def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=None, left_out=0,
-             min_cells=DISTANCE_MIN_CELLS) -> dict:
+             min_cells=DISTANCE_MIN_CELLS, across=None, n_images=1) -> dict:
     """Spatial distance. With the label-shuffle null: each pair against the
     distance expected by chance (BEGINNER-09, COMPUTATIONAL-14). Without it:
     the closest and farthest medians, and that rare types look far partly
@@ -1851,7 +1858,11 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
     `pairs` come with an image already left out of a pair's value where it
     holds fewer than `min_cells` cells of the target kind (`results.distance`):
     a nearest distance to three cells says how sparse they are. `left_out`
-    counts the pairs that lost an image, said in one note."""
+    counts the pairs that lost an image, said in one note.
+
+    Against chance the line names two different types (nearly every type is
+    closest to its own), says how many images agree, and with `across`
+    (`results._across_images`) how many pairs the test across them finds."""
     sparse = sparse_targets_note(left_out, min_cells)
     floor = {**KIND_FLOOR, **(floor or {})}
     kinds = kinds or {}
@@ -1867,6 +1878,16 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
     contract = {"effect": "log2 observed/expected distance" if null else "distance", "unit": unit,
                 "null": DISTANCE_NULL if null else None, "p_read": False, "describes": True,
                 "drawn_by_hand": bool(hand)}
+    if null:
+        contract["across_images"] = (
+            {"n": across["n"], "unit": across["unit"], "min_p": across["min_p"],
+             "can_reach_alpha": across["can_reach_alpha"], "tested": bool(across.get("n_tested")),
+             "test": across.get("test")} if across else
+            {"n": n_images, "min_p": 2.0 / 2 ** n_images if n_images else None,
+             "can_reach_alpha": bool(n_images and 2.0 / 2 ** n_images <= ALPHA), "tested": False})
+        if across and across.get("n_tested"):
+            contract["p_read"] = bool(across.get("can_reach_alpha"))
+            contract["describes"] = not contract["p_read"]
     key = "log_ratio" if null else "distance"
     measured = [p for p in pairs if p.get(key) is not None]
     small = sorted({k for p in measured if not large(p) for k in (p["from"], p["to"])
@@ -1891,8 +1912,19 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         if not pool:
             return out(f"No pair of kinds with at least {int(floor['cells'])} cells to read", ".",
                        [under, DISTANCE_NULL])
-        near = min(pool, key=lambda p: p["log_ratio"])
-        far = max(pool, key=lambda p: p["log_ratio"])
+        two = [p for p in pool if str(p["from"]) != str(p["to"])]
+        named = [p for p in two if not {str(p["from"]).lower(), str(p["to"]).lower()} & NOT_A_TYPE]
+        # Two different types when any two are closer than chance; else a type's own cells, which nearly always are.
+        near = min(next((some for some in (named, two) if any(p["log_ratio"] < 0 for p in some)), pool),
+                   key=lambda p: p["log_ratio"])
+        far = max(named or two or pool, key=lambda p: p["log_ratio"])
+
+        def agree(p):
+            k = int(p.get("n_images") or 1)
+            if n_images < 2 or k < 2 or "below" not in p:
+                return ""
+            up = p["log_ratio"] > 0
+            return f", {'farther' if up else 'closer'} in {p['above' if up else 'below']} of {k} images"
 
         def nearest(p):
             # A kind to its own kind is to the nearest *other* cell of it.
@@ -1901,14 +1933,20 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
 
         strong = (f"{_capital(kind(near['from']))} to {nearest(near)}: "
                   f"{times(near['log_ratio'])} the distance expected by chance")
+        across_said = _across_line(measured, across, n_images, column, named=False).strip()
+        hits = bool(_across_hits(measured, across))
         if far["log_ratio"] < math.log2(1.1):
             # "farthest against chance: ..., 1x" read as a finding where every pair is within 1.1x of chance (the
             # line "In your result" draws too: reading.CLEAR).
-            rest = "; no pair sits clearly farther apart than chance."
+            rest = f"{agree(near)}; no pair sits clearly farther apart than chance."
         else:
-            rest = f"; farthest against chance: {kind(far['from'])} to {nearest(far)}, {times(far['log_ratio'])}."
+            rest = (f"{agree(near)}; farthest against chance: {kind(far['from'])} to {nearest(far)}, "
+                    f"{times(far['log_ratio'])}{agree(far)}.")
+        if hits:
+            rest += " " + across_said
         extreme = max(measured, key=lambda p: abs(p["log_ratio"]))
-        return out(strong, rest, ([under] if not large(extreme) else []) + [DISTANCE_NULL])
+        return out(strong, rest, ([under] if not large(extreme) else [])
+                   + ([across_said] if across_said and not hits else []) + [DISTANCE_NULL])
     rated = [p for p in measured if p["from"] != p["to"]] or measured
     pool = [p for p in rated if large(p)]
     small_out = bool(pool) and bool(small)

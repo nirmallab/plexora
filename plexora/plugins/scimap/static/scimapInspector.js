@@ -546,10 +546,10 @@ window.ScimapInspector = (function () {
             if (c.type === "segment") return ((c.choices || []).find((x) => x.value === v) || {}).label || "";
             if (c.type === "toggle") return v && !c.disabled ? c.label : "";
             if (c.type === "range") {
-                // As many decimals as the step has, one at least: a p cut of 0.05 reads 0.050, not 0.1.
+                // As many decimals as the step has: a p cut of 0.05 reads 0.050, not 0.1; 20 cells read 20.
                 const step = String(c.step || 1);
                 const places = step.includes(".") ? step.split(".")[1].length : 0;
-                return (c.prefix || "") + Number(v).toFixed(Math.max(1, places)) + (c.unit || "");
+                return (c.prefix || "") + Number(v).toFixed(Number.isInteger(Number(v)) ? places : Math.max(1, places)) + (c.unit || "");
             }
             if (c.type === "multi") return V().multiText(c, V().valueOf(s, p, key));
             return V().choiceLabel(c, v);

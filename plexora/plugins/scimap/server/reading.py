@@ -1285,9 +1285,11 @@ def _sparse_targets(body, opts, view_id, image) -> dict | None:
         mats = body.get("matrices") or {}
         cats = [str(c) for c in body.get("categories") or []]
         images = [image] if image in mats else list(mats)
-        n = sum(1 for i, a in enumerate(cats) for j, b in enumerate(cats)
-                if any(thin(m, b) and i < len(mats[m]) and j < len(mats[m][i])
-                       and _finite(mats[m][i][j]) is not None for m in images))
+        from plexora.plugins.scimap.server.results import measurable
+
+        counts = body.get("target_counts") or {}
+        n = sum(1 for a in cats for b in cats
+                if any(thin(m, b) and measurable(counts.get(m), a, b) for m in images))
     if not n:
         return None
     from plexora.plugins.scimap.server.headlines import sparse_targets_note
@@ -1310,7 +1312,10 @@ def _distance(tool_id, view_id, body, opts, entry, mode):
     facts = []
     null = [p for p in body.get("null") or [] if isinstance(p, dict) and _finite(p.get("log_ratio")) is not None]
     cats = [str(c) for c in body.get("categories") or []]
-    if view_id in ("chance", "tissue") and null and not image:
+    against = view_id in ("chance", "tissue") or (view_id == "images"
+                                                  and (opts or {}).get("measured", "chance") != "distance")
+    tested = None
+    if against and null and not image:
         rows = [p for p in null if ok(str(p["from"]), str(p["to"]))]
         near = min(rows, key=lambda p: p["log_ratio"], default=None)
         far = max(rows, key=lambda p: p["log_ratio"], default=None)
@@ -1318,6 +1323,14 @@ def _distance(tool_id, view_id, body, opts, entry, mode):
                "in each {s}.").format(s=sample)
         n = max((p.get("n_images") or 1 for p in rows), default=1)
         over = f" (median of {n} {sample}s)" if n > 1 else ""
+        if view_id == "images" and n > 1 and rows:
+            same = sum(1 for p in rows if (p.get("n_images") or 0) > 1 and p.get("n_images") in (p.get("below"),
+                                                                                                p.get("above")))
+            facts.append(_fact(f"{same} of {len(rows)} pairs keep the same direction in every {sample} that has both."))
+
+        def agree(p, side):
+            k = int(p.get("n_images") or 1)
+            return f", {'closer' if side == 'below' else 'farther'} in {p[side]} of {k}" if k > 1 and side in p else ""
         if near is not None and near["log_ratio"] > -CLEAR:
             near = None
             facts.append(_fact("No two kinds sit clearly closer than by chance.", tip=tip))
@@ -1326,13 +1339,26 @@ def _distance(tool_id, view_id, body, opts, entry, mode):
         if near is not None and near["log_ratio"] < 0:
             facts.append(_fact(f"From {name(near['from'])}, the nearest {name(near['to'])} is closer than by "
                                f"chance{over}: {_val(float(near['observed']) * scale)} {unit} against "
-                               f"{_val(float(near['expected']) * scale)} ({_times(near['log_ratio'])}).", tip=tip,
+                               f"{_val(float(near['expected']) * scale)} ({_times(near['log_ratio'])})"
+                               f"{agree(near, 'below')}.", tip=tip,
                                pair=[str(near["from"]), str(near["to"])]))
         if far is not None and far["log_ratio"] > 0:
             x, _ = _fold(far["log_ratio"])
             facts.append(_fact(f"From {name(far['from'])}, the nearest {name(far['to'])} is {x} farther than by "
-                               f"chance{over}.", tip=tip, pair=[str(far["from"]), str(far["to"])]))
+                               f"chance{over}{agree(far, 'above')}.", tip=tip,
+                               pair=[str(far["from"]), str(far["to"])]))
         lead = near if near is not None and near["log_ratio"] < 0 else None
+        across = (body.get("contract") or {}).get("across_images") or {}
+        said = near or far
+        if across.get("tested") and across.get("can_reach_alpha") and said and _finite(said.get("p_adjusted")) is not None:
+            from plexora.plugins.scimap.server import headlines
+
+            tested = _fact(f"Tested across {across.get('n')} {across.get('unit')}s, "
+                           f"{'the first' if near and far else 'that'} pair's adjusted p is "
+                           f"{headlines.p_text(said['p_adjusted'])}.", tip=across.get("test"))
+        elif int(across.get("n") or 0) >= 2 and not across.get("can_reach_alpha"):
+            tested = _fact(f"With {across.get('n')} {across.get('unit') or sample}s, a test across them cannot "
+                           "reach p below 0.05: this describes.")
     else:
         mats = body.get("matrices") or {}
         images = [image] if image in mats else list(mats)
@@ -1355,7 +1381,7 @@ def _distance(tool_id, view_id, body, opts, entry, mode):
             facts.append(_fact(f"From {name(far[1])}, the nearest {name(far[2])} is {_val(far[0])} {unit} away, the "
                                "farthest.", pair=[far[1], far[2]]))
         lead = {"from": near[1], "to": near[2]} if med else None
-    caveats = [_small_kinds(body, w, set(cats), name), _sparse_targets(body, opts, view_id, image), _unit(body, mode)]
+    caveats = [tested, _small_kinds(body, w, set(cats), name), _sparse_targets(body, opts, view_id, image), _unit(body, mode)]
     could = _could(f"{_cap(name(lead['from']))} and {name(lead['to'])} may share a niche or one compartment. Being "
                    "close is not proof that they signal.", pair=[str(lead["from"]), str(lead["to"])]) if lead else \
         _could("Kinds that sit closer than chance may share a niche; being close is not proof that they signal.")

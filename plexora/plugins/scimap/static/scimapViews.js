@@ -1089,7 +1089,7 @@ window.ScimapViews = (function () {
         const tool = s.cell.tool;
         const row = rowPair(s, view, vals);
         let head;
-        if (row) head = (row.from || "Every cell type") + " next to " + (row.to || "every cell type") + " · " + row.image;
+        if (row) head = (row.from || "Every cell type") + (tool === "distance" ? " → " : " next to ") + (row.to || "every cell type") + " · " + row.image;
         else {
             const parts = [];
             if (axes.y && vals.y !== undefined) parts.push(String(vals.y));
@@ -1122,15 +1122,15 @@ window.ScimapViews = (function () {
         return (view.actions || []).find((a) => a.pair && ids.has(inPlace(s, a.view))) || null;
     }
 
-    /** By image (Cell-cell interaction): each row is a pair, "From-To" as SCIMAP Pro labels it, each column an
+    /** By image (Cell-cell interaction, Spatial distance): each row is a pair, as SCIMAP Pro labels it, each column an
      *  image. `{from, to, image}`, the row split where both halves are cell types; null for other heatmaps. */
     function rowPair(s, view, vals) {
         const a = (view.actions || []).find((x) => x.pair === "row");
         if (!a || typeof vals.y !== "string") return null;
         const kinds = ((control(s, "pair_from") || {}).choices || []).filter((k) => k !== "*").map(String);
         for (const k of kinds) {
-            // "A next to B"; "A-B" from a SCIMAP Pro before it said so, and on a graph with a direction.
-            for (const between of [" next to ", "-"]) {
+            // "A next to B"; "A to B", a distance's; "A-B" from a SCIMAP Pro before it said so, and on a graph with a direction.
+            for (const between of [" next to ", " to ", "-"]) {
                 const to = vals.y.slice(k.length + between.length);
                 if (vals.y.startsWith(k + between) && kinds.includes(to)) {
                     return { from: k, to, image: vals.x === undefined ? null : String(vals.x) };

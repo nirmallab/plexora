@@ -893,11 +893,11 @@ def distance(path, label, source, work, floor=None, min_cells=None):
         for j, b in enumerate(cats):
             vals = []
             for img in images:
-                if per[img][i][j] is None:
-                    continue
                 if low(img, b):
-                    sparse.add((a, b))
-                else:
+                    # Left out of the table itself (`sp.spatialDistance(minCells=)`), or of this value.
+                    if per[img][i][j] is not None or measurable(targets.get(img), a, b):
+                        sparse.add((a, b))
+                elif per[img][i][j] is not None:
                     vals.append(per[img][i][j])
             pooled.append({"from": a, "to": b,
                            "distance": float(np.median(vals)) * (scale or 1.0) if vals else None})
@@ -905,14 +905,21 @@ def distance(path, label, source, work, floor=None, min_cells=None):
     floor = {**headlines.KIND_FLOOR, **(floor or {})}
     kinds = _kind_sizes(path, column, image_column, images, floor)
     left_out = sorted(sparse | {(p["from"], p["to"]) for p in (null or []) if p.get("left_out")})
+    across = _across_images(path, f"{label}_across", null, False, work) if null else None
     made = headlines.distance(null or pooled, unit=unit, null=bool(null), hand=_hand(work), kinds=kinds,
-                              floor=floor, column=column or None, left_out=len(left_out), min_cells=min_cells)
+                              floor=floor, column=column or None, left_out=len(left_out), min_cells=min_cells,
+                              across=across, n_images=len(images))
     return {**made, "categories": cats, "images": images, "matrices": per, "kinds": kinds, "kind_floor": floor,
             "statistic": params.get("summary", "median"), "distance_unit": "px", "pixel_size": one,
             "unit_scale": scale, "null": null, "min_cells": min_cells, "target_counts": targets,
             "left_out": [list(p) for p in left_out],
-            "experimental_unit": {"unit": params.get("unitOfReplication"),
-                                  "nReplicates": params.get("nReplicates")}}
+            "experimental_unit": interaction_unit(params, across)}
+
+
+def measurable(cells, a, b) -> bool:
+    """Whether an image with these cells of each kind (`target_counts`) has a distance from `a` to `b` at all."""
+    cells = cells or {}
+    return (cells.get(a) or 0) > (1 if a == b else 0) and (cells.get(b) or 0) > 0
 
 
 def _float(value):
@@ -950,8 +957,9 @@ def _distance_null(path, label, min_cells=0):
         out.append({"from": a, "to": b, "log_ratio": float(ratio.median()) if len(ratio) else None,
                     "observed": _num(sub["observed"].astype(float).median(), 4) if len(sub) else None,
                     "expected": _num(sub["expected"].astype(float).median(), 4) if len(sub) else None,
-                    "n_images": int(len(ratio)), "n_perms": int(sub["nPerms"].iloc[0]) if "nPerms" in sub and len(sub)
-                    else None, "left_out": dropped})
+                    "n_images": int(len(ratio)), "below": int((ratio < 0).sum()), "above": int((ratio > 0).sum()),
+                    "n_perms": int(sub["nPerms"].iloc[0]) if "nPerms" in sub and len(sub) else None,
+                    "left_out": dropped})
     return out
 
 
@@ -2873,7 +2881,7 @@ def hotspots_summary(path, label, work, eff):
 
 
 #: Labels that name no cell type: an interaction map does not open on them.
-_NOT_A_TYPE = {"unknown", "other", "unassigned", "none", "nan", ""}
+from plexora.plugins.scimap.server.headlines import NOT_A_TYPE as _NOT_A_TYPE  # noqa: E402
 
 
 @functools.lru_cache(maxsize=8)
@@ -2913,17 +2921,66 @@ def interaction_ranked(path, label, *, floor=3.0) -> tuple:
     return _ranked(path, os.stat(path).st_mtime_ns, label, floor)
 
 
-def leading_pairs(ranked, count, firsts=None, seconds=None) -> list:
+@functools.lru_cache(maxsize=8)
+def _distance_ranked(path, stamp, label, least) -> tuple:
+    import pandas as pd
+
+    frame = _uns_frame(path, f"{label}_null")
+    if not hasattr(frame, "columns") or not {"source", "target", "log2Ratio"} <= set(frame.columns):
+        return ()
+    ratio = frame["log2Ratio"].to_numpy(dtype=float)
+    keep = np.isfinite(ratio)
+    if "nTarget" in frame.columns:
+        keep &= frame["nTarget"].to_numpy(dtype=float) >= least
+    if not keep.any():
+        return ()
+    # Categories, not strings: 40 cell types over 300 images are half a million rows.
+    held = pd.DataFrame({"a": frame["source"].astype("category").cat.as_unordered(),
+                         "b": frame["target"].astype("category").cat.as_unordered(), "ratio": ratio})[keep]
+    table = held.groupby(["a", "b"], observed=True)["ratio"].agg(["median", "size"]).sort_values("median")
+    return tuple((str(a), str(b), -float(row.median), int(row.size))
+                 for (a, b), row in zip(table.index, table.itertuples())
+                 if not {str(a).lower(), str(b).lower()} & _NOT_A_TYPE)
+
+
+def distance_ranked(path, label, *, least=20) -> tuple:
+    """Every pair of a Spatial distance step with shuffles, closest against chance first: `(from, to, -median log2
+    ratio, images)` over the images with at least `least` cells to measure to. The sign is turned so that above 0 is
+    together, as `interaction_ranked` has it."""
+    path = str(path)
+    return _distance_ranked(path, os.stat(path).st_mtime_ns, label, least)
+
+
+def distance_evidence(path, label, across=None, least=20) -> dict:
+    """What each cell of the distance matrix against chance rests on, for its hover: `{(from, to): (p, n)}`. With the
+    step's test across images (`across`), its adjusted p and the replicates counted; otherwise the images read. Each
+    direction is its own pair."""
+    out = {(a, b): (None, n) for a, b, _median, n in distance_ranked(path, label, least=least)}
+    if across:
+        try:
+            table = _uns_frame(path, across)
+        except KeyError:
+            return out
+        for name, row in table.iterrows():
+            a, _, b = str(name).partition("::")
+            tested = str(row.get("test", "")) != "insufficient"
+            out[(a, b)] = (_num(row.get("pval_adj"), 12) if tested else None, int(row.get("n") or 0))
+    return out
+
+
+def leading_pairs(ranked, count, firsts=None, seconds=None, directed=False) -> list:
     """The `count` pairs furthest from chance, half together and half apart (one side's spare places go to the
     other), most together first. Of two different types, read in at least half as many images as the best-read
     pair. `firsts` and `seconds` keep the pairs with one of the first on one side and one of the second on the
-    other; a type beside itself only when it is named on both."""
+    other (`directed`: from one of the first to one of the second); a type beside itself only when it is named on
+    both."""
     firsts, seconds = (set(map(str, v)) if v else None for v in (firsts, seconds))
 
     def fits(a, b):
         if a == b and not (firsts and seconds):
             return False
-        return any((firsts is None or x in firsts) and (seconds is None or y in seconds) for x, y in ((a, b), (b, a)))
+        return any((firsts is None or x in firsts) and (seconds is None or y in seconds)
+                   for x, y in (((a, b),) if directed else ((a, b), (b, a))))
 
     held = [row for row in ranked if fits(row[0], row[1])]
     most = max((row[3] for row in held), default=0)

@@ -30,7 +30,7 @@ views:
     question: How far is each {unit} of one {sample} from the nearest {unit} of the chosen kind?
     note:
       observed: Color = each From {unit}'s distance to the nearest {unit} of the To kind, the distance the step
-        stored; the To {units} in their own color, every other {unit} grey. With To set to every kind, each From
+        stored; the To {units} in their own color, every other {unit} gray. With To set to every kind, each From
         {unit} is colored by the kind nearest to it. Log spreads out the short distances; the color bar stays in
         real units.
       hypothesis: A gradient from a structure suggests exclusion or attraction to be tested.
@@ -53,7 +53,8 @@ views:
     question: Is each kind of cell closer to, or farther from, each other kind than the shuffled labels put it?
     note:
       observed: Color = log2 of the observed distance over the distance with the labels shuffled within each
-        image; red (below 0) is closer than chance, blue (above 0) farther. The median over images.
+        image; red (below 0) is closer than chance, blue (above 0) farther. The median over images. Gray did not
+        pass the test across images (Significant only).
       hypothesis: A pair well below 0 in every image is worth a look in the tissue and in Cell–cell interaction.
     patterns:
     - see: A pair well below 0 (red).
@@ -62,7 +63,8 @@ views:
         compartment reads as closer than chance.
     - see: A pair well above 0 (blue).
       may_mean: The kinds are kept apart (exclusion, separate compartments).
-      or: One of the kinds is confined to a region the other avoids for reasons of tissue structure.
+      or: One of the kinds is confined to a region the other avoids for reasons of tissue structure. Shuffling
+        spreads a kind over the whole {sample}, so a kind packed into nests is far from everything outside them.
     - see: The diagonal is red.
       may_mean: Each kind clusters with its own kind (patches, nests).
       or: The labeling followed position (neighboring cells share signal).
@@ -103,6 +105,25 @@ views:
     cannot_conclude: Significance; per-cell distances are not independent.
     mistakes: Testing per-cell distances as if each cell were a sample.
     next: Split by image; tissue map.
+  images:
+    question: Does a pair hold from {sample} to {sample}, or only in some?
+    note:
+      observed: One row per pair, one column per {sample}. Against chance, red is closer and blue farther than the
+        shuffled labels; As measured, red is near. Gray, the {sample} has too few cells to measure to.
+      hypothesis: A row of one color holds in every {sample}; a row that changes between groups is worth testing.
+    patterns:
+    - see: A row is one color from end to end.
+      may_mean: The pair sits together, or apart, whatever the {sample}.
+      or: Both kinds follow one tissue structure that every {sample} has.
+    - see: A row turns from red to blue between {sample}s.
+      may_mean: The architecture differs between them.
+      or: Few cells of either kind; one rare kind moves a lot by itself.
+    - see: As measured differs between groups, Against chance does not.
+      may_mean: One group holds more cells of the kind measured to.
+      or: A different size of tissue.
+    cannot_conclude: A difference between groups. Compare groups tests it, each patient counted once.
+    mistakes: Reading a few strong {sample}s as the group; reading As measured without the number of cells.
+    next: Compare groups on this result, Against chance; See in tissue for one square.
   byimage:
     question: Does each image show the same distance pattern?
     patterns:

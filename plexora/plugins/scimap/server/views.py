@@ -367,8 +367,10 @@ def context(tool_id, eff, work, display=None) -> Ctx:
             from plexora.plugins.scimap.server import results
 
             c.top_pair = results.distance_top(work.get("path"), label)
+            c.ranked = results.distance_ranked(work.get("path"), label)
         except Exception:  # noqa: BLE001 -- the pair map falls back to every cell
-            c.top_pair = None
+            c.top_pair, c.ranked = None, ()
+        c.significance = across_test(eff, work) if _distance_has("significance") else None
     c.enriched = tool_id == "neighborhoods" and any(
         step.get("key") == "sp.domainEnrichment" for step in eff.get("after") or ())
     if tool_id == "svg":
@@ -497,7 +499,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.compared = {"label": label, "target": k.get("target"), "reference": k.get("reference"),
                       "unit": k.get("replicateBy") or image}
     own = {label, source, image}
-    if tool_id in ("interaction", "polarization", "neighborhoods"):
+    if tool_id in ("distance", "interaction", "polarization", "neighborhoods"):
         # The sample table's columns, one value per image (tools.image_groups).
         c.image_groups = [name for name in (display or {}).get("image_groups") or () if name in columns
                           and name not in own and 1 < len(c.categories(name)) <= IMAGE_GROUPS_MAX]
@@ -828,9 +830,15 @@ def controls(c: Ctx) -> dict:
         "image_group": {"label": "Group {sample}s by", "section": "data", "type": "one",
                         "choices": [""] + c.image_groups, "labels": {"": "Nothing"}},
         "pair_count": {"label": "Pairs", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
-                       "unit": "", "note": f"Of {len(c.ranked)} pairs, those furthest from chance: half together, "
-                                           "half apart. From and To narrow them; the same type in both "
-                                           "shows it beside itself."},
+                       "unit": "", "note": (f"Of {len(c.ranked)} pairs, those furthest from chance: half "
+                                            f"{'closer, half farther' if c.tool == 'distance' else 'together, half apart'}"
+                                            ". From and To narrow them; the same type in both shows it beside itself.")
+                       if c.ranked or c.tool != "distance" else
+                       "Half the closest, half the farthest. From and To narrow them."},
+        # Spatial distance's By image: each image's ratio to chance, or its distance.
+        "measured": {"label": "Show", "section": "statistic", "type": "segment",
+                     "choices": _seg(("chance", "Against chance"), ("distance", "As measured")),
+                     "note": "As measured, a type is close where there are many of it."},
         # Similarity: what is compared, by what, and the sample column images are pooled by (owner, 2026-12-06).
         "compare": {"label": "Compare", "section": "data", "type": "segment",
                     "choices": _seg(("samples", "{Sample}s"), ("kinds", kinds_said(c)))},
@@ -1427,12 +1435,47 @@ def _distance(kind):
             # pair. The numbers stay observed / expected, so the headline's "0.28x the distance" still matches.
             out.update(value="chance", log=None, unit=None, cmap=CHANCE_CMAP)
             out["clusterRows"] = out["clusterColumns"] = _cluster(o, "name")
+            if c.significance and o.get("significant") and not images and not _significant_off(c):
+                # The test across the replicates; with some images left out it is not theirs.
+                out.update(significance=c.significance["key"], pVal=p_cut(o))
         else:
             out["clusterRows"] = out["clusterColumns"] = _cluster(o, "name")
             # BEGINNER-R5-10: the colour bar names its unit.
             out.update(cmap=DISTANCE_CMAP, distanceUnit=c.unit)
         return out
     return kw
+
+
+def _distance_has(name) -> bool:
+    """Whether the installed SCIMAP Pro's `pl.spatialDistance` takes `name`."""
+    from plexora.plugins.scimap.server import install
+
+    return install.has_param("pl.spatialDistance", name)
+
+
+def _distance_value(c, o) -> str:
+    return "distance" if not c.shuffled or o.get("measured") == "distance" else "chance"
+
+
+def _distance_images(c, o):
+    """One row per pair, one column per image, group by group: whether a pair holds from image to image. The rows are
+    the pairs furthest from chance whichever number is shown, so the two can be read side by side."""
+    from plexora.plugins.scimap.server import results
+
+    value, count = _distance_value(c, o), pair_count(o, IMAGE_PAIRS)
+    out = dict(kind="images", value=value, label=c.label, phenotype=c.source, imageId=c.image, minCells=min_cells(o),
+               groupBy=image_group(c, o), cmap=CHANCE_CMAP if value == "chance" else DISTANCE_CMAP,
+               log=(value == "distance" and (o.get("scale") or "linear") == "log") or None, distanceUnit=c.unit)
+    lead = results.leading_pairs(c.ranked, count, _clean(o, "from"), _clean(o, "to"), directed=True)
+    if lead:
+        return {**out, "pairs": _pair_keys(lead)}
+    return {**out, "topPairs": count, "distanceFrom": _clean(o, "from"), "distanceTo": _clean(o, "to")}
+
+
+def _distance_images_title(c, o):
+    by = image_group(c, o)
+    said = "Distance against chance" if _distance_value(c, o) == "chance" else f"Median distance ({c.unit})"
+    return said + " in each image" + (f", by {by}" if by else "")
 
 
 def _distance_title(c, o):
@@ -1838,9 +1881,12 @@ CATALOGUE = {
         # INTERPRETATION-R5-07, BEGINNER-R5-10: with shuffles the step opens on the ratio its headline quotes;
         # the distance itself is the second view.
         View("chance", "Against chance", "Every pair against the shuffled labels", "grid", "spatialDistance",
-             _distance("chance"), lambda c, o: CHANCE_TITLE, controls=("images", "from", "to", "target_cells", "order"),
-             quick=("images",), axes=PAIR, when=lambda c: c.shuffled, defaults=dict(DISTANCE_DEFAULTS),
+             _distance("chance"), lambda c, o: CHANCE_TITLE,
+             controls=("images", "from", "to") + SIGNIFICANCE + ("target_cells", "order"),
+             quick=("images",), axes=PAIR, when=lambda c: c.shuffled,
+             defaults={**DISTANCE_DEFAULTS, **SIGNIFICANCE_DEFAULTS},
              actions=(SEE_IN_TISSUE,
+                      {"label": "This pair in each image", "view": "images", "set": {"from": "y", "to": "x"}},
                       {"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
                       {"label": "From {y} to every cell type", "set": {"from": "y", "to": None}})),
         View("matrix", "Matrix", "Every pair at once", "grid", "spatialDistance", _distance("matrix"),
@@ -1856,7 +1902,15 @@ CATALOGUE = {
              + f" ({c.unit})",
              controls=("from", "to", "split", "images", "scale", "target_cells"), quick=("from", "to", "split", "scale"),
              axes={"x": "to"}, defaults=dict(DISTANCE_DEFAULTS)),
-        View("byimage", "By image", "One image's matrix at a time", "grid", "spatialDistance", _distance("one"),
+        View("images", "By image", "The pairs furthest from chance, in each image", "grid", "spatialDistance",
+             _distance_images, _distance_images_title,
+             controls=("image_group", "pair_count", "from", "to", "measured", "scale", "target_cells"),
+             quick=("image_group", "pair_count", "measured"), axes={"x": "image", "y": "pair"},
+             when=lambda c: c.many and _distance_has("groupBy"),
+             defaults={**DISTANCE_DEFAULTS, "image_group": lambda c: c.image_groups[0] if c.image_groups else "",
+                       "pair_count": IMAGE_PAIRS, "measured": "chance", "scale": "log"},
+             actions=(SEE_IN_TISSUE_ROW,)),
+        View("byimage", "One image", "One image's matrix at a time", "grid", "spatialDistance", _distance("one"),
              lambda c, o: f"Median distance in {_one(c, o)} ({c.unit})",
              controls=("image", "from", "to", "scale", "target_cells", "order"),
              quick=("image", "scale"), axes=PAIR, when=lambda c: c.many, defaults=dict(DISTANCE_DEFAULTS),
@@ -2947,7 +3001,7 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
          "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
-         "significant", "pval", "heat", "cmap", "compare", "basis", "sample", "target_cells",
+         "significant", "pval", "heat", "cmap", "compare", "basis", "sample", "target_cells", "measured",
          "display", "floor", "sort", "values", "density",
          # Related clusters (`RELATED`): its markers and tree, and what the page keeps of its cut -- where the tree
          # is cut (0 to 100), the clusters kept apart, those added to another's group, the names typed for groups,

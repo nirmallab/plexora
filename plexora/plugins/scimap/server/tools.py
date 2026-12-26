@@ -326,6 +326,10 @@ TOOLS = {
                       choices=[["median", "Median"], ["mean", "Mean"]]),
                    _f("shuffles", "Shuffles", "number", 0, min=0, max=200, step=10, group="advanced",
                       help="Label shuffles per image for the distance expected by chance. 0 skips it."),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      group="advanced",
+                      help="With 3+ images and shuffles, each pair is tested across them, each of these counted once. "
+                           "Choose the patient when one has several images."),
                    # INTERPRETATION-R5-01: the headline's kinds, as Cell-cell interaction's.
                    # What the headline names, not what is computed: never part of the result's name.
                    _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
@@ -3604,6 +3608,24 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         shuffles = int(p.get("shuffles") or 0)
         if shuffles > 0 and _named(call, "nPerms", "") == "nPerms":
             kwargs["nPerms"] = shuffles
+        from plexora.plugins.scimap.server import install
+        from plexora.plugins.scimap.server.headlines import DISTANCE_MIN_CELLS
+
+        if install.has_param(call, "minCells"):
+            # The per-image tables a comparison reads leave out what the plots leave out: three cells in one corner
+            # of a slide are far from everything.
+            kwargs["minCells"] = DISTANCE_MIN_CELLS
+        if kwargs.get("nPerms") and len((work or {}).get("images") or []) >= ACROSS_MIN \
+                and install.has_function("tl.summarizeSamples"):
+            # As Cell-cell interaction's: each pair's log ratio to chance in each replicate, against 0.
+            replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+            across = f"{label}_across"
+            after.append({"key": "tl.summarizeSamples", "label": across, "unit": True,
+                          "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                          "kwargs": {"values": f"{label}{resultpairs.CHANCE}", "nullValue": 0.0,
+                                     "replicateBy": replicate, "label": across, "recompute": True}})
+            inputs["replicate"] = replicate
+            across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "interaction":
         # 0.1.29 renamed these (`graphMethod`, `nPerms`); the installed
         # release's own names are used.
@@ -5305,6 +5327,18 @@ def _run_unit(k, work) -> str:
     return "µm" if converted or (work or {}).get("coordinate_unit") == "um" else "px"
 
 
+def _across_chip(eff, work) -> list:
+    """The replicates a spatial step tested its pairs across: ["Across 33 patients"], or nothing."""
+    across = (eff or {}).get("across") or {}
+    if not across.get("n"):
+        return []
+    from plexora.plugins.scimap.server import headlines, lexicon
+
+    one, many = headlines._replicate_word(across.get("replicate"),
+                                          lexicon.words((work or {}).get("data_mode")).get("sample") or "image")
+    return [f"Across {across['n']} {headlines.plural(int(across['n']), one, many)}"]
+
+
 def _radius_chip(k, work) -> str:
     """A radius in the unit the run measured in."""
     return f"Radius {float(k.get('radius') or 0):g} {_run_unit(k, work)}"
@@ -5396,19 +5430,13 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id in ("distance",):
         out += [f"From {k.get('phenotype')}", k.get("summary", "median").capitalize()]
         if k.get("nPerms"):
-            out.append(f"{k['nPerms']} shuffles")
+            out.append(f"{int(k['nPerms'])} shuffles")
+        out += _across_chip(eff, work)
     elif tool_id == "interaction":
         out += [f"From {k.get('phenotype')}",
                 _radius_chip(k, work) if k.get("graphMethod", k.get("method")) == "radius" else f"{k.get('knn')} nearest",
                 f"{k.get('nPerms', k.get('permutation'))} permutations", f"Seed {k.get('randomState')}"]
-        across = eff.get("across") or {}
-        if across.get("n"):
-            from plexora.plugins.scimap.server import headlines, lexicon
-
-            one, many = headlines._replicate_word(across.get("replicate"),
-                                                  lexicon.words((work or {}).get("data_mode")).get("sample")
-                                                  or "image")
-            out.append(f"Across {across['n']} {headlines.plural(int(across['n']), one, many)}")
+        out += _across_chip(eff, work)
     elif tool_id == "neighborhoods":
         out += [f"From {k.get('phenotype')}",
                 _radius_chip(k, work) if k.get("graphMethod") == "radius" else f"{k.get('knn')} nearest",
