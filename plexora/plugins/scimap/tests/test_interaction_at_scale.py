@@ -381,3 +381,20 @@ process.stdout.write(JSON.stringify([at.lift, about / 255 > at.liftAt, Math.roun
     assert got == [2, True, False]
     source = (STATIC / "scimapEmbed.js").read_text(encoding="utf-8")
     assert "const PAIR_PALE_FROM = 0.75;" in source and "const PAIR_PALE_TO = 0.45;" in source
+
+
+def test_see_in_tissue_opens_the_image_of_the_square():
+    """The maps draw the notebook's one current image: an action that names an image has to change it, or the
+    square of one image opened another (2026-12-26)."""
+    got = _page('''const shown = [], sent = [];
+const window = { ScimapImagePick: { set: (v) => shown.push(v) } }, pairCardClose = () => {}, rowPair = () => null;
+const inPlace = (s, v) => v, control = () => null, update = (cell, panel, patch) => sent.push(patch);
+''' + _function("actionFits", "scimapViews.js") + _function("runAction", "scimapViews.js") + """
+const s = { cell: { id: "c" }, catalogue: { views: [{ id: "tissue" }] } }, p = { id: "p", view: "byimage", opts: { a: 1 } };
+const act = { view: "tissue", pair: true, set: { polar_toward: "y", image: "x", polar_color: { value: "toward" } } };
+runAction(s, p, act, { x: "CRC_35", y: "PD-L1" });
+runAction(s, p, { view: "tissue", set: { image: null } }, {});
+process.stdout.write(JSON.stringify({ shown, opts: sent[0].opts, back: sent[0].back.view,
+    fits: [actionFits(s, act, { x: "CRC_35", y: "PD-L1" }), actionFits(s, act, { y: "PD-L1" })] }));""")
+    assert got == {"shown": ["CRC_35"], "back": "byimage", "fits": [True, False],
+                   "opts": {"a": 1, "polar_toward": "PD-L1", "image": "CRC_35", "polar_color": "toward"}}

@@ -2707,18 +2707,20 @@ def _polar_map_title(c, o):
     return f"{marker}{_in_cells(c, o)} toward the neighbors carrying {polar_toward(c, o)}" + where
 
 
+#: The square clicked says how far a marker points toward another: the map opens on the same color.
+_TOWARD = {"polar_color": {"value": "toward"}}
 #: A heatmap square to the same pair on the tissue: the marker on the rows, what it points toward on the columns.
 POLAR_SEE_IN_TISSUE = {"label": "See in tissue", "view": "tissue",
-                       "set": {"polar_marker": "y", "polar_toward": "x"}, "pair": True}
+                       "set": {"polar_marker": "y", "polar_toward": "x", **_TOWARD}, "pair": True}
 POLAR_ANGLES = {"label": "This pair's angles", "view": "rose", "set": {"polar_marker": "y", "polar_toward": "x"}}
 #: From By cell type: the cell type on the rows.
 POLAR_SEE_GROUP = {"label": "See in tissue", "view": "tissue",
-                   "set": {"polar_group": "y", "polar_toward": "x"}, "pair": True}
+                   "set": {"polar_group": "y", "polar_toward": "x", **_TOWARD}, "pair": True}
 #: From By ROI and By image: the pair on the columns.
-POLAR_SEE_TOWARD = {"label": "See in tissue", "view": "tissue", "set": {"polar_toward": "x"}, "pair": True}
+POLAR_SEE_TOWARD = {"label": "See in tissue", "view": "tissue", "set": {"polar_toward": "x", **_TOWARD}, "pair": True}
 #: From By image: the pair on the rows, the image on the columns.
 POLAR_SEE_TOWARD_ROW = {"label": "See in tissue", "view": "tissue",
-                        "set": {"polar_toward": "y", "image": "x"}, "pair": True}
+                        "set": {"polar_toward": "y", "image": "x", **_TOWARD}, "pair": True}
 POLAR_EACH_IMAGE = {"label": "This marker in each image", "view": "images", "set": {"polar_marker": "y"}}
 #: Up to this many images, By image and One image open with the squares an image's own test leaves out in gray.
 POLAR_FEW_IMAGES = 10

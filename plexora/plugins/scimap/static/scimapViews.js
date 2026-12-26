@@ -1144,7 +1144,7 @@ window.ScimapViews = (function () {
         const ids = new Set((s.catalogue.views || []).map((v) => v.id));
         if (a.view && !ids.has(inPlace(s, a.view))) return false;
         if (a.pair === "row") return Boolean(rowPair(s, { actions: [a] }, vals));
-        return !Object.values(a.set || {}).some((axis) => axis && vals[axis] === undefined);
+        return !Object.values(a.set || {}).some((axis) => typeof axis === "string" && vals[axis] === undefined);
     }
 
     /** What a menu entry or the hover card's button does: the panel to the action's view with the clicked
@@ -1164,6 +1164,8 @@ window.ScimapViews = (function () {
                 // `{value}`: a setting the action always makes (At the contact opens the map with Contacts on).
                 else if (typeof axis === "object") opts[opt] = axis.value;
                 else opts[opt] = c && c.type === "multi" ? [String(vals[axis])] : String(vals[axis]);
+                // The maps draw the notebook's one current image: the clicked one becomes it.
+                if (opt === "image" && typeof axis === "string" && window.ScimapImagePick) window.ScimapImagePick.set(String(vals[axis]));
             });
         }
         const patch = { view: a.view ? inPlace(s, a.view) : p.view, opts };
