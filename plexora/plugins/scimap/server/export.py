@@ -615,13 +615,32 @@ def _in_result(cell, body, work) -> list:
                              mode=(work or {}).get("data_mode"))
 
 
+def _questions_html(document) -> str:
+    """The questions first, each hypothesis with its verdict, the numbers behind it and the steps they come from."""
+    from plexora.plugins.scimap.server import questions
+
+    parts = []
+    for q in questions.ledger(document["id"])["questions"]:
+        parts.append(f"<section><h2>{html.escape(q['text'])}</h2>")
+        for h in q["hypotheses"]:
+            steps = ", ".join(f"{s['number']:02d} {s['name']}" for s in h["steps"] if s.get("number"))
+            parts.append(f"<p><span class='tag {'computed' if h['tone'] != 'warn' else 'hypothesis'}'>"
+                         f"{html.escape(h['word'])}</span> {html.escape(h['text'])}</p>")
+            if h.get("said"):
+                parts.append(f"<p class='meta'>{html.escape(h['said'])}{html.escape(' From ' + steps + '.') if steps else ''}</p>")
+            parts += [f"<p class='note'>Objection: {html.escape(str(c['text']))}</p>"
+                      for c in h["objections"] if c["state"] == "open"]
+        parts.append("</section>")
+    return "".join(parts)
+
+
 def report(document, work) -> str:
     head = _header(document)
     parts = [f"<h1>{html.escape(head['title'])}</h1>",
              f"<p class='meta'>{html.escape(head['context'])} · exported {head['exported']} · "
              f"{html.escape(', '.join(f'{k} {v}' for k, v in head['versions'].items()))}</p>",
              "<p class='note'>A report to read: plots' numbers, tables and settings. "
-             "It is not a workflow; export a script to rerun the analysis.</p>"]
+             "It is not a workflow; export a script to rerun the analysis.</p>", _questions_html(document)]
     for index, cell, run in _done_cells(document):
         name = tools.TOOLS.get(cell["tool"], {}).get("name", cell["tool"])
         parts.append(f"<section><h2>{index:02d} {html.escape(name)}</h2>")
@@ -653,7 +672,8 @@ def report(document, work) -> str:
                 f"</span> {html.escape(s['text'])}</li>" for s in said) + "</ul></div>")
         effective = run.get("effective") or {}
         source = (effective.get("inputs") or {}).get("source")
-        if body.get("groups"):
+        # A grouping's counts; a comparison's `groups` are the names of the two sides.
+        if body.get("groups") and all(isinstance(g, dict) and "pct" in g for g in body["groups"]):
             parts.append(_table_html(["Group", "Cells", "%"],
                                      [[g["id"], f"{g['count']:,}", f"{g['pct']:.1f}"] for g in body["groups"]],
                                      colors=_colors_of(work, effective.get("label") or body.get("column"))))
@@ -753,6 +773,11 @@ def native(document, work, include):
         kept = palette.stored(document.get("id"))
         if kept:
             public["palette"] = kept  # the notebook's colours travel with it (WP35)
+        from plexora.plugins.scimap.server import questions
+
+        asked = questions.carried(document.get("id"))
+        if asked:
+            public["questions"] = asked  # what it asks, and the tests written down before they were run
         zf.writestr("notebook.json", json.dumps(public, indent=1))
         summaries, gone = {}, {}
         for _, cell, run in _done_cells(document):
@@ -1023,8 +1048,12 @@ def import_native(payload, kind=None, ref=None) -> dict:
     # The data here, as for a new notebook: asked when another notebook
     # works on it (owner D1), never the exported notebook's file.
     notebooks.attach_working(document, "ask")
-    kept = document.pop("palette", None)
+    kept, asked = document.pop("palette", None), document.pop("questions", None)
     made = store.create(document)
+    if asked:
+        from plexora.plugins.scimap.server import questions
+
+        questions.put_carried(made["id"], asked)
     if isinstance(kept, dict) and kept:
         from plexora.plugins.scimap.server import palette
 

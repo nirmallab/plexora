@@ -84,6 +84,48 @@ def _change(notebook_id, fn):
     return said.get("out")
 
 
+def carried(notebook_id) -> dict | None:
+    """The questions as they travel with the notebook (a `.scimap` file, a copy), or None: without the
+    conversations they came from, which stay on this computer."""
+    book = load(notebook_id)
+    if not book["questions"]:
+        return None
+    out = copy.deepcopy(book)
+    for made in [*out["questions"], *out["hypotheses"].values(), *out["critiques"],
+                 *[h["test"] for h in out["hypotheses"].values() if h.get("test")]]:
+        if isinstance(made.get("by"), dict):
+            made["by"] = {"kind": made["by"].get("kind") or "person"}
+    return out
+
+
+def put_carried(notebook_id, book) -> bool:
+    """Questions that came with a notebook, kept only when whole: a file from elsewhere is read, not trusted.
+    Their verdicts are not carried; they are judged again from the steps here."""
+    try:
+        questions, hypotheses, critiques = book["questions"], book["hypotheses"], book["critiques"]
+        for q in questions:
+            _text(q["text"], "question")
+            if any(hypotheses[h]["question"] != q["id"] for h in q["hypotheses"]):
+                return False
+        held = {h for q in questions for h in q["hypotheses"]}
+        for hid, h in hypotheses.items():
+            _text(h["text"], "hypothesis")
+            test, ran = h.get("test"), h.get("ran")
+            whole = (test is None or (isinstance(test["row"], list) and isinstance(test["params"], dict)
+                                      and isinstance(test["tool"], str) and test["expect"] and test["declared_at"] >= 0))
+            if hid != h["id"] or hid not in held or h["role"] not in ROLES or not whole \
+                    or not (ran is None or isinstance(ran, dict)):
+                return False
+        if len(questions) > MAX_QUESTIONS or any(c["hypothesis"] not in hypotheses or not c["text"] for c in critiques):
+            return False
+    except (KeyError, TypeError, AttributeError, RunError):
+        return False
+    from plexora.plugins.scimap.server import store
+
+    store.put_meta(notebook_id, META_KEY, {k: book[k] for k in _empty()})
+    return True
+
+
 def _question(book, question_id) -> dict:
     found = next((q for q in book["questions"] if q["id"] == question_id), None)
     if found is None:

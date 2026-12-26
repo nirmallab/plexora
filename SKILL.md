@@ -9043,6 +9043,34 @@ a copy of any of them would drift.
   golden `tests/golden/boundary_video_studio.json`, and `WATCHED` gained
   `plexora.plugins.video_studio` and `imageio_ffmpeg`.
 
+**The notebook's assistant** (`plexora/plugins/scimap/`): a message box under
+the notebook, the conversation between the steps. Nothing it makes is its own
+kind of thing: every analysis is a notebook step made through the same calls
+as a person's.
+- `server/registry.py`: one registration per tool (form, needs, views, tests,
+  card) for the notebook, the assistant, MCP and `/api/registry`. A tool in
+  `tools.TOOLS` is there already; a new one calls `registry.register(...)`.
+  `registry.check()` must return `[]`. `server/functionstep.py` is the worked
+  example: any SCIMAP Pro function as a step.
+- `server/agentsteps.py`: what one agent call does (step, comparison between
+  groups, plots in one go); a step already there is used, not repeated
+  (`_already` compares the resolved call and the data).
+- `server/assistant.py` (`NotebookChat`, a spatialagents `ChatService`),
+  `assistant_routes.py`, `credits.py` (balance states ok, low, out, never,
+  no_access, cap, offline). Conversations: `<notebook dir>/assistant/`.
+- `server/questions.py`: questions, hypotheses and tests declared before they
+  run, in the store's `questions` meta. Verdicts are never stored: SCIMAP
+  Pro's `verdict.judge` reads them from the steps each time. They travel in
+  `.scimap` files, copies and the report.
+- Client: `scimapTalk.js` (events to turns, pure), `scimapAssistant.js`,
+  `scimapQuestions.js` (Steps, Questions, Map), `scimapFunction.js`,
+  `scimapAssistant.css`. `ScimapFunction.toolOf(cell, tools)` names a step.
+- `plexora --start scimap` makes the notebook the home page
+  (`PLEXORA_START`, `page_routes.my_index`, `?start=1`).
+- Tests: `test_assistant.py` (scripted gateway, no model), `test_registry.py`,
+  `test_talk_client.py`, `tests/test_start_page.py`; a demo to click through:
+  `python -m plexora.plugins.scimap.tests.demo_assistant <folder> --port N`.
+
 **SCIMAP** (`plexora/plugins/scimap/`, label "Analyze") — a notebook page at
 `/plugins/scimap/notebook` (`Plugin.page="/notebook"`, `panels={}`, File and
 Open Project nav items) whose steps each run one Scimap Pro function on a

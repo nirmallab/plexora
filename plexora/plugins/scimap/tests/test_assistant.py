@@ -280,6 +280,28 @@ def test_a_test_declared_first_supports_its_hypothesis_on_patients(world):
     assert row["effect"]["n"] == 12 and "patient" in row["said"]
 
 
+def test_questions_travel_with_the_notebook(world):
+    from plexora.plugins.scimap.server import export, store
+
+    h = _hypothesis(world, "B cells sit with CD4 T cells more in responders", ["B cell", "CD4 T cell"])
+    questions.test(world.id, h["hypothesis"])
+    # The report opens on the questions, with the verdict and where it comes from.
+    page = export.build(world.id, "html")[2]
+    assert "Supported</span> B cells sit with CD4 T cells more in responders" in page
+    assert "From 02 " in page
+    # A copy keeps them, on its own steps.
+    copied = world.post("/duplicate").json["notebook_id"]
+    mine = questions.ledger(copied)["questions"][0]["hypotheses"][0]
+    assert {s["cell_id"] for s in mine["steps"]} <= {c["id"] for c in store.load(copied)["cells"]} and mine["steps"]
+    # A .scimap file too: nothing was run here yet, so the verdict is out of date, not carried as fact.
+    made = export.import_native(export.build(world.id, "scimap")[2])
+    said = questions.ledger(made["id"])["questions"][0]
+    assert said["text"] and said["hypotheses"][0]["status"] == "outdated"
+    # A file that says something else is not taken.
+    assert not questions.put_carried(made["id"], {"questions": [{"id": "q", "text": "?", "hypotheses": ["h_x"]}],
+                                                  "hypotheses": {}, "critiques": []})
+
+
 def test_a_result_seen_first_stays_an_observation(world):
     demo_cohort.step(world.id, "interaction")
     agentsteps.analyze(world.id, "interaction", {}, between=BETWEEN)

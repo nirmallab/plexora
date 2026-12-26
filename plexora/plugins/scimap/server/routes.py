@@ -290,12 +290,20 @@ def duplicate_notebook(notebook_id):
     document = store.load(notebook_id)
     copy = {k: v for k, v in document.items() if k not in ("id", "revision", "created_at")}
     copy["title"] = f"{document.get('title') or 'Notebook'} copy"
-    cells = []
+    cells, ids = [], {}
     for cell in document["cells"]:
         clone = {**cell, "id": store.new_cell_id(), "job_id": None, "folder": None}
+        ids[cell["id"]] = clone["id"]
         cells.append(clone)
     copy["cells"] = cells
     made = store.create(copy)
+    from plexora.plugins.scimap.server import questions
+
+    asked = questions.carried(notebook_id)
+    if asked:
+        # The questions follow, each verdict read from the copy's own steps.
+        text = re.sub(r"c_[0-9a-f]{8}", lambda m: ids.get(m.group(0), m.group(0)), json.dumps(asked))
+        questions.put_carried(made["id"], json.loads(text))
     return _ok(notebook_id=made["id"])
 
 
