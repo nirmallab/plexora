@@ -978,7 +978,7 @@ window.ScimapEmbed = (function () {
                 onclick: () => this.setRois(!this.roi.on) }, "ROIs") : null;
             this.card = this.o.inspect ? h("div.sm-emb-inspect", { hidden: true, role: "status" }) : null;
             this.regionChip = h("div.sm-emb-region", { hidden: true });
-            this.message = h("div.sm-emb-message", null, "Reading the embedding…");
+            this.message = h("div.sm-emb-message", null, "Loading…");
             this.legend = h("div.sm-emb-legend", { hidden: true });
             this.buildRail();
             this.buildZoom();
