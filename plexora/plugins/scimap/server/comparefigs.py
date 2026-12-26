@@ -85,6 +85,11 @@ def describe(c, kind, feature=None) -> dict:
         out["value"] = f"Mean per {c.counted}"
     elif c.what == "result":
         out["value"], out["zero"] = resultpairs.value_axis(c.pairs, c.unit)
+        # A share of cells reads as a percentage on the samples' axis; the difference stays a difference.
+        out["share"] = kind == "samples" and resultpairs.is_share(c.pairs)
+        # So does the axis its difference is read on: 0.2 is "20%", as the headline's "20 points".
+        out["points"] = kind != "samples" and resultpairs.is_share(c.pairs)
+    out["ratio"] = c.what == "composition"
     return out
 
 
@@ -230,6 +235,8 @@ def restyle(data, layout, spec) -> None:
         _put(layout, "xaxis", _volcano_axis(compare, spec.get("pairs")))
         if "pval_adj" in str(_text(layout.get("yaxis"))):
             _put(layout, "yaxis", "−log10 adjusted p")
+        if compare.get("points"):
+            _percent(layout.setdefault("xaxis", {}))
         dots = [t for t in data if str(t.get("type", "")).startswith("scatter") and "markers" in str(t.get("mode", ""))]
         size = volcano_dot(sum(len(_values(t.get("x"))) for t in dots))
         for trace in dots:
@@ -240,6 +247,10 @@ def _values(values) -> list:
     from plexora.plugins.scimap.server import figures
 
     return list(figures._decode(values)) if values is not None else []  # noqa: SLF001
+
+
+def _percent(axis) -> None:
+    axis["tickformat"] = ".0~%"
 
 
 def _put(layout, name, text) -> None:
@@ -275,6 +286,8 @@ def _forest(data, layout, compare, pairs) -> None:
     if title and compare.get("ends") and narrow:
         title = _two_lines(title, compare["ends"])
     _put(layout, "xaxis", title)
+    if compare.get("points"):
+        _percent(layout["xaxis"])
     # SCIMAP Pro leaves pairs of one p in the file's order; the headline's order puts the largest first.
     rank = {name: i for i, name in enumerate(compare.get("order") or [])}
     if rank and (pairs or compare["kind"] == "left_out"):
@@ -435,6 +448,8 @@ def _groups(data, layout, compare, pairs) -> None:
     bar = main.setdefault("colorbar", {})
     bar["title"] = {**(bar["title"] if isinstance(bar.get("title"), dict) else {}),
                     "text": _effect_name(compare, pairs, "<br>"), "side": "right"}
+    if compare.get("points"):
+        _percent(bar)
     for trace in data:
         if trace.get("name"):
             trace["name"] = _plain_key(str(trace["name"]))
@@ -578,6 +593,14 @@ def download(figure, spec) -> bool:
     """SCIMAP Pro's static figure the same way. `compare["rows"]`: a forest's features in the order drawn, whole."""
     compare = spec["compare"]
     axes = [a for a in figure.axes if a.get_visible()]
+    if compare.get("points"):
+        from matplotlib.ticker import FuncFormatter
+
+        for axis in axes:
+            # The effect's axis, and By group's color bar: the one that names the difference.
+            for scale, label in ((axis.xaxis, axis.get_xlabel()), (axis.yaxis, axis.get_ylabel())):
+                if label and "adj" not in label and "p" != label:
+                    scale.set_major_formatter(FuncFormatter(lambda v, _pos: f"{100 * v:.3g}%"))
     if compare["kind"] == "groups":
         _groups_file(figure, axes, compare, spec.get("pairs"))
     elif compare["kind"] in ("forest", "pairs"):
@@ -620,7 +643,8 @@ def _forest_file(figure, axes, compare, pairs) -> None:
             rest = artist.get_text()[found.end():]
             artist.set_math_fontfamily(MATH)
             said = p_label(_float(found.group(1)), file=True) + ("   " if rest else "") if compare.get("tested") else ""
-            artist.set_text(said + rest)
+            # A value alike in every sample has no difference to place; only a composition's effect is a ratio.
+            artist.set_text(said + (rest if compare.get("ratio", True) else rest.replace("no ratio", "no difference")))
     left = list(compare.get("rows") or [])
     grown = 0.0
     for axis in axes:

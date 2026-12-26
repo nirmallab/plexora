@@ -1,4 +1,8 @@
-"""The words of a spatial result's pairs in Compare groups and Mixed model.
+"""The words of a spatial result's values in Compare groups, Association, Survival and Mixed model.
+
+Every spatial step SCIMAP Pro runs writes one value per image and feature (`uns[label_samples]`), so any of them can
+be compared between groups of patients. `VALUES` says, for each step, what its value is, which way is which, and
+what one of its features is called; a step joins the Statistics tools by having an entry there.
 
 SCIMAP Pro names a pair `Epithelial::Macrophage` and measures it in one of three ways: a distance, how far a
 distance or a neighbor count is from chance (log2), or a polarization. On the page the pair reads "Epithelial to
@@ -11,6 +15,34 @@ import re
 #: The spatial step a pair comes from -> the words between its two kinds.
 WORDS = {"distance": " to ", "interaction": " next to ", "polarization": " toward "}
 SEPARATOR = "::"
+#: `{tool: {title, axis, ends, value, zero, unit, one, many, names}}` of the steps whose features are not read as pairs:
+#: the forest's title, what its axis is the difference of, `(lower, higher)` in words, one sample's axis and what 0
+#: is on it, the effect's `unit` ("points" for a share), and what one feature is called, and many. `names`: SCIMAP
+#: Pro's own column names in the page's words; `parts`: the words an `A::B` name is said with.
+VALUES = {
+    "hotspots": {"title": "Difference in the share of hot and cold cells", "axis": "Difference in share of cells",
+                 "ends": ("less", "more"), "value": "Share of cells", "unit": "points", "one": "Hotspot",
+                 "many": "shares", "parts": "{0}: {1}"},
+    "boundary": {"title": "Difference in how much of each region is at an edge",
+                 "axis": "Difference in share of the region", "ends": ("less", "more"), "value": "Share of the region",
+                 "unit": "points", "one": "Edge", "many": "edges", "parts": "{0}, edge facing {1}"},
+    "proximity": {"title": "Difference in the shared zone", "axis": "Difference in share of cells",
+                  "ends": ("less", "more"), "value": "Share of cells", "unit": "points", "one": "Score",
+                  "many": "scores", "names": {"Proximity Volume": "All cells in the zone",
+                                              "Proximity Density": "Chosen cell types in the zone"}},
+    "gradients": {"title": "Difference in the trend with distance", "axis": "Difference in trend (Spearman rho)",
+                  "ends": ("falls more with distance", "rises more with distance"),
+                  "value": "Trend with distance (Spearman rho)", "zero": "no trend", "said": "trend with distance",
+                  "one": "Marker", "many": None},
+    "svg": {"title": "Difference in spatial patterning", "axis": "Difference in Moran's I",
+            "ends": ("less patterned", "more patterned"), "value": "Moran's I", "zero": "no pattern",
+            "said": "Moran's I", "one": "Marker", "many": None},
+    "density": {"title": "Difference in cells per mm²", "axis": "Difference in cells per mm²",
+                "ends": ("fewer", "more"), "value": "Cells per mm²", "unit": "per mm²", "one": "Cell type",
+                "many": "cell types"},
+}
+#: The steps whose stored result the Statistics tools read (cell density is computed by the comparison itself).
+COMPARED = frozenset({*WORDS, *VALUES} - {"density"})
 #: The suffix of a distance result measured against its label shuffles (`sp.spatialDistance` with shuffles).
 CHANCE = "_chance"
 #: The group of a polarization pair read in every cell (`PD-1::PD-L1::all`), and how a form offers it.
@@ -24,7 +56,35 @@ def describe(document, work, result, measured=None) -> dict:
     tool = next((c.get("tool") for c in (document or {}).get("cells") or []
                  if (((c.get("run") or {}).get("effective") or {}).get("label")) == result), None)
     chance = tool == "distance" and measured != "distance" and has_chance(work, result)
-    return {"tool": tool, "chance": bool(chance)}
+    # Geary's C runs the other way: a patterned gene has a low one.
+    flipped = tool == "svg" and any(str(((c["run"]["effective"] or {}).get("kwargs") or {}).get("method")) == "geary"
+                                    for c in (document or {}).get("cells") or []
+                                    if (((c.get("run") or {}).get("effective") or {}).get("label")) == result)
+    return {"tool": tool, "chance": bool(chance), **({"statistic": "geary"} if flipped else {})}
+
+
+def value(pairs) -> dict | None:
+    """The `VALUES` entry of a result that is not read as pairs, with Geary's C said the right way round."""
+    entry = VALUES.get((pairs or {}).get("tool"))
+    if entry and pairs.get("statistic") == "geary":
+        return {**entry, "axis": "Difference in Geary's C", "ends": entry["ends"][::-1], "value": "Geary's C",
+                "said": "Geary's C", "zero": None}
+    return entry
+
+
+def noun(pairs, many=True, markers="markers") -> str:
+    """What the features of a spatial result are called: "pairs", "hotspots", "genes"."""
+    entry = value(pairs)
+    if entry is None:
+        return "pairs" if many else "Pair"
+    if entry["many"] is None:
+        return markers if many else (markers[:-1] if markers.endswith("s") else markers).capitalize()
+    return entry["many"] if many else entry["one"]
+
+
+def is_share(pairs) -> bool:
+    """Whether one sample's value is a share of its cells, read as a percentage."""
+    return (value(pairs) or {}).get("unit") == "points"
 
 
 def has_chance(work, result) -> bool:
@@ -35,6 +95,12 @@ def name(feature, pairs) -> str:
     """`Epithelial::Macrophage` as the page says it. A polarization pair has a third part, the cells it was read
     in: `PD-1::PD-L1::CD8 T cell` is "PD-1 toward PD-L1 in CD8 T cell", and in all cells "PD-1 toward PD-L1"."""
     text = str(feature)
+    entry = value(pairs)
+    if entry:
+        for own, said in (entry.get("names") or {}).items():
+            text = text.replace(own, said)
+        first, _, second = text.partition(SEPARATOR)
+        return entry["parts"].format(first, second) if second and entry.get("parts") else text
     if SEPARATOR in text and (pairs or {}).get("tool") == "polarization":
         parts = _IN_EVERY.sub(f"{SEPARATOR}\0", text).split(SEPARATOR)
         said = parts[0]
@@ -51,6 +117,8 @@ def key(said, pairs, features=()) -> str:
 
 def title(pairs) -> str:
     tool = (pairs or {}).get("tool")
+    if value(pairs):
+        return value(pairs)["title"]
     if tool == "distance":
         return "Difference in distance" + (" against chance" if pairs.get("chance") else "")
     if tool == "interaction":
@@ -71,6 +139,8 @@ def axis(pairs, group=None, unit="px") -> str | None:
         what, low, high = "Log2 difference against chance (95% CI)", "less often", "more often"
     elif tool == "polarization":
         what, low, high = "Difference in mean score (95% CI)", "less toward", "more toward"
+    elif value(pairs):
+        what, (low, high) = f"{value(pairs)['axis']} (95% CI)", value(pairs)["ends"]
     else:
         return None
     return f"← {low} in {group}    {what}    {high} in {group} →" if group else what
@@ -78,6 +148,8 @@ def axis(pairs, group=None, unit="px") -> str | None:
 
 def ends(pairs) -> tuple:
     """Which way is which of a pair's difference: `(low, high)`."""
+    if value(pairs):
+        return value(pairs)["ends"]
     return {"distance": ("closer", "farther"), "interaction": ("less often", "more often"),
             "polarization": ("less toward", "more toward")}.get(
         (pairs or {}).get("tool"), ("lower", "higher"))
@@ -87,6 +159,8 @@ def value_axis(pairs, unit="px") -> tuple:
     """`(title, zero)` of the axis one sample's value is read on: what it is, and what 0 means on it (None when it
     means nothing special)."""
     tool = (pairs or {}).get("tool")
+    if value(pairs):
+        return value(pairs)["value"], value(pairs).get("zero")
     if tool == "distance":
         return ("Log2 distance against chance", "chance") if pairs.get("chance") else (f"Distance ({unit})", None)
     if tool == "interaction":
@@ -94,22 +168,36 @@ def value_axis(pairs, unit="px") -> tuple:
     return ("Polarization score", "no direction") if tool == "polarization" else ("Value per sample", None)
 
 
-def effect(value, pairs, unit="px", um_per_px=None) -> str | None:
+def points(share, sign="") -> str:
+    """A share's difference in points: "0.42", "3.1", "27"."""
+    size = 100 * share
+    return format(size, f"{sign}.0f" if abs(size) >= 9.95 else f"{sign}.2g")
+
+
+def effect(size, pairs, unit="px", um_per_px=None) -> str | None:
     """A difference in words: "0.61x the distance", "1.8x as often", "44 px (14 µm) shorter"."""
     from plexora.plugins.scimap.server.headlines import times
 
     tool = (pairs or {}).get("tool")
-    if value is None or tool not in ("distance", "interaction", "polarization"):
+    entry = value(pairs)
+    if size is None or not (entry or tool in WORDS):
         return None
+    if entry:
+        low, high = entry["ends"]
+        if entry.get("unit") == "points":
+            return f"{points(abs(size))} points {low if size < 0 else high}"
+        if entry.get("unit"):
+            return f"{abs(size):,.3g} {'fewer' if size < 0 else 'more'} {entry['unit']}"
+        return f"{entry['said']} {abs(size):.2g} {'lower' if size < 0 else 'higher'}"
     if tool == "polarization":
-        return f"mean score {abs(value):.3g} {'lower' if value < 0 else 'higher'}"
+        return f"mean score {abs(size):.3g} {'lower' if size < 0 else 'higher'}"
     if tool == "interaction":
-        return f"neighbors {times(value)} as often"
+        return f"neighbors {times(size)} as often"
     if pairs.get("chance"):
-        return f"{times(value)} the distance, against chance"
-    size = abs(value)
-    um = f" ({size * um_per_px:.3g} µm)" if um_per_px and unit == "px" else ""
-    return f"{size:.3g} {unit}{um} {'shorter' if value < 0 else 'longer'}"
+        return f"{times(size)} the distance, against chance"
+    far = abs(size)
+    um = f" ({far * um_per_px:.3g} µm)" if um_per_px and unit == "px" else ""
+    return f"{far:.3g} {unit}{um} {'shorter' if size < 0 else 'longer'}"
 
 
 def interval(lo, hi, pairs, unit="px") -> str | None:
@@ -117,17 +205,21 @@ def interval(lo, hi, pairs, unit="px") -> str | None:
 
     if lo is None or hi is None:
         return None
+    entry = value(pairs)
+    if entry:
+        return (f"{points(lo, '+')} to {points(hi, '+')} points" if entry.get("unit") == "points"
+                else f"{lo:+,.3g} to {hi:+,.3g}" + (f" {entry['unit']}" if entry.get("unit") else ""))
     logged = (pairs or {}).get("tool") == "interaction" or (pairs or {}).get("chance")
     return f"{times(lo)} to {times(hi)}" if logged else f"{lo:+.3g} to {hi:+.3g}" + (
         "" if (pairs or {}).get("tool") == "polarization" else f" {unit}")
 
 
-def reword(value, pairs):
+def reword(node, pairs):
     """Every `A::B` inside a figure's JSON (labels, ticks, hovers, titles) in the page's words."""
-    if isinstance(value, str):
-        return name(value, pairs)
-    if isinstance(value, list):
-        return [reword(v, pairs) for v in value]
-    if isinstance(value, dict):
-        return {k: (v if k == "bdata" else reword(v, pairs)) for k, v in value.items()}
-    return value
+    if isinstance(node, str):
+        return name(node, pairs)
+    if isinstance(node, list):
+        return [reword(v, pairs) for v in node]
+    if isinstance(node, dict):
+        return {k: (v if k == "bdata" else reword(v, pairs)) for k, v in node.items()}
+    return node
