@@ -105,7 +105,8 @@ window.ScimapQuestions = (function () {
                     if (!old || old.status === x.status || UNDECIDED.includes(x.status)) return;
                     // Only a verdict that had been given can change: a first test is news where it was started. One
                     // that went out of date on the way is told from what it said before.
-                    const from = UNDECIDED.includes(old.status) ? this.prior && this.prior.get(x.id) : old;
+                    const from = UNDECIDED.includes(old.status)
+                        ? (this.prior && this.prior.get(x.id)) || (old.status === "outdated" ? old : null) : old;
                     if (!from || from.status === x.status) return;
                     rows.push({ id: x.id, text: x.text, from, to: x });
                 }));
