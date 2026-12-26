@@ -497,7 +497,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.compared = {"label": label, "target": k.get("target"), "reference": k.get("reference"),
                       "unit": k.get("replicateBy") or image}
     own = {label, source, image}
-    if tool_id in ("interaction", "polarization"):
+    if tool_id in ("interaction", "polarization", "neighborhoods"):
         # The sample table's columns, one value per image (tools.image_groups).
         c.image_groups = [name for name in (display or {}).get("image_groups") or () if name in columns
                           and name not in own and 1 < len(c.categories(name)) <= IMAGE_GROUPS_MAX]
@@ -812,8 +812,12 @@ def controls(c: Ctx) -> dict:
                                   "neighborhood's leading cell type against the rest, then the second ones they "
                                   "share (Show: Differing)."},
         "tree_from": {"label": "Tree from", "section": "data", "type": "segment",
-                      "choices": _seg(("default", "Default markers"), ("shown", "Markers shown")),
-                      "note": "Default markers: the groups do not move while you add markers to look at. Markers "
+                      "choices": _seg(("default", "Default"), ("shown", "Shown"))
+                      if c.tool == "neighborhoods" else
+                      _seg(("default", "Default markers"), ("shown", "Markers shown")),
+                      "note": "Default: the neighborhoods do not move while you choose what to look at. Shown: the "
+                              "tree is rebuilt from the columns shown." if c.tool == "neighborhoods" else
+                              "Default markers: the groups do not move while you add markers to look at. Markers "
                               "shown: the tree is rebuilt from them, so adding one can move clusters apart."},
         "markerA": {"label": "Marker", "section": "data", "type": "one", "choices": c.markers},
         "markerB": {"label": "Against", "section": "data", "type": "one", "choices": c.markers},
@@ -1597,6 +1601,24 @@ def _by_image_title(c, o):
     return "Neighbors against chance, in each image" + (f", by {by}" if by else "")
 
 
+def _by_image_niches(c):
+    from plexora.plugins.scimap.server import install
+
+    return c.enriched and c.many and install.has_param("pl.domainEnrichment", "groupBy")
+
+
+def _niches_by_image(c, o):
+    by = image_group(c, o)
+    # Images alike stand together inside their group: 300 in name order show no pattern.
+    return dict(domains=c.label, label=f"{c.label}_enrichment", value="images", groupBy=by,
+                subsetDomains=_clean(o, "groups"), clusterColumns=len(c.images) > 2 or None)
+
+
+def _niches_by_image_title(c, o):
+    by = image_group(c, o)
+    return "How much of each image each neighborhood holds" + (f", by {by}" if by else "")
+
+
 def _radii(c, o):
     from plexora.plugins.scimap.server import results
 
@@ -1899,17 +1921,27 @@ CATALOGUE = {
              when=lambda c: c.enriched and bool(c.source)),
         View("holds", "What each holds", "The kinds of cell in each neighborhood", "stacked", "barplot",
              lambda c, o: dict(xAxis=c.group, yAxis=c.source, method="percent",
-                               subsetXAxis=_clean(o, "groups"), horizontal=o.get("horizontal") == "h" or None,
+                               subsetXAxis=_clean(o, "groups"),
+                               orderXAxis=_order(c, c.group, _clean(o, "groups")),
+                               horizontal=o.get("horizontal") == "h" or None,
                                color=_custom_colors(c, c.source)),
              "What each neighborhood holds", controls=("groups", "horizontal"),
              axes={"x": "group", "series": "kind"}, when=lambda c: bool(c.source)),
         _tissue("Tissue map", "Where each neighborhood is"),
+        # Which images hold each neighborhood (2026-12-26): one column per image, group by group. Sizes by image
+        # stacks an image per color, 43 of them over a cohort.
+        View("byimage", "By image", "How much of each image each neighborhood holds", "grid", "domainEnrichment",
+             _niches_by_image, _niches_by_image_title, controls=("image_group", "groups"), quick=("image_group",),
+             axes={"y": "group", "x": "image"},
+             actions=({"label": "Show {y} in {x}", "view": "overlay", "set": {"group": "y", "image": "x"}},),
+             defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else ""},
+             when=_by_image_niches),
         View("markers", "Marker heatmap", "Mean of each marker in each neighborhood", "grid", "heatmap", _heatmap,
              "Mean expression by neighborhood", controls=("groups", "markers", "layer", "log", "standard", "order"),
              axes={"x": "marker", "y": "group"}, defaults={"order": "cluster", "layer": "X", "log": False}),
+        RELATED_NEIGHBORHOODS,
         View(SIZES.id, "Sizes by image", SIZES.hint, SIZES.icon, SIZES.fn, SIZES.kw, SIZES.title,
              controls=SIZES.controls, axes=SIZES.axes, defaults=SIZES.defaults),
-        RELATED_NEIGHBORHOODS,
         View("voronoi", "Voronoi tiles", "Each cell's tile, colored by neighborhood", "voronoi", "voronoi",
              lambda c, o: dict(colorBy=c.group, subset=[_one(c, o)], xCoordinate=c.x, yCoordinate=c.y,
                                imageId=c.image, colors=_custom_colors(c, c.group)),

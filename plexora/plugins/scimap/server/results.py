@@ -494,9 +494,12 @@ def _per_cluster(per) -> list[dict]:
 
 
 def _natural(name):
-    """"2" before "10"; names after numbers."""
+    """"2" before "10", "domain_2" before "domain_10"; names after numbers."""
     text = str(name)
-    return (0, float(text), "") if re.fullmatch(r"-?\d+(\.\d+)?", text) else (1, 0.0, text.lower())
+    if re.fullmatch(r"-?\d+(\.\d+)?", text):
+        return (0, float(text), "", 0)
+    head, number = re.fullmatch(r"(.*?)(\d*)", text, re.S).groups()
+    return (1, 0.0, head.lower(), int(number) if number else -1)
 
 
 def cluster_calls(clusters) -> dict:
@@ -1165,13 +1168,19 @@ def neighborhoods(path, label, source, work):
             from plexora.plugins.scimap.server import lexicon
 
             # The page's word for the unit ("image", or a spot array's own word).
-            niches["word"] = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
+            sample = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
+            from plexora.plugins.scimap.server import headlines
+
+            niches["word"], niches["words"] = headlines._replicate_word(niches["replicate"], sample)  # noqa: SLF001
             out["niches"] = niches
     return out
 
 
 #: A neighborhood found in at least this share of images is "in most images"; under FEW_IMAGES, "in few".
 MOST_IMAGES, FEW_IMAGES = 0.75, 0.5
+#: A neighborhood with at least this share of its cells from one image or patient is that one's, not the tissue's,
+#: asked only where ONE_MIN of them are counted (of two images, one always holds half).
+ONE_SHARE, ONE_MIN = 0.5, 5
 #: Defining types shown per neighborhood at most.
 NICHE_TYPES = 3
 
@@ -1192,8 +1201,9 @@ def niche_name(suggested, source=None) -> str:
 def _niches(path, label, params, groups, source=None) -> dict | None:
     """Each neighborhood across images, from SCIMAP Pro's `sp.domainEnrichment(imageId=)`: its suggested
     name, its defining types with the median per-image ratio and "enriched in k of n images" (and the
-    adjusted p from six images), and the images it is present in. The image is the unit throughout; no
-    cell-level test is read, since the neighborhoods were built from these very mixes. None when the run
+    adjusted p from six images), the images it is present in, and which one holds the most of its cells. The
+    image is the unit throughout, or the patient when the run counted each (`replicateBy`); no cell-level test
+    is read, since the neighborhoods were built from these very mixes. None when the run
     made no such tables (an older SCIMAP Pro)."""
     import pandas as pd
 
@@ -1210,6 +1220,9 @@ def _niches(path, label, params, groups, source=None) -> dict | None:
                                        phenotype=reproducible["phenotype"].astype(str))
     by_pair = {(r["domain"], r["phenotype"]): r for r in reproducible.to_dict("records")}
     n_images = int(params.get("nImages") or (domains["nImages"].max() if "nImages" in domains else 0) or 0)
+    # Counted by patient: a newer SCIMAP Pro's own columns. An older one has the image columns alone.
+    by_unit = "nReplicates" in domains
+    n_units = int(domains["nReplicates"].max() or 0) if by_unit else n_images
     min_test = int(params.get("minTestImages") or 6)
     rows = []
     for g in groups:
@@ -1226,21 +1239,29 @@ def _niches(path, label, params, groups, source=None) -> dict | None:
             types.append({"kind": kind, "log2": ratio, "fold": None if ratio is None else round(2 ** ratio, 2),
                           "share": _num(shares.loc[gid, kind] if kind in shares.columns and gid in shares.index
                                         else None, 4),
-                          "k": int(r.get("nEnriched") or 0), "n": int(r.get("nImages") or 0),
+                          "k": int(r.get("nEnriched") or 0),
+                          "n": int(r.get("nReplicates" if by_unit else "nImages") or 0),
                           "p": _num(r.get("p"), 4), "p_adj": _num(r.get("pAdj"), 4),
                           "pooled": median is None})
         rows.append({"id": gid, "name": niche_name(d.get("suggestedName") or gid, source),
                      "cells": int(d.get("nCells") or 0),
-                     "share": _num(d.get("share"), 4), "present": int(d.get("imagesPresent") or 0),
-                     "counted": int(d.get("imagesCounted") or 0), "n_images": n_images, "types": types,
+                     "share": _num(d.get("share"), 4),
+                     "present": int(d.get("replicatesPresent" if by_unit else "imagesPresent") or 0),
+                     "counted": int(d.get("replicatesCounted" if by_unit else "imagesCounted") or 0),
+                     "n_images": n_units, "types": types,
+                     "top": {"name": str(d.get("topReplicate")), "share": _num(d.get("topShare"), 3)}
+                     if by_unit and str(d.get("topReplicate") or "") else None,
                      "near": [s.strip() for s in str(d.get("nearDuplicates") or "").split(",") if s.strip()]})
     if not rows:
         return None
-    testable = n_images >= min_test
+    testable = n_units >= min_test
     reason = None if testable else (
         "One image: whether a neighborhood recurs cannot be seen." if n_images < 2 else
-        f"No p-values: {n_images} images, and a test across images needs {min_test} or more.")
-    return {"rows": rows, "n_images": n_images, "testable": testable, "no_test": reason,
+        f"No p-values: {n_units} images, and a test across images needs {min_test} or more."
+        if n_units == n_images else
+        f"No p-values: {n_images} images count as {n_units}, and a test needs {min_test} or more.")
+    return {"rows": rows, "n_images": n_units, "replicate": str(params.get("replicateBy") or "") or None,
+            "testable": testable, "no_test": reason,
             "min_cells": int(params.get("minCells") or 0), "presence": _num(params.get("presenceShare"), 3),
             "can_reach_alpha": bool(params.get("canReachAlpha")), "min_p": _num(params.get("minP"), 4),
             "unit": str(params.get("unitOfReplication") or "") or None}
@@ -1278,7 +1299,8 @@ def niche_calls(niches, stability=None) -> dict | None:
     `partly` between its cut-offs, None before it ran) and a verdict word only where the signals agree: "Holds up" when it is stable, in
     most images (two images or more) and, where a test can run, its top defining type comes back image after
     image (adjusted p <= 0.05 above 0); "Doubtful" when a reseed does not re-find it, it sits between
-    others, or it is in few images. Otherwise no verdict. No composite score: the signals stay side by side."""
+    others, it is in few images, or half its cells come from one. Otherwise no verdict. No composite score: the
+    signals stay side by side."""
     if not isinstance(niches, dict) or not niches.get("rows"):
         return niches
     found = stability if isinstance(stability, dict) else {}
@@ -1296,12 +1318,13 @@ def niche_calls(niches, stability=None) -> dict | None:
             reproduces = bool(top and top.get("p_adj") is not None and top["p_adj"] <= 0.05
                               and (top.get("log2") or 0) > 0)
         few = n >= 2 and share < FEW_IMAGES
+        one = n >= ONE_MIN and ((row.get("top") or {}).get("share") or 0) >= ONE_SHARE
         verdict = None
-        if call in ("loose", "between") or few:
+        if call in ("loose", "between") or few or one:
             verdict = "Doubtful"
         elif call == "held" and n >= 2 and share >= MOST_IMAGES and reproduces:
             verdict = "Holds up"
-        row.update(stability=call, verdict=verdict, few_images=few)
+        row.update(stability=call, verdict=verdict, few_images=few, mostly_one=one)
         rows.append(row)
     # `ran`: a check is kept, even one that failed or (an older SCIMAP Pro) named no neighborhood; the page
     # offers the check only when none is.

@@ -377,7 +377,13 @@ TOOLS = {
                       show_if={"graph": "knn"}),
                    # 10 by default (owner, 2026-12-06; was 6): a few too many is the usual start, and the step
                    # offers to merge neighborhoods that hold the same mix.
-                   _f("n", "Neighborhoods", "number", 10, min=2, max=40, step=1),
+                   _f("n", "Neighborhoods", "number", 10, min=2, max=40, step=1,
+                      help="Ask for a few more than you expect: two that hold the same mix can be merged "
+                           "afterwards, one that hides two cannot be split."),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      group="advanced",
+                      help="What counts once when the table says in how many a neighborhood comes back. Choose the "
+                           "patient when one has several images."),
                    _f("seed", "Seed", "seed", 0, group="advanced"),
                    _f("label", "Result name", "label", None)],
     },
@@ -3640,6 +3646,13 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 # presence per image and suggested names. An older SCIMAP Pro runs the call as before.
                 enrich.update(imageId=image, minCells=NICHE_MIN_CELLS)
                 parts += ["_images", "_reproducible", "_domains"]
+                if len((work or {}).get("images") or []) > 1 and install.has_param("sp.domainEnrichment", "replicateBy"):
+                    # Two images of one patient are one patient (owner's rule for every spatial step).
+                    replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+                    if replicate != image:
+                        enrich["replicateBy"] = replicate
+                    inputs["replicate"] = replicate
+                    across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
             after.append({"key": "sp.domainEnrichment", "label": enriched,
                           "writes": [f"uns:{enriched}{part}" for part in parts], "kwargs": enrich})
     elif tool_id == "proximity":

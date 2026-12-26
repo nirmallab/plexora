@@ -1373,7 +1373,19 @@ def _neighborhoods(tool_id, view_id, body, opts, entry, mode):
     want = set(_shown(opts, entry, "groups"))
     rows = [d for d in range(min(len(groups), len(fr))) if not want or str(groups[d]["id"]) in want]
     facts = []
-    if view_id in ("sizes",) or not rows or not kinds:
+    if view_id == "byimage":
+        word = (body.get("niches") or {}).get("word") or w["sample"]
+        held = [r for r in (body.get("niches") or {}).get("rows") or [] if (r.get("top") or {}).get("share")
+                and (not want or str(r["id"]) in want)]
+        for r in sorted(held, key=lambda r: -r["top"]["share"])[:3]:
+            facts.append(_fact(f"{_pct(100 * r['top']['share'])} of {name(r['id'])} comes from {r['top']['name']}.",
+                               tip=f"The {word} that holds the most of its {w['units']}.", group=r["id"]))
+        wide = [r for r in (body.get("niches") or {}).get("rows") or [] if r.get("n_images")
+                and r.get("present") == r["n_images"] and (not want or str(r["id"]) in want)]
+        if wide:
+            said = _and([name(r["id"]) for r in wide[:3]]) + (f" and {len(wide) - 3} more" if len(wide) > 3 else "")
+            facts.append(_fact(f"In every {word}: {said}.", group=wide[0]["id"]))
+    elif view_id in ("sizes",) or not rows or not kinds:
         facts = _sizes(body, opts, entry, name, w)
     else:
         total = sum(int(groups[d].get("count") or 0) for d in range(min(len(groups), len(fr))))

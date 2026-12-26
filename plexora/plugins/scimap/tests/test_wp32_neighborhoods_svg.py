@@ -90,7 +90,7 @@ def test_biologist_13_the_step_opens_on_the_enrichment_heatmap_raw_shares_second
     assert drawn["title"] == "Each neighborhood against the tissue (log2 ratio)"
     trace = drawn["figure"]["data"][0]
     # Diverging around 0: the tumour quadrant is far above the tissue for Tumour.
-    assert "share in domain / share in tissue" in str(trace.get("colorbar"))
+    assert "share in neighborhood / share in tissue" in str(trace.get("colorbar"))
     # A run without the enrichment (older SCIMAP Pro) opens on the raw shares, as before.
     old = {k: v for k, v in eff.items() if k != "after"}
     assert views.primary("neighborhoods", views.context("neighborhoods", old, _work(path))).id == "holds"

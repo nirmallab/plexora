@@ -82,6 +82,22 @@ views:
     cannot_conclude: That a neighborhood is a functional niche; comparability with another run.
     mistakes: Counting neighborhoods as findings; naming a neighborhood by its largest kind when that kind is large everywhere.
     next: Tissue map; {Feature} heatmap; merge duplicates in Name groups.
+  byimage:
+    question: Which images hold each neighborhood?
+    patterns:
+    - see: A row with color in most columns.
+      may_mean: A neighborhood that recurs across the tissue you have.
+      or: A mix so general that every image holds some of it.
+    - see: A row with one or two bright columns and little elsewhere.
+      may_mean: Something only those images have, or a difference in their staining.
+      or: The images are small, and the others missed that part of the tissue.
+    - see: A row brighter in the images of one group.
+      may_mean: A difference between the groups worth testing.
+      or: One patient with several images; count each patient once in Compare groups.
+    cannot_conclude: A difference between groups; Compare groups tests it.
+    mistakes: 'Reading a pale column as a missing neighborhood: each column adds up to 100%, so a large tumor leaves
+      little for the rest.'
+    next: Open the image with the brightest square; Compare groups for a difference between groups.
   markers:
     question: Which {features} are higher in each neighborhood?
     patterns:

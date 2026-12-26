@@ -2205,14 +2205,30 @@ def niche_hypothesis(niches) -> str | None:
     if held:
         many = len(held) > 1
         out.append(f"{_capital(_niche_names(held))} may be {'compartments' if many else 'a compartment'} the "
-                   f"tissue forms: stable when regrouped, found in most images, holding the same kinds of cell "
-                   f"image after image.")
+                   f"tissue forms: stable when regrouped, found in most {(niches or {}).get('words') or 'images'}, holding the "
+                   f"same kinds of cell {(niches or {}).get('word') or 'image'} after "
+                   f"{(niches or {}).get('word') or 'image'}.")
     if doubtful:
         many = len(doubtful) > 1
+        word = (niches or {}).get("words") or "images"
         out.append(f"Check {_niche_names(doubtful)} before naming {'them' if many else 'it'}: "
-                   f"{'they' if many else 'it'} may come from the grouping or from few images rather than the "
+                   f"{'they' if many else 'it'} may come from the grouping or from few {word} rather than the "
                    f"tissue.")
     return " ".join(out)
+
+
+def niche_one(niches) -> dict | None:
+    """The neighborhoods most of whose cells come from one image or patient, as one note; None when there is none.
+    "In 20 of 33 patients" alone hides it: a few cells in each count as much as thousands in one."""
+    rows = [r for r in (niches or {}).get("rows") or [] if r.get("mostly_one")]
+    if not rows:
+        return None
+    word = (niches or {}).get("word") or "image"
+    said = [f"{r['id']}" + (f" ({r['name']})" if r.get("name") and r["name"] != r["id"] else "")
+            + f": {100 * r['top']['share']:.0f}% from {r['top']['name']}" for r in rows[:4]]
+    more = f" and {len(rows) - 4} more" if len(rows) > 4 else ""
+    return {"kind": "warning", "text": f"Half or more of the cells come from one {word}: {'; '.join(said)}{more}. "
+                                       f"Look at that {word} before calling it a neighborhood of this tissue."}
 
 
 def with_cluster_checks(headline, warnings, stability) -> dict:

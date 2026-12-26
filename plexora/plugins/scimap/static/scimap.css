@@ -10709,6 +10709,7 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-niche-k,
 .sm-niche-near { color: var(--text-secondary, #475467); }
 .sm-niche-table td.sm-niche-few { color: var(--sm-warn-ink); }
+.sm-niche-top { display: inline-block; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .sm-niche-verdict {
     border-radius: 999px;
     display: inline-block;

@@ -1872,11 +1872,11 @@ window.ScimapCells = (function () {
     }
 
     function nicheType(t, niches) {
-        const unit = niches.word || "image";
+        const unit = niches.word || "image", units = niches.words || unit + "s";
         const tip = [t.kind + ": " + foldText(t.fold) + " its share of the " + unit
-            + (t.pooled ? " (all cells pooled: no " + unit + " has enough of this neighborhood)" : " (median over " + t.n + " " + unit + "s; log2 ratio " + (t.log2 != null ? t.log2.toFixed(2) : "–") + ")")
+            + (t.pooled ? " (all cells pooled: no " + unit + " has enough of this neighborhood)" : " (median over " + t.n + " " + units + "; log2 ratio " + (t.log2 != null ? t.log2.toFixed(2) : "–") + ")")
             + (t.share != null ? "; " + pct(t.share * 100) + " of the neighborhood" : "") + "."];
-        if (!t.pooled) tip.push("More " + t.kind + " than in the " + unit + " as a whole in " + t.k + " of " + t.n + " " + unit + "s.");
+        if (!t.pooled) tip.push("More " + t.kind + " than in the " + unit + " as a whole in " + t.k + " of " + t.n + " " + units + ".");
         if (t.p_adj != null) tip.push("Adjusted p " + t.p_adj + " (raw " + t.p + "): signed-rank test of the per-" + unit + " ratios, corrected over every neighborhood and cell type tested.");
         return h("span.sm-niche-type", { "data-tooltip": tip.join(" ") },
             h("strong", null, t.kind), " " + foldText(t.fold),
@@ -1893,12 +1893,15 @@ window.ScimapCells = (function () {
 
     function nicheTable(cell, ctx, niches) {
         const unit = niches.word || "image";
+        const units = niches.words || unit + "s";
+        const tops = niches.rows.some((r) => r.top && r.top.share != null) && niches.rows[0].n_images > 1;
         const rows = niches.rows.map((r) => {
             const st = stableWords(r.stability, "neighborhood");
             const verdict = r.verdict ? h("span.sm-niche-verdict" + (r.verdict === "Holds up" ? ".is-ok" : ".is-warn"), {
                 "data-tooltip": r.verdict === "Holds up"
-                    ? "Stable when regrouped, present in most " + unit + "s" + (niches.testable ? ", and its top cell type comes back " + unit + " after " + unit + "." : ".")
-                    : (r.few_images ? "Present in only " + r.present + " of " + r.n_images + " " + unit + "s"
+                    ? "Stable when regrouped, present in most " + units + (niches.testable ? ", and its top cell type comes back " + unit + " after " + unit + "." : ".")
+                    : (r.mostly_one ? pct(r.top.share * 100) + " of its cells come from " + r.top.name + "."
+                        : r.few_images ? "Present in only " + r.present + " of " + r.n_images + " " + units
                         + (r.stability === "held" ? ", although it holds together when regrouped." : ".")
                         : "Not stable when regrouped.") + " Check it on the tissue before naming it.",
             }, r.verdict) : null;
@@ -1910,19 +1913,22 @@ window.ScimapCells = (function () {
                 h("td", null, h("div.sm-niche-types", null, (r.types || []).map((t) => nicheType(t, niches)))),
                 h("td.is-num" + (r.few_images ? ".sm-niche-few" : ""), {
                     "data-tooltip": "Present (at least " + Math.round((niches.presence || 0.01) * 100) + "% of the " + unit + "'s cells) in "
-                        + r.present + " of " + r.n_images + " " + unit + "s; at least " + niches.min_cells + " of its cells in " + r.counted + "." },
+                        + r.present + " of " + r.n_images + " " + units + "; at least " + niches.min_cells + " of its cells in " + r.counted + "." },
                     r.present + " of " + r.n_images),
+                tops ? h("td" + (r.mostly_one ? ".sm-niche-few" : ""), {
+                    "data-tooltip": "The " + unit + " that holds the most of this neighborhood's cells, and how much of them." },
+                    r.top && r.top.share != null ? [h("span.sm-niche-top", null, r.top.name), " " + Math.round(r.top.share * 100) + "%"] : "–") : null,
                 // Before Check stability runs the column says nothing ("Not checked" on every row): it is left out.
                 niches.ran ? h("td" + (st ? "" : ".is-muted"), st ? { "data-tooltip": st[1] } : null, st ? st[0] : "–") : null,
                 h("td", null, verdict));
         });
         const table = h("table.sm-table.sm-niche-table", null,
             h("thead", null, h("tr", null, h("th", null, "Neighborhood"), h("th", null, "Suggested name"), h("th.is-num", null, "Cells"),
-                h("th", { "data-tooltip": "The cell types that set it apart: each one's share in the neighborhood over its share of the " + unit + ", and in how many " + unit + "s it is higher." }, "Defined by"),
-                h("th.is-num", null, "In " + unit + "s"), niches.ran ? h("th", null, "Stable") : null,
+                h("th", { "data-tooltip": "The cell types that set it apart: each one's share in the neighborhood over its share of the " + unit + ", and in how many " + units + " it is higher." }, "Defined by"),
+                h("th.is-num", null, "In " + units), tops ? h("th", null, "Most from") : null, niches.ran ? h("th", null, "Stable") : null,
                 // The pill is the two signals together, not a second stability call (owner 2026-12-16): say so.
-                h("th", { "data-tooltip": "Stable and In " + unit + "s read together. Holds up: stable when regrouped and present in most "
-                    + unit + "s. Doubtful: not stable, or present in few " + unit + "s. Blank: the two disagree." }, "Overall"))),
+                h("th", { "data-tooltip": "Stable, In " + units + " and Most from read together. Holds up: stable when regrouped and present in most "
+                    + units + ". Doubtful: not stable, present in few " + units + ", or half of it from one. Blank: neither." }, "Overall"))),
             h("tbody", null, rows));
         const actions = [];
         if (niches.name_offer) {
@@ -1951,7 +1957,7 @@ window.ScimapCells = (function () {
             actions.push(go);
         }
         return h("div.sm-stack.sm-niches", null,
-            h("span.sm-section-label", null, "Each neighborhood across " + unit + "s"),
+            h("span.sm-section-label", null, "Each neighborhood across " + units),
             table,
             niches.no_test ? h("p.sm-niche-note", null, niches.no_test) : null,
             h("p.sm-niche-note", null, "Each " + unit + " counts once. A cell type in a neighborhood is not tested cell by cell: "

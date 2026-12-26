@@ -276,7 +276,8 @@ window.ScimapRelated = (function () {
         const count = new Map();
         members.forEach((id) => {
             const rec = nameOf ? nameOf(id) : null;
-            const name = rec && rec.name ? String(rec.name) : null;
+            // "Epithelial (1)" and "Epithelial (2)" are one name told apart only while they are apart.
+            const name = rec && rec.name ? (members.length > 1 ? String(rec.name).replace(/ \(\d+\)$/, "") : String(rec.name)) : null;
             if (name) count.set(name, (count.get(name) || 0) + 1);
         });
         return Array.from(count.keys()).sort((a, b) => count.get(b) - count.get(a));
@@ -475,7 +476,7 @@ window.ScimapRelated = (function () {
 
         // -- the tree and the matrix --------------------------------------------------------------------------
         function matrix(st, plan) {
-            const TOP = 70;
+            const TOP = 82;
             const shown = (payload.shown || []).filter((m) => (payload.markers || []).includes(m));
             const col = new Map((payload.markers || []).map((m, j) => [m, j]));
             const checked = Boolean(args.stable);
