@@ -992,7 +992,9 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
     lead = facts[0]["target"]["group"] if facts else None
     tail = ("; a change in one share also moves the others." if effect == "log2ShareRatio" else
             "; the groups may also differ in batch or tissue region.")
-    could = _could(f"{_cap(name(lead))} may truly differ between the groups{tail}", group=lead) if lead else None
+    # A guess about the first row only where a row passed: with none, the p line already says what is not known.
+    could = (_could(f"{_cap(name(lead))} may truly differ between the groups{tail}", group=lead)
+             if lead and contract.get("passing") and not contract.get("drawn_by_hand") else None)
     return _fit(facts, [p, unit], could)
 
 
