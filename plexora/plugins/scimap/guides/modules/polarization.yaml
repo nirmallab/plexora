@@ -24,7 +24,8 @@ steps:
         be linked to the project.
       how: Open **Advanced analysis** at the end of the tool list, then press **Cell polarization** to add the step.
       more: >-
-        Each image is tested on its own, over spatial blocks of it, against a small minimum effect. Before the
+        Each image is tested on its own, over spatial blocks of it, against a small minimum effect; with three
+        images or more, each pair's mean is also tested across them, each patient counted once. Before the
         test, each {unit}'s direction loses its block's mean direction and the lean every {unit} has toward its
         neighbors, so a shifted mask or a crowded border is not read as polarization.
     complete: {when: {cell: {tool: polarization, is: present}}, on: click}
@@ -56,7 +57,8 @@ steps:
     target: {anchor: cell.figure, cell: "@add", panel: matrix}
     text:
       look: >-
-        Each row is a marker, each column what it points toward. Red: toward; blue: away. Press a square and
+        Each row is a marker, each column what it points toward. Red: toward; blue: away; gray: did not pass.
+        Press a square and
         **See in tissue** to draw that pair's arrows on the image.
     advance: manual
   - id: next

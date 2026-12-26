@@ -2512,12 +2512,18 @@ def proximity_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
+#: Markers of `im.polarization`'s shared-direction check named before the rest are counted.
+SHARED_NAMED = 4
+
+
 def _polar_shared(path, values) -> list:
     """`im.polarization`'s shared-direction check (`uns[values_params]["images"]`): "CD3e in A1 (0.31)" for each
     marker and image whose cells point one way above SCIMAP Pro's warning level (a mask shift or a stain
-    gradient). [] for Segment & Quantify's layers, which keep no such record."""
+    gradient). Over many images each marker is named once with its count ("SMA in 14 images"), the most first:
+    one line per marker and image runs to a paragraph. [] for Segment & Quantify's layers, which keep no such
+    record."""
     params = _uns_dict(path, f"{values}_params") if values else {}
-    out = []
+    out, seen = [], {}
     for image, record in (params.get("images") or {}).items():
         if not isinstance(record, dict):
             continue
@@ -2528,7 +2534,53 @@ def _polar_shared(path, values) -> list:
             r = _finite_num(ratio)
             if r is not None and r > 0.1:
                 out.append(f"{marker} in {image} ({r:.2f})")
-    return out
+                seen[str(marker)] = seen.get(str(marker), 0) + 1
+    if len(out) <= SHARED_NAMED:
+        return out
+    most = sorted(seen, key=lambda m: -seen[m])
+    named = [f"{m} in {seen[m]} {'image' if seen[m] == 1 else 'images'}" for m in most[:SHARED_NAMED]]
+    left = len(most) - len(named)
+    return named + ([f"{left} more {'marker' if left == 1 else 'markers'}"] if left else [])
+
+
+def _polar_passes(across) -> list:
+    """The pairs that pass the step's test across images, in all cells and in each cell type, the lowest p first."""
+    if not across or not across.get("can_reach_alpha"):
+        return []
+    from plexora.plugins.scimap.server import headlines
+
+    kept = [{"marker": m, "toward": t, "group": g, "effect": r["effect"], "p_adjusted": r["p_adjusted"],
+             "n_replicates": r["n"]} for (m, t, g), r in across["rows"].items()
+            if r["effect"] is not None and r["p_adjusted"] < headlines.ALPHA]
+    return sorted(kept, key=lambda r: r["p_adjusted"])
+
+
+def _polar_across(path, label, work=None) -> dict | None:
+    """The step's test across images (`tl.summarizeSamples` under `{label}_across`): `{n, unit, min_p,
+    can_reach_alpha, n_tested, rows: {(marker, toward, group): {p_adjusted, n, effect}}}`. None without one (under
+    3 images, or an older step)."""
+    try:
+        table = _uns_frame(path, f"{label}_across")
+        params = _uns_dict(path, f"{label}_across_params")
+    except KeyError:
+        return None
+    if not hasattr(table, "columns") or "pval_adj" not in table.columns:
+        return None
+    from plexora.plugins.scimap.server import lexicon
+
+    rows = {}
+    for name, row in table.iterrows():
+        parts = tuple(str(name).split("::"))
+        if len(parts) != 3 or str(row.get("test", "")) == "insufficient":
+            continue
+        p = _finite_num(row.get("pval_adj"))
+        if p is not None:
+            rows[parts] = {"p_adjusted": p, "n": int(row.get("n") or 0), "effect": _finite_num(row.get("mean"))}
+    unit = str(params.get("unitOfReplication") or params.get("sampleBy") or "")
+    if not unit or unit == (work or {}).get("image_column", "imageid"):
+        unit = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
+    return {"n": int(params.get("nReplicates") or 0), "unit": unit, "min_p": _num(params.get("minP"), 4),
+            "can_reach_alpha": bool(params.get("canReachAlpha")), "n_tested": len(rows), "rows": rows}
 
 
 def _polar_frame(path, label):
@@ -2609,11 +2661,16 @@ def polarization_summary(path, label, work, eff):
                           "difference": _finite_num(r["difference"]),
                           "padj": None if many else _finite_num(r["padj"]), "cells": _count(r["cells"])}
                          for r in got.to_dict("records")]
+    across = _polar_across(path, label, work) if many and frame is not None and len(frame) else None
+    for r in lead_rows if across else ():
+        got = across["rows"].get((r["marker"], r["toward"], r["group"]))
+        if got:
+            r.update(p_adjusted=got["p_adjusted"], n_replicates=got["n"])
     blocks = int(frame["nBlocks"].sum()) if frame is not None and "nBlocks" in frame.columns else 0
     untested = params.get("untested") if isinstance(params.get("untested"), dict) else None
     made = headlines.polarization(lead_rows, images=len(images), blocks=blocks, toward_column=toward_column,
                                   group_column=group_column, shared=_polar_shared(path, params.get("values")),
-                                  tested=0 if frame is None else len(frame), untested=untested)
+                                  tested=0 if frame is None else len(frame), untested=untested, across=across)
     note = headlines.polar_interface(interface or [], images=len(images), toward_column=toward_column,
                                      group_column=group_column)
     left = None
@@ -2623,7 +2680,9 @@ def polarization_summary(path, label, work, eff):
         left = headlines.polar_untested_types(
             [str(v) for v in (info or {}).get("categories") or () if str(v) not in tested_types],
             min_cells=int(params.get("minCells") or 30))
-    made["notes"] = made["notes"] + ([note] if note else []) + ([left] if left else []) + [
+    alike = headlines.polar_alike(across, toward_column=toward_column, group_column=group_column)
+    made["notes"] = made["notes"] + ([alike] if alike else []) + ([note] if note else []) + (
+        [left] if left else []) + [
         {"text": headlines.POLAR_COLOR_NOTE, "kind": "caveat"}]
     head = [{"key": "image", "label": "Image"}] + ([{"key": "roi", "label": "ROI"}] if roi else []) + [
         {"key": "marker", "label": "Marker"}, {"key": "toward", "label": "Toward"}] + (
@@ -2640,11 +2699,12 @@ def polarization_summary(path, label, work, eff):
                        _num(r.get("excess")), _num(r.get("control"), 4), _num(r.get("pval"), 4),
                        _num(r.get("pval_adj"), 4)])
     return {**made, "tested": True, "markers": [str(m) for m in np.atleast_1d(params.get("markers", []))],
-            "pairs": lead_rows, "images": images,
+            "pairs": lead_rows, "passes": _polar_passes(across), "images": images,
             "direction": "contact" if str(params.get("graph") or "") == "contact" else "nearest",
             "interface": interface, "toward_column": toward_column, "group_column": group_column, "roi": roi,
             "unmeasured": dict(display.get("unmeasured") or {}),
-            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+            "experimental_unit": ({"unit": across["unit"], "nReplicates": across["n"]} if across else
+                                  {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")}),
             "table": {"columns": head, "rows": rows}}
 
 
@@ -2661,7 +2721,7 @@ def pd_unique(series) -> list:
 def polarization_top(path, label, *, least=30):
     """`(marker, toward)` the Cell polarization views open on: over all cells, the largest |mean effect| over
     the images among pairs with at least `least` scored cells and tested in the most images, a significant one
-    first when there is one image.
+    first: in the image's own test when there is one image, in the step's test across them when it made one.
     None when nothing qualifies."""
     frame = _polar_frame(path, label)
     every = frame[frame["group"].astype(str) == "all"]
@@ -2677,6 +2737,14 @@ def polarization_top(path, label, *, least=30):
         frame = hits if not hits.empty else frame
     by = frame.groupby(["marker", "toward"], sort=False)
     mean, seen = by["effect"].mean(), by["image"].nunique()
+    across = None if single else _polar_across(path, label)
+    if across and across["can_reach_alpha"]:
+        # The headline's pair: the first look at a result is never at a pair its own test leaves out.
+        kept = [k for k in mean.index
+                if (across["rows"].get((str(k[0]), str(k[1]), "all")) or {}).get("p_adjusted", 1.0) < 0.05]
+        if kept:
+            best = mean.loc[kept].abs().idxmax()
+            return str(best[0]), str(best[1])
     # As the headline: among the pairs tested in the most images (one image's 35 cells is no lead over four).
     mean = mean[seen == seen.max()]
     best = mean.abs().idxmax()
@@ -3646,7 +3714,10 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         groups = [words.get(str(g), g) for g in groups]  # "(7 dead = 0, 5 dead = 1)", not "(7 0.0, 5 1.0)"
     per = body.pop("per_group", None)
     # Marker expression comparing two values runs Expression between ROIs' test.
-    tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE") and not described
+    # Cell polarization's test across images, when the step made one.
+    tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
+              or (tool_id == "polarization" and (body.get("contract") or {}).get("p_read")
+                  and (body.get("contract") or {}).get("across"))) and not described
     body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tested,
                                        groups=groups, per_group=per, hand=drawn)
     if isinstance(body.get("enrichment"), dict):

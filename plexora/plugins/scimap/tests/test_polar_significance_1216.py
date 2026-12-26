@@ -38,7 +38,8 @@ def test_one_image_greys_by_its_own_test_on_by_default(new_scimappro):
     for view_id in ("byimage", "images"):
         view = _view(view_id)
         assert set(views.POLAR_SIGNIFICANCE) <= set(view.controls)
-        assert view.defaults["polar_significant"] is True and view.defaults["polar_pval"] == 0.05
+        opened = views.defaults(view, c)
+        assert opened["polar_significant"] is True and opened["polar_pval"] == 0.05
     kw = _view("byimage").kw(c, {"polar_image": "a", "polar_significant": True, "polar_pval": 0.01})
     assert kw["pVal"] == 0.01 and "significance" not in kw
     assert _view("byimage").kw(c, {"polar_image": "a", "polar_significant": False})["pVal"] is None

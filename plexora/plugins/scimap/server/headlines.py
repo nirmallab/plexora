@@ -913,6 +913,13 @@ def proximity(rows, kinds, *, reach="", sample_word="image", column=None) -> dic
 POLAR_UNIT = ("Tested within each image over spatial blocks of it, against a small minimum effect, not across "
               "images or patients; with several images the heatmap shows the mean and no significance. Compare "
               "groups or Mixed model on this result compares images.")
+#: The same, when the step also tested each pair across the images (3 or more).
+POLAR_UNIT_ACROSS = ("A square is the mean over images, and its p tests that mean across {units} (signed-rank, "
+                     "corrected over every pair). Each image also has its own test, over spatial blocks of its "
+                     "cells: By image and One image show it. Compare groups tests a difference between groups.")
+#: How many of a marker's pairs must pass, and what share of all it was tested toward must lean the same way, for
+#: the marker to be said to point the same way whatever it is asked about.
+POLAR_ALIKE_LEAST, POLAR_ALIKE_SHARE = 3, 0.85
 #: What the arrows' colour is: the per-cell number the test averages.
 POLAR_COLOR_NOTE = ("An arrow's colour is the cosine of the cell's cleaned vector to its neighbors that carry the "
                     "pair's other marker or cell type: the per-cell number the test averages, not a test of one "
@@ -927,15 +934,47 @@ def _polar_pair(r, toward_column, group_column) -> str:
     return f"{r['marker']}{within}", toward
 
 
+def polar_alike(across, *, toward_column=None, group_column=None) -> dict | None:
+    """The markers that point one way whatever they are asked about, as one note: several of a marker's pairs pass
+    and nearly all lean alike, as an epithelial marker does at the edge of its nest. That is where the cell's
+    marker sits, not a choice of partner. None without any."""
+    if not across or not across.get("can_reach_alpha"):
+        return None
+    rows = {}
+    for (marker, toward, group), r in (across.get("rows") or {}).items():
+        if _finite(r.get("effect")) is not None:
+            rows.setdefault((marker, group), []).append((toward, r["effect"], r["p_adjusted"] < ALPHA))
+    found = []
+    for (marker, group), seen in rows.items():
+        hits = [(t, e) for t, e, passed in seen if passed]
+        for sign, way in ((1, "toward"), (-1, "away from")):
+            same = sum(1 for _, e, _ in seen if e * sign > 0)
+            if len(hits) >= POLAR_ALIKE_LEAST and all(e * sign > 0 for _, e in hits) \
+                    and same / len(seen) >= POLAR_ALIKE_SHARE:
+                who, _ = _polar_pair({"marker": marker, "toward": hits[0][0], "group": group}, toward_column,
+                                     group_column)
+                found.append((len(hits), f"{who} points {way} {same} of the {len(seen)} it was tested on"))
+    if not found:
+        return None
+    found.sort(key=lambda f: -f[0])
+    named = "; ".join(said for _, said in found[:3])
+    more = f"; and {len(found) - 3} more like it" if len(found) > 3 else ""
+    return {"text": f"The same way whatever the neighbor: {named}{more}. That is where the marker sits in its cells, "
+                    "such as the edge of a nest, not a choice of partner.", "kind": "warning"}
+
+
 def polarization(rows, *, images=1, blocks=0, toward_column=None, group_column=None, shared=(), tested=0,
-                 untested=None) -> dict:
+                 untested=None, across=None) -> dict:
     """Cell polarization (`sp.spatialPolarization`): the marker, what it points toward and the cells read, with
     the largest effect, toward or away. On one image its adjusted p is read (blocks of the image are the unit);
     over several images the mean effect is named and no p, as SCIMAP Pro's heatmap. `rows`: `[{marker, toward,
     group, effect, padj, cells}]` already averaged over images when there are several; `tested`: the rows SCIMAP
-    Pro tested; `untested`: why the others were not (its `_params` reasons)."""
+    Pro tested; `untested`: why the others were not (its `_params` reasons); `across`: the step's test across
+    the images, whose adjusted p each row carries as `p_adjusted`: the lead is then a pair that passes it."""
     usable = [r for r in rows if _finite(r.get("effect")) is not None]
-    notes = [{"text": POLAR_UNIT, "kind": "caveat"}]
+    tested_across = bool(across and across.get("n_tested"))
+    units = f"{int(across['n'])} {plural(int(across['n']), across['unit'])}" if tested_across else ""
+    notes = [{"text": POLAR_UNIT_ACROSS.format(units=units) if tested_across else POLAR_UNIT, "kind": "caveat"}]
     if shared:
         notes.append({"text": "The cells of " + _and(list(shared)) + " share one direction (a mask-to-image "
                       "shift or a stain gradient does this). The test removes each spatial block's mean "
@@ -957,6 +996,11 @@ def polarization(rows, *, images=1, blocks=0, toward_column=None, group_column=N
         # dozen cells, is no "mean over 4 images" (owner 2026-12-16, Ly6G toward ly6g-cells in 1 of 4).
         most = max(int(r.get("images") or images) for r in usable)
         usable = [r for r in usable if int(r.get("images") or images) == most]
+    reach = bool(tested_across and across.get("can_reach_alpha"))
+    if reach:
+        # A pair that passes across the images leads, whichever images tested it: its own n is in the p.
+        hits = [r for r in rows if _finite(r.get("effect")) is not None
+                and _finite(r.get("p_adjusted")) is not None and r["p_adjusted"] < ALPHA]
     lead = max(hits or usable, key=lambda r: abs(r["effect"]))
     way = "toward" if lead["effect"] > 0 else "away from"
     who, toward = _polar_pair(lead, toward_column, group_column)
@@ -981,6 +1025,29 @@ def polarization(rows, *, images=1, blocks=0, toward_column=None, group_column=N
                  if passed is not None and seen > 1 else
                  (f"; adjusted p {'below' if passed else 'not below'} {ALPHA:g}" if passed is not None else ""))
         contract.update(images_tested=seen, images_passed=passed)
+        if tested_across:
+            total = int(across["n_tested"])
+            passing = sum(1 for r in across["rows"].values() if r["p_adjusted"] < ALPHA) if reach else 0
+            contract.update(p_read=reach, test="signed-rank across images", significant=passing,
+                            across={"n": across["n"], "unit": across["unit"], "tested": total})
+            n = int(lead.get("n_replicates") or across["n"])
+            if reach and hits:
+                rest = (f" (mean score {lead['effect']:+.3f} {over}; adjusted p {p_text(lead['p_adjusted'])} across "
+                        f"{n} {plural(n, across['unit'])}). {passing} of {total:,} tested pairs "
+                        f"{plural(passing, 'passes', 'pass')} an adjusted p below {ALPHA:g}.")
+            elif reach and passing:
+                rest = (f" (mean score {lead['effect']:+.3f} {over}), but over all cells no pair passes across "
+                        f"{units}. {passing} within one cell type {plural(passing, 'does', 'do')}: By cell type "
+                        "shows them.")
+            elif reach:
+                rest = (f" (mean score {lead['effect']:+.3f} {over}), but none of {total:,} tested pairs passes an "
+                        f"adjusted p below {ALPHA:g} across {units}; that does not show the cells point nowhere.")
+            else:
+                floor = across.get("min_p")
+                rest = (f" (mean score {lead['effect']:+.3f} {over}). Across {units} the test cannot reach "
+                        f"p < {ALPHA:g}" + (f" (smallest possible p {floor:.3g})" if floor is not None else "")
+                        + ": this describes the images.")
+            return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
         rest = (f" (mean score {lead['effect']:+.3f} {over}{way_p}). Each image is tested on its own; "
                 "open One image for its p-values.")
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
@@ -2244,7 +2311,7 @@ __all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "I
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "step_words", "survival", "survival_groups",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
-           "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "polarization", "polarization_measured", "POLAR_UNIT",
+           "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "polarization", "polarization_measured", "POLAR_UNIT", "POLAR_UNIT_ACROSS", "polar_alike",
            "POLAR_COLOR_NOTE", "polar_interface", "aggregates",
            "hotspots", "gradient_rank", "gradients", "boundary", "mixed_model", "fold_change", "MIXED_FITTED",
            "DISTANCE_MIN_CELLS", "sparse_targets_note"]

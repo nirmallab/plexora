@@ -1638,6 +1638,11 @@ def _proximity(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+#: What a red square could mean, on a polarization heatmap of every pair.
+POLAR_COULD = ("Could mean a marker gathered on the side facing a neighbor, as at a synapse. A whole row one way is "
+               "where the marker sits, such as the edge of a nest.")
+
+
 def _polarization(tool_id, view_id, body, opts, entry, mode):
     """Cell polarization: the pair with the largest effect and what it rests on; measured only, how many cells
     carry a vector. The arrows' colour is said apart from the tested effect."""
@@ -1651,6 +1656,8 @@ def _polarization(tool_id, view_id, body, opts, entry, mode):
                                tip="Cells too dim, crowded by a bright neighbor or on the image edge are left out."))
         caveat = _fact("Measured only: this step ran before Cell polarization tested marker pairs; run it again.")
         return _fit(facts, [caveat], None)
+    from plexora.plugins.scimap.server import headlines
+
     contract = body.get("contract") or {}
     marker = opts.get("polar_marker") or contract.get("marker")
     toward_column = body.get("toward_column")
@@ -1658,6 +1665,52 @@ def _polarization(tool_id, view_id, body, opts, entry, mode):
     pairs = [p for p in body.get("pairs") or [] if p.get("marker") == marker and _finite(p.get("effect")) is not None]
     many = int(contract.get("n_images") or 1) > 1
     hi = None
+    across = contract.get("across") or {}
+    if many and across.get("n") and view_id in ("matrix", "groups"):
+        # What passed the test across the images, not the largest of what did not.
+        passes = [p for p in body.get("passes") or [] if (p.get("group") == "all") == (view_id == "matrix")
+                  and (view_id == "matrix" or p.get("marker") == marker)]
+        group_column = body.get("group_column")
+        for way, sign in (("toward", 1), ("away from", -1)):
+            rows = {}
+            for p in passes:
+                if p["effect"] * sign > 0:
+                    rows.setdefault((p["marker"], p.get("group")), []).append(str(p["toward"]))
+            for (m, g), what in sorted(rows.items(), key=lambda kv: -len(kv[1]))[:2]:
+                within = f" in {headlines.feature_name(g, group_column)}" if g not in (None, "all") else ""
+                named = _and(what[:3] + ([f"{len(what) - 3} more"] if len(what) > 3 else []))
+                facts.append(_fact(f"{m}{within} points {way} " + ("" if toward_column else "the cells carrying ")
+                                   + f"{named}."))
+        n, name = int(across["n"]), str(across.get("unit") or "image")
+        if not facts:
+            what = "pair" if view_id == "matrix" else f"pair of {marker}"
+            facts.append(_fact(f"No {what} passes an adjusted p below {headlines.ALPHA:g} across {n} "
+                               f"{headlines.plural(n, name)}. The largest scores are gray."))
+        unit = _fact(f"A square is the mean over images; its p tests that mean across {n} {headlines.plural(n, name)}.")
+        return _fit(facts, [unit], _could(POLAR_COULD))
+    if many and view_id == "byimage":
+        return _fit([_fact("Each square is this image's own score, tested over spatial blocks of its cells.")], [],
+                    _could(POLAR_COULD))
+    pair = next((p for p in pairs if p.get("toward") == (opts.get("polar_toward") or contract.get("toward"))), None)
+    if many and pair and view_id in ("profile", "rose", "tissue", "overlay") \
+            and (opts.get("polar_group") or "all") == "all":
+        p, seen = _finite(pair.get("p_adjusted")), int(pair.get("images") or 0)
+        tail = f"; adjusted p {headlines.p_text(p)} across " \
+               f"{headlines.count(int(pair.get('n_replicates') or 0), str(across.get('unit') or 'image'))}" \
+            if p is not None and across.get("n") else ""
+        way = "toward" if pair["effect"] > 0 else "away from"
+        said = _fact(f"{marker} points {way} {toward(pair['toward'])} (mean score {pair['effect']:+.3f}"
+                     + (f" over {headlines.count(seen, 'image')}" if seen else "") + f"{tail}).",
+                     tip="Signed-rank of the mean score against 0, corrected over every pair tested.")
+        if view_id in ("tissue", "overlay"):
+            unit = _fact("Arrow color is the cosine to the neighbors carrying the other, the number the test averages "
+                         "per cell; one cell is not a test.")
+        elif view_id == "rose":
+            unit = _fact("0° is straight at those neighbors. The rose draws every scored cell and tests nothing.")
+        else:
+            unit = _fact("Contact fades with distance: past the touching cells the score should fall to 0.")
+        return _fit([said], [unit], _could(f"{marker} may gather on the side facing {toward(pair['toward'])}, as at a "
+                                           "synapse. Facing is not signaling.") if pair["effect"] > 0 else None)
     if pairs:
         hi = max(pairs, key=lambda p: p["effect"])
         lo = min(pairs, key=lambda p: p["effect"])
@@ -1669,10 +1722,22 @@ def _polarization(tool_id, view_id, body, opts, entry, mode):
                                    "block's mean direction and the lean every cell has toward its neighbors."))
         if lo["effect"] < 0 and lo is not hi:
             facts.append(_fact(f"It points most away from {toward(lo['toward'])} ({mean} {lo['effect']:+.3f})."))
-    unit = _fact("Each image is tested on its own, over spatial blocks of it, against a small minimum effect" +
-                 ("; across images the heatmap shows the mean and no p-value." if many else "."))
+    if many and across.get("n"):
+        n, name = int(across["n"]), str(across.get("unit") or "image")
+        p = _finite((hi or {}).get("p_adjusted"))
+        if p is not None and contract.get("p_read") and view_id not in ("images", "byimage"):
+            facts.append(_fact(f"Toward {toward(hi['toward'])}, adjusted p {headlines.p_text(p)} across "
+                               f"{int(hi.get('n_replicates') or n)} {headlines.plural(n, name)}.",
+                               tip="Signed-rank of the mean score against 0, corrected over every pair tested."))
+        unit = _fact("Each square is one image, tested over spatial blocks of its cells." if view_id in
+                     ("images", "byimage") else
+                     f"A square is the mean over images; its p tests that mean across {n} "
+                     f"{headlines.plural(n, name)}.")
+    else:
+        unit = _fact("Each image is tested on its own, over spatial blocks of it, against a small minimum effect" +
+                     ("; across images the heatmap shows the mean and no p-value." if many else "."))
     if view_id in ("tissue", "overlay"):
-        unit = _fact("Arrow colour is the cosine to the neighbors carrying the other, the number the test averages "
+        unit = _fact("Arrow color is the cosine to the neighbors carrying the other, the number the test averages "
                      "per cell; one cell is not a test.")
     could = _could(f"{marker} may gather on the side facing {toward(hi['toward'])}, as at a synapse; spill from a "
                    "bright neighbor or a stain gradient can also make arrows point one way.") \

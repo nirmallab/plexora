@@ -495,7 +495,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.compared = {"label": label, "target": k.get("target"), "reference": k.get("reference"),
                       "unit": k.get("replicateBy") or image}
     own = {label, source, image}
-    if tool_id == "interaction":
+    if tool_id in ("interaction", "polarization"):
         # The sample table's columns, one value per image (tools.image_groups).
         c.image_groups = [name for name in (display or {}).get("image_groups") or () if name in columns
                           and name not in own and 1 < len(c.categories(name)) <= IMAGE_GROUPS_MAX]
@@ -2488,6 +2488,8 @@ def _polar(kind, *, rows="marker", columns="toward", one_image=False, test=None)
     """`test`: what greys a heatmap's squares under Significant only: "own" where each square is one image (its
     own test), "across" where they average images (the step's test across them), None where nothing can."""
     def kw(c, o):
+        from plexora.plugins.scimap.server import install
+
         out = dict(kind=kind, label=c.label, group=polar_group(c, o))
         if kind == "heatmap":
             out.update(rows=rows, columns=columns, value=polar_value(c, o))
@@ -2500,6 +2502,8 @@ def _polar(kind, *, rows="marker", columns="toward", one_image=False, test=None)
             out.update(marker=polar_marker(c, o), toward=polar_toward(c, o))
         if one_image:
             out["image"] = polar_image(c, o)
+        if columns == "image" and install.has_param("pl.spatialPolarization", "groupBy"):
+            out["groupBy"] = image_group(c, o)
         return out
     return kw
 
@@ -2520,6 +2524,17 @@ def _polar_cut(c, o, test) -> dict:
     return {"pVal": None}
 
 
+def _polar_failed(c, o, own) -> str:
+    """What the title says of the squares that do not pass, where they are marked: grey with Significant only on,
+    hatched by a SCIMAP Pro that knows no grey."""
+    from plexora.plugins.scimap.server import install
+
+    if not install.has_param("pl.spatialPolarization", "significance"):
+        return "; hatched: adjusted p 0.05 or more" if own else ""
+    pval = _polar_cut(c, o, "own" if own else "across").get("pVal")
+    return "" if pval is None else f"; gray: adjusted p {pval:g} or more"
+
+
 def _toward_words(c):
     return "each cell type" if c.towards and c.towards[0] not in c.features else "the neighbors carrying each marker"
 
@@ -2535,17 +2550,19 @@ def _polar_title(what):
         value = {"excess": "share toward", "interface": "brighter at the contact"}.get(polar_value(c, o))
         said = f"{value}, {POLAR_SAID}" if value else POLAR_SAID
         if what == "matrix":
-            where = f"; the mean of {len(c.images)} images" if c.many else "; hatched: adjusted p 0.05 or more"
+            where = f"; the mean of {len(c.images)} images" if c.many else _polar_failed(c, o, True)
             return f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o)} ({said}{where})"
         if what == "byimage":
             return (f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o)} in {polar_image(c, o)} "
-                    f"({said}; hatched: adjusted p 0.05 or more)")
+                    f"({said}{_polar_failed(c, o, True)})")
         if what == "groups":
             return f"{marker} pointing toward {_toward_words(c)}, in each cell type ({said})"
         if what == "regions":
             return f"{marker} pointing toward {_toward_words(c)}, in each ROI ({said})"
         if what == "images":
-            return f"{marker} pointing toward {_toward_words(c)}{_in_cells(c, o)}, in each image ({said})"
+            by = image_group(c, o)
+            return (f"{marker} pointing toward {_toward_words(c)}{_in_cells(c, o)}, in each image"
+                    + (f", by {by}" if by else "") + f" ({said})")
         if what == "profile":
             return f"{marker} toward {toward}{_in_cells(c, o)}: the score by distance to the nearest ({c.unit})"
         return f"{marker} toward {toward}{_in_cells(c, o)}: each cell's angle to its neighbors carrying it"
@@ -2597,13 +2614,20 @@ POLAR_SEE_GROUP = {"label": "See in tissue", "view": "tissue",
                    "set": {"polar_group": "y", "polar_toward": "x"}, "pair": True}
 #: From By ROI and By image: the pair on the columns.
 POLAR_SEE_TOWARD = {"label": "See in tissue", "view": "tissue", "set": {"polar_toward": "x"}, "pair": True}
+#: From By image: the pair on the rows, the image on the columns.
+POLAR_SEE_TOWARD_ROW = {"label": "See in tissue", "view": "tissue",
+                        "set": {"polar_toward": "y", "image": "x"}, "pair": True}
+POLAR_EACH_IMAGE = {"label": "This marker in each image", "view": "images", "set": {"polar_marker": "y"}}
+#: Up to this many images, By image and One image open with the squares an image's own test leaves out in gray.
+POLAR_FEW_IMAGES = 10
 POLAR_PAIR_DEFAULTS = {"polar_marker": lambda c: c.top, "polar_toward": lambda c: c.top_toward,
                        "polar_group": POLAR_ALL}
 
 #: Significant only on a polarization heatmap of one image a square: on, at 0.05 (the image's own test is always
-#: there, as the hatching it replaces was).
+#: there, as the hatching it replaces was). Over many images, off: each holds a few cells of a pair, next to none
+#: pass alone, and the test is the one across them.
 POLAR_SIGNIFICANCE = ("polar_significant", "polar_pval")
-POLAR_SIGNIFICANCE_DEFAULTS = {"polar_significant": True, "polar_pval": P_CUT}
+POLAR_OWN_DEFAULTS = {"polar_significant": lambda c: len(c.images) <= POLAR_FEW_IMAGES, "polar_pval": P_CUT}
 
 CATALOGUE["polarization"] = (
     View("matrix", "Heatmap", "Every marker toward every neighbor", "polar_matrix", "spatialPolarization",
@@ -2611,7 +2635,7 @@ CATALOGUE["polarization"] = (
          controls=("polar_group", "polar_value") + SIGNIFICANCE,
          quick=("polar_value",), axes={"x": "toward", "y": "marker"}, when=lambda c: c.tested,
          defaults={"polar_group": POLAR_ALL, "polar_value": "effect", **SIGNIFICANCE_DEFAULTS},
-         actions=(POLAR_SEE_IN_TISSUE, POLAR_ANGLES)),
+         actions=(POLAR_SEE_IN_TISSUE, POLAR_ANGLES, POLAR_EACH_IMAGE)),
     View("groups", "By cell type", "One marker in each cell type", "polar_groups", "spatialPolarization",
          _polar("heatmap", rows="group", test="across"), _polar_title("groups"),
          controls=("polar_marker", "polar_value") + SIGNIFICANCE,
@@ -2626,16 +2650,19 @@ CATALOGUE["polarization"] = (
          defaults={"polar_marker": lambda c: c.top, "polar_group": POLAR_ALL, "polar_value": "effect"},
          actions=(POLAR_SEE_TOWARD,)),
     View("images", "By image", "One marker in each image", "polar_images", "spatialPolarization",
-         _polar("heatmap", rows="image", test="own"), _polar_title("images"),
-         controls=("polar_marker", "polar_group", "polar_value") + POLAR_SIGNIFICANCE, quick=("polar_marker",),
-         axes={"x": "toward", "y": "image"}, when=lambda c: c.tested and c.many,
-         defaults={"polar_marker": lambda c: c.top, "polar_group": POLAR_ALL, "polar_value": "effect",
-                   **POLAR_SIGNIFICANCE_DEFAULTS}),
+         _polar("heatmap", rows="toward", columns="image", test="own"), _polar_title("images"),
+         controls=("image_group", "polar_marker", "polar_group", "polar_value") + POLAR_SIGNIFICANCE,
+         quick=("polar_marker", "image_group"),
+         axes={"x": "image", "y": "toward"}, when=lambda c: c.tested and c.many,
+         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "",
+                   "polar_marker": lambda c: c.top, "polar_group": POLAR_ALL, "polar_value": "effect",
+                   **POLAR_OWN_DEFAULTS},
+         actions=(POLAR_SEE_TOWARD_ROW,)),
     View("byimage", "One image", "One image's heatmap, with its p-values", "polar_one", "spatialPolarization",
          _polar("heatmap", one_image=True, test="own"), _polar_title("byimage"),
          controls=("polar_image", "polar_group", "polar_value") + POLAR_SIGNIFICANCE, quick=("polar_image",),
          axes={"x": "toward", "y": "marker"}, when=lambda c: c.tested and (c.many or len(c.polar_images) > 1),
-         defaults={"polar_group": POLAR_ALL, "polar_value": "effect", **POLAR_SIGNIFICANCE_DEFAULTS},
+         defaults={"polar_group": POLAR_ALL, "polar_value": "effect", **POLAR_OWN_DEFAULTS},
          actions=(POLAR_SEE_IN_TISSUE,)),
     View("profile", "By distance", "One pair: the score by distance to the nearest carrier", "polar_distance",
          "spatialPolarization", _polar("distance"), _polar_title("profile"),
