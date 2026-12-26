@@ -3398,6 +3398,9 @@ window.ScimapEmbed = (function () {
             let shown = null;
             const polarRgba = this.polar ? this.polarColors(n, alpha) : null;
             if (polarRgba) {
+                // Heatmap: the measured cells larger than the rest, as a pair's are; arrows alone need no larger dots.
+                const measured = Math.max(Math.round(alpha * this.polarNum("opacity", 0.9)), Math.round(alpha * 0.5) + 1);
+                this.gl.setStyle(this.polarLayers().heat ? pairLift(polarRgba, n, measured) : { lift: 1, liftAt: 2 });
                 this.gl.setShown(null);
                 this.gl.setColors(polarRgba);
                 return;

@@ -340,3 +340,32 @@ def test_one_pair_that_does_not_pass_is_said_as_one():
 
     assert none_pass(1, "chosen pairs") == " It does not pass"
     assert none_pass(1243, "pairs") == " None of 1,243 pairs passes" and none_pass(7) == " None of 7 passes"
+
+
+def test_the_heatmap_draws_measured_cells_larger():
+    """The tissue map's Heatmap (2026-12-26): 377 measured cells among 3,556 were specks in the color of the rest."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    source = (Path(__file__).resolve().parents[1] / "static" / "scimapEmbed.js").read_text(encoding="utf-8")
+    lift = source[source.index("    function pairLift("):]
+    lift = lift[:lift.index("\n    }\n") + 7]
+    measured = source[source.index("const measured = "):].split("\n", 1)[0]
+    script = lift + """
+const out = [], alpha = 215, n = 3556;
+for (const opacity of [0.9, 0.3]) {
+    const at = { polarNum: () => opacity, run() { %s return measured; } }.run();
+    const rgba = new Uint8Array(4 * n).fill(Math.round(alpha * 0.4)), a = Math.round(alpha * opacity);
+    for (let i = 0; i < 377; i += 1) rgba[4 * i + 3] = a;
+    for (let i = 377; i < 900; i += 1) rgba[4 * i + 3] = Math.round(alpha * 0.5);
+    out.push(pairLift(rgba, n, at).lift);
+}
+console.log(JSON.stringify(out));""" % measured
+    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    high, low = json.loads(done.stdout)
+    assert 1.8 < high < 1.9 and low == 1  # fainter than the cells they point at: nothing stands out
