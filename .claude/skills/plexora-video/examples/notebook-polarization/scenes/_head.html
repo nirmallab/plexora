@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of "Cell polarization" (video 10 of the notebook series).
+       ?part=intro    one T cell, which way its PD-1 sits, and two thousand of them (a01-a08)
+       ?part=claim    what may be said (h01 h02)
+       ?part=end      the closing lines, then the logo card (z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style. The picture, the
+     outlines and the arrows are real (make_assets.py); the three small cells and the two checks are drawings. -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .pic { overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+  .pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; will-change: transform, opacity; }
+  .name { font-size: 32px; font-weight: 400; color: #eef1f4; white-space: nowrap; }
+  .sub { font-size: 24px; font-weight: 400; color: #9aa4ae; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .tag { font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 8px; white-space: nowrap; }
+  .tag.keep { color: #7fe0a6; background: rgba(46,160,100,0.18); box-shadow: inset 0 0 0 1.5px rgba(127,224,166,0.55); }
+  .tag.out { color: #ff9a80; background: rgba(232,93,63,0.18); box-shadow: inset 0 0 0 1.5px rgba(255,154,128,0.55); }
+  .head { font-size: 46px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .big { font-size: 132px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mk { font-size: 24px; font-weight: 500; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; font-weight: 500; padding: 9px 18px; border-radius: 9px; white-space: nowrap; color: #eef1f4;
+    background: rgba(255,255,255,0.09); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.22); }
+  .chip.on { color: #ffd9d9; background: rgba(255,60,60,0.20); box-shadow: inset 0 0 0 1.5px rgba(255,110,110,0.6); }
+  .chip.off { color: #8a939d; background: rgba(255,255,255,0.04); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.12); }
+  .call { font-size: 60px; font-weight: 300; letter-spacing: -0.015em; white-space: nowrap; }
+  .num { font-size: 92px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .paper { width: 680px; padding: 22px 26px; border-radius: 12px; background: rgba(17,20,25,0.94); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .paper b { display: block; font-size: 27px; font-weight: 400; line-height: 1.32; color: #eef1f4; }
+  .paper i { display: block; margin-top: 10px; font-style: normal; font-size: 22px; color: #9aa4ae; }
+  .setc { width: 500px; height: 500px; padding: 36px 40px; box-sizing: border-box; border-radius: 14px; background: rgba(17,20,25,0.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .setc h3 { margin: 0 0 28px; font-size: 46px; font-weight: 300; letter-spacing: -0.01em; }
+  .setc p { margin: 0 0 20px; font-size: 28px; line-height: 1.25; color: #dfe5ec; }
+  .setc p span { display: block; margin-top: 4px; font-size: 23px; color: #9aa4ae; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 62px; font-weight: 300; letter-spacing: -0.015em; }
+  .bar { width: 560px; height: 14px; border-radius: 7px; background: rgba(255,255,255,0.10); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; border-radius: 7px; }
+  .pct { font-size: 32px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cl { font-size: 26px; font-weight: 600; color: #fff; text-shadow: 0 0 5px #050607, 0 0 5px #050607, 0 0 3px #050607; font-variant-numeric: tabular-nums; }
+  .pt { font-size: 34px; font-weight: 300; color: #dfe5ec; white-space: nowrap; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+// the canvas draws at the page's device scale, so a DSF 3 render is as sharp as the text
+const cv = document.getElementById("cv"), DPR = window.devicePixelRatio || 1;
+cv.width = 1920 * DPR; cv.height = 1080 * DPR; cv.style.width = "1920px"; cv.style.height = "1080px";
+const cx = cv.getContext("2d"); cx.scale(DPR, DPR);
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const pic = (w, h, ...srcs) => add($(`<div class="pic" style="width:${w}px;height:${h}px">${srcs.map((s) => `<img src="${A}${s}.png">`).join("")}</div>`));
+const zoom = (el, k, i = 0) => { el.querySelectorAll("img")[i].style.transform = `scale(${k})`; };
+const T = {};
+const part = new URLSearchParams(location.search).get("part") || "intro";
+const D = window.DATA;
+
+// a canvas over the pictures (the page's own is under them)
+function over() {
+  const c = document.createElement("canvas"); c.className = "abs"; c.width = 1920 * DPR; c.height = 1080 * DPR;
+  c.style.width = "1920px"; c.style.height = "1080px"; stage.appendChild(c); const g = c.getContext("2d"); g.scale(DPR, DPR); return g;
+}
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, e) => { const p = hex(a), q = hex(b); return `#${p.map((v, i) => Math.round(L(v, q[i], e)).toString(16).padStart(2, "0")).join("")}`; };
+const line = (g, x1, y1, x2, y2, col, w, a = 1) => { if (a <= 0) return; g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.globalAlpha = 1; };
+const circle = (g, x, y, r, { fill, stroke, w = 2, a = 1 } = {}) => { if (a <= 0) return; g.globalAlpha = a; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = w; g.stroke(); } g.globalAlpha = 1; };
+const GOLD = "#e9c25a", GREY = "#9aa4ae", RED = "#ff7a66", BLUE = "#6fb0ff";

@@ -1,0 +1,27 @@
+// ================================ end ===================================
+// z01 at 0.9 (the times below are half a second less) "Trust one square, not a whole row (0.4). Check every patient (2.7). Then look inside the cell (4.2)."
+function buildEnd() {
+  T.l = ["Trust one square, not a whole row.", "Check every patient.", "Look inside the cell."].map((x) => lbl("line2", words(x)));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  t -= 0.5;   // the scene before has faded by then
+  cx.clearRect(0, 0, 1920, 1080);
+  T.l.forEach((l, i) => { put(l, 960, 420 + i * 110); rise(l, t, [0.4, 2.7, 4.2][i], 6.1 + i * 0.05); });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.8, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 7.0);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 7.7, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 7.95);
+}
+
+const B = { intro: buildIntro, claim: buildClaim, end: buildEnd }[part];
+const R = { intro, claim, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+</script>
+</body></html>
