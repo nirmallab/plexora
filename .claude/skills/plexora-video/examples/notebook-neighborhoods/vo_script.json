@@ -1,0 +1,166 @@
+[
+ [
+  "a01",
+  "Some cells sit deep inside the tumor. Some sit right at its edge. And some live out in the muscle. In this video we'll find those places, in every patient at once."
+ ],
+ [
+  "a02",
+  "Here's how it works. Take one cell, and draw a circle around it, thirty microns in every direction. Then count who's inside."
+ ],
+ [
+  "a03",
+  "This one is at the edge. So there are tumor cells in its circle, but macrophages and T cells too. Now take this one. Nearly everyone around it is tumor."
+ ],
+ [
+  "a04",
+  "Do that for every cell. Then put the cells with a similar mix around them into the same group. Each group is a neighborhood."
+ ],
+ [
+  "a05",
+  "Look at what changed. The colors used to say what a cell is. Now they say where it lives. So a tumor cell and a T cell can share a neighborhood."
+ ],
+ [
+  "a06",
+  "When would you use this? Cell–cell interaction asks about two cell types at a time. And if you already know the area you want, just draw it. This is for when you don't know the areas yet, and you want the tissue to show you."
+ ],
+ [
+  "a07",
+  "We'll use two hundred thousand cells, from thirty-three patients with colorectal cancer."
+ ],
+ [
+  "b01",
+  "Let's run it. Add Neighborhood detection, and check that it's reading your cell types."
+ ],
+ [
+  "b02",
+  "Then, how far to look. Everyone within a radius, or just the closest few. We'll take thirty microns. That's ninety-two pixels here, and the form tells you it reaches about thirty-eight cells."
+ ],
+ [
+  "b03",
+  "Now the one everybody worries about. How many neighborhoods? There's no right number. But ask for a few more than you expect. If two turn out the same, you can join them later. If one is hiding two, you can't pull it apart."
+ ],
+ [
+  "b04",
+  "I tried ten first, and the whole tumor came out as one. With twelve, it split in two. You'll see why that matters. So, twelve."
+ ],
+ [
+  "b05",
+  "Under More settings, make sure Count each says patient. Some people gave two images, and each person should count once. Now run it."
+ ],
+ [
+  "c01",
+  "Each row is a neighborhood. Each column is a cell type. Red means more of that type than in the tissue as a whole. Blue means less. The scale goes in doubles, so one is twice as much."
+ ],
+ [
+  "c02",
+  "Read along a row, and find the red. Domain eleven is blood vessels. Domain eight is muscle. Domain three is B cells."
+ ],
+ [
+  "c03",
+  "But red means more than usual. It doesn't mean most. For that, open Composition. Each bar is one neighborhood, split by who lives in it."
+ ],
+ [
+  "c04",
+  "Domain three had the reddest square of all. And B cells are only a quarter of it. They're just rare everywhere else."
+ ],
+ [
+  "c05",
+  "Now look at these two. Ten is ninety-three percent tumor. Six is mostly tumor as well, but only fifty-nine percent. So are they really different? Or did I ask for too many?"
+ ],
+ [
+  "c06",
+  "Marker heatmap is the average of each marker in each neighborhood. Be careful with it. If a marker is high, it may only be because of who lives there."
+ ],
+ [
+  "d01",
+  "So, ten and six. A chart won't settle it. Go and look. Open Image overlay, and every cell gets the color of its neighborhood. The teal is ten. And the purple, that's six, runs right along the border. It's the edge of the tumor."
+ ],
+ [
+  "d02",
+  "Most of these are the same kind of cell. What's different is who lives next door."
+ ],
+ [
+  "d03",
+  "But check another patient before you believe it. Same again. Teal in the middle, purple around it. It isn't always this neat. But when I measured it, six was closer than ten to the rest of the tissue, in all forty-three images."
+ ],
+ [
+  "d04",
+  "Voronoi gives every cell its own tile, so the areas are easier to see. Just don't read anything into a big tile. It only means there are fewer cells there."
+ ],
+ [
+  "e01",
+  "Now, the trap. Is a neighborhood in everyone, or only in someone? The table under the plot tells you. In patients is how many of them have it. Ten and six are in all thirty-three. The B cell one is in six."
+ ],
+ [
+  "e02",
+  "Now domain zero. Twenty out of thirty-three. That sounds fine. But look at Most from. More than half of its cells come from one person. So it tells you more about patient twenty-seven than about colorectal cancer."
+ ],
+ [
+  "e03",
+  "By image shows you the same thing. Each column is an image, and the brighter the square, the more of that image it fills. Domain zero is three bright columns, and not much else. Domain ten is bright in most of them."
+ ],
+ [
+  "e04",
+  "Next, press Check stability. It groups the cells again from different starting points, to see if the same neighborhoods come back. Then Overall sums it up. And look, our edge says Doubtful. It sits between two others, so many of its cells could go either way. Well, that's what an edge does. So doubtful doesn't mean wrong. It means go and look."
+ ],
+ [
+  "e05",
+  "It can't check the radius for you, though. So I ran it again at forty microns, and at twenty. At forty, eight in ten cells stayed in the same kind of neighborhood, and the edge was still there. At twenty, it was seven in ten. And the edge was gone. It got counted as tumor. So the size of the circle matters. Always say what you used."
+ ],
+ [
+  "f01",
+  "Now let's name them. Open Related. It puts the ones that look alike next to each other, and suggests which to join."
+ ],
+ [
+  "f02",
+  "But it's only a suggestion. Here it wants to join ten and six, because both are mostly tumor. We've just seen that one of them is the edge. So break that one up, and keep them apart."
+ ],
+ [
+  "f03",
+  "Then press Use these names. You get a name for each one, and you can change any of them. Six is the tumor edge."
+ ],
+ [
+  "f04",
+  "And if you give two of them the same name, they become one. Two, four, seven and nine are all T cells of some kind. So together, they're the T cell area. The original neighborhoods are kept."
+ ],
+ [
+  "g01",
+  "Now, the question most people come for. Do my groups differ? Add Compare groups. Keep Composition, and choose your named neighborhoods. We'll compare M M R, so whether the tumor can repair its DNA, and count each patient once."
+ ],
+ [
+  "g02",
+  "It compares the share of each patient's cells that live in each neighborhood. On the right, there's more in the tumors that can't repair their DNA. Open Samples to see every patient. In a typical one, the T cell area is twenty-six percent of the cells there, and twelve in the others. But the adjusted p is zero point one three. So it doesn't pass."
+ ],
+ [
+  "g03",
+  "Got three groups, or more? It's the same step. Just pick a column that has them. Here, the tumors that can repair are split by whether the cancer came back. It opens on By group, with one p for each row."
+ ],
+ [
+  "g04",
+  "And now three of them pass. The B cell area, the T cell area, and the tumor center. But that p only says the groups aren't all the same. It doesn't say which one is different. For that, go back to Samples."
+ ],
+ [
+  "g05",
+  "This is the B cell area. Every dot is a patient. When the cancer came back, there's almost none. But look at the brackets. No two groups differ on their own. And two of these groups are only five people."
+ ],
+ [
+  "g06",
+  "There's another catch. B cells often sit in small clumps, and these are small pieces of tissue. So a zero might mean there weren't any. Or it might mean the piece just missed them."
+ ],
+ [
+  "g07",
+  "Leave one out runs the comparison again, each time without one person. Here, nothing changes direction. So it doesn't hang on a single patient. But it's still a small study."
+ ],
+ [
+  "h01",
+  "So what can we say? Within thirty microns, the edge of the tumor has its own mix of cells, in all thirty-three patients. Yes. Domain zero is a normal part of this cancer. No. More than half of it is one person."
+ ],
+ [
+  "h02",
+  "Cells in the same neighborhood are working together. We don't know. They live in the same kind of place, and that's all we measured. And less B cell area when the cancer comes back? That's a lead. Test it in more patients."
+ ],
+ [
+  "z01",
+  "Look at the tissue. Count the patients. Then compare your groups."
+ ]
+]
