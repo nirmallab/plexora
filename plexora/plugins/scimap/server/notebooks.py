@@ -1222,8 +1222,11 @@ def _cell_view(cell, document, work, roles):
     lists = {f["of"] for f in tool.get("fields", [])
              if f["kind"] in ("category", "categories") and not str(f.get("of") or "@").startswith("@")}
     if lists:
+        from plexora.plugins.scimap.server import palette
+
         held = {c["name"]: c.get("categories") or () for c in work.get("columns") or []}
-        out["column_values"] = {c: [str(v) for v in held[c]]
+        # Never the cells in no patch: they are no region and no cell type.
+        out["column_values"] = {c: [str(v) for v in held[c] if str(v) != palette.NO_PATCH]
                                 for of in lists for c in out["choices"].get(of) or () if c in held}
     if cell["tool"] == "composition" and "split_by" in out["choices"]:
         # Split by never offers the step's own Cell labels column.

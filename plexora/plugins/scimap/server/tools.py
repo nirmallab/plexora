@@ -718,9 +718,8 @@ TOOLS = {
                       help="ROIs, neighborhoods or aggregates: the regions whose edges are found."),
                    _f("focus", "Edge of", "category", None, of="source", optional=True, placeholder="Every region",
                       takes=("sp.boundaryAnalysis", "focus"),
-                      help="One region, such as the tumor, against everything around it: which cell types stand at "
-                           "its edge more or less than their share of that side. Empty finds the edges between "
-                           "every two regions."),
+                      help="One region, such as the tumor: who stands at its edge, on each side. Empty finds the "
+                           "edges between every two regions."),
                    _f("labels", "Cell labels", "column", None, role="labels", optional=True,
                       help="Says which cell types sit on each interface. Automatic uses the labels this "
                            "notebook's spatial steps read, else the latest."),

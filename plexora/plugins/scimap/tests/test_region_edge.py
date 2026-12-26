@@ -271,6 +271,9 @@ def test_a_step_on_a_subset_offers_the_labels_of_a_column_made_there(monkeypatch
     step = {"id": "c", "tool": "hotspots", "params": {}, "run": None, "stale": None}
     view = notebooks._cell_view(step, {"cells": [step], "context": {}}, subset, {"patches": "aggregates", "ct": "labels"})
     assert view["column_values"]["ct"] == ["Epithelial", "B cell"]
+    step = {**step, "tool": "boundary"}
+    view = notebooks._cell_view(step, {"cells": [step], "context": {}}, subset, {"patches": "aggregates", "ct": "labels"})
+    assert view["column_values"]["patches"] == ["Epithelial", "B cell"]  # the cells in no patch are no region
 
 
 def test_a_patch_has_the_color_of_its_cell_type():
