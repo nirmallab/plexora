@@ -23,6 +23,13 @@ VALUES = {
     "hotspots": {"title": "Difference in the share of hot and cold cells", "axis": "Difference in share of cells",
                  "ends": ("less", "more"), "value": "Share of cells", "unit": "points", "one": "Hotspot",
                  "many": "shares", "parts": "{0}: {1}"},
+    "hotspots_together": {"title": "Difference in the share of cells in shared hotspots",
+                          "axis": "Difference in share of cells", "ends": ("less", "more"), "value": "Share of cells",
+                          "unit": "points", "one": "Shared hotspots", "many": "shares"},
+    "hotspots_overlap": {"title": "Difference in how often hotspots meet, against chance",
+                         "axis": "Log2 difference against chance", "ends": ("less often", "more often"),
+                         "value": "Log2 shared against chance", "zero": "chance", "unit": "times",
+                         "one": "Pair", "many": "pairs", "parts": "{0} + {1}"},
     "boundary": {"title": "Difference in how much of each region is at an edge",
                  "axis": "Difference in share of the region", "ends": ("less", "more"), "value": "Share of the region",
                  "unit": "points", "one": "Edge", "many": "edges", "parts": "{0}, edge facing {1}"},
@@ -45,8 +52,12 @@ VALUES = {
                 "ends": ("fewer", "more"), "value": "Cells per mm²", "unit": "per mm²", "one": "Cell type",
                 "many": "cell types"},
 }
+#: Results a step keeps beside its own, each with a per-image table: `{tool: {suffix: what it is called}}`.
+BEYOND = "_overlap"
+PARTS = {"hotspots": {"_together": "shared hotspots", BEYOND: "shared, against chance"}}
 #: The steps whose stored result the Statistics tools read (cell density is computed by the comparison itself).
-COMPARED = frozenset({*WORDS, *VALUES} - {"density", "boundary_edge"})
+COMPARED = frozenset({*WORDS, *VALUES} - {"density", "boundary_edge",
+                                          *(f"{t}{part}" for t, parts in PARTS.items() for part in parts)})
 #: The suffix of a distance result measured against its label shuffles (`sp.spatialDistance` with shuffles).
 CHANCE = "_chance"
 #: The suffix of a Boundaries result's second table: each cell type at one region's edge (`sp.boundaryAnalysis(focus=)`).
@@ -57,11 +68,32 @@ EVERY, EVERY_SAID = "all", "All cells"
 _IN_EVERY = re.compile(rf"{SEPARATOR}{EVERY}(?![\w-])(?! \w)")
 
 
+def step_of(document, result) -> tuple:
+    """`(cell, suffix)` of the step a result came from: its own (`""`) or one of its `PARTS`. `(None, "")` for one no
+    step of this notebook made."""
+    for cell in (document or {}).get("cells") or []:
+        label = ((cell.get("run") or {}).get("effective") or {}).get("label")
+        if label and label == result:
+            return cell, ""
+    for cell in (document or {}).get("cells") or []:
+        label = ((cell.get("run") or {}).get("effective") or {}).get("label")
+        part = next((k for k in PARTS.get(cell.get("tool"), ()) if label and f"{label}{k}" == result), None)
+        if part:
+            return cell, part
+    return None, ""
+
+
+def part_said(document, result) -> str | None:
+    """How a picker names one of a step's `PARTS`: "hotspots: shared, against chance"."""
+    cell, part = step_of(document, result)
+    return f"{cell['run']['effective']['label']}: {PARTS[cell['tool']][part]}" if part else None
+
+
 def describe(document, work, result, measured=None) -> dict:
     """`{tool, chance}` of a spatial result: the step that made it, and whether its distances are read against
     chance (the default wherever the step holds them: a plain distance falls when a kind is only more common)."""
-    tool = next((c.get("tool") for c in (document or {}).get("cells") or []
-                 if (((c.get("run") or {}).get("effective") or {}).get("label")) == result), None)
+    cell, part = step_of(document, result)
+    tool = f"{cell.get('tool')}{part}" if cell else None
     if tool is None and str(result).endswith(EDGE):
         whole = describe(document, work, str(result)[:-len(EDGE)])
         if whole["tool"] == "boundary":
@@ -96,6 +128,11 @@ def noun(pairs, many=True, markers="markers") -> str:
 def is_share(pairs) -> bool:
     """Whether one sample's value is a share of its cells, read as a percentage."""
     return (value(pairs) or {}).get("unit") == "points"
+
+
+def is_paired(pairs) -> bool:
+    """Whether each of its features is a pair of labels (which hotspots meet)."""
+    return (value(pairs) or {}).get("unit") == "times"
 
 
 def has_chance(work, result) -> bool:
@@ -197,6 +234,8 @@ def effect(size, pairs, unit="px", um_per_px=None) -> str | None:
         low, high = entry["ends"]
         if entry.get("unit") == "ratio":
             return f"{times(size)} the cells (against expected)"
+        if entry.get("unit") == "times":
+            return f"share hotspots, against chance, {times(size)} as often"
         if entry.get("unit") == "points":
             return f"{points(abs(size))} points {low if size < 0 else high}"
         if entry.get("unit"):
@@ -219,7 +258,7 @@ def interval(lo, hi, pairs, unit="px") -> str | None:
     if lo is None or hi is None:
         return None
     entry = value(pairs)
-    if entry and entry.get("unit") == "ratio":
+    if entry and entry.get("unit") in ("ratio", "times"):
         return f"{times(lo)} to {times(hi)}"
     if entry:
         return (f"{points(lo, '+')} to {points(hi, '+')} points" if entry.get("unit") == "points"

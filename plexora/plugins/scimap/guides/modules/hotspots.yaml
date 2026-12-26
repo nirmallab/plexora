@@ -1,7 +1,7 @@
 id: hotspots
 tool: hotspots
-title: Find where a type or a marker is concentrated
-summary: Where a {identity} or a {feature} is locally concentrated or sparse, with a p-value per {unit}.
+title: Find where cells or markers are concentrated
+summary: Where {identity}s or {features} are concentrated, each and together, with a p-value per {unit}.
 done_when: {cell: {tool: hotspots, is: result}}
 intro:
   what: >-
@@ -34,9 +34,10 @@ steps:
     target: {anchor: cell.field, cell: "@add", field: what}
     text:
       how: |-
-        - **Map**: a cell type of a label column (leave **Cell type** empty to map each one), or a {feature}.
+        - **Map**: {identity}s of a label column (leave them empty to map every one), or {features}. Choose several to find where they are concentrated together.
         - **Radius**: how far each {unit}'s neighborhood reaches, in {coord_unit}. It is the size of what is found: a few {units} at a small radius, regions at a large one.
       more: >-
+        **Held in place** names the {identity}s the others stay out of, such as tumor cells, when chance is measured.
         **False discovery rate**, among the form's other settings, decides how many {units} are called.
     advance: manual
   - id: run
@@ -53,7 +54,7 @@ steps:
     target: {anchor: cell.figure, cell: "@add", panel: tissue}
     text:
       look: >-
-        Hot {units} are red, cold ones blue, the rest gray. Hot and cold are relative to each {sample}:
+        Hot {units} are red, cold ones blue, the rest gray. With several chosen the map opens on all of them. Hot and cold are relative to each {sample}:
         a {sample} with no structure still gives a few calls, and neighboring {units} share neighbors,
         so the calls are not independent.
     advance: manual

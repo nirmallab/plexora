@@ -60,9 +60,9 @@ def test_only_library_tools_carry_a_card_and_the_counts_catalogue_words_it():
     assert [c["id"] for c in described if c.get("library")] == sorted(tools.LIBRARY)
     said = {"facts": {"mode": "st-bin"}, "states": {}}
     hot = next(t for c in modes.catalog(said) for t in c["tools"] if t["id"] == "hotspots")
-    assert hot["card"]["line"] == "Where a cluster or gene is concentrated or sparse."
+    assert hot["card"]["line"] == "Where clusters or genes are concentrated, each and together."
     # The table itself is never reworded.
-    assert tools.CARDS["hotspots"]["line"] == "Where a cell type or marker is concentrated or sparse."
+    assert tools.CARDS["hotspots"]["line"] == "Where cell types or markers are concentrated, each and together."
 
 
 def test_the_tool_list_no_longer_folds_advanced_and_a_link_at_its_end_opens_the_library():

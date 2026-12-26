@@ -334,8 +334,10 @@ def test_plan_4_2_every_scimappro_function_is_classified_once(registry):
     doubled = sorted({k for k in seen if seen.count(k) > 1})
     assert not doubled, doubled
     # The graph may name functions newer than the installed SCIMAP Pro, but only among those it does not offer.
+    from plexora.plugins.scimap.server import install
+
     unoffered = {k for keys in (raw.get("not_offered") or {}).values() for k in keys}
-    newer = set(seen) - set(registry)
+    newer = set(seen) - set(registry) - (set() if install.has_function(HOT_FIGURE) else {HOT_FIGURE})
     assert set(registry) <= set(seen) and newer <= unoffered, (sorted(set(registry) - set(seen)), sorted(newer))
     assert len(registry) == _expected()  # WP29 added pp.micronCoordinates; WP32 sp/pl.domainEnrichment, tl.groupDistinctness; WP33 tl.cellDensity; tl.subsetTree; tl.nameClusters; pp.detectBatchEffect; pp.cycleRetention
     for key, tool_id in (raw.get("steps") or {}).items():
@@ -439,6 +441,10 @@ IMAGE_FUNCTIONS = ("im.editMask", "im.exportMask", "im.fineTune", "im.importMask
                    "pl.segmentationPreview", "pl.spatialPolarization", "sp.spatialPolarization")
 
 
+#: Hotspots of several at once, 2026-12-26. Its views are offered only where SCIMAP Pro draws them.
+HOT_FIGURE = "pl.spatialHotspots"
+
+
 def _expected() -> int:
     """150 functions; from SCIMAP Pro 0.1.38 one fewer, where tl.autoPhenotype became sc.phenotype, and one
     more each for io.fetchExampleData and hl.toPlexora, both added with the tutorials, and for each of the image
@@ -446,4 +452,4 @@ def _expected() -> int:
     from plexora.plugins.scimap.server import install
     return (150 - bool(install.feature_one_phenotype()) + bool(install.has_function("io.fetchExampleData"))
             + bool(install.has_function("hl.toPlexora"))
-            + sum(bool(install.has_function(k)) for k in IMAGE_FUNCTIONS))
+            + sum(bool(install.has_function(k)) for k in (*IMAGE_FUNCTIONS, HOT_FIGURE)))

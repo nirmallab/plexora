@@ -1815,10 +1815,66 @@ def _aggregates(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _hot_shared(tool_id, view_id, body, shown, w):
+    """The facts of a Hotspots view about several at once: where they are hot together, and whose hotspots meet more
+    than by chance. None for a view of one of them."""
+    shared = body.get("shared") or {}
+    name = _labels_namer(tool_id, body)
+    across, members = shared.get("across") or {}, shared.get("members") or []
+    if view_id in ("tissue", "overlay") and members and shown in ("where", "together"):
+        held = shared["set"]
+        have = [r for r in held["rows"] if r["hot"]]
+        facts = [_fact(f"{_int(held['images_with'])} of {_int(held['images'])} {w['sample']}s have {w['units']} where "
+                       f"{'all' if shared['least'] == len(members) else 'at least ' + str(shared['least'])} are hot.",
+                       tip="Hot for each of them, by the weakest of their p-values.")]
+        if have:
+            top = max(have, key=lambda r: r["hot"] / max(r["cells"], 1))
+            facts.append(_fact(f"{top['image']} has the most: {_int(top['hot'])} {w['units']}.", image=top["image"]))
+        return facts, [_fact(f"Hot is relative to each {w['sample']} and to the radius: a larger one finds more "
+                             "shared places.")], _could(
+            "A shared place may be a structure they build together, or tissue that lets all of them in.")
+    if view_id not in ("overlap", "samples"):
+        return None
+    from plexora.plugins.scimap.server import headlines
+
+    pairs = [r for r in shared.get("pairs") or [] if r.get("log2") is not None]
+    if view_id == "samples" and members and len(members) > 2 and shared.get("whole"):
+        pairs = [shared["whole"], *pairs]
+    if not pairs:
+        return None
+
+    def said(r):
+        return f"{name(r['a'])} with {name(r['b'])}" if r["b"] else r["a"]
+
+    top = max(pairs, key=lambda r: r["log2"])
+    p = f", adjusted p {headlines.p_text(top['p_adjusted'])}" if top.get("p_adjusted") is not None else ""
+    facts = [_fact(f"{_cap(said(top))}: hotspots meet {headlines.times(top['log2'])} as often as by chance{p}.",
+                   tip=f"{100 * (top.get('overlap') or 0):.2g}% of {w['units']} are hot for both, "
+                       f"{100 * (top.get('expected') or 0):.2g}% by chance.")]
+    if across.get("can_reach_alpha"):
+        passing = sum(1 for r in pairs if (r.get("p_adjusted") or 1) < headlines.ALPHA and r["log2"] > 0)
+        facts.append(_fact(f"{passing} of {len(pairs)} pass across {across['n']} {across['unit']}s, each counted once.",
+                           tip=across.get("test")))
+    elif across:
+        facts.append(_fact(f"With {across['n']} {across['unit']}s the test cannot reach p below 0.05: this describes."))
+    held = shared.get("fixed")
+    caveat = _fact(f"{_and([_cap(name(f)) for f in held])} kept in place when chance was measured." if held else
+                   "Types kept out of one structure, such as tumor nests, meet more for that alone; Held in place "
+                   "leaves that out." if not shared.get("marker") else
+                   "Chance is two hotspots of these sizes placed independently.")
+    return facts, [caveat, _fact("Below chance does not show that two avoid each other: small hotspots rarely meet.")], \
+        _could("Hotspots that meet may be one niche; it does not show that the cells touch or signal.")
+
+
 def _hotspots(tool_id, view_id, body, opts, entry, mode):
     """Hotspots: where the one shown is hot and cold, in which image most, and what the calls are relative to."""
     w = _words(mode)
-    rows = _table_rows(body)
+    if body.get("shared"):
+        asked = (opts or {}).get("feature") or ("where" if body["shared"].get("members") else None)
+        several = _hot_shared(tool_id, view_id, body, asked, w)
+        if several:
+            return _fit(*several)
+    rows = [r for r in _table_rows(body) if str(r.get("feature")) in {str(n) for n in body.get("names") or ()}]
     pick = (opts or {}).get("feature") if (opts or {}).get("feature") in {str(r.get("feature")) for r in rows} \
         else None
     names = [str(n) for n in body.get("names") or []]

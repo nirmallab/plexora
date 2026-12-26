@@ -102,6 +102,9 @@ NEEDS = {
     # tl.autoPhenotype, and the classic gating engine sc.phenotype ran before is method="classic" (`graph_key`,
     # `classic_kwargs`).
     "one_phenotype": (("sc.phenotype", "method"), "Needs SCIMAP Pro 0.1.38 or newer (sc.phenotype with method)."),
+    # Several markers in one Hotspots step, where they are hot together, and whether that is more than chance.
+    "hotspots_together": (("sp.spatialHotspots", "together"),
+                          "Hotspots of several markers at once need a newer SCIMAP Pro. Choose one marker."),
     "labels": (("tl.labelCells", None), "Naming chosen cells needs a newer SCIMAP Pro (tl.labelCells)."),
     # Statistics: an outcome of three or more values pooled into two arms, and a hazard ratio per 10 points
     # of share computed by SCIMAP Pro itself (0.1.35). Without them: two-valued outcomes only, and the ratio

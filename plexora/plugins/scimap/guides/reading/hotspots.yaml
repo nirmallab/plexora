@@ -26,7 +26,8 @@ views:
     question: Where is the cell type or {feature} concentrated (hot) or sparse (cold)?
     note:
       observed: Color = each {unit}'s call against the rest of its {sample}, hot (red), cold (blue) or neither
-        (gray). Heat surface draws the score under the {units}.
+        (gray). Heat surface draws the score under the {units}. All on one map colors each {unit} by whose hotspot
+        it is in, and warm where several are hot at once.
       hypothesis: A hot area in every {sample} is a candidate structure to look at on the image.
     patterns:
     - see: A compact hot area.
@@ -41,6 +42,50 @@ views:
     cannot_conclude: That one {sample} has more than another; each is called against itself.
     mistakes: Counting hot {units} as independent findings; neighbors share neighbors.
     next: Table view for the counts per {sample}; try another radius.
+  overlap:
+    question: Whose hotspots are in the same places more often than by chance?
+    note:
+      observed: Color = how many {units} are hot for both, over how many would be by chance (log2). 0 is chance, 1 is
+        twice as often. Gray pairs do not pass the test across {sample}s.
+      hypothesis: A red block of several types is a candidate niche.
+    patterns:
+    - see: Nearly every pair is red.
+      may_mean: All of them are kept out of one structure, such as tumor nests, and share what is left.
+      or: One niche holds them all. Run again with that structure held in place to tell.
+    - see: One pair stays red with the structure held in place.
+      may_mean: The two gather in the same places.
+      or: Both follow something not mapped here.
+    cannot_conclude: That two avoid each other where it is blue; small hotspots rarely meet.
+    mistakes: Reading a shared hotspot as contact. For touching {units}, use Cell-cell interaction.
+    next: Samples view for the values behind a pair; Compare groups for a difference between patients.
+  samples:
+    question: Does it hold in most patients, or in a few?
+    note:
+      observed: Each dot = one patient (or {sample}); the large point is the median with its 95% interval. The
+        dashed line is chance.
+      hypothesis: Dots on one side of the line, in most patients, are what the test finds.
+    patterns:
+    - see: The median is above 0 and the interval clear of it.
+      may_mean: The two share places in most patients.
+      or: A structure both are kept out of does it.
+    - see: Dots on both sides.
+      may_mean: It differs between patients, or there is nothing to find.
+      or: Hotspots too few to meet; a larger radius finds more.
+    cannot_conclude: That patient groups differ; Compare groups tests that.
+    mistakes: Counting two images of one patient twice; Count each sets what counts once.
+    next: Compare groups on how often they meet, against chance.
+  byimage:
+    question: Which {sample}s have the most hot tissue?
+    note:
+      observed: Color = the share of each {sample}'s {units} called hot. The first row is the shared hotspots.
+      hypothesis: A row that is strong in one group of {sample}s is worth a comparison.
+    patterns:
+    - see: One row far above the others.
+      may_mean: That type gathers in large areas.
+      or: It is only more common; the share follows how common a type is.
+    cannot_conclude: A difference between groups; compare them with Compare groups.
+    mistakes: Reading a pale row as absence; hot is relative to each {sample}.
+    next: See the {sample} on the tissue map.
   table:
     question: How many hot and cold {units} does each {sample} have?
     patterns:

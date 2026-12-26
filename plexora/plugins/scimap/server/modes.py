@@ -137,10 +137,14 @@ TEXT = {
                               "tumor nests or lymphoid aggregates. Writes a column to group by; no test.",
                    "line": "Nests and aggregates where one {identity} dominates.",
                    "fields": {"source": {"label": "{Unit} labels"}}},
-    "hotspots": {"summary": "Where a {identity} or {feature} is concentrated or sparse, a p-value per {unit} "
-                            "(Getis-Ord, per {sample}).",
-                 "line": "Where a {identity} or {feature} is concentrated or sparse.",
-                 "fields": {"source": {"label": "{Unit} labels"}, "marker": {"label": "{Feature}"}}},
+    "hotspots": {"summary": "Where {identity}s or {features} are concentrated or sparse, each and together, a p-value "
+                            "per {unit} (Getis-Ord, per {sample}).",
+                 "line": "Where {identity}s or {features} are concentrated, each and together.",
+                 "fields": {"source": {"label": "{Unit} labels"},
+                            "celltype": {"label": "{Identity}s", "noun": "{identity}s",
+                                         "placeholder": "Every {identity}"},
+                            "marker": {"label": "{Features}", "noun": "{features}",
+                                       "placeholder": "The first {feature}"}}},
     "gradients": {"summary": "How each {feature} changes with distance from a structure, such as an ROI or a "
                              "{identity}, each {sample} on its own.",
                   "line": "How {features} change with distance from a structure.",

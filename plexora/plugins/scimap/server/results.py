@@ -2079,7 +2079,7 @@ def _result_pairs(eff, work) -> dict:
 
     read = ((eff or {}).get("display") or {}).get("result") or {}
     return {**read, "unit": views.unit_of(work or {}), "um_per_px": views._um_per_px(work),  # noqa: SLF001
-            "logged": read.get("tool") == "interaction" or bool(read.get("chance"))}
+            "logged": read.get("tool") in ("interaction", "hotspots_overlap") or bool(read.get("chance"))}
 
 
 def compare_order(path, label, *, by_p=False) -> tuple:
@@ -2863,6 +2863,62 @@ def aggregates_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
+def hotspots_shared(path, label, work, eff) -> dict | None:
+    """What a Hotspots step found about several at once, as SCIMAP Pro stored it: the places where the chosen are hot
+    together (`{label}_together`), how often each pair's hotspots meet against chance (`{label}_overlap`, a median
+    over the images), and the test of that across the replicates (`{label}_across`). None for one mapped alone or a
+    SCIMAP Pro without it."""
+    try:
+        meets = _uns_frame(path, f"{label}_overlap")
+    except KeyError:
+        return None
+    from plexora.plugins.scimap.server import lexicon
+
+    shown, k = (eff or {}).get("display") or {}, (eff or {}).get("kwargs") or {}
+    across, tests = None, None
+    try:
+        tests = _uns_frame(path, f"{label}_across")
+        params = _uns_dict(path, f"{label}_across_params")
+        unit = str(params.get("unitOfReplication") or params.get("sampleBy") or "")
+        if not unit or unit == (work or {}).get("image_column", "imageid"):
+            unit = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
+        across = {"n": int(params.get("nReplicates") or 0), "unit": unit,
+                  "column": str(params.get("unitOfReplication") or params.get("sampleBy") or ""), "min_p": _num(params.get("minP"), 4),
+                  "can_reach_alpha": bool(params.get("canReachAlpha")), "tested": True,
+                  "test": "signed-rank, each pair's log ratio against 0"}
+    except KeyError:
+        pass
+
+    def record(name, row):
+        out = {"key": str(name), "a": str(row.get("a")), "b": str(row.get("b") or ""),
+               "log2": _finite_num(row.get("log2Ratio")), "overlap": _finite_num(row.get("overlap")),
+               "expected": _finite_num(row.get("expected")), "images": _count(row.get("nImages")),
+               "above": _count(row.get("nAbove")), "p_adjusted": None, "n": None}
+        if tests is not None and name in tests.index:
+            test = tests.loc[name]
+            if str(test.get("test", "")) != "insufficient":
+                out.update(p_adjusted=_finite_num(test.get("pval_adj")), n=int(test.get("n") or 0),
+                           log2=_finite_num(test.get("median")))
+        return out
+
+    records = [record(name, row) for name, row in meets.iterrows()]
+    members = [str(n) for n in k.get("together") or ()]
+    out = {"pairs": [r for r in records if r["b"]], "across": across, "members": members,
+           "least": int(shown.get("at_least") or len(members)), "name": shown.get("together"),
+           "fixed": [str(n) for n in k.get("fixed") or ()], "marker": shown.get("what") == "marker"}
+    if members:
+        held = _uns_frame(path, f"{label}_together")
+        hot, cells = held["hot"].astype(int), held["nCells"].astype(int)
+        whole = next((r for r in records if not r["b"]), None)
+        if whole is None:
+            whole = next((r for r in out["pairs"] if {r["a"], r["b"]} == set(members)), None)
+        out.update(whole=whole, set={
+            "images": len(held), "images_with": int((hot > 0).sum()), "hot": int(hot.sum()),
+            "share": float(hot.sum() / max(int(cells.sum()), 1)),
+            "rows": [{"image": str(i), "hot": int(h), "cells": int(n)} for i, h, n in zip(held["image"], hot, cells)]})
+    return out
+
+
 def hotspots_summary(path, label, work, eff):
     """Hotspots: SCIMAP Pro's table (`uns[label]`), one row per thing mapped and image: the hot and cold cells
     after the false discovery rate within that image, and their shares."""
@@ -2879,16 +2935,22 @@ def hotspots_summary(path, label, work, eff):
              _num(100 * r["cold"] / r["cells"], 2) if r["cells"] else None, r["cells"]] for r in records]
     k = (eff or {}).get("kwargs") or {}
     marker = bool(((eff or {}).get("inputs") or {}).get("marker"))
+    shared = hotspots_shared(path, label, work, eff)
     made = headlines.hotspots(records, alpha=_finite_num(params.get("alpha")) or _finite_num(k.get("alpha")) or 0.05,
-                              reach=_reach(eff, work), marker=marker,
+                              reach=_reach(eff, work), marker=marker, shared=shared,
                               column=((eff or {}).get("inputs") or {}).get("source"),
                               sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
     columns = [{"key": "feature", "label": "Marker" if marker else "Cell type"}, {"key": "image", "label": "Image"},
                {"key": "hot", "label": "Hot cells", "num": True}, {"key": "cold", "label": "Cold cells", "num": True},
                {"key": "pct_hot", "label": "% hot", "num": True}, {"key": "pct_cold", "label": "% cold", "num": True},
                {"key": "cells", "label": "Cells", "num": True}]
-    return {**made, "names": sorted({r["feature"] for r in records}),
-            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+    if shared and shared.get("members"):
+        # The shared hotspots as rows of the same table, first.
+        rows = [[shared["name"], r["image"], r["hot"], None,
+                 _num(100 * r["hot"] / r["cells"], 2) if r["cells"] else None, None, r["cells"]]
+                for r in shared["set"]["rows"]] + rows
+    return {**made, "names": sorted({r["feature"] for r in records}), "shared": shared,
+            "experimental_unit": interaction_unit(params, (shared or {}).get("across")),
             "table": {"columns": columns, "rows": rows}}
 
 

@@ -217,6 +217,10 @@ class Ctx:
     #: Cell-cell interaction's test across images (`tl.summarizeSamples`, run after it on 3 images or more):
     #: `{key, n, unit, min_p, can_reach}`, the uns key `pl.spatialCooccurrence(significance=)` reads.
     significance: dict | None = None
+    #: Hotspots of several at once: the chosen in one name ("CD8 T cell + Macrophage"), and whether the step compared
+    #: each pair's hotspots with chance.
+    together: str | None = None
+    overlap: bool = False
     #: Batch correction: the representations before and after (`{before, after}`, obsm keys) and the batch column.
     reps: dict | None = None
     #: Compare groups and Mixed model on a spatial result: `{tool, chance}` (`resultpairs.describe`), the group the
@@ -416,6 +420,9 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         # What a Hotspots run mapped, each written as `<label>_<name>` (hot, cold or none): its map's choices.
         c.features = [str(n) for n in shown.get("names") or []]
         c.what = "expression" if shown.get("what") == "marker" else None
+        c.together = str(shown["together"]) if shown.get("together") else None
+        c.overlap = bool(shown.get("overlap"))
+        c.significance = across_test(eff, work) if c.overlap else None
         if label and work.get("path") and len(c.features) > 1:
             # The map opens on the one the headline names first, not on the first in the list.
             try:
@@ -517,7 +524,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.compared = {"label": label, "target": k.get("target"), "reference": k.get("reference"),
                       "unit": k.get("replicateBy") or image}
     own = {label, source, image}
-    if tool_id in ("distance", "interaction", "polarization", "neighborhoods", "boundary"):
+    if tool_id in ("distance", "interaction", "polarization", "neighborhoods", "boundary", "hotspots"):
         # The sample table's columns, one value per image (tools.image_groups).
         c.image_groups = [name for name in (display or {}).get("image_groups") or () if name in columns
                           and name not in own and 1 < len(c.categories(name)) <= IMAGE_GROUPS_MAX]
@@ -856,7 +863,10 @@ def controls(c: Ctx) -> dict:
         # Cell-cell interaction over many images and types: the images by a sample column, and how many pairs.
         "image_group": {"label": "Group {sample}s by", "section": "data", "type": "one",
                         "choices": [""] + c.image_groups, "labels": {"": "Nothing"}},
-        "pair_count": {"label": "Pairs", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
+        "pair_count": {"label": "Show at most", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
+                       "unit": "", "note": "By image: the ones with the most hot cells. Shared hotspots and Samples: "
+                                           "the ones furthest above chance."} if c.tool == "hotspots" else {
+                       "label": "Pairs", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
                        "unit": "", "note": (f"Of {len(c.ranked)} pairs, those furthest from chance: half "
                                             f"{'closer, half farther' if c.tool == 'distance' else 'together, half apart'}"
                                             ". From and To narrow them; the same type in both shows it beside itself.")
@@ -931,7 +941,11 @@ def controls(c: Ctx) -> dict:
         "feature": {"label": _one_said(c) if c.what in (None, "composition") else
                     {"expression": "Marker", "measure": "Measure",
                      "result": resultpairs.noun(c.pairs, many=False)}.get(c.what, "Feature"),
-                    "section": "data", "type": "one", "choices": c.features or c.kinds},
+                    "section": "data", "type": "one",
+                    "choices": ([*HOT_MAPS] if c.together else []) + (c.features or c.kinds),
+                    **({"labels": HOT_MAPS} if c.together else {})},
+        "side": {"label": "Show", "section": "statistic", "type": "segment",
+                 "choices": _seg(("hot", "Hot"), ("cold", "Cold"))},
         "group": {"label": "Group", "section": "data", "type": "one", "choices": [""] + c.groups,
                   "labels": {"": "Every group"}},
         "color": {"label": "Color by", "section": "data", "type": "one", "choices": c.colorable},
@@ -2352,12 +2366,20 @@ def overlay_spec(view: View, c: Ctx, o) -> dict:
     return out
 
 
+#: What a Hotspots map shows besides one of the mapped, by the name SCIMAP Pro ends its column with
+#: (`sp.spatialHotspots(together=)`): every one's hotspots on one map, and the places where they are hot at once.
+WHERE, TOGETHER = "where", "together"
+HOT_MAPS = {WHERE: "All on one map", TOGETHER: "Hot together"}
+
+
 def _hot_name(c, o):
-    """The cell type or marker a Hotspots map shows: the one chosen, else the one the headline names first, else
-    the first mapped."""
+    """What a Hotspots map shows: the one chosen, else all of those looked for together, else the one the headline
+    names first, else the first mapped."""
     pick = _clean(o, "feature")
-    if pick in c.features:
+    if pick in c.features or (c.together and pick in HOT_MAPS):
         return pick
+    if c.together:
+        return WHERE
     return c.top if c.top in c.features else (c.features[0] if c.features else None)
 
 
@@ -2376,12 +2398,65 @@ CATALOGUE["aggregates"] = (
          lambda c, o: c.label),
     TABLE,
 )
+def _hot_title(c, o):
+    name = _hot_name(c, o)
+    if c.together and name in HOT_MAPS:
+        return "Whose hotspot each cell is in" if name == WHERE else f"Where {c.together} are hot at once"
+    return f"Hotspots of {_label_said(c, name) or 'each'}"
+
+
+def _hot_plots(kind):
+    """Whether this step holds what `pl.spatialHotspots(kind=)` draws, and the installed SCIMAP Pro draws it."""
+    from plexora.plugins.scimap.server import install
+
+    return lambda c: (install.has_kind("pl.spatialHotspots", kind)
+                      and (c.many if kind == "images" else c.overlap and (kind == "samples" or len(c.features) > 3))
+                      and (kind != "samples" or c.significance is not None))
+
+
+#: The cell types By image opens with, and the pairs By patient does.
+HOT_ROWS, HOT_PAIRS = 20, 15
+
+
+def _hot_by_image(c, o):
+    return dict(kind="images", label=c.label, side="cold" if o.get("side") == "cold" else "hot",
+                top=pair_count(o, HOT_ROWS), groupBy=image_group(c, o))
+
+
+def _hot_overlap(c, o):
+    out = dict(kind="overlap", label=c.label, top=pair_count(o, HOT_ROWS), clusterRows=_cluster(o, "cluster") or None)
+    if c.significance and o.get("significant") and not _significant_off(c):
+        out.update(significance=c.significance["key"], pVal=p_cut(o))
+    return out
+
+
+def _hot_samples_title(c, o):
+    unit = (c.significance or {}).get("unit") or "image"
+    return f"How often hotspots meet, against chance, in each {unit}"
+
+
 CATALOGUE["hotspots"] = (
-    _map("Hot, cold and other cells, for one cell type or marker",
-         lambda c, o: f"Hotspots of {_label_said(c, _hot_name(c, o)) or 'each'}",
+    _map("Hot, cold and other cells, for one cell type or marker, or all of them on one map", _hot_title,
          lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points", "heat"),
          quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features),
          defaults={"feature": lambda c: _hot_name(c, {})}),
+    View("overlap", "Shared hotspots", "Whose hotspots meet more often than by chance", "grid", "spatialHotspots",
+         _hot_overlap, "How often hotspots meet, against chance (log2: above 0, red, more often)",
+         controls=("pair_count",) + SIGNIFICANCE + ("order",), quick=("significant",), axes=PAIR,
+         defaults={**SIGNIFICANCE_DEFAULTS, "pair_count": HOT_ROWS, "order": "cluster"}, when=_hot_plots("overlap"),
+         kind="squares"),
+    View("samples", "Samples", "Each pair in each patient or image, with the test across them", "dots", "spatialHotspots",
+         lambda c, o: dict(kind="samples", label=c.label, significance=c.significance["key"], pVal=P_CUT,
+                           top=pair_count(o, HOT_PAIRS)), _hot_samples_title,
+         controls=("pair_count",), quick=("pair_count",), defaults={"pair_count": HOT_PAIRS},
+         when=_hot_plots("samples")),
+    View("byimage", "By image", "How much of each image is hot", "grid", "spatialHotspots", _hot_by_image,
+         lambda c, o: f"Share of each image that is {'cold' if o.get('side') == 'cold' else 'hot'}"
+                      + (f", by {image_group(c, o)}" if image_group(c, o) else ""),
+         controls=("image_group", "pair_count", "side"), quick=("image_group", "side"),
+         axes={"y": "feature", "x": "image"},
+         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "", "pair_count": HOT_ROWS,
+                   "side": "hot"}, when=_hot_plots("images")),
     TABLE,
 )
 
@@ -3116,6 +3191,8 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "image_group", "pair_count",
          # Boundaries around one region.
          "edge_place", "edge_types", "edge_color",
+         # Hotspots' By image: hot or cold.
+         "side",
          # A pair on the tissue (`pair_spec`).
          "pair_from", "pair_to", "pair_density", "near",
          # Cell polarization's tissue map (`polar_spec`): the marker, what is drawn and how it is colored, and the
@@ -3324,7 +3401,7 @@ def scatter_spec(fn, kwargs, c: Ctx, o) -> dict:
     if fn == "spatialScatterPlot":
         out.update(key=embedding.SPATIAL, dims=[0, 1], image=one(kwargs.get("subset")), y_down=True, equal=True,
                    unit=c.unit, x=kwargs.get("xCoordinate"), y=kwargs.get("yCoordinate"))
-        if c.tool == "hotspots" and o.get("heat") and out["color"]:
+        if c.tool == "hotspots" and o.get("heat") and out["color"] and _hot_name(c, o) != WHERE:
             # The Gi* z score sp.spatialHotspots wrote beside each call (`<label>_<name>_z`), drawn by the page
             # as a smooth surface under the cells. No SCIMAP Pro plot draws one.
             out["heat"] = {"column": f"{out['color']}_z"}

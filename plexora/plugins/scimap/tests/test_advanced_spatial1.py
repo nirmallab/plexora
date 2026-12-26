@@ -223,6 +223,7 @@ def test_hotspots_arguments_for_a_cell_type_every_type_and_a_marker(world):
     assert (k["feature"], k["layer"], k["alpha"]) == ("KRT", "log", 0.1)
     assert [b["key"] for b in marker["before"]] == ["pp.transform"]  # logged first, never raw intensities
     assert marker["inputs"] == {"marker": "KRT"} and marker["display"] == {"what": "marker", "names": ["KRT"]}
+    assert "overlap" not in k and not marker.get("after")  # one alone has nothing to meet
     # No marker chosen: the first that is not a nuclear stain.
     assert tools.effective("hotspots", {"what": "marker"}, work, doc, "c1")["kwargs"]["feature"] == "CD3"
     with pytest.raises(ValueError, match="Treg is not a cell type of ct"):

@@ -64,7 +64,7 @@ CARDS = {
     "aggregates": {"diagram": "aggregates", "group": "Spatial",
                    "line": "Nests and aggregates where one cell type dominates."},
     "hotspots": {"diagram": "hotspots", "group": "Spatial",
-                 "line": "Where a cell type or marker is concentrated or sparse."},
+                 "line": "Where cell types or markers are concentrated, each and together."},
     "gradients": {"diagram": "gradients", "group": "Spatial",
                   "line": "How markers change with distance from a structure."},
     "boundary": {"diagram": "boundary", "group": "Spatial",
@@ -666,23 +666,38 @@ TOOLS = {
     },
     "hotspots": {
         "name": "Hotspots", "icon": "crosshair", "call": "sp.spatialHotspots", "produces": "table",
-        "summary": "Where a cell type or marker is concentrated or sparse, a p-value per cell (Getis-Ord, per "
-                    "image).",
+        "summary": "Where cell types or markers are concentrated or sparse, each and together, a p-value per cell "
+                    "(Getis-Ord, per image).",
         "fields": [_f("what", "Map", "segmented", "celltype",
-                      choices=[["celltype", "A cell type"], ["marker", "A marker"]],
+                      choices=[["celltype", "Cell types"], ["marker", "Markers"]],
                       help="Hot where it is higher than in the rest of its image, cold where lower. For patches "
                            "one cell type fills, use Cell aggregates."),
                    _f("source", "Cell labels", "column", None, role="labels", show_if={"what": "celltype"}),
-                   _f("celltype", "Cell type", "category", None, of="source", optional=True,
-                      placeholder="Every cell type", show_if={"what": "celltype"},
-                      help="Leave empty to map every cell type, each on its own."),
-                   _f("marker", "Marker", "category", None, of="@markers", show_if={"what": "marker"}),
+                   _f("celltype", "Cell types", "categories", None, of="source", optional=True, noun="cell types",
+                      counted="types", placeholder="Every cell type", show_if={"what": "celltype"},
+                      help="Choose several to find the places where they are concentrated together. Empty maps "
+                           "every one, each on its own."),
+                   _f("marker", "Markers", "categories", None, of="@markers", noun="markers",
+                      counted="markers", placeholder="The first marker", show_if={"what": "marker"},
+                      help="Choose several to find the places where they are high together."),
+                   _f("at_least", "Hot at once", "number", None, min=2, max=40, step=1, optional=True,
+                      placeholder="All", takes=("sp.spatialHotspots", "together"), show_if_several=True,
+                      help="How many of the chosen must be concentrated in the same place. Empty is all of them."),
+                   _f("fixed", "Held in place", "categories", None, of="source", optional=True, noun="cell types",
+                      placeholder="None", takes=("sp.spatialHotspots", "fixed"), show_if={"what": "celltype"},
+                      help="The cell types the others stay out of, such as tumor cells. Types kept out of the same "
+                           "structure share what is left; holding it in place keeps that out of the comparison with "
+                           "chance."),
                    _f("radius", "Radius", "number", 30, min=1, max=1000, step=1, unit="px",
                       help="How far around each cell its neighborhood reaches: the size of what it finds."),
                    _f("alpha", "False discovery rate", "number", 0.05, min=0.001, max=0.5, step=0.01,
                       group="advanced",
                       help="The expected share of false calls among the hot and cold cells, within each image. "
                            "Higher calls more."),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      group="advanced", takes=("sp.spatialHotspots", "together"),
+                      help="What counts once when shared hotspots are tested across the images. Choose the patient "
+                           "when one has several."),
                    _f("label", "Result name", "label", None)],
     },
     "gradients": {
@@ -908,8 +923,8 @@ CHOICE_HELP = {
                                        "name": "ROI name: each named ROI (Zone A, Zone B) compared on its own."},
     ("region_expression", "by_name"): {"category": "Category: the ROIs of one category (Imported) pooled.",
                                        "name": "ROI name: each named ROI (Zone A, Zone B) compared on its own."},
-    ("hotspots", "what"): {"celltype": "A cell type: where it is more common than in the rest of its image.",
-                           "marker": "A marker: where it is brighter than in the rest of its image."},
+    ("hotspots", "what"): {"celltype": "Cell types: where each is more common than in the rest of its image.",
+                           "marker": "Markers: where each is brighter than in the rest of its image."},
     ("polarization", "toward"): {"markers": "Markers: toward the neighbors that carry each other marker.",
                                  "types": "Cell types: toward the neighbors of each cell type of Cell labels."},
     ("polarization", "neighbors"): {"radius": "Within radius: every cell within Radius is a neighbor.",
@@ -1700,6 +1715,11 @@ def column_roles(document, work) -> dict:
                 # Boundaries around one region: who stands at its edge, before how much of it is edge.
                 roles[f"{column}{resultpairs.EDGE}"] = "result"
             roles[f"{RESULT}{column}" if column in present else column] = "result"
+            for part in resultpairs.PARTS.get(cell["tool"], ()):
+                # Hotspots: its shared hotspots and how far beyond chance they meet are tables of their own.
+                name = f"{column}{part}"
+                if f"{name}_samples" in uns:
+                    roles[f"{RESULT}{name}" if name in present else name] = "result"
         if produces == "same":
             produces = roles.get((eff.get("inputs") or {}).get("source"))
         if produces in ("clusters", "neighborhoods", "aggregates", "flags"):
@@ -1743,7 +1763,7 @@ def column_roles(document, work) -> dict:
         elif cell["tool"] == "hotspots" and column:
             # Each mapped thing's hot / cold / none calls (`<label>_<name>`): read on the tissue map.
             for name in present:
-                if name.startswith(f"{column}_"):
+                if name.startswith(f"{column}_") and roles.get(name) != "result":
                     roles[name] = "details"
         elif produces == "boundary" and column:
             # Interface or interior, per cell: a partition of the tissue, so it is offered where ROIs are
@@ -2115,13 +2135,16 @@ def _abbrev(field) -> str:
     return field.get("short") or "".join(w[0] for w in str(field["name"]).split("_") if w)
 
 
-def _list_word(values) -> str:
+def _list_word(values, counted=None) -> str:
+    """`counted`: the word a list of three or more is counted in ("3types_65d"), for a step with other long settings."""
     words = [w for w in (_word(v, 12) for v in values or ()) if w]
     if len(words) <= 2:
         return "_".join(words)
     import hashlib
 
     digest = hashlib.sha1("|".join(sorted(str(v) for v in values)).encode()).hexdigest()[:3]
+    if counted:
+        return f"{len(words)}{counted}_{digest}"
     return f"{words[0]}_{words[1]}_{len(words) - 2}more_{digest}"
 
 
@@ -2129,6 +2152,12 @@ def _taken(field) -> bool:
     """Whether the installed SCIMAP Pro takes the argument a field sets (`takes`: the call and the argument). A
     field without it would be on the form and do nothing (SCIMAP Pro 0.1.47, 2026-12-26)."""
     return not field.get("takes") or install_has(*field["takes"])
+
+
+def several(p) -> list:
+    """What a Hotspots step was asked to map, by name (a step made before 2026-12-26 kept one name, not a list)."""
+    chosen = p.get("marker" if p.get("what") == "marker" else "celltype")
+    return [chosen] if isinstance(chosen, str) and chosen else list(chosen or ())
 
 
 def _shows(field, p, fields, work) -> bool:
@@ -2146,6 +2175,8 @@ def _shows(field, p, fields, work) -> bool:
         held = [str(k) for k in (work or {}).get("uns") or [] if str(k).endswith(f"{resultpairs.CHANCE}_samples")]
         if not (resultpairs.has_chance(work, chosen) if chosen else held):
             return False
+    if field.get("show_if_several") and len(several(p)) < 2:
+        return False
     if field.get("show_if_pairs") and not install_has("tl.compareGroups", "features"):
         return False
     only = field.get("only")
@@ -2191,7 +2222,7 @@ def _field_word(field, value, advanced) -> str:
     if kind in ("categories", "markers", "columns"):
         if not value:
             return ""
-        return _list_word(value if isinstance(value, (list, tuple)) else [value])
+        return _list_word(value if isinstance(value, (list, tuple)) else [value], field.get("counted"))
     if kind == "representation":
         # A corrected input names the result (`leiden_r0p6_harmony_imageid`); the marker values add nothing,
         # so a step that never used a correction keeps its name.
@@ -3533,6 +3564,11 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             if not (reference or pair or strata) and tests_pairs(tally):
                 # No baseline and three or more groups: which of them differ, beside whether they do.
                 kwargs["pairwise"] = True
+            if what == "result" and tally and not pair:
+                # A spatial result holds measured values, so every feature is ranked. Left to choose, SCIMAP Pro reads
+                # one with two different values (0 in all images but one) as a yes or no, and its odds ratio would
+                # stand among differences in share.
+                kwargs["method"] = "mannwhitney" if reference or len(tally) == 2 else "kruskal"
             display = {"what": what, "groups": tally, **read}
             left_out = leave_one_out(label, sum(tally.values()),
                                      (len(chosen) if chosen else compared(what, values, inputs, document, work))
@@ -3728,6 +3764,20 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "hotspots":
         kwargs, made, inputs, display = _hotspots(p, work, source, label, space, xy, inputs)
         before += made
+        if kwargs.get("overlap") and len((work or {}).get("images") or []) >= ACROSS_MIN:
+            from plexora.plugins.scimap.server import install
+
+            if install.has_function("tl.summarizeSamples"):
+                # As Cell-cell interaction: how far beyond chance each pair's hotspots meet in each image, against 0,
+                # each replicate counted once.
+                replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+                across = f"{label}_across"
+                after.append({"key": "tl.summarizeSamples", "label": across, "unit": True,
+                              "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                              "kwargs": {"values": f"{label}{resultpairs.BEYOND}", "nullValue": 0.0,
+                                         "replicateBy": replicate, "label": across, "recompute": True}})
+                inputs["replicate"] = replicate
+                across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "gradients":
         kwargs, made, display = _gradients(p, work, document, roles, source, label, image, xy, inputs)
         before += made
@@ -4526,9 +4576,8 @@ def tests_pairs(tally) -> bool:
 
 def result_kinds(document, result) -> str | None:
     """The label column a spatial result's pairs are values of: the one its step read."""
-    return next((((c["run"].get("effective") or {}).get("inputs") or {}).get("source")
-                 for c in (document or {}).get("cells") or []
-                 if ((c.get("run") or {}).get("effective") or {}).get("label") == result), None)
+    cell, _part = resultpairs.step_of(document, result)
+    return ((cell["run"].get("effective") or {}).get("inputs") or {}).get("source") if cell else None
 
 
 def polar_sides(document, result) -> dict | None:
@@ -5171,20 +5220,57 @@ def _hotspots(p, work, source, label, image, xy, inputs):
         raise ValueError("The false discovery rate is a share between 0 and 1, such as 0.05.")
     common = {"method": "getisOrd", "graphMethod": "radius", "radius": float(p.get("radius", 30)),
               "alpha": alpha, "imageId": image, "label": label, **xy}
+    shares = install_has("sp.spatialHotspots", "together")
     if p.get("what") == "marker":
         every = [str(m) for m in work.get("markers") or []]
         plain = [m for m in every if not is_stain(m, work)] or every
-        marker = str(p.get("marker") or "").strip() or (plain[0] if plain else "")
-        if marker not in every:
-            raise ValueError(f"{marker} is not a marker of this data." if marker else "This data has no markers.")
+        markers = list(dict.fromkeys(str(m).strip() for m in several(p))) or plain[:1]
+        gone_ = [m for m in markers if m not in every]
+        if gone_ or not markers:
+            raise ValueError(f"{gone_[0]} is not a marker of this data." if gone_ else "This data has no markers.")
+        if len(markers) > 1 and not shares:
+            from plexora.plugins.scimap.server import install
+
+            raise ValueError(install.why_not("hotspots_together"))
         # Logged values, never raw intensities or counts (the matrix every expression step reads).
         matrix, made = matrix_for(work, None, takes_log=False)
-        return ({"feature": marker, "layer": matrix["layer"], **common}, made, {"marker": marker},
-                {"what": "marker", "names": [marker]})
-    picked = _values_of(source, p.get("celltype"), work, "a cell type")
+        together, shown = _hot_together(p, markers, markers, source, work)
+        return ({"feature": markers if len(markers) > 1 else markers[0], "layer": matrix["layer"], **common,
+                 **together}, made, {"marker": markers if len(markers) > 1 else markers[0]},
+                {"what": "marker", "names": markers, **shown})
+    picked = _values_of(source, several(p), work, "a cell type")
     names = picked or list(_category_info(work).get(source) or [])
-    kwargs = {"feature": source, **({"values": picked} if picked else {}), **common}
-    return kwargs, [], inputs, {"what": "celltype", "names": names}
+    together, shown = _hot_together(p, picked, names, source, work) if shares else ({}, {})
+    kwargs = {"feature": source, **({"values": picked} if picked else {}), **common, **together}
+    return kwargs, [], inputs, {"what": "celltype", "names": names, **shown}
+
+
+def _hot_together(p, picked, names, source, work):
+    """The part of a Hotspots call about several at once: `(kwargs, display)`. The chosen are looked for together;
+    every pair of the mapped is compared with chance, the held-in-place cell types not slid."""
+    if len(names) < 2:
+        return {}, {}
+    kwargs = {"overlap": True}
+    fixed = _values_of(source, p.get("fixed"), work, "a cell type") if p.get("what") != "marker" else []
+    if len(picked) > 1:
+        try:
+            least = int(p.get("at_least") or len(picked))
+        except (TypeError, ValueError):
+            least = len(picked)
+        if not 2 <= least <= len(picked):
+            raise ValueError(f"Hot at once is a number from 2 to {len(picked)}, the {len(picked)} chosen.")
+        both = [n for n in fixed if n in picked]
+        if both:
+            raise ValueError(f"{_and(both)} cannot be both looked for and held in place.")
+        joined = " + ".join(picked)
+        kwargs.update(together=list(picked), **({"atLeast": least} if least < len(picked) else {}))
+        display = {"together": joined if least == len(picked) else f"{least} of {joined}", "at_least": least}
+    else:
+        display = {}
+    if fixed:
+        kwargs["fixed"] = fixed
+        display["fixed"] = fixed
+    return kwargs, {**display, "overlap": True}
 
 
 def _cell_types(p, roles, document, prefer=None):
@@ -5705,10 +5791,15 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += [f"From {k.get('phenotype')}", f"Purity {k.get('purity')}%", _radius_chip(k, work), "No test"]
     elif tool_id == "hotspots":
         marker = (eff.get("inputs") or {}).get("marker")
-        values = k.get("values") or ()
-        out += [marker or (f"{', '.join(values)} of {k.get('feature')}" if values else
-                           f"Every type of {k.get('feature')}"),
+        values, shown = k.get("values") or (), eff.get("display") or {}
+        out += [", ".join([marker] if isinstance(marker, str) else marker) if marker else
+                (f"{', '.join(values)} of {k.get('feature')}" if values else f"Every type of {k.get('feature')}"),
                 "Getis-Ord", _radius_chip(k, work), f"False discovery rate {float(k.get('alpha') or 0.05):g} per image"]
+        if shown.get("together"):
+            least, n = int(shown.get("at_least") or 0), len(k.get("together") or ())
+            out.append("All at once" if least == n else f"At least {least} at once")
+        if k.get("overlap"):
+            out.append("Against chance" + (f", {', '.join(k['fixed'])} held in place" if k.get("fixed") else ""))
     elif tool_id == "gradients":
         unit = _run_unit(k, work)
         n = len(k.get("features") or ())

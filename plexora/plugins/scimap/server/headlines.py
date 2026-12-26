@@ -474,7 +474,14 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     absent = [str(r.get("feature")) for r in rows if floored(r)]
     if absent:
         contract["no_fold"] = absent
-    if not ranked or (_finite(ranked[0].get("effect")) is None and floored(ranked[0]) not in ("reference", "group")):
+    nowhere = (pairs or {}).get("tool") == "hotspots_together" and rows and not any(
+        _finite(v) for r in rows for k, v in r.items() if k == "effect" or str(k).startswith("mean_"))
+    if nowhere or not ranked or (_finite(ranked[0].get("effect")) is None
+                                 and floored(ranked[0]) not in ("reference", "group")):
+        if nowhere:
+            # Every share is 0: the chosen are hot at once in nobody.
+            return {"headline": {"strong": f"No {one} has a shared hotspot", "rest": ", so there is nothing to compare."},
+                    "contract": contract}
         return {"headline": {"strong": f"No effect measured for {len(rows)} {noun}",
                              "rest": "." + (" " + g["note"] if g["note"] else "")}, "contract": contract}
     lead = ranked[0]
@@ -660,7 +667,8 @@ def _tested_noun(what, pairs=None) -> str:
 
 
 #: A pair's value above the other outcome's, as a sentence says it: "farther in responders".
-_PAIR_MORE = {"distance": "farther apart", "interaction": "neighbors more often"}
+_PAIR_MORE = {"distance": "farther apart", "interaction": "neighbors more often",
+              "hotspots_overlap": "share hotspots more often"}
 
 
 def association(rows, params, *, column=None, what="composition", pairs=None, hand=False, sample_word="sample") -> dict:
@@ -1226,10 +1234,91 @@ def hotspot_rank(rows) -> list:
                                                  -kv[1]["cold"]))
 
 
-def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image", column=None) -> dict:
+def _meet_words(row, across) -> str:
+    """How often hotspots meet against chance, and what the test across the replicates says of it."""
+    often = f"{times(row['log2'])} as often as by chance"
+    if across is None or row.get("p_adjusted") is None:
+        return often
+    return f"{often} (adjusted p {p_text(row['p_adjusted'])})"
+
+
+def _shared_said(shared, named, sample_word) -> tuple:
+    """`(strong, rest, notes, contract)` of the part of a Hotspots headline about several at once.
+    `shared`: `results.hotspots_shared`."""
+    across, whole, pairs = shared.get("across"), shared.get("whole"), shared.get("pairs") or []
+    tested = across is not None and across.get("can_reach_alpha")
+    over = (f" across {across['n']} {plural(across['n'], across['unit'])}" if across else "")
+    more = [r for r in pairs if r.get("log2") is not None and r["log2"] > 0
+            and (not tested or (r.get("p_adjusted") is not None and r["p_adjusted"] < ALPHA))]
+    more.sort(key=lambda r: -r["log2"])
+    readable = [r for r in more if not {str(r["a"]).lower(), str(r["b"]).lower()} & NOT_A_TYPE] or more
+    contract = {"across_images": across, "pairs": len(pairs), "pairs_more": len(more) if tested else None,
+                "p_read": bool(tested)}
+    strong, rest = None, ""
+    least, members = shared.get("least"), shared.get("members") or []
+    if members:
+        held = shared["set"]
+        names = _and([named(m) for m in members])
+        what = names if least == len(members) else f"at least {least} of {names}"
+        contract.update(together=shared["name"], together_images=held["images_with"],
+                        together_share=held["share"], together_log2=(whole or {}).get("log2"),
+                        together_p=(whole or {}).get("p_adjusted"))
+        n = held["images"]
+        if held["images_with"]:
+            where = (f" in {held['images_with']} of {count(n, sample_word)}" if n > 1 else "")
+            strong = _capital(f"{what} are concentrated together{where}")
+            rest = f", {_share(held['share'])} of cells."
+        else:
+            strong = f"No place where {what} are concentrated together"
+            rest = "."
+        if whole and whole.get("log2") is not None:
+            passes = tested and whole.get("p_adjusted") is not None and whole["p_adjusted"] < ALPHA
+            if passes and whole["log2"] > 0:
+                rest += f" Their hotspots meet {_meet_words(whole, across)}{over}."
+            elif tested and whole.get("p_adjusted") is not None:
+                rest += (f" No sign that their hotspots meet more often than by chance{over} "
+                         f"(adjusted p {p_text(whole['p_adjusted'])}).")
+        if len(members) > 2 and tested:
+            two = readable[:2]
+            rest += (" Of the pairs, " + _and([f"{named(r['a'])} with {named(r['b'])}" for r in two])
+                     + f" {plural(len(two), 'does', 'do')}: "
+                     + _and([_meet_words(r, across) for r in two]) + "." if two and not (
+                         whole and whole.get("p_adjusted") is not None and whole["p_adjusted"] < ALPHA
+                         and whole["log2"] > 0) else "")
+    elif tested and pairs:
+        rest = (f" Hotspots meet more often than by chance in {len(more)} of {count(len(pairs), 'pair')}{over}"
+                + (f", most {named(readable[0]['a'])} with {named(readable[0]['b'])} ({times(readable[0]['log2'])})"
+                   if readable else "") + ".")
+    notes = []
+    if members:
+        notes.append("Together: a cell counts when it is hot for " + (
+            "every one" if least == len(members) else f"at least {least}")
+            + ", by the weakest of their p-values, with the same false discovery rate. All on one map marks cells hot "
+              "for each on its own, which are more.")
+    if pairs:
+        notes.append(("Chance: each map slid over the others inside its image, so hotspots keep their size and the "
+                      "types still compete for room" if not shared.get("marker") else
+                      "Chance: hotspots of these sizes placed independently")
+                     + f"; one value per {sample_word}, tested{over}." if across else
+                     f"Against chance is one value per {sample_word}; a test needs 3 or more.")
+        if across and not tested:
+            floor = across.get("min_p")
+            notes.append(f"With {across['n']} {plural(across['n'], across['unit'])} the test cannot reach "
+                         f"p < {ALPHA:g}" + (f" (smallest possible p {floor:.3g})" if floor is not None else "")
+                         + ": this describes them.")
+        if not shared.get("marker"):
+            notes.append(f"{_and([named(f) for f in shared['fixed']])} kept in place when chance was measured."
+                         if shared.get("fixed") else
+                         "Types kept out of one structure, such as tumor nests, share what is left and meet more for "
+                         "that alone: set Held in place to leave that out.")
+    return strong, rest, notes, contract
+
+
+def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image", column=None, shared=None) -> dict:
     """Hotspots: the cell type or marker most often called hot (Getis-Ord, each cell against the rest of its
     own image, the false discovery rate applied per image), its hot and cold cells, and the next ones.
-    `rows`: `[{feature, image, hot, cold, cells}]`."""
+    `rows`: `[{feature, image, hot, cold, cells}]`. `shared` (`results.hotspots_shared`): where several are hot at
+    once and whether their hotspots meet more than by chance; several looked for together lead the line."""
     ranked = hotspot_rank(rows)
     # In the rows' own order (the contract's names), not the ranking's.
     pooled = {name: dict(ranked)[name] for name in dict.fromkeys(str(r["feature"]) for r in rows)}
@@ -1251,6 +1340,13 @@ def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image", 
     def named(feature):
         return str(feature) if marker else feature_name(feature, column)
 
+    said = None
+    if shared:
+        strong, said, more_notes, extra = _shared_said(shared, named, sample_word)
+        contract.update(extra)
+        out_notes += [{"text": t, "kind": "caveat"} for t in more_notes]
+        if strong:
+            return {"headline": {"strong": strong, "rest": said}, "contract": contract, "notes": out_notes}
     name, lead = ranked[0]
     share = f" ({_share(lead['hot'] / lead['cells'])})" if lead["cells"] else ""
     strong = f"{_capital(named(name))}: {count(lead['hot'], 'hot cell')}{share}"
@@ -1261,6 +1357,7 @@ def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image", 
     more = [f"{named(k)} ({_share(v['hot'] / v['cells'])})" for k, v in ranked[1:3] if v["cells"] and v["hot"]]
     if more:
         rest += f" Then {_and(more)}."
+    rest += said or ""
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": out_notes}
 
 

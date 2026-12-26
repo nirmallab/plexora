@@ -679,7 +679,7 @@ tools:
     not_for: []
 
   hotspots:
-    calls: [sp.spatialHotspots, pp.transform, pp.micronCoordinates]
+    calls: [sp.spatialHotspots, tl.summarizeSamples, pp.transform, pp.micronCoordinates]
     needs: []
     uses:
       - {role: labels}
@@ -688,9 +688,10 @@ tools:
     waives:
       "coords:X_centroid": the positions are passed from the working record
       "coords:Y_centroid": the positions are passed from the working record
-      "obs:imageid": the image column is passed from the working record
+      "obs:imageid": the image column, and the replicate column of the test across images, are passed by name
       "layer:raw": the layer is passed by name
-    next: []
+    next:
+      - {tool: compare, why: Whether groups of patients differ, each patient counted once.}
     alternatives:
       - {tool: aggregates, why: Clumps that one cell type fills, by a purity threshold.}
     not_for: []
@@ -896,7 +897,7 @@ functions:
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
           pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment,
           pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore, pl.boundary,
-          pl.foldChange, pl.spatialPolarization, pl.leaveOneOut]
+          pl.foldChange, pl.spatialPolarization, pl.leaveOneOut, pl.spatialHotspots]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,

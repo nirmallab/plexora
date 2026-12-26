@@ -21,6 +21,7 @@ and the exports.
 from __future__ import annotations
 
 import os
+import re
 import threading
 
 _lock = threading.Lock()
@@ -127,9 +128,45 @@ KEEP, KEEP_COLOR = "keep", "#C9CED6"
 ZONES = {"inside": "#F2C6A0", "inner edge": "#D55E00", "outer edge": "#0072B2", "outside": "#C3D3DF"}
 
 
+#: Hotspots' map of all of them (`<label>_where`): each one's own, the places several share in warm colors, the rest
+#: grey. Never a warm color for one alone: those are what the map is opened for.
+ALONE = ("#0072B2", "#009E73", "#8B6FC9", "#56B4E9", "#7A8B2E", "#2A6F77", "#A6793C", "#5B6B8C")
+SHARED = ("#F2A516", "#E4412B", "#B5005A")
+_SEVERAL = re.compile(r"^(\d+) of (\d+)$")
+
+
+def is_shared_map(names) -> bool:
+    """Whether these are the groups of a map of several one's hotspots ("2 of 3", ...)."""
+    return any(_SEVERAL.match(str(n)) for n in names)
+
+
+def is_hot_map(names) -> bool:
+    """Whether these are the calls of a hotspot map: one's own, or several one's on one map. Cells with neither are not
+    without a value: they are not hot."""
+    held = {str(n) for n in names} - {"none"}
+    return bool(held) and (held <= {"hot", "cold"} or is_shared_map(names))
+
+
+def _where(names) -> dict | None:
+    """The colours of a map of several one's hotspots, else None."""
+    several = sorted((n for n in names if _SEVERAL.match(n)), key=lambda n: int(_SEVERAL.match(n).group(1)))
+    if not several or "none" not in names:
+        return None
+    # Every one of them at once is the hottest; fewer step down from it.
+    out = {n: SHARED[max(len(SHARED) - 2 - i, 0)] for i, n in enumerate(reversed(several))}
+    alone = [n for n in names if n not in out and n != "none"]
+    out.update({n: ALONE[i % len(ALONE)] for i, n in enumerate(alone)})
+    return {**out, "none": SEMANTIC["none"]}
+
+
 def _semantic(names) -> dict | None:
-    """The fixed colours of a hot / cold / none column, or of the places around an edge, else None."""
-    names = {str(n) for n in names}
+    """The fixed colours of a hot / cold / none column, of a map of several, or of the places around an edge, else
+    None."""
+    ordered = [str(n) for n in names]
+    several = _where(ordered)
+    if several:
+        return several
+    names = set(ordered)
     if names and names <= set(ZONES):
         return {n: ZONES[n] for n in names}
     if names and names <= set(SEMANTIC) and names & {"hot", "cold"}:

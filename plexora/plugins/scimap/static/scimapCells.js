@@ -417,6 +417,11 @@ window.ScimapCells = (function () {
             if (!held || !!field.side !== !!sides || (sides && !(field.side in parts))) return false;
             if (field.side === "which" && !parts.which.length) return false;
         }
+        // Hotspots' Hot at once: only with several chosen (a step made before 2026-12-26 kept one name, not a list).
+        if (field.show_if_several) {
+            const picked = values[values.what === "marker" ? "marker" : "celltype"];
+            if (!Array.isArray(picked) || picked.length < 2) return false;
+        }
         if (!field.show_if) return true;
         return Object.entries(field.show_if).every(([k, v]) => {
             const other = (fields || []).find((f) => f.name === k);
@@ -523,7 +528,8 @@ window.ScimapCells = (function () {
                 : (field.optional ? ((cell.confirm && cell.confirm[field.name]) || "") : fallback);
             const items = (field.optional ? [{ value: "", label: field.placeholder || "Automatic" }] : [])
                 .concat(bad ? [{ value: bad.value, label: bad.value + " (gone)" }] : [])
-                .concat(choices.map((c) => ({ value: c, label: (cell.from_file || []).includes(c) ? c + " · from the file" : c })));
+                .concat(choices.map((c) => ({ value: c, label: (cell.choice_names || {})[c]
+                    || ((cell.from_file || []).includes(c) ? c + " · from the file" : c) })));
             const pick = pickField(field.label, items, current, (v) => set(v || null, true));
             const pinned = (cell.pinned || []).includes(field.name) && !bad;
             if (!bad && !pinned) return pick;
@@ -660,7 +666,8 @@ window.ScimapCells = (function () {
             const current = value && (gone || items.includes(String(value))) ? String(value) : (field.optional ? "" : items[0]);
             return pickField(field.label, list, current, (v) => set(v || null, true));
         }
-        const picked = () => (Array.isArray(values[field.name]) ? values[field.name] : []).map(String)
+        const kept = () => { const v = values[field.name]; return Array.isArray(v) ? v : v ? [v] : []; };
+        const picked = () => kept().map(String)
             .filter((v) => items.includes(v));
         const said = (list) => list.length ? list.join(", ") : field.placeholder || "None chosen";
         const summary = h("span.sm-form-value", null, said(picked()));
