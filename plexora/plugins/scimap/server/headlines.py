@@ -437,6 +437,9 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     per = [int(v) for v in per] if per is not None and len(per) else []
     replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
     one, many = _replicate_word(replicate, sample_word)
+    every, rows = rows, [r for r in rows if str(r.get("test")) != "insufficient"]
+    if every and not rows:
+        return _too_few_measured(every, params, noun, many, column, hand)
     smallest = min(per) if per else None
     if params.get("strataBy"):
         # Adjusted for a column: each level is its own test, so its own (smaller) groups set what p can reach.
@@ -520,7 +523,32 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                  f" None of {len(rows)} {noun} passes an adjusted p below {alpha:g}; that does not show they are "
                  "alike.")
         contract["passing"] = hits
-    return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+    left = len(every) - len(rows)
+    note = {} if not left else {"notes": [{"kind": "caveat", "text":
+            f"{left:,} more {'was' if left == 1 else 'were'} measured in fewer than {params.get('minReplicates') or 3} "
+            f"{many} of a group, and not tested."}]}
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract, **note}
+
+
+def _too_few_measured(rows, params, noun, many, column, hand) -> dict:
+    """Compare groups when no feature has a value in enough replicates of each group (a rare pair, a marker few
+    cells carry): how many had one, and that it says nothing about the groups being alike."""
+    least = params.get("minReplicates") or 3
+    groups = [str(g) for g in (params.get("groups") if params.get("groups") is not None else [])]
+    said, r = group_words(params), rows[0]
+    if len(rows) > 1:
+        strong, rest = f"Too few {many} to test any of {len(rows):,} {noun}", ""
+    else:
+        ref = str(params.get("reference") or r.get("effect_reference") or "")
+        held = {str(r.get("group")): r.get("nGroup"), ref: r.get("nReference")} if _finite(r.get("nGroup")) is not None \
+            else {g: r.get(f"n_{g}") for g in groups}
+        counts = [f"{int(n)} {said.get(g, g)}" for g, n in held.items() if _finite(n) is not None]
+        strong = f"{_capital(feature_name(r.get('feature'), column))}: too few {many} to test"
+        rest = f" ({', '.join(counts[:-1])} and {counts[-1]} {many} have a value)" if len(counts) > 1 else ""
+    return {"headline": {"strong": strong, "rest": f"{rest}. Each group needs {least}; this does not show the groups "
+                                                   "are alike."},
+            "contract": {"groups": groups, "n_tests": 0, "p_read": False, "describes": True, "drawn_by_hand": hand,
+                         "note": ""}}
 
 
 def abundance_notes(records, params, pairs, sample_word="sample") -> list:

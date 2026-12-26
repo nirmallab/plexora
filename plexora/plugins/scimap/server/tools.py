@@ -411,6 +411,16 @@ TOOLS = {
                            "not for every pair."),
                    _f("pair_b", "And", "categories", None, of="@result", noun="cell types", optional=True,
                       show_if={"what": "result"}, show_if_pairs="result", placeholder="Every cell type"),
+                   # Cell polarization's pairs are markers, one toward the other, in one kind of cell.
+                   _f("polar_marker", "Marker", "categories", None, of="@result", side="marker", noun="markers",
+                      optional=True, show_if={"what": "result"}, show_if_pairs="result", placeholder="Every marker",
+                      help="Name the pairs you ask about before you look: p is then corrected for those alone, "
+                           "not for every pair."),
+                   _f("polar_toward", "Toward", "categories", None, of="@result", side="toward", optional=True,
+                      show_if={"what": "result"}, show_if_pairs="result", placeholder="Everything it was tested on"),
+                   _f("polar_in", "In cells", "categories", None, of="@result", side="in", noun="cell types",
+                      optional=True, show_if={"what": "result"}, show_if_pairs="result",
+                      placeholder="All cells and every cell type"),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help=UNIT_HELP),
                    _f("pair", "Paired by", "column", None, role="samples", optional=True, placeholder="None",
@@ -3451,7 +3461,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             before += made
             kwargs = {"groupBy": by, "what": SCIMAP_WHAT[what], "values": values, "replicateBy": replicate,
                       "label": label, **matrix}
-            chosen = chosen_pairs(p, values, work) if what == "result" else None
+            chosen = chosen_pairs(p, values, work, read["result"]["tool"]) if what == "result" else None
             if chosen:
                 kwargs["features"] = chosen
             reference = str(p.get("reference") or "").strip()
@@ -4440,14 +4450,60 @@ def result_kinds(document, result) -> str | None:
                  if ((c.get("run") or {}).get("effective") or {}).get("label") == result), None)
 
 
-def chosen_pairs(p, values, work) -> list | None:
+def polar_sides(document, result) -> dict | None:
+    """What a Cell polarization step's pairs are made of: `{marker, toward, in}`, the markers tested, what they were
+    tested toward (None: the values of the label column read) and the cells they were read in (None likewise, beside
+    all cells). None for another step's result."""
+    run = next((c["run"]["effective"] for c in (document or {}).get("cells") or [] if c.get("tool") == "polarization"
+                and ((c.get("run") or {}).get("effective") or {}).get("label") == result), None)
+    if run is None:
+        return None
+    kwargs = run.get("kwargs") or {}
+    markers = [str(m) for m in kwargs.get("markers") or ()]
+    return {"marker": markers, "toward": None if kwargs.get("toward") else markers,
+            "in": None if kwargs.get("groupBy") else []}
+
+
+def pair_kinds(document, result, kinds):
+    """What Compare groups offers to name a result's pairs by: its cell types, or `polar_sides` with the values."""
+    sides = polar_sides(document, result)
+    types = kinds.get(result_kinds(document, result)) or []
+    if sides is None:
+        return types
+    return {k: types if v is None and k == "toward" else [resultpairs.EVERY_SAID, *(types if v is None else v)]
+            if k == "in" else v for k, v in sides.items()}
+
+
+def _chosen_polar(p, held) -> list | None:
+    """`chosen_pairs` of a Cell polarization result: the markers, what each points toward, and the cells."""
+    asked = [{str(v) for v in p.get(k) or ()} for k in ("polar_marker", "polar_toward", "polar_in")]
+    if not any(asked):
+        return None
+    asked[2] = {resultpairs.EVERY if v == resultpairs.EVERY_SAID else v for v in asked[2]}
+    # A step without cell labels names a pair by its two markers: read in all cells.
+    found = [c for c in held if all(not a or v in a for a, v in zip(
+        asked, [*c.split(resultpairs.SEPARATOR), resultpairs.EVERY]))]
+    if not found:
+        raise ValueError("Too few images could measure "
+                         + (f"{_and(sorted(asked[0]))}" if asked[0] else "these markers")
+                         + (f" toward {_and(sorted(asked[1]))}" if asked[1] else "") + " in these cells.")
+    return found
+
+
+def chosen_pairs(p, values, work, tool=None) -> list | None:
     """The pairs of Compare groups' Between and And, as SCIMAP Pro names them: one side of each in the first, the
     other in the second, either way round; None when neither is set. Read from what the spatial step stored, so a
     pair no image held is never asked for."""
     from plexora.plugins.scimap.server import results
 
+    if not install_has("tl.compareGroups", "features"):
+        return None
+    if tool == "polarization":
+        named = any(p.get(k) for k in ("polar_marker", "polar_toward", "polar_in"))
+        return _chosen_polar(p, [str(c) for c in results._samples_frame(work["path"], values).columns]  # noqa: SLF001
+                             if named else ())
     sides = [{str(v) for v in p.get(k) or ()} for k in ("pair_a", "pair_b")]
-    if not any(sides) or not install_has("tl.compareGroups", "features"):
+    if not any(sides):
         return None
     first, second = sides if sides[0] else sides[::-1]
     held = [str(c) for c in results._samples_frame(work["path"], values).columns]  # noqa: SLF001
@@ -4471,6 +4527,12 @@ def compared(what, values, inputs, document, work) -> int:
     source = inputs.get("source")
     if what == "result":
         source = result_kinds(document, inputs.get("result"))
+        sides = polar_sides(document, inputs.get("result"))
+        if sides:
+            types = next((len(c.get("categories") or ()) for c in (work or {}).get("columns") or []
+                          if c["name"] == source), 0)
+            return len(sides["marker"]) * (types if sides["toward"] is None else len(sides["toward"])) * (
+                1 + (types if sides["in"] is None else 0))
     kinds = next((c.get("n") or len(c.get("categories") or ()) for c in (work or {}).get("columns") or []
                   if c["name"] == source), 0) or 20
     return kinds * kinds if what == "result" else kinds

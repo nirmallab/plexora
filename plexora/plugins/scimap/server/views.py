@@ -228,6 +228,8 @@ class Ctx:
     #: Compares labels drawn by hand: described, so its plots show no p.
     hand: bool = False
     by_group: bool = False
+    #: No feature had a value in enough samples of each group: only the samples, and the table, have something to show.
+    untested: bool = False
     #: A comparison of three or more groups tested every pair of them, and this SCIMAP Pro draws them.
     pairwise: bool = False
     #: Leaving out one sample at a time: where it is kept and what it did (`results.left_out`).
@@ -540,6 +542,8 @@ def _read_compared(c, eff, work) -> None:
         # Labels drawn by hand are described, never tested: no p on their plots, as in their table.
         c.hand = bool(work.get("_hand"))
         c.tests = None if c.hand else results.compare_tests(work["path"], c.label)
+        c.untested = c.tool == "compare" and bool(c.tests) and not any(
+            p is not None for by in c.tests["rows"].values() for p in by.values())
         try:
             if c.tool == "mixed_model":
                 order = results.mixed_order(work["path"], c.label)
@@ -2084,26 +2088,26 @@ CATALOGUE["compare"] = (
          "compareGroups",
          lambda c, o: dict(label=c.label, kind="groups", top=GROUP_ROWS, **({"sortBy": "pval"} if c.pairs else {})),
          lambda c, o: f"{_compare_title(c, o)}: each group against {c.baseline}",
-         when=lambda c: not c.described and c.by_group),
+         when=lambda c: not c.described and c.by_group and not c.untested),
     View("forest", "Differences", "Each feature's difference between the groups, with its interval",
          "forest", "compareGroups", _forest, _forest_title,
-         when=lambda c: not c.described),
+         when=lambda c: not c.described and not c.untested),
     # Many markers: effect against significance, so a large effect at row forty is not lost (pl.volcano reads
     # tl.compareGroups' effect and adjusted p).
     View("volcano", "Volcano", "Each feature's difference against how sure the test is", "scatter", "volcano",
          lambda c, o: dict(label=c.label, kind="volcano", pValue="pval_adj", top=10),
          lambda c, o: _compare_title(c, o) + (" and its adjusted p" if c.pairs else ", against the adjusted p"),
-         when=lambda c: not c.described and c.what != "measure" and not c.by_group),
+         when=lambda c: not c.described and c.what != "measure" and not c.by_group and not c.untested),
     View("samples", "Samples", "The samples behind one feature", "dots", "compareGroups",
          lambda c, o: dict(label=c.label, kind="samples", feature=_pair_key(c, o)), _samples_title,
          controls=("feature",), quick=("feature",), when=lambda c: not c.described, defaults={"feature": _lead}),
     View("pairs", "Pairs of groups", "Which groups differ, for one feature", "forest", "compareGroups",
          lambda c, o: dict(label=c.label, kind="pairs", feature=_pair_key(c, o), sortBy="pval", top=GROUP_ROWS),
          _pairs_title, controls=("feature",), quick=("feature",),
-         when=lambda c: not c.described and c.pairwise, defaults={"feature": _lead}),
+         when=lambda c: not c.described and c.pairwise and not c.untested, defaults={"feature": _lead}),
     View("left_out", "Leave one out", "Whether one sample carries a difference", "forest", "leaveOneOut",
          lambda c, o: dict(label=c.left_out["label"], kind="effect", sortBy="pval"), _left_out_title,
-         when=lambda c: not c.described and bool(c.left_out)),
+         when=lambda c: not c.described and bool(c.left_out) and not c.untested),
     # Owner D14 (mock-up M2): added with fewer than 3 per group, the shares side by side per image; no test.
     View("described", "Shares by group", "Each image's shares, side by side within each group", "grouped",
          "barplot", lambda c, o: _grouped(c, {**o, "groupby": c.by}),

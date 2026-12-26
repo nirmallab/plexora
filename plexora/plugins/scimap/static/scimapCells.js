@@ -407,7 +407,13 @@ window.ScimapCells = (function () {
             const result = values[k] || ((cell && cell.choice_defaults) || {})[k];
             if (!result || !((cell && cell.chance) || []).includes(result)) return false;
         }
-        if (field.show_if_pairs && !(cell && cell.pair_kinds)) return false;
+        if (field.show_if_pairs) {
+            // Between and And name a result's cell types; Marker, Toward and In cells (`side`) a polarization's pairs.
+            const k = field.show_if_pairs;
+            const held = cell && cell.pair_kinds;
+            const parts = held && held[values[k] || (cell.choice_defaults || {})[k]];
+            if (!held || !!field.side !== !!(parts && !Array.isArray(parts))) return false;
+        }
         if (!field.show_if) return true;
         return Object.entries(field.show_if).every(([k, v]) => {
             const other = (fields || []).find((f) => f.name === k);
@@ -629,7 +635,10 @@ window.ScimapCells = (function () {
         const choices = (cell.choices || {})[of] || [];
         const read = values[of] || (cell.choice_defaults || {})[of] || choices[choices.length - 1];
         // `@result`: the cell types a spatial step holds pairs of.
-        if (field.of === "@result") return ((cell.pair_kinds || {})[read] || []).map(String);
+        if (field.of === "@result") {
+            const held = (cell.pair_kinds || {})[read] || [];
+            return ((Array.isArray(held) ? held : held[field.side]) || []).map(String);
+        }
         const info = (work.columns || []).find((c) => c.name === read);
         return ((info && info.categories) || []).map(String);
     }

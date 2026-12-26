@@ -157,3 +157,114 @@ def test_in_your_result_reads_what_the_view_shows():
     rose = said("rose", polar_marker="PD-1", polar_toward="PD-L1")
     assert "(mean score +0.031 over 17 images; adjusted p 0.17 across 13 patients)" in rose and "tests nothing" in rose
     assert "this image's own score" in said("byimage")
+
+
+# -- Compare groups on a polarization result (2026-12-26): the pairs in words, and named before they are tested ----
+
+
+POLAR = {"tool": "polarization"}
+
+
+@pytest.mark.parametrize("key, said", [
+    ("PD-1::PD-L1::all", "PD-1 toward PD-L1"), ("PD-1::PD-L1::CD8 T cell", "PD-1 toward PD-L1 in CD8 T cell"),
+    ("PD-1::PD-L1", "PD-1 toward PD-L1"), ("PD-1::PD-L1::allergic", "PD-1 toward PD-L1 in allergic"),
+    ("<b>PD-1::PD-L1::all</b><br>n = 33", "<b>PD-1 toward PD-L1</b><br>n = 33"),
+    ("<b>PD-1::PD-L1::Treg</b><br>n = 33", "<b>PD-1 toward PD-L1 in Treg</b><br>n = 33")])
+def test_a_polarization_pair_names_its_cells(key, said):
+    """Compare groups said "CD8a toward CD45 toward Macrophage"."""
+    from plexora.plugins.scimap.server import resultpairs
+
+    assert resultpairs.name(key, POLAR) == said
+    assert resultpairs.key(resultpairs.name("A::B::all", POLAR), POLAR, ["A::B::T", "A::B::all"]) == "A::B::all"
+    assert resultpairs.name("Tumor::Treg", {"tool": "interaction"}) == "Tumor next to Treg"
+
+
+def test_a_polarization_difference_is_said_as_a_score():
+    from plexora.plugins.scimap.server import resultpairs
+
+    assert resultpairs.effect(-0.047, POLAR) == "mean score 0.047 lower"
+    assert resultpairs.interval(-0.09, 0.01, POLAR) == "-0.09 to +0.01"
+    assert "less toward in dMMR" in resultpairs.axis(POLAR, "dMMR") and resultpairs.ends(POLAR)[1] == "more toward"
+
+
+def _polar_document(toward=None, group="ct"):
+    return {"cells": [{"id": "c_p", "tool": "polarization", "run": {"status": "done", "effective": {
+        "label": "polar", "inputs": {"source": group}, "kwargs": {
+            "markers": ["PD-1", "PD-L1", "CD3e"], "toward": toward, "groupBy": group}}}}]}
+
+
+def test_compare_offers_a_polarization_results_markers_and_cells():
+    from plexora.plugins.scimap.server import tools
+
+    kinds = {"ct": ["T", "Tumor"]}
+    markers = ["PD-1", "PD-L1", "CD3e"]
+    assert tools.pair_kinds(_polar_document(), "polar", kinds) == {
+        "marker": markers, "toward": markers, "in": ["All cells", "T", "Tumor"]}
+    assert tools.pair_kinds(_polar_document("ct"), "polar", kinds)["toward"] == ["T", "Tumor"]
+    assert tools.pair_kinds(_polar_document(group=None), "polar", kinds)["in"] == ["All cells"]
+    assert tools.polar_sides(_polar_document(), "other") is None
+    work = {"columns": [{"name": "ct", "categories": ["T", "Tumor"]}]}
+    assert tools.compared("result", "polar", {"result": "polar"}, _polar_document(), work) == 3 * 3 * 3
+
+
+def test_named_markers_are_the_only_pairs_tested(monkeypatch):
+    from plexora.plugins.scimap.server import tools
+
+    _polar_compare = [f"{a}::{b}::{g}" for a in ("PD-1", "PD-L1", "CD3e") for b in ("PD-1", "PD-L1", "CD3e")
+                      if a != b for g in ("all", "T", "Tumor")]
+    monkeypatch.setattr(tools, "install_has", lambda *a: True)
+    monkeypatch.setattr(results, "_samples_frame", lambda *a, **k: pd.DataFrame(columns=_polar_compare))
+
+    def chosen(**p):
+        return tools.chosen_pairs(p, "polar", {"path": "x"}, "polarization")
+
+    # One way only: PD-1 toward PD-L1 is not PD-L1 toward PD-1.
+    assert chosen(polar_marker=["PD-1"], polar_toward=["PD-L1"], polar_in=["All cells"]) == ["PD-1::PD-L1::all"]
+    assert len(chosen(polar_marker=["PD-1"])) == 6 and len(chosen(polar_in=["T"])) == 6
+    assert chosen() is None and chosen(pair_a=["T"]) is None
+    with pytest.raises(ValueError, match="Too few images could measure PD-1 toward CD20"):
+        chosen(polar_marker=["PD-1"], polar_toward=["CD20"])
+
+
+def test_the_form_shows_the_fields_of_the_result_chosen():
+    from plexora.plugins.scimap.tests.test_interaction_at_scale import _function, _page
+
+    got = _page("const stainsOf = () => new Set();\n" + _function("categoryItems", "scimapCells.js")
+                + _function("visible", "scimapCells.js") + """
+const cell = { choices: { result: ["inter", "polar"] }, choice_defaults: { result: "polar" },
+    pair_kinds: { inter: ["B", "T"], polar: { marker: ["PD-1"], toward: ["PD-L1"], in: ["All cells"] } } };
+const ctx = { work: { columns: [] } }, f = (name, side) => ({ name, side, of: "@result", show_if_pairs: "result" });
+const read = (values) => [f("pair_a"), f("polar_marker", "marker"), f("polar_in", "in")].map((x) =>
+    [visible(x, values, [], cell), categoryItems(x, cell, ctx, values)]);
+process.stdout.write(JSON.stringify([read({}), read({ result: "inter" })]));""")
+    assert got[0][1:] == [[True, ["PD-1"]], [True, ["All cells"]]] and got[0][0][0] is False
+    assert got[1][0] == [True, ["B", "T"]] and got[1][1][0] is False and got[1][2][0] is False
+
+
+def test_the_patients_behind_a_pair_are_counted_and_too_few_is_said():
+    """"13 vs 20 patients" stood beside a pair 5 and 8 of them could measure, and 2 against 11 had a p."""
+    params = {"groups": ["dMMR", "pMMR"], "reference": "pMMR", "nPerGroup": [5, 28], "features": ["x"],
+              "unitOfReplication": "patient", "canReachAlpha": True, "minP": 0.001, "minReplicates": 3}
+    few = {"feature": "PD-1 toward PD-L1", "group": "dMMR", "test": "insufficient", "nGroup": 2, "nReference": 11}
+    made = headlines.compare([few], params, noun="pairs", pairs=POLAR)["headline"]
+    assert made["strong"] == "PD-1 toward PD-L1: too few patients to test"
+    assert made["rest"] == (" (2 dMMR and 11 pMMR patients have a value). Each group needs 3; this does not show the "
+                            "groups are alike.")
+    assert "Too few patients to test any of 2 chosen pairs" == \
+        headlines.compare([few, few], params, noun="pairs", pairs=POLAR)["headline"]["strong"]
+    done = {**few, "feature": "A toward B", "test": "mannwhitney", "nGroup": 4, "nReference": 9, "effect": 0.02,
+            "ci_low": -0.1, "ci_high": 0.1, "pval": 0.5, "pval_adj": 0.5, "effect_group": "dMMR"}
+    both = headlines.compare([done, few], params, noun="pairs", pairs=POLAR)
+    assert "4 vs 9 patients" in both["headline"]["rest"] and "None of 1 chosen pairs" in both["headline"]["rest"]
+    assert both["notes"][0]["text"].startswith("1 more was measured in fewer than 3 patients")
+
+
+def test_a_comparison_nothing_could_be_tested_in_shows_its_samples():
+    """The difference drew an empty chart and the volcano an error: the patients' own dots say why."""
+    ctx = views.Ctx(tool="compare", label="cmp", source=None, image="imageid", images=["a", "b"], markers=[], columns={},
+                    layer=None, log=None, x="x", y="y")
+    ctx.what, ctx.pairs, ctx.left_out = "result", dict(POLAR), {"label": "x", "unit": "patient", "flips": 0}
+    ids = lambda c: [v.id for v in views.CATALOGUE["compare"] if v.when(c)]  # noqa: E731
+    assert ids(ctx)[0] == "forest" and "left_out" in ids(ctx)
+    ctx.untested = True
+    assert ids(ctx) == ["samples", "table"]
