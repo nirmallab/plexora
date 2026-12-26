@@ -1409,6 +1409,16 @@ DISTANCE_CMAP = CMAPS["nearness"]
 DISTANCE_MIN_CELLS = 20
 
 
+def _each_of(kinds) -> str:
+    """The From types of a title: "CD8 T cell", "Treg cell", "cell of 2", "cell of A, B", "cell"."""
+    if not kinds:
+        return "cell"
+    name = str(kinds[0])
+    if len(kinds) > 1 or not any(ch.isalpha() for ch in name):
+        return f"cell of {', '.join(map(str, kinds))}"
+    return name if name.lower().endswith("cell") else f"{name} cell"
+
+
 def min_cells(o) -> int:
     """The view's Fewest cells to measure to, as a whole number of 0 or more."""
     try:
@@ -1897,7 +1907,7 @@ CATALOGUE = {
                       {"label": "From {y} to every cell type", "set": {"from": "y", "to": None}})),
         View("distribution", "Distribution", "The spread behind a median", "violin", "spatialDistance",
              _distance("distribution"),
-             lambda c, o: "Distance from each cell" + (f" of {', '.join(o['from'])}" if _clean(o, "from") else "")
+             lambda c, o: f"Distance from each {_each_of(_clean(o, 'from'))}"
              + (f" to the nearest {', '.join(o['to'])}" if _clean(o, "to") else " to the nearest cell of each kind")
              + f" ({c.unit})",
              controls=("from", "to", "split", "images", "scale", "target_cells"), quick=("from", "to", "split", "scale"),
@@ -2172,7 +2182,9 @@ CATALOGUE["compare"] = (
     # Three or more groups: every one against the baseline in one picture (a volcano and a fold are of two).
     View("groups", "By group", "Each group's difference from the baseline, one column per group", "grid",
          "compareGroups",
-         lambda c, o: dict(label=c.label, kind="groups", top=GROUP_ROWS, **({"sortBy": "pval"} if c.pairs else {})),
+         lambda c, o: dict(label=c.label, kind="groups", top=GROUP_ROWS, **({"sortBy": "pval"} if c.pairs else {}),
+                           # A distance is red where it is shorter, as on the step it was measured by.
+                           **({"cmap": CHANCE_CMAP} if (c.pairs or {}).get("tool") == "distance" else {})),
          lambda c, o: f"{_compare_title(c, o)}: each group against {c.baseline}",
          when=lambda c: not c.described and c.by_group and not c.untested),
     View("forest", "Differences", "Each feature's difference between the groups, with its interval",

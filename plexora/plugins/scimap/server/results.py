@@ -2270,7 +2270,7 @@ def compare_summary(path, label, work, eff=None):
                + ([{"key": "follows", "label": "Follows"}] if follows else [])
                + ([{"key": "note", "label": "Note"}] if floors else []))
     per = params.get("nPerGroup")
-    return {**made, "groups": groups,
+    return {**made, "groups": groups, **({"spatial": pairs} if pairs else {}),
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": n},
             "per_group": [int(v) for v in per] if per is not None and len(per) else None,
             "table": {"columns": columns, "rows": rows}}
@@ -3017,6 +3017,8 @@ def distance_top(path, label, *, least=20):
     """The pair of two cell types the Spatial distance step found closest against chance: the lowest median
     `log2Ratio` over the images holding at least `least` cells of the To type. Its Image overlay and Tissue map open
     on it, as interaction's do. None without shuffles, or when no pair is closer than chance."""
+    from plexora.plugins.scimap.server import headlines
+
     try:
         frame = _uns_frame(path, f"{label}_null")
     except KeyError:
@@ -3034,6 +3036,12 @@ def distance_top(path, label, *, least=20):
         return None
     grouped = ratio[keep].groupby([a[keep], b[keep]], sort=False)
     median, images = grouped.median(), grouped.size()
+    if {"nSource", "nTarget"} <= set(frame.columns):
+        # Two types the headline would name (enough cells in a typical image), when any are closer than chance.
+        cells = frame.loc[keep, ["nSource", "nTarget"]].astype(float).min(axis=1)
+        filled = cells.groupby([a[keep], b[keep]], sort=False).median() >= headlines.KIND_FLOOR["cells"]
+        if ((median < 0) & filled).any():
+            median, images = median[filled], images[filled]
     # A pair met in one image of twelve is not the step's finding: at least half of the most any pair has.
     median = median[images * 2 >= images.max()]
     best = median.idxmin()

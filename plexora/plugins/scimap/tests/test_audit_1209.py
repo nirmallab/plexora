@@ -71,6 +71,9 @@ def test_a_long_plain_tick_is_cut_and_a_styled_one_kept():
     assert figures._short_tick(long).endswith("…") and len(figures._short_tick(long)) == figures.TICK_CHARS
     styled = "0 <span style='color:#999'>(" + "b" * 60 + ")</span>"
     assert figures._short_tick(styled) == styled
+    # A pair keeps both of its names: cut at the end, every row of one type would read the same.
+    pair = figures._short_tick("Cell type with a long name 01 to Cell type with a long name 07")
+    assert pair.count("…") == 2 and "name 01 to " in pair and pair.endswith("name 07")
 
 
 def test_a_cluster_matrix_names_its_rows_only():

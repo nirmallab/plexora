@@ -959,7 +959,11 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
             text = f"{_cap(name(r['type']))}: {_times(e)} the share{where}."
             tip = f"Ratio of the median shares (log2 {e:.2f})."
         else:
-            text = f"{_cap(name(r['type']))}: shifted by {e:+.3g}{where}."
+            from plexora.plugins.scimap.server import resultpairs
+
+            read = body.get("spatial") or {}
+            said_as = resultpairs.effect(e, read, read.get("unit") or "px", read.get("um_per_px"))
+            text = f"{_cap(name(r['type']))}: {said_as or f'shifted by {e:+.3g}'}{where}."
             tip = "Median difference between the groups (Hodges-Lehmann shift)."
         facts.append(_fact(text, tip=tip, group=str(r["type"])))
     alpha = _finite(contract.get("alpha")) or 0.05
@@ -1294,7 +1298,7 @@ def _sparse_targets(body, opts, view_id, image) -> dict | None:
         return None
     from plexora.plugins.scimap.server.headlines import sparse_targets_note
 
-    return _fact(sparse_targets_note(n, floor))
+    return _fact(sparse_targets_note(n, floor, 1 if image else len(body.get("images") or [])))
 
 
 def _distance(tool_id, view_id, body, opts, entry, mode):

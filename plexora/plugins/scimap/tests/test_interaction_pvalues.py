@@ -206,7 +206,8 @@ def test_no_control_without_the_test(ran):
 def test_the_sidebar_writes_the_cut_as_a_p(ran):
     js = (Path(__file__).resolve().parents[1] / "static" / "scimapInspector.js").read_text(encoding="utf-8")
     assert 'c.requires && !V().effective(s, p, c.requires)' in js
-    assert '(c.prefix || "") + Number(v).toFixed(Math.max(1, places))' in js
+    # A whole number is written whole ("20", never "20.0").
+    assert '(c.prefix || "") + Number(v).toFixed(Number.isInteger(Number(v)) ? places : Math.max(1, places))' in js
 
 
 # -- the hover and the grey cells -------------------------------------------------------------------------------

@@ -98,11 +98,18 @@ def test_a_pair_is_named_in_words_everywhere_and_the_surest_leads(world, tissue)
     strong = body["headline"]["strong"]
     assert "::" not in json.dumps(body, default=str) and " to " in strong and "shifted" not in strong
     assert "x the distance, against chance in trt vs ctrl" in strong
+    from plexora.plugins.scimap.server import reading
+
+    notes = " ".join(f.get("text") or "" for f in reading.in_result("compare", "forest", body))
+    assert "x the distance, against chance in trt vs ctrl" in notes and "shifted by" not in notes
     work = world[1]
     c = views.context("compare", eff, work)
     forest = views.spec("compare", views.find("compare", "forest", c), c, {})
     assert forest["title"] == "Difference in distance against chance" and forest["kwargs"]["sortBy"] == "pval"
     assert forest["pairs"]["axis"].startswith("← closer in trt") and forest["pairs"]["axis"].endswith("farther in trt →")
+    # Red is closer in By group (three groups or more), as in the distance step's own views.
+    by_group = next(v for v in views.CATALOGUE["compare"] if v.id == "groups")
+    assert by_group.kw(c, {})["cmap"] == views.CHANCE_CMAP
     # A hundred pairs, and still the differences with their intervals first, never the volcano.
     c.features = [str(i) for i in range(200)]
     assert [p["view"] for p in views.default_panels("compare", c)] == ["forest"]

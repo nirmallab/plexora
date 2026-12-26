@@ -176,3 +176,46 @@ def test_forty_types_over_three_hundred_images_read_in_seconds():
     lead = results.leading_pairs(ranked, 30, directed=True)
     assert len(lead) == 30 and all(x != y for x, y in lead)
     assert {x for x, _y in lead[:15]} == {"K00"} and {x for x, _y in lead[15:]} == {"K39"}
+
+
+def test_small_images_still_name_the_pair_the_test_across_them_reads():
+    """Forty types share each small image, so none fills one: the line said only "No pair ... to read"."""
+    kinds = {k: {"cells": 9000, "large": False} for k in ("CD8 T cell", "Tumor")}
+    pair = {"from": "CD8 T cell", "to": "Tumor", "log_ratio": 1.0, "distance": 9.0, "n_images": 300, "above": 280,
+            "below": 20, "p": 1e-9, "p_adjusted": 1e-8, "n": 150}
+    across = {"n": 150, "unit": "patient", "min_p": 0.0, "can_reach_alpha": True, "n_tested": 1, "test": "wilcoxon",
+              "adjusted_over": 1}
+
+    said = headlines.distance([pair], unit="px", null=True, kinds=kinds, across=across, n_images=300)
+    assert "CD8 T cell" in said["headline"]["strong"] and "in 280 of 300 images" in said["headline"]["rest"]
+    assert "read what holds across images" in said["notes"][0]["text"]
+    alone = headlines.distance([{**pair, "p": None}], unit="px", null=True, kinds=kinds, n_images=1)
+    assert alone["headline"]["strong"].startswith("No pair of kinds")
+
+
+def test_a_pair_left_out_of_some_images_is_not_said_left_out():
+    """"1600 pairs left out" of 1600, over 300 images, read as no result."""
+    note = headlines.sparse_targets_note(1600, 20, 300)
+    assert note == "1,600 pairs leave out the images with under 20 cells of the target type."
+    assert headlines.sparse_targets_note(3, 20) == "3 pairs left out: under 20 cells of the target type in an image."
+
+
+def test_a_split_shows_every_group(step, tissue):
+    """Split by drew the first group alone: the others sat behind a menu the page does not have."""
+    eff, work = step
+    entry = _draw(eff, tissue, work, "distribution", {"from": ["Tumor"], "split": "arm"})
+    assert entry["title"].startswith("Distance from each Tumor cell to the nearest cell of each kind")
+    drawn = {t["name"] for t in entry["figure"]["data"] if t["type"] == "violin" and t.get("visible") is not False}
+    layout = entry["figure"]["layout"]
+    assert drawn == {"ctrl", "trt"} and layout.get("showlegend") is not False
+    assert layout["xaxis"]["categoryarray"] == layout["xaxis"]["tickvals"] == results.natural(KINDS)
+
+
+def test_one_row_keeps_a_color_bar_that_reads(step, tissue):
+    """From one type: the upright bar beside one row was a stub, its title cut off."""
+    eff, work = step
+    entry = _draw(eff, tissue, work, "chance", {"from": ["Tumor"]})
+    bar = next(t["colorbar"] for t in entry["figure"]["data"] if t["type"] == "heatmap" and t.get("colorbar"))
+    assert bar["orientation"] == "h" and bar["len"] >= 260 and "<br>" not in bar["title"]["text"]
+    tall = _draw(eff, tissue, work, "chance", {})
+    assert not any((t.get("colorbar") or {}).get("orientation") == "h" for t in tall["figure"]["data"])

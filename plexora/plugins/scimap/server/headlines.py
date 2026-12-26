@@ -1672,6 +1672,9 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
         return all((kinds.get(k) or {}).get("large", True) for k in (p["from"], p["to"]))
 
     pool = [p for p in readable if large(p)]
+    # Many small images: no type fills one, and the test across them still reads the pair.
+    few = not pool
+    pool = pool or [p for p in readable if _finite(p.get("p")) is not None]
     up = max((p for p in pool if p["log_ratio"] > 0), key=lambda p: p["log_ratio"], default=None)
     down = min((p for p in pool if p["log_ratio"] < 0), key=lambda p: p["log_ratio"], default=None)
     small = sorted({k for p in readable if not large(p) for k in (p["from"], p["to"])
@@ -1745,7 +1748,9 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
     elif across_said:
         notes.append(across_said)
     extreme = max(readable, key=lambda p: abs(p["log_ratio"]), default=None)
-    if extreme is not None and not large(extreme):
+    if few and pool:
+        notes.append(_few_cells(floor))
+    elif extreme is not None and not large(extreme):
         notes.append(f"The most extreme pairs involve kinds under {int(floor['cells'])} cells; see the matrix.")
     if floored:
         notes.append(f"{floored} of {len(pairs)} pairs rest on fewer than {COUNT_FLOOR:.0f} expected "
@@ -1753,6 +1758,12 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
     notes.append(INTERACTION_NULL)
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
             "notes": [{"text": t, "kind": "caveat"} for t in notes]}
+
+
+def _few_cells(floor) -> str:
+    """Said where the line names small types because no pair is of two large ones."""
+    return (f"No pair of cell types with at least {int(floor['cells'])} cells in a typical image: "
+            "read what holds across images, not one image.")
 
 
 def _never(p) -> bool:
@@ -1826,11 +1837,15 @@ def _across_line(readable, across, n_images=0, column=None, named=True) -> str:
 DISTANCE_MIN_CELLS = 20
 
 
-def sparse_targets_note(left_out, min_cells) -> str | None:
+def sparse_targets_note(left_out, min_cells, n_images=1) -> str | None:
     """The note under a distance headline when pairs lost an image to too few cells of the target kind."""
     n = int(left_out or 0)
     if not n:
         return None
+    if (n_images or 1) > 2:
+        # "1,600 pairs left out" of 1,600 read as no result: each is still read in its other images.
+        return (f"{n:,} {plural(n, 'pair')} {plural(n, 'leaves', 'leave')} out the images with under "
+                f"{int(min_cells)} cells of the target type.")
     return f"{n} {plural(n, 'pair')} left out: under {int(min_cells)} cells of the target type in an image."
 
 
@@ -1863,7 +1878,7 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
     Against chance the line names two different types (nearly every type is
     closest to its own), says how many images agree, and with `across`
     (`results._across_images`) how many pairs the test across them finds."""
-    sparse = sparse_targets_note(left_out, min_cells)
+    sparse = sparse_targets_note(left_out, min_cells, n_images)
     floor = {**KIND_FLOOR, **(floor or {})}
     kinds = kinds or {}
 
@@ -1909,6 +1924,10 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
     under = f"The most extreme pairs involve kinds under {int(floor['cells'])} cells; see the matrix."
     if null:
         pool = [p for p in measured if large(p)]
+        few = not pool
+        pool = pool or [p for p in measured if _finite(p.get("p")) is not None]
+        if few and pool:
+            under = _few_cells(floor)
         if not pool:
             return out(f"No pair of kinds with at least {int(floor['cells'])} cells to read", ".",
                        [under, DISTANCE_NULL])
@@ -1945,7 +1964,7 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         if hits:
             rest += " " + across_said
         extreme = max(measured, key=lambda p: abs(p["log_ratio"]))
-        return out(strong, rest, ([under] if not large(extreme) else [])
+        return out(strong, rest, ([under] if few or not large(extreme) else [])
                    + ([across_said] if across_said and not hits else []) + [DISTANCE_NULL])
     rated = [p for p in measured if p["from"] != p["to"]] or measured
     pool = [p for p in rated if large(p)]
