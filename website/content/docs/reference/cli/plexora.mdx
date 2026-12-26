@@ -22,9 +22,9 @@ where you are.
 plexora [-h] [--version] [--host HOST] [--port PORT] [--data-dir DATA_DIR]
                [--data-dir-default DATA_DIR_DEFAULT] [--base-url BASE_URL] [--plugins PLUGINS]
                [-r] [--login-host LOGIN_HOST] [--bind-node] [--ood] [--no-token]
-               [--allowed-host NAME] [--also-serve KIND:ID=PATH] [--node-port NODE_PORT]
-               [--node-allow-origin ORIGIN] [--no-detect] [--allow-source-writes] [--desktop] [-v]
-               [--browser | --no-browser]
+               [--allowed-host NAME] [--also-serve KIND:ID=PATH] [--start TOOL]
+               [--node-port NODE_PORT] [--node-allow-origin ORIGIN] [--no-detect]
+               [--allow-source-writes] [--desktop] [-v] [--browser | --no-browser]
                [datasource]
 ```
 
@@ -113,6 +113,12 @@ A host name, besides localhost and IP addresses, this viewer answers to -- e.g. 
 <Param name={"--also-serve KIND:ID=PATH"} kind={"repeatable"}>
 
 Also run a data node beside this viewer, serving one resource, e.g. --also-serve table:cells=/scratch/cells.h5ad. Repeat for each. Started as a second process and stopped with this one; `plexora connect --also-serve` sets it up from the other end and registers it for you.
+
+</Param>
+
+<Param name={"--start TOOL"}>
+
+Open on a tool's own page instead of Home, e.g. --start scimap for the SCIMAP Pro notebook: the last one, or a new one.
 
 </Param>
 

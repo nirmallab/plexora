@@ -51,6 +51,10 @@ public:
     group: Server
     description: The address `plexora` binds to. Use `0.0.0.0` to accept connections from other machines (for example inside Docker).
     default: 127.0.0.1
+  - name: PLEXORA_START
+    group: Server
+    description: Default for `plexora --start`, the tool whose page opens in place of Home. `scimap` opens the SCIMAP Pro notebook.
+    example: scimap
   - name: PLEXORA_BASE_URL
     group: Server
     description: A URL prefix to serve under, when Plexora sits behind a proxy that forwards a sub-path (JupyterHub, Open OnDemand). Usually detected; set it only when detection fails.
