@@ -719,7 +719,7 @@ TOOLS = {
                       help="Steps of distance on the profile, the same in every image. More steps show more shape, "
                            "with fewer cells behind each."),
                    _f("min_distance", "Nearest distance", "number", None, min=0, max=100000, step=1, short="nd",
-                      needs=("sp.spatialGradients", "minDistance"),
+                      takes=("sp.spatialGradients", "minDistance"),
                       unit="px", optional=True, placeholder="0", group="advanced",
                       help="Cells closer than this are left out. Light from a bright structure reaches the cells "
                            "beside it: a trend that stays without them is less likely to be that light."),

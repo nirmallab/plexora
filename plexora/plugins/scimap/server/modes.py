@@ -356,15 +356,9 @@ def _for_mode(tool, mode):
     """The tool without the fields meant only for the other kind of data
     (`only`: "counts" or "imaging")."""
     kind = "counts" if str(mode or "").startswith("st-") else "imaging"
-    fields = [f for f in tool.get("fields") or () if f.get("only") in (None, kind) and _held(f)]
-    return tool if len(fields) == len(tool.get("fields") or ()) else {**tool, "fields": fields}
-
-
-def _held(field) -> bool:
-    """Whether the installed SCIMAP Pro has the argument a field sets (`needs`: the function and the argument)."""
-    from plexora.plugins.scimap.server import install
-
-    return not field.get("needs") or install.has_param(*field["needs"])
+    if not any(f.get("only") not in (None, kind) for f in tool.get("fields") or ()):
+        return tool
+    return {**tool, "fields": [f for f in tool["fields"] if f.get("only") in (None, kind)]}
 
 
 def _worded(tool, mode, defaults):
