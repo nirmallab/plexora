@@ -142,6 +142,15 @@ window.ScimapDiagrams = (function () {
             return out;
         },
         // Each type's share against a reference: bars either side of 1×.
+        // A call: what goes in, the function, what comes out.
+        functions() {
+            const rows = [16, 30, 44, 58];
+            let out = "";
+            rows.forEach((y, i) => { out += `<rect class="sm-dg-ink-bar" x="8" y="${y - 3}" width="${[24, 18, 22, 14][i]}" height="5" rx="1.5"/>`; });
+            out += `<path class="sm-dg-acc-s sm-dg-thick" d="M50 18l-8 18 8 18M70 18l8 18-8 18"/>` + dot([60, 36], "sm-dg-acc", 3);
+            rows.forEach((y, i) => { out += `<rect class="sm-dg-acc" x="88" y="${y - 3}" width="${[10, 24, 16, 20][i]}" height="5" rx="1.5"/>`; });
+            return out;
+        },
         fold_change() {
             let out = `<path class="sm-dg-rule" d="M56 4v64"/>`;
             [[11, 40], [22, 22], [33, -14], [44, 8], [55, -30]].forEach(([y, v]) => {
@@ -195,6 +204,7 @@ window.ScimapDiagrams = (function () {
         boundary: "#2f8a4f",
         mixed_model: "#9a4a96",
         fold_change: "#3d7fb8",
+        functions: "#4d6485",
         polarization: "#c0566e",
     };
     const FALLBACK = "#5c6b82";

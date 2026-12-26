@@ -42,6 +42,13 @@ window.ScimapFunction = (function () {
         };
     }
 
+    /** The step's tool as the page names it: a function step goes by its function. */
+    function toolOf(cell, tools) {
+        const tool = tools[cell.tool] || { name: cell.tool };
+        const fn = cell.function;
+        return fn && fn.key ? Object.assign({}, tool, { name: fn.name, summary: fn.summary || tool.summary, fields: fn.fields || [] }) : tool;
+    }
+
     let listed = null;   // {id, functions}
 
     async function functions(notebook) {
@@ -58,7 +65,7 @@ window.ScimapFunction = (function () {
             try {
                 all = await functions(ctx.nb.id);
             } catch (err) { ctx.refusal(err, { cell: cell.id }); return; }
-            U.pickList(anchor, { title: "SCIMAP Pro functions", noun: "functions", search: true, value,
+            U.pickList(anchor, { title: "Function", noun: "functions", search: true, value,
                 items: all.map((f) => ({ value: f.key, label: f.name, find: f.find + " " + f.summary, aside: f.tests ? "tests groups" : null, tip: f.summary })),
                 onChange: (v) => { U.close(); if (v && v !== value) choose(v); } });
         } });
@@ -70,5 +77,5 @@ window.ScimapFunction = (function () {
         return said ? [node.node, said] : node.node;
     }
 
-    return { unfold, pick };
+    return { unfold, pick, toolOf };
 })();

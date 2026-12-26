@@ -52,6 +52,8 @@ class Registration:
     and `produces`). `category`: the id of its sidebar group. `graph`: its
     record as graph.yaml writes one (needs, gives, next, not_for, calls).
     `views` and `opens`: its result's views and the ones a step opens on.
+    `card`: `{diagram, group, line}`, its card when its group is the library
+    (tools.CARDS). `run_label`: the words on its Run button.
     `plan(params, work, document, cell_id)`: the settings as a call, the shape
     `tools.effective` returns. `summarize(eff, path, work)`: the result's
     summary body. `chips(eff, work)`: the settings line. `reads`: the data
@@ -63,6 +65,8 @@ class Registration:
     graph: dict
     views: tuple = ()
     opens: tuple = ()
+    card: dict = field(default_factory=dict)
+    run_label: str = ""
     plan: Callable | None = None
     summarize: Callable | None = None
     chips: Callable | None = None
@@ -92,6 +96,12 @@ def register(entry: Registration) -> Registration:
     tools.CATEGORIES = tuple(
         (key, title, tuple(i for i in ids if i != entry.id) + ((entry.id,) if key == entry.category else ()))
         for key, title, ids in tools.CATEGORIES)
+    if entry.category in tools.LIBRARY and not entry.card:
+        raise ValueError(f"{entry.id}: a tool of the library needs a card")
+    if entry.card:
+        tools.CARDS[entry.id] = dict(entry.card)
+    if entry.run_label:
+        tools.RUN_LABELS[entry.id] = entry.run_label
     if entry.views:
         views.CATALOGUE[entry.id] = tuple(entry.views)
         views.FAMILY[entry.id] = entry.id

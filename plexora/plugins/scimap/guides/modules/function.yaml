@@ -1,0 +1,44 @@
+id: function
+tool: function
+title: A SCIMAP Pro function without a step of its own
+summary: Any other SCIMAP Pro function, run on this notebook's data and kept as a step.
+done_when: {cell: {tool: function, is: result}}
+intro:
+  what: >-
+    Runs one SCIMAP Pro function on the data of this notebook. Its table, its plots and its settings are kept
+    like any other step's.
+  why: >-
+    The tool list holds the analyses used most. The rest of SCIMAP Pro is here.
+  how: >-
+    Choose the function, check the settings it asks for and press Run.
+steps:
+  - id: add
+    title: Add the step
+    target: {anchor: tool, tool: function}
+    text:
+      why: >-
+        Use it when no step in the tool list answers the question.
+      how: Open **Advanced analysis** at the end of the tool list, then press **SCIMAP Pro function** to add the step.
+    complete: {when: {cell: {tool: function, is: present}}, on: click}
+    bind: {cell: {tool: function, pick: new}}
+    advance: auto
+    docs:
+      - {label: "SCIMAP Pro functions", url: "https://pro.scimap.xyz/api/"}
+  - id: fields
+    title: The function and its settings
+    target: {anchor: cell.field, cell: "@add", field: function}
+    text:
+      how: |-
+        - **Function**: search by name or by what it does. The line under it says whether it tests between
+          samples or only describes the {units}.
+        - The settings below are the function's own. Empty ones keep its defaults.
+    advance: manual
+  - id: run
+    title: Run it
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Run**.
+      done: The result is stored with the step.
+      outdated: The data it read changed since this ran. Run it again for the current result.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto

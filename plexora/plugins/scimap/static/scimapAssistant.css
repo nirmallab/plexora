@@ -16,7 +16,7 @@
     width: 100%;
 }
 
-.sm-main.has-dock .sm-cell { scroll-margin-bottom: 170px; }
+.sm-main.has-dock { scroll-padding-bottom: 170px; }
 
 .sm-as-dock {
     /* The column's own ground, solid behind the box and fading above it, so steps pass under it. */

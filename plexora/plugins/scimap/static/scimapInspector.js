@@ -330,7 +330,7 @@ window.ScimapInspector = (function () {
         // A step in view that has no plot: its state, what it does, its settings in short, and its one action.
         paintStep(cell) {
             this.pinHost.textContent = "";
-            const tool = this.ctx.tools[cell.tool] || { name: cell.tool };
+            const tool = window.ScimapFunction.toolOf(cell, this.ctx.tools);
             this.body = h("div.sm-insp-body.is-step", null, this.stepCard(cell));
             const foot = h("div.sm-insp-foot", null,
                 this.ctx.guideButton ? this.ctx.guideButton(true) : null,
@@ -361,9 +361,9 @@ window.ScimapInspector = (function () {
         }
 
         stepCard(cell) {
-            const tool = this.ctx.tools[cell.tool] || { name: cell.tool };
+            const tool = window.ScimapFunction.toolOf(cell, this.ctx.tools);
             const running = cell.state === "running" || cell.state === "queued";
-            const rows = window.ScimapFollow.settings(tool, cell.params || {},
+            const rows = window.ScimapFollow.settings(tool, (cell.function ? (cell.params || {}).arguments : cell.params) || {},
                 (this.ctx.working ? this.ctx.working() : this.ctx.work) || {}, cell)
                 .map(([k, v]) => this.row(k, h("span.sm-insp-fact", { "data-tooltip": v.length > 26 ? v : null }, v)));
             // The Gate step never "runs": its gates are drawn in the step, so it has no state word or note here.
@@ -398,7 +398,7 @@ window.ScimapInspector = (function () {
             const keep = this.body && !fresh ? this.body.scrollTop : 0;
             this.detachAnnotate();
             this.root.textContent = "";
-            const tool = this.ctx.tools[cur.s.cell.tool] || { name: cur.s.cell.tool };
+            const tool = window.ScimapFunction.toolOf(cur.s.cell, this.ctx.tools);
             const index = this.ctx.index(cur.s.cell.id);
             const head = h("div.sm-insp-head", null,
                 h("div.sm-insp-titles", null, h("span.sm-insp-eyebrow", null, "Step " + String(index).padStart(2, "0")),

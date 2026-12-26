@@ -740,6 +740,8 @@ def _final_line(tool, cached) -> str | None:
         return f"{flagged:,} of {n:,} cells flagged ({100.0 * flagged / max(n, 1):.1f}%)."
     from plexora.plugins.scimap.server import headlines
 
+    if (cached.get("headline") or {}).get("plain"):
+        return ""  # it says what is stored, not what was found
     return headlines.text(cached.get("headline"))
 
 

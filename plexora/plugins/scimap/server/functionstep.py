@@ -205,6 +205,10 @@ def _kind(param, record) -> tuple:
     return "text", {}
 
 
+#: The setting the notebook's own pixel size answers.
+MICRONS = "micronsPerUnit"
+
+
 @functools.lru_cache(maxsize=256)
 def fields(key) -> tuple:
     """The form of one function, in the notebook's own field kinds, from its registry record."""
@@ -242,7 +246,8 @@ def describe(key) -> dict:
     return {"function": key, "name": title(key), "summary": _sentence(record.get("summary")),
             "use_when": list(record.get("use_when") or [])[:3], "not_when": list(record.get("not_when") or [])[:3],
             "evidence": record.get("evidence"), "unit": unit.get("kind"),
-            "settings": [dict(f) for f in fields(key)],
+            "settings": [{**f, **({"required": False, "help": "Left out: the notebook's pixel size."}
+                                  if f["name"] == MICRONS else {})} for f in fields(key)],
             "writes": [o["spec"] for o in record.get("outputs") or [] if not o["spec"].endswith("_params}")],
             "views": [v["view"] for v in _plots(record)], "next": list(record.get("next") or [])}
 
@@ -324,6 +329,14 @@ def column_defaults(key, document, work, roles, cell_id=None) -> dict:
     return out
 
 
+def _microns(document, work) -> float | None:
+    """Micrometres per unit of the coordinates the call reads, when the notebook knows it."""
+    from plexora.plugins.scimap.server import units
+
+    found = units.scale(document, work)
+    return 1.0 if found["convert"] else found["microns_per_unit"]
+
+
 def form(cell, document, work, roles) -> dict:
     """What the page draws a function step's form from: its fields with the columns each one offers, what an
     empty one reads, and the name the result gets."""
@@ -338,8 +351,13 @@ def form(cell, document, work, roles) -> dict:
 
     record = catalog.offered()[key]
     out = []
+    known = _microns(document, work) if work.get("exists") else None
     for f in fields(key):
+        if f["name"] == MICRONS and known:
+            continue  # the pixel size is the notebook's: nothing to ask
         shown = dict(f)
+        if f["name"] == MICRONS:
+            shown.update(label="Pixel size", help="µm per pixel; 1 when the coordinates are in µm. Data settings can hold it.")
         if f["kind"] in ("column", "columns"):
             shown["choices"] = choices("samples" if f["name"] == "groupBy" and _tests(key) else f.get("role"),
                                        roles, work)
@@ -378,6 +396,8 @@ def plan(params, work, document, cell_id) -> dict:
     kwargs = {n: v for n, v in ((n, _coerce(form[n], v)) for n, v in given.items()) if v is not None}
     for name, column in column_defaults(key, document, work, roles, cell_id).items():
         kwargs.setdefault(name, column)
+    if MICRONS in form and MICRONS not in kwargs and _microns(document, work):
+        kwargs[MICRONS] = _microns(document, work)
     missing = [form[n]["label"] for n in form if form[n]["required"] and n not in kwargs]
     if missing:
         raise ValueError(f"Set {' and '.join(missing)} first.")
@@ -559,7 +579,7 @@ def summarize(eff, path, work) -> dict:
         body["table"] = lead
         body["headline"] = _headline(lead, key, eff)
     else:
-        body["headline"] = {"strong": f"{title(key)} ran", "rest": ". Its result is stored with the cells."}
+        body["headline"] = {"strong": f"{title(key)} ran", "rest": ". Its result is stored with the cells.", "plain": True}
     tested = _tests(key)
     body["contract"] = {"function": key, "tested": tested, "p_read": tested, "describes": not tested}
     if not tested:
@@ -581,7 +601,8 @@ def _headline(table, key, eff) -> dict:
         top = table["rows"][0]
         return {"strong": f"{total} group{'s' if table['total'] != 1 else ''}",
                 "rest": f" in {eff.get('label')}. The largest is {top[0]}, {top[2]:.0f}% of cells."}
-    return {"strong": f"{total} row{'s' if table['total'] != 1 else ''}", "rest": f" from {title(key)}."}
+    return {"strong": f"{total} row{'s' if table['total'] != 1 else ''}", "rest": f" from {title(key)}.",
+            "plain": True}  # a count of rows is no finding (workflow._headline_line)
 
 
 def chips(eff, work) -> list:
@@ -662,7 +683,8 @@ def install() -> None:
     """Register the step. Called once, when the plugin's server side loads."""
     registry.register(registry.Registration(
         id=TOOL,
-        category="advanced",
+        category="advanced", run_label="Run",
+        card={"diagram": "functions", "group": "More", "line": "Any other SCIMAP Pro function, as a step."},
         form={"name": "SCIMAP Pro function", "icon": "code", "call": None,
               "summary": "Runs a SCIMAP Pro function that has no step of its own.",
               "fields": [

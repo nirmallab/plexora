@@ -657,7 +657,7 @@ window.ScimapWorkspace = (function () {
                 label: d.name + (d.n_cells ? " · " + F.count(d.n_cells) + " cells" : "") }));
             window.ScimapUi.pickList(anchor, {
                 title: cell ? "Data for step " + String(this.view.notebook.cells.indexOf(cell) + 1).padStart(2, "0") + ", " +
-                    ((this.tools[cell.tool] || {}).name || cell.tool) : "Data new steps start on",
+                    window.ScimapFunction.toolOf(cell, this.tools).name : "Data new steps start on",
                 noun: "data", items, value: shown ? shown.id : "main", width: 300,
                 onChange: async (id) => {
                     this.dataCurrent = id;
@@ -2253,6 +2253,8 @@ window.ScimapWorkspace = (function () {
                 // sidebar is repainted; the form already shows what was typed.
                 if (this.sidebar) this.paintSidebar();
                 if (this.signatures.size && this.column) this.paintColumn();
+                // Another function is another analysis: the panel names and words it anew.
+                if (this.inspector && Array.from(sent.values()).some((p) => "function" in p)) this.inspector.paint();
             } catch (err) {
                 this.inflight = null;
                 const refused = err && err.status && err.status < 500 && err.status !== 409;
@@ -2543,7 +2545,7 @@ window.ScimapWorkspace = (function () {
                 if (refused.length) {
                     const names = refused.map((q) => {
                         const c = answer.view.notebook.cells.find((x) => x.id === q.cell_id);
-                        return c ? "step " + (answer.view.notebook.cells.indexOf(c) + 1) + " (" + this.tools[c.tool].name + ")" : "a step";
+                        return c ? "step " + (answer.view.notebook.cells.indexOf(c) + 1) + " (" + window.ScimapFunction.toolOf(c, this.tools).name + ")" : "a step";
                     });
                     // A refused Statistics step does not stop the steps after it (they ran): only say "stopped"
                     // when nothing was queued.
@@ -3087,7 +3089,7 @@ window.ScimapWorkspace = (function () {
                 this.select(next ? next.id : null);
             }
             if (this.stagedId === cellId) this.stagedId = null;
-            const name = (this.tools[cell.tool] || {}).name || "Step";
+            const name = window.ScimapFunction.toolOf(cell, this.tools).name || "Step";
             this.toast(name + " deleted.", { label: "Undo", run: () => this.undoDelete(cellId) });
         }
 

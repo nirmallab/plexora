@@ -386,6 +386,7 @@ window.ScimapAssistant = (function () {
             for (const [key, held] of this.nodes) {
                 if (!this.used.has(key)) { held.node.remove(); this.nodes.delete(key); }
             }
+            if (this.chip) this.paintChip();
         }
 
         paintEntries() {
@@ -537,8 +538,7 @@ window.ScimapAssistant = (function () {
         stepName(id) {
             const cell = this.cell(id);
             if (!cell) return "";
-            const fn = cell.function && cell.function.name;
-            return fn || (this.ws.tools[cell.tool] || { name: cell.tool }).name;
+            return window.ScimapFunction.toolOf(cell, this.ws.tools).name;
         }
 
         stepLink(id, cls, short) {
