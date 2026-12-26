@@ -1907,6 +1907,10 @@ def notebook_page():
     wanted = request.args.get("notebook")
     if wanted and store.exists(wanted):
         return redirect(f"{PLUGIN.url_prefix}/notebook/{wanted}{opening}")
+    if request.args.get("start") == "1":
+        # `plexora --start scimap`: this page is home, so it opens on the notebook worked on last.
+        last = store.list_all()
+        return redirect(f"{PLUGIN.url_prefix}/notebook/{last[0]['id']}" if last else f"{PLUGIN.url_prefix}/notebook?new=1")
     kind, ref = None, None
     if request.args.get("dataset"):
         kind, ref = "dataset", request.args["dataset"]
