@@ -201,6 +201,18 @@ def supports(feature: str) -> bool:
     return has_function(key) and (name is None or has_param(key, name))
 
 
+@functools.lru_cache(maxsize=1)
+def exact_chance() -> bool:
+    """Whether `sp.spatialColocalization(nPerms=0)` measures against the exact mean of all shuffles. Before that it
+    measured against the cell counts alone, which reads scattered cells as together."""
+    import importlib
+
+    try:
+        return hasattr(importlib.import_module("scimappro.sp.spatialColocalization"), "_shuffledMean")
+    except Exception:  # noqa: BLE001 -- no SCIMAP Pro here: the shuffles are asked for
+        return False
+
+
 def has_kind(key: str, kind: str) -> bool:
     """Whether the installed SCIMAP Pro's plot `ns.fn` draws the view `kind` (its module's `KINDS`): a view added to
     a function that was already there, which no argument of it tells."""

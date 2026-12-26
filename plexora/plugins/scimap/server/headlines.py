@@ -427,6 +427,8 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     in trt"), never as a fold against the pseudocount (COMPUTATIONAL-R5-02).
     """
     params = params or {}
+    if params.get("features") is not None and len(params["features"]):
+        noun = "chosen " + noun
     groups = [str(g) for g in (params.get("groups") if params.get("groups") is not None else [])]
     reference = str(params.get("reference") or "") or (rows[0].get("effect_reference") if rows else "") or \
         (groups[0] if groups else "")
@@ -519,6 +521,37 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                  "alike.")
         contract["passing"] = hits
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+
+
+def abundance_notes(records, params, pairs, sample_word="sample") -> list:
+    """Compare groups on a spatial result: a caution when the leading pair's difference goes the way the share of
+    one of its cell types would take it alone (SCIMAP Pro's `abundanceConfound`), and how many others do. A rare
+    type's neighbors swing further from chance, so a group with more of a type can differ with the same tissue."""
+    if not records or "share_rho" not in records[0]:
+        return []
+    from plexora.plugins.scimap.server import resultpairs
+
+    found = (params.get("abundanceConfound") or {}).get("flagged")
+    flagged = {resultpairs.name(v, pairs) for v in (found if found is not None else ())}
+    lead, others = records[0], len(flagged - {records[0].get("feature")})
+    out = []
+    shift, rho = _finite(lead.get("share_shift")), _finite(lead.get("share_rho"))
+    if lead.get("feature") in flagged and shift and rho:
+        said = group_words(params)
+        groups = [str(g) for g in (params.get("groups") if params.get("groups") is not None else ())]
+        group = _other_arm(lead, groups, str(params.get("reference") or lead.get("effect_reference") or ""))
+        kind = str(lead.get("share_of"))
+        out.append(f"Check the numbers first: {cells_of(kind)} make up {abs(shift):.2g} points "
+                   f"{'more' if shift > 0 else 'less'} of the cells in {said.get(group, group)}, and within each group "
+                   f"this pair's score {'rises' if rho > 0 else 'falls'} as they become more common. The difference may "
+                   "come from how many there are, not from where they sit.")
+        if others:
+            out.append(f"{others} other pair{'s follow' if others > 1 else ' follows'} a cell type's share the same "
+                       "way (Follows, in the table).")
+    elif others:
+        out.append(f"The leading pair does not follow how common its cell types are; {others} other "
+                   f"pair{'s do' if others > 1 else ' does'} (Follows, in the table).")
+    return [{"text": text, "kind": "caveat"} for text in out]
 
 
 def pairs_differ(tested, said=None) -> str:

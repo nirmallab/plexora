@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from plexora.plugins.scimap.server import tools
+from plexora.plugins.scimap.server import facts, tools
 
 CELLS = Path(__file__).resolve().parents[1] / "static" / "scimapCells.js"
 
@@ -27,9 +27,29 @@ def test_the_number_field_rewrites_its_unit_as_it_is_typed():
 
 def test_the_radius_note_leads_with_the_value_and_carries_its_basis():
     notes = tools.field_notes("interaction", {"radius": 50}, _work())
-    assert notes["radius"].startswith("50 px reaches about 10 cells around each; cells are 14 px apart here")
+    assert notes["radius"].startswith("50 px reaches about 20 cells around each; cells are 14 px apart here")
     assert tools.field_basis(_work()) == {"median": 14.0, "unit": "px"}
     assert tools.field_basis({"exists": True}) is None
+
+
+def test_the_notes_count_what_the_step_counts_among_cells_that_take_up_room():
+    """Scattered points were assumed, and 92 px read "about 19 cells" where the step counted 35."""
+    import re
+
+    import numpy as np
+    from scipy.spatial import cKDTree
+
+    rng = np.random.default_rng(0)
+    xy = np.stack(np.meshgrid(np.arange(80), np.arange(80)), -1).reshape(-1, 2) * 10.0 + rng.uniform(-4, 4, (6400, 2))
+    tree, median = cKDTree(xy), facts.spacing(xy)["median"]
+    inner = xy[((xy > 60) & (xy < 730)).all(axis=1)]
+    for radius in (20, 50):
+        counted = (tree.query_ball_point(inner, radius, return_length=True) - 1).mean()
+        note = tools.field_notes("interaction", {"radius": radius}, _work(spacing={"median": median}))["radius"]
+        assert 0.7 < int(re.search(r"about (\d+) cells", note)[1]) / counted < 1.4
+    reach = np.median(tree.query(inner, k=21)[0][:, -1])
+    note = tools.field_notes("interaction", {"knn": 20}, _work(spacing={"median": median}))["knn"]
+    assert 0.8 < int(re.search(r"about (\d+) px", note)[1]) / reach < 1.25
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="no node")

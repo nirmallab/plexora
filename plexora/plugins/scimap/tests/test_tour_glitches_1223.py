@@ -155,7 +155,7 @@ def test_a_square_matrix_sits_against_its_row_names_with_its_scale_beside_it():
     assert layout["xaxis"]["constrain"] == "domain" and layout["xaxis"]["constraintoward"] == "left"
     assert layout["yaxis"]["scaleanchor"] == "x" and layout["meta"]["smSquare"] is True
     # A short matrix's long scale title on two lines, not run off the top.
-    assert fig["data"][0]["colorbar"]["title"]["text"] == "log2 neighbours vs chance<br>(median over images)"
+    assert fig["data"][0]["colorbar"]["title"]["text"] == "log2 neighbors vs chance<br>(median over images)"
     # A heatmap without square cells is left as it was.
     plain = _square_fig()
     plain["layout"]["yaxis"].pop("scaleanchor")

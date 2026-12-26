@@ -92,6 +92,9 @@ views:
     - see: Sign flips between images.
       may_mean: Patient or region heterogeneity (e.g. inflamed vs excluded tumors).
       or: Few cells of one kind in some images.
+    - see: One group's columns differ from the other's along a row.
+      may_mean: The pair sits differently in that group.
+      or: One type is more common in that group, or a few images carry it. Compare groups tests it.
     cannot_conclude: A condition effect without a cohort test.
     mistakes: Counting images as patients when several come from one patient.
     next: Compare groups (A spatial result) to compare the per-image scores between conditions.
@@ -104,6 +107,9 @@ views:
     - see: Grows with radius.
       may_mean: Shared compartment or region-scale co-location rather than contact.
       or: Few pairs at the smallest radius, so the score there is noisy.
+    - see: Below chance, and rising towards 0 with radius.
+      may_mean: The two kinds keep apart at contact and share the wider region.
+      or: At a large radius every pair moves towards 0, since most cells become neighbors.
     cannot_conclude: Contact or signaling.
     mistakes: Reading the radii without their unit (the plot names it).
     next: Pick the radius that matches the question (roughly 10 µm for contact, 30 µm for signaling, 100 µm for a

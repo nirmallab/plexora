@@ -1228,6 +1228,11 @@ def _cell_view(cell, document, work, roles):
     if any(f.get("show_if_chance") for f in tool.get("fields", [])):
         # The distance results that hold each image's distance against chance (Compare groups' Distance setting).
         out["chance"] = [r for r in tools.columns_for("result", roles, work) if resultpairs.has_chance(work, r)]
+    if any(f.get("show_if_pairs") for f in tool.get("fields", [])) and tools.install_has("tl.compareGroups", "features"):
+        # The cell types each spatial result holds pairs of (Compare groups' Between and And).
+        kinds = {c["name"]: [str(v) for v in c.get("categories") or ()] for c in work.get("columns") or []}
+        out["pair_kinds"] = {r: kinds.get(tools.result_kinds(document, r)) or []
+                             for r in tools.columns_for("result", roles, work)}
     if cell["tool"] == "survival":
         # What the step reads when none is chosen, as the run picks it: the event that goes with the time, and
         # groups that are neither of them nor the patient (tools.survival_pair).
@@ -4683,6 +4688,9 @@ def _figure_inputs(notebook_id, cell_id):
         # An image is linked: the step offers its Image overlay (views._overlay).
         display["linked"] = True
 
+    if cell["tool"] == "interaction" and len(work.get("images") or ()) > 1:
+        # By image stands its images group by group: read from the sample table as it is now.
+        display["image_groups"] = tools.image_groups(document, work)
     picked = palette.picked_digest(notebook_id)
     if picked:
         # Colours a person picked: a plot drawn before the pick is drawn again (views read only "color").

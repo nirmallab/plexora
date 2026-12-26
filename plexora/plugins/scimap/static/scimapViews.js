@@ -1129,8 +1129,12 @@ window.ScimapViews = (function () {
         if (!a || typeof vals.y !== "string") return null;
         const kinds = ((control(s, "pair_from") || {}).choices || []).filter((k) => k !== "*").map(String);
         for (const k of kinds) {
-            if (vals.y.startsWith(k + "-") && kinds.includes(vals.y.slice(k.length + 1))) {
-                return { from: k, to: vals.y.slice(k.length + 1), image: vals.x === undefined ? null : String(vals.x) };
+            // "A next to B"; "A-B" from a SCIMAP Pro before it said so, and on a graph with a direction.
+            for (const between of [" next to ", "-"]) {
+                const to = vals.y.slice(k.length + between.length);
+                if (vals.y.startsWith(k + between) && kinds.includes(to)) {
+                    return { from: k, to, image: vals.x === undefined ? null : String(vals.x) };
+                }
             }
         }
         return null;

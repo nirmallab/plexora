@@ -160,6 +160,10 @@ class Ctx:
     #: The pair a step's pair map opens on: interaction's most enriched (results.interaction_top), distance's closest
     #: against chance (results.distance_top).
     top_pair: tuple | None = None
+    #: Cell-cell interaction: every pair, most together first (`results.interaction_ranked`), and the sample
+    #: columns its images can stand by.
+    ranked: tuple = ()
+    image_groups: list = field(default_factory=list)
     #: Cell polarization: whether it tested (else an older step that measured only), whether its neighbors were the
     #: cells that touch (`graphMethod="contact"`), what the markers were tested toward (markers or cell types), the
     #: cell types results were split by, the ROI column, and the feature the top marker points toward most.
@@ -380,8 +384,9 @@ def context(tool_id, eff, work, display=None) -> Ctx:
                 from plexora.plugins.scimap.server import results
 
                 c.top_pair = results.interaction_top(work.get("path"), label)
+                c.ranked = results.interaction_ranked(work.get("path"), label)
             except Exception:  # noqa: BLE001 -- the pair map falls back to every cell type
-                c.top_pair = None
+                c.top_pair, c.ranked = None, ()
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
         c.group = c.color
@@ -490,6 +495,10 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.compared = {"label": label, "target": k.get("target"), "reference": k.get("reference"),
                       "unit": k.get("replicateBy") or image}
     own = {label, source, image}
+    if tool_id == "interaction":
+        # The sample table's columns, one value per image (tools.image_groups).
+        c.image_groups = [name for name in (display or {}).get("image_groups") or () if name in columns
+                          and name not in own and 1 < len(c.categories(name)) <= IMAGE_GROUPS_MAX]
     if shown.get("splits") is not None:
         # The sample table's own columns, stored with the run, the confirmed condition first: never a QC
         # column or a column the sample table does not hold (PRINCIPLES-08, BEGINNER-R5-06).
@@ -807,6 +816,13 @@ def controls(c: Ctx) -> dict:
         "split": {"label": "Split by", "section": "data", "type": "one",
                   "choices": [""] + ([c.image] if c.many else []) + c.splits, "labels": {"": "Nothing"}},
         "groupby": {"label": "Group by", "section": "data", "type": "one", "choices": c.splits},
+        # Cell-cell interaction over many images and types: the images by a sample column, and how many pairs.
+        "image_group": {"label": "Group {sample}s by", "section": "data", "type": "one",
+                        "choices": [""] + c.image_groups, "labels": {"": "Nothing"}},
+        "pair_count": {"label": "Pairs", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
+                       "unit": "", "note": f"Of {len(c.ranked)} pairs, those furthest from chance: half together, "
+                                           "half apart. From and To narrow them; the same type in both "
+                                           "shows it beside itself."},
         # Similarity: what is compared, by what, and the sample column images are pooled by (owner, 2026-12-06).
         "compare": {"label": "Compare", "section": "data", "type": "segment",
                     "choices": _seg(("samples", "{Sample}s"), ("kinds", kinds_said(c)))},
@@ -1531,9 +1547,77 @@ SIGNIFICANCE_DEFAULTS = {"significant": lambda c: bool((getattr(c, "significance
                          "pval": P_CUT}
 
 
+#: The most groups By image stands its images in, and the pairs each view opens with.
+IMAGE_GROUPS_MAX = 12
+RADII_PAIRS, IMAGE_PAIRS = 10, 30
+
+
+def pair_count(o, default) -> int:
+    try:
+        return max(2, min(60, int(float((o or {}).get("pair_count") or default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def _by_image(c, o):
+    """The pairs furthest from chance, one column per image, the images group by group: 40 cell types are 820
+    pairs, and 300 images in name order show no pattern between groups."""
+    from plexora.plugins.scimap.server import install
+
+    out = _cooccurrence(summarizePlot=False)(c, o)
+    if install.has_param("pl.spatialCooccurrence", "groupBy"):
+        from plexora.plugins.scimap.server import results
+
+        count = pair_count(o, IMAGE_PAIRS)
+        lead = results.leading_pairs(c.ranked, count, _clean(o, "from"), _clean(o, "to"))
+        if lead:
+            # Named, so an "Unknown" never leads; From and To have chosen them already.
+            out.update(pairs=_pair_keys(lead), subsetPhenotype=None, subsetNeighborPhenotype=None)
+        else:
+            out["topPairs"] = count
+        out["groupBy"] = image_group(c, o)
+    return out
+
+
+def _pair_keys(pairs) -> list:
+    return [f"{a}{resultpairs.SEPARATOR}{b}" for a, b in pairs]
+
+
+def image_group(c, o) -> str | None:
+    named = (o or {}).get("image_group")
+    return named if named in c.image_groups else None
+
+
+def _by_image_title(c, o):
+    by = image_group(c, o)
+    return "Neighbors against chance, in each image" + (f", by {by}" if by else "")
+
+
 def _radii(c, o):
-    return dict(kind="scale", label="spatialColocalization",
-                subsetPhenotype=_clean(o, "from"), subsetNeighborPhenotype=_clean(o, "to"))
+    from plexora.plugins.scimap.server import results
+
+    count = pair_count(o, RADII_PAIRS)
+    out = dict(kind="scale", label="spatialColocalization")
+    lead = results.leading_pairs(c.ranked, count, _clean(o, "from"), _clean(o, "to"))
+    return {**out, "pairs": _pair_keys(lead)} if lead else {**out, "topPairs": count}
+
+
+#: The radii Across radii scores, in µm: touching, next to, signaling range, and a niche.
+RADII_UM = (10.0, 20.0, 30.0, 50.0, 100.0)
+#: The same in pixels, where their size is not known.
+RADII = (20.0, 50.0, 100.0, 200.0)
+
+
+def radii_of(c) -> tuple:
+    """`(radii in the coordinates' unit, the same as shown, the unit shown)` of Across radii. The step's own radius
+    is among them, so its scores are a point on each curve."""
+    known = c.unit == "µm" or c.um_per_px
+    scale = 1.0 if c.unit == "µm" else (c.um_per_px or 1.0)
+    shown = list(RADII_UM if known else RADII)
+    own = ((c.graph or {}).get("radius") or 0) * (scale if known else 1.0)
+    if own and not any(abs(own - r) <= 0.05 * r for r in shown):
+        shown = sorted(shown + [round(own, 1)])
+    return [round(r / scale, 3) if known else r for r in shown], shown, "µm" if known else c.unit
 
 
 def _has_splits(c):
@@ -1778,12 +1862,16 @@ CATALOGUE = {
              _cooccurrence(kind="network"), "Pairs that are neighbors more or less than chance",
              controls=("from", "to") + SIGNIFICANCE, defaults=dict(SIGNIFICANCE_DEFAULTS)),
         View("byimage", "By image", "The scores of each image", "grid", "spatialCooccurrence",
-             _cooccurrence(summarizePlot=False), "Neighbors against chance, in each image",
-             controls=("from", "to", "order"), axes={"x": "to", "y": "from"}, when=lambda c: c.many,
+             _by_image, _by_image_title,
+             controls=("image_group", "pair_count", "from", "to"), quick=("image_group", "pair_count"),
+             axes={"x": "to", "y": "from"}, when=lambda c: c.many,
+             defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "",
+                       "pair_count": IMAGE_PAIRS},
              actions=(SEE_IN_TISSUE_ROW,)),
-        View("radii", "Across radii", "The pairs scored at 20, 50, 100 and 200 {coord_unit}", "radii",
-             "spatialCooccurrence", _radii, lambda c, o: f"Neighbors against chance, across radii ({c.unit})",
-             controls=("from", "to"), kind="compute", cost="a few seconds"),
+        View("radii", "Across radii", "Whether a pair holds from touching to a whole region", "radii",
+             "spatialCooccurrence", _radii, "Neighbors against chance, by radius",
+             controls=("pair_count", "from", "to"), quick=("pair_count",), defaults={"pair_count": RADII_PAIRS},
+             kind="compute", cost="a few seconds; about a minute for a million cells"),
         # One pair on the tissue: the cells with a partner of the other type bright, those without one pale, the
         # step's own edges between them (server/pairs.py, scimapEmbed.js `pair`).
         View("tissue", "Tissue map", "One pair on the tissue: the cells with a neighbor of the other type",
@@ -2805,6 +2893,8 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "prior", "made",
          # An Image overlay's (`_overlay`).
          "mask", "show", "opacity", "range", "edges", "links", "highlight", "outlines",
+         # Cell-cell interaction's By image and Across radii.
+         "image_group", "pair_count",
          # A pair on the tissue (`pair_spec`).
          "pair_from", "pair_to", "pair_density", "near",
          # Cell polarization's tissue map (`polar_spec`): the marker, what is drawn and how it is colored, and the
@@ -2950,6 +3040,12 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
     if c.pairs:
         of = "the first group" if view.id == "pairs" else c.pairs.get("group")
         out["pairs"] = {**c.pairs, "axis": resultpairs.axis(c.pairs, of, c.unit)}
+    if view.id == "radii":
+        out["pairs"] = {"tool": "interaction"}
+        _radii_in, shown, unit = radii_of(c)
+        own = (c.graph or {}).get("radius")
+        out["radii"] = {"unit": unit, "own": min(shown, key=lambda r: abs(r - own * (
+            c.um_per_px if unit != c.unit and c.um_per_px else 1.0))) if own else None}
     if c.group and c.names.get(c.group):
         # Clustering's suggested names beside its ids, on the page's figure and the download (figures._named_ticks).
         out["names"] = dict(c.names[c.group])

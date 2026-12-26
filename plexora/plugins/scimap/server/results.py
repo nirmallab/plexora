@@ -17,9 +17,10 @@ Two things are kept honest here rather than in the page:
 
 from __future__ import annotations
 
+import functools
 import json
-
 import math
+import os
 import re
 
 import numpy as np
@@ -2177,6 +2178,10 @@ def compare_summary(path, label, work, eff=None):
     # The headline's order: a type absent from one arm first, never a fold against the pseudocount
     # (COMPUTATIONAL-R5-02).
     records = headlines.rank_compare(records, by_p=bool(pairs))
+    notes = headlines.abundance_notes(records, params, pairs) if pairs and not hand else []
+    if notes:
+        made["notes"] = [*(made.get("notes") or ()), *notes]
+    follows = "share_rho" in frame.columns
     means = [c for c in frame.columns if str(c).startswith("mean_")]
     # The replicates behind each row's own test, per group (Statistics: n beside every result).
     counts = [c for c in frame.columns if str(c).startswith("n_") or c in ("nGroup", "nReference")]
@@ -2204,6 +2209,7 @@ def compare_summary(path, label, work, eff=None):
                     + [_num(row.get(m), 0) for m in counts]
                     + ([] if hand else [_num(row.get("pval"), 4), _num(row.get("pval_adj"), 4)])
                     + [str(row.get("test") or "")]
+                    + ([_follows(row)] if follows else [])
                     + ([_no_fold(row, groups, params, sample)] if floors else []))
     n = params.get("nReplicates")
     level = _num(params.get("ciLevel"), 2) or 0.95
@@ -2230,12 +2236,21 @@ def compare_summary(path, label, work, eff=None):
                + ([] if hand else [{"key": "p", "label": "p", "num": True},
                                    {"key": "padj", "label": "Adjusted p", "num": True}])
                + [{"key": "test", "label": "Test"}]
+               + ([{"key": "follows", "label": "Follows"}] if follows else [])
                + ([{"key": "note", "label": "Note"}] if floors else []))
     per = params.get("nPerGroup")
     return {**made, "groups": groups,
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": n},
             "per_group": [int(v) for v in per] if per is not None and len(per) else None,
             "table": {"columns": columns, "rows": rows}}
+
+
+def _follows(row) -> str:
+    """The cell type whose share a pair's score follows within the groups, when it does: "CD8 T cell (−0.67)"."""
+    rho = _finite_num(row.get("share_rho"))
+    if rho is None or abs(rho) <= 0.5 or not row.get("share_of"):
+        return ""
+    return f"{row['share_of']} ({rho:+.2f})".replace("-", "−")
 
 
 def _finite_num(value):
@@ -2768,6 +2783,64 @@ def hotspots_summary(path, label, work, eff):
 
 #: Labels that name no cell type: an interaction map does not open on them.
 _NOT_A_TYPE = {"unknown", "other", "unassigned", "none", "nan", ""}
+
+
+@functools.lru_cache(maxsize=8)
+def _ranked(path, stamp, label, floor) -> tuple:
+    import pandas as pd
+
+    frame = _uns_frame(path, label)
+    if not hasattr(frame, "columns") or not {"phenotype", "neighbour_phenotype", "logRatio"} <= set(frame.columns):
+        return ()
+    # By code, not by string: 40 cell types over 300 images are half a million rows.
+    a, b = (frame[k].astype("category") for k in ("phenotype", "neighbour_phenotype"))
+    names = sorted({*map(str, a.cat.categories), *map(str, b.cat.categories)})
+    place = {name: i for i, name in enumerate(names)}
+    a, b = (np.array([place[str(v)] for v in k.cat.categories] + [-1])[k.cat.codes.to_numpy()] for k in (a, b))
+    skip = np.array([name.lower() in _NOT_A_TYPE for name in names] + [True])
+    ratio = frame["logRatio"].to_numpy(dtype=float)
+    keep = np.isfinite(ratio) & ~skip[a] & ~skip[b]
+    if "expected" in frame.columns:
+        keep &= frame["expected"].to_numpy(dtype=float) >= floor
+    if not keep.any():
+        return ()
+    low, high = np.minimum(a, b)[keep], np.maximum(a, b)[keep]
+    grouped = pd.Series(ratio[keep]).groupby(low.astype(np.int64) * len(names) + high)
+    image = frame["image"].astype("category").cat.codes.to_numpy()[keep] if "image" in frame.columns \
+        else np.zeros(int(keep.sum()), dtype=int)
+    images = pd.Series(image).groupby(low.astype(np.int64) * len(names) + high).nunique()
+    table = pd.DataFrame({"median": grouped.median(), "images": images}).sort_values("median", ascending=False)
+    return tuple((names[key // len(names)], names[key % len(names)], float(row.median), int(row.images))
+                 for key, row in zip(table.index, table.itertuples()))
+
+
+def interaction_ranked(path, label, *, floor=3.0) -> tuple:
+    """Every pair of a Cell-cell interaction step, most together first: `(kind, kind, median log ratio, images)`
+    over the images where chance expects at least `floor` neighbor pairs (SCIMAP Pro's own floor for a square it
+    can judge). A pair and its mirror are one."""
+    path = str(path)
+    return _ranked(path, os.stat(path).st_mtime_ns, label, floor)
+
+
+def leading_pairs(ranked, count, firsts=None, seconds=None) -> list:
+    """The `count` pairs furthest from chance, half together and half apart (one side's spare places go to the
+    other), most together first. Of two different types, read in at least half as many images as the best-read
+    pair. `firsts` and `seconds` keep the pairs with one of the first on one side and one of the second on the
+    other; a type beside itself only when it is named on both."""
+    firsts, seconds = (set(map(str, v)) if v else None for v in (firsts, seconds))
+
+    def fits(a, b):
+        if a == b and not (firsts and seconds):
+            return False
+        return any((firsts is None or x in firsts) and (seconds is None or y in seconds) for x, y in ((a, b), (b, a)))
+
+    held = [row for row in ranked if fits(row[0], row[1])]
+    most = max((row[3] for row in held), default=0)
+    held = [row for row in held if row[3] * 2 >= most]
+    up, down = [row for row in held if row[2] > 0], [row for row in held if row[2] <= 0]
+    half = (count + 1) // 2
+    n = min(len(up), max(half, count - len(down)))
+    return [(row[0], row[1]) for row in up[:n] + (down[-(count - n):] if count > n else [])]
 
 
 def interaction_top(path, label, *, least=10):

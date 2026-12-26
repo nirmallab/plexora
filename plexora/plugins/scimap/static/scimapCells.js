@@ -407,6 +407,7 @@ window.ScimapCells = (function () {
             const result = values[k] || ((cell && cell.choice_defaults) || {})[k];
             if (!result || !((cell && cell.chance) || []).includes(result)) return false;
         }
+        if (field.show_if_pairs && !(cell && cell.pair_kinds)) return false;
         if (!field.show_if) return true;
         return Object.entries(field.show_if).every(([k, v]) => {
             const other = (fields || []).find((f) => f.name === k);
@@ -624,9 +625,12 @@ window.ScimapCells = (function () {
             const stains = stainsOf(ctx);
             return (work.markers || []).map(String).filter((m) => !stains.has(m));
         }
-        const choices = (cell.choices || {})[field.of] || [];
-        const column = values[field.of] || (cell.choice_defaults || {})[field.of] || choices[choices.length - 1];
-        const info = (work.columns || []).find((c) => c.name === column);
+        const of = field.of === "@result" ? "result" : field.of;
+        const choices = (cell.choices || {})[of] || [];
+        const read = values[of] || (cell.choice_defaults || {})[of] || choices[choices.length - 1];
+        // `@result`: the cell types a spatial step holds pairs of.
+        if (field.of === "@result") return ((cell.pair_kinds || {})[read] || []).map(String);
+        const info = (work.columns || []).find((c) => c.name === read);
         return ((info && info.categories) || []).map(String);
     }
 
@@ -750,16 +754,17 @@ window.ScimapCells = (function () {
     /** The Radius and Nearest notes for a typed value, in the server's words (tools.field_notes), from its
      *  `field_basis` {median, unit}; null for a value that says nothing. */
     function fieldNote(name, value, basis) {
+        // 1.6: tools.CELLS_AROUND.
         const m = Number(basis && basis.median), unit = basis && basis.unit;
         if (!(m > 0) || !unit || !(value > 0)) return null;
         if (name === "radius") {
-            const around = Math.max(0, Math.round(Math.PI * value * value / (4 * m * m)));
+            const around = Math.max(0, Math.round(1.6 * (value / m) * (value / m)));
             return value + " " + unit + " reaches about " + around.toLocaleString("en-US") + " cells around each; cells are "
                 + m.toFixed(0) + " " + unit + " apart here (median nearest cell).";
         }
         if (name === "knn") {
             const k = Math.trunc(value);
-            return "The " + k + " nearest cells reach about " + (2 * m * Math.sqrt(k / Math.PI)).toFixed(0) + " " + unit + " here.";
+            return "The " + k + " nearest cells reach about " + (m * Math.sqrt(k / 1.6)).toFixed(0) + " " + unit + " here.";
         }
         return null;
     }

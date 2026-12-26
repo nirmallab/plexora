@@ -148,14 +148,12 @@ def test_d4_many_features_show_the_top_of_each_group_with_show_all():
 def test_carry_over_wp09_across_radii_and_distance_titles_name_the_coordinate_unit():
     work = _work(["CD3"], unit="um")
     c = _ctx("interaction", work, label="spatialCooccurrence")
-    radii = next(v for v in views.catalogue("interaction", c)["views"] if v["id"] == "radii")
-    assert radii["hint"].endswith("200 µm")
-    assert _spec("interaction", "radii", c)["title"].endswith("(µm)")
+    assert _spec("interaction", "radii", c)["radii"]["unit"] == "µm"
     assert figures.compute_call("interaction", {"inputs": {"source": "kmeans"}}, work)["unit"] == "µm"
     d = _ctx("distance", work, label="spatialDistance")
     assert _spec("distance", "matrix", d)["title"].endswith("(µm)")
     px = _ctx("interaction", _work(["CD3"]), label="spatialCooccurrence")
-    assert next(v for v in views.catalogue("interaction", px)["views"] if v["id"] == "radii")["hint"].endswith("px")
+    assert _spec("interaction", "radii", px)["radii"]["unit"] == "px"
 
 
 def test_principles_11_named_groups_keep_the_colours_of_the_groups_they_came_from(tmp_path):

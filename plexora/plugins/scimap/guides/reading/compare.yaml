@@ -28,6 +28,9 @@ views:
     - see: A shorter distance, as measured, in the group that has more of that kind.
       may_mean: The two kinds sit closer in that group.
       or: 'There are only more of them: set **Distance** to Against chance.'
+    - see: A pair next to each other more or less often, with a type under **Follows** in the table.
+      may_mean: The cells are placed differently in that group.
+      or: 'That type is more or less common there: its numbers alone move the score this way.'
     - see: Large difference, wide interval.
       may_mean: A possible effect worth more samples.
       or: One sample drives it (check Samples view).

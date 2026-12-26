@@ -353,7 +353,8 @@ TOOLS = {
                    _f("seed", "Seed", "seed", 0, group="advanced"),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       group="advanced",
-                      help="With 3+ images, each pair is tested across them, once per this unit (e.g. a patient)."),
+                      help="With 3+ images, each pair is tested across them, each of these counted once. Choose the patient "
+                           "when one has several images."),
                    # INTERPRETATION-R5-01: the headline's kinds; smaller ones stay in the matrix.
                    _f("min_cells", "Headline kinds of at least", "number", 50, min=0, max=100000, step=10,
                       unit="cells", group="advanced", naming=False,
@@ -403,6 +404,13 @@ TOOLS = {
                       choices=[["chance", "Against chance"], ["distance", "As measured"]],
                       show_if={"what": "result"}, show_if_chance="result",
                       help=CHANCE_HELP),
+                   # Values of the labels the chosen spatial step read (scimapCells.js `categoryItems`).
+                   _f("pair_a", "Between", "categories", None, of="@result", noun="cell types", optional=True,
+                      show_if={"what": "result"}, show_if_pairs="result", placeholder="Every cell type",
+                      help="Name the pairs you ask about before you look: p is then corrected for those alone, "
+                           "not for every pair."),
+                   _f("pair_b", "And", "categories", None, of="@result", noun="cell types", optional=True,
+                      show_if={"what": "result"}, show_if_pairs="result", placeholder="Every cell type"),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help=UNIT_HELP),
                    _f("pair", "Paired by", "column", None, role="samples", optional=True, placeholder="None",
@@ -1095,6 +1103,13 @@ def field_basis(work) -> dict | None:
     return {"median": float(median), "unit": unit_of(work)}
 
 
+#: Cells within r of a cell, over (r / the median nearest distance)^2. Points scattered at random give 0.79; cells take
+#: up room, so their nearest distance says they are more crowded than that. Counted at 2 to 8 times the spacing: 1.7
+#: to 1.8 in a Xenium ovary, an IMC cohort, a CODEX lymph node and tonsil, 1.4 in 43 CyCIF crops. The page's own copy
+#: is in scimapCells.js `fieldNote`.
+CELLS_AROUND = 1.6
+
+
 def field_notes(tool_id, params, work) -> dict:
     """One line under the Radius and Nearest fields saying what the value means in this data (PR-6). The page
     words the same lines from `field_basis` as the value changes (scimapCells.js `fieldNote`)."""
@@ -1107,13 +1122,13 @@ def field_notes(tool_id, params, work) -> dict:
     median, unit, out = basis["median"], basis["unit"], {}
     if "radius" in names:
         radius = float(params.get("radius") or names["radius"]["default"] or 0)
-        around = math.pi * radius ** 2 / (4 * median ** 2)
+        around = CELLS_AROUND * (radius / median) ** 2
         # The value's own reach first, so the line's shown sentence follows the field (owner 2026-12-16).
         out["radius"] = (f"{radius:g} {unit} reaches about {max(0, round(around)):,} cells around each; cells are "
                          f"{median:.0f} {unit} apart here (median nearest cell).")
     if "knn" in names:
         k = int(params.get("knn") or names["knn"]["default"] or 0)
-        out["knn"] = f"The {k} nearest cells reach about {2 * median * math.sqrt(k / math.pi):.0f} {unit} here."
+        out["knn"] = f"The {k} nearest cells reach about {median * math.sqrt(k / CELLS_AROUND):.0f} {unit} here."
     return out
 
 
@@ -2082,6 +2097,8 @@ def _shows(field, p, fields, work) -> bool:
         held = [str(k) for k in (work or {}).get("uns") or [] if str(k).endswith(f"{resultpairs.CHANCE}_samples")]
         if not (resultpairs.has_chance(work, chosen) if chosen else held):
             return False
+    if field.get("show_if_pairs") and not install_has("tl.compareGroups", "features"):
+        return False
     only = field.get("only")
     if only and (only == "counts") != _rna(work):
         return False
@@ -3434,6 +3451,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             before += made
             kwargs = {"groupBy": by, "what": SCIMAP_WHAT[what], "values": values, "replicateBy": replicate,
                       "label": label, **matrix}
+            chosen = chosen_pairs(p, values, work) if what == "result" else None
+            if chosen:
+                kwargs["features"] = chosen
             reference = str(p.get("reference") or "").strip()
             if reference:
                 if tally and reference not in tally:
@@ -3463,7 +3483,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 # No baseline and three or more groups: which of them differ, beside whether they do.
                 kwargs["pairwise"] = True
             display = {"what": what, "groups": tally, **read}
-            left_out = leave_one_out(label, sum(tally.values()), compared(what, values, inputs, document, work)
+            left_out = leave_one_out(label, sum(tally.values()),
+                                     (len(chosen) if chosen else compared(what, values, inputs, document, work))
                                      * (max(1, len(tally) - 1) if reference else 1))
             if left_out:
                 after.append(left_out)
@@ -4331,6 +4352,15 @@ def compare_prefill(document, work, roles) -> dict:
     return {"by": by, "replicate": replicate, "why": why}
 
 
+def image_groups(document, work) -> list:
+    """The sample columns a plot of one column per image can stand its images by, the one Compare groups would
+    propose first. Each has one value per image and holds several images in some value."""
+    roles = column_roles(document, work)
+    _candidates, _counts, groupings = _tallies(document, work, roles)
+    first = compare_prefill(document, work, roles)["by"]
+    return sorted(groupings, key=lambda c: c != first)
+
+
 def group_tally(document, work, by, replicate) -> dict:
     """`{group: replicates}`: how many distinct replicates (images, or patients) each group of `by` holds, over
     the images the data has."""
@@ -4403,6 +4433,35 @@ def tests_pairs(tally) -> bool:
     return n > 2 and n * (n - 1) // 2 <= MAX_PAIRS and install_has("tl.compareGroups", "pairwise")
 
 
+def result_kinds(document, result) -> str | None:
+    """The label column a spatial result's pairs are values of: the one its step read."""
+    return next((((c["run"].get("effective") or {}).get("inputs") or {}).get("source")
+                 for c in (document or {}).get("cells") or []
+                 if ((c.get("run") or {}).get("effective") or {}).get("label") == result), None)
+
+
+def chosen_pairs(p, values, work) -> list | None:
+    """The pairs of Compare groups' Between and And, as SCIMAP Pro names them: one side of each in the first, the
+    other in the second, either way round; None when neither is set. Read from what the spatial step stored, so a
+    pair no image held is never asked for."""
+    from plexora.plugins.scimap.server import results
+
+    sides = [{str(v) for v in p.get(k) or ()} for k in ("pair_a", "pair_b")]
+    if not any(sides) or not install_has("tl.compareGroups", "features"):
+        return None
+    first, second = sides if sides[0] else sides[::-1]
+    held = [str(c) for c in results._samples_frame(work["path"], values).columns]  # noqa: SLF001
+
+    def fits(a, b):
+        return any(x in first and (not second or y in second) for x, y in ((a, b), (b, a)))
+
+    found = [c for c in held if c.count(resultpairs.SEPARATOR) == 1 and fits(*c.split(resultpairs.SEPARATOR))]
+    if not found:
+        raise ValueError(f"No pair between {_and(sorted(first))}" + (f" and {_and(sorted(second))}" if second else "")
+                         + " was measured in this spatial step.")
+    return found
+
+
 def compared(what, values, inputs, document, work) -> int:
     """How many features a comparison tests: a column's labels, the markers, one measure, a spatial result's pairs."""
     if what == "measure":
@@ -4411,9 +4470,7 @@ def compared(what, values, inputs, document, work) -> int:
         return len(values)
     source = inputs.get("source")
     if what == "result":
-        source = next((((c["run"].get("effective") or {}).get("inputs") or {}).get("source")
-                       for c in (document or {}).get("cells") or []
-                       if ((c.get("run") or {}).get("effective") or {}).get("label") == inputs.get("result")), None)
+        source = result_kinds(document, inputs.get("result"))
     kinds = next((c.get("n") or len(c.get("categories") or ()) for c in (work or {}).get("columns") or []
                   if c["name"] == source), 0) or 20
     return kinds * kinds if what == "result" else kinds
