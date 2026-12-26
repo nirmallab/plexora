@@ -821,6 +821,8 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
         how = f"the mean of the {n} images' scores, each image measured on its own"
     elif view.fn == "spatialPolarization" and (spec.get("kwargs") or {}).get("kind") == "distance":
         return note or ""  # its note says the images and what the band is
+    elif view.fn == "spatialPolarization" and note and " images" in note:
+        how = "their cells pooled"  # Rose: its note counts the images that have the pair
     else:
         how = f"the cells of {n} images pooled"
     return (note + " · " if note else "") + how[:1].upper() + how[1:]
@@ -2249,6 +2251,11 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     if spec.get("fn") == "spatialDistance" and (spec.get("kwargs") or {}).get("log") \
             and (spec.get("kwargs") or {}).get("kind") == "distribution":
         _log_distance_axis(data, layout)
+    if spec.get("fn") == "spatialPolarization" and (spec.get("kwargs") or {}).get("kind") == "distance":
+        # Above the line toward, below it away.
+        layout["shapes"] = [*(layout.get("shapes") or []),
+                            {"type": "line", "xref": "paper", "yref": "y", "x0": 0, "x1": 1, "y0": 0, "y1": 0,
+                             "layer": "below", "line": {"color": MUTED, "width": 1, "dash": "dot"}}]
     if spec.get("swatches"):
         # A Similarity of kinds: each kind led by its notebook colour, as on the heatmap (WP35).
         _group_swatches(data, layout, spec["swatches"])

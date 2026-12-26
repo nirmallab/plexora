@@ -315,3 +315,11 @@ def test_a_heatmaps_heads_and_bar_title_are_whole():
     long = "Toward (mean score), mean of 42 images"
     assert drawn(16, long, ("Left (n=12)", "Right (n=13)")) == (24, long)
     assert drawn(6, long) == (6, "Toward (mean score)<br>mean of 42 images")
+
+
+def test_by_distance_marks_where_toward_turns_to_away():
+    from plexora.plugins.scimap.server import figures
+
+    fig = {"data": [{"type": "scatter", "mode": "lines", "x": [15, 25], "y": [-0.05, 0.03]}], "layout": {}}
+    shapes = figures.restyle(fig, {"fn": "spatialPolarization", "kwargs": {"kind": "distance"}})[0]["layout"]["shapes"]
+    assert [(s["y0"], s["y1"], s["yref"]) for s in shapes] == [(0, 0, "y")]
