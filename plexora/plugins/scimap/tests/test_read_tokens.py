@@ -114,6 +114,25 @@ def test_advqa_r4_09_a_rebuilt_graph_outdates_the_umap_that_read_it(sections):
     assert shown["stale"]["reason"].startswith("Clustering rewrote connectivities at ")
 
 
+def test_a_comparison_says_its_spatial_step_now_writes_another_result(sections):
+    """An interaction rerun at another radius writes another stored result. The comparison pointed at the old one says
+    so and can be switched; a step that only happens to read a shared record is left alone."""
+    sections.update({"uns:interaction_r40": {"stamp": "A"}, "uns:interaction_r300": {"stamp": "B"}})
+    near = cell("c_i", "interaction", run("interaction_r300", writes=[tok("uns", "interaction_r300", "B")]))
+    comp = cell("c_g", "compare", run("compare_result", reads=[tok("uns", "interaction_r40", "A", "c_i")],
+                                      inputs={"result": "interaction_r40", "by": "arm"}))
+    comp["params"] = {"what": "result", "result": "interaction_r40", "by": "arm"}
+    document = {"cells": [near, comp]}
+    shown = view_of(document, "c_g")
+    assert shown["state"] == "outdated"
+    assert shown["derived"]["switch"] == {"from": "interaction_r40", "to": "interaction_r300", "producer": "c_i"}
+    notebooks._apply(document, {"op": "switch", "id": "c_g", "from": "interaction_r40", "to": "interaction_r300"})
+    assert comp["params"]["result"] == "interaction_r300"
+
+    other = cell("c_o", "umap", run("umap", reads=[tok("uns", "interaction_r40", "A", "c_i")], inputs={}))
+    assert view_of({"cells": [near, other]}, "c_o")["state"] == "done"
+
+
 def test_advqa_r4_08_a_rerun_at_another_resolution_offers_switch_or_keep(sections):
     sections.update({"obs:leiden_r1": {"stamp": "A"}, "obs:leiden_r0p5": {"stamp": "B"}})
     clus = cell("c_c", "cluster", run("leiden_r0p5", writes=[tok("obs", "leiden_r0p5", "B")]))

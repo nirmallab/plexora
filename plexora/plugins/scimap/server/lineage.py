@@ -717,14 +717,17 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
                     "fix": token.get("producer")}
     for token in lin.get("reads") or []:
         owner = _by_id(document, token.get("producer"))
-        if token["slot"] != "obs" or owner is None or accepted.get("pin:" + token_key(lin, token)):
+        slot = token["slot"]
+        if slot not in ("obs", "uns") or owner is None or accepted.get("pin:" + token_key(lin, token)):
             continue
+        if slot == "uns" and token["name"] not in ((run.get("effective") or {}).get("inputs") or {}).values():
+            continue  # a shared record it happens to read, not the result it was pointed at
         now = _writes_of(owner)
         label = label_of(shown_run(owner))
         if label in ((cell or {}).get("params") or {}).values():
             continue  # switched already: it runs on the new name next time
-        if now and f"obs:{token['name']}" not in now and label and label != token["name"] \
-                and f"obs:{label}" in now:
+        if now and f"{slot}:{token['name']}" not in now and label and label != token["name"] \
+                and f"{slot}:{label}" in now:
             return {"state": "outdated", "input": token["name"],
                     "cause": f"{_name_of(owner)} now writes {label}.",
                     "switch": {"from": token["name"], "to": label, "producer": owner["id"]}}
