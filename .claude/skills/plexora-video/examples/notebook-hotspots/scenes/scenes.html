@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of "Hotspots" (a tool video of the notebook series).
+       ?part=intro    two tumors, the circle round one cell, the question (a01-a05)
+       ?part=radius   the same tumor at three radii (c04)
+       ?part=chance   one map of hotspots slid over the other (e01 e02)
+       ?part=claim    what may be said (h01 h02)
+       ?part=end      the closing lines, then the logo card (z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style. The cells and
+     their hotspots are real (make_assets.py). -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .pic { overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+  .pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; will-change: transform, opacity; }
+  .name { font-size: 32px; font-weight: 400; color: #eef1f4; white-space: nowrap; }
+  .sub { font-size: 24px; font-weight: 400; color: #9aa4ae; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .tag { font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 8px; white-space: nowrap; }
+  .tag.keep { color: #7fe0a6; background: rgba(46,160,100,0.18); box-shadow: inset 0 0 0 1.5px rgba(127,224,166,0.55); }
+  .tag.out { color: #ff9a80; background: rgba(232,93,63,0.18); box-shadow: inset 0 0 0 1.5px rgba(255,154,128,0.55); }
+  .head { font-size: 46px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .big { font-size: 132px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mk { font-size: 24px; font-weight: 500; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; font-weight: 500; padding: 9px 18px; border-radius: 9px; white-space: nowrap; color: #eef1f4;
+    background: rgba(255,255,255,0.09); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.22); }
+  .chip.on { color: #ffd9d9; background: rgba(255,60,60,0.20); box-shadow: inset 0 0 0 1.5px rgba(255,110,110,0.6); }
+  .chip.off { color: #8a939d; background: rgba(255,255,255,0.04); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.12); }
+  .call { font-size: 60px; font-weight: 300; letter-spacing: -0.015em; white-space: nowrap; }
+  .num { font-size: 92px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .paper { width: 680px; padding: 22px 26px; border-radius: 12px; background: rgba(17,20,25,0.94); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .paper b { display: block; font-size: 27px; font-weight: 400; line-height: 1.32; color: #eef1f4; }
+  .paper i { display: block; margin-top: 10px; font-style: normal; font-size: 22px; color: #9aa4ae; }
+  .setc { width: 500px; height: 500px; padding: 36px 40px; box-sizing: border-box; border-radius: 14px; background: rgba(17,20,25,0.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .setc h3 { margin: 0 0 28px; font-size: 46px; font-weight: 300; letter-spacing: -0.01em; }
+  .setc p { margin: 0 0 20px; font-size: 28px; line-height: 1.25; color: #dfe5ec; }
+  .setc p span { display: block; margin-top: 4px; font-size: 23px; color: #9aa4ae; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 62px; font-weight: 300; letter-spacing: -0.015em; }
+  .bar { width: 560px; height: 14px; border-radius: 7px; background: rgba(255,255,255,0.10); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; border-radius: 7px; }
+  .pct { font-size: 32px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cl { font-size: 26px; font-weight: 600; color: #fff; text-shadow: 0 0 5px #050607, 0 0 5px #050607, 0 0 3px #050607; font-variant-numeric: tabular-nums; }
+  .pt { font-size: 34px; font-weight: 300; color: #dfe5ec; white-space: nowrap; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+// the canvas draws at the page's device scale, so a DSF 3 render is as sharp as the text
+const cv = document.getElementById("cv"), DPR = window.devicePixelRatio || 1;
+cv.width = 1920 * DPR; cv.height = 1080 * DPR; cv.style.width = "1920px"; cv.style.height = "1080px";
+const cx = cv.getContext("2d"); cx.scale(DPR, DPR);
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const pic = (w, h, ...srcs) => add($(`<div class="pic" style="width:${w}px;height:${h}px">${srcs.map((s) => `<img src="${A}${s}.png">`).join("")}</div>`));
+const zoom = (el, k, i = 0) => { el.querySelectorAll("img")[i].style.transform = `scale(${k})`; };
+const T = {};
+const part = new URLSearchParams(location.search).get("part") || "intro";
+const D = window.DATA;
+
+// a canvas over the pictures (the page's own is under them)
+function over() {
+  const c = document.createElement("canvas"); c.className = "abs"; c.width = 1920 * DPR; c.height = 1080 * DPR;
+  c.style.width = "1920px"; c.style.height = "1080px"; stage.appendChild(c); const g = c.getContext("2d"); g.scale(DPR, DPR); return g;
+}
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, e) => { const p = hex(a), q = hex(b); return `#${p.map((v, i) => Math.round(L(v, q[i], e)).toString(16).padStart(2, "0")).join("")}`; };
+const line = (g, x1, y1, x2, y2, col, w, a = 1) => { if (a <= 0) return; g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.globalAlpha = 1; };
+const circle = (g, x, y, r, { fill, stroke, w = 2, a = 1 } = {}) => { if (a <= 0) return; g.globalAlpha = a; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = w; g.stroke(); } g.globalAlpha = 1; };
+const GOLD = "#e9c25a", GREY = "#9aa4ae", RED = "#ff7a66", BLUE = "#6fb0ff";
+// ================================ the tissue ===================================
+// Every cell of a tumor is one dot. HOT is the app's own color for a hotspot; the three kinds have the colors of its shared map.
+const HOT = "#f07a1e", CELL = "#3b424b", TCELL = "#f4efe2", KIND3 = ["#4aa3e0", "#22b589", "#a48be0"], BOTH = "#f2a516";
+const num = (n) => n.toLocaleString("en-US");
+// a tumor in a box: xy (0 to 1, flat), and a color for each cell given its number (null leaves it out)
+function tissue(g, xy, X, Y, s, r, color, a = 1) {
+  const by = new Map(); for (let i = 0; i < xy.length / 2; i++) { const c = color(i); if (c) (by.get(c) || by.set(c, []).get(c)).push(i); }
+  g.globalAlpha = a; for (const [c, k] of by) { g.fillStyle = c; g.beginPath(); for (const i of k) { const x = X + xy[2 * i] * s, y = Y + xy[2 * i + 1] * s; g.moveTo(x + r, y); g.arc(x, y, r, 0, 6.3); } g.fill(); } g.globalAlpha = 1;
+}
+// ================================ opening ===================================
+// Narration a01-a05 at V (the take's own `voice`)
+const V = [3.1, 12.7, 20.9, 37.9, 47.3], END = 54.5;
+const SP = D.pair[0], GA = D.pair[1], F = D.focal, LEFT = { x: 130, y: 90, s: 760 }, RIGHT = { x: 1030, y: 90, s: 760 }, MID = { x: 580, y: 90, s: 760 }, BIG = { x: 130, y: 90, s: 900 };
+const box = (a, b, e) => ({ x: L(a.x, b.x, e), y: L(a.y, b.y, e), s: L(a.s, b.s, e) });
+const count = (s) => (s.match(/1/g) || []).length;
+function buildIntro() {
+  T.ttl = add($(`<div class="ttl"><div class="lab"><i></i><span>Plexora · Single-cell analysis</span><i></i></div><div class="main">${words("Hotspots")}</div></div>`));
+  T.n = [SP, GA].map((p) => lbl("name", `${num(count(p.t))} CD8 T cells`));
+  T.w = [lbl("sub", "Scattered"), lbl("sub", "Gathered")];
+  T.h = [SP, GA].map((p) => ({ n: lbl("num", num(count(p.hot))), s: lbl("name", "cells in a hotspot") })); T.h.forEach((q) => { q.n.style.color = HOT; });
+  T.in = { n: lbl("num", `${F.t} of ${F.n}`), s: lbl("name", "in this circle") }; T.all = { n: lbl("num", `${Math.round(F.all * 100)} in 100`), s: lbl("name", "in the whole tumor") };
+  T.key = lbl("name", `<span style="display:inline-block;width:20px;height:20px;border-radius:10px;background:${TCELL};margin-right:18px;vertical-align:-1px"></span>CD8 T cell`);
+  T.yes = lbl("call", "A hotspot"); T.yes.style.color = HOT;
+  T.q = [["CD8 T cells", 0], ["Macrophages", 1], ["Blood vessels", 2]].map(([n, i]) => { const e = lbl("call", n); e.style.color = KIND3[i]; return e; }); T.qs = lbl("call", "In the same places?");
+}
+function intro(t) {
+  const g = cx, out = 1 - acc(t, END, 0.45), go = acc(t, 2.7, 0.5); cx.clearRect(0, 0, 1920, 1080);
+  T.ttl.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.15, 0.5)}px`; });
+  T.ttl.querySelector(".lab").style.opacity = String(dec(t, 0.2, 0.4) * (1 - go)); rise(T.ttl, t, 0.3, 2.6); put(T.ttl, 960, 510);
+  const show = (a, b, d = 0.5) => dec(t, a, d) * (1 - acc(t, b, 0.35)) * out, gone = 1 - acc(t, V[4] - 0.4, 0.4);
+  // the gathered tumor: alone in the middle, then on the right, then close up, then on the right again
+  const zoom = mov(t, V[2] + 0.2, 1.4) - mov(t, V[3] - 0.7, 1.1), near = mov(t, V[2] + 1.4, 1.3) - mov(t, V[2] + 11.2, 1.6);
+  const b = box(box(MID, RIGHT, mov(t, V[1] - 0.6, 1.0)), BIG, zoom), z = L(1, 3.0, near), wave = 1.5 * cl((t - V[2] - 13.6) / 2.6);
+  const bx = Math.min(0, Math.max(b.s - b.s * z, b.s / 2 - F.x * b.s * z)), by = Math.min(0, Math.max(b.s - b.s * z, b.s / 2 - F.y * b.s * z));
+  const seen = dec(t, V[0] - 0.1, 1.0) * gone * out, lit = mov(t, V[0] + 0.7, 0.9), one = mov(t, V[2] + 10.8, 0.4);
+  g.save(); g.beginPath(); g.roundRect(b.x, b.y, b.s, b.s, 14); g.fillStyle = "#0b0e11"; g.globalAlpha = seen; g.fill(); g.globalAlpha = 1; g.clip();
+  const tc = mix(CELL, TCELL, lit), r = L(2.5, 5.4, (z - 1) / 2) * b.s / 760;
+  tissue(g, GA.xy, b.x + bx, b.y + by, b.s * z, r, (i) => (GA.hot[i] === "1" && Math.hypot(GA.xy[2 * i] - F.x, GA.xy[2 * i + 1] - F.y) < wave ? HOT : GA.t[i] === "1" ? tc : CELL), seen);
+  // the circle round one cell
+  const c = mov(t, V[2] + 1.9, 0.9) * (1 - acc(t, V[2] + 14.2, 0.6)) * seen, px = b.x + bx + F.x * b.s * z, py = b.y + by + F.y * b.s * z;
+  circle(g, px, py, F.r * b.s * z * mov(t, V[2] + 1.9, 0.9), { stroke: GOLD, w: 4, a: c }); circle(g, px, py, r + 3 + 3 * one, { fill: one > 0 ? mix(TCELL, HOT, one) : TCELL, a: c });
+  g.restore();
+  // the scattered one
+  const s = (mov(t, V[1] - 0.2, 0.8) * (1 - zoom)) * gone * out, wl = 1.5 * cl((t - V[3] + 0.2) / 0.8);
+  if (s > 0) { g.beginPath(); g.roundRect(LEFT.x, LEFT.y, LEFT.s, LEFT.s, 14); g.globalAlpha = s; g.fillStyle = "#0b0e11"; g.fill(); g.globalAlpha = 1; tissue(g, SP.xy, LEFT.x, LEFT.y, LEFT.s, 2.5, (i) => (SP.hot[i] === "1" && wl > 0.2 ? null : SP.t[i] === "1" ? TCELL : CELL), s); tissue(g, SP.xy, LEFT.x, LEFT.y, LEFT.s, 5, (i) => (SP.hot[i] === "1" && wl > 0.2 ? HOT : null), s); }
+  [LEFT, RIGHT].forEach((q, i) => {
+    const m = q.x + q.s / 2; put(T.n[i], m, 905, { o: show(V[1] + 1.4, V[2] - 0.3) }); put(T.w[i], m, 955, { o: show(V[1] + [4.1, 6.3][i], V[2] - 0.3) });
+    put(T.h[i].n, m - 150, 925, { ax: 1, o: show(V[3] + [0.7, 3.4][i], V[4] - 0.4) }); put(T.h[i].s, m - 120, 930, { ax: 0, o: show(V[3] + [0.9, 3.6][i], V[4] - 0.4) });
+  });
+  const RX = 1130; put(T.key, RX, 170, { ax: 0, o: show(V[2] + 1.4, V[3] - 0.8) });
+  put(T.in.n, RX, 330, { ax: 0, o: show(V[2] + 5.6, V[3] - 0.8) }); put(T.in.s, RX, 410, { ax: 0, o: show(V[2] + 5.0, V[3] - 0.8) });
+  put(T.all.n, RX, 560, { ax: 0, o: show(V[2] + 9.2, V[3] - 0.8) }); put(T.all.s, RX, 640, { ax: 0, o: show(V[2] + 7.9, V[3] - 0.8) }); put(T.yes, RX, 800, { ax: 0, o: show(V[2] + 13.2, V[3] - 0.8) });
+  T.q.forEach((e, i) => put(e, 960, 330 + i * 110, { o: show(V[4] + [2.3, 3.4, 4.4][i], END) })); put(T.qs, 960, 740, { o: show(V[4] + 5.2, END) });
+}
+// ================================ the size of the circle ===================================
+// Narration c04 at 0.5: thirty at 3.0, two hundred at 7.4, pick a size at 9.2
+const RO = 14.3, RW = 560, RT = [3.0, 0.6, 7.4];
+function buildRadius() { T.r = D.radii.map((q) => lbl("call", `${q.r} pixels`)); T.r.forEach((e) => { e.style.fontSize = "44px"; }); T.rh = lbl("name", "CD8 T cells, the same tumor"); T.pick = lbl("name gold", "Does your answer hold at another size?"); }
+function radius(t) {
+  cx.clearRect(0, 0, 1920, 1080); const out = 1 - acc(t, RO, 0.4); put(T.rh, 960, 110, { o: dec(t, 0.3, 0.6) * out });
+  D.radii.forEach((q, i) => {
+    const o = dec(t, RT[i], 0.7) * out, x = 80 + i * (RW + 40), y = 210; cx.globalAlpha = o; cx.fillStyle = "#0b0e11"; cx.beginPath(); cx.roundRect(x, y, RW, RW, 14); cx.fill(); cx.globalAlpha = 1;
+    tissue(cx, GA.xy, x, y, RW, 2.1, (k) => (q.hot[k] === "1" ? HOT : GA.t[k] === "1" ? "#a9b0b6" : CELL), o);
+    circle(cx, x + RW / 2 - 130, y + RW + 85, Math.max(3, q.r / GA.side * RW), { stroke: GOLD, w: 3, a: o }); put(T.r[i], x + RW / 2 - 50, y + RW + 85, { ax: 0, o });
+  });
+  put(T.pick, 960, 1000, { o: dec(t, 9.4, 0.6) * out });
+}
+// ================================ chance ===================================
+// Narration e01 at 0.5, e02 at 14.9. One map of hotspots over the other, slid about; what they share, each time, on the right
+const S = D.slide, CB = { x: 110, y: 100, s: 840 }, CHO = 21.6, HOLD = [7.6, 11.6, 12.7, 13.6], NX = 1090, NW = 680, NY = 760;
+const lit = (s) => [...s].flatMap((c, i) => (c === "1" ? [i] : [])), SA = lit(S.a), SB = lit(S.b);
+function buildChance() {
+  T.k = [["CD8 T cell hotspots", 0], ["Macrophage hotspots", 1]].map(([n, i]) => lbl("name", `<span style="display:inline-block;width:20px;height:20px;border-radius:10px;background:${KIND3[i]};margin-right:18px;vertical-align:-1px"></span>${n}`));
+  T.k.push(lbl("name", `<span style="display:inline-block;width:20px;height:20px;border-radius:10px;background:${BOTH};margin-right:18px;vertical-align:-1px"></span>Both`));
+  T.c = lbl("name", "By chance"); T.re = lbl("name gold", "The real one"); T.ax = lbl("sub", "How much they share"); T.lo = lbl("sub", "Less"); T.hi = lbl("sub", "More");
+}
+const MAX = Math.max(S.seen, ...S.runs.map((r) => r[2])) * 1.06, nx = (v) => NX + v / MAX * NW;
+// where the sliding map stands at t, and how many shifts are counted by then
+function slid(t) {
+  const at = (i) => (i < 0 ? [0, 0] : S.runs[Math.min(i, S.runs.length - 1)]); if (t < HOLD[0]) return { v: [0, 0], n: 0 };
+  let i = 0, t0 = HOLD[0], d = 1.5, n = 0;               // the first two are slow, the rest hurry
+  while (i < S.runs.length && t >= t0 + d) { n = i + 1; t0 += d + (i === 0 ? 1.4 : i === 1 ? 0.3 : 0.02); i++; d = i === 1 ? 0.8 : Math.max(0.045, 0.3 * Math.pow(0.8, i - 1)); if (t < t0) return { v: at(i - 1), n }; }
+  if (i >= S.runs.length) { const e = mov(t, 15.0, 0.9), l = at(S.runs.length - 1); return { v: [l[0] * (1 - e), l[1] * (1 - e)], n: S.runs.length }; }
+  const e = mov(t, t0, d), p = at(i - 1), q = at(i); return { v: [L(p[0], q[0], e), L(p[1], q[1], e)], n };
+}
+function chance(t) {
+  const g = cx, out = 1 - acc(t, CHO, 0.4), o = dec(t, 0.1, 0.8) * out, { v, n } = slid(t); g.clearRect(0, 0, 1920, 1080);
+  g.save(); g.beginPath(); g.roundRect(CB.x, CB.y, CB.s, CB.s, 14); g.globalAlpha = o; g.fillStyle = "#0b0e11"; g.fill(); g.globalAlpha = 1; g.clip();
+  tissue(g, S.xy, CB.x, CB.y, CB.s, 2.2, () => "#2b3138", o);
+  const cell = 0.006, grid = new Map(), key = (x, y) => Math.floor(x / cell) * 4096 + Math.floor(y / cell); SB.forEach((i) => { const k = key(S.xy[2 * i] + v[0] + 1, S.xy[2 * i + 1] + v[1] + 1); (grid.get(k) || grid.set(k, []).get(k)).push(i); });
+  const met = new Set(SA.filter((i) => { const x = S.xy[2 * i] + 1, y = S.xy[2 * i + 1] + 1; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const j of grid.get(key(x + a * cell, y + b * cell)) || []) if (Math.hypot(S.xy[2 * j] + v[0] + 1 - x, S.xy[2 * j + 1] + v[1] + 1 - y) < cell) return true; return false; }));
+  const dots = (list, dx, dy, r, c, a) => { g.globalAlpha = a; g.fillStyle = c; g.beginPath(); list.forEach((i) => { const x = CB.x + (S.xy[2 * i] + dx) * CB.s, y = CB.y + (S.xy[2 * i + 1] + dy) * CB.s; g.moveTo(x + r, y); g.arc(x, y, r, 0, 6.3); }); g.fill(); g.globalAlpha = 1; };
+  dots(SA, 0, 0, 4, KIND3[0], o); dots(SB, v[0], v[1], 4, KIND3[1], o * 0.8); dots([...met], 0, 0, 5, BOTH, o); g.restore();
+  T.k.forEach((e, i) => put(e, NX, 170 + i * 60, { ax: 0, o: dec(t, [0.4, 0.6, 1.0][i], 0.5) * out }));
+  // what each shift shared
+  const ax = dec(t, HOLD[0], 0.6) * out, bins = 26, tall = {}; line(g, NX, NY, NX + NW, NY, "#5a626b", 2, ax); put(T.ax, NX + NW / 2, NY + 45, { o: ax }); put(T.lo, NX, NY + 45, { ax: 0, o: ax }); put(T.hi, NX + NW, NY + 45, { ax: 1, o: ax });
+  S.runs.slice(0, n).forEach((r, i) => { const k = Math.round(r[2] / MAX * bins); tall[k] = (tall[k] || 0) + 1; circle(g, NX + k / bins * NW, NY - 4 - tall[k] * 23, 9.5, { fill: "#c3cad1", a: out * (n - i > 1 ? 1 : 1) }); });
+  put(T.c, nx(S.mean), NY - 330, { o: dec(t, 13.6, 0.5) * out });
+  const e = dec(t, 15.9, 0.6); line(g, nx(S.seen), NY, nx(S.seen), NY - 250 * e, GOLD, 5, e * out); put(T.re, nx(S.seen), NY - 285, { o: e * out });
+}
+// ================================ what may be said ===================================
+// Narration h01 h02 at 0.5, 12.6
+const CT = [[1.9, 5.3], [8.6, 9.8], [12.6, 14.3], [15.7, 19.3]], CO = 23.0;
+function buildClaim() {
+  const say = (a, tag, cls) => ({ a: lbl("call", a), b: lbl("tag " + cls, tag) });
+  T.s = [say("T cells and macrophages gather in the same places.", "Yes. More than chance, across 33 patients", "keep"), say("They work together.", "We don't know. We only saw where they are", "out"),
+    say("Blood vessels bring them in.", "We didn't see that", "out"), say("Tumors on the right have weaker blood vessel hotspots.", "That could just be fewer blood vessels", "out")];
+  T.s.forEach((q) => { q.a.style.fontSize = "50px"; });
+}
+function claim(t) {
+  cx.clearRect(0, 0, 1920, 1080); const out = 1 - acc(t, CO, 0.4);
+  T.s.forEach((q, i) => { const y = 220 + i * 190; put(q.a, 220, y, { ax: 0, o: dec(t, CT[i][0], 0.6) * out }); put(q.b, 220, y + 74, { ax: 0, o: dec(t, CT[i][1], 0.5) * out }); });
+}
+// ================================ end ===================================
+// z01 at 0.9 (the times below are half a second less) "Hot means hot for that image (0.4). Compare the overlap with chance (2.5). And hold the tumor in place (4.5)."
+function buildEnd() {
+  T.l = ["Hot means hot for that image.", "Compare the overlap with chance.", "Hold the tumor in place."].map((x) => lbl("line2", words(x)));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyse spatial biology.")}</div></div>`));
+}
+function end(t) {
+  t -= 0.5;   // the scene before has faded by then
+  cx.clearRect(0, 0, 1920, 1080);
+  T.l.forEach((l, i) => { put(l, 960, 420 + i * 110); rise(l, t, [0.4, 2.5, 4.5][i], 6.1 + i * 0.05); });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.8, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 7.0);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 7.7, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 7.95);
+}
+
+const B = { intro: buildIntro, radius: buildRadius, chance: buildChance, claim: buildClaim, end: buildEnd }[part];
+const R = { intro, radius, chance, claim, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+</script>
+</body></html>
