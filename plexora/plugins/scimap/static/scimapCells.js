@@ -408,11 +408,14 @@ window.ScimapCells = (function () {
             if (!result || !((cell && cell.chance) || []).includes(result)) return false;
         }
         if (field.show_if_pairs) {
-            // Between and And name a result's cell types; Marker, Toward and In cells (`side`) a polarization's pairs.
+            // Between and And name a result's cell types; Marker, Toward and In cells (`side`) a polarization's
+            // pairs; Values any other result's.
             const k = field.show_if_pairs;
             const held = cell && cell.pair_kinds;
             const parts = held && held[values[k] || (cell.choice_defaults || {})[k]];
-            if (!held || !!field.side !== !!(parts && !Array.isArray(parts))) return false;
+            const sides = parts && !Array.isArray(parts);
+            if (!held || !!field.side !== !!sides || (sides && !(field.side in parts))) return false;
+            if (field.side === "which" && !parts.which.length) return false;
         }
         if (!field.show_if) return true;
         return Object.entries(field.show_if).every(([k, v]) => {

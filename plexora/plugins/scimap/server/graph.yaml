@@ -463,7 +463,7 @@ tools:
     not_for: []
 
   compare:
-    calls: [tl.compareGroups, tl.leaveOneOut]
+    calls: [tl.compareGroups, tl.leaveOneOut, tl.cellDensity]
     needs:
       - id: images
         if: {images: {min: 2}}
@@ -486,6 +486,9 @@ tools:
       - {slot: "uns:{label}", role: table}
     waives:
       "obs:imageid": the replicate column is passed by name
+      "obs:phenotype": Cells per mm² is given the chosen label column by name
+      "obs:X_centroid": Cells per mm² is given the position columns by name
+      "obs:Y_centroid": Cells per mm² is given the position columns by name
       "uns:compareGroups_samples": the comparison before it in the same run wrote it
       "uns:compareGroups_params": the comparison before it in the same run wrote it
     next:
@@ -497,7 +500,7 @@ tools:
       - {when: {images: {max: 1}}, reason: One image cannot be compared, instead: composition}
 
   association:
-    calls: [cl.responseAssociation]
+    calls: [cl.responseAssociation, tl.cellDensity]
     needs:
       - id: images
         if: {images: {min: 2}}
@@ -519,6 +522,9 @@ tools:
       - {slot: "uns:{label}", role: table}
     waives:
       "obs:imageid": the replicate column is passed by name
+      "obs:phenotype": Cells per mm² is given the chosen label column by name
+      "obs:X_centroid": Cells per mm² is given the position columns by name
+      "obs:Y_centroid": Cells per mm² is given the position columns by name
     next:
       - {tool: survival, why: Test the same shares against a follow-up time.}
     alternatives:
@@ -527,7 +533,7 @@ tools:
       - {when: {images: {max: 1}}, reason: One image cannot be tested against an outcome, instead: composition}
 
   survival:
-    calls: [cl.survivalAnalysis]
+    calls: [cl.survivalAnalysis, tl.cellDensity]
     needs:
       - id: images
         if: {images: {min: 2}}
@@ -549,6 +555,9 @@ tools:
       - {slot: "uns:{label}", role: table}
     waives:
       "obs:imageid": the replicate column is passed by name
+      "obs:phenotype": Cells per mm² is given the chosen label column by name
+      "obs:X_centroid": Cells per mm² is given the position columns by name
+      "obs:Y_centroid": Cells per mm² is given the position columns by name
     next: []
     alternatives:
       - {tool: association, why: An outcome recorded once, with no time.}
@@ -873,7 +882,7 @@ functions:
     pp.coordinatesFromObsm: positions held in obsm (settings.py)
     pp.micronCoordinates: spatial steps on images in pixels of different sizes (units.py, WP29)
     tl.addMetadata: Sample details (samples.py)
-    tl.cellDensity: Cell composition's cells per mm² view, on an in-memory copy of four obs columns (results.py, WP33)
+    tl.cellDensity: Cell composition's cells per mm² view, on an in-memory copy of four obs columns (results.py, WP33); and what Compare groups, Association and Survival test as Cells per mm²
     im.segment: Segment & Quantify segments an image (plugins/segquant/worker.py)
     im.quantify: Segment & Quantify measures each cell from its mask (plugins/segquant/worker.py)
     im.exportMask: Segment & Quantify writes the mask beside the image (plugins/segquant/worker.py)

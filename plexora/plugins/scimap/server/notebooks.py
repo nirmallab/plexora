@@ -1232,7 +1232,7 @@ def _cell_view(cell, document, work, roles):
         # The cell types each spatial result holds pairs of (Compare groups' Between and And); a polarization's
         # markers, what they were tested toward, and the cells.
         kinds = {c["name"]: [str(v) for v in c.get("categories") or ()] for c in work.get("columns") or []}
-        out["pair_kinds"] = {r: tools.pair_kinds(document, r, kinds)
+        out["pair_kinds"] = {r: tools.pair_kinds(document, r, kinds, work)
                              for r in tools.columns_for("result", roles, work)}
     if cell["tool"] == "survival":
         # What the step reads when none is chosen, as the run picks it: the event that goes with the time, and

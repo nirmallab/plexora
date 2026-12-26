@@ -138,7 +138,8 @@ LEGACY = {"annotate_clusters": "name_groups", "merge_clusters": "name_groups",
 #: composition there was; SCIMAP Pro's own names are taken too.
 COMPARE_WHAT_OLD = {"shares": "composition", "proportion": "composition", "score": "measure"}
 #: What a Statistics step compares, as `tl.compareGroups`' `what`.
-SCIMAP_WHAT = {"composition": "proportion", "expression": "expression", "measure": "score", "result": "result"}
+SCIMAP_WHAT = {"composition": "proportion", "expression": "expression", "measure": "score", "result": "result",
+               "density": "result"}
 
 
 def stat_what(tool_id, params) -> str:
@@ -396,12 +397,13 @@ TOOLS = {
         "summary": "Tests a share, marker, measure or spatial result between sample groups, counting each "
                     "sample once.",
         "fields": [_f("what", "What", "segmented", "composition",
-                      choices=[["composition", "Composition"], ["expression", "Marker expression"],
-                               ["measure", "Numeric measure"], ["result", "A spatial result"]],
-                      help="What is compared per sample: label shares, marker means, a number column's mean, or "
-                           "a spatial step's result."),
+                      choices=[["composition", "Composition"], ["density", "Cells per mm²"],
+                               ["expression", "Marker expression"], ["measure", "Numeric measure"],
+                               ["result", "A spatial result"]],
+                      help="What is compared per sample: label shares, cells per mm², marker means, a number column's "
+                           "mean, or a spatial step's result."),
                    _f("by", "Compare", "column", None, role="samples"),
-                   _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
+                   _f("source", "Labels", "column", None, role="labels", show_if={"what": ["composition", "density"]},
                       help=SHARE_HELP),
                    _f("markers", "Markers", "markers", None, show_if={"what": "expression"},
                       help="Leave empty to compare every marker."),
@@ -431,6 +433,11 @@ TOOLS = {
                    _f("polar_in", "In cells", "categories", None, of="@result", side="in", noun="cell types",
                       optional=True, show_if={"what": "result"}, show_if_pairs="result",
                       placeholder="All cells and every cell type"),
+                   # Every other spatial result: one name per value (a cell type's hot cells, a marker's trend).
+                   _f("which", "Values", "categories", None, of="@result", side="which", noun="values", optional=True,
+                      show_if={"what": "result"}, show_if_pairs="result", placeholder="Every value",
+                      help="Name the ones you ask about before you look: p is then corrected for those alone, not "
+                           "for every one."),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help=UNIT_HELP),
                    _f("pair", "Paired by", "column", None, role="samples", optional=True, placeholder="None",
@@ -451,13 +458,14 @@ TOOLS = {
         "summary": "Tests a share, marker, measure or spatial result against a two-group outcome (e.g. responders), "
                     "counting each sample or patient once.",
         "fields": [_f("what", "What", "segmented", "composition",
-                      choices=[["composition", "Composition"], ["expression", "Marker expression"],
-                               ["measure", "Numeric measure"], ["result", "A spatial result"]],
+                      choices=[["composition", "Composition"], ["density", "Cells per mm²"],
+                               ["expression", "Marker expression"], ["measure", "Numeric measure"],
+                               ["result", "A spatial result"]],
                       help=WHAT_HELP),
                    _f("outcome", "Outcome", "column", None, role="outcome",
                       help="A sample column with two values, such as responder and non-responder. With more "
                            "(CR, PR, SD, PD), Responding group splits them in two."),
-                   _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
+                   _f("source", "Labels", "column", None, role="labels", show_if={"what": ["composition", "density"]},
                       help=SHARE_HELP),
                    _f("markers", "Markers", "markers", None, show_if={"what": "expression"},
                       help="Leave empty to test every marker."),
@@ -481,9 +489,9 @@ TOOLS = {
         "summary": "Tests a share, marker, measure, spatial result or sample group against time to an event, counting "
                     "each sample or patient once.",
         "fields": [_f("what", "What", "segmented", "composition",
-                      choices=[["composition", "Composition"], ["expression", "Marker expression"],
-                               ["measure", "Numeric measure"], ["result", "A spatial result"],
-                               ["group", "Sample groups"]],
+                      choices=[["composition", "Composition"], ["density", "Cells per mm²"],
+                               ["expression", "Marker expression"], ["measure", "Numeric measure"],
+                               ["result", "A spatial result"], ["group", "Sample groups"]],
                       help="What is tested per sample: label shares, marker means, a number column's mean, a spatial "
                            "step's result, or the group it is in."),
                    _f("group", "Groups", "column", None, role="samples", show_if={"what": "group"},
@@ -493,7 +501,7 @@ TOOLS = {
                    _f("event", "Event", "column", None, role="event",
                       help="A sample column holding whether the event happened (1, yes, dead) or not "
                            "(0, no, alive)."),
-                   _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
+                   _f("source", "Labels", "column", None, role="labels", show_if={"what": ["composition", "density"]},
                       help=SHARE_HELP),
                    _f("markers", "Markers", "markers", None, show_if={"what": "expression"},
                       help="Leave empty to test every marker."),
@@ -779,12 +787,11 @@ TOOLS = {
         "summary": "Group differences with several images per patient, counting each patient once.",
         "fields": [_f("what", "What", "segmented", "composition",
                       choices=[["composition", "Composition"], ["result", "A spatial result"]],
-                      help="Each label's share per image, or each image's Spatial distance or Cell–cell "
-                           "interaction result."),
+                      help="Each label's share per image, or a spatial step's value for each image."),
                    _f("by", "Compare", "column", None, role="samples",
                       help="A sample column whose groups are compared, such as condition. Each patient sits in "
                            "one group."),
-                   _f("source", "Labels", "column", None, role="labels", show_if={"what": "composition"},
+                   _f("source", "Labels", "column", None, role="labels", show_if={"what": ["composition", "density"]},
                       help="Share of each label per image."),
                    _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
                    _f("patient", "Patient", "column", None, role="samples",
@@ -879,6 +886,8 @@ CHOICE_HELP = {
        for tool in ("compare", "association", "survival")},
     **{(tool, "what"): {"composition": "Composition: each label's share per sample.",
                         "expression": "Marker expression: each marker's mean per sample.",
+                        "density": "Cells per mm²: each label's cells over the tissue area, so one type growing does "
+                                   "not lower the others.",
                         "measure": "Numeric measure: a number column's mean per sample.",
                         "result": "A spatial result: a spatial step's value per sample.",
                         **({"group": "Sample groups: a sample column, one curve per group."}
@@ -907,8 +916,7 @@ CHOICE_HELP = {
                                               "synapse (recommended).",
                                  "gradient": "How it rises: a smooth front-to-back gradient across the cell."},
     ("mixed_model", "what"): {"composition": "Composition: each label's share per image.",
-                              "result": "A spatial result: each image's Spatial distance or Cell–cell interaction "
-                                        "result."},
+                              "result": "A spatial result: a spatial step's value per image."},
     ("quality", "strict"): {"lenient": "Lenient: only cells far from their image's usual crowding, size and stain "
                                        "are flagged.",
                             "standard": "Standard: cells clearly off their image's usual crowding, size and stain "
@@ -924,7 +932,7 @@ ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels"
               "regions": "ROIs",
               "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more",
               "replicates": "another sample column", "labels_states": "cell labels",
-              "result": "a Spatial distance or Cell–cell interaction step", "numbers": "a number column",
+              "result": "a spatial step", "numbers": "a number column",
               "outcome": "a sample column with two values", "time": "a follow-up time column",
               "event": "an event column", "aggregates": "cell aggregates", "areas": "ROIs or neighborhoods",
               "splits": "another column to split by", "batches": "the images or a sample column"}
@@ -1677,7 +1685,7 @@ def column_roles(document, work) -> dict:
         produces = TOOLS.get(cell["tool"], {}).get("produces")
         eff = run.get("effective") or {}
         column = eff.get("label")
-        if cell["tool"] in ("distance", "interaction", "polarization") and column and column in uns \
+        if cell["tool"] in resultpairs.COMPARED and column and column in uns \
                 and f"{column}_samples" in uns:
             # A per-image table Compare groups can test between conditions (BIOLOGIST-08).
             roles[column] = "result"
@@ -3100,7 +3108,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             taken.discard(own)
     source = p.get("source")
     field = next((f for f in tool["fields"] if f["name"] == "source"), None)
-    if tool_id in STAT_TOOLS and stat_what(tool_id, p) != "composition" and not p.get("describe"):
+    if tool_id in STAT_TOOLS and stat_what(tool_id, p) not in ("composition", "density") \
+            and not p.get("describe"):
         # A spatial result reads its own per-image table (BIOLOGIST-08), a marker or a measure its own values:
         # no cell labels.
         source, field = None, None
@@ -3476,11 +3485,12 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             short = {g: n for g, n in tally.items() if n < MIN_SAMPLES}
             if tally and (short or len(tally) < 2):
                 raise too_few(by, tally, replicate, work, describe=what == "composition")
-            values, matrix, read, made = _stat_values(p, what, "compare", roles, work, document, source, inputs)
+            values, matrix, read, made = _stat_values(p, what, "compare", roles, work, document, source, inputs, label)
             before += made
+            what = "result" if what == "density" else what
             kwargs = {"groupBy": by, "what": SCIMAP_WHAT[what], "values": values, "replicateBy": replicate,
                       "label": label, **matrix}
-            chosen = chosen_pairs(p, values, work, read["result"]["tool"]) if what == "result" else None
+            chosen = chosen_pairs(p, values, work, read["result"]["tool"], document) if what == "result" else None
             if chosen:
                 kwargs["features"] = chosen
             reference = str(p.get("reference") or "").strip()
@@ -4508,8 +4518,30 @@ def polar_sides(document, result) -> dict | None:
             "in": None if kwargs.get("groupBy") else []}
 
 
-def pair_kinds(document, result, kinds):
+#: The most values of a spatial result Compare groups lists to choose from (a whole transcriptome is not).
+MAX_NAMED = 2000
+
+
+def value_names(document, work, result) -> list | None:
+    """The values a spatial result holds per image, in the page's words, when they are not pairs
+    (`resultpairs.VALUES`); None for a result of pairs."""
+    from plexora.plugins.scimap.server import results
+
+    read = resultpairs.describe(document, work, result)
+    if resultpairs.value(read) is None or not (work or {}).get("path"):
+        return None
+    try:
+        held = results._samples_frame(work["path"], result).columns  # noqa: SLF001
+    except (KeyError, OSError):
+        return []
+    return [resultpairs.name(c, read) for c in held]
+
+
+def pair_kinds(document, result, kinds, work=None):
     """What Compare groups offers to name a result's pairs by: its cell types, or `polar_sides` with the values."""
+    values = value_names(document, work, result)
+    if values is not None:
+        return {"which": values if len(values) <= MAX_NAMED else []}
     sides = polar_sides(document, result)
     types = kinds.get(result_kinds(document, result)) or []
     if sides is None:
@@ -4534,7 +4566,7 @@ def _chosen_polar(p, held) -> list | None:
     return found
 
 
-def chosen_pairs(p, values, work, tool=None) -> list | None:
+def chosen_pairs(p, values, work, tool=None, document=None) -> list | None:
     """The pairs of Compare groups' Between and And, as SCIMAP Pro names them: one side of each in the first, the
     other in the second, either way round; None when neither is set. Read from what the spatial step stored, so a
     pair no image held is never asked for."""
@@ -4542,6 +4574,20 @@ def chosen_pairs(p, values, work, tool=None) -> list | None:
 
     if not install_has("tl.compareGroups", "features"):
         return None
+    if tool == "density":
+        return None
+    if tool in resultpairs.VALUES:
+        asked = [str(v) for v in p.get("which") or ()]
+        if not asked:
+            return None
+        read = resultpairs.describe(document, work, values)
+        held = {resultpairs.name(c, read): str(c)
+                for c in results._samples_frame(work["path"], values).columns}  # noqa: SLF001
+        found = [held[v] for v in asked if v in held]
+        if not found:
+            raise ValueError(f"{_and(sorted(asked))} {'is' if len(asked) == 1 else 'are'} not in this spatial step's "
+                             "result.")
+        return found
     if tool == "polarization":
         named = any(p.get(k) for k in ("polar_marker", "polar_toward", "polar_in"))
         return _chosen_polar(p, [str(c) for c in results._samples_frame(work["path"], values).columns]  # noqa: SLF001
@@ -4570,6 +4616,12 @@ def compared(what, values, inputs, document, work) -> int:
         return len(values)
     source = inputs.get("source")
     if what == "result":
+        if not inputs.get("result"):  # cells per mm²: every label, and all cells
+            return 1 + (next((c.get("n") or len(c.get("categories") or ()) for c in (work or {}).get("columns") or []
+                              if c["name"] == source), 0) or 20)
+        named = value_names(document, work, inputs.get("result"))
+        if named is not None:
+            return len(named) or 1
         source = result_kinds(document, inputs.get("result"))
         sides = polar_sides(document, inputs.get("result"))
         if sides:
@@ -4674,13 +4726,40 @@ def unit_values(document, work, replicate, column) -> dict:
 _STAT_VERB = {"compare": "compare"}
 
 
-def _stat_values(p, what, tool_id, roles, work, document, source, inputs):
+def _density_call(document, work, source, label) -> dict:
+    """SCIMAP Pro's `tl.cellDensity` for a Statistics step: each label's cells per mm² of tissue in each image, as
+    a per-image result the comparison reads. Refused when an image has no pixel size or the cells no positions."""
+    from plexora.plugins.scimap.server import install, pieces
+
+    if not install.supports("cell_density"):
+        raise ValueError(install.why_not("cell_density"))
+    if pieces.no_positions(work):
+        raise ValueError("Cells per mm² needs cell positions; this data has none.")
+    found = units.scale(document, work)
+    microns = found.get("convert") or found.get("microns_per_unit")
+    if not microns:
+        asked = found.get("ask") or []
+        raise ValueError(found.get("refuse") or "Cells per mm² needs the pixel size" + (
+            f" of {', '.join(asked[:3])}" if asked else "") + ": set it in Prepare.")
+    named = f"{label}_density"
+    return {"key": "tl.cellDensity", "label": named,
+            "writes": [f"uns:{named}{part}" for part in ("", "_samples", "_params")],
+            "kwargs": {"phenotype": source, "imageId": (work or {}).get("image_column") or "imageid",
+                       "xCoordinate": (work or {}).get("x_column") or "X_centroid",
+                       "yCoordinate": (work or {}).get("y_column") or "Y_centroid",
+                       "micronsPerUnit": microns, "label": named}}
+
+
+def _stat_values(p, what, tool_id, roles, work, document, source, inputs, label=None):
     """`(values, matrix, display, before)` of what a Statistics step reads: a label column (the share of each label
     per sample), the markers (each one's mean, on logged values, never raw intensities or counts), a number column,
     or a spatial step's per-image result (BIOLOGIST-08)."""
     verb = _STAT_VERB.get(tool_id, "test")
     if what == "composition":
         return source, {}, {}, []
+    if what == "density":
+        call = _density_call(document, work, source, label)
+        return call["label"], {}, {"result": {"tool": "density", "chance": False}}, [call]
     if what == "measure":
         inputs.pop("source", None)
         inputs["measure"] = _measure(p, work)
@@ -4695,7 +4774,7 @@ def _stat_values(p, what, tool_id, roles, work, document, source, inputs):
     found = columns_for("result", roles, work)
     values = p.get("result") or (_latest(found, document) if found else None)
     if values is None:
-        raise ValueError(f"{verb.capitalize()} a spatial result after a Spatial distance or Cell–cell interaction step "
+        raise ValueError(f"{verb.capitalize()} a spatial result after a spatial step, such as Spatial distance, "
                          "has run.")
     if values not in found:
         raise ValueError(gone(values, "result"))
@@ -4705,15 +4784,16 @@ def _stat_values(p, what, tool_id, roles, work, document, source, inputs):
     return values + (resultpairs.CHANCE if read["chance"] else ""), {}, {"result": read}, []
 
 
-def _outcome_values(p, tool_id, roles, work, document, source, inputs):
+def _outcome_values(p, tool_id, roles, work, document, source, inputs, label=None):
     """`_stat_values` of an Association or Survival step, with what was read: markers and spatial results need a
     SCIMAP Pro that takes them against an outcome."""
     from plexora.plugins.scimap.server import install
 
     what = stat_what(tool_id, p)
-    if what in ("expression", "result") and not install.supports("outcome_inputs"):
+    if what in ("expression", "result", "density") and not install.supports("outcome_inputs"):
         raise ValueError(install.why_not("outcome_inputs"))
-    values, matrix, display, made = _stat_values(p, what, tool_id, roles, work, document, source, inputs)
+    values, matrix, display, made = _stat_values(p, what, tool_id, roles, work, document, source, inputs, label)
+    what = "result" if what == "density" else what
     return what, values, matrix, {"what": what, **display}, made
 
 
@@ -4724,6 +4804,8 @@ def _tested_chip(eff, features) -> str:
         return f"Mean of {inputs['measure']}"
     if inputs.get("result"):
         return f"From {inputs['result']}" + (", against chance" if read.get("chance") else "")
+    if read.get("tool") == "density":
+        return f"{inputs.get('source')} per mm²"
     if isinstance(features, list):
         return f"{len(features)} marker" + ("" if len(features) == 1 else "s")
     return f"Share of {features}"
@@ -4761,7 +4843,7 @@ def _association(p, roles, work, document, source, label, image, inputs):
     replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
     if replicate == outcome:
         raise ValueError("Count each sample by another column than the outcome.")
-    what, features, matrix, display, made = _outcome_values(p, "association", roles, work, document, source, inputs)
+    what, features, matrix, display, made = _outcome_values(p, "association", roles, work, document, source, inputs, label)
     values = unit_values(document, work, replicate, outcome)
     tally = {}
     for value in values.values():
@@ -4839,7 +4921,7 @@ def _survival(p, roles, work, document, source, label, image, inputs):
                              "comparison needs two groups.")
         display["groups"] = dict(sorted(tally.items()))
     else:
-        what, features, matrix, display, made = _outcome_values(p, "survival", roles, work, document, source, inputs)
+        what, features, matrix, display, made = _outcome_values(p, "survival", roles, work, document, source, inputs, label)
     adjust = [] if group else _adjusted(p, roles, work, replicate, time, event)
     numbers = set(number_columns(work))
     index, columns, kwargs_time, kwargs_event = None, [], time, event
@@ -5228,7 +5310,7 @@ def _mixed_model(p, roles, work, document, source, label, image, inputs):
         found = columns_for("result", roles, work)
         values = p.get("result") or (_latest(found, document) if found else None)
         if values is None:
-            raise ValueError("Model a spatial result after a Spatial distance or Cell–cell interaction step has run.")
+            raise ValueError("Model a spatial result after a spatial step, such as Spatial distance, has run.")
         if values not in found:
             raise ValueError(gone(values, "result"))
         inputs.pop("source", None)
@@ -5502,7 +5584,10 @@ def chips(tool_id, eff, work, ran=None) -> list:
         elif k.get("what") == "result":
             read = (eff.get("display") or {}).get("result") or {}
             source = (eff.get("inputs") or {}).get("result") or k.get("values")
-            out += [f"By {k.get('groupBy')}", f"From {source}" + (", against chance" if read.get("chance") else ""),
+            if read.get("tool") == "density":
+                source = f"{(eff.get('inputs') or {}).get('source')} per mm²"
+            out += [f"By {k.get('groupBy')}", (source if read.get("tool") == "density" else f"From {source}")
+                    + (", against chance" if read.get("chance") else ""),
                     f"Each {k.get('replicateBy')} once"]
         elif k.get("what") == "expression":
             n = len(k.get("values") or ()) if isinstance(k.get("values"), list) else 1

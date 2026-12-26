@@ -902,7 +902,8 @@ def controls(c: Ctx) -> dict:
         # A Statistics step: what it tested (each label, marker or measure); a composition of cell types reads
         # "Cell type" as before.
         "feature": {"label": _one_said(c) if c.what in (None, "composition") else
-                    {"expression": "Marker", "measure": "Measure", "result": "Pair"}.get(c.what, "Feature"),
+                    {"expression": "Marker", "measure": "Measure",
+                     "result": resultpairs.noun(c.pairs, many=False)}.get(c.what, "Feature"),
                     "section": "data", "type": "one", "choices": c.features or c.kinds},
         "group": {"label": "Group", "section": "data", "type": "one", "choices": [""] + c.groups,
                   "labels": {"": "Every group"}},
@@ -2133,7 +2134,8 @@ def _samples_title(c, o) -> str:
 
     said = _feature_said(c, o)
     if c.what in ("expression", "measure", "result"):
-        return (said or {"expression": "The top marker", "measure": "The measure"}.get(c.what, "The top pair")) \
+        return (said or {"expression": "The top marker", "measure": "The measure"}.get(
+            c.what, f"The top {resultpairs.noun(c.pairs, many=False).lower()}")) \
             + f" in each {c.counted}"
     return "Share of " + (said or f"the top {headlines.one_of(c.source)}") + f" in each {c.counted}"
 
@@ -2405,13 +2407,14 @@ CATALOGUE["boundary"] = (
 
 
 def _mixed_title(c, o) -> str:
-    base = "Difference in the share of each cell type" if c.what != "result" else "Difference in each pair"
+    base = "Difference in the share of each cell type" if c.what != "result" else resultpairs.title(c.pairs)
     return base + (f", each {c.nested} its own baseline" if c.nested else "")
 
 
 def _mixed_samples_title(c, o) -> str:
     name = _feature_said(c, o)
-    shown = (("Share of " + name) if name else "The top cell type") if c.what != "result" else (name or "The top pair")
+    shown = (("Share of " + name) if name else "The top cell type") if c.what != "result" else (
+        name or f"The top {resultpairs.noun(c.pairs, many=False).lower()}")
     return shown + " in each image" + (f", by {c.by}" if c.by else "")
 
 

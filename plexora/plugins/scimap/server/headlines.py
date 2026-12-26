@@ -515,7 +515,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
         elif not lead_floor and e is not None:
             bits.append(f"{said}{_in_stratum(r)} {times(e)}{where}"
                         if str(r.get("effectType")) == "log2ShareRatio" or (pairs or {}).get("logged")
-                        else f"{said}{_in_stratum(r)} {e:+.3g}"
+                        else f"{said}{_in_stratum(r)} {_signed(e, pairs)}"
                         + (f" {pairs.get('unit') or 'px'}" if (pairs or {}).get("tool") == "distance" else "") + where)
     if bits:
         rest += "; then " + ", ".join(bits)
@@ -643,6 +643,19 @@ def compare_described(shares, by, groups, *, sample_word="image", hand=False) ->
 
 #: What each of the things an outcome is tested against is called, many of them.
 TESTED_NOUN = {"composition": "labels", "expression": "markers", "measure": "measures", "result": "pairs"}
+def _signed(e, pairs) -> str:
+    """A runner-up's difference: in points for a share, as measured otherwise."""
+    from plexora.plugins.scimap.server import resultpairs
+
+    return f"{resultpairs.points(e, '+')} points" if resultpairs.is_share(pairs) else f"{e:+,.3g}"
+
+
+def _tested_noun(what, pairs=None) -> str:
+    from plexora.plugins.scimap.server import resultpairs
+
+    return resultpairs.noun(pairs) if what == "result" else TESTED_NOUN[what]
+
+
 #: A pair's value above the other outcome's, as a sentence says it: "farther in responders".
 _PAIR_MORE = {"distance": "farther apart", "interaction": "neighbors more often"}
 
@@ -668,7 +681,7 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
                 "p_read": not hand, "describes": bool(hand) or not g["can_reach_alpha"], "drawn_by_hand": bool(hand),
                 "alpha": ALPHA, "can_reach_alpha": g["can_reach_alpha"], "min_p": g["min_p"],
                 "per_group": [int(n_r), int(n_o)] if n_o is not None else [], "groups": [responder, other]}
-    noun, share = TESTED_NOUN[what], what == "composition"
+    noun, share = _tested_noun(what, pairs), what == "composition"
     more = _PAIR_MORE.get((pairs or {}).get("tool"), "higher")
     if pairs:
         contract["more"] = more
@@ -803,7 +816,7 @@ def survival(rows, params, *, column=None, what="composition", pairs=None, hand=
     contract = {"effect": "hazard ratio", "n_tests": len(rows), "p_read": not hand, "describes": bool(hand),
                 "drawn_by_hand": bool(hand), "alpha": ALPHA,
                 "n": int(n) if n is not None else None, "events": int(events) if events is not None else None}
-    noun, share = TESTED_NOUN[what], what == "composition"
+    noun, share = _tested_noun(what, pairs), what == "composition"
     if not ranked:
         return {"headline": {"strong": f"No hazard ratio could be fitted for {len(rows)} {noun}",
                              "rest": ". Too few events, or a feature that hardly varies between samples."},
@@ -1396,7 +1409,7 @@ def _mixed_effect(row, composition) -> tuple:
 
 
 def mixed_model(rows, params, *, groups=None, images=None, per_patient=None, composition=True, column=None,
-                hand=False, sample_word="image") -> dict:
+                hand=False, sample_word="image", pairs=None) -> dict:
     """Mixed model: the feature that differs most clearly between the groups (lowest adjusted p, then the largest
     effect), its effect against the reference with its interval, the patients and images behind each arm, and its
     adjusted p; then what was not fitted and why. `rows`: `tl.mixedModel`'s rows as dicts; `groups`: `{group:
@@ -1406,7 +1419,7 @@ def mixed_model(rows, params, *, groups=None, images=None, per_patient=None, com
     one, many = _replicate_word(patient, sample_word)
     reference = str(params.get("reference") or "")
     groups, images = dict(groups or {}), dict(images or {})
-    noun = "cell types" if composition else "pairs"
+    noun = "cell types" if composition else _tested_noun("result", pairs)
     fitted = [r for r in rows if str(r.get("test")) in MIXED_FITTED and _finite(r.get("effect")) is not None]
     ranked = sorted(fitted, key=lambda r: (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None
                                            else 1.0, -abs(_finite(r.get("effect")) or 0.0)))

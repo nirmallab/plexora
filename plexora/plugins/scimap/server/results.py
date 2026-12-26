@@ -2195,13 +2195,15 @@ def compare_summary(path, label, work, eff=None):
     records = [{**r, "feature": str(r.get(feature))} for r in frame.to_dict("records")]
     hand = _hand(work)
     what = str(params.get("what") or "")
-    noun ={"result": "pairs", "expression": headlines._words(work).get("features") or "markers",  # noqa: SLF001
+    said_as = _result_pairs(eff, work) if what == "result" else None
+    noun ={"result": resultpairs.noun(said_as, markers=headlines._words(work).get("features") or "markers"),  # noqa: SLF001
+            "expression": headlines._words(work).get("features") or "markers",  # noqa: SLF001
             "score": "measures"}.get(what, "cell types")
     values = str(params.get("values") or "")
     if what == "proportion" and headlines._name_base(values):  # noqa: SLF001 -- "None of 7 clusters", not "cell types"
         noun = headlines.column_title(values)
     sample = (headlines._words(work).get("sample") or "image")  # noqa: SLF001
-    pairs = _result_pairs(eff, work) if what == "result" else None
+    pairs = said_as
     if pairs:
         records = [{**r, "feature": resultpairs.name(r["feature"], pairs)} for r in records]
     made = headlines.compare(records, params, hand=hand, noun=noun, sample_word=sample, pairs=pairs,
@@ -2252,7 +2254,8 @@ def compare_summary(path, label, work, eff=None):
         if column == "nGroup":
             return "n group"
         return "n " + str(column)[2:]
-    first = {"result": "Pair", "expression": "Marker", "score": "Measure"}.get(
+    first = {"result": resultpairs.noun(pairs, many=False, markers=headlines._words(work).get("features") or "markers"),  # noqa: SLF001
+             "expression": "Marker", "score": "Measure"}.get(
         what, headlines._capital(headlines.one_of(values)))  # noqa: SLF001
     columns = ([{"key": "type", "label": first}]
                + ([{"key": "group", "label": "Group"}] if arm else [])
@@ -2338,6 +2341,10 @@ def _stat_records(path, label):
 TESTED_WORD = {"composition": "Label", "expression": "Marker", "measure": "Measure", "result": "Pair"}
 
 
+def _tested_word(what, pairs) -> str:
+    return resultpairs.noun(pairs, many=False) if what == "result" else TESTED_WORD[what]
+
+
 def _outcome_read(records, eff, work):
     """`(what, column, pairs, records)` of an Association or Survival result: what it tested, the label column whose
     groups it names, and a spatial result's pairs, their rows named in words."""
@@ -2368,7 +2375,7 @@ def association_summary(path, label, work, eff):
              _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0)]
             + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)]) + [str(r.get("test") or "")]
             for r in order]
-    columns = ([{"key": "feature", "label": TESTED_WORD[what]},
+    columns = ([{"key": "feature", "label": _tested_word(what, pairs)},
                 {"key": "higher", "label": "Higher in"},
                 {"key": "auc", "label": f"Chance {responder} is higher (0.5 = chance)", "num": True},
                 {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True},
@@ -2432,7 +2439,7 @@ def survival_summary(path, label, work, eff):
             + [str(r.get("note") or "") if str(r.get("note") or "") != "nan" else ""]
             for r in order]
     per = "per SD" if sds else f"per {step}" if step else ("per whole share" if what == "composition" else "per unit")
-    columns = ([{"key": "feature", "label": TESTED_WORD[what]},
+    columns = ([{"key": "feature", "label": _tested_word(what, pairs)},
                 {"key": "hr", "label": f"Hazard ratio ({per})", "num": True},
                 {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True}]
                + ([] if not derive else [{"key": "hr10", "label": "Per 10 points of share", "num": True},
@@ -3168,13 +3175,13 @@ def mixed_model_summary(path, label, work, eff):
     records, params = _stat_records(path, label)
     inputs, display = (eff or {}).get("inputs") or {}, (eff or {}).get("display") or {}
     composition = not inputs.get("result")
-    if not composition:
-        pairs = _result_pairs(eff, work)
+    pairs = None if composition else _result_pairs(eff, work)
+    if pairs:
         records = [{**r, "feature": resultpairs.name(r["feature"], pairs)} for r in records]
     hand = _hand(work)
     sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
     groups = {str(g): int(n) for g, n in (display.get("groups") or {}).items()}
-    made = headlines.mixed_model(records, params, groups=groups, images=display.get("images"),
+    made = headlines.mixed_model(records, params, pairs=pairs, groups=groups, images=display.get("images"),
                                  per_patient=display.get("per_patient"), composition=composition,
                                  column=inputs.get("source") if composition else None, hand=hand,
                                  sample_word=sample)
@@ -3199,7 +3206,7 @@ def mixed_model_summary(path, label, work, eff):
             for r in order]
     patient = str(params.get("nestedIn") or "patient")
     unit = "points of share" if composition else "difference"
-    columns = ([{"key": "type", "label": "Cell type" if composition else "Pair"},
+    columns = ([{"key": "type", "label": "Cell type" if composition else _tested_word("result", pairs)},
                 {"key": "group", "label": f"Against {params.get('reference') or 'the reference'}"},
                 {"key": "effect", "label": f"Effect ({unit})", "num": True},
                 {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True},
