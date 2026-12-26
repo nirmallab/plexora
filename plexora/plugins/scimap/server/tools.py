@@ -385,7 +385,7 @@ TOOLS = {
                       help="Ask for a few more than you expect: two that hold the same mix can be merged "
                            "afterwards, one that hides two cannot be split."),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
-                      group="advanced",
+                      group="advanced", takes=("sp.domainEnrichment", "replicateBy"),
                       help="What counts once when the table says in how many a neighborhood comes back. Choose the "
                            "patient when one has several images."),
                    _f("seed", "Seed", "seed", 0, group="advanced"),
@@ -1604,6 +1604,7 @@ def describe(shortcuts=False) -> list:
         for i in ids:
             if i in TOOLS:
                 rows.append({"id": i, **{k: v for k, v in TOOLS[i].items()},
+                             "fields": [f for f in TOOLS[i]["fields"] if _taken(f)],
                              "run_label": run_label(i, TOOLS[i].get("name")),
                              "plots": bool(views.CATALOGUE.get(views.FAMILY.get(i))),
                              **({"card": dict(CARDS[i])} if i in CARDS else {})})
@@ -2104,8 +2105,16 @@ def _list_word(values) -> str:
     return f"{words[0]}_{words[1]}_{len(words) - 2}more_{digest}"
 
 
+def _taken(field) -> bool:
+    """Whether the installed SCIMAP Pro takes the argument a field sets (`takes`: the call and the argument). A
+    field without it would be on the form and do nothing (SCIMAP Pro 0.1.47, 2026-12-26)."""
+    return not field.get("takes") or install_has(*field["takes"])
+
+
 def _shows(field, p, fields, work) -> bool:
     """Whether a field is on the form for these settings (`show_if`, `only`)."""
+    if not _taken(field):
+        return False
     by_name = {f["name"]: f for f in fields}
     for key, wanted in (field.get("show_if") or {}).items():
         value = p.get(key, (by_name.get(key) or {}).get("default"))
