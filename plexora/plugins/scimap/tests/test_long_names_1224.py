@@ -64,6 +64,45 @@ def test_a_list_of_long_names_is_wide_enough_to_read_them():
     assert short == 280 and long > 450 and longest == 480
 
 
+_FIELD = """
+const fs = require("fs");
+const h = (tag, attrs, ...kids) => {
+    const node = { tag, kids: kids.filter((k) => k !== null && k !== undefined), hidden: false, append(...more) { this.kids.push(...more); } };
+    Object.defineProperty(node, "textContent", { set(v) { node.kids = v === "" ? [] : [v]; }, get() { return node.kids.map((k) => (k.kids ? k.textContent : k)).join(""); } });
+    return node;
+};
+global.window = { ScimapDom: { h, icon: () => null, button() {}, n() {} }, addEventListener() {} };
+global.document = { addEventListener() {}, getElementById() { return null; }, body: {} };
+eval(fs.readFileSync(process.argv[1], "utf8"));
+const names = JSON.parse(process.argv[2]);
+const cut = window.ScimapUi.apart(names);
+const field = window.ScimapUi.field({ label: "Spatial step", onOpen() {} });
+process.stdout.write(JSON.stringify(names.map((n) => {
+    field.set(n, 0, cut[n]);
+    const text = field.node.kids[0];
+    return { whole: text.textContent, parts: text.kids[0].kids ? text.kids[0].kids.map((k) => k.textContent) : [text.kids[0]] };
+})));
+"""
+
+
+def test_the_closed_field_keeps_the_end_that_tells_two_results_apart():
+    """A step's zone and its zone against chance read the same once chosen: both were cut at the end."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    base = "proximity_CD8Tcell_Macrophage_1more_b70_Epi_c51f"
+    names = [base, base + ": the zone, against chance", "MMR"]
+    done = subprocess.run([node, "-e", _FIELD, str(STATIC / "scimapUi.js"), json.dumps(names)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    got = json.loads(done.stdout)
+    assert [g["whole"] for g in got] == names
+    assert got[0]["parts"][-1] != got[1]["parts"][-1] and got[1]["parts"][-1].endswith("against chance")
+    assert got[2]["parts"] == ["MMR"]
+    cells = (STATIC / "scimapCells.js").read_text(encoding="utf-8")
+    assert "field.set(shown(value), 0, cuts[shown(value)])" in cells
+
+
 def test_short_single_and_unlike_names_stay_whole():
     assert _tails("Sample_1", "Sample_2") == ["Sample_1", "Sample_2"]
     alone = "HTMA427_Melanoma_CohortB_2026-11-04"

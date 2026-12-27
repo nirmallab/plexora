@@ -601,8 +601,11 @@ window.ScimapCells = (function () {
         const U = window.ScimapUi;
         const shown = (v) => { const it = items.find((x) => x.value === v); return it ? it.label : (v || "Automatic"); };
         const field = U.field({ label, onOpen: (anchor) => U.pickList(anchor, { title: label, noun: "choices", items, value,
-            onChange: (v) => { value = v; field.set(shown(v)); onChange(v); } }) });
-        field.set(shown(value));
+            onChange: (v) => { value = v; show(); onChange(v); } }) });
+        // Two results of one step share all but the end of their names: the closed field keeps that end in view.
+        const cuts = U.apart(items.map((it) => it.label));
+        const show = () => field.set(shown(value), 0, cuts[shown(value)]);
+        show();
         field.node.classList.add("is-mono", "sm-form-pick");
         return field.node;
     }

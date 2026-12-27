@@ -624,8 +624,10 @@ window.ScimapUi = (function () {
         const node = h("button.sm-ui-field", { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false",
             "aria-label": o.label || null, onclick: (e) => o.onOpen(e.currentTarget) },
         text, badge, h("span.sm-ui-field-chev", null, icon("chevD", "xs")));
-        function set(value, n) {
-            text.textContent = value;
+        /** `cut`: where a long name starts to differ from the others offered (see `apart`). */
+        function set(value, n, cut) {
+            text.textContent = "";
+            text.append(cut ? nameParts(String(value), cut) : String(value));
             badge.textContent = n ? String(n) : "";
             badge.hidden = !n;
         }

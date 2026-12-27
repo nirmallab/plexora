@@ -9083,7 +9083,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 
 .sm-form-pick.sm-ui-field {
     height: var(--sm-control-h);
-    max-width: 280px;
+    max-width: 340px;
     min-width: 160px;
     width: auto;
 }
