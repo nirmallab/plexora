@@ -9063,6 +9063,33 @@ as a person's.
   Pro's `verdict.judge` reads them from the steps each time. They travel in
   `.scimap` files, copies and the report. `findings()` lists what every
   finished step found, by strength (tested, trend, described), no AI needed.
+  `graph()` is a one-way network (nodes: question, hypothesis, finding, idea;
+  typed edges, `led` to and from an idea; `layers`): `loops()` must return
+  `[]`, pinned by test. A hypothesis that came from an idea carries the limit
+  `FROM_THESE_SAMPLES`, because the samples that suggested it cannot confirm it.
+- `server/story.py`: those findings in plain words, written from the steps'
+  own results, never by a model (`highlights`, `leading`, `in_short`; floors
+  `TREND_FLOOR`, `TESTED_FLOOR`, `ALPHA`). `digest` is all a model is sent,
+  bounded by `DIGEST`, so a cohort of hundreds costs what four images do.
+- `server/ideas.py`: hypotheses to try next, in three layers. Free: rule ideas
+  from the findings (`rules`) and the graph's next analyses (`more`). Free:
+  paper search through scimappro's `_lookup.searchLiterature`, sources kept in
+  the notebook folder's `sources.jsonl`; only biology words leave the computer
+  (`clean_query`). Paid: three single gateway calls, no tool loop (`think`:
+  `chat.reading` twice, `chat.ideas` once, declared in `plexora/ai/tasks.yaml`).
+  Everything a model writes is checked: `kept_notes` (the quote must be in the
+  paper's text), `kept_summary` (no figure the findings lack), `kept_ideas`.
+  An idea leads on, never round: it is never tested by the analysis its
+  finding came from, an analysis already run is not offered again, and an idea
+  `alike` (`ALIKE` 0.6 shared content words) to a finding, question,
+  hypothesis or earlier idea is dropped. `after_turn` runs a round after an
+  assistant turn only when auto is on and `can_pay()`.
+- `server/questions_routes.py`: `GET /api/notebooks/<id>/questions` takes
+  `?findings=1` (`{highlights, themes, short}`), `?ideas=1`, `?map=1`;
+  `POST /api/notebooks/<id>/ideas`
+  `{do: think|dismiss|test|started|restore|auto}`.
+- `tests/test_ideas.py` needs no network: `ideas._Calls`, `ideas._search`,
+  `ideas.searching` and `ideas.can_pay` are monkeypatched.
 - `server/asked.py`: fills them from the conversation. `Expected` declares the
   `question` and `hypotheses` of a `scimap_analyze` call before it runs;
   `catch_up` (on each read of the questions) keeps finished turns that asked
@@ -9070,7 +9097,9 @@ as a person's.
 - `server/elsewhere.py`: the same call done in another notebook on the same
   data is taken over (`run["adopted"]`) instead of run.
 - Client: `scimapTalk.js` (events to turns, pure), `scimapAssistant.js`,
-  `scimapQuestions.js` (Steps, Findings, Questions, Map), `scimapFunction.js`,
+  `scimapQuestions.js` (tabs Steps, Summary, Map; Summary is one page: In
+  short, Asked, Found, What to try next; Map is the layered network),
+  `scimapFunction.js`,
   `scimapAssistant.css`. `ScimapFunction.toolOf(cell, tools)` names a step.
 - `plexora --start scimap` makes the notebook the home page
   (`PLEXORA_START`, `page_routes.my_index`, `?start=1`).
@@ -9389,7 +9418,9 @@ spans projects and needs the width.
   (`document["image_links"]`, kept across a new Prepare), so it cannot go
   stale and an old notebook needs no migration. `working.describe(path,
   image_column=)` reads that column (cached per path and column) and adds
-  `image_counts`.
+  `image_counts`. `build` is one pass over the entries and
+  `polar.masked_images` reads the registry once, because a cohort has
+  hundreds of images.
 - **No route answers an HTML 500** (`server/errors.py`): the route guard,
   the runner and `adapter.execute` all pass an exception through one
   `translate()`, so a refusal reads the same wherever it surfaced.

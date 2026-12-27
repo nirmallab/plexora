@@ -74,9 +74,11 @@ def test_what_was_asked_is_there_with_its_answer_and_what_it_supposed(world, scr
     assert "more often than by chance" in h["text"] and h["test"]["supposed"] and h["test"]["row"] == [a, b]
     # Asked before the step ran, and read from the question alone: the step can speak for or against it.
     assert h["status"] in ("supported", "against", "unsettled", "too_few") and h["test"]["seen_in"] is None
-    assert {n["column"] for n in said["map"]["nodes"]} >= {"question", "hypothesis", "step"}
-    found, = said["findings"]
-    assert found["cell_id"] == step["id"] and found["hypotheses"][0]["id"] == h["id"] and found["strong"]
+    assert {n["column"] for n in said["map"]["nodes"]} >= {"question", "hypothesis", "finding"}
+    found = said["findings"]["highlights"]
+    assert {f["cell_id"] for f in found} == {step["id"]} and all(f["title"] for f in found)
+    # The hypothesis stands under one highlight of its step, not under each.
+    assert [c["id"] for f in found for c in f["hypotheses"]] == [h["id"]]
 
     # Read once: removed, it stays removed; asked again, it is the same question.
     assert len(_ledger(world)["questions"]) == 1
@@ -89,7 +91,7 @@ def test_a_message_that_asks_nothing_leaves_no_question(world, scripts):  # noqa
             if state == 0 else "Done [step 2].")
     world.settled(world.ask("tidy up and run it"))
     said = _ledger(world, "?findings=1")
-    assert said["questions"] == [] and [f["name"] for f in said["findings"]]
+    assert said["questions"] == [] and [f["step"] for f in said["findings"]["highlights"]]
 
 
 def test_a_hypothesis_sent_with_an_analysis_is_declared_before_it_runs(world, scripts):  # noqa: F811
@@ -121,9 +123,9 @@ def test_a_hypothesis_sent_with_an_analysis_is_declared_before_it_runs(world, sc
 def test_findings_need_no_assistant(world):  # noqa: F811
     mine, job = demo_cohort.step(world.id, "interaction")
     assert job["status"] == "done"
-    found, = _ledger(world, "?findings=1")["findings"]
+    found = _ledger(world, "?findings=1")["findings"]["highlights"][0]
     assert found["cell_id"] == mine and found["by"] == "person" and found["strength"] in ("tested", "trend")
-    assert found["over"].endswith("images") and found["questions"] == [] and not found["outdated"]
+    assert found["over"].endswith(("images", "patients")) and found["questions"] == [] and not found["outdated"]
 
 
 def test_an_answer_travels_with_the_notebook_without_its_conversation(world):  # noqa: F811

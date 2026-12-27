@@ -373,7 +373,8 @@ def outline(notebook_id) -> dict:
                      **({"samples": held} if (held := _design(notebook_id)) else {}), "number_columns": numbers[:30], "prepared": bool(work.get("exists"))},
             "steps": lines, "ready": ready, "blocked": blocked,
             **({"other_notebooks": theirs} if (theirs := _theirs(notebook_id)) else {}),
-            **({"questions": asked} if (asked := _questions(notebook_id, shown)) else {})}
+            **({"questions": asked} if (asked := _questions(notebook_id, shown)) else {}),
+            **({"ideas": offered} if (offered := _ideas(notebook_id)) else {})}
 
 
 #: The most sample columns, and groups of one, the outline spells out.
@@ -422,6 +423,15 @@ def _theirs(notebook_id) -> list:
     try:
         return elsewhere.outline(notebook_id)
     except Exception:  # noqa: BLE001 -- the outline of this notebook stands without the others
+        return []
+
+
+def _ideas(notebook_id) -> list:
+    from plexora.plugins.scimap.server import ideas
+
+    try:
+        return ideas.outline(notebook_id)
+    except Exception:  # noqa: BLE001 -- as the questions: listed when they can be
         return []
 
 

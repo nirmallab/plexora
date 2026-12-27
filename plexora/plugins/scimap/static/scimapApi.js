@@ -314,11 +314,13 @@ window.ScimapApi = (function () {
         otherFunctions: (id) => request("GET", "/api/registry/functions?notebook=" + encodeURIComponent(id), undefined, { quiet: true }),
         // The questions this notebook asks, and the tests declared for them (server/questions_routes.py).
         questions: (id, options) => {
-            const asked = ["forms", "map", "findings"].filter((k) => options && options[k]).map((k) => k + "=1");
+            const asked = ["forms", "map", "findings", "ideas"].filter((k) => options && options[k]).map((k) => k + "=1");
             return request("GET", nb(id) + "/questions" + (asked.length ? "?" + asked.join("&") : ""), undefined, { quiet: true });
         },
         sayQuestion: (id, body) => request("POST", nb(id) + "/questions", body),
         testQuestion: (id, hypothesis) => request("POST", nb(id) + "/questions/test", { hypothesis }),
+        // What to try next (server/ideas.py): {do: think | dismiss | test | started | restore | auto, idea}.
+        sayIdea: (id, body) => request("POST", nb(id) + "/ideas", body),
         // The message box (server/assistant_routes.py).
         assistant: {
             state: (id) => request("GET", nb(id) + "/assistant", undefined, { quiet: true }),

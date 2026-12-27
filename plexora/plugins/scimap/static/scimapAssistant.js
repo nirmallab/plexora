@@ -1004,7 +1004,7 @@ window.ScimapAssistant = (function () {
             const id = view === "steps" ? this.about() : null;
             this.chip.className = "sm-as-chip" + (id ? " is-step" : "");
             const name = id ? String(this.number(id)).padStart(2, "0") + " " + this.stepName(id)
-                : view === "questions" ? "Questions" : view === "findings" ? "Findings" : view === "map" ? "Map" : this.ws.view.notebook.context.name;
+                : view === "summary" ? "Summary" : view === "map" ? "Map" : this.ws.view.notebook.context.name;
             this.chip.setAttribute("data-tooltip", id ? "The message is about this step" : "The message is about the whole notebook");
             this.chip.replaceChildren(h("span.sm-as-chip-dot", { "aria-hidden": "true" }), h("span.sm-as-chip-name", null, name),
                 ...(id ? [h("button.sm-as-chip-x", { type: "button", "aria-label": "Ask about the whole notebook instead",

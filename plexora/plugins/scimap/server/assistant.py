@@ -166,7 +166,8 @@ ANSWERS = (
     "- End with a next step only if it would change the answer, as a statement.\n"
     "- Last, on a line of its own, write [next] and the most useful thing to do now in this notebook, in the words the "
     "person would type to you: at most 10 words, no step numbers. The page takes it out of the answer and offers it in "
-    "the message box. Leave it out when you asked them something or nothing useful is left.\n"
+    "the message box. Leave it out when you asked them something or nothing useful is left. The outline's `ideas` "
+    "are hypotheses nobody has tested yet: one of them is often the best [next].\n"
     "Example: \"Beta cells are almost gone in the long-duration samples: under 0.1% of cells, against 7% without "
     "diabetes [step 9]. Each stage here is a single patient, so this may be that patient and not the disease. More "
     "patients per stage would settle it.\"\n[next] Which immune cells are near the remaining beta cells?"
@@ -709,6 +710,9 @@ def _service_class():
                     self.store.append_event(cid, {"event": "limit", "reached": held.stop_at, "turn": held.number})
                     held.stop_at = None
                 self._looked(cid)
+                from plexora.plugins.scimap.server import ideas
+
+                ideas.after_turn(self.notebook_id)
 
         def _cited(self, cid, text):
             """The steps an answer cites by number, kept by id: the numbers move when steps are added, moved or

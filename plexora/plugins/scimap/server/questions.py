@@ -36,6 +36,10 @@ from plexora.plugins.scimap.server.adapter import RunError
 
 META_KEY = "questions"
 MAX_TEXT, MAX_QUESTIONS, MAX_HYPOTHESES = 2000, 200, 12
+#: Said of a hypothesis that an idea led to: it was suggested by the data that then tests it.
+FROM_THESE_SAMPLES = ("This idea came from these same samples. They can explain it; only new samples would confirm it.")
+#: Ideas the map shows at most: the first ones of the Ideas page.
+MAP_IDEAS = 6
 ROLES = ("main", "rival")
 #: What a status is called on the page, and how strong it is (the badge's colour): good, bad, plain, warn.
 STATUS = {"supported": ("Supported", "good"), "against": ("Against", "bad"), "unsettled": ("Not settled", "plain"),
@@ -741,11 +745,18 @@ def ledger(notebook_id, shown=None) -> dict:
         why = None
     except ImportError:
         verdicts, why = {h: {"status": "untested"} for h in book["hypotheses"]}, "Update SCIMAP Pro to test hypotheses."
+    try:
+        from plexora.plugins.scimap.server import ideas
+
+        read_off = ideas.from_data(notebook_id)
+    except Exception:  # noqa: BLE001 -- the ledger stands without the ideas
+        read_off = []
     out = []
     for q in book["questions"]:
         rows = []
         for hid in q["hypotheses"]:
             h, v = book["hypotheses"][hid], verdicts[hid]
+            h_from_idea = any(" ".join(h["text"].casefold().split()) == " ".join(t.casefold().split()) for t in read_off)
             objections = [{k: c.get(k) for k in ("id", "text", "state", "note", "by")} for c in book["critiques"]
                           if c["hypothesis"] == hid]
             open_ones = [c for c in objections if c["state"] == "open"]
@@ -762,7 +773,8 @@ def ledger(notebook_id, shown=None) -> dict:
                           for c in v.get("cells") or [] if c in cells],
                 "effect": {k: row.get(k) for k in ("effect", "lo", "hi", "scale", "of", "against", "unit", "n")}
                 if row else None,
-                "limits": _limits(v), "sign": v.get("sign")})
+                "limits": _limits(v) + ([FROM_THESE_SAMPLES] if h_from_idea else []), "from_idea": h_from_idea,
+                "sign": v.get("sign")})
         answer = q.get("answer")
         if answer:
             answer = {**{k: answer.get(k) for k in ("text", "conversation", "turn")}, "steps": [
@@ -851,12 +863,18 @@ def _next(rows, answer=None) -> dict | None:
 # -- the map ---------------------------------------------------------------------------------
 
 
-def graph(notebook_id, shown=None) -> dict:
-    """The questions, hypotheses, steps and open points as nodes and lines, in the four columns of the map."""
+def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dict:
+    """The map: questions, their hypotheses, what the steps found and what to try next, as nodes and lines in four
+    columns. A notebook with no question still has a map: its findings and the ideas they lead to.
+    `found`: story.highlights; `thinking`: ideas.state."""
     from plexora.plugins.scimap.server import agentsteps, notebooks
 
     shown = shown or notebooks.view(notebook_id)
-    book = ledger(notebook_id, shown)
+    book = asked or ledger(notebook_id, shown)
+    if found is None:
+        from plexora.plugins.scimap.server import story
+
+        found = story.highlights(notebook_id, shown, findings(notebook_id, shown, book))
     nodes, edges, used = [], [], []
     for q in book["questions"]:
         nodes.append({"id": q["id"], "column": "question", "text": q["text"], "status": q["status"],
@@ -876,10 +894,10 @@ def graph(notebook_id, shown=None) -> dict:
                 edges.append({"from": h["id"], "to": step["cell_id"], "kind": kind})
             for c in h["objections"]:
                 if c["state"] == "open":
-                    nodes.append({"id": c["id"], "column": "open", "text": c["text"], "status": "open"})
+                    nodes.append({"id": c["id"], "column": "idea", "text": c["text"], "status": "open"})
                     edges.append({"from": h["id"], "to": c["id"], "kind": "open"})
             if h["status"] == "untested":
-                nodes.append({"id": f"{h['id']}_t", "column": "open", "status": "untested",
+                nodes.append({"id": f"{h['id']}_t", "column": "idea", "status": "untested",
                               "text": h["expects"] or "No test chosen yet"})
                 edges.append({"from": h["id"], "to": f"{h['id']}_t", "kind": "open"})
     reads = {c["id"]: [] for c in shown["notebook"]["cells"]}
@@ -891,12 +909,84 @@ def graph(notebook_id, shown=None) -> dict:
     kept = set(used)
     for cid in list(kept):  # the step a tested one was made from: what the claim rests on
         kept.update(reads.get(cid, ()))
+    said = {}
+    for h in found:
+        said.setdefault(h["cell_id"], []).append(h)
+    kept.update(said)
     for i, c in enumerate(shown["notebook"]["cells"], 1):
         if c["id"] in kept:
-            nodes.append({"id": c["id"], "column": "step", "text": f"{i}. {agentsteps.step_name(c)}",
-                          "status": c["state"], "said": agentsteps._said(notebook_id, c)})  # noqa: SLF001
+            first = (said.get(c["id"]) or [None])[0]
+            nodes.append({"id": c["id"], "column": "finding", "number": i, "name": agentsteps.step_name(c),
+                          "text": first["title"] if first else f"{i}. {agentsteps.step_name(c)}",
+                          "status": c["state"], "strength": first["strength"] if first else None,
+                          "more": max(0, len(said.get(c["id"]) or ()) - 1),
+                          "said": first["detail"] if first else agentsteps._said(notebook_id, c)})  # noqa: SLF001
             edges += [{"from": u, "to": c["id"], "kind": "made_from"} for u in reads[c["id"]] if u in kept]
-    return {"nodes": nodes, "edges": edges}
+    shown_ideas = 0
+    for idea in (thinking or {}).get("ideas") or []:
+        if idea["tested"]:
+            continue  # a hypothesis by now: it stands under its question
+        if idea["step"]:
+            # Taken up: the finding it came from leads, through the idea, to the step it started.
+            then = idea["step"]["cell_id"]
+            came = [b["cell_id"] for b in idea["basis"] if b["cell_id"] in kept and b["cell_id"] != then]
+            if then in kept and came:
+                nodes.append({"id": idea["id"], "column": "idea", "text": idea["text"], "status": "taken",
+                              "word": "Taken up"})
+                edges += [{"from": c, "to": idea["id"], "kind": "led"} for c in came]
+                edges.append({"from": idea["id"], "to": then, "kind": "led"})
+            continue
+        if shown_ideas >= MAP_IDEAS:
+            continue
+        shown_ideas += 1
+        nodes.append({"id": idea["id"], "column": "idea", "text": idea["text"], "status": "idea",
+                      "word": idea["kind_word"]})
+        edges += [{"from": b["cell_id"], "to": idea["id"], "kind": "open"} for b in idea["basis"] if b["cell_id"] in kept]
+    return {"nodes": nodes, "edges": edges, "layers": _layers(nodes, edges)}
+
+
+#: The first layer a kind of node can stand in: the map reads left to right.
+_FIRST = {"question": 0, "hypothesis": 1, "finding": 2, "idea": 3}
+
+
+def _layers(nodes, edges) -> dict:
+    """Each node's layer: its kind's own, or one past the furthest thing that leads to it. A finding that an idea
+    led to stands to the right of the finding the idea came from, so a line of thought runs one way across the map.
+    Edges that would close a loop are left out of the count: none should exist (pinned by test), and a map must
+    still be drawn if one does."""
+    kind = {n["id"]: n["column"] for n in nodes}
+    layer = {n["id"]: _FIRST[n["column"]] for n in nodes}
+    # A step made from another reads it, and stands with it, not after it: only thought moves the map on.
+    forward = [(e["from"], e["to"]) for e in edges if e["kind"] != "made_from" and e["from"] in kind and e["to"] in kind]
+    for _ in range(len(nodes)):
+        moved = False
+        for a, b in forward:
+            if layer[b] <= layer[a]:
+                layer[b] = layer[a] + 1
+                moved = True
+        if not moved:
+            break
+    return layer
+
+
+def loops(said) -> list:
+    """The nodes of a map that lead back to themselves: none, when thinking only leads on."""
+    after = {}
+    for e in said["edges"]:
+        if e["kind"] != "made_from":
+            after.setdefault(e["from"], set()).add(e["to"])
+    out = []
+    for start in after:
+        seen, todo = set(), list(after[start])
+        while todo:
+            at = todo.pop()
+            if at == start:
+                out.append(start)
+                break
+            if at not in seen:
+                seen.add(at)
+                todo += after.get(at, ())
+    return out
 
 
 # -- what was found ----------------------------------------------------------------------------
