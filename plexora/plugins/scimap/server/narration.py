@@ -55,6 +55,10 @@ def _next(cell, *, first) -> str:
     tool, params = cell.get("tool"), cell.get("params") or {}
     check = (cell.get("by") or {}).get("role") == "check"
     lead = "First, I'll" if first else "Next, I'll"
+    taken = (cell.get("taken") or {}).get("notebook")
+    if taken:
+        what = "The quality check" if tool == "quality" else _first(_lower(agentsteps.step_name(cell)))
+        return f"{what} was already done in {taken}, so I'll use that."
     if tool == "quality":
         return f"{lead} check the quality of the cells."
     if tool == "subset":
@@ -89,8 +93,10 @@ def _found(notebook_id, document, cell, ahead) -> str:
         parts = [f"{f'{share:.0f}%' if share >= 1 else 'under 1%'}{' of cells are positive' if not k else ''} for {marker}"
                  for k, (marker, share) in enumerate(shares)]
         doubt = (said.get("doubt") or {}).get("gates") or []
+        why = (cell.get("not_on_images") or {}).get("why")
         return (f"{_first(_and(parts[:3]))}." if parts else "") + (f" {_and(dict.fromkeys(d.split(':')[0] for d in doubt))} "
-                                                          "looks unusual in some images." if doubt else "")
+                                                          "looks unusual in some images." if doubt else "") + (f" These gates come from the values, not the staining: {why}."
+                                                             if why else "")
     if tool == "subset":
         return ""
     body = notebooks.summary(notebook_id, cell_id)

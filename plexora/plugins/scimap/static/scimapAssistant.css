@@ -458,6 +458,24 @@ button.sm-as-cite:hover { background: #d6dde8; }
 .sm-as-mark:hover { background: var(--sm-tint); }
 .sm-as-mark .sm-ic { color: inherit; }
 
+/* Where a step's result was taken over from. */
+.sm-as-from {
+    color: var(--text-secondary);
+    flex: 1 1 0;
+    font-size: 12px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Its line is worth more than the result's code name, where the head is narrow. */
+@container sm-head (max-width: 760px) {
+    .sm-cell-head:has(.sm-as-from) .sm-code-chip { display: none; }
+    .sm-cell-head:has(.sm-as-from) .sm-as-mark > span:not(.sm-ic) { display: none; }
+    .sm-cell-head:has(.sm-as-from) .sm-cell-title { flex-shrink: 0; }
+}
+
 /* -- the credits card ------------------------------------------------------------------------- */
 
 .sm-as-credits { gap: 10px; padding: 16px; width: 296px; }

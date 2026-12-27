@@ -501,6 +501,32 @@ window.ScimapViews = (function () {
             !s.panels.some((p) => WIDE.has(p.view) || viewOf(s, p.view).kind === "embedding")));
         s.panels.forEach((p) => s.grid.append(panelBlock(s, p)));
         markSelected();
+        if (!s.levels && typeof ResizeObserver === "function") {
+            s.levels = new ResizeObserver(() => { clearTimeout(s.leveling); s.leveling = setTimeout(() => level(s), 160); });
+        }
+        if (s.levels) { s.levels.disconnect(); s.levels.observe(s.grid); }
+    }
+
+    // Two plots side by side are one height: the shorter one is drawn taller instead of leaving its card empty
+    // below it. Stacked, each is as tall as it needs.
+    function level(s) {
+        if (!s.grid || !s.grid.isConnected || !window.Plotly || !window.ScimapFigures.grows) return;
+        const plots = Array.from(s.grid.children).map((block) => {
+            const div = block.querySelector(".sm-figure-plot .sm-plotly");
+            return div && div._fullLayout ? { block, div, host: block.querySelector(".sm-figure-plot") } : null;
+        }).filter(Boolean);
+        const beside = s.grid.classList.contains("is-pair") && plots.length === 2 && s.grid.children.length === 2
+            && !s.grid.closest(".sm-view-full") && Math.abs(plots[0].block.offsetTop - plots[1].block.offsetTop) < 2;
+        plots.forEach((p) => {
+            if (p.div.__smOwn === undefined || !window.ScimapFigures.grows(p.div)) p.div.__smOwn = p.div._fullLayout.height;
+            p.over = p.host.offsetTop - p.block.offsetTop;
+        });
+        const tall = Math.max(0, ...plots.map((p) => p.over + p.div.__smOwn));
+        plots.forEach((p) => {
+            if (!window.ScimapFigures.grows(p.div)) return;
+            const height = beside ? tall - p.over : p.div.__smOwn;
+            if (Math.abs(height - p.div._fullLayout.height) > 3) window.Plotly.relayout(p.div, { height });
+        });
     }
 
     // Batch correction's two plots, Before and After: side by side, each titled, anything else (the measures) a
@@ -975,6 +1001,7 @@ window.ScimapViews = (function () {
                 div.on("plotly_afterplot", () => greyEye(div));
             }
             greyEye(div);
+            level(s);
             done();
         }).catch((err) => {
             host.textContent = "";
@@ -1075,11 +1102,14 @@ window.ScimapViews = (function () {
     // menu's words and for what a click narrows to (a filter on "T cell (n=4,052)" matched nothing).
     const bareCategory = (v) => (typeof v === "string" ? v.replace(/\s*\(n=[\d,.]+\)\s*$/, "") : v);
 
+    /** A trace's name in the data: a long image name is drawn short in the key (server figures.image_names). */
+    const traceName = (t) => (t.meta && t.meta.smName) || t.name;
+
     /** The categories a click or hover on a heatmap cell names: x, y and the series. */
     function pointVals(pt) {
         const horizontal = pt.data && pt.data.orientation === "h";
         return { x: bareCategory(horizontal ? pt.y : pt.x), y: bareCategory(horizontal ? pt.x : pt.y),
-            series: pt.data && pt.data.name };
+            series: pt.data && traceName(pt.data) };
     }
 
     /** `[head, said]`: the pair a cell names in words ("CD8 T cell next to B cell") and, for interaction, its
@@ -1425,7 +1455,7 @@ window.ScimapViews = (function () {
         const div = reg && reg.block.querySelector(".sm-plotly");
         const names = new Set();
         ((div && div.data) || []).forEach((t) => {
-            if ((t.visible === "legendonly" || t.visible === false) && t.name != null && t.name !== "") names.add(String(t.name));
+            if ((t.visible === "legendonly" || t.visible === false) && t.name != null && t.name !== "") names.add(String(traceName(t)));
         });
         return Array.from(names);
     }
@@ -1538,7 +1568,7 @@ window.ScimapViews = (function () {
             heats.forEach((t, k) => {
                 const x = decode(t.x);
                 const y = decode(t.y);
-                values(t).forEach((row, i) => row.forEach((v, j) => rows.push([t.name || "panel " + (k + 1), y[i], x[j], v])));
+                values(t).forEach((row, i) => row.forEach((v, j) => rows.push([traceName(t) || "panel " + (k + 1), y[i], x[j], v])));
             });
             return [["panel", "row", "column", said(heats[0])], rows];
         }
@@ -1551,7 +1581,7 @@ window.ScimapViews = (function () {
                 const horizontal = t.orientation === "h";
                 const cats = horizontal ? y : x;
                 const vals = horizontal ? x : y;
-                cats.forEach((c, i) => rows.push([t.name || "", c, vals[i]]));
+                cats.forEach((c, i) => rows.push([traceName(t) || "", c, vals[i]]));
             });
             return [["series", "category", "value"], rows];
         }

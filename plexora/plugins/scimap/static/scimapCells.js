@@ -157,8 +157,10 @@ window.ScimapCells = (function () {
         if (opts.showing) parts.push(h("span.sm-cell-showing", null, opts.showing));
         // The settings in short; where the head has no room it gives way, and
         // the title still says it on hover.
-        const sub = h("span.sm-cell-sub", { "data-tooltip": opts.sub && opts.sub.length > 30 ? opts.sub : null }, opts.sub || "");
-        if (opts.sub && cramp) cramp.observe(sub);
+        // A result taken over from another notebook says so in their place.
+        const from = window.ScimapAssistant ? window.ScimapAssistant.source(cell) : null;
+        const sub = from || h("span.sm-cell-sub", { "data-tooltip": opts.sub && opts.sub.length > 30 ? opts.sub : null }, opts.sub || "");
+        if (opts.sub && cramp && !from) cramp.observe(sub);
         parts.push(sub);
         if (opts.sub) parts[2].setAttribute("data-tooltip", opts.sub);
         // The TV: view this step in the image viewer -- until the step has a

@@ -8,7 +8,9 @@ Both ways are Plexora's own, and both end in the viewer's gate store and one Gat
 
 `route` says which way a request would go and why, before anything runs, so the person can be asked with the price
 in hand. What the images cannot settle (no channel, no credits, a question left open) is fitted to the values, so
-every marker asked for ends with a gate. A gate that is there is used as it is; one a person set is never replaced.
+every marker asked for ends with a gate. A gate a person set, or one set on the images, is used as it is. One that an
+earlier analysis only fitted to the values is looked at on the images where they can be, and used as it is where they
+cannot; the step then keeps the reason (`cell["not_on_images"]`), for its card and for the answer.
 """
 
 from __future__ import annotations
@@ -32,6 +34,8 @@ FRESH_S = 60
 _WAITING = "waiting for an answer in the viewer"
 #: How a gate is said to have been set.
 ON_IMAGE, FITTED = "set on the image", "fitted to the values"
+#: Why the images are not used when a project holds only its table: the page offers to add them.
+NOT_HERE = "the images are not in Plexora"
 #: Gate the markers with a channel; where the project does not settle what is needed, stop rather than ask.
 START = {"start_options": {"force": True}, "on_setup": "fail"}
 #: The one column a table can lack that its header answers.
@@ -91,9 +95,27 @@ def _set_by(document, listed, have) -> dict:
     return how
 
 
+def _fitted(document, work, markers, held) -> dict:
+    """`{marker: [image]}`: the gates that are there and were only fitted to the values."""
+    from plexora.plugins.scimap.server import gatestep
+
+    listed = gatestep._images(document, work)  # noqa: SLF001
+    have = {m: {i: True for i, there in held.items() if m in there} for m in markers}
+    return {m: found for m, per in _set_by(document, listed, have).items()
+            if (found := sorted(i for i, how in per.items() if how == "auto"))}
+
+
+def _gated_here(document, markers) -> bool:
+    """Whether a finished Gate step of this notebook already counts these markers: how they were set is settled."""
+    from plexora.plugins.scimap.server import lineage
+
+    return any(c.get("tool") == "gate" and lineage.is_done(c) and _counted(document["id"], c["id"], markers)
+               for c in document["cells"])
+
+
 def _open(document, work, markers, again) -> dict:
     """`{marker: [image]}`: where a gate is still to be set. `again`: also where one was fitted, not set by hand."""
-    from plexora.plugins.scimap.server import gates, gatestep
+    from plexora.plugins.scimap.server import gates
 
     source_of = gates.sources(document, work)
     if not source_of["gated"]:
@@ -101,10 +123,8 @@ def _open(document, work, markers, again) -> dict:
                                                "nowhere to keep its gates. Match the images in Edit data settings.")
     need = gates.ungated(source_of, markers)
     if again:
-        listed = gatestep._images(document, work)  # noqa: SLF001
-        have = {m: {i: True for i, held in source_of["gated"].items() if m in held} for m in markers}
-        for marker, per in _set_by(document, listed, have).items():
-            need[marker] = sorted(set(need.get(marker) or []) | {i for i, how in per.items() if how == "auto"})
+        for marker, images in _fitted(document, work, markers, source_of["gated"]).items():
+            need[marker] = sorted(set(need.get(marker) or []) | set(images))
     return {m: need[m] for m in markers if need.get(m)}
 
 
@@ -115,17 +135,19 @@ def route(notebook_id, markers, method=None, *, again=False, credits_left=None, 
     document, work = _data(notebook_id)
     markers = channels(work, markers)
     need = _open(document, work, markers, again)
-    out = {"markers": markers, "open": need, "method": VALUES, "by_value": []}
-    if not need:
-        return {**out, "method": None}
+    out = {"markers": markers, "open": need, "method": VALUES if need else None, "by_value": []}
     if method == VALUES:
         return out
     from plexora.plugins.scimap.server import gates
 
+    # An earlier analysis may have left gates nobody looked at: they are looked at now, where the images allow it.
+    want = need if again or _gated_here(document, markers) else _open(document, work, markers, True)
+    if not want:
+        return out
     of = gates.sources(document, work)["projects"]
     # Each project with the markers open in it: a marker gated there already is not gated again.
     per: dict = {}
-    for marker, images in need.items():
+    for marker, images in want.items():
         for image in images:
             held = per.setdefault(of[image], [])
             if marker not in held:
@@ -141,7 +163,7 @@ def route(notebook_id, markers, method=None, *, again=False, credits_left=None, 
     said = held[1]
     if not said.get("why") and credits_left is not None and said["credits"] > credits_left:
         said = {"why": f"gating on the images may take {said['credits']} credits, more than this message may use"}
-    return {**out, **said, "method": VALUES if said.get("why") else IMAGES}
+    return {**out, **said} if said.get("why") else {**out, **said, "open": want, "method": IMAGES}
 
 
 def _cell_ids(projects) -> dict:
@@ -170,7 +192,7 @@ def _on_images(session, per) -> dict:
     projects = list(per)
     markers = list(dict.fromkeys(m for held in per.values() for m in held))
     if images_missing(projects):
-        return {"why": "the images are not in Plexora, so gates cannot be judged on the staining"}
+        return {"why": NOT_HERE}
     try:
         gaps = gating.setup_needs(session, projects, confirmations=False)
         if gaps and (set(gaps["keys"]) != {CELL_ID} or len(_cell_ids(projects)) < len(gaps["projects"])):
@@ -257,8 +279,9 @@ def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None,
     if way["method"] is None and state in ("done", "theirs") and _counted(notebook_id, cell_id, names):
         if on_step:
             on_step(cell_id, "reused")
+        _keep_why(notebook_id, cell_id, way.get("why"))
         return {"cell_id": cell_id, "status": "done", "reused": True, "set_on": "already set",
-                **_said(notebook_id, cell_id, names)}
+                **({"why_not_images": way["why"]} if way.get("why") else {}), **_said(notebook_id, cell_id, names)}
     if state == "theirs":
         cell_id = _add(notebook_id, after, by)
     if on_step:
@@ -288,6 +311,8 @@ def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None,
         if on_step:
             on_step(cell_id, "failed")
         raise
+    if ran["status"] == "done":
+        _keep_why(notebook_id, cell_id, why)
     if on_step:
         on_step(cell_id, ran["status"])
     out = {"cell_id": cell_id, **ran, **({"quality_first": first["said"]} if first else {})}
@@ -303,6 +328,21 @@ def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None,
     out["set_on"] = "already set" if way["method"] is None else "the images, the rest on the values" \
         if looked_at and fitted else "the images" if looked_at else "the values"
     return out
+
+
+def _keep_why(notebook_id, cell_id, why) -> None:
+    """The step keeps why its gates were not set on the images, as long as that is so."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    if (notebooks._find(store.load(notebook_id), cell_id).get("not_on_images") or None) == (why or None):  # noqa: SLF001
+        return
+
+    def change(document):
+        cell = notebooks._find(document, cell_id)  # noqa: SLF001
+        cell.pop("not_on_images", None)
+        if why:
+            cell["not_on_images"] = {"why": why, "add": why == NOT_HERE}
+    store.mutate(notebook_id, change)
 
 
 def work_images(document, work) -> list:

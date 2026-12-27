@@ -1293,5 +1293,14 @@ window.ScimapAssistant = (function () {
         icon("assistant", "xs"), h("span", null, "Assistant"));
     }
 
-    return { attach, menuItem, mark };
+    /** The notebook a step's result was taken over from (server elsewhere.py), in its head. */
+    function source(cell) {
+        const run = cell.run && cell.run.status !== "done" && cell.run.previous ? cell.run.previous : cell.run;
+        const from = run && run.adopted;
+        if (!from || !from.notebook) return null;
+        return h("span.sm-as-from", { "data-tooltip": "Made in " + from.notebook + " on the same data, with the same settings. Nothing was run again." },
+            "From " + from.notebook);
+    }
+
+    return { attach, menuItem, mark, source };
 })();

@@ -120,7 +120,11 @@ RULES = (
     "does, say first that this marker did not find the cells, and what still holds. Call a cluster no rule names a "
     "candidate population, with its markers. On transcript counts, clustering comes first.",
     "scimap_gate chooses the way: on the images where that can be done, else fitted to the values. It asks the "
-    "person itself where asking is due, so call it without asking first. Gates a person set are used as they are.",
+    "person itself where asking is due, so call it without asking first. Gates a person set are used as they are. When "
+    "it returns `why_not_images`, the answer says so in a few words: gates set on the staining would be more accurate.",
+    "Other notebooks may hold results on this same data: the outline lists them under `other_notebooks`. An analysis "
+    "made there with the same settings is taken over by itself, at once (`taken_over_from`); name a type or a setting "
+    "as it is there unless the question needs another.",
     "Open only the plots that answer the question, one or two for a step; the others stay one click away. Use "
     "role `check` for supporting work (another seed, another radius): it is folded away on the page.",
     "A claim about groups rests on samples or patients, never on cells. The outline's `samples` says how many stand "
@@ -318,7 +322,7 @@ def _backend_class():
 
         def asking(self, tool, arguments):
             """What the person is asked about this call, when its purpose does not say enough."""
-            from plexora.plugins.scimap.server import agentsteps
+            from plexora.plugins.scimap.server import agentsteps, autogates
 
             given = dict(arguments or {})
             names = tool == GATE or (given.get("tool") in agentsteps.NAMES_CELLS and not given.get("cell_id"))
@@ -328,7 +332,11 @@ def _backend_class():
                 return "Checks quality first, then runs the step." if first else None
             paid = self._on_images(tool, arguments)
             if not paid:
-                return first + "Fits the gates to the values, one fit an image. Free."
+                why = autogates.route(self.chat.notebook_id, given.get("markers"), given.get("method"),
+                                      again=bool(given.get("again")),
+                                      credits_left=self.chat.turn(self.cid).credits_left()).get("why")
+                return first + "Fits the gates to the values, one fit an image. Free." + (
+                    f" The staining cannot be used: {why}." if why else "")
             said = first + (f"Looks at the staining to set the gates of {_and(paid['markers'])}. More accurate; uses up to "
                     f"{paid['credits']} credits.")
             return said + (" If you skip it, the gates are fitted to the values, free." if self.chat.own_copy() else "")
@@ -351,10 +359,13 @@ def _backend_class():
 
             cap = self._capability(tool)
             agreed = self._agreed.pop(_key(arguments), None)
-            if tool == GATE and agreed is None:
-                # Nobody was told of a price: the route may have changed since, and must not start spending.
-                arguments = {**dict(arguments or {}), "method": "values"}
             arguments = {k: v for k, v in dict(arguments or {}).items() if k not in ("notebook_id", "confirm")}
+            if cap.name == "scimap.analyze":
+                # The names models reach for first: the tool as `analysis`, a setting beside `params`.
+                if "analysis" in arguments and "tool" not in arguments:
+                    arguments["tool"] = arguments.pop("analysis")
+                if "rules" in arguments:
+                    arguments["params"] = {**dict(arguments.get("params") or {}), "rules": arguments.pop("rules")}
             if cap.name == "scimap.panel.check" and "types" in arguments and "cell_types" not in arguments:
                 arguments["cell_types"] = arguments.pop("types")    # the name models reach for first
             fields = getattr(cap.input_model, "model_fields", {})
@@ -371,7 +382,9 @@ def _backend_class():
                 arguments = arguments if cap.name == "scimap.questions.test" else turn.placed(arguments)
             session = _Bound(self.session, {"kind": "assistant", "id": self.cid, "turn": turn.number,
                                             "on_step": turn.made, "on_look": turn.watched,
-                                            "credits_left": agreed if agreed is not None else turn.credits_left()})
+                                            # A gating call nobody was told a price of must not start spending.
+                                            "credits_left": agreed if agreed is not None else
+                                            0 if tool == GATE else turn.credits_left()})
             began = time.monotonic()
             outcome = registry.invoke(session, cap.name, arguments, policy=elevated(policy, cap.permission),
                                       audit=self.audit, link=self.link, notify=self.notify)

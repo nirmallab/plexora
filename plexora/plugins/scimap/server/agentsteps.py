@@ -372,6 +372,7 @@ def outline(notebook_id) -> dict:
                      "groupings": groupings[:40],
                      **({"samples": held} if (held := _design(notebook_id)) else {}), "number_columns": numbers[:30], "prepared": bool(work.get("exists"))},
             "steps": lines, "ready": ready, "blocked": blocked,
+            **({"other_notebooks": theirs} if (theirs := _theirs(notebook_id)) else {}),
             **({"questions": asked} if (asked := _questions(notebook_id, shown)) else {})}
 
 
@@ -412,6 +413,15 @@ def _design(notebook_id) -> list:
     try:
         return design(tools._sample_rows(_document(notebook_id)))  # noqa: SLF001
     except Exception:  # noqa: BLE001 -- the outline stands without it
+        return []
+
+
+def _theirs(notebook_id) -> list:
+    from plexora.plugins.scimap.server import elsewhere
+
+    try:
+        return elsewhere.outline(notebook_id)
+    except Exception:  # noqa: BLE001 -- the outline of this notebook stands without the others
         return []
 
 
@@ -504,15 +514,17 @@ def clean_first(notebook_id, *, by, after=None, wait=WAIT_SECONDS, on_step=None)
         _refuse("The quality check did not finish, so nothing was run after it.", cell_id=ran["cell_id"],
                 status=ran["status"])
     passed = ran.get("passed_quality") or {}
-    said = {"step": ran.get("step"), **{k: passed[k] for k in ("left_out", "of", "markers_left_out", "whole_images")
+    said = {"step": ran.get("step"),
+            **({"taken_over_from": ran["taken_over_from"]} if ran.get("taken_over_from") else {}), **{k: passed[k] for k in ("left_out", "of", "markers_left_out", "whole_images")
                                         if k in passed}}
     return {"said": said, "after": passed.get("cell_id") or ran["cell_id"]}
 
 
-def _passed(notebook_id, cell_id, *, by, wait, on_step) -> dict | None:
+def _passed(notebook_id, cell_id, *, by, wait, on_step, review=None) -> dict | None:
     """After the assistant checked quality: the suggested decisions applied as the review sheet's "use the
     suggestions" does, so the steps after read the cells that passed. A whole image is never left out this way: that
-    is the person's to decide. None where a person reviewed it."""
+    is the person's to decide. None where a person reviewed it. `review`: the decisions the check was reviewed with in
+    the notebook it was taken over from; they stand."""
     from plexora.plugins.scimap.server import notebooks, qcfindings, qcreview
 
     cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
@@ -520,7 +532,7 @@ def _passed(notebook_id, cell_id, *, by, wait, on_step) -> dict | None:
     if (cell.get("by") or {}).get("kind") != "assistant" or review.get("decisions"):
         return None
     kept_whole = {"images": {"choice": "keep", "by": "suggestion"}, qcfindings.CYCLES: {"out": []}}
-    done = qcreview.apply(notebook_id, cell_id, kept_whole, use_suggestions=True, run=False, by=by)
+    done = qcreview.apply(notebook_id, cell_id, review or kept_whole, use_suggestions=True, run=False, by=by)
     impact, made = done["impact"], done["subset"]
     out = {"left_out": impact["excluded"], "of": impact["n"], "kept": impact["kept"]}
     if impact["markers"]["dropped"]:
@@ -676,6 +688,26 @@ def _already(notebook_id, op) -> str | None:
     return None
 
 
+def _taken(notebook_id, op, given, by) -> dict | None:
+    """`elsewhere.find` for a new step, its settings and where they come from put on `op`. The assistant's own quality
+    check, asked for without settings, takes any that was made on this data."""
+    from plexora.plugins.scimap.server import elsewhere
+
+    free = op["tool"] == "quality" and (by or {}).get("kind") == "assistant" and not given
+    found = elsewhere.find(notebook_id, {**op, "any_settings": free})
+    if found:
+        op.update(params=found["params"], taken=found["taken"])
+    return found
+
+
+def _adopted(notebook_id, cell_id) -> dict | None:
+    """`{notebook, ...}` when a step's result came from another notebook."""
+    from plexora.plugins.scimap.server import notebooks
+
+    cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+    return (notebooks._shown_run(cell) or {}).get("adopted")  # noqa: SLF001
+
+
 def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, views=None, between=None,
             data_id=None, confirm=False, on_clash=None, by=None, wait=WAIT_SECONDS, on_step=None,
             clean=True) -> dict:
@@ -709,10 +741,13 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
                 **({"after": after} if after else {}), **({"data_id": data_id} if data_id else {}),
                 **({"by": by} if by else {})}]
     panels = _panels(tool, views)
+    taken = None
     there = (cell_id if panels and not params and _state(notebook_id, cell_id) == "done" else None) if cell_id \
         else _already(notebook_id, ops[0])
     if there:
         ops, cell_id = [], there
+    elif not cell_id:
+        taken = _taken(notebook_id, ops[0], params, by)
     if panels and cell_id and not there:
         ops.append({"op": "set_views", "id": cell_id, "views": panels})
     elif panels and not there:
@@ -743,9 +778,11 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
     if ran["status"] != "done":
         return out
     if tool == "quality":
-        passed = _passed(notebook_id, made, by=by, wait=wait, on_step=on_step)
+        passed = _passed(notebook_id, made, by=by, wait=wait, on_step=on_step, review=(taken or {}).get("review"))
         if passed:
             out["passed_quality"] = passed
+    if taken and _adopted(notebook_id, made):
+        out["taken_over_from"] = taken["taken"]["notebook"]
     out.update(digest(notebook_id, made))
     if tool == "cluster":
         against = _second_look(notebook_id, made, by=by, wait=wait, on_step=on_step)

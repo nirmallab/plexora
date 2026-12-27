@@ -101,6 +101,25 @@ def test_a_price_above_what_the_message_may_spend_goes_to_the_values(world, monk
     assert autogates.route(world.id, ["SMA"], credits_left=None)["method"] == "images"
 
 
+def test_gates_an_earlier_analysis_fitted_are_looked_at_on_the_images(world, monkeypatch):  # noqa: F811
+    """Fitted by another step or notebook, nobody looked at them: they are not simply "already set"."""
+    autogates.gate(world.id, ["CD8"], by=BY)
+    assert autogates.route(world.id, ["CD8"])["method"] is None    # this notebook's own Gate step settled it
+    world.clear()
+    monkeypatch.setattr(autogates, "_on_images", lambda session, per: {"why": autogates.NOT_HERE})
+    said = autogates.gate(world.id, ["CD8"], by=BY)
+    assert (said["set_on"], said["why_not_images"]) in (("already set", autogates.NOT_HERE), ("the values", autogates.NOT_HERE))
+    cell = next(c for c in world.cells() if c["id"] == said["cell_id"])
+    assert cell["not_on_images"] == {"why": autogates.NOT_HERE, "add": True}
+    world.clear()
+    autogates._ROUTES.clear()  # noqa: SLF001
+    runs = _paid(monkeypatch)
+    assert autogates.request(world.id, {"markers": ["CD8"]}) == {"markers": ["CD8"], "credits": 12}
+    assert autogates.route(world.id, ["CD8"], "values")["method"] is None    # they said no: used as they are
+    said = autogates.gate(world.id, ["CD8"], by=BY)
+    assert len(runs) == 1 and said["status"] == "done" and "why_not_images" not in said
+
+
 # -- what the person is asked ----------------------------------------------------------------
 
 
@@ -261,7 +280,7 @@ def test_a_price_nobody_was_told_is_never_spent(world, monkeypatch):  # noqa: F8
     assert backend.permission("scimap_gate", {"markers": ["CD3"]}) == "reversible_write"
     monkeypatch.setattr(autogates, "request", lambda *a, **k: {"markers": ["CD3"], "credits": 30})
     assert backend.invoke("scimap_gate", {"markers": ["CD3"]}, policy=policy)["ok"]
-    assert seen == [("values", None)]
+    assert seen == [(None, 0)]    # no credits to spend: a paid way is not open to it
     assert backend.permission("scimap_gate", {"markers": ["CD3"]}) == "source_file_write"
     assert backend.invoke("scimap_gate", {"markers": ["CD3"]}, policy=policy, approved=True)["ok"]
     assert seen[-1] == (None, 30)
