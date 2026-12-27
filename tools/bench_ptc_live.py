@@ -39,7 +39,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_ptc as offline  # noqa: E402
 
 #: Dollars per million tokens: input, 5-minute cache write, cache read, output (Anthropic's list, 2026-12).
-PRICES = {"claude-sonnet-5-6": (2.0, 2.5, 0.10, 10.0), "claude-opus-5-6": (4.0, 5.0, 0.20, 20.0)}
+PRICES = {"claude-sonnet-5-5": (2.0, 2.5, 0.10, 10.0), "claude-sonnet-5-6": (2.0, 2.5, 0.10, 10.0),
+          "claude-opus-5-6": (4.0, 5.0, 0.20, 20.0)}
 #: Beyond 1,550 free hours a month for the organisation. A container is charged 5 minutes at least.
 CONTAINER_HOUR, CONTAINER_MINIMUM_S = 0.05, 300
 ARMS = ("hosted", "local", "none")
@@ -374,8 +375,8 @@ def main() -> int:
     parser.add_argument("--arms", nargs="+", choices=ARMS, default=["hosted", "local"])
     parser.add_argument("--only", nargs="+", help="only these workflows, e.g. W2 W5")
     parser.add_argument("--repeats", type=int, default=1)
-    parser.add_argument("--model", choices=sorted(PRICES), default="claude-sonnet-5-6",
-                        help="default: the current model of the line the offline benchmark priced")
+    parser.add_argument("--model", choices=sorted(PRICES), default="claude-sonnet-5-5",
+                        help="default: the model the gateway gives Plexora's chat (2026-12-26)")
     parser.add_argument("--effort", default="medium")
     parser.add_argument("--max-usd", type=float, required=True, help="for all the runs together")
     parser.add_argument("--jobs", type=int, default=3)
