@@ -399,6 +399,10 @@ def _arm_tally(row, groups, per, reference, many) -> str:
     a, b = _finite(row.get("replicates_group")), _finite(row.get("replicates_reference"))
     if a is None or b is None:
         a, b = _finite(row.get("nGroup")), _finite(row.get("nReference"))
+    if a is None or b is None:
+        # One test over three or more groups counts each of them (`n_<group>`): fewer than the design when some have
+        # no value.
+        a, b = _finite(row.get(f"n_{other}")), _finite(row.get(f"n_{reference}"))
     if a is not None and b is not None:
         return f"{int(a)} vs {int(b)} {many}"
     if len(groups) == len(per) and len(groups) >= 2:
@@ -581,6 +585,9 @@ def abundance_notes(records, params, pairs, sample_word="sample") -> list:
     flagged = {resultpairs.name(v, pairs) for v in (found if found is not None else ())}
     lead, others = records[0], len(flagged - {records[0].get("feature")})
     out = []
+    # The zone several types share is no pair, but it follows how many of them there are even more closely.
+    zone = str((pairs or {}).get("tool")).startswith("proximity")
+    score, pair = ("this score", "score") if zone else ("this pair's score", "pair")
     shift, rho = _finite(lead.get("share_shift")), _finite(lead.get("share_rho"))
     if lead.get("feature") in flagged and shift and rho:
         said = group_words(params)
@@ -589,14 +596,14 @@ def abundance_notes(records, params, pairs, sample_word="sample") -> list:
         kind = str(lead.get("share_of"))
         out.append(f"Check the numbers first: {cells_of(kind)} make up {abs(shift):.2g} points "
                    f"{'more' if shift > 0 else 'less'} of the cells in {said.get(group, group)}, and within each group "
-                   f"this pair's score {'rises' if rho > 0 else 'falls'} as they become more common. The difference may "
+                   f"{score} {'rises' if rho > 0 else 'falls'} as they become more common. The difference may "
                    "come from how many there are, not from where they sit.")
         if others:
-            out.append(f"{others} other pair{'s follow' if others > 1 else ' follows'} a cell type's share the same "
+            out.append(f"{others} other {pair}{'s follow' if others > 1 else ' follows'} a cell type's share the same "
                        "way (Follows, in the table).")
     elif others:
-        out.append(f"The leading pair does not follow how common its cell types are; {others} other "
-                   f"pair{'s do' if others > 1 else ' does'} (Follows, in the table).")
+        out.append(f"How common the cell types are would not give the leading {pair}'s difference; it could give that "
+                   f"of {others} other{'s' if others > 1 else ''} (Follows, in the table).")
     return [{"text": text, "kind": "caveat"} for text in out]
 
 
@@ -668,7 +675,7 @@ def _tested_noun(what, pairs=None) -> str:
 
 #: A pair's value above the other outcome's, as a sentence says it: "farther in responders".
 _PAIR_MORE = {"distance": "farther apart", "interaction": "neighbors more often",
-              "hotspots_overlap": "share hotspots more often"}
+              "hotspots_overlap": "share hotspots more often", "proximity_overlap": "share the same spots more"}
 
 
 def association(rows, params, *, column=None, what="composition", pairs=None, hand=False, sample_word="sample") -> dict:
@@ -944,13 +951,39 @@ def _median(values) -> float:
     return ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2
 
 
-def proximity(rows, kinds, *, reach="", sample_word="image", column=None) -> dict:
+def _zone_test(shared, names, sample_word) -> tuple:
+    """`(strong, rest, contract)` of a Proximity score's test across the replicates: whether the chosen share the same
+    spots more than their numbers give. `strong` None when there is no test to read."""
+    whole, across = shared["whole"], shared.get("across")
+    contract = {"times": 2 ** whole["log2"] if whole.get("log2") is not None else None, "images_above": whole["above"],
+                "images_scored": whole["images"], "p_adjusted": whole.get("p_adjusted"), "across_images": across,
+                "fixed": shared.get("fixed") or [],
+                "p_read": bool(across and across.get("can_reach_alpha") and whole.get("p_adjusted") is not None)}
+    if whole.get("log2") is None:
+        return None, f" No {sample_word} holds enough of each to compare the zone with chance.", contract
+    often = f"{times(whole['log2'])} what chance gives"
+    if not contract["p_read"]:
+        where = f", the median of {count(whole['images'], sample_word)}" if whole["images"] > 1 else ""
+        return None, f" The zone is {often}{where}.", contract
+    over = f"across {whole['n']} {plural(whole['n'], across['unit'])}"
+    p = f"adjusted p {p_text(whole['p_adjusted'])}"
+    if whole["p_adjusted"] < ALPHA and whole["log2"] > 0:
+        return f"{names} share the same spots more than by chance", f": the zone is {often} {over} ({p}).", contract
+    if whole["p_adjusted"] < ALPHA:
+        # Cells of one type sit in clumps, and that alone can take the zone a little below chance.
+        return (f"No sign that {names} share the same spots more than by chance",
+                f": the zone is {often} {over} ({p}). Below chance does not show that they avoid each other.", contract)
+    return f"No sign that {names} share the same spots more than by chance", f" {over} ({p}).", contract
+
+
+def proximity(rows, kinds, *, reach="", sample_word="image", column=None, shared=None) -> dict:
     """Proximity score: how much of each image lies where every chosen type is in a cell's neighborhood
     (volume: of all cells) and how much of the chosen types' own cells (density), the median over the images
-    when there are several. Nothing is tested (`NO_P`). `rows`: `[{image, volume, density}]`, shares 0-1."""
+    when there are several, and (`shared`, `results.proximity_overlap`) whether that is more than chance across the
+    replicates. `rows`: `[{image, volume, density}]`, shares 0-1."""
     names = _and([feature_name(k, column) for k in kinds]) if kinds else "the chosen types"
     usable = [r for r in rows if _finite(r.get("volume")) is not None]
-    notes = [{"text": NO_P, "kind": "caveat"}]
+    notes = [] if shared else [{"text": NO_P, "kind": "caveat"}]
     contract = {"kinds": list(kinds), "n_images": len(usable), "p_read": False, "test": None}
     if not usable or not any(_finite(r["volume"]) for r in usable):
         return {"headline": {"strong": f"No cell has {names} all in its neighborhood",
@@ -966,7 +999,36 @@ def proximity(rows, kinds, *, reach="", sample_word="image", column=None) -> dic
         strong = f"A median {_share(_median(vol))} of cells sit where {names} meet"
         rest = (f" ({_share(min(vol))} to {_share(max(vol))} by {sample_word}){reach}; a median "
                 f"{_share(_median(den))} of the {names} cells are in that zone.")
+    if shared:
+        tested, said, more = _zone_test(shared, names, sample_word)
+        contract.update(more)
+        if tested:
+            size = (f" It is a median {_share(_median(vol))} of cells ({_share(min(vol))} to {_share(max(vol))} by "
+                    f"{sample_word}){reach}.")
+            strong, rest = _capital(tested), said + size
+        else:
+            rest += said
+        notes += _zone_notes(shared, column, sample_word, contract["p_read"])
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
+
+
+def _zone_notes(shared, column, sample_word, read) -> list:
+    """What chance is for a zone, what was held in place, and why a test could not be read."""
+    out = [f"Chance: each type reaches as many cells of the {sample_word} as it does here, wherever the others are. "
+           "The zone's size itself follows how many of the cells there are."]
+    if shared.get("fixed"):
+        out.append(f"{_and([feature_name(f, column) for f in shared['fixed']])} held in place: the types are compared "
+                   "over the room it leaves them.")
+    else:
+        out.append("Types kept out of one structure, such as tumor nests, share what is left and meet more for that "
+                   "alone: set Held in place to leave that out.")
+    across = shared.get("across")
+    if not across:
+        out.append(f"Against chance is one value per {sample_word}; a test needs 3 or more.")
+    elif not read and shared["whole"].get("log2") is not None:
+        out.append(f"With {across['n']} {plural(across['n'], across['unit'])} the test cannot reach p < {ALPHA:g}: "
+                   "this describes them.")
+    return [{"text": text, "kind": "caveat"} for text in out]
 
 
 #: Cell polarization's unit, in words: SCIMAP Pro tests each image on its own, over spatial blocks of it.

@@ -1091,6 +1091,11 @@ window.ScimapUi = (function () {
             nodes.forEach(([x, y], i) => { s += c(x, y, 2.6 + rand() * 2, INK[1 + (i % 3)]); });
             return s;
         },
+        // One value at several settings: a line that falls toward the dashed one.
+        curves() {
+            return line("M7 33H58", "var(--sm-pv-2)", 1, ' stroke-dasharray="3 3"') + line("M9 7L24 19L40 25L56 28", INK[2], 2) +
+                line("M9 20L24 26L40 29L56 30.5", INK[1], 1.6) + [[9, 7], [24, 19], [40, 25], [56, 28]].map((p) => c(p[0], p[1], 2.1, INK[2])).join("");
+        },
         radii() {
             let s = '<path d="M6 4v32h54" fill="none" stroke="var(--sm-pv-2)" stroke-width="1"/>';
             s += '<path d="M8 30C18 28 24 12 34 10s16 6 24 5" fill="none" stroke="var(--sm-pv-4)" stroke-width="1.5"/>';

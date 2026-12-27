@@ -2079,7 +2079,7 @@ def _result_pairs(eff, work) -> dict:
 
     read = ((eff or {}).get("display") or {}).get("result") or {}
     return {**read, "unit": views.unit_of(work or {}), "um_per_px": views._um_per_px(work),  # noqa: SLF001
-            "logged": read.get("tool") in ("interaction", "hotspots_overlap") or bool(read.get("chance"))}
+            "logged": read.get("tool") in ("interaction", "hotspots_overlap", "proximity_overlap") or bool(read.get("chance"))}
 
 
 def compare_order(path, label, *, by_p=False) -> tuple:
@@ -2521,10 +2521,76 @@ def _count(value) -> int:
     return int(round(v)) if v is not None else 0
 
 
+def _tested_across(path, key, work, test) -> tuple:
+    """`(rows, across)` of a `tl.summarizeSamples` a step ran after itself: its table, and what it counted once
+    (`{n, unit, column, min_p, can_reach_alpha, test}`). `(None, None)` when it made no such test."""
+    from plexora.plugins.scimap.server import lexicon
+
+    try:
+        tests = _uns_frame(path, key)
+        params = _uns_dict(path, f"{key}_params")
+    except KeyError:
+        return None, None
+    unit = str(params.get("unitOfReplication") or params.get("sampleBy") or "")
+    column = unit
+    if not unit or unit == (work or {}).get("image_column", "imageid"):
+        unit = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
+    return tests, {"n": int(params.get("nReplicates") or 0), "unit": unit, "column": column,
+                   "min_p": _num(params.get("minP"), 4), "can_reach_alpha": bool(params.get("canReachAlpha")),
+                   "tested": True, "test": test}
+
+
+def proximity_overlap(path, label, work, eff) -> dict | None:
+    """What a Proximity score says of its zone against chance, as SCIMAP Pro stored it: a row for the whole set and
+    one per pair (`{label}_overlap`, one value per image, tested across the replicates in `{label}_across`), and the
+    whole set at each radius (`{label}_radii`). None from a SCIMAP Pro without it."""
+    import numpy as np
+
+    try:
+        long = _uns_frame(path, f"{label}_overlap")
+    except KeyError:
+        return None
+    said = "signed-rank, each one's log ratio against 0"
+    tests, across = _tested_across(path, f"{label}_across", work, said)
+    k = (eff or {}).get("kwargs") or {}
+
+    def record(name, rows, tested, key):
+        ratio = np.asarray(rows["log2Ratio"], dtype=float)
+        held = np.isfinite(ratio)
+        out = {"key": str(name), "types": int(rows["nTypes"].iloc[0]), "images": int(held.sum()),
+               "above": int((ratio[held] > 0).sum()), "log2": float(np.median(ratio[held])) if held.any() else None,
+               "p_adjusted": None, "n": None}
+        if tested is not None and key in tested.index:
+            row = tested.loc[key]
+            if str(row.get("test", "")) != "insufficient":
+                out.update(p_adjusted=_finite_num(row.get("pval_adj")), n=_count(row.get("n")),
+                           log2=_finite_num(row.get("median")))
+        return out
+
+    long["types"] = long["types"].astype(str)
+    sets = [record(name, rows, tests, name) for name, rows in long.groupby("types", sort=False)]
+    radii = []
+    try:
+        wide = _uns_frame(path, f"{label}_radii")
+        at_tests, _ = _tested_across(path, f"{label}_radii_across", work, said)
+        wide = wide[wide["types"].astype(str) == sets[0]["key"]]
+        radii = [{**record(sets[0]["key"], rows, at_tests, f"{sets[0]['key']}::{float(r):g}"), "radius": float(r)}
+                 for r, rows in wide.groupby("radius")]
+    except KeyError:
+        pass
+    params = _uns_dict(path, f"{label}_overlap_params")
+    whole = long[long["types"] == sets[0]["key"]]
+    return {"whole": sets[0], "pairs": sets[1:], "across": across, "radii": radii,
+            "fixed": [str(n) for n in k.get("fixed") or ()], "least": int(params.get("minCells") or 0),
+            "images": {str(r["image"]): {"zone": int(r["zone"]), "expected": _finite_num(r["expected"]),
+                                         "cells": int(r["nCells"]), "log2": _finite_num(r["log2Ratio"])}
+                       for r in whole.to_dict("records")}}
+
+
 def proximity_summary(path, label, work, eff):
     """Proximity score: SCIMAP Pro's table (`uns[label]`), one row per image: the cells in the zone where
     every chosen type is in the neighborhood, over all cells (volume) and over the chosen types' cells
-    (density). Nothing is tested."""
+    (density), and that zone against chance (`proximity_overlap`)."""
     from plexora.plugins.scimap.server import headlines
 
     frame = _uns_frame(path, label)
@@ -2542,7 +2608,8 @@ def proximity_summary(path, label, work, eff):
         rows.append([image, record["zone"], record["cells"], _num(100 * record["volume"], 2)
                      if record["volume"] is not None else None, record["chosen"],
                      _num(100 * record["density"], 2) if record["density"] is not None else None])
-    made = headlines.proximity(records, kinds, reach=_reach(eff, work),
+    shared = proximity_overlap(path, label, work, eff)
+    made = headlines.proximity(records, kinds, reach=_reach(eff, work), shared=shared,
                                column=((eff or {}).get("inputs") or {}).get("source"),
                                sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
     columns = [{"key": "image", "label": "Image"}, {"key": "zone", "label": "Cells in the zone", "num": True},
@@ -2550,8 +2617,16 @@ def proximity_summary(path, label, work, eff):
                {"key": "volume", "label": "% of all cells in the zone", "num": True},
                {"key": "chosen", "label": "Cells of the chosen types", "num": True},
                {"key": "density", "label": "% of the chosen types in the zone", "num": True}]
-    return {**made, "kinds": kinds, "images": [r["image"] for r in records],
-            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+    if shared:
+        columns[4:4] = [{"key": "expected", "label": "% by chance", "num": True},
+                        {"key": "times", "label": "Times chance", "num": True}]
+        for row in rows:
+            one = shared["images"].get(row[0]) or {}
+            row[4:4] = [_num(100 * one["expected"] / one["cells"], 2)
+                        if one.get("expected") is not None and one.get("cells") else None,
+                        _num(2 ** one["log2"], 3) if one.get("log2") is not None else None]
+    return {**made, "kinds": kinds, "images": [r["image"] for r in records], "shared": shared,
+            "experimental_unit": interaction_unit(params, (shared or {}).get("across")),
             "table": {"columns": columns, "rows": rows}}
 
 
@@ -3132,6 +3207,27 @@ def hotspots_top(path, label):
              "cells": _count(r.get("nCells"))} for r in frame.to_dict("records")]
     ranked = headlines.hotspot_rank(rows)
     return ranked[0][0] if ranked and (ranked[0][1]["hot"] or ranked[0][1]["cold"]) else None
+
+
+def zone_held(path, label, across=None) -> dict:
+    """What a Proximity score's views open with: whether any two of its types (`any`) and all of them (`whole`) could be
+    compared with chance somewhere, how many replicates the whole set's test counts (`n`), and its images, largest zone
+    first (`images`)."""
+    out = {"any": False, "whole": False, "n": None, "images": []}
+    try:
+        shares = _uns_frame(path, label)["Proximity Volume"].fillna(-1.0)
+        out["images"] = [str(i) for i in shares.sort_values(ascending=False, kind="stable").index]
+        frame = _uns_frame(path, f"{label}_overlap")
+        held = frame["log2Ratio"].notna()
+        whole = frame["nTypes"] == frame["nTypes"].max()
+        out.update(any=bool(held.any()), whole=bool(held[whole].any()))
+        if across and len(frame):
+            tests = _uns_frame(path, across)
+            name = str(frame.loc[whole, "types"].iloc[0])
+            out["n"] = _count(tests.loc[name, "n"]) if name in tests.index else None
+    except KeyError:
+        pass
+    return out
 
 
 def _gradient_records(path, label) -> list:

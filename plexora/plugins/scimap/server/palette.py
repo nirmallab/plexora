@@ -336,20 +336,24 @@ def picked_digest(notebook_id) -> str | None:
 
 #: Cell aggregates' name for a cell in no patch (SCIMAP Pro's word: its place is too mixed).
 NO_PATCH = "non-significant"
+#: Proximity score's names for a cell of the zone that is of no chosen type, and for one outside it.
+ZONE_REST = {"other type": "#7C8798", "outside": "#D5DAE1"}
 
 
 def _kin(cats, columns, held) -> dict | None:
-    """The colours of a column of patches (Cell aggregates): each patch in the colour its cell type already has, the
-    cells in no patch a quiet grey. None for any other column, or when no column holds those types."""
-    if NO_PATCH not in cats:
+    """The colours of a column of patches (Cell aggregates) or of a zone's cells (Proximity score): each in the colour
+    its cell type already has, the cells in no patch or outside the zone a quiet grey. None for any other column, or
+    when no column holds those types."""
+    quiet = {NO_PATCH: KEEP_COLOR} if NO_PATCH in cats else ZONE_REST if ZONE_REST.keys() <= set(cats) else None
+    if quiet is None:
         return None
-    kinds = {c for c in cats if c != NO_PATCH}
+    kinds = {c for c in cats if c not in quiet}
     for column in columns or ():
         name, theirs = str(column.get("name")), {str(c) for c in column.get("categories") or ()}
-        if kinds and NO_PATCH not in theirs and kinds <= theirs:
+        if kinds and not quiet.keys() & theirs and kinds <= theirs:
             known = held.get(name) or {}
             if kinds <= set(known):
-                return {**{c: known[c] for c in kinds}, NO_PATCH: KEEP_COLOR}
+                return {**{c: known[c] for c in kinds}, **quiet}
     return None
 
 
@@ -369,7 +373,7 @@ def settle(notebook_id, columns) -> dict:
     def grow(value):
         value = dict(value or {})
         # A column of patches after the cell types it takes its colours from.
-        for name, (cats, proposed) in sorted(wanted.items(), key=lambda w: NO_PATCH in w[1][0]):
+        for name, (cats, proposed) in sorted(wanted.items(), key=lambda w: NO_PATCH in w[1][0] or "outside" in w[1][0]):
             value[name] = extend(value.get(name) or {}, cats, _kin(cats, columns, value) or proposed)
         return value
 

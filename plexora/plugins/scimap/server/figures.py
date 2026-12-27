@@ -22,7 +22,7 @@ from pathlib import Path
 from plexora.plugins.scimap.server import comparefigs, outcomefigs, resultpairs, views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 99  # 99: Distance gradients drawn from its own tables (gradientfigs): Heatmap, Against distance over patients or groups, Samples, Cells by distance, By image; 98: Hotspots of several: Shared hotspots, Samples and By image, every one's hotspots on one map; 97: Boundaries around one region: At the edge, By distance (µm), By image, the places from inside out; 96: a share's difference is read in percent (hotspots, edges, the shared zone); 95: Compare groups' samples of a spatial pair count the ones with a value ("13 of 33 patients"); polarization By cell type's key clear of the bar's two-line title; 94: Compare groups' By group of distances is red where closer, as the step's own views; Spatial distance split by a column shows every group, one row keeps a color bar that reads; a pair of long names on an axis keeps both of them; Spatial distance over many images: By image shows the pairs furthest from chance, the images group by group, and Against chance grays the pairs that fail the test across them; 93: Spatial distance over many images: By image shows the pairs furthest from chance, the images group by group, and Against chance grays the pairs that fail the test across them; 92: the names over grouped columns are whole, and a color bar's long title takes two lines beside a few rows; By distance of a polarization pair marks where toward turns to away; 91: Neighborhood detection has By image (the share of each image per neighborhood, group by group), and What each holds in number order; 90: a polarization pair in Compare groups names its cells ("PD-1 toward PD-L1 in CD8 T cell"), its axis says which way; 89: Cell polarization over many images: By image has the images as columns, group by group, and titles say gray where squares are gray; 86: "gray"; a By group of many rows names its groups over the squares; Leave one out says when the rows shown all keep their direction; 85: Cell-cell interaction over many images and types: By image shows the pairs furthest from chance with the images group by group; Across radii shows the leading pairs by name, in µm, with the step's own radius marked; "neighbors"; 83: the Separation plot in outcomefigs: counted from chance both ways, which outcome each side is higher in, its adjusted p, the strongest first; 82: Survival's plots in outcomefigs: ratios per SD with their adjusted p, curves by sample group, censored ticks, how many are still followed; 81: Compare groups' volcano dots as large as its forest's when they are few; 80: a test across samples says what it counted once ("patient"); 79: Compare groups gains Pairs of groups and Leave one out, three groups their pairs' brackets, Association's Samples drawn as Compare's with its adjusted p, survival bands without corner dots; 78: Compare groups and Mixed model write each adjusted p on the plot (brackets, a column, in the squares); 77: Compare groups with three or more groups opens on By group, its forest rows name their group; 76: Compare groups and Mixed model in larger dots, medians, directions on the axis (comparefigs); 75: a heatmap of more than 40 rows grows with them; 74: a square heatmap sits against its row names, its colour bar beside it (smSquare), a long bar title on two lines; 73: the grey with no gap; 72: the grey a touch wider than its square (no colour fringe); 71: the grey and its key one legend group (the eye beside the key lifts it); 70: the averaged polarization heatmap names its test across images with Significant only off too (its p on the hover); 69: the grey drawn over the colour, out of the hover (a greyed square still gives its score and p); 68: Cell polarization's heatmaps grey the squares Significant only leaves out (one image: its own test; averaged: the step's test across images), empty where never tested; 67: Cell polarization's map offers only the pairs the step tested (towards_ok, groups_ok); 66: a heatmap the page sorts has its customdata and text in the sorted order (plotly reads them by place: the hover named another square's numbers); 65: the hatch lines placed by category name (the page sorts the rows); 64: SCIMAP Pro hatches a marked heatmap square across (lines, not one symbol); 63: the polarization heatmap averaged over images hatches a square fewer images tested, "images tested: 1 of 4" on hover (SCIMAP Pro pl.spatialPolarization); 62: Cell polarization views open on a pair tested in the most images; 61: the untested cell types leave the plot for the step's notes; 60: that note first; 59: the same, read from the rows written (c.polar_tested); 58: Cell polarization's heatmaps name the cell types never tested (no column); 57: Cell polarization tests every marker pair (sp.spatialPolarization 2026-12-14): marker x toward matrix, groups, regions, images, the contact views gone; 56: Cell polarization Stage 5 -- At the contact, Each other, Around the cell (polarviews.py), the heatmap toward where they touch; 55: an interaction pair map opens on the pair the step found most enriched (views: interaction); 54: a distance pair map opens with Nearest links on; 53: a pair map opens with Density on and each cell a dot (views: interaction, distance); 52: the page drops SCIMAP Pro's mark, a bar chart as tall as its legend; every category labelled (up to 80), long labels cut, a cluster matrix names its rows only, a square heatmap's key above it; 51: a violin of several markers draws every marker, one row each (SCIMAP Pro's menu showed one); 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 101  # 101: Proximity score's zone against chance: Samples, Against chance, By radius; 99: Distance gradients drawn from its own tables (gradientfigs): Heatmap, Against distance over patients or groups, Samples, Cells by distance, By image; 98: Hotspots of several: Shared hotspots, Samples and By image, every one's hotspots on one map; 97: Boundaries around one region: At the edge, By distance (µm), By image, the places from inside out; 96: a share's difference is read in percent (hotspots, edges, the shared zone); 95: Compare groups' samples of a spatial pair count the ones with a value ("13 of 33 patients"); polarization By cell type's key clear of the bar's two-line title; 94: Compare groups' By group of distances is red where closer, as the step's own views; Spatial distance split by a column shows every group, one row keeps a color bar that reads; a pair of long names on an axis keeps both of them; Spatial distance over many images: By image shows the pairs furthest from chance, the images group by group, and Against chance grays the pairs that fail the test across them; 93: Spatial distance over many images: By image shows the pairs furthest from chance, the images group by group, and Against chance grays the pairs that fail the test across them; 92: the names over grouped columns are whole, and a color bar's long title takes two lines beside a few rows; By distance of a polarization pair marks where toward turns to away; 91: Neighborhood detection has By image (the share of each image per neighborhood, group by group), and What each holds in number order; 90: a polarization pair in Compare groups names its cells ("PD-1 toward PD-L1 in CD8 T cell"), its axis says which way; 89: Cell polarization over many images: By image has the images as columns, group by group, and titles say gray where squares are gray; 86: "gray"; a By group of many rows names its groups over the squares; Leave one out says when the rows shown all keep their direction; 85: Cell-cell interaction over many images and types: By image shows the pairs furthest from chance with the images group by group; Across radii shows the leading pairs by name, in µm, with the step's own radius marked; "neighbors"; 83: the Separation plot in outcomefigs: counted from chance both ways, which outcome each side is higher in, its adjusted p, the strongest first; 82: Survival's plots in outcomefigs: ratios per SD with their adjusted p, curves by sample group, censored ticks, how many are still followed; 81: Compare groups' volcano dots as large as its forest's when they are few; 80: a test across samples says what it counted once ("patient"); 79: Compare groups gains Pairs of groups and Leave one out, three groups their pairs' brackets, Association's Samples drawn as Compare's with its adjusted p, survival bands without corner dots; 78: Compare groups and Mixed model write each adjusted p on the plot (brackets, a column, in the squares); 77: Compare groups with three or more groups opens on By group, its forest rows name their group; 76: Compare groups and Mixed model in larger dots, medians, directions on the axis (comparefigs); 75: a heatmap of more than 40 rows grows with them; 74: a square heatmap sits against its row names, its colour bar beside it (smSquare), a long bar title on two lines; 73: the grey with no gap; 72: the grey a touch wider than its square (no colour fringe); 71: the grey and its key one legend group (the eye beside the key lifts it); 70: the averaged polarization heatmap names its test across images with Significant only off too (its p on the hover); 69: the grey drawn over the colour, out of the hover (a greyed square still gives its score and p); 68: Cell polarization's heatmaps grey the squares Significant only leaves out (one image: its own test; averaged: the step's test across images), empty where never tested; 67: Cell polarization's map offers only the pairs the step tested (towards_ok, groups_ok); 66: a heatmap the page sorts has its customdata and text in the sorted order (plotly reads them by place: the hover named another square's numbers); 65: the hatch lines placed by category name (the page sorts the rows); 64: SCIMAP Pro hatches a marked heatmap square across (lines, not one symbol); 63: the polarization heatmap averaged over images hatches a square fewer images tested, "images tested: 1 of 4" on hover (SCIMAP Pro pl.spatialPolarization); 62: Cell polarization views open on a pair tested in the most images; 61: the untested cell types leave the plot for the step's notes; 60: that note first; 59: the same, read from the rows written (c.polar_tested); 58: Cell polarization's heatmaps name the cell types never tested (no column); 57: Cell polarization tests every marker pair (sp.spatialPolarization 2026-12-14): marker x toward matrix, groups, regions, images, the contact views gone; 56: Cell polarization Stage 5 -- At the contact, Each other, Around the cell (polarviews.py), the heatmap toward where they touch; 55: an interaction pair map opens on the pair the step found most enriched (views: interaction); 54: a distance pair map opens with Nearest links on; 53: a pair map opens with Density on and each cell a dot (views: interaction, distance); 52: the page drops SCIMAP Pro's mark, a bar chart as tall as its legend; every category labelled (up to 80), long labels cut, a cluster matrix names its rows only, a square heatmap's key above it; 51: a violin of several markers draws every marker, one row each (SCIMAP Pro's menu showed one); 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 FORMATS = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 
@@ -498,7 +498,7 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
                 similarity_hover(fig, c, similar)
                 entry["similar"] = similar
             _image_axes(fig, c)
-            if view.fn == "spatialProximityScore":
+            if view.fn == "spatialProximityScore" and view.id == "scores":
                 _shares_first(fig)
             if view.id == "kinds":
                 fig.setdefault("layout", {})["showlegend"] = False  # one series: the one image
@@ -571,7 +571,7 @@ def related_entry(spec, data, c) -> dict:
 
 #: Proximity score's two shares (0 to 1). SCIMAP Pro draws the cell counts they come from on the same axis,
 #: where the shares lie flat (its own note), so on the page the counts open hidden, a legend click away.
-PROXIMITY_SHARES = ("Proximity Volume", "Proximity Density")
+PROXIMITY_SHARES = ("Of all cells", "Of the chosen types' cells", "Proximity Volume", "Proximity Density")
 
 
 def _shares_first(fig) -> None:
@@ -706,6 +706,17 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
         how = f"the interface cells of {n} images pooled"
     elif view.fn == "spatialHotspots" and (spec.get("kwargs") or {}).get("kind") == "samples":
         return note or ""  # its note says what a dot is, what the large point is and what the test found
+    elif view.fn == "spatialProximityScore" and (spec.get("kwargs") or {}).get("kind") in ("samples", "radii"):
+        n, sig = getattr(c, "zone_n", None), getattr(c, "significance", None) or {}
+        if n is None or n == sig.get("n"):
+            return note or ""
+        from plexora.plugins.scimap.server import headlines
+
+        # Replicates without enough of a type have no dot: say how many the first row stands on.
+        return (f"All together: {n} of {sig['n']} {headlines.plural(sig['n'], sig.get('unit') or 'image')} hold enough "
+                "of each type")
+    elif view.fn == "spatialProximityScore" and (spec.get("kwargs") or {}).get("kind") == "images":
+        how = "each dot one image; on the line, the zone is what chance gives"
     elif view.fn == "spatialHotspots":
         how = f"the median of the {n} images' log2 ratios, each image measured on its own"
     elif view.fn == "spatialPolarization" and (spec.get("kwargs") or {}).get("kind") == "heatmap":
@@ -1470,6 +1481,8 @@ def download_words(figure, spec) -> bool:
         changed = _interaction_download(figure, spec) or changed
     if spec.get("edge_axis"):
         changed = _edge_axis_download(figure, spec) or changed
+    if spec.get("zone_axis"):
+        changed = _zone_axis_download(figure, spec) or changed
     if spec.get("compare"):
         changed = comparefigs.download(figure, spec) or changed
     if spec.get("outcome"):
@@ -1946,6 +1959,45 @@ def _edge_axis(data, layout, spec) -> None:
     layout["margin"] = {**(layout.get("margin") or {}), "t": 24}
 
 
+def _zone_axis(data, layout, spec) -> None:
+    """By radius of a Proximity score: the radii in the unit people think in, the whole set's line thick, a mark at the
+    step's own radius."""
+    axis = spec["zone_axis"]
+    lines = [t for t in data if "lines" in str(t.get("mode")) and t.get("fill") != "toself"]
+    for trace in data:
+        x = _decode(trace.get("x"))
+        if x is not None and axis["scale"] != 1.0:
+            trace["x"] = [None if v is None else round(float(v) * axis["scale"], 1) for v in x]
+    for i, trace in enumerate(lines):
+        trace["line"] = {**(trace.get("line") or {}), "width": 2 if i else 3.5}
+        trace["marker"] = {**(trace.get("marker") or {}), "size": 7 if i else 9}
+    layout["xaxis"] = {**(layout.get("xaxis") or {}), "title": {"text": f"Radius ({axis['unit']})"},
+                       "tickvals": _decode(lines[0].get("x")) if lines else None}
+    if axis.get("own"):
+        at = axis["own"] * axis["scale"]
+        layout["shapes"] = [*(layout.get("shapes") or []),
+                            {"type": "line", "xref": "x", "yref": "paper", "x0": at, "x1": at, "y0": 0, "y1": 1,
+                             "layer": "below", "line": {"color": MUTED, "width": 1, "dash": "dot"}}]
+        layout["annotations"] = [*(layout.get("annotations") or []),
+                                 {"x": at, "xref": "x", "y": 1, "yref": "paper", "yanchor": "bottom",
+                                  "text": "this step", "showarrow": False,
+                                  "font": {"family": FONT, "size": 10, "color": MUTED}}]
+        layout["margin"] = {**(layout.get("margin") or {}), "t": 24}
+
+
+def _zone_axis_download(figure, spec) -> bool:
+    """The same on the file."""
+    axis = spec["zone_axis"]
+    for ax in figure.axes:
+        if ax.get_xlabel() == "radius":
+            at = sorted({float(v) for line in ax.get_lines() for v in line.get_xdata() if v > 1})
+            ax.set_xticks(at, [f"{v * axis['scale']:.3g}" for v in at])
+            ax.set_xlabel(f"Radius ({axis['unit']})")
+            if axis.get("own"):
+                ax.axvline(axis["own"], color="0.55", linewidth=0.6, linestyle=":", zorder=0)
+    return True
+
+
 def _edge_axis_title(axis) -> str:
     return f"Distance from the edge of {axis['of']} ({axis['unit']})"
 
@@ -2083,6 +2135,8 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         _niche_words(data, layout, spec)
     if spec.get("edge_axis"):
         _edge_axis(data, layout, spec)
+    if spec.get("zone_axis"):
+        _zone_axis(data, layout, spec)
     layout["font"] = {"family": FONT, "size": 11, "color": INK}
     layout["paper_bgcolor"] = "#ffffff"
     layout["plot_bgcolor"] = "#ffffff"
@@ -2192,7 +2246,8 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
                 layout[name].update({"showgrid": False, "zeroline": False})
     if not multiples:
         _natural_axes(data, layout, spec)
-    if spec.get("fn") == "spatialHotspots" and (spec.get("kwargs") or {}).get("kind") == "samples":
+    if spec.get("fn") in ("spatialHotspots", "spatialProximityScore") \
+            and (spec.get("kwargs") or {}).get("kind") == "samples":
         _hot_samples(data, layout)
     if spec.get("fn") == "violin":
         _violin_rows(data, layout, spec)
@@ -2469,7 +2524,8 @@ def _natural_axes(data, layout, spec):
     if spec.get("own"):
         return  # drawn by the page in the order it is read (gradientfigs)
     if fn in ("rankFeatures", "compareGroups", "spatialScatterPlot", "umap", "pca", "densityPlot2D", "distPlot",
-              "responseAssociation", "survivalAnalysis", "spatialHotspots") or spec.get("radii"):
+              "responseAssociation", "survivalAnalysis", "spatialHotspots") or spec.get("radii") \
+            or (fn == "spatialProximityScore" and kw.get("kind")):
         return  # Across radii's key lists the curves as they end, top first
     r = spec.get("resolved") or {}
     features = [str(m) for m in (r.get("markers") or ())]

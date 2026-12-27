@@ -1,18 +1,18 @@
 id: proximity
 tool: proximity
 title: Score where cell types meet
-summary: How much of each {sample} lies where the chosen {unit} types all meet, as a share per {sample}.
+summary: How much of each {sample} lies where the chosen {unit} types all meet, and whether that is more than chance.
 done_when: {cell: {tool: proximity, is: result}}
 intro:
   what: >-
     Measures how much of each {sample} lies in the zone where chosen kinds of {unit} meet: the {units}
     whose neighborhood holds every one of them.
   why: >-
-    It sizes an interface, such as how much of a tumor T cells reach, which a distance or a pairwise
-    test does not say. It is a share per {sample}, not a test.
+    Distance and Cell–cell interaction read two types at a time. This one takes three or more at once,
+    and says whether they share the same spots more than their numbers explain.
   how: >-
-    Choose the labels and two or more cell types, then press Run. Read the share of each {sample} in the
-    zone.
+    Choose the labels and two or more cell types, then press Run. Read the zone against chance across
+    {sample}s, then its size in each.
 steps:
   - id: add
     title: Where do the chosen types meet?
@@ -23,8 +23,8 @@ steps:
         type makes the zone rarer.
       how: Open **Advanced analysis** at the end of the tool list, then press **Proximity score** to add the step.
       more: >-
-        Nothing is compared with chance, so there is no p-value. Cell–cell interaction tests whether two
-        kinds are neighbors more often than chance.
+        How large the zone is follows how many of the {units} there are. So it is compared with chance:
+        types that reach as much of the tissue, wherever the others are.
     complete: {when: {cell: {tool: proximity, is: present}}, on: click}
     bind: {cell: {tool: proximity, pick: new}}
     advance: auto
@@ -37,6 +37,7 @@ steps:
       how: |-
         - **{Unit} labels**: the column the types are read from.
         - **Cell types**: two or more of its labels.
+        - **Held in place**: a type the others stay out of, such as tumor cells, so that being kept out of it together does not count as meeting.
         - **Radius**: how far each {unit}'s neighborhood reaches, in {coord_unit}. Both shares grow with it, so compare runs at one radius only.
     advance: manual
   - id: run
@@ -55,12 +56,13 @@ steps:
       look: >-
         Two shares per {sample}: of all {units}, how many sit in the zone; of the chosen types' {units},
         how many do. A small first share with a large second one is few {units} of a type, nearly all at
-        the interface.
+        the interface. **Samples** says whether the zone is more than chance across {sample}s, **By radius**
+        whether that holds at other radii.
     advance: manual
   - id: next
     title: What next
     target: {anchor: cell.next, cell: "@add"}
     text:
       next: >-
-        Cell–cell interaction tests the same kinds against chance, with a p-value.
+        Compare groups reads the zone, and the zone against chance, between groups of patients.
     advance: manual

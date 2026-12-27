@@ -1648,10 +1648,68 @@ def _table_rows(body) -> list:
     return [dict(zip(keys, r)) for r in table.get("rows") or []]
 
 
+def _zone_shared(tool_id, view_id, body, w):
+    """The facts of a Proximity score's views against chance: `(facts, caveats, could)`."""
+    from plexora.plugins.scimap.server import headlines
+
+    shared, name = body["shared"], _labels_namer(tool_id, body)
+    whole, across = shared["whole"], shared.get("across") or {}
+    names = _and([name(k) for k in body.get("kinds") or []])
+    read = bool(across.get("can_reach_alpha"))
+    held = shared.get("fixed")
+    passes = read and (whole.get("p_adjusted") or 1) < headlines.ALPHA and (whole.get("log2") or 0) > 0
+
+    def said(r):
+        p = f" (adjusted p {headlines.p_text(r['p_adjusted'])})" if read and r.get("p_adjusted") is not None else ""
+        return f"{headlines.times(r['log2'])} what chance gives{p}"
+
+    facts, caveats = [], []
+    if view_id == "against":
+        scored = {k: v for k, v in shared["images"].items() if v.get("log2") is not None}
+        big = max(scored, key=lambda k: scored[k]["zone"] / max(scored[k]["cells"], 1), default=None)
+        facts.append(_fact(f"{_int(whole['above'])} of {_int(whole['images'])} {w['sample']}s are above the line.",
+                           tip="Their zone is larger than chance gives."))
+        if big:
+            r = scored[big]
+            facts.append(_fact(f"{big} has the largest zone: {_pct(100 * r['zone'] / r['cells'])} of its {w['units']}, "
+                               f"where chance gives {_pct(100 * r['expected'] / r['cells'])}.", image=big))
+        caveats.append(_fact(f"The further right, the more of these cells the {w['sample']} has. Only the height "
+                             "above the line is about where they are."))
+    elif view_id == "byradius":
+        rows = [r for r in shared.get("radii") or [] if r.get("log2") is not None]
+        if rows:
+            first, last = rows[0], rows[-1]
+            facts.append(_fact(f"All of them together: {headlines.times(first['log2'])} chance at the smallest radius, "
+                               f"{headlines.times(last['log2'])} at the largest."))
+            if read:
+                n = sum(1 for r in rows if (r.get("p_adjusted") or 1) < headlines.ALPHA and r["log2"] > 0)
+                facts.append(_fact(f"It passes the test at {n} of {len(rows)} radii.", tip=across.get("test")))
+        caveats.append(_fact("Every line nears chance as the radius grows: a wide neighborhood holds nearly every "
+                             "type."))
+    else:
+        if whole.get("log2") is not None:
+            facts.append(_fact(f"All together: {said(whole)}.", tip=across.get("test")))
+        pairs = [r for r in shared["pairs"] if r.get("log2") is not None]
+        if len(pairs) > 1:
+            top = max(pairs, key=lambda r: r["log2"])
+            facts.append(_fact(f"Of the pairs, {top['key']} is furthest above: {said(top)}."))
+        if across and not read:
+            caveats.append(_fact(f"With {across['n']} {across['unit']}s the test cannot reach p below 0.05: this "
+                                 "describes."))
+    caveats.append(_fact(f"{_and([_cap(name(f)) for f in held])} held in place when chance was worked out." if held else
+                         "Types kept out of one structure, such as tumor nests, meet more for that alone; Held in "
+                         "place leaves that out."))
+    could = _could(f"{_cap(names)} may gather in one niche; it does not show that they touch or signal.") \
+        if passes else None
+    return facts, caveats, could
+
+
 def _proximity(tool_id, view_id, body, opts, entry, mode):
-    """Proximity score: the images with the largest and smallest zone, the chosen types' share in it, and that
-    nothing is tested."""
+    """Proximity score: the images with the largest and smallest zone, the chosen types' share in it, and whether the
+    zone is more than chance."""
     w = _words(mode)
+    if body.get("shared") and view_id in ("samples", "against", "byradius"):
+        return _fit(*_zone_shared(tool_id, view_id, body, w))
     rows = [r for r in _table_rows(body) if _finite(r.get("volume")) is not None]
     image = _image_of(opts, entry)
     if image and view_id == "tissue":
@@ -1675,8 +1733,10 @@ def _proximity(tool_id, view_id, body, opts, entry, mode):
         facts.append(_fact(f"In {lead['image']}, {_pct(lead['density'])} of the {names} {w['units']} are in the zone.",
                            tip="The chosen types' cells in the zone, over all their cells (the proximity density).",
                            image=lead["image"]))
-    caveat = _fact("Nothing here is compared with chance, so it tests nothing; Cell–cell interaction tests "
-                   "whether these kinds meet more often than chance.", tip="No p-value is computed.")
+    caveat = _fact("A larger zone here may only mean more of these cells; Against chance takes that out."
+                   ) if body.get("shared") else _fact(
+        "Nothing here is compared with chance, so it tests nothing; Cell–cell interaction tests "
+        "whether these kinds meet more often than chance.", tip="No p-value is computed.")
     could = _could(f"{_cap(names)} may share an interface in the images with a large zone; a type that is simply "
                    "common reaches more of the tissue.") if rows else None
     return _fit(facts, [caveat], could)

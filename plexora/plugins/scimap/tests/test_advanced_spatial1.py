@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from plexora.plugins.scimap.server import (adapter, figures, graph, headlines, reading, results, tools,
+from plexora.plugins.scimap.server import (adapter, figures, graph, headlines, install, reading, results, tools,
                                            views)
 
 pytest.importorskip("scimappro")
@@ -27,6 +27,10 @@ TYPES = ["B", "T", "Tumor"]
 def _all(made) -> str:
     """The headline and the notes under it: what a step says, wherever it says it."""
     return " ".join([headlines.text(made["headline"])] + [n["text"] for n in made.get("notes") or ()])
+
+
+#: Whether the installed SCIMAP Pro compares a zone with chance (newer than 0.1.47): `test_proximity_chance.py`.
+ZONE = install.has_param("sp.spatialProximityScore", "fixed")
 
 
 def _work(path=None, **extra):
@@ -75,6 +79,8 @@ def _run(path, eff):
     for step in eff.get("before") or ():
         adapter.execute(path, step["key"], step["kwargs"], label=step.get("label"))
     out = adapter.execute(path, eff["key"], eff["kwargs"], label=eff["label"])
+    for step in eff.get("after") or ():
+        adapter.execute(path, step["key"], step["kwargs"], label=step.get("label"))
     eff["experimental_unit"] = adapter.evidence(path, eff["label"])["experimental_unit"]
     return out
 
@@ -101,7 +107,7 @@ def test_the_three_steps_open_the_advanced_category():
     assert tools.TOOLS["proximity"]["call"] == "sp.spatialProximityScore"
     assert tools.TOOLS["aggregates"]["call"] == "sp.spatialAggregate"
     assert tools.TOOLS["hotspots"]["call"] == "sp.spatialHotspots"
-    assert "No test against chance" in tools.TOOLS["proximity"]["summary"]
+    assert "than their numbers explain" in tools.TOOLS["proximity"]["summary"]
     # Hotspots' own `not_when` (SCIMAP Pro): clumps of one cell type are Cell aggregates.
     what = next(f for f in tools.TOOLS["hotspots"]["fields"] if f["name"] == "what")
     assert "Cell aggregates" in what["help"]
@@ -134,8 +140,8 @@ def test_proximity_arguments_and_refusals(world):
     assert eff["key"] == "sp.spatialProximityScore" and eff["label"] == "proximity_T_Tumor_r25"
     assert (k["proximity"], k["phenotype"], k["scoreBy"], k["imageId"]) == (["T", "Tumor"], "ct", "imageid", "imageid")
     assert (k["graphMethod"], k["radius"]) == ("radius", 25.0)
-    assert tools.chips("proximity", eff, work)[:2] == ["From ct", "T + Tumor"] and "No test" in tools.chips(
-        "proximity", eff, work)
+    chips = tools.chips("proximity", eff, work)
+    assert chips[:2] == ["From ct", "T + Tumor"] and chips[-1] == ("Against chance" if ZONE else "No test")
     with pytest.raises(ValueError, match="Choose two or more cell types of ct"):
         tools.effective("proximity", {"source": "ct", "types": ["T"]}, work, doc, "c1")
     with pytest.raises(ValueError, match="Choose two or more"):
@@ -247,18 +253,21 @@ def test_proximity_runs_with_a_per_image_table_and_bars(world, tissue):
     body = results.summarize("proximity", eff, tissue, work)
     said = _all(body)
     assert said.startswith("A median ") and "of cells sit where T and Tumor meet" in said
-    assert ", within 30 px" in said and headlines.NO_P in said
+    # Three images: described, not tested.
+    assert ", within 30 px" in said and ("cannot reach p < 0.05" in said if ZONE else headlines.NO_P in said)
     assert [r[0] for r in body["table"]["rows"]] == ["img0", "img1", "img2"]
-    assert body["unit"]["text"] == "3 images, 2,700 cells – describes these images."
+    assert body["unit"]["text"].startswith("3 images, each counted once in the test" if ZONE else "3 images, 2,700 cells – describes")
     c = views.context("proximity", eff, work)
-    assert [v.id for v in views.offered("proximity", c)] == ["scores", "tissue", "table"]
-    assert views.primary("proximity", c).id == "scores"
+    against = ["samples", "against", "byradius"] if ZONE else []
+    assert [v.id for v in views.offered("proximity", c)] == [*against, "scores", "tissue", "table"]
+    assert views.primary("proximity", c).id == (against or ["scores"])[0]
     drawn = figures.draw("proximity", eff, tissue, work, "scores")
     assert drawn.get("figure") and not drawn.get("error"), drawn.get("error")
     # The two shares open shown; the counts SCIMAP Pro draws on the same axis open hidden.
     shown = {t.get("name") for t in drawn["figure"]["data"] if t.get("visible") != "legendonly"}
-    assert shown == set(figures.PROXIMITY_SHARES)
-    assert figures.draw("proximity", eff, tissue, work, "tissue")["scatter"]["color"] == "proximity_T_Tumor_r30"
+    assert len(shown) == 2 and shown <= set(figures.PROXIMITY_SHARES)
+    assert figures.draw("proximity", eff, tissue, work, "tissue")["scatter"]["color"] == \
+        "proximity_T_Tumor_r30" + ("_zone" if ZONE else "")
     facts = reading.in_result("proximity", "scores", body, mode="imaging")
     assert facts and not reading.jargon_in(facts)
 

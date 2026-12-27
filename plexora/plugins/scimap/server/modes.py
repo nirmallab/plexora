@@ -131,7 +131,9 @@ TEXT = {
     # `line`: the tool's card in the Advanced analysis library (tools.CARDS).
     "polarization": {"line": "Which proteins point toward which neighbors, inside each {unit}.",
                      "fields": {"source": {"label": "{Unit} labels"}}},
-    "proximity": {"line": "How much of each {sample} the chosen {identity}s share.",
+    "proximity": {"summary": "Where several {identity}s meet: how much of each {sample}, and whether that is "
+                             "more than their numbers explain.",
+                  "line": "Where several {identity}s meet, and whether more than by chance.",
                   "fields": {"source": {"label": "{Unit} labels"}}},
     "aggregates": {"summary": "Patches where one {identity} fills most of each {unit}'s neighborhood, such as "
                               "tumor nests or lymphoid aggregates. Writes a column to group by; no test.",

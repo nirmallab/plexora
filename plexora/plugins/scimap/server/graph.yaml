@@ -637,7 +637,7 @@ tools:
 
   # Advanced: spatial steps used less often, each image on its own.
   proximity:
-    calls: [sp.spatialProximityScore, pp.micronCoordinates]
+    calls: [sp.spatialProximityScore, tl.summarizeSamples, pp.micronCoordinates]
     needs:
       - id: labels
         if: {role: labels}
@@ -649,11 +649,12 @@ tools:
     waives:
       "coords:X_centroid": the positions are passed from the working record
       "coords:Y_centroid": the positions are passed from the working record
-      "obs:imageid": the image column is passed from the working record
+      "obs:imageid": the image column, and the replicate column of the test across images, are passed by name
     next:
-      - {tool: interaction, why: Test the same kinds against chance; the proximity score has no p-value.}
+      - {tool: compare, why: Whether groups of patients differ, each patient counted once.}
     alternatives:
-      - {tool: interaction, why: Whether kinds are neighbors more often than chance, with a p-value.}
+      - {tool: interaction, why: Every pair of kinds at once, when the question is about two at a time.}
+      - {tool: hotspots, why: Where kinds gather in the same larger regions, rather than in the same spots.}
       - {tool: distance, why: How far apart the kinds sit, rather than how much tissue they share.}
     not_for: []
 

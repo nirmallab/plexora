@@ -60,7 +60,7 @@ LIBRARY = frozenset({"advanced"})
 #: sentence and every diagram drawn.
 CARDS = {
     "proximity": {"diagram": "proximity", "group": "Spatial",
-                  "line": "How much of each image the chosen cell types share."},
+                  "line": "Where several cell types meet, and whether more than by chance."},
     "aggregates": {"diagram": "aggregates", "group": "Spatial",
                    "line": "Nests and aggregates where one cell type dominates."},
     "hotspots": {"diagram": "hotspots", "group": "Spatial",
@@ -200,6 +200,8 @@ MARKER_VALUES = "expression"
 USE_HELP = "Automatic: the latest Batch correction, else the marker values (never changed)."
 #: Help shared by many fields (one wording each, short: owner, 2026-12-09).
 LAYER_HELP = "Automatic: Prepare's log layer, else raw (logged), else X."
+#: The radii a Proximity score is compared with chance at, as multiples of the one chosen.
+RADII_AROUND = (0.5, 1.0, 1.5, 2.0)
 UNIT_HELP = "Choose the patient when one has several images: each is counted once."
 LABELS_HELP = "Automatic: the labels the spatial steps read, else the latest."
 SHARE_HELP = "Share of each label per sample."
@@ -640,15 +642,25 @@ TOOLS = {
     # Advanced: spatial steps used less often than the Spatial ones, each image on its own.
     "proximity": {
         "name": "Proximity score", "icon": "radii", "call": "sp.spatialProximityScore", "produces": "table",
-        "summary": "Share of each image where the chosen cell types meet. No test against chance.",
+        "summary": "Where several cell types meet: how much of each image, and whether that is more than "
+                   "their numbers explain.",
         "fields": [_f("source", "Cell labels", "column", None, role="labels"),
                    # A value list of the column chosen above (scimapCells.js `categories`).
                    _f("types", "Cell types", "categories", None, of="source", noun="cell types",
                       help="A cell is in the zone when every chosen type is in its neighborhood, itself included. "
                            "Choose two or more."),
+                   _f("fixed", "Held in place", "categories", None, of="source", optional=True, noun="cell types",
+                      placeholder="None", takes=("sp.spatialProximityScore", "fixed"),
+                      help="The cell types the others stay out of, such as tumor cells. Types kept out of the same "
+                           "structure share what is left; holding it in place keeps that out of the comparison with "
+                           "chance."),
                    _f("radius", "Radius", "number", 20, min=1, max=1000, step=1, unit="px",
-                      help="How far around each cell its neighborhood reaches. Both scores grow with it, so "
+                      help="How far around each cell its neighborhood reaches. The zone grows with it, so "
                            "compare only runs at one radius."),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      group="advanced", takes=("sp.spatialProximityScore", "fixed"),
+                      help="What counts once when the zone is tested against chance across the images. Choose the "
+                           "patient when one has several."),
                    _f("label", "Result name", "label", None)],
     },
     "aggregates": {
@@ -1763,9 +1775,11 @@ def column_roles(document, work) -> dict:
             # them within each type per image (BIOLOGIST-09); no other step reads them as cell labels.
             if f"{column}_state" in present:
                 roles[f"{column}_state"] = "states"
-        elif cell["tool"] == "proximity" and column in present:
-            # The cells the zone reaches, for the tissue map (SCIMAP Pro: "for looking at, not for counting").
-            roles[column] = "details"
+        elif cell["tool"] == "proximity" and column:
+            # The zone's cells by type, and the chosen types' cells it reaches: for the tissue map.
+            for name in (column, f"{column}_zone"):
+                if name in present:
+                    roles[name] = "details"
         elif cell["tool"] == "hotspots" and column:
             # Each mapped thing's hot / cold / none calls (`<label>_<name>`): read on the tissue map.
             for name in present:
@@ -3758,6 +3772,23 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             raise ValueError(f"Choose two or more cell types of {source}: the zone is where they all meet.")
         kwargs = {"proximity": kinds, "phenotype": source, "scoreBy": image, "graphMethod": "radius",
                   "radius": float(p.get("radius", 20)), "imageId": space, "label": label, **xy}
+        if install_has("sp.spatialProximityScore", "fixed"):
+            fixed = _values_of(source, p.get("fixed"), work, "a cell type")
+            if not set(kinds) - set(fixed):
+                raise ValueError("Leave at least one of the chosen cell types free: with all of them held in place "
+                                 "there is nothing to compare with chance.")
+            # The same comparison at half to twice the radius: an answer that holds at one only is worth knowing.
+            kwargs.update({"fixed": fixed} if fixed else {}, radii=[f * kwargs["radius"] for f in RADII_AROUND])
+            display = {"overlap": True}
+            if len((work or {}).get("images") or []) >= ACROSS_MIN:
+                replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+                for part, across in ((resultpairs.BEYOND, f"{label}_across"), ("_radii", f"{label}_radii_across")):
+                    after.append({"key": "tl.summarizeSamples", "label": across, "unit": part == resultpairs.BEYOND,
+                                  "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                                  "kwargs": {"values": f"{label}{part}", "nullValue": 0.0, "replicateBy": replicate,
+                                             "label": across, "recompute": True}})
+                inputs["replicate"] = replicate
+                across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
         # The chosen types stay in `kwargs` only: `inputs` holds the columns a step reads, and every reader of
         # it (lineage, the stale-Regions check) takes its values as column names. A list there made the run
         # fail with "unhashable type: 'list'" before it started.
@@ -5807,7 +5838,9 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += [f"Regions {k.get('roi')}", f"Of {k.get('feature')}", "Per image"]
     elif tool_id == "proximity":
         out += [f"From {k.get('phenotype')}", " + ".join(str(t) for t in k.get("proximity") or ()),
-                _radius_chip(k, work), "Per image", "No test"]
+                _radius_chip(k, work), "Per image"]
+        out.append(("Against chance" + (f", {', '.join(k['fixed'])} held in place" if k.get("fixed") else ""))
+                   if k.get("radii") else "No test")
     elif tool_id == "polarization":
         markers = list(k.get("markers") or ())
         out.append(marker_list(markers, 3) if markers else "No marker")

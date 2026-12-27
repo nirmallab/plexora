@@ -68,6 +68,7 @@ FIELD_ARGS = {
                       "knn": "knn", "nDomains": "n", "randomState": "seed", "label": "label",
                       "method": None, "xCoordinate": None, "yCoordinate": None},
     "proximity": {"proximity": "types", "phenotype": "source", "scoreBy": None, "graphMethod": None,
+                  "overlap": None, "fixed": "fixed", "radii": None,
                   "radius": "radius", "label": "label", "xCoordinate": None, "yCoordinate": None},
     "polarization": {"markers": "markers", "toward": None, "groupBy": "source", "roi": "roi", "gates": None,
                      "values": None, "graphMethod": None, "radius": "radius", "imageId": None, "label": "label",

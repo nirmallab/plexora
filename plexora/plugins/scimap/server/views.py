@@ -228,6 +228,14 @@ class Ctx:
     #: each pair's hotspots with chance.
     together: str | None = None
     overlap: bool = False
+    #: Proximity score: whether all of its types together could be compared with chance, that at several radii, and that comparison's own test across images
+    #: (the uns key `pl.spatialProximityScore(kind="radii", significance=)` reads).
+    whole: bool = False
+    #: How many replicates hold enough of each type for the whole set.
+    zone_n: int | None = None
+    at_radii: bool = False
+    own_radius: float | None = None
+    radii_test: str | None = None
     #: Batch correction: the representations before and after (`{before, after}`, obsm keys) and the batch column.
     reps: dict | None = None
     #: Compare groups and Mixed model on a spatial result: `{tool, chance}` (`resultpairs.describe`), the group the
@@ -309,6 +317,11 @@ def _svg_top(work, label):
 
 #: `(path, mtime, key) -> test`: a step's views ask for their context many times per page.
 _ACROSS = {}
+
+
+#: The tools with a plot that stands its images group by group ("Group images by").
+BY_IMAGE_GROUPS = ("distance", "interaction", "polarization", "neighborhoods", "boundary", "hotspots", "gradients",
+                   "proximity")
 
 
 def across_test(eff, work) -> dict | None:
@@ -438,6 +451,22 @@ def context(tool_id, eff, work, display=None) -> Ctx:
                 c.top = results.hotspots_top(work.get("path"), label)
             except Exception:  # noqa: BLE001 -- the map falls back to the first mapped
                 c.top = None
+    if tool_id == "proximity":
+        kwargs = eff.get("kwargs") or {}
+        c.features = [str(n) for n in kwargs.get("proximity") or []]
+        c.significance = across_test(eff, work) if shown.get("overlap") else None
+        if label and work.get("path"):
+            from plexora.plugins.scimap.server import results
+
+            held = results.zone_held(work["path"], label, (c.significance or {}).get("key"))
+            c.ranked, c.zone_n = tuple(held["images"]), held["n"]
+            if shown.get("overlap"):
+                # No image with enough of each type: nothing to draw against chance, and the shares open instead.
+                c.overlap, c.whole = held["any"], held["whole"]
+        c.significance = c.significance if c.overlap else None
+        c.at_radii = bool(kwargs.get("radii"))
+        c.own_radius = float(kwargs["radius"]) if kwargs.get("radius") else None
+        c.radii_test = f"{label}_radii_across" if c.significance else None
     if tool_id == "gradients":
         # The markers it measured (the profile's choices, opened on the one the headline names), the structure,
         # and the cell labels the By cell type view groups by.
@@ -537,7 +566,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.compared = {"label": label, "target": k.get("target"), "reference": k.get("reference"),
                       "unit": k.get("replicateBy") or image}
     own = {label, source, image}
-    if tool_id in ("distance", "interaction", "polarization", "neighborhoods", "boundary", "hotspots", "gradients"):
+    if tool_id in BY_IMAGE_GROUPS:
         # The sample table's columns, one value per image (tools.image_groups).
         c.image_groups = [name for name in (display or {}).get("image_groups") or () if name in columns
                           and name not in own and 1 < len(c.categories(name)) <= IMAGE_GROUPS_MAX]
@@ -879,6 +908,9 @@ def controls(c: Ctx) -> dict:
         "pair_count": {"label": "Show at most", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
                        "unit": "", "note": "By image: the ones with the most hot cells. Shared hotspots and Samples: "
                                            "the ones furthest above chance."} if c.tool == "hotspots" else {
+                       "label": "Show at most", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
+                       "unit": "", "note": "All of them together, then the pairs furthest above chance."
+                       } if c.tool == "proximity" else {
                        "label": "Pairs", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
                        "unit": "", "note": (f"Of {len(c.ranked)} pairs, those furthest from chance: half "
                                             f"{'closer, half farther' if c.tool == 'distance' else 'together, half apart'}"
@@ -2403,12 +2435,55 @@ def _hot_name(c, o):
 
 # Advanced. Proximity score: SCIMAP Pro's bars of the two shares per image (pl.spatialProximityScore), and the
 # cells of the chosen types the zone reaches (its obs column, "for looking at, not for counting").
+#: The cell types By image opens with, and the pairs By patient does.
+HOT_ROWS, HOT_PAIRS = 20, 15
+
+
+def _zone_plots(kind):
+    """Whether this step compared its zone with chance and the installed SCIMAP Pro draws `kind` of it."""
+    from plexora.plugins.scimap.server import install
+
+    return lambda c: (c.overlap and install.has_kind("pl.spatialProximityScore", kind)
+                      and (c.significance is not None if kind == "samples"
+                           else c.whole and (c.many if kind == "images" else c.at_radii)))
+
+
+def _zone_images(c, o):
+    by = image_group(c, o)
+    return dict(kind="images", label=c.label, groupBy=by, color=_custom_colors(c, by) if by else None,
+                **({"imageId": c.image} if c.image and c.image != "imageid" else {}))
+
+
+def _zone_tissue(c, o):
+    held = f"{c.label}_zone"
+    return held if held in c.columns else c.label
+
+
 CATALOGUE["proximity"] = (
+    View("samples", "Samples", "The zone against chance in each patient or image, with the test across them", "forest",
+         "spatialProximityScore",
+         lambda c, o: dict(kind="samples", label=c.label, significance=c.significance["key"], pVal=P_CUT,
+                           top=pair_count(o, HOT_PAIRS)),
+         lambda c, o: "The zone where they all meet, against chance, in each "
+                      + ((c.significance or {}).get("unit") or "image"),
+         controls=("pair_count",),
+         defaults={"pair_count": HOT_PAIRS}, when=_zone_plots("samples")),
+    View("against", "Against chance", "Each image's zone, beside the size chance gives", "scatter",
+         "spatialProximityScore", _zone_images,
+         lambda c, o: "The zone in each image, against chance"
+                      + (f", by {image_group(c, o)}" if image_group(c, o) else ""),
+         controls=("image_group",), quick=("image_group",),
+         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else ""}, when=_zone_plots("images")),
+    View("byradius", "By radius", "Whether the answer holds at other radii", "curves", "spatialProximityScore",
+         lambda c, o: dict(kind="radii", label=c.label, significance=c.radii_test, top=pair_count(o, HOT_PAIRS)),
+         "The zone against chance, at each radius", controls=("pair_count",), defaults={"pair_count": 8},
+         when=_zone_plots("radii")),
     View("scores", "Scores", "How much of each image lies in the zone, and how much of the chosen types",
-         "columns", "spatialProximityScore", lambda c, o: dict(label=c.label, orderXAxis=_order(c, c.image)),
-         "Share in the zone per image: of all cells, and of the chosen types' cells", axes={"x": "image"}),
-    _map("The cells of the chosen types the zone reaches", lambda c, o: "Cells the zone reaches",
-         lambda c, o: c.label),
+         "columns", "spatialProximityScore", lambda c, o: dict(label=c.label, orderXAxis=list(c.ranked) or _order(c, c.image)),
+         "How much of each image is in the zone, largest first", axes={"x": "image"}),
+    _map("The cells whose neighborhood holds every chosen type",
+         lambda c, o: "The zone where they all meet" if _zone_tissue(c, o) != c.label else "Cells the zone reaches",
+         _zone_tissue),
     TABLE,
 )
 CATALOGUE["aggregates"] = (
@@ -2432,8 +2507,6 @@ def _hot_plots(kind):
                       and (kind != "samples" or c.significance is not None))
 
 
-#: The cell types By image opens with, and the pairs By patient does.
-HOT_ROWS, HOT_PAIRS = 20, 15
 
 
 def _hot_by_image(c, o):
@@ -3115,7 +3188,7 @@ _with_overlay("distance", "One pair on the image: each cell by its distance to t
               defaults={"mask": "centroids"})
 _with_overlay("interaction", "One pair on the image: the cells with a neighbor of the other type",
               defaults={"mask": "centroids"})
-_with_overlay("proximity", "The cells the zone reaches, on the image")
+_with_overlay("proximity", "The zone where they all meet, on the image")
 _with_overlay("aggregates", "Each patch on the image", defaults={"mask": "filled"})
 _with_overlay("hotspots", "Hot and cold cells on the image")
 _with_overlay("quality", "The flagged cells on the image: is it the staining, the segmentation or the tissue?")
@@ -3213,7 +3286,7 @@ DEFAULTS = {
     "compare": ("forest",),
     "association": ("effect",),
     "survival": ("forest",),
-    "proximity": ("scores",),
+    "proximity": ("samples", "against", "scores"),
     "aggregates": ("tissue",),
     "hotspots": ("tissue",),
     "gradients": ("trends", "profile"),
@@ -3491,6 +3564,10 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         # Its distances are read in µm when the pixels' size is known.
         out["edge_axis"] = {"unit": near_unit(c), "scale": c.um_per_px if c.unit != "µm" and c.um_per_px else 1.0,
                             "of": c.edge_of}
+    if view.fn == "spatialProximityScore" and kwargs.get("kind") == "radii":
+        # Its radii too, with the step's own one marked.
+        out["zone_axis"] = {"unit": near_unit(c), "scale": c.um_per_px if c.unit != "µm" and c.um_per_px else 1.0,
+                            "own": c.own_radius}
     if c.group and c.names.get(c.group):
         # Clustering's suggested names beside its ids, on the page's figure and the download (figures._named_ticks).
         out["names"] = dict(c.names[c.group])

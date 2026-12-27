@@ -30,6 +30,7 @@ VALUES = {
     "hotspots_overlap": {"title": "Difference in how often hotspots meet, against chance",
                          "axis": "Log2 difference against chance", "ends": ("less often", "more often"),
                          "value": "Log2 shared against chance", "zero": "chance", "unit": "times",
+                         "effect": "share hotspots, against chance, {0} as often",
                          "one": "Pair", "many": "pairs", "parts": "{0} + {1}"},
     "boundary": {"title": "Difference in how much of each region is at an edge",
                  "axis": "Difference in share of the region", "ends": ("less", "more"), "value": "Share of the region",
@@ -42,6 +43,11 @@ VALUES = {
                   "ends": ("less", "more"), "value": "Share of cells", "unit": "points", "one": "Score",
                   "many": "scores", "names": {"Proximity Volume": "All cells in the zone",
                                               "Proximity Density": "Chosen cell types in the zone"}},
+    "proximity_overlap": {"title": "Difference in how much they share the same spots, against chance",
+                          "axis": "Log2 difference against chance", "ends": ("less", "more"),
+                          "value": "Log2 zone against chance", "zero": "chance", "unit": "times",
+                          "effect": "share the same spots, against chance, {0} as much", "one": "Cell types",
+                          "many": "sets"},
     "gradients": {"title": "Difference in the trend with distance", "axis": "Difference in trend (Spearman rho)",
                   "ends": ("falls more with distance", "rises more with distance"),
                   "value": "Trend with distance (Spearman rho)", "zero": "no trend", "said": "trend with distance",
@@ -56,7 +62,8 @@ VALUES = {
 }
 #: Results a step keeps beside its own, each with a per-image table: `{tool: {suffix: what it is called}}`.
 BEYOND = "_overlap"
-PARTS = {"hotspots": {"_together": "shared hotspots", BEYOND: "shared, against chance"}}
+PARTS = {"hotspots": {"_together": "shared hotspots", BEYOND: "shared, against chance"},
+         "proximity": {BEYOND: "the zone, against chance"}}
 #: The steps whose stored result the Statistics tools read (cell density is computed by the comparison itself).
 COMPARED = frozenset({*WORDS, *VALUES} - {"density", "boundary_edge",
                                           *(f"{t}{part}" for t, parts in PARTS.items() for part in parts)})
@@ -105,7 +112,13 @@ def describe(document, work, result, measured=None) -> dict:
     flipped = tool == "svg" and any(str(((c["run"]["effective"] or {}).get("kwargs") or {}).get("method")) == "geary"
                                     for c in (document or {}).get("cells") or []
                                     if (((c.get("run") or {}).get("effective") or {}).get("label")) == result)
-    return {"tool": tool, "chance": bool(chance), **({"statistic": "geary"} if flipped else {})}
+    out = {"tool": tool, "chance": bool(chance), **({"statistic": "geary"} if flipped else {})}
+    if tool == f"proximity{BEYOND}":
+        # The whole set in few words: "CD8 T cell + Macrophage + Treg" is wider than a row.
+        kinds = [str(k) for k in ((cell["run"]["effective"].get("kwargs") or {}).get("proximity")) or ()]
+        if len(kinds) > 2:
+            out["whole"] = [" + ".join(kinds), f"All {len(kinds)} together"]
+    return out
 
 
 def value(pairs) -> dict | None:
@@ -134,7 +147,7 @@ def is_share(pairs) -> bool:
 
 def is_paired(pairs) -> bool:
     """Whether each of its features is a pair of labels (which hotspots meet)."""
-    return (value(pairs) or {}).get("unit") == "times"
+    return (value(pairs) or {}).get("many") == "pairs"
 
 
 def has_chance(work, result) -> bool:
@@ -148,6 +161,8 @@ def name(feature, pairs) -> str:
     entry = value(pairs)
     if entry:
         text = _IN_EVERY.sub(entry["every"], text) if entry.get("every") else text
+        if pairs.get("whole"):
+            text = text.replace(*pairs["whole"])
         for own, said in (entry.get("names") or {}).items():
             text = text.replace(own, said)
         first, _, second = text.partition(SEPARATOR)
@@ -238,7 +253,7 @@ def effect(size, pairs, unit="px", um_per_px=None) -> str | None:
         if entry.get("unit") == "ratio":
             return f"{times(size)} the cells (against expected)"
         if entry.get("unit") == "times":
-            return f"share hotspots, against chance, {times(size)} as often"
+            return entry["effect"].format(times(size))
         if entry.get("unit") == "points":
             return f"{points(abs(size))} points {low if size < 0 else high}"
         if entry.get("unit"):
