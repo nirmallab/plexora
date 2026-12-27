@@ -628,6 +628,8 @@ def _embedding(tool_id, view_id, body, opts, entry, mode):
 
 def _graph(tool_id, view_id, body, opts, entry, mode):
     w = _words(mode)
+    if (entry or {}).get("explained"):
+        return _explained(entry["explained"], w)
     facts = []
     if body.get("n_comps"):
         genes = str(body.get("genes") or "every gene").replace("every gene", "every " + w["feature"]).replace(
@@ -642,6 +644,19 @@ def _graph(tool_id, view_id, body, opts, entry, mode):
     could = _could(f"Groups that overlap here may still differ in later components; Clustering looks at all of "
                    "them.")
     return _fit(facts, [], could)
+
+
+def _explained(f, w):
+    """What each component explains: where it levels off, and one that is only how much was read of a cell."""
+    facts = [_fact(f"{_int(f['n'])} components hold {f['kept']:.1f}% of the variance: {f['first']:.1f}% in the first, "
+                   f"{f['last']:.2f}% in the last.",
+                   tip=f"Most of the rest is chance: each {w['unit']} holds few counts of each {w['feature']}.")]
+    could, found = None, f.get("follows")
+    if found and abs(found["r"]) >= 0.7:
+        facts.append(_fact(f"Component {found['component']} follows the counts per {w['unit']}: {abs(found['r']):.2f} on a "
+                           "scale from 0 to 1.", tip="Rank correlation."))
+        could = _could(f"{_cap(w['units'])} may be set apart by how much was read of them. Try another total in Normalize.")
+    return _fit(facts, [_fact("Keep enough that the bars have levelled off; a few more change little.")], could)
 
 
 def _batch(tool_id, view_id, body, opts, entry, mode):
@@ -689,10 +704,18 @@ def _normalized(tool_id, view_id, body, opts, entry, mode):
     if body.get("target_sum"):
         facts.append(_fact(f"Each {w['unit']}'s counts were scaled to {_int(body['target_sum'])} and logged, from "
                            f"{body.get('source') or 'X'} into the layer {body.get('layer') or 'log'}."))
-    facts.append(_fact(f"The histograms show each {w['feature']}'s values after this, one {w['unit']} at a time."))
-    facts.append(_fact(f"From here on, every {w['unit']} weighs the same, whatever it held in total."))
-    could = _could(f"Differences left between {w['units']} follow what they express more than how much was "
-                   f"captured; {w['units']} with very few counts stay noisy.")
+    held, carried = (entry or {}).get("counted"), (entry or {}).get("carried")
+    if held:
+        facts.append(_fact(f"The middle {w['unit']} held {_int(held['middle'])} counts; half of them held "
+                           f"{_int(held['p25'])} to {_int(held['p75'])}."))
+        if held["n"] > 1:
+            facts.append(_fact(f"{held['most'][0]} was read deepest ({_int(held['most'][1])} in its middle {w['unit']}), "
+                               f"{held['least'][0]} least ({_int(held['least'][1])})."))
+    elif carried:
+        most, least = max(carried, key=lambda g: g[1]), min(carried, key=lambda g: g[1])
+        facts.append(_fact(f"{most[0]} is in {_pct(most[1])} of {w['units']}" +
+                           (f", {least[0]} in {_pct(least[1])}." if least[0] != most[0] else ".")))
+    could = _could(f"Scaling cannot add what was not read: {w['units']} with very few counts stay noisy.")
     return _fit(facts, [], could)
 
 

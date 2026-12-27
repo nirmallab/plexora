@@ -49,6 +49,9 @@ views:
     - see: One label splits into several islands.
       may_mean: Sub-types inside the label.
       or: 'Batch: color by image to check.'
+    - see: A small island far from everything.
+      may_mean: A rare or very distinct {identity}.
+      or: One {sample}, or one spot of it. Color by {sample}, then select it and view it in the tissue.
     - see: A bridge between two labels.
       may_mean: A transitional state (differentiation, activation).
       or: Doublets or segmentation merges.

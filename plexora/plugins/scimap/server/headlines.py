@@ -2987,6 +2987,46 @@ def niche_one(niches) -> dict | None:
                                        f"Look at that {word} before calling it a neighborhood of this tissue."}
 
 
+def depth(held, target, work) -> dict:
+    """Normalize: how many counts the cells held, in a sentence, and a note when the total is far above them."""
+    from plexora.plugins.scimap.server import countfigs, lexicon
+
+    w = lexicon.words((work or {}).get("data_mode"))
+    images, middle = held["images"], held["all"]["p50"]
+    out = {"middle": middle, "said": f"The middle {w['unit']} held {middle:,.0f}"}
+    if len(images) > 1:
+        most, least = max(images, key=lambda i: images[i]["p50"]), min(images, key=lambda i: images[i]["p50"])
+        out.update(most=[most, images[most]["p50"]], least=[least, images[least]["p50"]])
+        out["said"] += f", from {images[least]['p50']:,.0f} in {least} to {images[most]['p50']:,.0f} in {most}"
+    out["said"] += "."
+    if middle > 0 and target >= countfigs.FAR * middle:
+        out["notes"] = [{"kind": "caveat", "text":
+                         f"{target:,.0f} is {target / middle:,.0f} times what the middle {w['unit']} held. That far up, one "
+                         f"molecule in a small {w['unit']} reads as a high value, and how much was read can stay in the "
+                         f"result. PCA & neighbors checks it. If it does, use about {countfigs.near(middle):,}."}]
+    return out
+
+
+def depth_left(found, middle, work, total=None) -> list:
+    """PCA & neighbors: whether a leading component still follows the counts per cell, as one note, and what to do about it:
+    a lower total, or, when `total` is already near what the cells held, fewer of the cells with hardly any counts."""
+    from plexora.plugins.scimap.server import countfigs, lexicon
+
+    w = lexicon.words((work or {}).get("data_mode"))
+    r, at = abs(found["r"]), f"Component {found['component']}"
+    if r < countfigs.FOLLOWS:
+        return [{"kind": "caveat", "text": f"None of the first {countfigs.LEADING} components follows the counts per {w['unit']} "
+                                         f"closely. The nearest is {at.lower()}, {r:.2f} on a scale from 0 to 1."}]
+    if total and middle and float(total) <= 2 * middle:
+        do = (f" The total is already near what they held: leave the {w['units']} with the fewest counts out in Check quality "
+              "and run this again.")
+    else:
+        do = f" Normalize to about {countfigs.near(middle):,} and run this again." if middle else " Check the total in Normalize."
+    return [{"kind": "follows", "text": f"{at} follows the counts per {w['unit']}: {r:.2f} on a scale from 0 to 1. "
+                                        f"{w['units'].capitalize()} still group by how much was read of them, not only by what "
+                                        f"they are." + do}]
+
+
 def with_cluster_checks(headline, warnings, stability) -> dict:
     """`headline` with the stability verdict and the over-splitting warnings after its text."""
     extra = [w for w in [stability_words(stability), *(warnings or ())] if w]

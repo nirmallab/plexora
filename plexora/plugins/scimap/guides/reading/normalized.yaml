@@ -4,22 +4,31 @@
 # readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
 # the other braces are the lexicon's words for the data's mode.
 family: normalized
-line: 'Could mean: curves that match across {sample}s show the normalization worked. A shifted {sample} needs a look.'
+line: 'Could mean: {sample}s whose boxes sit lower were read less deeply. That is the part the scaling takes out.'
 views:
-  histograms:
-    question: How is each {feature} (or gene) distributed over cells?
+  depth:
+    question: How many counts did a {unit} hold, and were the {sample}s read equally deep?
     patterns:
-    - see: Two peaks.
-      may_mean: Negative and positive populations; a gate goes in the valley.
-      or: Two images with different staining.
-    - see: One peak with a long tail.
-      may_mean: A small positive population.
-      or: Bright artifacts (debris, edges).
-    - see: (normalized ST) a spike at zero and few non-zero cells.
-      may_mean: A gene expressed in a rare type.
-      or: A lowly detected or control feature.
-    cannot_conclude: Which cells are positive or where they are.
-    mistakes: Gating on the pooled histogram of images that stain differently.
-    next: Split by image; gate in the viewer.
+    - see: The boxes sit at different heights.
+      may_mean: Some {sample}s were read less deeply (tissue quality, chemistry, imaging time).
+      or: Their {units} are smaller, or of kinds that hold less RNA.
+    - see: The dashed line lies far above every box.
+      may_mean: Every {unit} was stretched, the small ones the most; how much was read can stay in the result.
+      or: The line and the boxes are close, and little had to change.
+    cannot_conclude: Whether a {sample} is bad. A low one can still tell its {identity}s apart.
+    mistakes: Reading more counts as more activity.
+    next: PCA & neighbors, which says whether a component still follows the counts.
+  histograms:
+    question: What does each {feature} look like after scaling and the log?
+    patterns:
+    - see: One hill well above zero.
+      may_mean: The {feature} is read in many {units}, at levels that differ.
+      or: A high total lifted every {unit} that holds a single count.
+    - see: A small share of {units} in the title.
+      may_mean: A {feature} of a rare {identity}.
+      or: A {feature} that is hard to detect, or a control.
+    cannot_conclude: Which {units} truly lack a {feature}. None counted is not none there.
+    mistakes: Looking for a gate here. Counts have no valley to put one in.
+    next: Marker expression, for the {features} of each {identity}.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'PCA colored by {sample}, to see whether {sample}s still sit apart.'

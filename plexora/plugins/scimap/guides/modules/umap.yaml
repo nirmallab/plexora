@@ -39,8 +39,8 @@ steps:
         can change it later on the plot without running again.
       more: >-
         **Neighbors** trades local detail for overall shape; the defaults suit a first look. A
-        value different from the stored neighbor graph's rebuilds and replaces that graph, which
-        changes what a later Clustering run partitions.
+        value different from the stored neighbor graph's gives the map a graph of its own; the one
+        Clustering reads stays as it is.
     advance: manual
   - id: run
     title: Run the UMAP
@@ -62,8 +62,9 @@ steps:
 
         Then color by single {features} you know: a {feature} should light up the labels named for it.
       more: >-
-        A lasso selection on the map can be viewed in the tissue, which shows where a region of the
-        map lies in the image.
+        Color by {sample} too. An island that comes from one {sample}, or from one spot of it, is
+        more often a fault of the measurement than a new kind of {unit}. Select it and view it in the
+        tissue to see where it lies.
     advance: manual
   - id: next
     title: What next

@@ -4842,7 +4842,8 @@ window.ScimapEmbed = (function () {
                 top = r.bottom - box.top + 6;
             }
             card.style.left = Math.max(6, Math.min(box.width - c.width - 6, left)) + "px";
-            card.style.top = Math.max(6, top) + "px";
+            // Whole inside the plot: beside a control low in the sidebar it ran out of the plot's bottom.
+            card.style.top = Math.max(6, Math.min(box.height - c.height - 6, top)) + "px";
             this.pop.placement = placement;
         }
 
@@ -5218,12 +5219,19 @@ window.ScimapEmbed = (function () {
                     });
                 }
                 if (this.identity.projects.length) {
+                    // The share of the selection each image holds, the most first: an island of one image shows at once.
                     body.append(h("div.sm-emb-pop-group", null, "By image"));
-                    this.identity.projects.forEach((p, i) => {
-                        if (!this.perImage[i] && this.identity.projects.length > 6) return;
-                        body.append(h("div.sm-emb-kv", null, h("span", null, p),
-                            h("span", null, fmt(this.perImage[i]) + " · " + pct(this.perImage[i], this.totals[i]))));
+                    const held = this.identity.projects.map((p, i) => ({ p, n: this.perImage[i], of: this.totals[i] }))
+                        .filter((q) => q.n).sort((a, b) => b.n - a.n);
+                    held.slice(0, 12).forEach((q) => {
+                        const said = fmt(q.n) + " selected, " + pct(q.n, q.of) + " of this image's cells";
+                        body.append(h("div.sm-emb-bar-row", { title: q.p + ": " + said },
+                            h("span.sm-emb-swatch"),
+                            h("span.sm-emb-bar-name", null, q.p),
+                            h("span.sm-emb-bar-track", null, h("span", { style: { width: (100 * q.n / this.selected).toFixed(1) + "%", background: "#4e79a7" } })),
+                            h("span.sm-emb-bar-v", null, pct(q.n, this.selected))));
                     });
+                    if (held.length > 12) body.append(h("div.sm-emb-pop-note", null, "and " + fmt(held.length - 12) + " more images"));
                 }
             }, placement);
         }

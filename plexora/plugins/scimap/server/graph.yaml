@@ -182,7 +182,7 @@ tools:
       - {when: {rna: true}, reason: Rules on gated markers are for marker intensities, instead: cluster}
 
   normalize:
-    calls: [pp.normalizeTotal, pp.transform]
+    calls: [pp.normalizeTotal, pp.transform, pp.qcMetrics]
     needs:
       - id: advice
         if: {supports: advice}

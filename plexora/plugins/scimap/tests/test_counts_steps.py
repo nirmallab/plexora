@@ -61,7 +61,7 @@ def test_normalize_then_cluster_and_rank_spatial_genes(counts_file):
         "Requires normalized counts"
 
     eff = tools.effective("normalize", {"target": 1000}, work, document, "n1")
-    assert eff["before"][0]["key"] == "pp.normalizeTotal" and eff["kwargs"]["targetLayer"] == "log"
+    assert [s["key"] for s in eff["before"]] == ["pp.qcMetrics", "pp.normalizeTotal"] and eff["kwargs"]["targetLayer"] == "log"
     _run(counts_file, eff)
     work = _work(counts_file)
     assert "log" in work["layers"]

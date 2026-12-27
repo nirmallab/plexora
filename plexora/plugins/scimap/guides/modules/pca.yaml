@@ -35,7 +35,7 @@ steps:
       how: |-
         - **Components**: how many axes are kept. The form opens with SCIMAP Pro's standard workflow for this data.
         - **Variable genes only**: on, the {features} that vary more than their expression level explains are found first and only they are reduced. Leave it on for a whole-transcriptome panel.
-        - **Neighbors**: how many {units} each {unit} is linked to.
+        - **Neighbors**: how many {units} each {unit} is linked to. Few keep small groups apart, many smooth them together.
       more: >-
         On a small targeted panel, every {feature} was chosen on purpose, so there is little to
         select; turning **Variable genes only** off uses every {feature}.
@@ -55,10 +55,17 @@ steps:
     target: {anchor: cell.figure, cell: "@add", panel: pca}
     text:
       look: >-
-        The {units} on the first two principal components, beside a panel of the share of variance
-        each component explains. Where that curve flattens says how much structure the kept
-        components carry. This is a check that the step ran on sensible values, not a result to
-        interpret.
+        The {units} on the first two principal components. This is a check that the step ran on
+        sensible values, not a result to interpret.
+    advance: manual
+  - id: variance
+    title: How many components
+    target: {anchor: cell.figure, cell: "@add", panel: variance}
+    text:
+      look: >-
+        The share of the variance each component explains. Where the bars flatten, one more component
+        adds little. On counts, an amber bar is a component that follows how many counts a {unit}
+        held: lower the total in Normalize and run again.
     advance: manual
   - id: next
     title: What next

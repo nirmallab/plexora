@@ -57,6 +57,8 @@ REWRITTEN = {
     ("groups", "dotplot"): "red", ("expression", "dotplot"): "red", ("markers", "dotplot"): "red",
     # One word for a neighborhood: "domain" is SCIMAP Pro's.
     ("neighborhoods", "holds"): "neighborhood",
+    # Normalize is for counts: one panel a gene, no valley for a gate (2026-12-27).
+    ("normalized", "histograms"): "counts",
 }
 #: Views with options (owner, 2026-12-06: Similarity compares images or kinds): the draft is the option it was
 #: written for; shown together, each pattern is led by its option's title.
@@ -89,7 +91,7 @@ def test_beginner_r4_13_reading_is_seeded_from_the_biologist_drafts():
             if first and "marker" not in first and "sampled" not in first:
                 assert entry["patterns"][0]["see"] == first, (fam, view)
                 seen += 1
-    assert seen > 30
+    assert seen >= 30
 
 
 def test_beginner_r4_13_observed_and_hypothesis_are_labelled_by_field():

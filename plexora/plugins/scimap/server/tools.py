@@ -550,8 +550,9 @@ TOOLS = {
     "normalize": {
         "name": "Normalize", "icon": "violin", "call": "pp.normalizeTotal", "produces": "layer",
         "summary": "Scales each cell to the same total count, then logs it, into a layer every later step reads.",
-        "fields": [_f("target", "Counts per cell", "number", 10000, min=100, max=1000000, step=100,
-                      help="Each cell's counts are scaled to add up to this before the log."),
+        "fields": [_f("target", "Counts per cell", "number", 10000, min=10, max=1000000, step=10,
+                      help="Each cell's counts are scaled to add up to this before the log. Near what the middle cell "
+                           "holds suits cells with few counts."),
                    _f("counts", "Raw counts", "layer", None, group="advanced",
                       help="Which matrix holds the raw counts. Automatic uses the raw layer when the file has one; "
                            "else X.")],
@@ -1082,6 +1083,8 @@ QUALITY_REASONS = {"image": "image QC", "images": "odd image", "size": "size", "
                    "saturated": "saturated"}
 #: The obs columns `pp.qcMetrics` writes that the spatial RNA checks read.
 TRANSCRIPTS, CONTROL_SHARE = "total_counts", "pct_counts_control"
+#: Where Normalize keeps `pp.qcMetrics`' table of the genes and of the images.
+COUNTS_QC = "counts_qc"
 _AREA = re.compile(r"^(area|cell_?area)$", re.I)
 
 
@@ -3961,7 +3964,13 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "normalize":
         source_layer = p.get("counts") or ("raw" if "raw" in (work.get("layers") or []) else "X")
-        before = [{"key": "pp.normalizeTotal", "label": None, "writes": [f"layers:{NORMALIZED_LAYER}"],
+        # How many counts each cell held, before they are scaled: what "Counts per cell" draws, and what PCA &
+        # neighbors is held against. Reused when Check quality measured the same counts.
+        before = [{"key": "pp.qcMetrics", "label": None,
+                   "writes": [f"obs:{TRANSCRIPTS}", "obs:n_genes_by_counts", f"uns:{COUNTS_QC}"],
+                   "kwargs": {"layer": None if source_layer == "X" else source_layer, "imageId": image,
+                              "label": COUNTS_QC, "qcVars": {}, "percentTop": []}},
+                  {"key": "pp.normalizeTotal", "label": None, "writes": [f"layers:{NORMALIZED_LAYER}", "uns:normalizeTotal"],
                    "kwargs": {**_recipe(said, "pp.normalizeTotal"), "targetSum": float(p.get("target", 10000)),
                               "layer": None if source_layer == "X" else source_layer,
                               "targetLayer": NORMALIZED_LAYER, "recompute": True}}]
@@ -4017,8 +4026,13 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if variable:
             before.append({"key": "pp.highlyVariableGenes", "label": None,
                            "kwargs": {**_recipe(said, "pp.highlyVariableGenes"), "layer": layer}})
+        from plexora.plugins.scimap.server import install
+
+        # Whether a component still follows how much was read of a cell, which Normalize is there to take out.
+        depth = {"covariate": TRANSCRIPTS} if install.supports("pca_covariate") and any(
+            c.get("name") == TRANSCRIPTS for c in work.get("columns") or ()) else {}
         before.append({"key": "pp.pca", "label": None,
-                       "kwargs": {**_recipe(said, "pp.pca"), "layer": layer,
+                       "kwargs": {**_recipe(said, "pp.pca"), "layer": layer, **depth,
                                   # QA-R5-13: never more components than features minus one.
                                   "nComps": max(1, min(int(p.get("components", 30)), n_features - 1)),
                                   "useHighlyVariable": variable, "randomState": int(p.get("seed", 0))}})

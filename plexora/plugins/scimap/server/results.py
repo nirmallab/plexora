@@ -4329,8 +4329,9 @@ def composition_enrichment(path, label, split, body, drawn=False) -> dict:
     return {"headline": headline, "contract": contract, "enrichment": made}
 
 
-def pca_summary(eff, work):
-    """PCA & neighbors: what was run, as it was called."""
+def pca_summary(eff, work, path=None):
+    """PCA & neighbors: what was run, as it was called, and whether a leading component follows the counts per cell
+    (SCIMAP Pro's rank correlation), which is what Normalize was to take out."""
     pca = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.pca"), {})
     genes = "the most variable genes" if pca.get("useHighlyVariable") else "every gene"
     # Imaging data has markers, not genes ("10 principal components of every gene" on a 12-marker panel).
@@ -4339,13 +4340,33 @@ def pca_summary(eff, work):
     k = (eff.get("kwargs") or {}).get("nNeighbors")
     # WP19: the numbers "In your result" reads.
     return {"n_comps": pca.get("nComps"), "k": k, "layer": pca.get("layer") or "X", "genes": genes,
+            **_depth_left(pca, work, path),
             "headline": {"strong": f"{pca.get('nComps')} principal components of {said}",
                          "rest": f", from the {pca.get('layer') or 'X'} layer, and a graph of each cell's {k} "
                                  "nearest neighbors in them. Clustering and UMAP read the graph."}}
 
 
-def normalize_summary(eff, work):
-    """Normalize: what was written, and where."""
+def _depth_left(pca, work, path) -> dict:
+    """`{explained, follows, notes}` of a PCA held against the counts per cell; {} for one that was not."""
+    from plexora.plugins.scimap.server import countfigs, headlines
+
+    if not path:
+        return {}
+    try:
+        rows = countfigs.components(path)
+        middle = countfigs.depth(path, work.get("image_column") or "imageid")["all"]["p50"] if pca.get("covariate") else None
+        total = _uns_dict(path, "normalizeTotal").get("targetSum") if pca.get("covariate") else None
+    except (KeyError, OSError, ValueError):
+        return {}
+    out = {"explained": sum(100 * (r["share"] or 0.0) for r in rows)} if rows else {}
+    found = countfigs.followed(rows) if pca.get("covariate") else None
+    if found is None:
+        return out
+    return {**out, "follows": found, "notes": headlines.depth_left(found, middle, work, total)}
+
+
+def normalize_summary(eff, work, path=None):
+    """Normalize: what was written, and where, and how the total compares with what the cells held."""
     scaled = next((s.get("kwargs") or {} for s in eff.get("before") or () if s.get("key") == "pp.normalizeTotal"),
                   {})
     target = float(scaled.get("targetSum") or 10000)
@@ -4354,10 +4375,18 @@ def normalize_summary(eff, work):
     from plexora.plugins.scimap.server import lexicon
 
     unit = lexicon.words(work.get("data_mode"))["unit"]
-    return {"target_sum": target, "source": source, "layer": layer,
+    held = {}
+    if path and any(s.get("key") == "pp.qcMetrics" for s in eff.get("before") or ()):
+        from plexora.plugins.scimap.server import countfigs, headlines
+
+        try:
+            held = headlines.depth(countfigs.depth(path, work.get("image_column") or "imageid"), target, work)
+        except (KeyError, OSError, ValueError):
+            held = {}
+    return {"target_sum": target, "source": source, "layer": layer, **held,
             "headline": {"strong": f"Counts scaled to {target:,.0f} per {unit} and logged",
-                         "rest": f", from {source} into the layer {layer}. Clustering, markers and the other "
-                                 "steps read it from here on."}}
+                         "rest": f", from {source} into the layer {layer}, which the next steps read."
+                                 + (f" {held['said']}" if held else "")}}
 
 
 #: `pp.batchMetrics`' metrics in the order the table lists them, with their names in words.
@@ -4568,9 +4597,9 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "svg":
         body = svg_summary(path, label, work, eff)
     elif tool_id == "normalize":
-        body = normalize_summary(eff, work)
+        body = normalize_summary(eff, work, path)
     elif tool_id == "pca":
-        body = pca_summary(eff, work)
+        body = pca_summary(eff, work, path)
     elif tool_id == "batch":
         body = batch_summary(path, label, work, eff)
     elif tool_id == "umap":
@@ -4578,7 +4607,13 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         # carries only what the page prints.
         with _open(path) as f:
             n = int(f["obsm"][label].shape[0])
-        body = {"n_total": n, "color": (eff.get("display") or {}).get("color")}
+        from plexora.plugins.scimap.server import lexicon
+
+        w = lexicon.words(work.get("data_mode"))
+        body = {"n_total": n, "color": (eff.get("display") or {}).get("color"),
+                "headline": {"strong": f"{n:,} {w['units']} on one map",
+                             "rest": f". Neighbors on it have similar {w['features']}. How far apart two islands lie, and "
+                                     "how large they are, says little: a map is for looking, not for testing."}}
         cats = {str(c.get("name")): int(c.get("n") or 0) for c in work.get("columns") or []
                 if isinstance(c, dict) and c.get("kind") == "category"}
         if body["color"] and str(body["color"]) in cats and cats[str(body["color"])] <= 200:

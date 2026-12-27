@@ -125,7 +125,8 @@ TEXT = {
     "normalize": {"summary": "Scales each {unit} to the same total count, then logs it, into a layer every later "
                              "step reads.",
                   "fields": {"target": {"label": "Counts per {unit}",
-                                        "help": "Each {unit}'s counts are scaled to add up to this before the log."}}},
+                                        "help": "Each {unit}'s counts are scaled to add up to this before the log. "
+                                                "Near what the middle {unit} holds suits {units} with few counts."}}},
     "pca": {"summary": "Reduces the {features} to their main axes of variation and links each {unit} to the "
                        "{units} most like it: the graph clustering and UMAP read."},
     # `line`: the tool's card in the Advanced analysis library (tools.CARDS).

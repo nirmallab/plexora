@@ -285,6 +285,10 @@ class Ctx:
     linked: bool = False
     #: Cell-cell interaction: the neighbors the step scored, `{radius}` or `{knn}` (its own call's).
     graph: dict | None = None
+    #: Normalize: whether the counts each cell held are stored, what they were scaled to, and the layer they are in.
+    depth: bool = False
+    total: float | None = None
+    counts_from: str | None = None
 
     @property
     def imaging(self) -> bool:
@@ -341,7 +345,7 @@ _ACROSS = {}
 
 #: The tools with a plot that stands its images group by group ("Group images by").
 BY_IMAGE_GROUPS = ("distance", "interaction", "polarization", "neighborhoods", "boundary", "hotspots", "gradients",
-                   "proximity", "svg", "aggregates",
+                   "proximity", "svg", "aggregates", "normalize",
                    "composition", "expression")
 
 
@@ -434,6 +438,19 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.significance = across_test(eff, work) if _distance_has("significance") else None
     c.enriched = tool_id == "neighborhoods" and any(
         step.get("key") == "sp.domainEnrichment" for step in eff.get("after") or ())
+    if tool_id == "normalize":
+        from plexora.plugins.scimap.server import countfigs
+
+        steps = {s.get("key"): s.get("kwargs") or {} for s in eff.get("before") or ()}
+        c.depth = "pp.qcMetrics" in steps
+        c.total = float((steps.get("pp.normalizeTotal") or {}).get("targetSum") or 10000)
+        c.counts_from = (eff.get("inputs") or {}).get("layer")
+        if c.depth and work.get("path"):
+            # The genes with the most counts open the Genes view, not the first of the alphabet.
+            try:
+                c.features = countfigs.top_genes(work["path"], c.markers)
+            except OSError:
+                c.features = []
     if tool_id == "svg":
         from plexora.plugins.scimap.server import install
 
@@ -1013,6 +1030,8 @@ def controls(c: Ctx) -> dict:
         # Cell-cell interaction over many images and types: the images by a sample column, and how many pairs.
         "image_group": {"label": "Group {sample}s by", "section": "data", "type": "one",
                         "choices": [""] + c.image_groups, "labels": {"": "Nothing"}},
+        "depth_order": {"label": "{Sample}s in order of", "section": "order", "type": "segment",
+                        "choices": _seg(("name", "Name"), ("counts", "Counts"))},
         "pair_count": {"label": "Show at most", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
                        "unit": "", "note": "By image: the ones with the most hot cells. Shared hotspots and Samples: "
                                            "the ones furthest above chance."} if c.tool == "hotspots" else {
@@ -3306,20 +3325,39 @@ CATALOGUE["quality"] = (
     TABLE,
 )
 
+def _depth_view(c, o):
+    return dict(draw="depth", target=c.total or 10000.0, by=image_group(c, o), sort=o.get("depth_order") == "counts",
+                source=c.counts_from)
+
+
+def _gene_panels(c, o):
+    r = resolve(c, o)
+    return dict(draw="genes", markers=(_clean(o, "markers") or c.features or c.markers[:6])[:6], layer=r["layer"],
+                images=_clean(o, "images"), reads=r["reads"])
+
+
 CATALOGUE["normalized"] = (
-    View("histograms", "Histograms", "Each gene's spread after normalizing", "hist", "distPlot", _hist,
-         "Distribution of each gene, normalized and logged",
-         controls=("markers", "images", "layer", "log"), quick=("markers",),
-         defaults={"markers": lambda c: c.markers[:6], "layer": "log", "log": False}),
+    # Whether there was anything to take out, and how far the total is from it (2026-12-27).
+    View("depth", "Counts per {unit}", "How many counts each {unit} held, and the total they were scaled to", "violin", None,
+         _depth_view, lambda c, o: "Counts per cell before scaling" + (f", by {image_group(c, o)}" if image_group(c, o) else ""),
+         controls=("image_group", "depth_order"), kind="lines",
+         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "", "depth_order": "name"},
+         when=lambda c: c.depth),
+    View("histograms", "Genes", "Each gene's values after scaling and the log", "hist", None, _gene_panels,
+         "Genes after scaling and the log", kind="lines", controls=("markers", "images", "layer"), quick=("markers",),
+         defaults={"markers": lambda c: (c.features or c.markers)[:6], "layer": "log", "log": False}),
 )
 CATALOGUE["graph"] = (
-    View("pca", "Components", "The cells on their first principal components, with the variance each explains",
+    View("pca", "Components", "The cells on their first two principal components",
          "scatter", "pca",
          lambda c, o: dict(useRep="X_pca", showVariance=True, components=[0, 1],
                            colorBy=_chosen_color(c, o, None), customColors=_custom_colors(c, _chosen_color(c, o, None))),
          lambda c, o: "Principal components 1 and 2" + (f", colored by {_color_said(c, _chosen_color(c, o, None))}"
                                                        if _chosen_color(c, o, None) else ""),
          controls=("color", "points"), defaults={"points": 1.0}, kind="embedding"),
+    # How many components are enough, and whether one of them is how much was read of a cell (2026-12-27).
+    View("variance", "How many", "What each component explains, and whether it follows the counts per {unit}", "columns", None,
+         lambda c, o: dict(draw="components"), "What each component explains", kind="lines"),
 )
 
 
@@ -4011,8 +4049,8 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "kept_apart",
          # Cell composition's split: the value shown against the reference.
          "region",
-         # What the images stand by (samplefigs).
-         "sort_by",
+         # What the images stand by (samplefigs, countfigs).
+         "sort_by", "depth_order",
          # Spatially variable genes.
          "gene_count", "gene_rank", "only_genes", "gene_color", "marker_group",
          # A pair on the tissue (`pair_spec`).
@@ -4320,7 +4358,7 @@ def catalogue(tool_id, c: Ctx) -> dict:
         used |= set(names)
         hint = lexicon.fill(v.hint.replace("{coord_unit}", c.unit), c.mode)
         views.append({
-            "id": v.id, "name": v.name, "hint": hint, "icon": v.icon, "kind": v.kind, "cost": v.cost,
+            "id": v.id, "name": lexicon.fill(v.name, c.mode), "hint": hint, "icon": v.icon, "kind": v.kind, "cost": v.cost,
             "controls": names, "quick": [k for k in v.quick if k in names or k not in v.controls], "defaults": given, "on_plot": list(v.on_plot),
             "axes": {axis: {"role": role, **roles.get(role, {})} for axis, role in v.axes.items()},
             # Only actions that land on a view this step offers (PR-4: a drill entry always draws).

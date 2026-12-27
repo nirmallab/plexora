@@ -18,5 +18,17 @@ views:
     cannot_conclude: Which {features} drive the axes (no loadings here).
     mistakes: Reading PCs as cell types.
     next: Clustering; UMAP.
+  variance:
+    question: How many components are enough, and is one of them only how much was read?
+    patterns:
+    - see: The bars fall fast, then run flat.
+      may_mean: The kept components hold the main patterns; more of them add little.
+      or: A rare {identity} can sit in a small, late component.
+    - see: An amber bar.
+      may_mean: That component follows the counts per {unit}. Lower the total in Normalize and run again.
+      or: One {identity} holds far more RNA than the others.
+    cannot_conclude: How good the map will be. A small share in all is normal for single {units}.
+    mistakes: Adding components until the total looks high.
+    next: UMAP, colored by an {identity} you know.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'If {sample}s sit apart on the PCA, consider batch before clustering.'

@@ -114,6 +114,8 @@ NEEDS = {
     # Batch correction's measures against shuffled batches, for every batch and every cell type.
     "batch_groups": (("pp.batchMetrics", "nShuffles"),
                      "Mixing per image and per cell type needs a newer SCIMAP Pro."),
+    "pca_covariate": (("pp.pca", "covariate"),
+                      "Whether a component follows the counts needs a newer SCIMAP Pro (pp.pca with covariate)."),
     "labels": (("tl.labelCells", None), "Naming chosen cells needs a newer SCIMAP Pro (tl.labelCells)."),
     # Statistics: an outcome of three or more values pooled into two arms, and a hazard ratio per 10 points
     # of share computed by SCIMAP Pro itself (0.1.35). Without them: two-valued outcomes only, and the ratio
