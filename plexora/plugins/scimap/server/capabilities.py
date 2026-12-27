@@ -512,7 +512,8 @@ def assistant_specs(Base, common):
         notebook_id: str
         kind: Literal["question", "hypothesis", "test", "critique", "addressed", "edit", "close", "reopen"]
         text: str | None = None
-        question: str | None = Field(None, description="A question id.")
+        question: str | None = Field(None, description="A question id. A hypothesis needs one: record its "
+                                                             "question first.")
         hypothesis: str | None = Field(None, description="A hypothesis id.")
         role: Literal["main", "rival"] | None = Field(None, description="rival: another explanation of the same "
                                                                         "observation.")

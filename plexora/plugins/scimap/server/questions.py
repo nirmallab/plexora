@@ -271,6 +271,9 @@ def record(notebook_id, kind, *, text=None, question=None, hypothesis=None, role
             book["questions"].append(q)
             return {"question": q["id"]}
         if kind == "hypothesis":
+            if not question:
+                raise RunError("invalid_input", "A hypothesis belongs to a question: record the question first, then "
+                                                "pass its id as `question`.")
             q = _question(book, question)
             return {"question": q["id"], "hypothesis": hypothesis_of(book, q)}
         if kind == "test":
@@ -436,11 +439,17 @@ def tested_rows(tool, body) -> list:
             return float(v) if isinstance(v, (int, float)) else None
 
         row = {"label": str(r[0]), "p": value("p"), "q": value("padj"), "n": n, "smallest": smallest, "unit": unit}
+        # The group a row is about is the row's own: with three groups it differs from row to row.
+        of = str(r[at["group"]]) if "group" in at and r[at["group"]] else next(
+            (g for g in groups if g != contract.get("reference")), None)
         if value("effect") is not None:
-            of = next((g for g in groups if g != contract.get("reference")), None)
             row.update(effect=value("effect"), lo=value("lo"), hi=value("hi"), of=of, against=contract.get("reference"),
-                       scale="log2" if "log2" in str(contract.get("effect") or "").lower()
+                       groups=len(groups), scale="log2" if "log2" in str(contract.get("effect") or "").lower()
                        or (body.get("spatial") or {}).get("logged") else "difference")
+        elif value("points"):
+            # No ratio where a type is all but absent from a group: the clearest difference there is.
+            row.update(effect=value("points"), lo=None, hi=None, of=of, against=contract.get("reference"),
+                       groups=len(groups), scale="points")
         elif value("auc") is not None:
             lo, hi = value("lo"), value("hi")
             row.update(effect=value("auc") - .5, lo=None if lo is None else lo - .5, hi=None if hi is None else hi - .5,
@@ -532,12 +541,51 @@ def _verdicts(notebook_id, book, cells) -> dict:
                                          "ci_high": row.get("hi"), "test": ""})
             status = {"supported": "supported", "contradicted": "against", "insufficient replicates": "too_few",
                       "not tested": "unsettled"}.get(judged["status"], "unsettled")
+            if status in ("supported", "against"):
+                said["short"] = _short_of(row, _patients(notebook_id, book["hypotheses"][hid]["test"], row))
+                status = {None: status, "groups": "unsettled", "images": "unsettled",
+                          "patients": "too_few"}[(said["short"] or [None])[0]]
             if said["seen"]:
                 status = "seen_first"
             if said["state"] == "outdated":
                 status = "outdated"
             said.update(status=status, q=adjusted.get(hid), family=len(held))
     return out
+
+
+def _patients(notebook_id, declared, row) -> dict | None:
+    """`{group: patients}` when a test between groups counted images though the data say which patient each came
+    from, several to a patient; else None."""
+    from plexora.plugins.scimap.server import store, tools
+
+    by = (declared.get("between") or {}).get("by")
+    if not by or row.get("unit") != "image" or not row.get("against"):
+        return None
+    held = [r for r in tools._sample_rows(store.load(notebook_id)).values() if r and r.get(by)]  # noqa: SLF001
+    unit = next((c for c in (held[0] if held else ()) if c != by and tools._UNIT_NAME.search(str(c))  # noqa: SLF001
+                 and 0 < len({r.get(c) for r in held}) < len(held)), None)
+    if unit is None:
+        return None
+    out: dict = {}
+    for r in held:
+        out.setdefault(str(r[by]), set()).add(str(r.get(unit)))
+    return {g: len(v) for g, v in out.items()}
+
+
+def _short_of(row, patients) -> list | None:
+    """Why a small p does not settle a hypothesis about one group: `[kind, sentence]`, or None."""
+    if patients and min(patients.values()) < 3:
+        fewest = min(patients, key=patients.get)
+        n = patients[fewest]
+        return ["patients", f"The images of {fewest} come from {n} patient{'s' if n != 1 else ''}, so this cannot "
+                            "be told from a difference between patients."]
+    if patients:
+        return ["images", "Images of one patient were counted as separate samples. Test it with the patient as the "
+                          "sample."]
+    if (row.get("groups") or 0) > 2:
+        return ["groups", f"The p-value is across all {row['groups']} groups: it says that some group differs, not "
+                          "which."]
+    return None
 
 
 def _changed(found, h, notebook_id) -> bool:
@@ -572,6 +620,8 @@ def _said(h, v) -> str:
         line = f"{row['label']}: {size}, above it in {row['agree'][0]} of {row['agree'][1]} images, {p}."
     if status == "seen_first":
         line += " It was seen before the test was declared, so this is an observation; other samples can test it."
+    elif v.get("short") and status != "outdated":
+        line += " " + v["short"][1]
     elif status == "too_few":
         line += " Fewer than three samples to a group cannot settle it."
     elif status == "outdated":
@@ -590,6 +640,8 @@ def _size(row) -> str:
         if of == "risk":
             return f"{times:.2g}x the risk"
         return f"{times:.2g}x in {of} against {row.get('against')}"
+    if row.get("scale") == "points":
+        return f"{abs(effect):.2g} percentage points {'more' if effect > 0 else 'less'} in {of} than in {row.get('against')}"
     if row.get("scale") == "separation":
         return f"higher in {of if effect > 0 else row.get('against')} (separation {abs(effect) * 2:.2f} of 1)"
     return f"{effect:+.2g} in {of} against {row.get('against')}"

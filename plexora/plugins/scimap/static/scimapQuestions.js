@@ -476,7 +476,7 @@ window.ScimapQuestions = (function () {
             const ticks = [];
             if (log) for (let i = -top; i <= top; i += top > 3 ? 2 : 1) ticks.push([i, i === 0 ? (e.of === "chance" ? "chance" : "same") : i > 0 ? 2 ** i + "×" : "1/" + 2 ** -i + "×"]);
             else ticks.push([-top, "less"], [0, "same"], [top, "more"]);
-            const size = log ? (2 ** e.effect).toPrecision(3).replace(/\.?0+$/, "") + "×" : (e.effect > 0 ? "+" : "") + Number(e.effect.toPrecision(2));
+            const size = log ? (2 ** e.effect).toPrecision(3).replace(/\.?0+$/, "") + "×" : (e.effect > 0 ? "+" : "") + Number(e.effect.toPrecision(2)) + (e.scale === "points" ? " points" : "");
             const tone = x.status === "against" ? "is-against" : x.status === "supported" ? "is-for" : "";
             return h("div.sm-q-evidence." + (tone || "is-plain"), { role: "img", "aria-label": x.said },
                 h("div.sm-q-axis", null, ticks.map(([v, text]) => h("span", { style: { left: at(v) } }, text))),

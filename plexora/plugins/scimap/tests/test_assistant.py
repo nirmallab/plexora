@@ -371,3 +371,62 @@ def test_the_model_is_not_told_a_step_changes_the_persons_file(world):
     said = backend.definition("scimap_analyze")["description"]
     assert "source file" not in said and "confirm=true" not in said
     assert "edit, rerun or remove" in said
+
+
+# -- what a small p does not settle (live on public data, 2026-12-26: three stages, one patient each) -------------
+
+
+def _compared(rows, groups=("late", "none", "onset"), unit="image"):
+    columns = ["type", "group", "effect", "lo", "hi", "points", "p", "padj"]
+    return {"table": {"columns": [{"key": k} for k in columns], "rows": rows},
+            "contract": {"effect": "log2ShareRatio", "reference": groups[0], "groups": list(groups),
+                         "per_group": [8] * len(groups), "n": 8 * len(groups), "unit": unit}}
+
+
+def test_a_type_absent_from_a_group_is_a_result_not_a_missing_row():
+    beta, onset = questions.tested_rows("compare", _compared([
+        ["beta", "none", None, None, None, 7.5, .0003, .001], ["alpha", "onset", 1.2, .4, 2., 3., .001, .002]]))
+    assert (beta["scale"], beta["effect"], beta["of"], beta["against"]) == ("points", 7.5, "none", "late")
+    assert "7.5 percentage points more in none than in late" in questions._size(beta)  # noqa: SLF001
+    assert onset["of"] == "onset"  # the row's own group, not the first that is not the reference
+
+
+def _verdict(monkeypatch, rows, samples, groups=("late", "none"), expect="less", group="late"):
+    body = _compared(rows, groups)
+    monkeypatch.setattr(questions, "_answer", lambda *a, **k: {
+        "cell": {"tool": "compare"}, "body": body, "started_at": 2., "state": "done", "why": None})
+    monkeypatch.setattr(questions, "_changed", lambda *a: False)
+    monkeypatch.setattr(store, "load", lambda notebook: {})
+    monkeypatch.setattr("plexora.plugins.scimap.server.tools._sample_rows", lambda document: samples)
+    held = {"id": "h", "question": "q", "ran": {"cell": "a", "answer": "b"}, "test": {
+        "tool": "composition", "params": {}, "row": ["beta"], "expect": expect, "group": group, "declared_at": 1.,
+        "between": {"by": "stage", "replicate": "imageid"}}}
+    v = questions._verdicts("n", {"hypotheses": {"h": held}}, {})["h"]  # noqa: SLF001
+    return v["status"], questions._said(held, v)  # noqa: SLF001
+
+
+def _tissue(patients, groups=("late", "none")):
+    return {f"{g}{i}": {"stage": g, "patient": f"{g}{i % patients}"} for g in groups for i in range(8)}
+
+
+@pytest.mark.parametrize("row", [["beta", "none", None, None, None, 7.5, .0003, .001],
+                                 ["beta", "none", 3., 2., 4., 7.5, .0003, .001]])
+def test_images_of_one_patient_never_support_a_claim_about_a_group(monkeypatch, row):
+    status, said = _verdict(monkeypatch, [row], _tissue(1))
+    assert status == "too_few" and "come from 1 patient" in said, said
+    status, said = _verdict(monkeypatch, [row], _tissue(4))
+    assert status == "unsettled" and "patient as the sample" in said, said
+    # One image a patient: the image is the patient, and the direction asked is the direction found.
+    assert _verdict(monkeypatch, [row], _tissue(8))[0] == "supported"
+    assert _verdict(monkeypatch, [row], _tissue(8), group="none")[0] == "against"
+
+
+def test_a_p_value_across_three_groups_does_not_say_which_differs(monkeypatch):
+    three = ("late", "none", "onset")
+    status, said = _verdict(monkeypatch, [["beta", "none", 3., 2., 4., 7.5, .0003, .001]], _tissue(8, three), three)
+    assert status == "unsettled" and "all 3 groups" in said, said
+
+
+def test_a_hypothesis_without_its_question_says_what_to_do(world):
+    with pytest.raises(Exception, match="record the question first"):
+        questions.record(world.id, "hypothesis", text="More B cells")
