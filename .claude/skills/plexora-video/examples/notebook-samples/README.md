@@ -32,7 +32,7 @@ mm² and brightness are three questions, and a finding belongs to the one that w
 | 75-claim | 7 What you can say (scene) | What may be said, and what may not. | h01 h02 | |
 | 90-end | (scene) | The three questions, then the logo card. | z01 | |
 
-5:50 long. Chapters: 0:00 two tumors, 0:28 three ways to measure, 0:44 add the tool, 0:55 the share, 1:13 why it can mislead,
+5:49 long. Chapters: 0:00 two tumors, 0:28 three ways to measure, 0:44 add the tool, 0:55 the share, 1:13 why it can mislead,
 1:29 per mm², 1:57 one bar for each patient, 2:32 which plot, 2:55 a share of what, 3:27 how brightly, 3:58 spillover, 4:18
 compare groups, 4:42 per mm², 4:55 three groups, 5:05 what you can say.
 
