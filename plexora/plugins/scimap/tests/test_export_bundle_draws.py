@@ -255,3 +255,20 @@ def test_qa_data_09_a_figure_being_drawn_is_not_a_step_ahead():
     finally:
         release.set()
     assert runner.wait(draw.id, 10)["status"] == "done"
+
+
+def test_a_file_that_keeps_one_matrix_is_rescaled_from_it(monkeypatch):
+    """An h5ad with intensities in X and no raw could be gated but not named (2026-12-26)."""
+    from plexora.plugins.scimap.tests import test_first_analysis_tools as first
+
+    active = {"a": {"CD3": (0.5, 9.0)}, "b": {"CD3": (0.75, 9.0)}}
+    for logged in (True, False):
+        monkeypatch.setattr(first, "WORK", {**first.WORK, "raw": False, "x_logged": logged, "layers": ["X"]})
+        before = _celltypes_effective(monkeypatch, active)["before"]
+        sync = next(b for b in before if b["key"] == "hl.syncFromViewer")["kwargs"]
+        rescale = next(b for b in before if b["key"] == "pp.rescale")["kwargs"]
+        # Read as it is when it is logged already; the gates are brought to the same scale.
+        assert sync["layer"] == rescale["layer"] == "X" and sync["log"] == rescale["log"] == (not logged)
+    monkeypatch.setattr(first, "WORK", {**first.WORK, "x_centred": True})
+    with pytest.raises(ValueError, match="centred"):
+        _celltypes_effective(monkeypatch, active)

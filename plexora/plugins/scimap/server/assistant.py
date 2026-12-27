@@ -53,10 +53,21 @@ STEP_WRITES = ("Its result goes into the notebook's working data, as a step the 
 CITED = re.compile(r"\[steps? ([\d,\s\u2013and-]+)\]", re.I)
 
 #: The notebook's own tools (capabilities.assistant_specs, questions.specs), by capability name.
-OWN = ("scimap.analyze", "scimap.notebook.read", "scimap.tool.search", "scimap.tool.describe", "scimap.step.look",
+OWN = ("scimap.analyze", "scimap.panel.check", "scimap.gate", "scimap.notebook.read", "scimap.tool.search", "scimap.tool.describe", "scimap.step.look",
        "scimap.step.change", "scimap.questions.read", "scimap.questions.record", "scimap.questions.test")
+#: The one call that may spend credits by itself (gating on the images).
+GATE = "scimap_gate"
 #: Plexora's tools that help read a notebook's images. Reads only: what changes gates, ROIs or QC is the viewer's.
 FROM_PLEXORA = ("inspect_project", "list_channels", "render_region", "get_all_gates", "list_rois", "get_qc_results")
+
+
+def _key(arguments) -> str:
+    return json.dumps(dict(arguments or {}), sort_keys=True, default=str)
+
+
+def _and(names) -> str:
+    names = list(names)
+    return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
 
 
 def available() -> tuple[bool, str | None]:
@@ -90,17 +101,28 @@ RULES = (
     "samples. The analyses are listed under ANALYSES. scimap_describe_tool gives one's settings; scimap_find_tool "
     "searches them and every other SCIMAP Pro function, which run as the tool `function`. Only names a tool "
     "returned exist.",
+    "Work from clean cells. The first gating, clustering or naming of cells checks quality before it, by itself: "
+    "`quality_first` says what was left out, only the clearest failures, and later steps read the cells that passed. "
+    "Run `quality` yourself only when the question is about it.",
+    "Which cells are what: use cell types that are there. Otherwise, on a stained panel, ask scimap_check_panel "
+    "about the types the question needs, gate the markers it names (scimap_gate), then run `celltypes` with its "
+    "rules. Do not name cell types by clustering on a stained panel: few markers do not separate them, and a "
+    "cluster is not a cell type. Cluster only when the person asks for clusters, or on transcript counts. Say in the "
+    "answer when a type rests on one marker that other cells also carry, and which markers would settle it.",
+    "scimap_gate chooses the way: on the images where that can be done, else fitted to the values. It asks the "
+    "person itself where asking is due, so call it without asking first. Gates a person set are used as they are.",
     "Open only the plots that answer the question, one or two for a step; the others stay one click away. Use "
     "role `check` for supporting work (another seed, another radius): it is folded away on the page.",
     "A claim about groups rests on samples or patients, never on cells. The outline's `samples` says how many stand "
-    "behind each group: read it before comparing.",
+    "behind each group: read it before comparing. A result with a `strength` is a trend: say which way it goes and in "
+    "how many images, call it a trend, and give no test.",
     "A hypothesis can only be supported by a comparison declared before its run (scimap_test_question). Anything "
     "noticed afterwards is an observation. Write a hypothesis as one plain sentence, without its caveats.",
     "Do the work instead of asking about it. When something is not settled, take the most sensible choice (the "
     "patient as the sample when there is one, the existing cell types, the tool's defaults), go on, and name it in a "
     "few words in the answer. Do every part of the request that can be done; a part that cannot support a claim is "
     "still done and described.",
-    "Ask only when you cannot go on without something the person alone has: a gate or ROI set by hand, what a column "
+    "Ask only when you cannot go on without something the person alone has: an ROI drawn by hand, what a column "
     "means when nothing shows it, or their agreement to what a needs_answer reply says. Then ask one short question. "
     "Never offer a menu of options, never ask whether to go on, and never end an answer with a question.",
     "Look up what you can look up. Do not read the notebook again when the outline came with the message, and do not "
@@ -224,6 +246,8 @@ def _backend_class():
             super().__init__(session, link=None, notify=notify)
             self.chat = chat
             self.cid = conversation_id
+            #: What each gating call may spend: the price its permission was read with, None for a free one.
+            self._agreed: dict = {}
 
         # -- what it is given
 
@@ -262,9 +286,44 @@ def _backend_class():
             """Running a step writes into the working file: Plexora's own copy of the data unless the person chose to
             work in their file, or another notebook works in it too."""
             said = super().permission(tool, arguments)
-            if said == "source_file_write" and self.chat.own_copy():
+            if said == "source_file_write" and self.chat.own_copy() and not self._on_images(tool, arguments):
                 return "reversible_write"
             return said
+
+        def _on_images(self, tool, arguments) -> dict | None:
+            """A gating call that would look at the images: it spends the person's credits, so it is asked about
+            wherever writes to a file are (every mode but Automatic)."""
+            from plexora.plugins.scimap.server import autogates
+
+            if tool != GATE:
+                return None
+            paid = autogates.request(self.chat.notebook_id, dict(arguments or {}),
+                                     credits_left=self.chat.turn(self.cid).credits_left())
+            self._agreed[_key(arguments)] = paid and paid["credits"]
+            return paid
+
+        def asking(self, tool, arguments):
+            """What the person is asked about this call, when its purpose does not say enough."""
+            from plexora.plugins.scimap.server import agentsteps
+
+            given = dict(arguments or {})
+            names = tool == GATE or (given.get("tool") in agentsteps.NAMES_CELLS and not given.get("cell_id"))
+            first = "Checks quality first. " if names and not given.get("skip_quality") and agentsteps.quality_due(
+                self.chat.notebook_id, {"kind": "assistant"}) else ""
+            if tool != GATE:
+                return "Checks quality first, then runs the step." if first else None
+            paid = self._on_images(tool, arguments)
+            if not paid:
+                return first + "Fits the gates to the values, one fit an image. Free."
+            said = first + (f"Looks at the staining to set the gates of {_and(paid['markers'])}. More accurate; uses up to "
+                    f"{paid['credits']} credits.")
+            return said + (" If you skip it, the gates are fitted to the values, free." if self.chat.own_copy() else "")
+
+        def declined(self, tool, arguments):
+            """What runs instead when the person says no, as `asking` told them; None: nothing does."""
+            if self.chat.own_copy() and self._on_images(tool, arguments):
+                return {**dict(arguments or {}), "method": "values"}
+            return None
 
         def cacheable(self, tool, arguments):
             return False
@@ -277,6 +336,10 @@ def _backend_class():
             from plexora.agent import registry
 
             cap = self._capability(tool)
+            agreed = self._agreed.pop(_key(arguments), None)
+            if tool == GATE and agreed is None:
+                # Nobody was told of a price: the route may have changed since, and must not start spending.
+                arguments = {**dict(arguments or {}), "method": "values"}
             arguments = {k: v for k, v in dict(arguments or {}).items() if k not in ("notebook_id", "confirm")}
             fields = getattr(cap.input_model, "model_fields", {})
             if "notebook_id" in fields:
@@ -284,18 +347,21 @@ def _backend_class():
             if "confirm" in fields:  # it reached here: the runner has asked where it had to
                 arguments["confirm"] = True
             turn = self.chat.turn(self.cid)
-            if cap.name in ("scimap.analyze", "scimap.questions.test"):
+            if cap.name in ("scimap.analyze", "scimap.gate", "scimap.questions.test"):
                 refused = turn.refusal()
                 if refused:
                     return {"ok": False, "error": {"code": "limit_reached", "message": refused, "detail": None,
                                                    "retryable": False}}
-                arguments = turn.placed(arguments) if cap.name == "scimap.analyze" else arguments
+                arguments = arguments if cap.name == "scimap.questions.test" else turn.placed(arguments)
             session = _Bound(self.session, {"kind": "assistant", "id": self.cid, "turn": turn.number,
-                                            "on_step": turn.made})
+                                            "on_step": turn.made, "credits_left": agreed if agreed is not None else turn.credits_left()})
+            began = time.monotonic()
             outcome = registry.invoke(session, cap.name, arguments, policy=elevated(policy, cap.permission),
                                       audit=self.audit, link=self.link, notify=self.notify)
             if outcome.get("ok") and cap.execution == "job":
                 outcome = self._waited(outcome)
+            if cap.name == "scimap.gate":
+                turn.looked(outcome, time.monotonic() - began)
             turn.settle(outcome)
             return outcome
 
@@ -312,6 +378,7 @@ def _backend_class():
                 if not stopped and self.chat.store.control(self.cid).get("stopped"):
                     stopped = True
                     self.chat.turn(self.cid).cancel()
+                    store.cancel(job_id)
             if record["status"] == "done":
                 return {**outcome, "result": record.get("result")}
             return {"ok": False, "error": record.get("error") or {
@@ -370,6 +437,19 @@ class Turn:
             return None
         return (f"This turn has reached its limit of {self.stop_at}. Start no more analyses: say what was found, what "
                 "is still open and what you would run next. The person can answer to go on.")
+
+    def credits_left(self) -> float | None:
+        """What this turn may still spend; None without a limit of its own."""
+        if not self.limits["credits"]:
+            return None
+        return max(0.0, self.limits["credits"] - self.charged / CREDIT_MICRO)
+
+    def looked(self, outcome, seconds):
+        """Gating on the images: what it cost counts for this turn, the wait for it does not."""
+        spent = (outcome.get("result") or {}).get("credits") if outcome.get("ok") else None
+        if spent:
+            self.charged += int(float(spent) * CREDIT_MICRO)
+            self.started += seconds
 
     def placed(self, arguments) -> dict:
         """A new step goes after this turn's last one, or after what the question was asked about; past the plots

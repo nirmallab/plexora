@@ -35,7 +35,8 @@ KIND_WORDS = {
     "markers": "a list of marker names; leave out for the default markers",
     "marker": "a marker name", "column": "a column name", "columns": "a list of column names",
     "label": "a name for the result; leave out for an automatic one", "toggle": "true or false",
-    "switch": "true or false", "check": "true or false", "rules": "phenotype rules, edited in the Cell Type Builder",
+    "switch": "true or false", "check": "true or false", "rules": 'a list of {"name": "T cells", "rule": "CD3+, CD20-"}, with "parent": "T cells" for a kind of a type '
+             'listed above it',
     "mapping": "a mapping {group: new name}", "representation": "a stored representation",
     "layer": "an expression layer", "values": "a list of the column's values", "value": "one of the column's values",
     "category": "one of a column's values", "categories": "a list of a column's values",
@@ -243,7 +244,9 @@ def record(tool_id) -> dict:
 
 
 #: Steps whose settings are a person's own drawing or reading: the assistant opens them, it does not fill them.
-BY_HAND = frozenset({"gate", "gating", "regions"})
+BY_HAND = frozenset({"gating", "regions"})
+#: Tools with a call of their own, which does more than fill the form (`autogates.py`).
+OWN_CALL = {"gate": "scimap_gate"}
 
 
 def offered() -> list:
@@ -268,7 +271,8 @@ def index() -> str:
             lines.append(f"[{group or 'Data'}]")
         views = ", ".join(v["view"] for v in said.get("views") or ())
         lines.append(f"{tool_id}: {said['purpose']}" + (f" Views: {views}." if views else "")
-                     + (" Set by the person." if tool_id in BY_HAND else ""))
+                     + (" Set by the person." if tool_id in BY_HAND else "")
+                     + (f" Run it with {OWN_CALL[tool_id]}." if tool_id in OWN_CALL else ""))
     return "\n".join(lines)
 
 

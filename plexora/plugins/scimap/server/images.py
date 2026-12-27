@@ -49,6 +49,22 @@ def _links(document) -> dict:
     return {"values": dict(links.get("values") or {}), "primary": dict(links.get("primary") or {})}
 
 
+def _by_table(projects) -> dict:
+    """`{image value: project}` as the projects' own tables say it: the value each one takes its cells by. A value
+    two projects take is neither's."""
+    from plexora.plugins.scimap.server import context
+
+    out: dict = {}
+    for project in projects:
+        try:
+            value = (context._info(project).get("subset") or {}).get("value")  # noqa: SLF001
+        except Exception:  # noqa: BLE001 -- a project gone from the library names no image
+            continue
+        if value is not None:
+            out.setdefault(str(value), []).append(project)
+    return {value: held[0] for value, held in out.items() if len(held) == 1}
+
+
 def build(document, work) -> dict:
     """`{column, fingerprint, entries, projects, unresolved}`.
 
@@ -86,6 +102,16 @@ def build(document, work) -> dict:
             return parent
         return projects[0] if len(projects) == 1 else None
 
+    # A file made before its projects' tables kept their own images (pieces.detect, `joined`) names an image as the
+    # project's table does, not as the project: that is the project, whatever slide it was cut from.
+    lost = [v for v in values if v not in own and v not in links["values"] and v not in named and v not in projects
+            and (v not in split or parent_project(split[v]) is None)] if len(projects) > 1 else []
+    tables = _by_table(projects) if lost else {}
+    for value in lost:
+        if value in tables:
+            named[value] = tables[value]
+            split.pop(value, None)
+
     entries = []
     for value in values:
         parent = split.get(value)
@@ -106,7 +132,8 @@ def build(document, work) -> dict:
         if value in links["values"] and links["values"][value] in projects:
             project, status, how = links["values"][value], LINKED, "chosen in Edit data settings"
         elif value in named and named[value] in projects:
-            project, status, how = named[value], MATCHED, "the image is named after the project's file"
+            project, status = named[value], MATCHED
+            how = "the project's table names this image" if value in tables else "the image is named after the project's file"
         elif value in projects:
             project, status, how = value, MATCHED, "the image value is the project's name"
         elif len(projects) == 1:

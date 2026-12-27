@@ -116,6 +116,9 @@ class RunInput(AgentModel):
                                          "results are the serial run's. 1: one at a time.")
     start_options: dict | None = Field(None, description="Extra options for the session's start "
                                        "(the workflow's own, e.g. QC's map_cell_um).")
+    on_setup: Literal["wait", "fail"] = Field("wait", description="What to do when a project does not say what "
+                                              "the run needs (a cell id, the matrix to read): wait for the "
+                                              "set-up form in the viewer, or fail and say what is missing.")
     #: A cheap text model normalises it (plexora.ai.context); empty: no call.
     context: str | None = Field(None, max_length=1000, description="gating: the user's note about "
                                 "the sample, as typed (\"melanoma from skin\", \"only gate CD3 and "
@@ -284,7 +287,8 @@ def _run_one(call, inp, gateway, run_id):
 
     from plexora.ai.harness.decision import RUNS, GatingOptions, QCOptions
     common = {"project": inp.project, "mode": inp.mode, "model": inp.model,
-              "resume_session": inp.resume_session, "start_options": dict(inp.start_options or {}),
+              "resume_session": inp.resume_session, "on_setup": inp.on_setup,
+              "start_options": dict(inp.start_options or {}),
               "context": inp.context if inp.kind == "gating" else None}
     if inp.kind == "gating":
         if inp.dataset and inp.project not in _dataset_members(inp.dataset):

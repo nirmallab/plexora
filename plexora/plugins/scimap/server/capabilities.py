@@ -487,6 +487,28 @@ def assistant_specs(Base, common):
         confirm: bool = Field(False, description="True: the person asked for this analysis, which writes its result "
                                                  "into the notebook's working file.")
         on_clash: Literal["overwrite", "keep_both"] | None = None
+        skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out: "
+                                                      "it runs before the first step that says what the cells are.")
+
+    class GateInput(Base):
+        notebook_id: str
+        markers: list[str] = Field(min_length=1, max_length=40, description="The markers to gate: those the cell "
+                                                                            "types are named by, no others.")
+        method: Literal["images", "values"] | None = Field(
+            None, description="Left out: on the images where that can be done, else fitted to the values. values: "
+                              "when the person asked for that.")
+        again: bool = Field(False, description="Also set again the gates that were fitted to the values. One a "
+                                               "person set is never changed.")
+        skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out: "
+                                                      "it runs before the first step that says what the cells are.")
+        after: str | None = Field(None, description="Put a new step after this cell_id. Left out: at the end.")
+        confirm: bool = Field(False, description="True: the person asked for these gates, which are kept in the "
+                                                 "viewer and in the notebook's working file.")
+
+    class PanelInput(Base):
+        notebook_id: str
+        cell_types: list[str] = Field(min_length=1, max_length=20, description="The cell types the question is "
+                                                                               "about, in plain words.")
 
     class DescribeInput(Base):
         tool: str | None = Field(None, description="A tool id.")
@@ -607,7 +629,22 @@ def assistant_specs(Base, common):
             data["notebook_id"], data.get("tool"), data.get("params"), cell_id=data.get("cell_id"),
             after=data.get("after"), views=data.get("views"), between=between, confirm=bool(data.get("agreed")),
             on_clash=data.get("on_clash"), by=author(call, data.get("role") or "result"),
-            on_step=_heard(call))
+            on_step=_heard(call), clean=not data.get("skip_quality"))
+
+    def gate(call, inp):
+        from plexora.plugins.scimap.server import autogates
+
+        data = _data(inp)
+        who = getattr(getattr(call, "session", None), "conversation", None) or {}
+        return autogates.gate(data["notebook_id"], data["markers"], data.get("method"), again=bool(data.get("again")),
+                              after=data.get("after"), by=author(call, "result"), on_step=_heard(call), call=call,
+                              credits_left=who.get("credits_left"), clean=not data.get("skip_quality"))
+
+    def panel(call, inp):
+        from plexora.plugins.scimap.server import panelcheck
+
+        data = _data(inp)
+        return panelcheck.of_notebook(data["notebook_id"], data["cell_types"])
 
     def describe(call, inp):
         data = _data(inp)
@@ -658,6 +695,16 @@ def assistant_specs(Base, common):
                     "it found, over how many samples, and its first rows.",
          "permission": "source_file_write", "source_file_write": True, "persistent": True, "reversible": False,
          "execution": "job", "egress": "aggregates", "input_model": AnalyzeInput, "handler": analyze},
+        {**common, "name": "scimap.panel.check", "tool_name": "scimap_check_panel",
+         "purpose": "What this panel can name: for each cell type asked about, the markers it is known by, which other "
+                    "cells carry them, which markers would settle it, and the rules to name the cells with.",
+         "permission": "read", "input_model": PanelInput, "handler": panel},
+        # Not tagged `analysis`: "gate CD8" with no notebook named is the viewer's gating (policy.validate_scope).
+        {**common, "name": "scimap.gate", "tool_name": "scimap_gate", "tags": ("scimap", "notebook"),
+         "purpose": "Gate markers in every image as one step: by looking at the staining (more accurate, uses "
+                    "credits) or fitted to the values. Gates that are there are used as they are.",
+         "permission": "source_file_write", "source_file_write": True, "persistent": True, "reversible": False,
+         "execution": "job", "egress": "aggregates", "input_model": GateInput, "handler": gate},
         {**common, "name": "scimap.tool.describe", "tool_name": "scimap_describe_tool",
          "purpose": "One analysis tool whole: what it is for and not for, its settings with defaults, its plots, "
                     "how its result is tested between groups, and what comes next.",

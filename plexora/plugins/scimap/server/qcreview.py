@@ -439,12 +439,13 @@ def steps_after(document, cell_id) -> list:
             if c.get("tool") not in _STAYS and notebooks.data_id_of(document, c) == checked]
 
 
-def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, switch=None) -> dict:
+def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, switch=None, by=None) -> dict:
     """Make or update the "Passed quality" step from the decisions, and run it.
 
     Every finding needs a decision, or `use_suggestions` to give the undecided theirs (recorded as such). SCIMAP
     Pro's count of the compiled expression must equal the ledger's, or nothing is made. `switch`: steps that
-    move onto Passed quality once it is made (the scope note's one click). Returns `{subset, impact, view}`."""
+    move onto Passed quality once it is made (the scope note's one click). `by`: who made it, when not the person.
+    Returns `{subset, impact, view}`."""
     from plexora.plugins.scimap.server import notebooks, subsetstep
 
     document, cell, shown, work = _context(notebook_id, cell_id)
@@ -508,7 +509,8 @@ def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, s
         step = review_subset(doc, cell_id, label)
         if step is None:
             op = {"op": "add_cell", "tool": "subset", "params": params, "after": cell_id, "offer": True,
-                  "data_id": target.get("data_id") or notebooks.MAIN, "switch": list(switch or [])}
+                  "data_id": target.get("data_id") or notebooks.MAIN, "switch": list(switch or []),
+                  **({"by": by} if by else {})}
             notebooks._apply(doc, op)  # noqa: SLF001
             made["id"] = op["_created"]
         else:

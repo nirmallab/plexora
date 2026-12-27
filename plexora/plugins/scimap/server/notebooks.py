@@ -3474,7 +3474,10 @@ def _finish(notebook_id, cell_id, run):
             cell["run"] = run
             lineage.clear(cell)
             if cell["tool"] == "gate":
+                from plexora.plugins.scimap.server import gates
+
                 _drop_saved_drafts(cell, run)
+                run["gates_revision"] = gates.revision(document)
                 if (document.get("workflow") or {}).get("mode") == "guided" and not (run.get("params") or {}).get("only"):
                     # Done applied every gate: the step folds, and its Next (Open next step) is the way on
                     # (owner, 2026-12-11). One marker applied to view it keeps the step open.

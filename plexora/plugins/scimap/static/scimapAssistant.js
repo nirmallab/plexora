@@ -470,18 +470,23 @@ window.ScimapAssistant = (function () {
         approval(p, item) {
             const args = item.args || {};
             const tool = this.ws.tools[args.tool];
-            const name = tool ? tool.name : Talk.words(item.tool);
+            const gate = item.tool === "scimap_gate";
+            const name = gate ? "Gate " + (args.markers || []).join(", ").replace(/, ([^,]*)$/, " and $1") : tool ? tool.name : Talk.words(item.tool);
+            // Skipping a gate on the images fits it to the values: the card says so, and then the line does.
+            const instead = gate && /skip/.test(item.purpose);
+            const title = gate ? name + "?" : "Run " + name + "?";
             const params = Object.entries(args.params || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) =>
                 k.replace(/_/g, " ") + " " + (typeof v === "object" ? JSON.stringify(v) : v)).slice(0, 4).join(" · ");
             const between = args.between ? "Compared by " + args.between.by + (args.between.replicate ? ", one sample is one " + args.between.replicate : "") : "";
             const live = item.status === "pending" && this.pending.some((a) => a.approval_id === item.approval);
             return { sig: JSON.stringify([item.status, live]), draw: () => (item.status === "pending" && (live || this.running)
-                ? h("section.sm-as-card", { role: "group", "aria-label": "Run " + name + "?" },
-                    h("div.sm-as-card-head", null, h("strong", null, "Run " + name + "?"), h("span.sm-as-wait", null, "Waiting for you")),
-                    params || between ? h("p", null, [params, between].filter(Boolean).join(". ")) : null,
-                    h("div.sm-as-actions", null, button("Run", { kind: "primary", onclick: () => this.answer(item, true) }),
+                ? h("section.sm-as-card", { role: "group", "aria-label": title },
+                    h("div.sm-as-card-head", null, h("strong", null, title), h("span.sm-as-wait", null, "Waiting for you")),
+                    gate ? h("p", null, item.purpose) : params || between ? h("p", null, [params, between].filter(Boolean).join(". ")) : null,
+                    h("div.sm-as-actions", null, button(gate ? "Gate" : "Run", { kind: "primary", onclick: () => this.answer(item, true) }),
                         button("Skip", { onclick: () => this.answer(item, false) })))
-                : h("div.sm-as-line", null, h("span", null, (item.status === "approved" ? "You agreed to " : "Not run: ") + name + "."))) };
+                : h("div.sm-as-line", null, h("span", null, item.status === "approved" ? "You agreed to " + (gate ? name.replace(/^G/, "g") : name) + "."
+                    : instead ? "Not on the images: gates fitted to the values." : "Not run: " + name + "."))) };
         }
 
         paused(p, item) {

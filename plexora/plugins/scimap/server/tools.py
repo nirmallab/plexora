@@ -3376,8 +3376,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
 
         if not install.supports("gated_layer"):
             raise ValueError(install.why_not("gated_layer"))
-        if not work.get("raw", True):
-            raise ValueError("Cell types from gates rescales the raw values, and this working file has none (.raw).")
+        # The intensities the gates sit on: the raw ones, or X in a file that keeps one matrix only.
+        base = "raw" if work.get("raw", True) else "X"
+        if base == "X" and work.get("x_centred"):
+            raise ValueError("Cell types from gates needs intensities, and this file holds only centred values.")
         from plexora.plugins.scimap.server import phenostep
 
         strict = phenostep.strict(p) and install.supports(phenostep.FEATURE)
@@ -3434,7 +3436,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if install.supports("gate_scale"):
             saved = _gatestep.saved_scale(document, work)
             logged = logged if saved is None else saved
-        scale = {"layer": "raw", "log": logged} if install.supports("gate_scale") else {}
+        if base == "X" and work.get("x_logged") and install.supports("gate_scale"):
+            logged = False    # X is logged already: the gates are brought to X as it is
+        scale = {"layer": base, "log": logged} if install.supports("gate_scale") else {}
         on_project = _gatestep.viewer_groups([{"name": img, "project": project}
                                               for img, project in source_of["projects"].items()])
         whole = _gatestep.scale_data(document, work)
@@ -3447,7 +3451,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   for project, imgs in on_project.items()]
         before.append({"key": "pp.rescale", "label": None, "writes": [f"layers:{GATED_LAYER}"],
                        "ungated": _gates.ungated(source_of, list(work.get("markers") or [])),
-                       "kwargs": {"log": logged, "layer": "raw", "targetLayer": GATED_LAYER,
+                       "kwargs": {"log": logged, "layer": base, "targetLayer": GATED_LAYER,
                                   "imageId": image, "randomState": 0, "recompute": True}})
         # The layer it reads was just rewritten, which SCIMAP Pro's ledger
         # cannot see: recompute, never reuse an earlier answer.

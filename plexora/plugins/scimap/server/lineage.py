@@ -737,6 +737,8 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
             continue
         if accepted.get(token_key(lin, token)) == current:
             continue
+        if _same_gates(cell, run, token, document):
+            continue
         out = {"state": "outdated", "input": token["name"],
                "cause": _cause(document, lin, token, current, data_id, sections.get(_sec(token)))}
         if summary_step(run) and not lin.get("writes"):
@@ -751,6 +753,19 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
             out.update(cause=f"{token['name']} was changed in \u201c{other}\u201d.", elsewhere=other)
         return out
     return {"state": "done", "cause": None}
+
+
+def _same_gates(cell, run, token, document) -> bool:
+    """A Gate step whose copy of the gates in the file was written again by a step that reads them (Cell types), while
+    the viewer's gates, which it counted, are the ones it left: its counts stand."""
+    if (cell or {}).get("tool") != "gate" or _sec(token) != "uns:gates" or not run.get("gates_revision"):
+        return False
+    from plexora.plugins.scimap.server import gates
+
+    try:
+        return gates.revision(document) == run["gates_revision"]
+    except Exception:  # noqa: BLE001 -- the store unreadable: it is said as outdated
+        return False
 
 
 def _other_notebook(record, document) -> str | None:

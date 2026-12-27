@@ -13,6 +13,7 @@ window.ScimapTalk = (function () {
     // What the assistant did without making a step, in the past tense: the folded line's words.
     const WORDS = {
         scimap_read_notebook: "read the notebook",
+        scimap_check_panel: "checked which cells the markers can name",
         scimap_find_tool: "searched the analyses",
         scimap_describe_tool: "read an analysis's settings",
         scimap_look_at_plot: "looked at a plot",
@@ -31,7 +32,7 @@ window.ScimapTalk = (function () {
         get_qc_results: "read the quality checks",
     };
     // The step is what these show; bookkeeping shows nothing.
-    const MAKES_STEP = new Set(["scimap_analyze", "scimap_test_question"]);
+    const MAKES_STEP = new Set(["scimap_analyze", "scimap_gate", "scimap_test_question"]);
     const SILENT = new Set(["load_tool", "call_tool", "server_info", "todo", "update_checklist"]);
 
     function words(name) {

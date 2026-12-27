@@ -21,6 +21,9 @@ from plexora.plugins.scimap.server.adapter import RunError
 TABLE_ROWS = 12
 #: How long one call waits for its step before it says it is still running.
 WAIT_SECONDS = 600
+#: Fewer images (or patients) than this and a result is a trend: no test across them can settle it, the floor SCIMAP
+#: Pro's own tests across images keep.
+FEW_SAMPLES = 6
 #: Statistical steps a `between` can ask for, by what it is given.
 _AUTO = "compare"
 
@@ -108,16 +111,31 @@ def _share_rows(body) -> dict | None:
             "rows": [[kinds[k], *held] for k, held in zip(order, cells)][:TABLE_ROWS * 2]}
 
 
+def _few(body) -> str | None:
+    """That a result between cell types is a trend, when too few images or patients stand behind it."""
+    unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
+    n = unit.get("n") or unit.get("n_images")
+    if not isinstance(body.get("pairs"), list) or not n or n >= FEW_SAMPLES:
+        return None
+    what = str(unit.get("unit") or "image").replace("_", " ")
+    return (f"A trend: only {n} {what}{'' if n == 1 else 's'}, too few to test. Say which way it goes, how strongly "
+            f"and in how many of the {n}; not that it is significant or shown.")
+
+
 def _pair_rows(body, limit=TABLE_ROWS) -> dict | None:
-    """The pairs of cell types a spatial step tested, strongest evidence first: its matrix as rows."""
+    """The pairs of cell types a spatial step tested, strongest evidence first: its matrix as rows. With few samples
+    the adjusted p is left out: it would be read as proof."""
     pairs = body.get("pairs")
     if body.get("table") or not isinstance(pairs, list) or not pairs or "log_ratio" not in (pairs[0] or {}):
         return None
+    few = bool(_few(body))
     ranked = sorted((r for r in pairs if r.get("log_ratio") is not None),
-                    key=lambda r: (r["p_adjusted"] if r.get("p_adjusted") is not None else 2, -abs(r["log_ratio"])))
-    return {"columns": ["pair", "times chance", "above chance in", "adjusted p"], "of": len(pairs),
-            "rows": [[f"{r['from']} next to {r['to']}", round(2 ** r["log_ratio"], 2),
-                      f"{r.get('above')} of {r.get('n_images')} images", r.get("p_adjusted")] for r in ranked[:limit]]}
+                    key=lambda r: (r["p_adjusted"] if r.get("p_adjusted") is not None and not few else 2,
+                                   -abs(r["log_ratio"])))
+    rows = [[f"{r['from']} next to {r['to']}", round(2 ** r["log_ratio"], 2),
+             f"{r.get('above')} of {r.get('n_images')} images", r.get("p_adjusted")] for r in ranked[:limit]]
+    columns = ["pair", "times chance", "above chance in", "adjusted p"]
+    return {"columns": columns[:3] if few else columns, "of": len(pairs), "rows": [r[:3] for r in rows] if few else rows}
 
 
 def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
@@ -134,7 +152,7 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
     out = {
         "step": _number(document, cell_id), "cell_id": cell_id, "tool": cell["tool"], "name": step_name(cell),
         "result": _text(body.get("headline")), "over": (body.get("unit") or {}).get("text"),
-        "tested_between_samples": bool(contract.get("tested")) or None,
+        "strength": _few(body), "tested_between_samples": bool(contract.get("tested")) or None,
         "reading": _text((body.get("interpretation") or {})) or None,
         "check": _text(body.get("check")) or None,
         "notes": said[:6], "table": main_table(body, rows),
@@ -289,6 +307,9 @@ def _refuse(message, **detail):
 def _checked(tool, params):
     from plexora.plugins.scimap.server import functionstep, registry
 
+    if tool in registry.OWN_CALL:
+        _refuse(f"{registry.record(tool)['name']} runs with {registry.OWN_CALL[tool]}: name the markers there.",
+                tool=tool)
     if tool in registry.BY_HAND:
         _refuse(f"{registry.record(tool)['name']} is set by hand: ask the person to do it on the page.", tool=tool)
     wrong = registry.check(tool, params)
@@ -298,6 +319,80 @@ def _checked(tool, params):
             wrong = [refused]
     if wrong:
         _refuse(" ".join(w if w.endswith((".", "?")) else w + "." for w in wrong[:5]), tool=tool)
+
+
+def _filled(tool, params, by) -> dict:
+    """The settings an assistant's step runs with, beyond the ones it named. Cell types: rules on the gates (the
+    form's own way of storing them). Quality: the lenient strictness, which flags only what stands far outside, and
+    the cells on the tissue's edge kept, which are real cells."""
+    params = dict(params or {})
+    if tool == "celltypes" and params.get("rules"):
+        rows = [{"parent": "all", "kb": False, **r} for r in params["rules"] if isinstance(r, dict)]
+        params.update(rules=rows, engine="strict", route="custom", matches_ok=True)
+    if tool == "quality" and (by or {}).get("kind") == "assistant":
+        params = {"strict": "lenient", "edge": False, **params}
+    return params
+
+
+#: The steps that say what the cells are: quality is checked before the assistant's first one.
+NAMES_CELLS = ("gate", "cluster", "celltypes")
+
+
+def quality_due(notebook_id, by) -> bool:
+    """Whether the assistant checks quality before it says what the cells are: nothing in the notebook did either yet.
+    Where a person has gated, clustered or named cells without it, their choice stands."""
+    if (by or {}).get("kind") != "assistant":
+        return False
+    return not any(c.get("tool") in (*NAMES_CELLS, "quality") for c in _document(notebook_id)["cells"])
+
+
+def clean_first(notebook_id, *, by, after=None, wait=WAIT_SECONDS, on_step=None) -> dict | None:
+    """Quality checked and its clearest failures left out, before the first step that says what the cells are:
+    `{said, after}`, None where that is not due. A check that fails is said and does not stop the work."""
+    if not quality_due(notebook_id, by):
+        return None
+    ran = analyze(notebook_id, "quality", after=after, confirm=True, by={**by, "role": "result"}, wait=wait,
+                  on_step=on_step)
+    if ran["status"] == "failed":
+        return {"said": {"step": _number(_document(notebook_id), ran["cell_id"]), "status": "failed",
+                         "error": ran.get("error")}, "after": ran["cell_id"]}
+    if ran["status"] != "done":
+        _refuse("The quality check did not finish, so nothing was run after it.", cell_id=ran["cell_id"],
+                status=ran["status"])
+    passed = ran.get("passed_quality") or {}
+    said = {"step": ran.get("step"), **{k: passed[k] for k in ("left_out", "of", "markers_left_out", "whole_images")
+                                        if k in passed}}
+    return {"said": said, "after": passed.get("cell_id") or ran["cell_id"]}
+
+
+def _passed(notebook_id, cell_id, *, by, wait, on_step) -> dict | None:
+    """After the assistant checked quality: the suggested decisions applied as the review sheet's "use the
+    suggestions" does, so the steps after read the cells that passed. A whole image is never left out this way: that
+    is the person's to decide. None where a person reviewed it."""
+    from plexora.plugins.scimap.server import notebooks, qcfindings, qcreview
+
+    cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+    review = cell.get("review") or {}
+    if (cell.get("by") or {}).get("kind") != "assistant" or review.get("decisions"):
+        return None
+    kept_whole = {"images": {"choice": "keep", "by": "suggestion"}, qcfindings.CYCLES: {"out": []}}
+    done = qcreview.apply(notebook_id, cell_id, kept_whole, use_suggestions=True, run=False, by=by)
+    impact, made = done["impact"], done["subset"]
+    out = {"left_out": impact["excluded"], "of": impact["n"], "kept": impact["kept"]}
+    if impact["markers"]["dropped"]:
+        out["markers_left_out"] = impact["markers"]["dropped"]
+    odd = ((impact.get("findings") or {}).get("images") or {}).get("flagged")
+    if odd:
+        out["whole_images"] = "Some images look unlike the rest as a whole. They are kept: say so in the answer."
+    if made is None:
+        return {**out, "note": "Every cell is kept."}
+    if on_step:
+        on_step(made, "started")
+    ran = _run(notebook_id, made, confirm=True, wait=wait, by="assistant")
+    if on_step:
+        on_step(made, ran["status"])
+    return {**out, "cell_id": made, "step": _number(_document(notebook_id), made), **ran,
+            "note": "Steps added from now on use the cells that passed. The person can change which are left out."}
 
 
 def _run(notebook_id, cell_id, *, confirm=False, on_clash=None, wait=WAIT_SECONDS, by="assistant") -> dict:
@@ -438,28 +533,35 @@ def _already(notebook_id, op) -> str | None:
 
 
 def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, views=None, between=None,
-            data_id=None, confirm=False, on_clash=None, by=None, wait=WAIT_SECONDS, on_step=None) -> dict:
+            data_id=None, confirm=False, on_clash=None, by=None, wait=WAIT_SECONDS, on_step=None,
+            clean=True) -> dict:
     """Make one analysis: the step, its run, its plots and, with `between`, the comparison across samples.
 
     `cell_id` changes and reruns a step that is there (the old result stays as a version) instead of adding one.
     Without it, a step that already says the same is used as it is (`reused`), as is a finished one asked only for
     more plots.
     `between`: `{by, replicate, ...}`, the settings of the comparison; `test` picks association or survival.
-    `on_step(cell_id, stage)` hears a step start and how it ended, as it happens."""
+    `on_step(cell_id, stage)` hears a step start and how it ended, as it happens.
+    `clean=False`: the person said to leave the quality check out (`clean_first`)."""
     from plexora.plugins.scimap.server import notebooks
 
+    first = None
     if cell_id:
         cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
         if tool and tool != cell["tool"]:
             _refuse(f"That step is {step_name(cell)}, not {tool}. Leave cell_id out to add a new step.")
         tool = cell["tool"]
         _checked(tool, params)
+        params = _filled(tool, params, None) if params else params
         ops = [{"op": "set_params", "id": cell_id, "params": params, "agent": True}] if params else []
     else:
         if not tool:
             _refuse("Name the tool to use.")
         _checked(tool, params)
-        ops = [{"op": "add_cell", "tool": tool, "params": params or {}, "offer": True,
+        first = clean_first(notebook_id, by=by, after=after, wait=wait, on_step=on_step) \
+            if clean and not data_id and tool in NAMES_CELLS else None
+        after = first["after"] if first else after
+        ops = [{"op": "add_cell", "tool": tool, "params": _filled(tool, params, by), "offer": True,
                 **({"after": after} if after else {}), **({"data_id": data_id} if data_id else {}),
                 **({"by": by} if by else {})}]
     panels = _panels(tool, views)
@@ -493,9 +595,13 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
             raise
         if on_step:
             on_step(made, ran["status"])
-    out = {"cell_id": made, **ran}
+    out = {"cell_id": made, **ran, **({"quality_first": first["said"]} if first else {})}
     if ran["status"] != "done":
         return out
+    if tool == "quality":
+        passed = _passed(notebook_id, made, by=by, wait=wait, on_step=on_step)
+        if passed:
+            out["passed_quality"] = passed
     out.update(digest(notebook_id, made))
     if between:
         test, settings = _comparison(notebook_id, made, tool, between)
