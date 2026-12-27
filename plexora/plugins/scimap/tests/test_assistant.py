@@ -352,3 +352,22 @@ def test_a_function_without_a_step_is_one_for_the_assistant_too(world):
     assert said["status"] == "done", said
     cell = world.cells()[-1]
     assert cell["function"]["name"] == "Cell density" and cell["state"] == "done"
+
+
+def test_the_outline_says_how_many_patients_stand_behind_each_group(world):
+    """A model asked twice whether each patient had one stage: the notebook knew (live, 2026-12-26)."""
+    held = agentsteps.outline(world.id)["data"]["samples"]
+    assert any(line.startswith("arm: ") and "6 patient" in line for line in held), held
+    one_each = {f"i{n}": {"patient": f"p{n // 4}", "stage": "abc"[n // 4], "slide": f"s{n}"} for n in range(12)}
+    assert agentsteps.design(one_each) == ["stage: a 4 images from 1 patient, b 4 images from 1 patient, "
+                                           "c 4 images from 1 patient"]
+    assert agentsteps.design({}) == []
+
+
+def test_the_model_is_not_told_a_step_changes_the_persons_file(world):
+    conversation = world.ask("what is in here?")
+    world.settled(conversation)
+    backend = assistant.service(world.id)._backend_of(conversation)
+    said = backend.definition("scimap_analyze")["description"]
+    assert "source file" not in said and "confirm=true" not in said
+    assert "edit, rerun or remove" in said

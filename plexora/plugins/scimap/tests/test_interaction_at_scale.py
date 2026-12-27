@@ -398,3 +398,17 @@ process.stdout.write(JSON.stringify({ shown, opts: sent[0].opts, back: sent[0].b
     fits: [actionFits(s, act, { x: "CRC_35", y: "PD-L1" }), actionFits(s, act, { y: "PD-L1" })] }));""")
     assert got == {"shown": ["CRC_35"], "back": "byimage", "fits": [True, False],
                    "opts": {"a": 1, "polar_toward": "PD-L1", "image": "CRC_35", "polar_color": "toward"}}
+
+
+@pytest.mark.parametrize("view", ["matrix", "byimage", "network"])
+@pytest.mark.parametrize("chosen", [{"from": "a", "to": "b"}, {"to": "b"}, {}])
+def test_every_setting_a_view_sends_is_one_the_function_takes(step, view, chosen):
+    """From and To were sent under a spelling SCIMAP Pro does not have, and every plot with a To failed."""
+    import inspect
+
+    import scimappro as sm
+
+    taken = set(inspect.signature(sm.pl.spatialCooccurrence).parameters)
+    c = views.context("interaction", *step)
+    sent = views.find("interaction", view).kw(c, chosen)
+    assert set(sent) <= taken, set(sent) - taken

@@ -47,6 +47,8 @@ LIMIT_RANGE = {"steps": (1, 60), "plots": (0, 40), "credits": (0, 2000), "minute
 MODES = ("auto", "cowork", "manual", "plan")
 CREDIT_MICRO = 10_000
 META_KEY = "assistant"
+#: What running a step writes, in place of the note the tools carry for other clients.
+STEP_WRITES = ("Its result goes into the notebook's working data, as a step the person can edit, rerun or remove.")
 #: How an answer cites steps: [step 4], [steps 4, 5 and 7].
 CITED = re.compile(r"\[steps? ([\d,\s\u2013and-]+)\]", re.I)
 
@@ -205,13 +207,18 @@ def _backend_class():
         def definition(self, tool):
             """The capability's definition without what the conversation settles: which notebook, and that the person
             asked (the approval, or the mode they chose, is that)."""
+            from plexora.mcp.tools import PERMISSION_NOTES
+
             said = super().definition(tool)
+            # Written for a client outside the notebook, whose flags mean nothing here.
+            words = said["description"].replace(PERMISSION_NOTES["source_file_write"], STEP_WRITES + (
+                "" if self.chat.own_copy() else " Here that data is the person's own file."))
             schema = json.loads(json.dumps(said["input_schema"]))
             for name in ("notebook_id", "confirm"):
                 (schema.get("properties") or {}).pop(name, None)
             if "required" in schema:
                 schema["required"] = [r for r in schema["required"] if r not in ("notebook_id", "confirm")]
-            return {**said, "input_schema": schema}
+            return {**said, "description": words, "input_schema": schema}
 
         def permission(self, tool, arguments):
             """Running a step writes into the working file: Plexora's own copy of the data unless the person chose to

@@ -169,9 +169,50 @@ def outline(notebook_id) -> dict:
             "data": {"cells": work.get("n_cells"), "images": len(work.get("images") or []),
                      "image_column": work.get("image_column"),
                      "markers": markers[:60] + (["…"] if len(markers) > 60 else []), "n_markers": len(markers),
-                     "groupings": groupings[:40], "number_columns": numbers[:30], "prepared": bool(work.get("exists"))},
+                     "groupings": groupings[:40],
+                     **({"samples": held} if (held := _design(notebook_id)) else {}), "number_columns": numbers[:30], "prepared": bool(work.get("exists"))},
             "steps": lines, "ready": ready, "blocked": blocked,
             **({"questions": asked} if (asked := _questions(notebook_id, shown)) else {})}
+
+
+#: The most sample columns, and groups of one, the outline spells out.
+DESIGN_COLUMNS, DESIGN_GROUPS = 6, 8
+
+
+def design(rows) -> list:
+    """How many images, and how many patients, stand behind each group of a sample column: what a comparison
+    between its groups can rest on. `rows`: `{image: {column: value}}`. With one patient a stage, a difference
+    between stages cannot be told from one between patients, and only this says so."""
+    from plexora.plugins.scimap.server import tools
+
+    values: dict = {}
+    for image, row in (rows or {}).items():
+        for column, value in (row or {}).items():
+            if str(value if value is not None else "").strip():
+                values.setdefault(str(column), {})[image] = str(value)
+    unit = next((c for c, held in values.items() if tools._UNIT_NAME.search(c)  # noqa: SLF001
+                 and 1 < len(set(held.values()))), None)
+    out = []
+    for column, held in values.items():
+        groups = sorted(set(held.values()))
+        if column == unit or not 1 < len(groups) <= DESIGN_GROUPS or len(groups) == len(rows):
+            continue
+        parts = []
+        for group in groups:
+            images = [i for i, v in held.items() if v == group]
+            who = {values[unit].get(i) for i in images} - {None} if unit else set()
+            parts.append(f"{group} {len(images)} images" + (f" from {len(who)} {unit}" if unit else ""))
+        out.append(f"{column}: {', '.join(parts)}")
+    return out[:DESIGN_COLUMNS]
+
+
+def _design(notebook_id) -> list:
+    from plexora.plugins.scimap.server import tools
+
+    try:
+        return design(tools._sample_rows(_document(notebook_id)))  # noqa: SLF001
+    except Exception:  # noqa: BLE001 -- the outline stands without it
+        return []
 
 
 def _questions(notebook_id, shown) -> list:
