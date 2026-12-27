@@ -362,7 +362,8 @@ def _backend_class():
                                                    "retryable": False}}
                 arguments = arguments if cap.name == "scimap.questions.test" else turn.placed(arguments)
             session = _Bound(self.session, {"kind": "assistant", "id": self.cid, "turn": turn.number,
-                                            "on_step": turn.made, "credits_left": agreed if agreed is not None else turn.credits_left()})
+                                            "on_step": turn.made, "on_look": turn.watched,
+                                            "credits_left": agreed if agreed is not None else turn.credits_left()})
             began = time.monotonic()
             outcome = registry.invoke(session, cap.name, arguments, policy=elevated(policy, cap.permission),
                                       audit=self.audit, link=self.link, notify=self.notify)
@@ -491,6 +492,11 @@ class Turn:
                 self.steps.append(cell_id)
         self.chat.store.append_event(self.cid, {"event": "step", "cell_id": cell_id, "stage": stage,
                                                 "turn": self.number})
+
+    def watched(self, cell_id, stage, projects):
+        """The images of `projects` are being gated in the viewer: the page shows it under the step while it goes on."""
+        self.chat.store.append_event(self.cid, {"event": "live", "cell_id": cell_id, "stage": stage,
+                                                "projects": list(projects), "turn": self.number})
 
     def settle(self, outcome):
         self.running = None

@@ -236,10 +236,12 @@ def request(notebook_id, arguments, *, credits_left=None) -> dict | None:
 # -- setting them -------------------------------------------------------------------------------
 
 
-def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None, on_step=None, call=None,
+def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None, on_step=None, on_look=None, call=None,
          credits_left=None, clean=True) -> dict:
     """Every marker of `markers` gated in every image, as one Gate step. Returns what was set, how, and how many
-    cells are positive (`{cell_id, step, set_on, why_not_images, gates, both, credits}`)."""
+    cells are positive (`{cell_id, step, set_on, why_not_images, gates, both, credits}`).
+    `on_look(cell_id, stage, projects)` hears the images being gated in the viewer start and end, so the page can
+    show it live."""
     from plexora import api
     from plexora.plugins.scimap.server import agentsteps, gates, notebooks
 
@@ -274,7 +276,7 @@ def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None,
         for project, column in _cell_ids(dict.fromkeys(gates.sources(document, work)["projects"].values())).items():
             api.update_project(project, roles={"cell_id": column})
         if way["method"] == IMAGES:
-            looked = _look(call, session, way)
+            looked = _look(call, session, way, (lambda *a: on_look(cell_id, *a)) if on_look else None)
             spent, why = looked["credits"], looked["why"]
         document, work = _data(notebook_id)
         left = _open(document, work, names, again and way["method"] == VALUES)
@@ -353,12 +355,17 @@ def _fits(notebook_id, cell_id, need) -> dict:
     return {m: {i: {"value": found[m][i], "gmm": True} for i in need[m] if i in found[m]} for m in need}
 
 
-def _look(call, session, way) -> dict:
+def _look(call, session, way, on_look=None) -> dict:
     """Auto Gating in the viewer, waited for: `{credits, why}`. It is stopped where it would wait for someone, and
     with the conversation; what it decided by then stands."""
     from plexora.agent import jobs, registry
     from plexora.ai.harness.capabilities import run_id_for
 
+    if on_look:
+        try:
+            return _look(call, session, {**way, "tell": on_look})
+        finally:
+            on_look("done", [])
     done = {"credits": 0.0, "why": None}
     for run in way["runs"]:
         sent = registry.invoke(session, "ai.run_session",
@@ -368,6 +375,8 @@ def _look(call, session, way) -> dict:
         if not sent.get("ok"):
             done["why"] = _because(sent)
             break
+        if way.get("tell"):
+            way["tell"]("started", _shown(run))
         job_id, asked_to_stop = sent["result"]["job_id"], None
         store = jobs.store()
         while True:
@@ -392,6 +401,15 @@ def _look(call, session, way) -> dict:
                                                or "it did not finish").rstrip(".")
             break
     return done
+
+
+def _shown(run) -> list:
+    """The projects one session gates, the one it starts on first."""
+    from plexora import api
+
+    group = next((d.get("projects") or [] for d in api.list_datasets() if d["id"] == run["dataset"]), []) \
+        if run.get("dataset") else []
+    return list(dict.fromkeys([run["project"], *group]))
 
 
 def _table(notebook_id, cell_id, name):

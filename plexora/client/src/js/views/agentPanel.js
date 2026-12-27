@@ -95,6 +95,13 @@
  * live region carries each line whole, so a screen reader hears a sentence,
  * not a stream of letters.
  *
+ * `?watch=1` in a frame is a page showing a run inside itself (a notebook
+ * step): the tissue and this card only (agentPanel.css `.plx-watch`). It
+ * mirrors into itself as soon as a run is up, once -- a tab that takes the
+ * mirror later keeps it -- and tells the page around it how each image
+ * stands (`plexora:watch`). `watch()` asks the same of an ordinary tab the
+ * user was sent to.
+ *
  * DOM built with createElement/textContent only: nothing an agent sends is
  * ever parsed as markup. Classic script, `window.PlexoraAgentPanel`.
  */
@@ -205,6 +212,19 @@ window.PlexoraAgentPanel = (function () {
     //: length done within TYPE_MAX_MS (a long caption types faster).
     const TYPE_STEP_MS = 26;
     const TYPE_MAX_MS = 1400;
+
+    //: Shown inside another page of ours, to watch a run.
+    const WATCH = (() => {
+        try {
+            return window.parent !== window && new URLSearchParams(window.location.search).has("watch");
+        } catch (error) {
+            return false;
+        }
+    })();
+    if (WATCH) document.documentElement.classList.add("plx-watch");
+    //: Mirror the run into this tab once its card is up; the session it was done for.
+    let wanting = WATCH;
+    let watchedFor = null;
 
     //: Whether text is typed (a probe turns it off to read lines at once).
     let typing = true;
@@ -1790,6 +1810,26 @@ window.PlexoraAgentPanel = (function () {
         render(session);
     }
 
+    /** A tab opened to watch: mirror the run on its card into it, once. */
+    async function ensureWatch() {
+        const session = current;
+        if (!wanting || !session || session.done || session.pending || !session.control || watchedFor === session.id) return;
+        watchedFor = session.id;
+        const viewId = await bridgeId();
+        if (!viewId || current !== session || session.done) { watchedFor = null; return; }
+        if (!WATCH) wanting = false;
+        if (session.collapsed) expand(session);
+        if (!(session.attached && session.viewId === viewId)) await attachViewer(session, true);
+    }
+
+    /** In a frame: the page around it is told the view is up and how each image of the run stands. */
+    function tellAround() {
+        if (!WATCH) return;
+        const dataset = current && current.datasetProgress;
+        window.parent.postMessage({ type: "plexora:watch", project: datasource(), card: Boolean(current), done: Boolean(current && current.done),
+            images: (dataset && dataset.images) || null }, window.location.origin);
+    }
+
     /** The first open limit question, or nothing. Answered here or by the
      *  agent (`limit_answered`); both close it. */
     function showLimit(session) {
@@ -2281,6 +2321,8 @@ window.PlexoraAgentPanel = (function () {
         if (session.done && payload.event !== "finished" && payload.event !== "report") return;
         handler(session, payload);
         if (!session.done) render(session);
+        ensureWatch();
+        tellAround();
     }
 
     /** This tab's viewer session id, once the bridge has one: it registers
@@ -2438,6 +2480,7 @@ window.PlexoraAgentPanel = (function () {
     const boot = () => {
         syncLaunchChip();
         reattachRunning();
+        if (WATCH) Promise.resolve(window.__plexoraReady).then(tellAround, tellAround);
     };
     try {
         if (document.readyState === "loading" && typeof document.addEventListener === "function") {
@@ -2496,6 +2539,12 @@ window.PlexoraAgentPanel = (function () {
             } : null,
         } : null),
         syncLaunchChip,
+        /** Show the run on this image in this tab, now or once its card is up. */
+        watch() {
+            wanting = true;
+            watchedFor = null;
+            ensureWatch();
+        },
         /** `{typing: false}` shows every line at once (a probe reads them). */
         configure(options = {}) {
             if (options.typing !== undefined) typing = Boolean(options.typing);

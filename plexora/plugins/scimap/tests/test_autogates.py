@@ -27,7 +27,7 @@ def _paid(monkeypatch, credits=12, by_value=()):
     runs = []
     monkeypatch.setattr(autogates, "_on_images", lambda session, per: {
         "credits": credits, "by_value": list(by_value), "runs": [{"project": p, "markers": m} for p, m in per.items()]})
-    monkeypatch.setattr(autogates, "_look", lambda call, session, way: runs.append(way) or {"credits": 7.0, "why": None})
+    monkeypatch.setattr(autogates, "_look", lambda call, session, way, on_look=None: runs.append(way) or {"credits": 7.0, "why": None})
     return runs
 
 
@@ -339,7 +339,7 @@ def test_a_doubted_gate_brings_the_clusters_in_by_itself(world, monkeypatch):  #
     assert autogates.doubted(world.id, said["cell_id"]) == []
 
 
-def test_the_page_is_told_what_was_found_and_what_comes_next(world):  # noqa: F811
+def test_the_page_is_told_what_was_found_and_what_comes_next(world, monkeypatch):  # noqa: F811
     from plexora.plugins.scimap.server import narration
 
     checked = agentsteps.analyze(world.id, "quality", {}, confirm=True, by=BY)["cell_id"]
@@ -350,6 +350,9 @@ def test_the_page_is_told_what_was_found_and_what_comes_next(world):  # noqa: F8
     assert narration.between(world.id, checked) == "First, I'll check the quality of the cells."
     assert "cells are flagged" in narration.between(world.id, gated, checked)
     line = narration.between(world.id, typed, gated)
+    monkeypatch.setattr("plexora.plugins.scimap.server.notebooks.summary",
+                        lambda *a, **k: {"flagged": 0, "n_cells": 100})
+    assert narration.between(world.id, gated, checked).startswith("Quality looks good: every cell stays.")
     assert "CD3" in line and line.endswith("Next, I'll name the cells by those gates: T cells and B cells.")
 
 

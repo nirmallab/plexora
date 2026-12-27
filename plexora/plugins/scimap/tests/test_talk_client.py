@@ -86,3 +86,16 @@ const note={event:"note",text:"Next, I'll run it."}, step={event:"step",cell_id:
 const open=[{event:"anchor",after:"a",turn:1},{event:"user_message",text:"q"}];
 say(go([...open,note,step]));say(go([...open,{event:"text",text:"I'll look"},note,step]));""")
     assert "say" in said[0] and "say" not in said[1] and "text" in said[1]
+
+
+def test_gating_on_the_images_is_watched_while_it_goes_on():
+    first, moved, done, ended, placed, after = run("""
+const go=(E)=>T.reduce(T.blank(),E.map((e,i)=>({seq:i+1,...e}))).turns[0].items.filter(i=>i.kind==="live").map(i=>[i.open,i.projects]);
+const live=(stage,projects)=>({event:"live",cell_id:"b",stage,projects,turn:1}), step={event:"step",cell_id:"b",stage:"started",turn:1};
+const open=[{event:"anchor",after:"a",turn:1},{event:"user_message",text:"q"},step,live("started",["one"])];
+const shown=(E)=>T.placed(T.reduce(T.blank(),E.map((e,i)=>({seq:i+1,...e}))),["a","b"]).some(p=>p.kind==="live");
+say(go(open));say(go([...open,live("started",["one","two"])]));say(go([...open,live("done",[])]));
+say(go([...open,{event:"turn_finished"}]));say(shown(open));say(shown([...open,live("done",[])]));""")
+    assert first == [[True, ["one"]]] and moved == [[True, ["one", "two"]]]
+    assert done == ended == [[False, ["one"]]]
+    assert placed and not after

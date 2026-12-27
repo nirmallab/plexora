@@ -637,7 +637,7 @@ def assistant_specs(Base, common):
         data = _data(inp)
         who = getattr(getattr(call, "session", None), "conversation", None) or {}
         return autogates.gate(data["notebook_id"], data["markers"], data.get("method"), again=bool(data.get("again")),
-                              after=data.get("after"), by=author(call, "result"), on_step=_heard(call), call=call,
+                              after=data.get("after"), by=author(call, "result"), on_step=_heard(call), on_look=who.get("on_look"), call=call,
                               credits_left=who.get("credits_left"), clean=not data.get("skip_quality"))
 
     def panel(call, inp):

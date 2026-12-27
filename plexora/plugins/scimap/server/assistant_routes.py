@@ -146,7 +146,7 @@ def _conversation(chat, given) -> str:
 
 
 #: What an event tells the page. Usage and the model's own bookkeeping stay out: the ring reads the balance.
-SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "step", "note",
+SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "step", "note", "live",
          "approval_requested", "approval_decided", "error", "paused", "stopped", "limit", "decided", "checklist",
          "done", "turn_finished", "control", "cites")
 

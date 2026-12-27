@@ -43,7 +43,10 @@ def test_the_images_set_the_gates_for_the_price_that_was_said(scene):
     way = autogates.route(notebook, ["CD3", "CD8"])
     assert way["method"] == "images" and way["credits"] == 50, way
     assert autogates.request(notebook, {"markers": ["CD3", "CD8"]}) == {"markers": ["CD3", "CD8"], "credits": 50}
-    said = autogates.gate(notebook, ["CD3", "CD8"], by=BY)
+    looks = []
+    said = autogates.gate(notebook, ["CD3", "CD8"], by=BY, on_look=lambda *told: looks.append(told))
+    # The page is told which image to show, and when there is nothing more to watch.
+    assert [look[1:] for look in (looks[0], looks[-1])] == [("started", ["gsynth"]), ("done", [])], looks
     assert (said["status"], said["set_on"], said.get("why_not_images")) == ("done", "the images", None), str(said)
     assert [g["gate"] for g in said["gates"]] == ["set on the image"] * 2 and said["credits"] <= 50
     assert fake.runs["run_1"]["feature"] == "gating" and fake.runs["run_1"]["units"] == 2

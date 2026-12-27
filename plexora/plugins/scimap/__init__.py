@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261226_intel11"
+VERSION = "20261226_intel12"
 
 
 def _blueprint():
@@ -166,6 +166,7 @@ PLUGIN = Plugin(
         # The message box and the conversation between the steps, the questions the notebook asks and their map,
         # and the settings of a SCIMAP Pro function run as a step.
         "scimapTalk.js",
+        "scimapLive.js",
         "scimapAssistant.js",
         "scimapQuestions.js",
         "scimapFunction.js",

@@ -1619,7 +1619,7 @@ window.ScimapWorkspace = (function () {
 
         signature(cell) {
             const job = cell.job || {};
-            return JSON.stringify([cell.state, cell.collapsed, cell.run && cell.run.run_id, cell.run && cell.run.status,
+            return JSON.stringify([cell.state, cell.live || null, cell.collapsed, cell.run && cell.run.run_id, cell.run && cell.run.status,
                 cell.stale, job.status, job.stage, job.ahead, cell.chips, cell.choices,
                 // Compare groups' Confirm: the strip goes and Run comes on without a reload.
                 cell.confirm ? cell.confirm.text || true : null,
@@ -2678,7 +2678,10 @@ window.ScimapWorkspace = (function () {
             // The ROI sheet, when open, opens again on the way back.
             if (window.ScimapRegions) window.ScimapRegions.keepSheet(this);
             // Any trip but gating's own (openViewer sets it again after this): its card is not this trip's.
-            try { window.sessionStorage.removeItem(GATING_KEY); } catch (err) { /* nothing was kept */ }
+            try {
+                window.sessionStorage.removeItem(GATING_KEY);
+                window.sessionStorage.removeItem("plexora:scimap-live");
+            } catch (err) { /* nothing was kept */ }
             try {
                 window.sessionStorage.setItem(RETURN_KEY, JSON.stringify({
                     notebook_id: this.notebookId, href: window.location.pathname,

@@ -165,6 +165,14 @@ window.ScimapAssistant = (function () {
             const steps = !first && said.events.some((e) => e.event === "step" || e.event === "decided");
             const was = this.running;
             this.fresh = !first;    // what comes from here on arrives while it is watched
+            // A page opened on work under way (back from the viewer, say) goes along with it.
+            if (first && said.running && !this.running) {
+                this.sticky = true;
+                this.chasing = true;
+                const at = (((this.talk.turns[this.talk.turns.length - 1] || {}).at) || 0) * 1000;
+                // Its clock goes on from when it was asked (the server's clock can be off: then from now).
+                if (Date.now() - at > 0 && Date.now() - at < 864e5) this.since = at;
+            }
             this.setRunning(said.running);
             if (steps) this.readSteps();
             if (JSON.stringify(this.shape()) !== before) this.paintEntries();
@@ -193,9 +201,20 @@ window.ScimapAssistant = (function () {
         finished() {
             this.readCredits();
             this.readSteps();
-            // Its last figures are still being drawn: the answer under them stays in view until they are.
+            // Its last figures are still being drawn: the answer under them stays in view until they are, which takes a
+            // busy computer longer.
             clearTimeout(this.chase);
-            this.chase = setTimeout(() => { this.chasing = false; this.letGo(true); }, 6000);
+            const since = Date.now();
+            let calm = since;
+            const rest = () => {
+                if (this.gone || this.running) return;
+                const now = Date.now();
+                if (this.gliding) calm = now;
+                if (now - since < 30000 && (now - since < 6000 || now - calm < 2000)) { this.chase = setTimeout(rest, 500); return; }
+                this.chasing = false;
+                this.letGo(true);
+            };
+            this.chase = setTimeout(rest, 500);
             if (window.ScimapQuestions && this.ws.questions) this.ws.questions.changed();
             if (this.queued) {
                 const next = this.queued;
@@ -339,7 +358,8 @@ window.ScimapAssistant = (function () {
             // A step it added is about to run: never the open settings of a step someone has still to run.
             const turn = this.running && this.lastTurn();
             const next = turn && turn.doing && this.cell(turn.doing);
-            if (next && next.state === "idle" && next.by && next.by.kind === "assistant") next.state = "queued";
+            const live = turn && turn.items.some((i) => i.kind === "live" && i.open && i.cell === turn.doing);
+            if (next && next.state === "idle" && next.by && next.by.kind === "assistant") Object.assign(next, live ? { state: "running", live: true } : { state: "queued" });
             this.plan = new Map();
             if (!hidden()) {
                 Talk.placed(this.talk, ids).forEach((p) => {
@@ -382,6 +402,7 @@ window.ScimapAssistant = (function () {
             (this.plan.get(id) || []).forEach((p) => {
                 const said = this.entry(p);
                 if (said) anchor = this.put(p.key, said.sig, said.draw, anchor);
+                if (said && anchor.smLive) anchor.smLive.show(p.item.projects);
             });
             return anchor;
         }
@@ -402,7 +423,9 @@ window.ScimapAssistant = (function () {
 
         done() {
             for (const [key, held] of this.nodes) {
-                if (!this.used.has(key)) { held.node.remove(); this.nodes.delete(key); }
+                if (this.used.has(key)) continue;
+                if (held.node.smLive) held.node.smLive.close(); else held.node.remove();
+                this.nodes.delete(key);
             }
             if (this.chip) this.paintChip();
         }
@@ -451,6 +474,8 @@ window.ScimapAssistant = (function () {
                 return { sig: JSON.stringify([item.live ? "live" : item.text, this.citeKey(item)]),
                     draw: () => h("div.sm-as-text", { "aria-live": item.live ? "polite" : null }, this.prose(item)) };
             }
+            // One view for as long as it goes on: drawing it again would load the viewer again.
+            if (p.kind === "live") return this.running ? { sig: "live", draw: () => window.ScimapLive.view(this.ws, item) } : null;
             if (p.kind === "say") return { sig: item.text, draw: () => h("p.sm-as-say", null, item.text) };
             if (p.kind === "used") {
                 const cells = item.cells.filter((id) => this.cell(id));
@@ -609,6 +634,12 @@ window.ScimapAssistant = (function () {
         keepInView() {
             const main = this.ws.main;
             if (!main || !this.chasing) return;
+            // The height that is held hides that what is in it got shorter: looked at now and then too.
+            if (!this.minding) this.minding = setInterval(() => {
+                if (!this.gone && this.chasing) { this.keepInView(); return; }
+                clearInterval(this.minding);
+                this.minding = 0;
+            }, 400);
             this.hold();
             if (!this.sticky || this.gliding) return;
             this.gliding = true;
@@ -616,7 +647,10 @@ window.ScimapAssistant = (function () {
             let was = performance.now();
             let pace = 0;
             const step = (now) => {
-                const gap = main.scrollHeight - main.clientHeight - main.scrollTop;
+                // To the end of what is there, not of the height held under it.
+                const last = this.floor && visible(this.ws.column);
+                const spare = last ? Math.max(0, this.ws.column.getBoundingClientRect().bottom - this.under - last.getBoundingClientRect().bottom) : 0;
+                const gap = main.scrollHeight - main.clientHeight - main.scrollTop - spare;
                 if (this.gone || !this.sticky || !this.chasing || gap < 1) { this.gliding = false; return; }
                 // A plot being drawn can hold a frame for long: the glide goes on from where it was, not ahead.
                 const dt = Math.min(34, Math.max(1, now - was));
@@ -637,14 +671,15 @@ window.ScimapAssistant = (function () {
             const last = visible(column);
             if (!last) return;
             const own = last.getBoundingClientRect().bottom - column.getBoundingClientRect().top;
-            if (!this.floor) this.under = Math.max(0, column.offsetHeight - own);
+            if (!this.floor) this.under = parseFloat(window.getComputedStyle(column).paddingBottom) || 0;
             const needs = Math.ceil(own + this.under);
             if (needs >= (this.floor || 0)) {
                 this.floor = needs;
                 column.style.minHeight = needs + "px";
                 clearTimeout(this.easing);
                 this.easing = 0;
-            } else if (!this.easing) this.easing = setTimeout(() => this.letGo(), 1500);
+                this.releasing = false;
+            } else if (!this.easing && !this.releasing) this.easing = setTimeout(() => this.letGo(), this.running ? 4000 : 1500);
         }
 
         /** `node`, a step drawn again, moves from `height` to the height it needs, which changes while its plots are
@@ -686,15 +721,20 @@ window.ScimapAssistant = (function () {
             clearTimeout(this.easing);
             this.easing = 0;
             if (!column || !this.floor) return;
+            const turn = {};
+            this.releasing = turn;
             const step = () => {
-                if (this.gone || this.easing || !this.floor) return;
+                // What arrives meanwhile takes the height over again (hold).
+                if (this.gone || this.releasing !== turn || !this.floor) return;
                 const last = visible(column);
                 const needs = Math.ceil(last.getBoundingClientRect().bottom - column.getBoundingClientRect().top + this.under);
                 if (this.floor - needs > 1) {
-                    this.floor = Math.max(needs, this.floor - Math.max(1, (this.floor - needs) * 0.12));
+                    this.floor = Math.max(needs, this.floor - Math.min(40, Math.max(1, (this.floor - needs) * 0.12)));
                     column.style.minHeight = this.floor + "px";
                     requestAnimationFrame(step);
-                } else if (all) {
+                } else {
+                    this.releasing = false;
+                    if (!all) return;
                     this.floor = 0;
                     column.style.minHeight = "";
                 }

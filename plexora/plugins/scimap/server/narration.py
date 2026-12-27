@@ -97,9 +97,11 @@ def _found(notebook_id, document, cell, ahead) -> str:
     if tool == "quality":
         flagged, of = body.get("flagged"), body.get("n_cells") or body.get("total")
         if isinstance(flagged, int) and of:
+            if not flagged:
+                return "Quality looks good: every cell stays."
             looks = "Quality looks good: only " if flagged < _FINE * of else ""
             stay = "" if (ahead or {}).get("tool") == "subset" else " None is a clear failure, so every cell stays."
-            return f"{looks}{flagged:,} of {of:,} cells are flagged.{stay if flagged else ''}"
+            return f"{looks}{flagged:,} of {of:,} cells are flagged.{stay}"
     if tool == "celltypes":
         rows = (agentsteps.main_table(body) or {}).get("rows") or []
         named = [f"{r[2]:.0f}% are {_lower(r[0])}" if r[2] >= 1 else f"under 1% are {_lower(r[0])}"

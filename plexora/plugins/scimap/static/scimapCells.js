@@ -2786,6 +2786,8 @@ window.ScimapCells = (function () {
         // Advanced, the footer; a finished step: head, result, footer. A running step: its progress line, then the
         // footer with Stop and the primary saying "Running…", where Run was pressed.
         if (cell.state === "running") {
+            // Its images are being gated right under it (scimapLive.js): that view says how far it is.
+            if (cell.live) return section;
             const said = regateLine(cell, ctx);
             if (said) section.append(said);
             section.append(progress(cell, ctx), runningBar(cell, ctx));

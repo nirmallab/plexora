@@ -117,6 +117,14 @@ window.ScimapTalk = (function () {
             turn.last = e.cell_id;
             turn.doing = e.stage === "started" ? e.cell_id : null;
             break;
+        case "live": {
+            // Gates being set on the images: watched under the step for as long as it goes on.
+            const open = [...turn.items].reverse().find((i) => i.kind === "live" && i.cell === e.cell_id && i.open);
+            if (e.stage !== "started") { if (open) open.open = false; }
+            else if (open) open.projects = e.projects || [];
+            else add({ kind: "live", cell: e.cell_id, projects: e.projects || [], open: true });
+            break;
+        }
         case "approval_requested":
             add({ kind: "approval", approval: e.approval_id, tool: e.tool, purpose: e.purpose || "", args: e.arguments || {}, status: "pending" });
             break;
@@ -147,7 +155,7 @@ window.ScimapTalk = (function () {
         }
         case "turn_finished":
             turn.doing = null;
-            turn.items.forEach((i) => { if (i.live) i.live = false; });
+            turn.items.forEach((i) => { if (i.live) i.live = false; if (i.kind === "live") i.open = false; });
             if (turn.state === "running") turn.state = "done";
             break;
         default:
@@ -171,6 +179,7 @@ window.ScimapTalk = (function () {
             turn.items.forEach((item) => {
                 if (item.after && have.has(item.after)) at = item.after;
                 if (item.kind === "work" && !workWords(item)) return;
+                if (item.kind === "live" && !item.open) return;
                 push(item.kind, item, item.id);
             });
             // What it adds still running: a step stands after everything said before it, so nothing follows here.
