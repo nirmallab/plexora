@@ -92,6 +92,9 @@ def natural(values):
     values = list(values)
     if set(ZONE_REST) <= {v for v in values if isinstance(v, str)}:
         return natural([v for v in values if v not in ZONE_REST]) + [v for rest in ZONE_REST for v in values if v == rest]
+    if any(isinstance(v, str) and v == BELOW_PURITY for v in values):  # the cells in no patch, after the patches
+        rest = [v for v in values if v == BELOW_PURITY]
+        return natural([v for v in values if v != BELOW_PURITY]) + rest
     ranks = word_ranks([_ROW_NOTE.sub("", str(v)) for v in values])
     if ranks:
         return sorted(values, key=lambda v: ranks[_ROW_NOTE.sub("", str(v))])
@@ -3001,9 +3004,72 @@ def polarization_axes(path, label) -> dict:
 BELOW_PURITY = "non-significant"
 
 
+def aggregates_patches(path, label, work, eff) -> dict | None:
+    """What Cell aggregates counted, as SCIMAP Pro stored it: a record per cell type (its cells, the share in a patch
+    of their own and by chance, its patches and their sizes, tested across the replicates in `{label}_across`), those
+    furthest above chance first; and that difference at the settings around the one chosen (`{label}_settings`). None
+    from a SCIMAP Pro that only labels the cells."""
+    import numpy as np
+
+    try:
+        table, long = _uns_frame(path, label), _uns_frame(path, f"{label}_chance")
+        sizes = _uns_frame(path, f"{label}_patches")
+    except KeyError:
+        return None
+    said = "signed-rank, each one's difference from chance against 0"
+    tests, across = _tested_across(path, f"{label}_across", work, said)
+    k = (eff or {}).get("kwargs") or {}
+    fixed = [str(n) for n in k.get("fixed") or ()]
+
+    def middle(values):
+        values = np.asarray(values, dtype=float)
+        values = values[np.isfinite(values)]
+        return float(np.median(values)) if len(values) else None
+
+    def tested(rows, key):
+        row = rows.loc[key] if rows is not None and key in rows.index else None
+        if row is None or str(row.get("test", "")) == "insufficient":
+            return {"p_adjusted": None, "n": None}
+        return {"p_adjusted": _finite_num(row.get("pval_adj")), "n": _count(row.get("n")),
+                "beyond": _finite_num(row.get("median"))}
+
+    records = []
+    for kind, rows in table.groupby(table["type"].astype(str), sort=False):
+        if not int(rows["cells"].sum()):
+            continue
+        chance = long[long["type"].astype(str) == kind]
+        mine = sizes[sizes["type"].astype(str) == kind]
+        largest = mine.loc[mine["cells"].idxmax()] if len(mine) else None
+        scored = chance["beyond"].dropna()
+        records.append({"key": kind, "cells": int(rows["cells"].sum()), "in_patch": int(rows["inPatch"].sum()),
+                        "patches": int(rows["patches"].sum()), "median": middle(mine["cells"]),
+                        "largest": int(largest["cells"]) if largest is not None else 0,
+                        "largest_in": str(largest["image"]) if largest is not None else None,
+                        "images": int((rows["cells"] > 0).sum()), "images_with": int((rows["patches"] > 0).sum()),
+                        "scored": int(len(scored)), "above": int((scored > 0).sum()),
+                        "share": middle(rows["share"]), "expected": middle(chance["expected"]),
+                        "beyond": middle(scored), "mean": float(scored.mean()) if len(scored) else None,
+                        "held": kind in fixed, **tested(tests, kind)})
+    records.sort(key=lambda r: (r["beyond"] is None, -(r["beyond"] or 0), -(r["mean"] or 0)))
+    settings = {}
+    try:
+        wide = _uns_frame(path, f"{label}_settings")
+        at, _ = _tested_across(path, f"{label}_settings_across", work, said)
+        for (kind, radius, purity), rows in wide.groupby([wide["type"].astype(str), "radius", "purity"], sort=True):
+            if kind not in fixed:
+                one = {"beyond": middle(rows["beyond"]), **tested(at, f"{kind}::{radius:g}::{purity:g}")}
+                settings.setdefault(kind, []).append(
+                    [float(radius), float(purity), _num(one["beyond"], 5), _num(one["p_adjusted"], 6)])
+    except KeyError:
+        pass
+    return {"types": records, "across": across, "settings": settings, "fixed": fixed,
+            "least": int(k.get("minPatch") or 1), "purity": k.get("purity"), "radius": _finite_num(k.get("radius"))}
+
+
 def aggregates_summary(path, label, work, eff):
-    """Cell aggregates: cells in each aggregate per image (SCIMAP Pro's counts, `pl.barplot`), with each
-    image's share; the cells below the purity threshold as their own row. Nothing is tested."""
+    """Cell aggregates: each cell type's cells in a patch of their own, image by image, beside the share chance gives,
+    and its patches (`aggregates_patches`). From an older SCIMAP Pro, the cells in each aggregate per image, and
+    nothing tested."""
     from plexora.plugins.scimap.server import headlines
 
     table = counts_by_image(path, label, work)
@@ -3019,13 +3085,64 @@ def aggregates_summary(path, label, work, eff):
                 rows.append([image, "below purity" if k == BELOW_PURITY else k, n,
                              _num(100 * n / total, 2) if total else None])
     k = (eff or {}).get("kwargs") or {}
+    found = aggregates_patches(path, label, work, eff)
     made = headlines.aggregates(per_image, purity=k.get("purity"), reach=_reach(eff, work), below=BELOW_PURITY,
-                                column=((eff or {}).get("inputs") or {}).get("source"),
+                                column=((eff or {}).get("inputs") or {}).get("source"), found=found,
                                 sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
     columns = [{"key": "image", "label": "Image"}, {"key": "aggregate", "label": "Aggregate of"},
                {"key": "cells", "label": "Cells", "num": True}, {"key": "share", "label": "% of the image", "num": True}]
-    return {**made, "images": list(per_image), "kinds": [k for k in kinds if k != BELOW_PURITY],
-            "table": {"columns": columns, "rows": rows}}
+    out = {**made, "images": list(per_image), "kinds": [k for k in kinds if k != BELOW_PURITY]}
+    if found:
+        columns, rows = _patch_table(path, label)
+        params = _uns_dict(path, f"{label}_params")
+        out.update(patches=found, experimental_unit=interaction_unit(params, found["across"]))
+    return {**out, "table": {"columns": columns, "rows": rows}}
+
+
+def _patch_table(path, label) -> tuple:
+    """One row per image and cell type: its cells, the share of them in a patch and by chance, and its patches."""
+    table, chance = _uns_frame(path, label), _uns_frame(path, f"{label}_chance")
+    table = table.assign(expected=chance["expected"].to_numpy(), beyond=chance["beyond"].to_numpy())
+    columns = [{"key": "image", "label": "Image"}, {"key": "type", "label": "Cell type"},
+               {"key": "cells", "label": "Cells", "num": True},
+               {"key": "share", "label": "% in a patch", "num": True},
+               {"key": "expected", "label": "% by chance", "num": True},
+               {"key": "beyond", "label": "Points above chance", "num": True},
+               {"key": "patches", "label": "Patches", "num": True},
+               {"key": "median", "label": "Cells in the median patch", "num": True},
+               {"key": "largest", "label": "Cells in the largest", "num": True}]
+    try:
+        density = _uns_frame(path, f"{label}_density_samples")
+        columns.insert(7, {"key": "density", "label": "Patches per mm²", "num": True})
+    except KeyError:
+        density = None
+    order = {name: i for i, name in enumerate(natural(set(table["image"].astype(str))))}
+    rows = []
+    for r in sorted(table[table["cells"] > 0].to_dict("records"), key=lambda r: order[str(r["image"])]):
+        row = [str(r["image"]), str(r["type"]), int(r["cells"])]
+        row += [None if _finite_num(r[c]) is None else _num(100 * float(r[c]), 2) for c in ("share", "expected", "beyond")]
+        row.append(int(r["patches"]))
+        if density is not None:
+            row.append(_num(density.loc[row[0], row[1]], 3) if row[0] in density.index else None)
+        rows.append(row + [_num(r["median"], 1), int(r["largest"]) or None])
+    return columns, rows
+
+
+def patches_held(path, label) -> dict:
+    """What a Cell aggregates step's views open with: its cell types, those furthest above chance first (`types`), the
+    ones that can be compared with it (`scored`), and how many have a patch (`formed`)."""
+    out = {"types": [], "scored": [], "formed": 0}
+    try:
+        long, sizes = _uns_frame(path, f"{label}_chance"), _uns_frame(path, f"{label}_patches")
+    except KeyError:
+        return out
+    beyond = long.assign(type=long["type"].astype(str)).groupby("type", sort=False)["beyond"]
+    order = beyond.median().to_frame("median").assign(mean=beyond.mean()).sort_values(
+        ["median", "mean"], ascending=False, kind="stable")
+    out["types"] = [str(t) for t in order.index]
+    out["scored"] = [str(t) for t in order.index[order["median"].notna()]]
+    out["formed"] = int(sizes["type"].astype(str).nunique())
+    return out
 
 
 def hotspots_shared(path, label, work, eff) -> dict | None:

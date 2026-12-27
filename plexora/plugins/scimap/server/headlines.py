@@ -1280,10 +1280,10 @@ def polarization_measured(rows, *, shared=()) -> dict:
 
 
 def aggregates(per_image, *, purity=None, reach="", below="non-significant", sample_word="image",
-               column=None) -> dict:
-    """Cell aggregates: the share of cells in a patch one cell type fills at `purity`, the types holding most,
-    and the range by image. Nothing is tested: the other cells are below the purity threshold, stored as
-    `below`. `per_image`: `{image: {aggregate: cells}}`."""
+               column=None, found=None) -> dict:
+    """Cell aggregates: the share of cells in a patch one cell type fills at `purity`, the types holding most, the
+    range by image, and (`found`, `results.aggregates_patches`) which types gather in patches more than by chance. The
+    other cells are below the purity threshold, stored as `below`. `per_image`: `{image: {aggregate: cells}}`."""
     totals, inside, by_type = [], [], {}
     for counts in per_image.values():
         total = sum(counts.values())
@@ -1308,12 +1308,72 @@ def aggregates(per_image, *, purity=None, reach="", below="non-significant", sam
         return {"headline": {"strong": "No cell's neighborhood is filled by one cell type",
                              "rest": f"{at}. A lower purity finds broader patches."},
                 "contract": contract, "notes": notes}
+    if found:
+        return _patches(found, contract, within, sample_word, column)
     top = sorted(by_type.items(), key=lambda kv: -kv[1])[:3]
     strong = f"{_share(n_in / n_cells)} of cells are in a patch of one cell type"
     rest = ": " + _and([f"{feature_name(k, column)} ({_share(v / n_cells)})" for k, v in top])
     if len(inside) > 1:
         rest += f"; {_share(min(inside))} to {_share(max(inside))} by {sample_word}"
     return {"headline": {"strong": strong, "rest": rest + "."}, "contract": contract, "notes": notes}
+
+
+def _patches(found, contract, within, sample_word, column) -> dict:
+    """The headline of patches counted and compared with chance: the types that gather more than it gives."""
+    across, name = found.get("across"), lambda r: feature_name(r["key"], column)
+    scored = [r for r in found["types"] if r.get("beyond") is not None]
+    read = bool(across and across.get("can_reach_alpha"))
+    # A median of 0 is not gathering, however small its p: a few samples with patches put it there.
+    passing = [r for r in scored if read and r.get("p_adjusted") is not None and r["p_adjusted"] < ALPHA
+               and r["beyond"] > 0]
+    contract.update(p_read=read, across_images=across, fixed=found["fixed"], gathers=[r["key"] for r in passing],
+                    beyond={r["key"]: r["beyond"] for r in scored})
+    notes = [{"text": _patch_said(found, within), "kind": "caveat"},
+             {"text": f"Chance: the {sample_word}'s cell types laid out at random over its own cells"
+                      + (f", {_and([feature_name(f, column) for f in found['fixed']])} held in place."
+                         if found["fixed"] else ". Types kept out of a structure, such as tumor nests, are crowded into "
+                         "the rest and form patches for that alone: set Held in place to leave that out."),
+              "kind": "caveat"}]
+    if not across:
+        notes.append({"text": f"Against chance is one value per {sample_word}; a test needs 3 or more.", "kind": "caveat"})
+    elif not read:
+        notes.append({"text": f"With {across['n']} {plural(across['n'], across['unit'])} the test cannot reach "
+                              f"p < {ALPHA:g}: this describes them.", "kind": "caveat"})
+    if not scored:
+        return {"headline": {"strong": f"No {sample_word} holds enough cells of a type to compare its patches with "
+                                       "chance", "rest": "."}, "contract": contract, "notes": notes}
+    lead = (passing or scored)[0]
+    of = f"{_points(lead['beyond'])} points more of its cells are in a patch than by chance"
+    if passing:
+        over = f"across {lead['n']} {plural(lead['n'], across['unit'])} (adjusted p {p_text(lead['p_adjusted'])})"
+        if len(passing) == 1:
+            strong, rest = f"{_capital(name(lead))} gathers in patches more than by chance", f": a median {of} {over}."
+        else:
+            strong = (_capital(_and([name(r) for r in passing])) if len(passing) < 4 else
+                      f"{len(passing)} of {len(scored)} cell types") + " gather in patches more than by chance"
+            rest = f": {name(lead)} the most, a median {of} {over}."
+    elif read:
+        strong = "No sign that a cell type gathers in patches more than by chance"
+        rest = f" across {across['n']} {plural(across['n'], across['unit'])}."
+    else:
+        strong = f"{_capital(name(lead))} is furthest above chance"
+        rest = f": {of}" + (f", the median of {count(lead['scored'], sample_word)}." if lead["scored"] > 1 else ".")
+        if lead["beyond"] <= 0:
+            strong, rest = "No cell type is in patches more than by chance", "."
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
+
+
+def _points(share) -> str:
+    """A share's difference in points of a hundred: "9.0", "13"."""
+    size = 100 * float(share)
+    return f"{size:.0f}" if abs(size) >= 9.95 else f"{size:.1f}"
+
+
+def _patch_said(found, within) -> str:
+    """What counts as a patch at these settings."""
+    least = found["least"]
+    many = f"{least} or more neighboring cells, each" if least > 1 else "neighboring cells, each"
+    return f"A patch: {many} with a neighborhood{within} that is at least {found['purity']:g}% one cell type."
 
 
 def hotspot_rank(rows) -> list:

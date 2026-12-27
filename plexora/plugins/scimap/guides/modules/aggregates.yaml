@@ -1,17 +1,18 @@
 id: aggregates
 tool: aggregates
 title: Find patches of one cell type
-summary: Patches where one {identity} fills most of each {unit}'s neighborhood, written as a column.
+summary: Patches where one {identity} fills most of each {unit}'s neighborhood, and whether that is more than chance.
 done_when: {cell: {tool: aggregates, is: result}}
 intro:
   what: >-
     Labels each {unit} with the {identity} that fills most of its neighborhood, when one does: tumor
     nests, lymphoid aggregates and other patches of one kind.
   why: >-
-    It gives a region label to count {units} in or compare, with no clustering. It thresholds a share
-    and tests nothing.
+    It counts and measures the structures one type forms, and says whether the type gathers more than its
+    numbers explain. The patches are a column later steps can read.
   how: >-
-    Choose the labels, the purity and the radius, then press Run. See the patches on the tissue.
+    Choose the labels, what is held in place, the purity and the radius, then press Run. Read Samples, then see
+    the patches on the tissue.
 steps:
   - id: add
     title: Where does one type fill the neighborhood?
@@ -22,22 +23,25 @@ steps:
         purity share, the {unit} is labeled with it.
       how: Open **Advanced analysis** at the end of the tool list, then press **Cell aggregates** to add the step.
       more: >-
-        The other {units} are stored as 'non-significant': below the purity threshold, not a test result.
+        A common type fills neighborhoods by its numbers alone. So the share of its {units} in patches is compared
+        with chance: the types laid out at random over the same {units}.
     complete: {when: {cell: {tool: aggregates, is: present}}, on: click}
     bind: {cell: {tool: aggregates, pick: new}}
     advance: auto
     docs:
       - {label: "sp.spatialAggregate reference", url: "https://pro.scimap.xyz/api/sp/spatialAggregate/"}
   - id: purity
-    title: Purity and radius
+    title: What counts as a patch
     target: {anchor: cell.field, cell: "@add", field: purity}
     text:
       how: |-
         - **Purity**: the share of the neighborhood one type must fill. 60 gives broad patches, 90 only dense cores.
         - **Radius**: how far each {unit}'s neighborhood reaches, in {coord_unit}; the smallest patch it can find.
+        - **Smallest patch**: the {units} a patch must have.
+        - **Held in place**: a type the others stay out of, such as tumor cells, so that being crowded into the rest does not count as gathering.
       more: >-
-        Coarse labels work best: fine ones split each neighborhood and few {units} pass. Quote both
-        numbers with any patch.
+        Coarse labels work best: fine ones split each neighborhood and few {units} pass. Name groups gives several
+        types one name. Quote the purity and the radius with any patch.
     advance: manual
   - id: run
     title: Find the patches
@@ -48,6 +52,14 @@ steps:
       outdated: The labels changed since this ran. Run it again for the current ones.
     complete: {when: {cell: {ref: "@add", is: result}}, on: click}
     advance: auto
+  - id: samples
+    title: More than chance?
+    target: {anchor: cell.figure, cell: "@add", panel: samples}
+    text:
+      look: >-
+        Each dot is one patient or {sample}: how many more of a type's {units} are in a patch than chance gives.
+        **Other settings** says whether that holds at other purities and radii, **Patch sizes** how large they are.
+    advance: manual
   - id: tissue
     title: See the patches
     target: {anchor: cell.figure, cell: "@add", panel: tissue}
@@ -61,6 +73,6 @@ steps:
     target: {anchor: cell.next, cell: "@add"}
     text:
       next: >-
-        {Unit} composition can count the {units} of each patch per {sample}; Compare groups can compare
-        those shares between conditions.
+        Compare groups reads the patches, and the patches against chance, between groups of patients. {Unit}
+        composition split by this column says who is inside.
     advance: manual

@@ -487,6 +487,7 @@ def _category_meta(path, column, cats, codes, work=None) -> dict:
             "counts": [int(v) for v in counts], "missing": int(missing.sum()), "n": int(codes.size),
             **({"title": "Hotspots", "missingLabel": "Not hot" if palette.is_shared_map(cats) else "Neither"} if palette.is_hot_map(cats) else {}),
             **({"title": "Zone"} if set(results.ZONE_REST) <= set(cats) else {}),
+            **({"title": "Patches", "says": {palette.NO_PATCH: palette.NO_PATCH_SAID}} if palette.NO_PATCH in cats else {}),
             **({"names": [named.get(str(c)) for c in cats]} if named else {})}
 
 

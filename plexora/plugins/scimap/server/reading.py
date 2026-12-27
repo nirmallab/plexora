@@ -1938,9 +1938,100 @@ def _polarization(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [unit], could)
 
 
+def _patch_facts(tool_id, view_id, body, opts, entry, w):
+    """The facts of a Cell aggregates view once its patches are counted and compared with chance."""
+    from plexora.plugins.scimap.server import headlines
+
+    found, name = body["patches"], _labels_namer(tool_id, body)
+    types, across = {r["key"]: r for r in found["types"]}, found.get("across") or {}
+    scored = [r for r in found["types"] if r.get("beyond") is not None]
+    read = bool(across.get("can_reach_alpha"))
+    pick = types.get(str((opts or {}).get("feature") or "")) or (scored[0] if scored else None)
+    held = found["fixed"]
+
+    def above(r):
+        p = f" (adjusted p {headlines.p_text(r['p_adjusted'])})" if read and r.get("p_adjusted") is not None else ""
+        return f"{headlines._points(r['beyond'])} points above chance{p}"  # noqa: SLF001
+
+    facts, caveats, could = [], [], None
+    rows = [r for r in _table_rows(body) if r.get("type") is not None]
+    if view_id in ("tissue", "overlay"):
+        image = _image_of(opts, entry)
+        mine = sorted([r for r in rows if str(r["image"]) == str(image) and r.get("patches")],
+                      key=lambda r: -(r.get("largest") or 0))
+        for r in mine[:2]:
+            facts.append(_fact(f"{_cap(name(r['type']))}: {headlines.count(r['patches'], 'patch', 'patches')} in {image}, "
+                               f"the largest {headlines.count(r['largest'], w['unit'])}.", image=image, group=r["type"]))
+        if image and not mine:
+            facts.append(_fact(f"No patch in {image} at these settings.", image=image))
+        caveats.append(_fact("One image, read by eye. Samples says whether a type gathers more than by chance."))
+    elif view_id == "against" and pick:
+        facts.append(_fact(f"{_int(pick['above'])} of {_int(pick['scored'])} {w['sample']}s are above the line.",
+                           tip="More of the type's cells are in a patch than chance gives."))
+        caveats.append(_fact(f"The further right, the more of these cells the {w['sample']} has. Only the height above "
+                             "the line is about how they stand."))
+    elif view_id == "byimage":
+        value = str((opts or {}).get("patch_value") or "share")
+        shown = [r for r in found["types"] if r.get("share") is not None]
+        if value == "beyond" and scored:
+            facts.append(_fact(f"{_cap(name(scored[0]['key']))} is furthest above chance: a median "
+                               f"{headlines._points(scored[0]['beyond'])} points."))  # noqa: SLF001
+        elif value == "patches" and shown:
+            top = max(shown, key=lambda r: r["patches"])
+            facts.append(_fact(f"{_cap(name(top['key']))} forms the most patches: {_int(top['patches'])} in "
+                               f"{_int(top['images_with'])} of {_int(top['images'])} {w['sample']}s."))
+        elif shown:
+            top = max(shown, key=lambda r: r["share"])
+            facts.append(_fact(f"{_cap(name(top['key']))} has the most of its cells in a patch: a median "
+                               f"{_pct(100 * top['share'])}."))
+        if value != "beyond":
+            caveats.append(_fact("A common type fills neighborhoods by its numbers alone; Above chance takes that out."))
+        if any(r["scored"] < r["images"] for r in found["types"]):
+            caveats.append(_fact("Gray: too few cells of the type in that image to say."))
+    elif view_id == "patches":
+        formed = [r for r in found["types"] if r["patches"]]
+        if formed:
+            top = max(formed, key=lambda r: r["largest"])
+            facts.append(_fact(f"The largest patch is of {name(top['key'])}, in {top['largest_in']}: "
+                               f"{headlines.count(top['largest'], w['unit'])}.", image=top["largest_in"], group=top["key"]))
+            facts.append(_fact("Most patches are small: the median holds " + _and(
+                [f"{_int(r['median'])} ({name(r['key'])})" for r in sorted(formed, key=lambda r: -r["patches"])[:2]])
+                + f" {w['units']}."))
+        caveats.append(_fact(f"Patches under {_int(found['least'])} {w['units']} are left out (Smallest patch)."))
+    elif view_id == "settings" and pick:
+        rows = [r for r in found["settings"].get(pick["key"]) or [] if r[2] is not None]
+        if rows and read:
+            n = sum(1 for r in rows if r[2] > 0 and r[3] is not None and r[3] < headlines.ALPHA)
+            facts.append(_fact(f"{_cap(name(pick['key']))} is above chance at {n} of {len(rows)} settings.",
+                               tip=across.get("test")))
+        low = [r for r in rows if r[2] <= 0]
+        if low:
+            facts.append(_fact(f"From {min(r[1] for r in low):g}% purity the median {w['sample']} can be at chance: few "
+                               "places are that pure."))
+        caveats.append(_fact("Choose the purity and radius before looking at the result, and quote both."))
+    elif scored:
+        for r in scored[:2]:
+            facts.append(_fact(f"{_cap(name(r['key']))}: {above(r)}.", tip=across.get("test")))
+        if across and not read:
+            caveats.append(_fact(f"With {across['n']} {across['unit']}s the test cannot reach p below 0.05: this "
+                                 "describes."))
+    if view_id in ("samples", "against", "settings"):
+        caveats.append(_fact(f"{_and([_cap(name(f)) for f in held])} held in place when chance was worked out." if held
+                             else "Types kept out of one structure, such as tumor nests, form patches for that alone; "
+                                  "Held in place leaves that out."))
+        lead = pick if view_id != "samples" else (scored[0] if scored else None)
+        if lead and read and (lead.get("p_adjusted") or 1) < headlines.ALPHA and lead["beyond"] > 0:
+            could = _could(f"{_cap(name(lead['key']))} may form structures of its own; the markers and the "
+                           "image say what they are.", group=lead["key"])
+    return facts, caveats, could
+
+
 def _aggregates(tool_id, view_id, body, opts, entry, mode):
-    """Cell aggregates: the share of cells in patches, the types that form most, and that nothing is tested."""
+    """Cell aggregates: the share of cells in patches, the types that form most, and whether that is more than chance
+    (`_patch_facts`)."""
     w = _words(mode)
+    if body.get("patches"):
+        return _fit(*_patch_facts(tool_id, view_id, body, opts, entry, w))
     contract = body.get("contract") or {}
     types = contract.get("types") or {}
     facts = []

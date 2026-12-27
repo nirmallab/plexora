@@ -1,8 +1,88 @@
 # How to read this: the Cell aggregates views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and
 # `next` describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
 family: aggregates
-line: 'Could mean: patches of one type are structures such as nests or aggregates. A purity threshold, not a test; each {sample} is described on its own.'
+line: 'Could mean: a type above chance across {sample}s forms structures of its own, such as nests or lymphoid aggregates. How much of a type is in patches follows, first, how many of the {units} there are.'
 views:
+  samples:
+    question: Which types gather in patches more than their numbers explain, in most patients?
+    note:
+      observed: Each dot = one patient (or {sample}), the share of a type's {units} in a patch of their own minus the
+        share chance gives, in points; the large point is the median with its 95% interval. The dashed line is chance.
+      hypothesis: Dots on the right of the line, in most patients, are what the test finds.
+    patterns:
+    - see: The median well to the right.
+      may_mean: The type stands together in most patients.
+      or: The type is kept out of one structure, such as tumor nests, and crowded into the rest. Run again with that
+        structure held in place to tell.
+    - see: The median on the line, a few dots far to the right.
+      may_mean: A few patients have the structure; most do not.
+      or: Few {units} of the type; look at the {sample}s behind it.
+    cannot_conclude: That a type spreads itself out where its row is left of the line; patches are rare at random, and
+      that alone puts a median just below it. Nor what a patch is; a lymphoid aggregate is not yet a tertiary lymphoid
+      structure, which needs its follicle, T cell zone and vessels.
+    mistakes: Counting two images of one patient twice; Count each sets what counts once.
+    next: Other settings to see if it holds; Compare groups on the patches, against chance.
+  against:
+    question: Is a large share in patches more than a lot of {units}?
+    note:
+      observed: Each dot = one {sample}. Across is the share of the type's {units} chance would put in a patch, up is the
+        share that is. On the dashed line the two are the same.
+      hypothesis: The height above the line is about how the {units} stand; the distance along it is how many there are.
+    patterns:
+    - see: Dots far apart along the line, none far from it.
+      may_mean: The {sample}s differ in how many of the {units} they hold.
+      or: A radius or purity at which any crowd counts.
+    - see: One group of {sample}s higher above the line.
+      may_mean: Their {units} gather more.
+      or: A few {sample}s lead the group; Compare groups tests it.
+    cannot_conclude: A difference between groups; Compare groups tests that.
+    mistakes: Reading the {sample} with the largest share as the one that gathers most.
+    next: Samples for the test across them.
+  byimage:
+    question: Which {sample}s have patches of which type?
+    note:
+      observed: Each square = one type in one {sample}; its share in a patch, the points above chance, or the number of
+        patches (Show). Gray squares have too few {units} of the type to say.
+      hypothesis: A type dark in one group of {sample}s and pale in another is worth a test.
+    patterns:
+    - see: One type dark in every {sample}.
+      may_mean: It makes up large areas, as tumor does.
+      or: It is simply common; Show Above chance.
+    - see: A few dark squares in a pale row.
+      may_mean: A structure those {sample}s have.
+      or: They hold more of the type.
+    cannot_conclude: A difference between groups; Compare groups tests that.
+    mistakes: Comparing the number of patches between {sample}s of different size; the table has patches per mm².
+    next: Tissue map of a {sample} with a dark square.
+  patches:
+    question: How large are the patches?
+    note:
+      observed: Each dot = one patch, the {units} in it, on a log scale; the line is the median. The number of patches is
+        beside each type.
+      hypothesis: A few large patches and many small ones of a type may be different things.
+    patterns:
+    - see: Many patches near the smallest size, a few far to the right.
+      may_mean: Small groups, and a few real structures.
+      or: The smallest patch is set low; raise it to keep the structures.
+    cannot_conclude: How large a whole structure is when the image cuts it off.
+    mistakes: Reading many patches of one {sample} as many patients.
+    next: Tissue map of the {sample} with the largest patch (on hover).
+  settings:
+    question: Does the answer hold at other purities and radii?
+    note:
+      observed: Each line = one radius, the thick one this step's; across is the purity, up the points more in a patch
+        than by chance, the median over patients (or {sample}s). 0 is chance.
+      hypothesis: A type above 0 at most settings does not rest on the ones chosen.
+    patterns:
+    - see: Highest at a low purity, falling to 0 at a high one.
+      may_mean: The type gathers in mixed company; pure cores are rare.
+      or: Every line falls; few places are 80% one type.
+    - see: Above 0 at one setting only.
+      may_mean: Little that holds.
+      or: Structures of one size only.
+    cannot_conclude: Which setting is right.
+    mistakes: Reporting the best setting as if it had been chosen beforehand.
+    next: Set them from the biology, and say what the others showed.
   overlay:
     question: Do the patches sit on real clusters of cells in the image?
     note:
@@ -31,16 +111,16 @@ views:
     - see: One type colors nearly the whole tissue.
       may_mean: That type is most of the tissue.
       or: 'A purity too low: any majority wins its own neighborhood.'
-    cannot_conclude: That a patch is more than chance; nothing is tested.
+    cannot_conclude: That a patch is more than chance; Samples tests that, over the {sample}s.
     mistakes: Reading 'non-significant' as a test result; it means below the purity threshold.
     next: Raise the purity for dense cores; {Unit} composition by the aggregate column.
   table:
-    question: How many {units} of each {sample} are in each kind of patch?
+    question: How much of each type is in patches in each {sample}, and how many patches are there?
     patterns:
     - see: Patches of one type in one {sample} only.
       may_mean: A structure that {sample} has.
       or: That {sample} holds far more of the type, or a different region of tissue.
     cannot_conclude: A difference between conditions; that needs Compare groups on many {sample}s.
     mistakes: Comparing runs made at different purities or radii.
-    next: Compare groups on the aggregate column's shares between conditions.
-look_next: 'Count the patches per {sample} and compare them between conditions with Compare groups; quote the purity and the radius.'
+    next: Compare groups on the shares, and on the shares against chance.
+look_next: 'Compare groups reads the share in patches, that against chance, patches per mm² and their size between groups of patients; quote the purity and the radius.'

@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("scimappro")
 
-from plexora.plugins.scimap.server import adapter, figures, resultpairs, results, tools, views
+from plexora.plugins.scimap.server import adapter, figures, install, resultpairs, results, tools, views
 
 IMAGES = [f"{arm}{i}" for arm in ("ctrl", "trt") for i in range(5)]
 #: One spatial step per tool: SCIMAP Pro's call, its arguments, the value that was planted higher in the treated
@@ -30,6 +30,9 @@ STEPS = {
                   "m", "m", "trend with distance"),
     "svg": ("sp.spatiallyVariableFeatures", {"radius": 60}, "m", "m", "Moran's I"),
 }
+if install.has_param("sp.spatialAggregate", "minPatch"):      # after SCIMAP Pro 0.1.47: the crowd at the tumor's edge
+    STEPS["aggregates"] = ("sp.spatialAggregate", {"phenotype": "ct", "radius": 60, "purity": 50, "minPatch": 10},
+                           "T cell", "T cell", "points more in trt vs ctrl")
 
 
 @pytest.fixture(scope="module")
@@ -92,7 +95,7 @@ def test_every_spatial_step_is_offered(world):
     if roles is not None:
         assert {f"{tool}_1" for tool in STEPS} <= set(tools.columns_for("result", roles, work))
     # markers: its numbers need real clusters, so test_markers_across.py compares them
-    assert set(STEPS) | {"distance", "interaction", "polarization", "markers"} == set(resultpairs.COMPARED)
+    assert set(STEPS) | {"aggregates", "distance", "interaction", "polarization", "markers"} == set(resultpairs.COMPARED)
 
 
 @pytest.mark.parametrize("tool", list(STEPS))

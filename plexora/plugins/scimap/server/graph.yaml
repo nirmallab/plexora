@@ -660,7 +660,7 @@ tools:
     not_for: []
 
   aggregates:
-    calls: [sp.spatialAggregate, pp.micronCoordinates]
+    calls: [sp.spatialAggregate, tl.summarizeSamples, pp.micronCoordinates]
     needs:
       - id: labels
         if: {role: labels}
@@ -672,12 +672,14 @@ tools:
     waives:
       "coords:X_centroid": the positions are passed from the working record
       "coords:Y_centroid": the positions are passed from the working record
-      "obs:imageid": the image column is passed from the working record
+      "obs:imageid": the image column, and the replicate column of the test across images, are passed by name
     next:
-      - {tool: composition, why: How many cells each aggregate holds, per image.}
+      - {tool: compare, why: "Whether groups of patients differ, each patient counted once."}
+      - {tool: composition, why: Who is inside each kind of patch.}
     alternatives:
-      - {tool: hotspots, why: Where a cell type or a marker is concentrated, with a p-value per cell.}
+      - {tool: hotspots, why: "Where a cell type or a marker is denser than elsewhere in its image, whether or not it fills the place."}
       - {tool: neighborhoods, why: Recurring mixes of cell kinds rather than patches of one.}
+      - {tool: boundary, why: The edge of a region and who stands there.}
     not_for: []
 
   hotspots:
@@ -899,7 +901,8 @@ functions:
           pl.spatialCooccurrence, pl.spatialDistance, pl.spatialScatterPlot, pl.umap, pl.violin, pl.voronoi,
           pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment,
           pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore, pl.boundary,
-          pl.foldChange, pl.spatialPolarization, pl.leaveOneOut, pl.spatialHotspots]
+          pl.foldChange, pl.spatialPolarization, pl.leaveOneOut, pl.spatialHotspots,
+          pl.spatialAggregate]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,

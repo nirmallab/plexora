@@ -63,7 +63,7 @@ CARDS = {
     "proximity": {"diagram": "proximity", "group": "Spatial",
                   "line": "Where several cell types meet, and whether more than by chance."},
     "aggregates": {"diagram": "aggregates", "group": "Spatial",
-                   "line": "Nests and aggregates where one cell type dominates."},
+                   "line": "Patches one cell type fills, and whether more than by chance."},
     "hotspots": {"diagram": "hotspots", "group": "Spatial",
                  "line": "Where cell types or markers are concentrated, each and together."},
     "gradients": {"diagram": "gradients", "group": "Spatial",
@@ -203,6 +203,10 @@ USE_HELP = "Automatic: the latest Batch correction, else the marker values (neve
 LAYER_HELP = "Automatic: Prepare's log layer, else raw (logged), else X."
 #: The radii a Proximity score is compared with chance at, as multiples of the one chosen.
 RADII_AROUND = (0.5, 1.0, 1.5, 2.0)
+#: The settings Cell aggregates is compared with chance at, around the ones chosen: points of purity, times the radius.
+PURITIES_AROUND, PATCH_RADII = (-20, -10, 0, 10, 20), (2 / 3, 1.0, 1.5)
+#: The random layouts chance is averaged over in each image: enough beside how much images differ, at half the time.
+PATCH_LAYOUTS = 50
 UNIT_HELP = "Choose the patient when one has several images: each is counted once."
 LABELS_HELP = "Automatic: the labels the spatial steps read, else the latest."
 SHARE_HELP = "Share of each label per sample."
@@ -672,14 +676,29 @@ TOOLS = {
     "aggregates": {
         "name": "Cell aggregates", "icon": "clump", "call": "sp.spatialAggregate", "produces": "aggregates",
         "summary": "Patches where one cell type fills most of each cell's neighborhood, such as tumor nests or "
-                   "lymphoid aggregates. Writes a column to group by; no test.",
+                   "lymphoid aggregates: how many, how large, and whether more than by chance.",
         "fields": [_f("source", "Cell labels", "column", None, role="labels",
-                      help="Coarse labels work best: fine ones split each neighborhood, and few cells pass."),
+                      help="Coarse labels work best: fine ones split each neighborhood, and few cells pass. "
+                           "Name groups can give several types one name."),
+                   _f("fixed", "Held in place", "categories", None, of="source", optional=True, noun="cell types",
+                      placeholder="None", takes=("sp.spatialAggregate", "fixed"), short="held",
+                      help="The cell types the others stay out of, such as tumor cells. Cells kept out of them are "
+                           "crowded into the rest and form patches for that alone; holding them in place keeps that "
+                           "out of the comparison with chance."),
                    _f("purity", "Purity", "number", 60, min=1, max=100, step=5, unit="%",
                       help="The share of a cell's neighborhood one cell type must fill. Lower finds broad "
                            "patches, higher only dense cores."),
                    _f("radius", "Radius", "number", 30, min=1, max=1000, step=1, unit="px",
                       help="How far around each cell its neighborhood reaches: the smallest patch it can find."),
+                   # `quiet`: said in the result's name only when it is not the default.
+                   _f("min_patch", "Smallest patch", "number", 10, min=1, max=100000, step=1, unit="cells",
+                      short="min", quiet=True,
+                      takes=("sp.spatialAggregate", "minPatch"),
+                      help="Cells a patch must have. Smaller groups are left out."),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      group="advanced", takes=("sp.spatialAggregate", "fixed"),
+                      help="What counts once when the patches are tested against chance across the images. Choose the "
+                           "patient when one has several."),
                    _f("label", "Result name", "label", None)],
     },
     "hotspots": {
@@ -2017,10 +2036,11 @@ def _is_number(text) -> bool:
 
 def number_columns(work) -> list:
     """The number columns of the working file a Statistics step can read as a measure (a score per cell): never
-    the positions."""
+    the positions, nor the number of the patch a cell is in (Cell aggregates)."""
     work = work or {}
     skip = {work.get("x_column") or "X_centroid", work.get("y_column") or "Y_centroid", "X_centroid",
             "Y_centroid", units.X_UM, units.Y_UM, work.get("image_column") or "imageid"}
+    skip |= {f"{c['name']}_patch" for c in work.get("columns") or [] if c.get("kind") == "category"}
     return [c["name"] for c in work.get("columns") or [] if c.get("kind") == "number" and c["name"] not in skip]
 
 
@@ -2200,7 +2220,9 @@ def _shows(field, p, fields, work) -> bool:
     if field.get("show_if_chance"):
         # Against chance or as measured: only for a distance that holds both.
         chosen = p.get(field["show_if_chance"])
-        held = [str(k) for k in (work or {}).get("uns") or [] if str(k).endswith(f"{resultpairs.CHANCE}_samples")]
+        ending = f"{resultpairs.CHANCE}_samples"
+        held = [k for k in map(str, (work or {}).get("uns") or [])
+                if k.endswith(ending) and resultpairs.has_chance(work, k[:-len(ending)])]
         if not (resultpairs.has_chance(work, chosen) if chosen else held):
             return False
     if field.get("show_if_several") and len(several(p)) < 2:
@@ -2250,7 +2272,8 @@ def _field_word(field, value, advanced) -> str:
     if kind in ("categories", "markers", "columns"):
         if not value:
             return ""
-        return _list_word(value if isinstance(value, (list, tuple)) else [value], field.get("counted"))
+        return (field.get("short") or "") + _list_word(value if isinstance(value, (list, tuple)) else [value],
+                                                       field.get("counted"))
     if kind == "representation":
         # A corrected input names the result (`leiden_r0p6_harmony_imageid`); the marker values add nothing,
         # so a step that never used a correction keeps its name.
@@ -2361,7 +2384,7 @@ def setting_name(tool_id, params, work=None, source=None, inputs=None) -> str:
             continue
         if not _shows(f, p, fields, work):
             continue
-        words[f["name"]] = _field_word(f, p.get(f["name"]), f.get("group") == "advanced")
+        words[f["name"]] = _field_word(f, p.get(f["name"]), f.get("group") == "advanced" or f.get("quiet"))
     # A choice that only decides which fields show (Map: a cell type or a marker) is said by the field it shows.
     for name in list(words):
         revealed = [f["name"] for f in fields if name in (f.get("show_if") or {})]
@@ -3813,6 +3836,29 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             raise ValueError("Purity is a percentage between 1 and 100.")
         kwargs = {"phenotype": source, "purity": purity, "graphMethod": "radius",
                   "radius": float(p.get("radius", 30)), "imageId": space, "label": label, **xy}
+        if install_has("sp.spatialAggregate", "fixed"):
+            fixed = _values_of(source, p.get("fixed"), work, "a cell type")
+            least = int(round(float(p.get("min_patch", 10))))
+            if least < 1:
+                raise ValueError("The smallest patch is a number of cells, 1 or more.")
+            kwargs.update({"fixed": fixed} if fixed else {}, minPatch=least, nPerms=PATCH_LAYOUTS,
+                          purities=sorted({min(95, max(5, purity + d)) for d in PURITIES_AROUND} | {purity}),
+                          radii=[round(f * kwargs["radius"], 2) for f in PATCH_RADII])
+            found = units.scale(document, work)
+            scale = 1.0 if found.get("convert") else found.get("microns_per_unit")
+            if scale:  # patches per mm² of tissue
+                kwargs["micronsPerUnit"] = float(scale)
+            display = {"chance": True}
+            if len((work or {}).get("images") or []) >= ACROSS_MIN:
+                replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+                for part, across in ((resultpairs.CHANCE, f"{label}_across"),
+                                     ("_settings", f"{label}_settings_across")):
+                    after.append({"key": "tl.summarizeSamples", "label": across, "unit": part == resultpairs.CHANCE,
+                                  "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                                  "kwargs": {"values": f"{label}{part}", "nullValue": 0.0, "replicateBy": replicate,
+                                             "label": across, "recompute": True}})
+                inputs["replicate"] = replicate
+                across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "hotspots":
         kwargs, made, inputs, display = _hotspots(p, work, source, label, space, xy, inputs)
         before += made
@@ -4032,7 +4078,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             display["splits"] = ([grouping] if grouping else []) + [g for g in groupings if g != grouping]
             if folded:
                 # Cells per mm² stays per image; the enrichment is SCIMAP Pro's table under its own name.
-                kwargs = _roi_enrichment(split, source, image, p.get("min_cells", 10), folded)
+                from plexora.plugins.scimap.server.results import BELOW_PURITY
+
+                kwargs = _roi_enrichment(split, source, image, p.get("min_cells", 10), folded,
+                                         [v for v in _category_info(work).get(split, ()) if v == BELOW_PURITY])
         if tool_id == "expression":
             markers = _markers(p.get("markers"), work)
             if markers is not None:
@@ -4333,12 +4382,12 @@ def _replicate(p, roles, work, image):
     return chosen or image
 
 
-def _roi_enrichment(roi, source, image, min_cells, label) -> dict:
+def _roi_enrichment(roi, source, image, min_cells, label, outside=()) -> dict:
     """`sp.roiEnrichment`'s arguments: each value of `roi` against the rest of its image, image by image, for
     the kinds of `source`. Cell types by ROI's call, and Cell composition's split by ROIs, neighborhoods or
-    aggregates."""
+    aggregates. `outside`: more values that are no place of their own, such as the cells in no patch."""
     return {"roi": roi, "feature": source, "imageId": image, "perImage": True,
-            "exclude": ["Outside", "No regions"], "minCells": int(min_cells or 10), "label": label}
+            "exclude": ["Outside", "No regions", *outside], "minCells": int(min_cells or 10), "label": label}
 
 
 def _pseudobulk(p, roles, work, document, image, roi, target, reference, label, call, inputs):
@@ -5984,7 +6033,11 @@ def chips(tool_id, eff, work, ran=None) -> list:
         else:
             out.append("Measured only")
     elif tool_id == "aggregates":
-        out += [f"From {k.get('phenotype')}", f"Purity {k.get('purity')}%", _radius_chip(k, work), "No test"]
+        out += [f"From {k.get('phenotype')}", f"Purity {k.get('purity')}%", _radius_chip(k, work)]
+        if int(k.get("minPatch") or 1) > 1:
+            out.append(f"At least {k['minPatch']} cells")
+        out.append(("Against chance" + (f", {', '.join(k['fixed'])} held in place" if k.get("fixed") else ""))
+                   if k.get("purities") else "No test")
     elif tool_id == "hotspots":
         marker = (eff.get("inputs") or {}).get("marker")
         values, shown = k.get("values") or (), eff.get("display") or {}

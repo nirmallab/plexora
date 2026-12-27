@@ -335,12 +335,12 @@ def picked_digest(notebook_id) -> str | None:
 
 
 #: Cell aggregates' name for a cell in no patch (SCIMAP Pro's word: its place is too mixed).
-NO_PATCH = "non-significant"
+NO_PATCH, NO_PATCH_SAID = "non-significant", "In no patch"
 #: Proximity score's names for a cell of the zone that is of no chosen type, and for one outside it.
 ZONE_REST = {"other type": "#7C8798", "outside": "#D5DAE1"}
 
 
-def _kin(cats, columns, held) -> dict | None:
+def kin(cats, columns, held) -> dict | None:
     """The colours of a column of patches (Cell aggregates) or of a zone's cells (Proximity score): each in the colour
     its cell type already has, the cells in no patch or outside the zone a quiet grey. None for any other column, or
     when no column holds those types."""
@@ -374,7 +374,7 @@ def settle(notebook_id, columns) -> dict:
         value = dict(value or {})
         # A column of patches after the cell types it takes its colours from.
         for name, (cats, proposed) in sorted(wanted.items(), key=lambda w: NO_PATCH in w[1][0] or "outside" in w[1][0]):
-            value[name] = extend(value.get(name) or {}, cats, _kin(cats, columns, value) or proposed)
+            value[name] = extend(value.get(name) or {}, cats, kin(cats, columns, value) or proposed)
         return value
 
     if wanted and notebook_id:

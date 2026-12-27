@@ -280,11 +280,15 @@ def test_aggregates_run_writes_a_column_the_tissue_map_and_table_read(world, tis
     assert "Tumor" in next(c for c in work["columns"] if c["name"] == "aggregates_p60_r30")["categories"]
     body = results.summarize("aggregates", eff, tissue, work)
     said = _all(body)
-    assert "of cells are in a patch of one cell type" in said and "within 30 px is at least 60% one cell type" in said
     assert {r[0] for r in body["table"]["rows"]} == {"img0", "img1", "img2"}
-    assert body["unit"]["text"] == "3 images, 2,700 cells – describes these images."
     c = views.context("aggregates", eff, work)
-    assert views.primary("aggregates", c).id == "tissue"
+    if install.has_param("sp.spatialAggregate", "fixed"):  # after 0.1.47: against chance (test_aggregates_chance.py)
+        assert "Tumor is furthest above chance" in said and "With 3 images the test cannot reach p < 0.05" in said
+        assert views.primary("aggregates", c).id == "samples"
+    else:
+        assert "of cells are in a patch of one cell type" in said and "within 30 px is at least 60% one cell type" in said
+        assert body["unit"]["text"] == "3 images, 2,700 cells – describes these images."
+        assert views.primary("aggregates", c).id == "tissue"
     assert figures.draw("aggregates", eff, tissue, work, "tissue")["scatter"]["color"] == "aggregates_p60_r30"
     facts = reading.in_result("aggregates", "tissue", body, mode="imaging")
     assert facts and not reading.jargon_in(facts)

@@ -48,6 +48,20 @@ VALUES = {
                           "value": "Log2 zone against chance", "zero": "chance", "unit": "times",
                           "effect": "share the same spots, against chance, {0} as much", "one": "Cell types",
                           "many": "sets"},
+    "aggregates": {"title": "Difference in the share of each type's cells in a patch",
+                   "axis": "Difference in share of its cells", "ends": ("less", "more"),
+                   "value": "Share of its cells in a patch", "unit": "points", "one": "Cell type",
+                   "many": "cell types"},
+    "aggregates_chance": {"title": "Difference in how much each type gathers in patches, against chance",
+                          "axis": "Difference in share, chance taken off", "ends": ("less", "more"),
+                          "value": "Share in a patch, above chance", "zero": "chance", "unit": "points",
+                          "one": "Cell type", "many": "cell types"},
+    "aggregates_density": {"title": "Difference in patches per mm²", "axis": "Difference in patches per mm²",
+                           "ends": ("fewer", "more"), "value": "Patches per mm²", "unit": "patches per mm²",
+                           "one": "Cell type", "many": "cell types"},
+    "aggregates_size": {"title": "Difference in the size of patches", "axis": "Difference in cells per patch",
+                        "ends": ("smaller", "larger"), "value": "Cells in the median patch",
+                        "unit": "cells in the median patch", "one": "Cell type", "many": "cell types"},
     "gradients": {"title": "Difference in the trend with distance", "axis": "Difference in trend (Spearman rho)",
                   "ends": ("falls more with distance", "rises more with distance"),
                   "value": "Trend with distance (Spearman rho)", "zero": "no trend", "said": "trend with distance",
@@ -69,13 +83,16 @@ VALUES = {
 MANY = frozenset({"svg", "markers"})
 #: Results a step keeps beside its own, each with a per-image table: `{tool: {suffix: what it is called}}`.
 BEYOND = "_overlap"
+#: The suffix of a distance result measured against its label shuffles (`sp.spatialDistance` with shuffles), and of
+#: the share in patches with chance taken off (`sp.spatialAggregate`).
+CHANCE = "_chance"
 PARTS = {"hotspots": {"_together": "shared hotspots", BEYOND: "shared, against chance"},
-         "proximity": {BEYOND: "the zone, against chance"}}
+         "proximity": {BEYOND: "the zone, against chance"},
+         "aggregates": {CHANCE: "in patches, against chance", "_density": "patches per mm²",
+                        "_size": "size of patches"}}
 #: The steps whose stored result the Statistics tools read (cell density is computed by the comparison itself).
 COMPARED = frozenset({*WORDS, *VALUES} - {"density", "boundary_edge",
                                           *(f"{t}{part}" for t, parts in PARTS.items() for part in parts)})
-#: The suffix of a distance result measured against its label shuffles (`sp.spatialDistance` with shuffles).
-CHANCE = "_chance"
 #: The suffix of a Boundaries result's second table: each cell type at one region's edge (`sp.boundaryAnalysis(focus=)`).
 #: It is offered beside the first as a result of its own.
 EDGE = "_edge"
@@ -160,7 +177,10 @@ def is_paired(pairs) -> bool:
 
 
 def has_chance(work, result) -> bool:
-    return f"{result}{CHANCE}_samples" in {str(k) for k in (work or {}).get("uns") or []}
+    """Whether a distance result also holds its distances against chance: one step, read either way. The patches of
+    Cell aggregates against chance are a result of their own (`PARTS`)."""
+    held = {str(k) for k in (work or {}).get("uns") or []}
+    return f"{result}{CHANCE}_samples" in held and f"{result}_patches" not in held
 
 
 def name(feature, pairs) -> str:

@@ -74,6 +74,8 @@ FIELD_ARGS = {
                      "values": None, "graphMethod": None, "radius": "radius", "imageId": None, "label": "label",
                      "xCoordinate": None, "yCoordinate": None},
     "aggregates": {"phenotype": "source", "purity": "purity", "graphMethod": None, "radius": "radius",
+                   "minPatch": "min_patch", "fixed": "fixed", "nPerms": None, "purities": None, "radii": None,
+                   "micronsPerUnit": None,
                    "label": "label", "xCoordinate": None, "yCoordinate": None},
     "hotspots": {"feature": "what", "values": "celltype", "layer": None, "method": None, "graphMethod": None,
                  "radius": "radius", "alpha": "alpha", "label": "label", "xCoordinate": None, "yCoordinate": None,

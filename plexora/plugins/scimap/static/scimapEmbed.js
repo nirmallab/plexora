@@ -165,7 +165,7 @@ window.ScimapEmbed = (function () {
         const list = h("div.sm-emb-legend-list", { role: "listbox", "aria-multiselectable": "true", "aria-label": "Groups shown" });
         codes.forEach((code) => {
             // A colour of the page's own may name its cells without a value (`missingLabel`: "No gate").
-            const name = code === MISSING ? meta.missingLabel || "No value" : meta.categories[code];
+            const name = code === MISSING ? meta.missingLabel || "No value" : (meta.says || {})[meta.categories[code]] || meta.categories[code];
             const all = code === MISSING ? meta.missing : (meta.counts ? meta.counts[code] : 0);
             const inSel = sel ? sel.counts[code === MISSING ? meta.categories.length : code] || 0 : 0;
             const count = sel ? inSel : all;
@@ -4656,7 +4656,7 @@ window.ScimapEmbed = (function () {
             if (meta.kind === "category") {
                 const code = values[i];
                 const missing = code === MISSING || code >= meta.categories.length;
-                return { column: meta.title || meta.column, text: missing ? meta.missingLabel || "No value" : meta.categories[code],
+                return { column: meta.title || meta.column, text: missing ? meta.missingLabel || "No value" : (meta.says || {})[meta.categories[code]] || meta.categories[code],
                          swatch: missing ? null : meta.colors[code], detail: null };
             }
             const layer = this.state.layer && this.state.column === (this.scatter && this.scatter.color) ? this.state.layer : null;

@@ -337,7 +337,7 @@ def test_plan_4_2_every_scimappro_function_is_classified_once(registry):
     from plexora.plugins.scimap.server import install
 
     unoffered = {k for keys in (raw.get("not_offered") or {}).values() for k in keys}
-    newer = set(seen) - set(registry) - (set() if install.has_function(HOT_FIGURE) else {HOT_FIGURE})
+    newer = set(seen) - set(registry) - {k for k in NEW_FIGURES if not install.has_function(k)}
     assert set(registry) <= set(seen) and newer <= unoffered, (sorted(set(registry) - set(seen)), sorted(newer))
     assert len(registry) == _expected()  # WP29 added pp.micronCoordinates; WP32 sp/pl.domainEnrichment, tl.groupDistinctness; WP33 tl.cellDensity; tl.subsetTree; tl.nameClusters; pp.detectBatchEffect; pp.cycleRetention
     for key, tool_id in (raw.get("steps") or {}).items():
@@ -442,7 +442,7 @@ IMAGE_FUNCTIONS = ("im.editMask", "im.exportMask", "im.fineTune", "im.importMask
 
 
 #: Hotspots of several at once, 2026-12-26. Its views are offered only where SCIMAP Pro draws them.
-HOT_FIGURE = "pl.spatialHotspots"
+NEW_FIGURES = ("pl.spatialHotspots", "pl.spatialAggregate")
 
 
 def _expected() -> int:
@@ -452,4 +452,4 @@ def _expected() -> int:
     from plexora.plugins.scimap.server import install
     return (150 - bool(install.feature_one_phenotype()) + bool(install.has_function("io.fetchExampleData"))
             + bool(install.has_function("hl.toPlexora"))
-            + sum(bool(install.has_function(k)) for k in (*IMAGE_FUNCTIONS, HOT_FIGURE)))
+            + sum(bool(install.has_function(k)) for k in (*IMAGE_FUNCTIONS, *NEW_FIGURES)))

@@ -244,6 +244,9 @@ class Ctx:
     at_radii: bool = False
     own_radius: float | None = None
     radii_test: str | None = None
+    #: Cell aggregates: the step's purity, and how many cell types formed a patch.
+    own_purity: float | None = None
+    formed: int = 0
     #: Batch correction: the representations before and after (`{before, after}`, obsm keys) and the batch column.
     reps: dict | None = None
     #: Compare groups and Mixed model on a spatial result: `{tool, chance}` (`resultpairs.describe`), the group the
@@ -329,7 +332,7 @@ _ACROSS = {}
 
 #: The tools with a plot that stands its images group by group ("Group images by").
 BY_IMAGE_GROUPS = ("distance", "interaction", "polarization", "neighborhoods", "boundary", "hotspots", "gradients",
-                   "proximity", "svg")
+                   "proximity", "svg", "aggregates")
 
 
 def _markers_top(work, label):
@@ -507,6 +510,19 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.at_radii = bool(kwargs.get("radii"))
         c.own_radius = float(kwargs["radius"]) if kwargs.get("radius") else None
         c.radii_test = f"{label}_radii_across" if c.significance else None
+    if tool_id == "aggregates" and shown.get("chance") and label and work.get("path"):
+        # Its cell types, furthest above chance first: what the views draw, and open on.
+        from plexora.plugins.scimap.server import results
+
+        held = results.patches_held(work["path"], label)
+        c.features, c.ranked, c.formed = held["scored"], tuple(held["types"]), held["formed"]
+        c.top = next(iter(held["scored"]), None)
+        c.overlap = bool(held["scored"])
+        c.significance = across_test(eff, work) if c.overlap else None
+        k = eff.get("kwargs") or {}
+        c.own_radius, c.own_purity = float(k.get("radius") or 0) or None, k.get("purity")
+        c.at_radii = bool(k.get("purities"))
+        c.radii_test = f"{label}_settings_across" if c.significance else None
     if tool_id == "gradients":
         # The markers it measured (the profile's choices, opened on the one the headline names), the structure,
         # and the cell labels the By cell type view groups by.
@@ -972,6 +988,9 @@ def controls(c: Ctx) -> dict:
                        "label": "Show at most", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
                        "unit": "", "note": "All of them together, then the pairs furthest above chance."
                        } if c.tool == "proximity" else {
+                       "label": "Show at most", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
+                       "unit": "", "note": "Samples: the cell types furthest above chance. Elsewhere: those with the "
+                                           "most cells in patches."} if c.tool == "aggregates" else {
                        "label": "Pairs", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
                        "unit": "", "note": (f"Of {len(c.ranked)} pairs, those furthest from chance: half "
                                             f"{'closer, half farther' if c.tool == 'distance' else 'together, half apart'}"
@@ -1050,6 +1069,9 @@ def controls(c: Ctx) -> dict:
                     "section": "data", "type": "one",
                     "choices": ([*HOT_MAPS] if c.together else []) + (c.features or c.kinds),
                     **({"labels": HOT_MAPS} if c.together else {})},
+        # Cell aggregates By image: what a square holds.
+        "patch_value": {"label": "Show", "section": "statistic", "type": "segment",
+                        "choices": _seg(("share", "In a patch"), ("beyond", "Above chance"), ("patches", "Patches"))},
         "side": {"label": "Show", "section": "statistic", "type": "segment",
                  "choices": _seg(("hot", "Hot"), ("cold", "Cold"))},
         "group": {"label": "Group", "section": "data", "type": "one", "choices": [""] + c.groups,
@@ -1443,13 +1465,23 @@ def _composition(method):
                              horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.source))
 
 
+#: More bars than this cannot be read or named: a split's images are pooled, until some are chosen.
+SPLIT_BARS = 60
+
+
+def _split_apart(c, o) -> bool:
+    """Whether a split keeps each image's bars apart: several images, and few enough bars to read."""
+    values = len(c.categories(c.per if o.get("_of") != "source" else c.source))
+    return c.many and (bool(_clean(o, "images")) or values * len(c.images) <= SPLIT_BARS)
+
+
 def _split_bars(method):
     """Cell composition split by another column: a bar per value of it (an ROI, a neighborhood, a condition),
-    each image's bars kept apart and labelled "Tumour · i0" when there are several."""
+    each image's bars kept apart and labelled "Tumour · i0" when there are several (`_split_apart`)."""
     def kw(c, o):
         from plexora.plugins.scimap.server import install
 
-        apart = c.many
+        apart = _split_apart(c, o)
         out = dict(xAxis=c.per, yAxis=c.source, method=method, groupBy=c.image if apart else None,
                    subsetGroupBy=_clean(o, "images") if apart else None, subsetYAxis=_clean(o, "groups"),
                    orderXAxis=_order(c, c.per), orderYAxis=_order(c, c.source, _clean(o, "groups")),
@@ -1464,7 +1496,7 @@ def _split_where(c, o):
     """Where each kind is across the values of the split column, image by image when there are several."""
     from plexora.plugins.scimap.server import install
 
-    apart = c.many
+    apart = _split_apart(c, {**o, "_of": "source"})
     out = dict(xAxis=c.source, yAxis=c.per, method="percent", groupBy=c.image if apart else None,
                subsetGroupBy=_clean(o, "images") if apart else None, subsetXAxis=_clean(o, "groups"),
                orderXAxis=_order(c, c.source, _clean(o, "groups")), orderYAxis=_order(c, c.per),
@@ -1474,8 +1506,8 @@ def _split_where(c, o):
     return out
 
 
-def _apart(c) -> str:
-    return ", image by image" if c.many else ""
+def _apart(c, o=None) -> str:
+    return "" if not c.many else ", image by image" if _split_apart(c, o or {}) else ", images pooled"
 
 
 # -- Similarity: what is compared, and by what (owner, 2026-12-06) ---------------
@@ -1970,14 +2002,14 @@ CATALOGUE = {
         # Split by another column (owner, 2026-12-05): the same views with its values where the images stand.
         # One id each, so a kept panel opens on the split's own variant.
         View("stacked", "Stacked share", "Share of each kind in each value of the split", "stacked", "barplot",
-             _split_bars("percent"), lambda c, o: f"Share of cells per {c.per_noun}{_apart(c)}",
+             _split_bars("percent"), lambda c, o: f"Share of cells per {c.per_noun}{_apart(c, o)}",
              controls=("images", "groups", "horizontal"), axes={"series": "group"}, when=lambda c: bool(c.per)),
         View("counts", "Counts", "Cells of each kind in each image", "columns", "barplot",
              _composition("absolute"), lambda c, o: "Cells of each kind" + (" per image" if c.many else ""),
              controls=("images", "groups", "horizontal"), axes={"x": "image", "series": "group"},
              when=lambda c: not c.per),
         View("counts", "Counts", "Cells of each kind in each value of the split", "columns", "barplot",
-             _split_bars("absolute"), lambda c, o: f"Cells of each kind per {c.per_noun}{_apart(c)}",
+             _split_bars("absolute"), lambda c, o: f"Cells of each kind per {c.per_noun}{_apart(c, o)}",
              controls=("images", "groups", "horizontal"), axes={"series": "group"}, when=lambda c: bool(c.per)),
         View("where", "Where each kind is", "Which images each kind comes from", "hbars", "barplot",
              lambda c, o: dict(xAxis=c.source, yAxis=c.image, method="percent",
@@ -1987,7 +2019,7 @@ CATALOGUE = {
              "Where each kind of cell is", controls=("groups", "images", "horizontal"),
              axes={"x": "group", "series": "image"}, when=lambda c: c.many and not c.per),
         View("where", "Where each kind is", "Which values of the split each kind comes from", "hbars", "barplot",
-             _split_where, lambda c, o: f"Where each kind of cell is, by {c.per_noun}{_apart(c)}",
+             _split_where, lambda c, o: f"Where each kind of cell is, by {c.per_noun}{_apart(c, {**o, '_of': 'source'})}",
              controls=("groups", "images", "horizontal"), axes={"x": "group"}, when=lambda c: bool(c.per)),
         # Split by ROIs, neighborhoods or aggregates: SCIMAP Pro's sp.roiEnrichment, drawn as Cell types by ROI
         # draws it (pl.volcano kind="bars"; p ranks within an image and is not drawn).
@@ -2632,8 +2664,74 @@ CATALOGUE["proximity"] = (
          _zone_tissue),
     TABLE,
 )
+#: The cell types Cell aggregates' plots open with.
+PATCH_ROWS = 15
+#: What a square of its By image says, in the title.
+PATCH_SAID = {"share": "Share of each type's cells in a patch", "beyond": "How much more is in a patch than by chance",
+              "patches": "Patches"}
+
+
+def _patch_plots(kind):
+    """Whether this step counted its patches and the installed SCIMAP Pro draws `kind` of them."""
+    from plexora.plugins.scimap.server import install
+
+    return lambda c: (bool(c.ranked) and install.has_kind("pl.spatialAggregate", kind)
+                      and {"samples": c.significance is not None, "chance": c.overlap and c.many,
+                           "images": c.many, "sizes": c.formed > 0, "settings": c.overlap and c.at_radii}[kind])
+
+
+def _patch_type(c, o):
+    pick = _clean(o, "feature")
+    return pick if pick in c.features else c.top
+
+
+def _patch_against(c, o):
+    by = image_group(c, o)
+    return dict(kind="chance", label=c.label, names=[_patch_type(c, o)], groupBy=by,
+                color=_custom_colors(c, by) if by else None,
+                **({"imageId": c.image} if c.image and c.image != "imageid" else {}))
+
+
+def _patch_images(c, o):
+    value = o.get("patch_value") if o.get("patch_value") in PATCH_SAID else "share"
+    return dict(kind="images", label=c.label, value=value, top=pair_count(o, PATCH_ROWS), groupBy=image_group(c, o),
+                **({"imageId": c.image} if c.image and c.image != "imageid" else {}))
+
+
 CATALOGUE["aggregates"] = (
-    _map("Each cell colored by the cell type whose patch it is in", lambda c, o: "Aggregates",
+    View("samples", "Samples", "Each type's cells in patches, against chance, in each patient or image", "forest",
+         "spatialAggregate",
+         lambda c, o: dict(kind="samples", label=c.label, significance=c.significance["key"], pVal=P_CUT,
+                           top=pair_count(o, PATCH_ROWS)),
+         lambda c, o: "How much of each type is in patches, against chance, in each "
+                      + ((c.significance or {}).get("unit") or "image"),
+         controls=("pair_count",), defaults={"pair_count": PATCH_ROWS}, when=_patch_plots("samples")),
+    View("against", "Against chance", "One type in each image, beside what chance gives", "scatter", "spatialAggregate",
+         _patch_against,
+         lambda c, o: f"{_said_first(_label_said(c, _patch_type(c, o)))} in patches, in each image, against chance"
+                      + (f", by {image_group(c, o)}" if image_group(c, o) else ""),
+         controls=("feature", "image_group"), quick=("feature", "image_group"),
+         defaults={"feature": lambda c: c.top,
+                   "image_group": lambda c: c.image_groups[0] if c.image_groups else ""}, when=_patch_plots("chance")),
+    View("byimage", "By image", "Each type in each image", "grid", "spatialAggregate", _patch_images,
+         lambda c, o: PATCH_SAID.get(o.get("patch_value"), PATCH_SAID["share"]) + ", in each image"
+                      + (f", by {image_group(c, o)}" if image_group(c, o) else ""),
+         controls=("patch_value", "image_group", "pair_count"), quick=("patch_value", "image_group"),
+         axes={"y": "feature", "x": "image"},
+         defaults={"patch_value": "share", "image_group": lambda c: c.image_groups[0] if c.image_groups else "",
+                   "pair_count": PATCH_ROWS}, when=_patch_plots("images"), kind="squares"),
+    View("patches", "Patch sizes", "How large the patches are", "dots", "spatialAggregate",
+         lambda c, o: dict(kind="sizes", label=c.label, top=pair_count(o, PATCH_ROWS),
+                           color=_custom_colors(c, c.source)),
+         "Patches by size", controls=("pair_count",), defaults={"pair_count": PATCH_ROWS}, when=_patch_plots("sizes")),
+    View("settings", "Other settings", "Whether the answer holds at other purities and radii", "curves",
+         "spatialAggregate",
+         lambda c, o: dict(kind="settings", label=c.label, names=[_patch_type(c, o)], significance=c.radii_test,
+                           pVal=P_CUT),
+         lambda c, o: f"{_said_first(_label_said(c, _patch_type(c, o)))} in patches, against chance, at other settings",
+         controls=("feature",), quick=("feature",), defaults={"feature": lambda c: c.top},
+         when=_patch_plots("settings")),
+    _map("Each cell colored by the cell type whose patch it is in", lambda c, o: "Patches",
          lambda c, o: c.label),
     TABLE,
 )
@@ -3516,7 +3614,7 @@ DEFAULTS = {
     "association": ("effect",),
     "survival": ("forest",),
     "proximity": ("samples", "against", "scores"),
-    "aggregates": ("tissue",),
+    "aggregates": ("samples", "tissue"),
     "hotspots": ("tissue",),
     "gradients": ("trends", "profile"),
     "boundary": ("edge", "meets"),
@@ -3635,6 +3733,8 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "edge_place", "edge_types", "edge_color",
          # Hotspots' By image: hot or cold.
          "side",
+         # Cell aggregates By image: the share in a patch, that above chance, or the patches.
+         "patch_value",
          # Spatially variable genes.
          "gene_count", "gene_rank", "only_genes", "gene_color", "marker_group",
          # A pair on the tissue (`pair_spec`).
@@ -3749,6 +3849,8 @@ def defaults(view: View, c: Ctx) -> dict:
 
 def spec(tool_id, view: View, c: Ctx, opts) -> dict:
     """`{name, title, fn, kwargs}` for one view with its settings."""
+    from plexora.plugins.scimap.server import palette
+
     opts = dict(opts or {})
     # A violin kept from before the Log switch: its Linear / Log scale is the log.
     if view.id == "violin" and opts.get("scale") in ("linear", "log") and "log" not in opts:
@@ -3766,6 +3868,8 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         # The colour map chosen on the page's scatter: SCIMAP Pro's own `cmap`, so the download draws it too.
         kwargs = {**kwargs, "cmap": CMAPS[chosen_cmap(o)]}
     out = {"name": view.id, "title": title, "fn": view.fn, "kwargs": kwargs, "kind": view.kind}
+    if c.per and palette.NO_PATCH in c.categories(c.per):
+        out["says"] = {palette.NO_PATCH: palette.NO_PATCH_SAID}
     by_outcome = view.fn == "responseAssociation" and view.id == "feature"
     if by_outcome or (FAMILY.get(tool_id) in ("compare", "mixed_model")
                       and view.fn in ("compareGroups", "volcano", "leaveOneOut")):
@@ -3795,6 +3899,10 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         # Its distances are read in µm when the pixels' size is known.
         out["edge_axis"] = {"unit": near_unit(c), "scale": c.um_per_px if c.unit != "µm" and c.um_per_px else 1.0,
                             "of": c.edge_of}
+    if view.fn == "spatialAggregate" and kwargs.get("kind") == "settings":
+        # Each line a radius: said in the unit people think in, with the step's own settings marked.
+        out["patch_axis"] = {"unit": near_unit(c), "scale": c.um_per_px if c.unit != "µm" and c.um_per_px else 1.0,
+                             "radius": c.own_radius, "purity": c.own_purity}
     if view.fn == "spatialProximityScore" and kwargs.get("kind") == "radii":
         # Its radii too, with the step's own one marked.
         out["zone_axis"] = {"unit": near_unit(c), "scale": c.um_per_px if c.unit != "µm" and c.um_per_px else 1.0,

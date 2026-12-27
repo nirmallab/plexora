@@ -136,8 +136,8 @@ TEXT = {
                   "line": "Where several {identity}s meet, and whether more than by chance.",
                   "fields": {"source": {"label": "{Unit} labels"}}},
     "aggregates": {"summary": "Patches where one {identity} fills most of each {unit}'s neighborhood, such as "
-                              "tumor nests or lymphoid aggregates. Writes a column to group by; no test.",
-                   "line": "Nests and aggregates where one {identity} dominates.",
+                              "tumor nests or lymphoid aggregates: how many, how large, and whether more than by chance.",
+                   "line": "Patches one {identity} fills, and whether more than by chance.",
                    "fields": {"source": {"label": "{Unit} labels"}}},
     "hotspots": {"summary": "Where {identity}s or {features} are concentrated or sparse, each and together, a p-value "
                             "per {unit} (Getis-Ord, per {sample}).",
