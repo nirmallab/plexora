@@ -3,8 +3,8 @@ question is about.
 
 The graph is SCIMAP Pro's (`sm.hl.markerGraph`); nothing about a marker or a cell type is written here. For each
 cell type: the panel's markers it is known by, the other cells that carry them, and the markers that would settle
-it. For the panel: whether cells should be named by gating (few markers, or known types: always, on a protein
-panel) and the rules that keep the asked types apart.
+it. For the panel: the rules that keep the asked types apart (a protein panel is named by gating), and whether it is
+large enough for clusters to be a second look.
 """
 
 from __future__ import annotations
@@ -83,7 +83,9 @@ def check(markers, cell_types, *, species=None) -> dict:
     return {"panel": f"{len(markers)} markers: {', '.join(markers[:40])}" + (", ..." if len(markers) > 40 else ""),
             "cell_types": out, "rules": rules(out, kin), "name_by": "gating",
             "why": (f"{len(markers)} markers are too few for clusters to be cell types. " if few else "")
-            + "Gate the markers, then name the cells by rule."}
+            + "Gate the markers, then name the cells by rule.",
+            **({} if few else {"second_look": "Clusters can help on this panel: for populations no rule names, and "
+                                              "where a gate looks wrong. Run `cluster` after the cells are named."})}
 
 
 def _sentence(node, name) -> str:

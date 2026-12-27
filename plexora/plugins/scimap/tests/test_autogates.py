@@ -290,3 +290,92 @@ def test_its_own_clustering_does_not_stand_for_a_quality_check(world):  # noqa: 
     assert agentsteps.quality_due(world.id, BY)
     notebooks.apply_ops(world.id, [{"op": "add_cell", "tool": "cluster", "params": {}}])
     assert not agentsteps.quality_due(world.id, BY)
+
+
+# -- clustering as the second look -------------------------------------------------------------
+
+
+def test_a_gate_is_doubted_from_its_images_alone():
+    def rows(*shares):
+        return [{"marker": "A", "imageid": f"i{k}", "fraction": f} for k, f in enumerate(shares)]
+
+    assert autogates._doubts("A", rows(0.20, 0.22, 0.26, 0.21)) == []  # noqa: SLF001
+    assert "i3 far from" in autogates._doubts("A", rows(0.12, 0.16, 0.17, 0.008))[0]  # noqa: SLF001
+    assert "almost no positive cells in i1" in autogates._doubts("A", rows(0.05, 0.0))[0]  # noqa: SLF001
+    assert "almost every cell positive in i0" in autogates._doubts("A", rows(0.99, 0.3))[0]  # noqa: SLF001
+
+
+def test_clusters_are_offered_as_a_second_look_on_a_larger_panel_only():
+    small, large = ["CD3", "CD20", "CD68"], ["CD3", "CD20", "CD68", "CD8", "CD4", "PanCK", "SMA", "CD31", "Ki67", "MPO", "CD45"]
+    assert "second_look" not in panelcheck.check(small, ["T cells"])
+    said = panelcheck.check(large, ["T cells"])
+    assert said["name_by"] == "gating" and "cluster" in said["second_look"]
+
+
+def test_clustering_after_the_types_sets_the_two_side_by_side(world):  # noqa: F811
+    rules = {"rules": [{"name": "T cells", "rule": "CD3+, CD20-"}, {"name": "B cells", "rule": "CD20+, CD3-"}]}
+    autogates.gate(world.id, ["CD3", "CD20"], by=BY, clean=False)
+    agentsteps.analyze(world.id, "celltypes", rules, confirm=True, by=BY)
+    said = agentsteps.analyze(world.id, "cluster", {}, confirm=True, by=BY)
+    against = said["against_cell_types"]
+    assert {t["type"] for t in against["types"]} == {"T cells", "B cells"} and all(t["cells"] for t in against["types"])
+    last = world.cells()[-1]
+    assert last["tool"] == "composition" and last["by"]["role"] == "check" and against["step"] == len(world.cells())
+
+
+def test_a_doubted_gate_brings_the_clusters_in_by_itself(world, monkeypatch):  # noqa: F811
+    rules = {"rules": [{"name": "T cells", "rule": "CD3+, CD20-"}, {"name": "B cells", "rule": "CD20+, CD3-"}]}
+    autogates.gate(world.id, ["CD3", "CD20"], by=BY, clean=False)
+    monkeypatch.setattr(panelcheck, "FEW", 2)
+    monkeypatch.setattr(autogates, "_doubts", lambda marker, rows, image: ["CD20: odd"] if marker == "CD20" and rows else [])
+    said = agentsteps.analyze(world.id, "celltypes", rules, confirm=True, by=BY)
+    assert said["in_doubt"]["gates"] == ["CD20: odd"] and said["in_doubt"]["against_clusters"]["types"]
+    added = [c for c in world.cells() if c["tool"] in ("cluster", "composition")]
+    assert [c["by"]["role"] for c in added] == ["check", "check"]
+    # The types stay the answer's cells: what they are saved as is what the reply names.
+    assert said["saved_as"] and said["tool"] == "celltypes"
+    # On a small panel clusters settle nothing, and nothing is run for them.
+    monkeypatch.setattr(panelcheck, "FEW", 100)
+    assert autogates.doubted(world.id, said["cell_id"]) == []
+
+
+def test_the_page_is_told_what_was_found_and_what_comes_next(world):  # noqa: F811
+    from plexora.plugins.scimap.server import narration
+
+    checked = agentsteps.analyze(world.id, "quality", {}, confirm=True, by=BY)["cell_id"]
+    gated = autogates.gate(world.id, ["CD3", "CD20"], by=BY)["cell_id"]
+    typed = agentsteps.analyze(world.id, "celltypes", {"rules": [{"name": "T cells", "rule": "CD3+, CD20-"},
+                                                                {"name": "B cells", "rule": "CD20+, CD3-"}]},
+                               confirm=True, by=BY)["cell_id"]
+    assert narration.between(world.id, checked) == "First, I'll check the quality of the cells."
+    assert "cells are flagged" in narration.between(world.id, gated, checked)
+    line = narration.between(world.id, typed, gated)
+    assert "CD3" in line and line.endswith("Next, I'll name the cells by those gates: T cells and B cells.")
+
+
+def test_the_transcript_carries_the_lines(world, scripts):  # noqa: F811
+    scripts(_gate("CD3"))
+    said = world.settled(world.ask("gate"))
+    notes = [e["text"] for e in said["events"] if e["event"] == "note"]
+    assert notes and notes[0].startswith("First, I'll")
+
+
+def test_a_second_notebook_on_the_same_data_still_starts_in_automatic(world, monkeypatch):  # noqa: F811
+    from plexora.plugins.scimap.server import assistant
+
+    document = store.load(world.id)
+    for shared, mode, own in ((True, "copy", True), (False, "copy", True), (False, "in_place", False)):
+        document["working"] = {**(document.get("working") or {}), "shared": shared, "mode": mode}
+        monkeypatch.setattr(store, "load", lambda _id: document)
+        assert assistant.service(world.id).own_copy() is own
+
+
+def test_what_a_supporting_step_made_is_not_read_by_default():
+    from plexora.plugins.scimap.server import tools
+
+    def cell(label, role):
+        return {"by": {"kind": "assistant", "role": role}, "run": {"effective": {"label": label}}}
+
+    document = {"cells": [cell("celltypes", "answer"), cell("clusters", "check")]}
+    assert tools._latest(["celltypes", "clusters"], document) == "celltypes"
+    assert tools._latest(["clusters"], document) == "clusters"

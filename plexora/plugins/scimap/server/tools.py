@@ -4146,15 +4146,17 @@ def counts_layer(work):
 
 
 def _latest(choices, document):
-    """The most recently produced of `choices`, else the first."""
-    produced = []
+    """The most recently produced of `choices`, else the first. What a supporting step made (the assistant's `check`
+    steps, folded away on the page) is read only where nothing else is there."""
+    produced, supporting = [], []
     for cell in document.get("cells") or []:
         label = ((cell.get("run") or {}).get("effective") or {}).get("label")
+        into = supporting if (cell.get("by") or {}).get("role") == "check" else produced
         if label in choices:
-            produced.append(label)
+            into.append(label)
         if label and f"{label}{resultpairs.EDGE}" in choices:
-            produced.append(f"{label}{resultpairs.EDGE}")
-    return produced[-1] if produced else choices[0]
+            into.append(f"{label}{resultpairs.EDGE}")
+    return produced[-1] if produced else next((c for c in choices if c not in supporting), choices[0])
 
 
 # -- pinned inputs (proposal A5, RC-5) --------------------------------------------

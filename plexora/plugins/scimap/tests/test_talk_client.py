@@ -77,3 +77,12 @@ def test_a_service_asked_again_is_said_until_it_answers():
                         '{event:"text_delta",text:"Here"}].map((e,i)=>({seq:i+1,...e}));'
                         'say(T.reduce(T.blank(),E.slice(0,2)).turns[0].retrying);say(T.reduce(T.blank(),E).turns[0].retrying)')
     assert during is True and after is False
+
+
+def test_the_line_before_a_step_gives_way_to_the_models_own_words():
+    said = run("""
+const go=(E)=>T.reduce(T.blank(),E.map((e,i)=>({seq:i+1,...e}))).turns[0].items.map(i=>i.kind);
+const note={event:"note",text:"Next, I'll run it."}, step={event:"step",cell_id:"b",stage:"started",turn:1};
+const open=[{event:"anchor",after:"a",turn:1},{event:"user_message",text:"q"}];
+say(go([...open,note,step]));say(go([...open,{event:"text",text:"I'll look"},note,step]));""")
+    assert "say" in said[0] and "say" not in said[1] and "text" in said[1]

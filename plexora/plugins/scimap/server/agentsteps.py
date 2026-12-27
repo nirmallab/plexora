@@ -111,6 +111,147 @@ def _share_rows(body) -> dict | None:
             "rows": [[kinds[k], *held] for k, held in zip(order, cells)][:TABLE_ROWS * 2]}
 
 
+#: How many of a cell type's clusters are named, and the share of its cells below which one is not worth naming.
+_MOST, _WORTH = 3, 0.1
+#: When clusters support a type named by gates: `_set_against`.
+_MOSTLY, _ENRICHED = 0.5, 2.0
+
+
+def _set_against(notebook_id, clustered, made) -> dict | None:
+    """The clusters set against the cell types named from gates, from the composition step `made`: which clusters
+    each type's cells fall in, and what the cells no rule named are. The numbers are the step's own counts."""
+    from plexora.plugins.scimap.server import notebooks
+
+    body, groups = notebooks.summary(notebook_id, made), notebooks.summary(notebook_id, clustered)
+    kinds, clusters, counts = body.get("categories") or [], body.get("rows") or [], body.get("counts") or []
+    if not kinds or not counts:
+        return None
+    names = {str(r.get("cluster")): r.get("name") for r in groups.get("names") or []
+             if isinstance(r, dict) and r.get("name")}
+
+    def called(cluster):
+        return f"{cluster} ({names[str(cluster)]})" if str(cluster) in names else str(cluster)
+
+    everyone = sum(sum(row) for row in counts) or 1
+    types, unnamed, astray = [], [], []
+    for k, kind in enumerate(kinds):
+        total = sum(row[k] for row in counts)
+        if not total:
+            continue
+        top = sorted(((row[k] / total, row[k] / (sum(row) or 1), c) for row, c in zip(counts, clusters)), reverse=True)
+        held = [f"{100 * share:.0f}% in cluster {called(c)}, where {100 * inside:.0f}% of the cells are called this"
+                for share, inside, c in top[:_MOST] if share >= _WORTH]
+        if str(kind) == "Unknown":
+            unnamed = [f"cluster {called(c)}: {int(sum(row))} cells, {100 * row[k] / (sum(row) or 1):.0f}% of them unnamed"
+                       for row, c in sorted(zip(counts, clusters), key=lambda x: -x[0][k])
+                       if row[k] > 0.5 * (sum(row) or 1)][:TABLE_ROWS]
+        else:
+            types.append({"type": kind, "cells": int(total), "found_in": held or "scattered over many clusters"})
+            # Statistics, not biology: a type stands when a cluster is mostly it, or most of it is in one cluster
+            # that holds it well above its share of all cells.
+            if not any(inside >= _MOSTLY or (share >= _MOSTLY and inside >= _ENRICHED * total / everyone)
+                       for share, inside, _c in top):
+                astray.append(str(kind))
+    return {**({"not_supported": astray} if astray else {}), "types": types, "clusters_outside_these_types": unnamed,
+            "how_to_read": "A type in `not_supported` is spread over clusters of other cells. A "
+                           "cluster outside these types with no name of its own is a candidate population, less so "
+                           "when it comes mostly from one image."}
+
+
+def _second_look(notebook_id, clustered, *, by, wait, on_step) -> dict | None:
+    """After the assistant clustered cells that already have types from gates: the two set side by side, as a
+    supporting step of the notebook (Cell composition, split by the clusters)."""
+    from plexora.plugins.scimap.server import notebooks
+
+    if (by or {}).get("kind") != "assistant":
+        return None
+    document = _document(notebook_id)
+    data_id = notebooks.data_id_of(document, clustered)
+    typed = next((c for c in reversed(document["cells"]) if c.get("tool") == "celltypes"
+                  and notebooks.data_id_of(document, c) == data_id and _state(notebook_id, c["id"]) == "done"), None)
+    if typed is None:
+        return None
+
+    def label(cell_id):
+        run = notebooks._shown_run(notebooks._find(document, cell_id)) or {}  # noqa: SLF001
+        return (run.get("effective") or {}).get("label")
+
+    try:
+        ran = analyze(notebook_id, "composition", {"source": label(typed["id"]), "split_by": label(clustered)},
+                      after=clustered, confirm=True, by={**by, "role": "check"}, wait=wait, on_step=on_step)
+        found = _set_against(notebook_id, clustered, ran["cell_id"]) if ran["status"] == "done" else None
+    except RunError:
+        return None    # the clustering stands without it
+    return found and {"step": ran.get("step"), **found}
+
+
+def not_supported(notebook_id, made) -> list | None:
+    """The cell types the clusters do not support, from the composition step `made` that set them side by side."""
+    from plexora.plugins.scimap.server import notebooks
+
+    document = _document(notebook_id)
+
+    def ran(cell):
+        return (notebooks._shown_run(cell) or {}).get("effective") or {}  # noqa: SLF001
+
+    split = (ran(notebooks._find(document, made)).get("inputs") or {}).get("split")  # noqa: SLF001
+    clustered = next((c["id"] for c in document["cells"] if c.get("tool") == "cluster" and ran(c).get("label") == split),
+                     None)
+    found = _set_against(notebook_id, clustered, made) if clustered else None
+    return None if found is None else found.get("not_supported") or []
+
+
+def _astray(notebook_id, cell_id) -> str | None:
+    """Said with a result about cell types that clusters did not support, whichever later step reads them."""
+    from plexora.plugins.scimap.server import notebooks
+
+    document = _document(notebook_id)
+
+    def ran(cell):
+        return (notebooks._shown_run(cell) or {}).get("effective") or {}  # noqa: SLF001
+
+    source = (ran(notebooks._find(document, cell_id)).get("inputs") or {}).get("source")  # noqa: SLF001
+    clusters = {ran(c).get("label"): c["id"] for c in document["cells"] if c.get("tool") == "cluster"}
+    typed = {ran(c).get("label") for c in document["cells"] if c.get("tool") == "celltypes"}
+    if source not in typed:
+        return None
+    for cell in reversed(document["cells"]):
+        inputs = ran(cell).get("inputs") or {}
+        if cell.get("tool") == "composition" and (cell.get("by") or {}).get("role") == "check" \
+                and cell["id"] != cell_id and inputs.get("source") == source and inputs.get("split") in clusters \
+                and _state(notebook_id, cell["id"]) == "done":
+            astray = (_set_against(notebook_id, clusters[inputs["split"]], cell["id"]) or {}).get("not_supported")
+            return astray and _unsupported(astray)
+    return None
+
+
+def _unsupported(astray) -> str:
+    names = ", ".join(astray)
+    return (f"The cells called {names} are spread over clusters of other cells: the marker probably failed. Nothing "
+            f"can be concluded about {names} from them. Open the answer with that, not with a result about {names}.")
+
+
+def _doubted(notebook_id, typed, *, by, wait, on_step) -> dict | None:
+    """After the assistant named cells by gates it fitted, one of which looks wrong: clusters set against the types,
+    folded away as supporting steps. None where nothing is in doubt or the panel is too small for clusters."""
+    from plexora.plugins.scimap.server import autogates
+
+    if (by or {}).get("kind") != "assistant":
+        return None
+    doubts = autogates.doubted(notebook_id, typed)
+    if not doubts:
+        return None
+    try:
+        ran = analyze(notebook_id, "cluster", after=typed, confirm=True, by={**by, "role": "check"}, wait=wait,
+                      on_step=on_step)
+    except RunError:
+        ran = {}
+    against = ran.get("against_cell_types")
+    astray = (against or {}).get("not_supported")
+    return {**({"say": _unsupported(astray)} if astray else {}), "gates": doubts, **({"clusters_saved_as": ran.get("saved_as"), "against_clusters": against} if against else
+                                {"note": "Clusters could not settle it: say which marker is in doubt."})}
+
+
 def _few(body) -> str | None:
     """That a result between cell types is a trend, when too few images or patients stand behind it."""
     unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
@@ -606,6 +747,18 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
         if passed:
             out["passed_quality"] = passed
     out.update(digest(notebook_id, made))
+    if tool == "cluster":
+        against = _second_look(notebook_id, made, by=by, wait=wait, on_step=on_step)
+        if against:
+            out["against_cell_types"] = against
+    if (by or {}).get("kind") == "assistant" and tool not in (*NAMES_CELLS, "quality"):
+        astray = _astray(notebook_id, made)
+        if astray:
+            out = {"not_supported": astray, **out}
+    if tool == "celltypes":
+        doubted = _doubted(notebook_id, made, by=by, wait=wait, on_step=on_step)
+        if doubted:
+            out["in_doubt"] = doubted
     if between:
         test, settings = _comparison(notebook_id, made, tool, between)
         _checked(test, settings)

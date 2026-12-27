@@ -106,9 +106,15 @@ RULES = (
     "Run `quality` yourself only when the question is about it.",
     "Which cells are what: use cell types that are there. Otherwise, on a stained panel, ask scimap_check_panel "
     "about the types the question needs, gate the markers it names (scimap_gate), then run `celltypes` with its "
-    "rules. Do not name cell types by clustering on a stained panel: few markers do not separate them, and a "
-    "cluster is not a cell type. Cluster only when the person asks for clusters, or on transcript counts. Say in the "
-    "answer when a type rests on one marker that other cells also carry, and which markers would settle it.",
+    "rules. Say in the answer when a type rests on one marker that other cells also carry, and which markers would "
+    "settle it.",
+    "On a stained panel gates name the types and clustering is the second look, where the panel has more than a few "
+    "markers. Take it, after the types are named, when the person asks about new, rare or unexpected populations, "
+    "or when too many cells that matter stay Unknown. Where a fitted gate looks wrong it runs by itself, and the "
+    "types come back with `in_doubt`: which of them the clusters support. A type they do not support is not an "
+    "answer: where clusters show that type, name it from them (`name_groups`), use that, and say so; where none "
+    "does, say first that this marker did not find the cells, and what still holds. Call a cluster no rule names a "
+    "candidate population, with its markers. On transcript counts, clustering comes first.",
     "scimap_gate chooses the way: on the images where that can be done, else fitted to the values. It asks the "
     "person itself where asking is due, so call it without asking first. Gates a person set are used as they are.",
     "Open only the plots that answer the question, one or two for a step; the others stay one click away. Use "
@@ -341,6 +347,8 @@ def _backend_class():
                 # Nobody was told of a price: the route may have changed since, and must not start spending.
                 arguments = {**dict(arguments or {}), "method": "values"}
             arguments = {k: v for k, v in dict(arguments or {}).items() if k not in ("notebook_id", "confirm")}
+            if cap.name == "scimap.panel.check" and "types" in arguments and "cell_types" not in arguments:
+                arguments["cell_types"] = arguments.pop("types")    # the name models reach for first
             fields = getattr(cap.input_model, "model_fields", {})
             if "notebook_id" in fields:
                 arguments["notebook_id"] = self.chat.notebook_id
@@ -463,11 +471,23 @@ class Turn:
             out["views"] = out["views"][:1]
         return out
 
+    def _narrate(self, cell_id):
+        """One line in front of a new step, for the page: no model writes it (narration.py)."""
+        from plexora.plugins.scimap.server import narration
+
+        try:
+            text = narration.between(self.chat.notebook_id, cell_id, self.steps[-1] if self.steps else None)
+        except Exception:  # noqa: BLE001 -- the step runs without a line
+            return
+        if text:
+            self.chat.store.append_event(self.cid, {"event": "note", "text": text, "turn": self.number})
+
     def made(self, cell_id, stage):
         """A step of this turn was added or is being run again: said in the transcript as it happens."""
         if stage == "started":
             self.running = cell_id
             if cell_id not in self.steps:
+                self._narrate(cell_id)
                 self.steps.append(cell_id)
         self.chat.store.append_event(self.cid, {"event": "step", "cell_id": cell_id, "stage": stage,
                                                 "turn": self.number})
@@ -543,7 +563,7 @@ def _service_class():
             from plexora.plugins.scimap.server import store
 
             work = store.load(self.notebook_id).get("working") or {}
-            return work.get("mode") != "in_place" and not work.get("shared")
+            return work.get("mode") != "in_place"
 
         # -- a message
 

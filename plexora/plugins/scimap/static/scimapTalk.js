@@ -81,6 +81,11 @@ window.ScimapTalk = (function () {
             if (last && last.kind === "text" && last.live) { last.text = e.text; last.live = false; }
             else add({ kind: "text", text: e.text, live: false });
             break;
+        case "note":
+            // What was found and what comes next, written by the server: left out where the model said it itself.
+            if (last && last.kind === "text" && last.after === turn.last) break;
+            if (String(e.text || "").trim()) add({ kind: "say", text: e.text });
+            break;
         case "cites": {
             const said = [...turn.items].reverse().find((i) => i.kind === "text");
             if (said) said.cites = Object.assign({}, e.steps);

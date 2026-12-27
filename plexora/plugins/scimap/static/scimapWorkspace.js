@@ -1510,12 +1510,18 @@ window.ScimapWorkspace = (function () {
                 if (!node || this.signatures.get(cell.id) !== signature) {
                     const fresh = this.renderCell(cell);
                     if (!node && this.painted) fresh.classList.add("is-new");
+                    // The assistant's step came back with its result: what is new in it fades in.
+                    if (node && talk && talk.running && cell.state === "done" && node.classList.contains("is-running-now")) fresh.classList.add("is-back");
+                    fresh.classList.toggle("is-running-now", cell.state === "running" || cell.state === "queued");
                     // A fold, an unfold, Settings or History opening: the step
                     // slides from its old height to its new one.
                     const from = node && this.sliding.has(cell.id) ? node.getBoundingClientRect().height : null;
                     this.sliding.delete(cell.id);
+                    // While the assistant works, a step grows or shrinks to its new height instead of jumping to it.
+                    const ease = node && from === null && talk && talk.chasing ? node.getBoundingClientRect().height : 0;
                     if (node && node.smAfter) node.smAfter.remove();
                     if (node) node.replaceWith(fresh);
+                    if (ease) talk.easeStep(fresh, ease);
                     if (from !== null) window.ScimapDom.slide(fresh, from);
                     node = fresh;
                     this.cellNodes.set(cell.id, node);
@@ -1530,7 +1536,7 @@ window.ScimapWorkspace = (function () {
                 // What comes next stands under the step and what was said about it, outside its card.
                 if (node.smAfter) {
                     // A step the conversation or the assistant went on from has had its next one.
-                    node.smAfter.classList.toggle("is-tucked", node.classList.contains("is-tucked")
+                    node.smAfter.classList.toggle("is-tucked", node.classList.contains("is-tucked") || Boolean(talk && talk.running)
                         || Boolean(cell !== nb.cells[nb.cells.length - 1]
                             && ((cell.by && cell.by.kind === "assistant") || (talk && talk.follows(cell.id)))));
                     if (anchor.nextSibling !== node.smAfter) anchor.after(node.smAfter);

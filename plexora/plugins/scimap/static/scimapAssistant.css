@@ -258,6 +258,14 @@
 .sm-as-about:hover { color: var(--sm-ink); text-decoration: underline; }
 
 .sm-as-text { color: var(--sm-ink); font-size: 14px; line-height: 22px; max-width: 820px; overflow-wrap: anywhere; padding: 0 4px; }
+/* What was found and what comes next, between two steps: the conversation's own words, a shade quieter. */
+.sm-as-say { color: var(--text-secondary); font-size: 14px; line-height: 21px; margin: 0; max-width: 820px; padding: 0 4px; }
+/* What arrives while it is watched comes in softly. */
+.sm-as-asked.is-in, .sm-as-text.is-in, .sm-as-say.is-in, .sm-as-work.is-in, .sm-as-card.is-in, .sm-as-line.is-in, .sm-as-checks.is-in { animation: sm-as-in 320ms ease-out; }
+.sm-cell.is-new { animation: sm-as-in 320ms ease-out; }
+.sm-cell.is-back > :not(:first-child) { animation: sm-as-back 320ms ease-out; }
+@keyframes sm-as-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes sm-as-back { from { opacity: 0; } to { opacity: 1; } }
 .sm-as-text p, .sm-as-text ul, .sm-as-text ol { margin: 0 0 8px; }
 .sm-as-text > :last-child { margin-bottom: 0; }
 .sm-as-text ul, .sm-as-text ol { padding-left: 20px; }
@@ -392,7 +400,7 @@ button.sm-as-cite:hover { background: #d6dde8; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .sm-as-pulse { animation: none; }
+    .sm-as-pulse, .is-in, .sm-cell.is-new, .sm-cell.is-back > * { animation: none; }
 }
 
 /* -- Steps | Questions | Map ------------------------------------------------------------------ */

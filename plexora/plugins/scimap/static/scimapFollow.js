@@ -192,7 +192,9 @@ window.ScimapFollow = (function () {
                 text = v ? "On" : "Off";
             } else if (Array.isArray(v)) {
                 if (!v.length) return;
-                text = v.length <= 2 ? v.join(", ") : v.length + " chosen";
+                // Rules (Cell types) are read by their names.
+                const names = v.map((x) => (x && typeof x === "object" ? x.name || "" : x)).filter((x) => x !== "");
+                text = names.length <= 2 && names.length === v.length ? names.join(", ") : v.length + " chosen";
             } else if (v && typeof v === "object") {
                 // A map (Name groups' names): how many are filled in, never "[object Object]" (2026-12-11).
                 const set = Object.values(v).filter((x) => x !== null && x !== undefined && x !== "").length;

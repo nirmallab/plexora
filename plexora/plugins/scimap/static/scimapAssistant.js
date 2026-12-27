@@ -18,12 +18,21 @@ window.ScimapAssistant = (function () {
 
     const HIDDEN = "plexora:scimap-assistant-hidden";
     const LOW_SAID = "plexora:scimap-assistant-low";
+    //: How softly the page follows what arrives, in ms: about two thirds of the way in each.
+    const GLIDE = 170;
     const MODES = [
         ["auto", "Automatic", "Auto", "Does the work and reports back. Asks before anything that cannot be undone."],
         ["cowork", "Co-working", "Co-work", "Does the work. Asks when a choice would change the answer, and before writing to your file."],
         ["manual", "Manual", "Manual", "Reads results. Asks before every step."],
         ["plan", "Plan Mode", "Plan", "Writes the whole plan first and runs it once you agree."],
     ];
+
+    /** The last child that takes room. */
+    function visible(node) {
+        let last = node.lastElementChild;
+        while (last && !last.offsetHeight) last = last.previousElementSibling;
+        return last;
+    }
 
     function hidden() {
         try { return window.localStorage.getItem(HIDDEN) === "1"; } catch (err) { return false; }
@@ -155,6 +164,7 @@ window.ScimapAssistant = (function () {
             Talk.reduce(this.talk, said.events);
             const steps = !first && said.events.some((e) => e.event === "step" || e.event === "decided");
             const was = this.running;
+            this.fresh = !first;    // what comes from here on arrives while it is watched
             this.setRunning(said.running);
             if (steps) this.readSteps();
             if (JSON.stringify(this.shape()) !== before) this.paintEntries();
@@ -185,7 +195,7 @@ window.ScimapAssistant = (function () {
             this.readSteps();
             // Its last figures are still being drawn: the answer under them stays in view until they are.
             clearTimeout(this.chase);
-            this.chase = setTimeout(() => { this.chasing = false; }, 6000);
+            this.chase = setTimeout(() => { this.chasing = false; this.letGo(true); }, 6000);
             if (window.ScimapQuestions && this.ws.questions) this.ws.questions.changed();
             if (this.queued) {
                 const next = this.queued;
@@ -326,6 +336,10 @@ window.ScimapAssistant = (function () {
         /** Before the column's steps are placed: what stands where. */
         begin() {
             const ids = this.cells().map((c) => c.id);
+            // A step it added is about to run: never the open settings of a step someone has still to run.
+            const turn = this.running && this.lastTurn();
+            const next = turn && turn.doing && this.cell(turn.doing);
+            if (next && next.state === "idle" && next.by && next.by.kind === "assistant") next.state = "queued";
             this.plan = new Map();
             if (!hidden()) {
                 Talk.placed(this.talk, ids).forEach((p) => {
@@ -377,6 +391,7 @@ window.ScimapAssistant = (function () {
             if (!held || held.sig !== sig) {
                 const node = draw();
                 if (held) held.node.replaceWith(node);
+                else if (this.fresh) node.classList.add("is-in");
                 held = { sig, node };
                 this.nodes.set(key, held);
             }
@@ -436,6 +451,7 @@ window.ScimapAssistant = (function () {
                 return { sig: JSON.stringify([item.live ? "live" : item.text, this.citeKey(item)]),
                     draw: () => h("div.sm-as-text", { "aria-live": item.live ? "polite" : null }, this.prose(item)) };
             }
+            if (p.kind === "say") return { sig: item.text, draw: () => h("p.sm-as-say", null, item.text) };
             if (p.kind === "used") {
                 const cells = item.cells.filter((id) => this.cell(id));
                 return { sig: JSON.stringify(cells.map((id) => this.number(id))), draw: () => h("p.sm-as-used", null,
@@ -588,11 +604,102 @@ window.ScimapAssistant = (function () {
             this.showTurn(by.turn);
         }
 
-        /** Follow the end of the notebook while it answers, unless the person scrolled away from it. */
+        /** Follow the end of the notebook while it answers, unless the person scrolled away from it. The page glides
+         *  there: a step or a plot arriving never makes it jump. */
         keepInView() {
             const main = this.ws.main;
-            if (!main || !this.sticky || !this.chasing) return;
-            requestAnimationFrame(() => { if (this.sticky && this.chasing) main.scrollTop = main.scrollHeight; });
+            if (!main || !this.chasing) return;
+            this.hold();
+            if (!this.sticky || this.gliding) return;
+            this.gliding = true;
+            const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            let was = performance.now();
+            let pace = 0;
+            const step = (now) => {
+                const gap = main.scrollHeight - main.clientHeight - main.scrollTop;
+                if (this.gone || !this.sticky || !this.chasing || gap < 1) { this.gliding = false; return; }
+                // A plot being drawn can hold a frame for long: the glide goes on from where it was, not ahead.
+                const dt = Math.min(34, Math.max(1, now - was));
+                was = now;
+                // It sets off gently and slows down as it arrives.
+                pace = Math.min(gap * (1 - Math.exp(-dt / GLIDE)), pace + dt * 0.25, dt * 3);
+                main.scrollTop += still ? gap : Math.max(1, pace);
+                requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+        }
+
+        /** A step drawn again is short until its plots are back. The column keeps its height meanwhile, and gives it
+         *  up slowly when it is not needed after all: the page never springs back. */
+        hold() {
+            const column = this.ws.column;
+            if (!column) return;
+            const last = visible(column);
+            if (!last) return;
+            const own = last.getBoundingClientRect().bottom - column.getBoundingClientRect().top;
+            if (!this.floor) this.under = Math.max(0, column.offsetHeight - own);
+            const needs = Math.ceil(own + this.under);
+            if (needs >= (this.floor || 0)) {
+                this.floor = needs;
+                column.style.minHeight = needs + "px";
+                clearTimeout(this.easing);
+                this.easing = 0;
+            } else if (!this.easing) this.easing = setTimeout(() => this.letGo(), 1500);
+        }
+
+        /** `node`, a step drawn again, moves from `height` to the height it needs, which changes while its plots are
+         *  drawn: growing at once, shrinking only when what was there has not come back. */
+        easeStep(node, height) {
+            if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+            const edge = node.offsetHeight - node.clientHeight;
+            const needs = () => {
+                const last = visible(node);
+                return last ? last.getBoundingClientRect().bottom - node.getBoundingClientRect().top + edge / 2 : height;
+            };
+            let at = height, pace = 0, was = performance.now(), calm = was, short = 0;
+            node.style.overflow = "hidden";
+            node.style.height = at + "px";
+            const step = (now) => {
+                if (!node.isConnected) return;
+                const dt = Math.min(34, Math.max(1, now - was));
+                was = now;
+                const gap = needs() - at;
+                if (gap < -1 && !short) short = now;
+                if (gap >= -1) short = 0;
+                if (gap > 1 || (gap < -1 && now - short > 900)) {
+                    pace = Math.min(Math.abs(gap) * (1 - Math.exp(-dt / GLIDE)), pace + dt * 0.25, dt * 3);
+                    at += Math.sign(gap) * Math.min(Math.abs(gap), Math.max(1, pace));
+                    node.style.height = at + "px";
+                    calm = now;
+                } else pace = 0;
+                if (now - calm > 1500 && !short) {
+                    node.style.overflow = "";
+                    node.style.height = "";
+                } else requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+        }
+
+        /** Give up the height that is held and not used, a little each frame. */
+        letGo(all) {
+            const column = this.ws.column;
+            clearTimeout(this.easing);
+            this.easing = 0;
+            if (!column || !this.floor) return;
+            const step = () => {
+                if (this.gone || this.easing || !this.floor) return;
+                const last = visible(column);
+                const needs = Math.ceil(last.getBoundingClientRect().bottom - column.getBoundingClientRect().top + this.under);
+                if (this.floor - needs > 1) {
+                    this.floor = Math.max(needs, this.floor - Math.max(1, (this.floor - needs) * 0.12));
+                    column.style.minHeight = this.floor + "px";
+                    requestAnimationFrame(step);
+                } else if (all) {
+                    this.floor = 0;
+                    column.style.minHeight = "";
+                }
+            };
+            requestAnimationFrame(step);
         }
 
         // -- the message box -----------------------------------------------------------------
