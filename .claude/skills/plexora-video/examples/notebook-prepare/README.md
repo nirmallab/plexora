@@ -27,7 +27,7 @@ cells, 980 genes and 19 negative control probes; the study's own cell types, put
 outline (the study's own) is filled with the mean stain the study measured in it: DNA, PanCK, CD45, CD3. The video's
 description says so.
 
-## Story (about 7:00)
+## Story (6:59)
 
 How do I get from the table to a picture I can read, and how much of that picture can I believe?
 

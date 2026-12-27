@@ -28,12 +28,12 @@ from pathlib import Path
 FADE_INTO = {"10-add": 0.6, "30-rank": 0.4, "40-tissue": 0.5, "50-set": 0.6, "52-kept": 0.5, "54-top": 0.5, "56-leak": 0.5, "60-images": 0.6, "64-knn": 0.6, "70-add": 0.6, "76-three": 0.5, "85-claim": 0.6, "90-end": 0.8}
 FADE = 0.3
 # narration spelled for the voice -> as written, for the subtitles
-WRITTEN = {"A U rock": "AUROC", "P I G R": "PIGR", "C D seventy-four": "CD74", "C D one sixty-three": "CD163", "C one Q C": "C1QC",
-           "L C N two": "LCN2", "O L F M four": "OLFM4", "I B D": "IBD", "keratin eight": "keratin 8",
-           "Ninety-eight percent": "98%", "ninety-nine percent": "99%", "forty-three percent": "43%", "eighty-six percent": "86%",
-           "seventeen percent": "17%", "sixty-six against nine": "66 against 9", "ninety-three times": "93 times", "fifty-four out": "54 out",
-           "nine hundred and seventy-five": "975", "nine hundred and eighty": "980", "four hundred and sixty thousand": "460,000",
-           "Five hundred and ten": "510", "five hundred and ten": "510", "Point five": "0.5"}
+WRITTEN = {"P I G R": "PIGR", "P C A": "PCA", "Nine hundred and eighty": "980", "nine hundred and eighty": "980",
+           "four hundred and sixty thousand": "460,000", "three hundred and forty": "340", "ninety-two": "92",
+           "ten thousand": "10,000", "twenty thousand": "20,000", "a hundred and ninety": "190", "two hundred": "200",
+           "Zero point nine three": "0.93", "zero point six three": "0.63", "sixteen hundred": "1,600",
+           "ninety-seven percent": "97%", "We also tried fifty": "We also tried 50", "the fifteen cells": "the 15 cells",
+           "With five": "With 5", "With a hundred": "With 100", "At zero": "At 0", "At a half": "At 0.5"}
 FPS = 30
 
 work, out = Path(sys.argv[1]), Path(sys.argv[2])
