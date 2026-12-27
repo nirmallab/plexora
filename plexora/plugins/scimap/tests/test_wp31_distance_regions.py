@@ -220,7 +220,7 @@ def test_computational_07_imaging_compares_mean_log_intensity_paired_by_image(ro
     assert k["layer"] == "log"  # logged first when there is no log layer
     assert any(b["key"] in ("pp.transform", "pp.log1p") for b in eff["before"])
     chips = tools.chips("region_expression", eff, _work())
-    assert "Paired by imageid" in chips and "Mean intensity" in chips
+    assert "Paired by image" in chips and "Mean intensity" in chips
 
 
 def test_computational_07_spatial_rna_sums_counts_never_the_log_layer(roles):

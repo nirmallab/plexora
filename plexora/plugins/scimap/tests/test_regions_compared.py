@@ -227,6 +227,6 @@ def test_hundreds_of_images_many_regions_and_thirty_types_stay_quick(tmp_path, m
     for view_id in ("contrast", "patients", "regions", "stacked"):
         drawn = figures.draw("composition", eff, str(path), work, view_id)
         assert "error" not in drawn, (view_id, drawn.get("error"))
-    assert "together" in views.spec("composition", views.find("composition", "stacked", c), c, {})["title"]
+    assert "pooled" in views.spec("composition", views.find("composition", "stacked", c), c, {})["title"]
     took = time.time() - start
     assert took < 90, f"{took:.0f} s"
