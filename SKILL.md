@@ -9061,9 +9061,16 @@ as a person's.
 - `server/questions.py`: questions, hypotheses and tests declared before they
   run, in the store's `questions` meta. Verdicts are never stored: SCIMAP
   Pro's `verdict.judge` reads them from the steps each time. They travel in
-  `.scimap` files, copies and the report.
+  `.scimap` files, copies and the report. `findings()` lists what every
+  finished step found, by strength (tested, trend, described), no AI needed.
+- `server/asked.py`: fills them from the conversation. `Expected` declares the
+  `question` and `hypotheses` of a `scimap_analyze` call before it runs;
+  `catch_up` (on each read of the questions) keeps finished turns that asked
+  something, once each. A supposed hypothesis is read from the question only.
+- `server/elsewhere.py`: the same call done in another notebook on the same
+  data is taken over (`run["adopted"]`) instead of run.
 - Client: `scimapTalk.js` (events to turns, pure), `scimapAssistant.js`,
-  `scimapQuestions.js` (Steps, Questions, Map), `scimapFunction.js`,
+  `scimapQuestions.js` (Steps, Findings, Questions, Map), `scimapFunction.js`,
   `scimapAssistant.css`. `ScimapFunction.toolOf(cell, tools)` names a step.
 - `plexora --start scimap` makes the notebook the home page
   (`PLEXORA_START`, `page_routes.my_index`, `?start=1`).
