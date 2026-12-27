@@ -448,6 +448,7 @@ def recommend(ctx, after=None, derived=None, states=None, said=None) -> list:
                 seen.add(edge["tool"])
                 params = _edge_params(edge, after)
                 out.append({"kind": "next", "tool": edge["tool"], "why": edge.get("why") or "",
+                            "ask": edge.get("ask") or tool(edge["tool"]).get("ask"),
                             **({"params": params} if params else {})})
     from plexora.plugins.scimap.server import tools
 
@@ -473,7 +474,8 @@ def recommend(ctx, after=None, derived=None, states=None, said=None) -> list:
             if tool_id not in done and tool_id not in seen \
                     and states.get(tool_id, {}).get("state") == "available":
                 seen.add(tool_id)
-                out.append({"kind": "recipe", "tool": tool_id, "why": "The standard workflow for this data."})
+                out.append({"kind": "recipe", "tool": tool_id, "why": "The standard workflow for this data.",
+                            "ask": tool(tool_id).get("ask")})
     return out
 
 

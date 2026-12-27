@@ -15,6 +15,8 @@
 #   waives        {registry slot: why}: required slots that are passed as arguments, not needed from a step
 #   next          [{tool, when, why, params}]: what to do after it; `params` are the new step's settings, with
 #                 "@label" for the step's own result column (ROIs: Cell composition split by them)
+#                 `ask` (else the tool's own) is the step as a person would ask for it: the message box's suggestion
+#   ask           the tool as a person would ask for it; left out for steps that are never suggested there
 #   alternatives  [{tool, why}]
 #   not_for       [{when, reason, instead}]: the data it does not fit
 # Downstream effects are computed from gives x needs/uses (graph.downstream), never written here.
@@ -74,6 +76,7 @@ tools:
       - {when: {rna: true}, reason: Gates are thresholds on marker intensities, instead: cluster}
 
   quality:
+    ask: Check the quality of the cells
     # The slide effect check (owner, 2026-12-06): pp.detectBatchEffect after the flags, where the installed
     # SCIMAP Pro has it.
     calls: [sp.filterSpatialOutliers, sp.spatialQcMetrics, pp.qcMetrics, pp.filterCells, tl.labelCells, hl.syncFromViewer, pp.micronCoordinates, {key: pp.detectBatchEffect, optional: true}, {key: pp.cycleRetention, optional: true}, {key: pp.imageQcMetrics, optional: true}]
@@ -121,7 +124,7 @@ tools:
     waives:
       "mode:spatialTranscriptomics": the regions are the viewer's drawn ROIs, read on any data with a linked image
     next:
-      - {tool: composition, params: {split_by: "@label"}, why: Cell composition split by the ROIs, with the cell types each holds more or less of.}
+      - {tool: composition, ask: "Which cell types does each ROI hold?", params: {split_by: "@label"}, why: Cell composition split by the ROIs, with the cell types each holds more or less of.}
       - {tool: subset, why: Keep the cells of one ROI.}
     alternatives: []
     not_for: []
@@ -152,6 +155,7 @@ tools:
       - {when: {rna: true}, reason: Gates are thresholds on marker intensities, instead: cluster}
 
   celltypes:
+    ask: Name the cell types
     calls: [sc.phenotype, hl.syncFromViewer, pp.rescale]
     needs:
       - id: gated_layer
@@ -182,6 +186,7 @@ tools:
       - {when: {rna: true}, reason: Rules on gated markers are for marker intensities, instead: cluster}
 
   normalize:
+    ask: Normalize the counts
     calls: [pp.normalizeTotal, pp.transform]
     needs:
       - id: advice
@@ -201,6 +206,7 @@ tools:
       - {when: {rna: false}, reason: Intensities are not counts, instead: pca}
 
   pca:
+    ask: Run PCA, then cluster the cells
     calls: [pp.neighbors, pp.pca, pp.scale, pp.transform, {key: pp.highlyVariableGenes, only: counts}]
     needs:
       - id: advice
@@ -227,6 +233,7 @@ tools:
       - {when: {rna: false}, reason: Imaging data needs no separate PCA step, instead: cluster}
 
   batch:
+    ask: Correct the differences between batches
     calls: [pp.integrate, pp.batchMetrics, pp.pca, pp.scale, pp.transform]
     needs:
       - id: images
@@ -260,6 +267,7 @@ tools:
     not_for: []
 
   cluster:
+    ask: Cluster the cells and name the cell types
     # Suggested names (owner, 2026-12-06): Find markers' ranking (sc.rankFeatures, the markers step's call) and
     # tl.nameClusters after the clustering, where the installed SCIMAP Pro has it; then the slide effect check on
     # the clusters (pp.detectBatchEffect), while they read the marker values.
@@ -291,6 +299,7 @@ tools:
     not_for: []
 
   umap:
+    ask: Show the cells on a UMAP
     calls: [tl.umap]
     needs:
       - id: log
@@ -316,6 +325,7 @@ tools:
     not_for: []
 
   markers:
+    ask: Which markers set each group apart?
     calls: [sc.rankFeatures, pp.transform]
     needs:
       - id: log
@@ -339,6 +349,7 @@ tools:
     not_for: []
 
   name_groups:
+    ask: Name the groups from their markers
     calls: [tl.rename]
     needs:
       - id: groups
@@ -356,6 +367,7 @@ tools:
     not_for: []
 
   composition:
+    ask: How many of each cell type does each image hold?
     # Split by ROIs, neighborhoods or aggregates, it runs sp.roiEnrichment (owner, 2026-12-05).
     calls: [sp.roiEnrichment]
     needs:
@@ -378,6 +390,7 @@ tools:
     not_for: []
 
   expression:
+    ask: Which markers does each cell type express?
     # Grouped by ROIs, neighborhoods or aggregates, two values may be compared: sp.roiPseudobulkDE.
     calls: [sp.roiPseudobulkDE, pp.transform]
     waives:
@@ -401,6 +414,7 @@ tools:
     not_for: []
 
   distance:
+    ask: How far apart are the cell types?
     calls: [sp.spatialDistance, pp.micronCoordinates]
     needs:
       - id: labels
@@ -421,6 +435,7 @@ tools:
     not_for: []
 
   interaction:
+    ask: Which cell types are neighbors more often than by chance?
     calls: [sp.spatialCooccurrence, tl.summarizeSamples, pp.micronCoordinates]
     needs:
       - id: labels
@@ -441,6 +456,7 @@ tools:
     not_for: []
 
   neighborhoods:
+    ask: Find the recurring mixes of cell types
     calls: [sp.spatialDomains, sp.domainEnrichment, pp.micronCoordinates]
     needs:
       - id: labels
@@ -456,13 +472,14 @@ tools:
       "coords:X_centroid": the positions are passed from the working record
       "coords:Y_centroid": the positions are passed from the working record
     next:
-      - {tool: name_groups, why: Name each neighborhood.}
-      - {tool: composition, why: What each neighborhood holds.}
-      - {tool: compare, when: {images: {min: 2}}, why: Test the neighborhood shares between groups of samples.}
+      - {tool: name_groups, ask: "Name the neighborhoods", why: Name each neighborhood.}
+      - {tool: composition, ask: "Which cell types make up each neighborhood?", why: What each neighborhood holds.}
+      - {tool: compare, ask: "Which neighborhoods differ between the groups?", when: {images: {min: 2}}, why: Test the neighborhood shares between groups of samples.}
     alternatives: []
     not_for: []
 
   compare:
+    ask: Which cell types differ between the groups?
     calls: [tl.compareGroups, tl.leaveOneOut, tl.cellDensity]
     needs:
       - id: images
@@ -500,6 +517,7 @@ tools:
       - {when: {images: {max: 1}}, reason: One image cannot be compared, instead: composition}
 
   association:
+    ask: Do these shares relate to the outcome?
     calls: [cl.responseAssociation, tl.cellDensity]
     needs:
       - id: images
@@ -533,6 +551,7 @@ tools:
       - {when: {images: {max: 1}}, reason: One image cannot be tested against an outcome, instead: composition}
 
   survival:
+    ask: Do these shares relate to survival?
     calls: [cl.survivalAnalysis, tl.cellDensity]
     needs:
       - id: images
@@ -565,6 +584,7 @@ tools:
       - {when: {images: {max: 1}}, reason: One image cannot be tested against survival, instead: composition}
 
   svg:
+    ask: Which genes vary across the tissue?
     calls: [sp.spatiallyVariableFeatures, pp.transform, pp.micronCoordinates]
     needs:
       - id: advice
@@ -590,12 +610,13 @@ tools:
       "coords:Y_centroid": the positions are passed from the working record
       "obs:imageid": the image column is passed from the working record
     next:
-      - {tool: expression, why: Look at the genes it found.}
+      - {tool: expression, ask: "Which cells express these genes?", why: Look at the genes it found.}
     alternatives: []
     not_for:
       - {when: {rna: false}, reason: For counts data, instead: expression}
 
   region_enrichment:
+    ask: Which cell types are enriched in each ROI?
     calls: [sp.roiEnrichment]
     needs:
       - id: regions
@@ -617,6 +638,7 @@ tools:
     not_for: []
 
   region_expression:
+    ask: Which markers differ between the ROIs?
     calls: [sp.roiPseudobulkDE, pp.transform]
     needs:
       - id: regions
@@ -637,6 +659,7 @@ tools:
 
   # Advanced: spatial steps used less often, each image on its own.
   proximity:
+    ask: How much tissue do the cell types share?
     calls: [sp.spatialProximityScore, pp.micronCoordinates]
     needs:
       - id: labels
@@ -658,6 +681,7 @@ tools:
     not_for: []
 
   aggregates:
+    ask: Where do cells of one type clump together?
     calls: [sp.spatialAggregate, pp.micronCoordinates]
     needs:
       - id: labels
@@ -672,13 +696,14 @@ tools:
       "coords:Y_centroid": the positions are passed from the working record
       "obs:imageid": the image column is passed from the working record
     next:
-      - {tool: composition, why: How many cells each aggregate holds, per image.}
+      - {tool: composition, ask: "How many cells does each aggregate hold?", why: How many cells each aggregate holds, per image.}
     alternatives:
       - {tool: hotspots, why: Where a cell type or a marker is concentrated, with a p-value per cell.}
       - {tool: neighborhoods, why: Recurring mixes of cell kinds rather than patches of one.}
     not_for: []
 
   hotspots:
+    ask: Where is each cell type concentrated?
     calls: [sp.spatialHotspots, pp.transform, pp.micronCoordinates]
     needs: []
     uses:
@@ -696,6 +721,7 @@ tools:
     not_for: []
 
   gradients:
+    ask: How do the markers change with distance from a structure?
     calls: [sp.spatialGradients, pp.transform, pp.micronCoordinates]
     needs:
       - id: labels
@@ -718,6 +744,7 @@ tools:
     not_for: []
 
   boundary:
+    ask: Which cells sit on the edge of the region?
     calls: [sp.boundaryAnalysis, tl.summarizeSamples, pp.micronCoordinates]
     needs:
       - id: areas
@@ -735,8 +762,8 @@ tools:
       "coords:Y_centroid": the positions are passed from the working record
       "obs:imageid": the image column is passed from the working record
     next:
-      - {tool: expression, params: {source: "@label"}, why: Group by the interface column and compare interface against interior.}
-      - {tool: composition, params: {split_by: "@label"}, why: Split by the interface column, with the cell types over-represented on it.}
+      - {tool: expression, ask: "Which markers differ at the edge?", params: {source: "@label"}, why: Group by the interface column and compare interface against interior.}
+      - {tool: composition, ask: "Which cell types sit on the edge?", params: {split_by: "@label"}, why: Split by the interface column, with the cell types over-represented on it.}
     alternatives:
       - {tool: gradients, why: How a marker changes with distance from a structure, rather than who sits on its edge.}
       - {tool: interaction, why: Whether cell types are neighbors more often than chance, with a test.}
@@ -744,6 +771,7 @@ tools:
 
   # Advanced, beside Statistics: across samples, used less often.
   polarization:
+    ask: Do proteins point toward the neighboring cell?
     # Measured from the image's pixels and the cell mask (im.polarization), then every marker pair tested
     # (sp.spatialPolarization). Cell labels split the results (and can be what the markers point toward), so they
     # are used, not needed.
@@ -774,6 +802,7 @@ tools:
       - {when: {rna: true}, reason: Polarization is read from an image's pixels inside each cell, instead: svg}
 
   mixed_model:
+    ask: Does this differ between groups when patients have several images?
     calls: [tl.mixedModel]
     needs:
       - id: images
@@ -799,6 +828,7 @@ tools:
       - {when: {images: {max: 1}}, reason: One image cannot be compared, instead: composition}
 
   fold_change:
+    ask: How much do the shares differ between two groups?
     calls: [tl.foldChange]
     needs:
       - id: labels

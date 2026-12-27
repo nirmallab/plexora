@@ -473,7 +473,7 @@ RECIPE_NEXT = 3
 
 
 def _next_by_cell(document, work, status, availability, said=None) -> dict:
-    """`{cell_id: [{tool, why}]}`: the "Suggested next" row of each finished
+    """`{cell_id: [{tool, why, ask}]}`: the "Suggested next" row of each finished
     step (plan 4.3, WP39). `graph.recommend`'s `next` edges whose `when` holds
     and whose tool is available, then on counts data up to RECIPE_NEXT steps
     of SCIMAP Pro's recipe in its order. Repairs stay with "Out of date / Run
@@ -501,6 +501,7 @@ def _next_by_cell(document, work, status, availability, said=None) -> dict:
                         continue
                     recipe += 1
                 picks.append({"tool": found["tool"], "why": found["why"],
+                              **({"ask": found["ask"]} if found.get("ask") else {}),
                               **({"params": found["params"]} if found.get("params") else {})})
             if picks:
                 out[cell["id"]] = picks

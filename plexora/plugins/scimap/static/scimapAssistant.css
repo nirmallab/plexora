@@ -126,6 +126,31 @@
 }
 
 .sm-as-box textarea::placeholder { color: var(--text-muted); opacity: 1; }
+.sm-as-box textarea:placeholder-shown { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-as-box.has-next textarea { padding-right: 74px; }
+
+/* The key that takes the grey suggestion, at the end of its line. */
+.sm-as-tab {
+    animation: sm-as-tab-in 200ms ease-out;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 5px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font: inherit;
+    font-size: 11px;
+    height: 20px;
+    line-height: 18px;
+    padding: 0 7px;
+    position: absolute;
+    right: 42px;
+    top: 12px;
+}
+
+.sm-as-tab[hidden] { display: none; }
+.sm-as-tab:hover { border-color: #aab3c2; color: var(--sm-ink); }
+@keyframes sm-as-tab-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sm-as-tab { animation: none; } }
 
 .sm-as-row {
     align-items: center;

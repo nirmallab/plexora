@@ -39,6 +39,12 @@ window.ScimapTalk = (function () {
         return WORDS[name] || String(name || "").replace(/^(scimap|scimappro|plexora)_/, "").replace(/_/g, " ");
     }
 
+    // The line an answer ends with ("[next] ..."): the message box's suggestion. The server takes it out of a finished
+    // answer; while the answer is being written the page leaves it out, from its first bracket on.
+    function unsaid(text) {
+        return text.replace(/(^|\n)[ \t>*_`-]*\[(n(e(x(t(\][\s\S]*)?)?)?)?)?$/i, "");
+    }
+
     function blank() {
         return { turns: [], seq: 0 };
     }
@@ -73,11 +79,19 @@ window.ScimapTalk = (function () {
             break;
         case "text_delta":
             if (e.agent) break;
-            if (last && last.kind === "text" && last.live) last.text += e.text || "";
-            else add({ kind: "text", text: e.text || "", live: true });
+            if (last && last.kind === "text" && last.live) {
+                last.raw += e.text || "";
+                last.text = unsaid(last.raw);
+            } else add({ kind: "text", raw: e.text || "", text: unsaid(e.text || ""), live: true });
             break;
         case "text":
-            if (e.agent || !String(e.text || "").trim()) break;
+            if (e.agent) break;
+            turn.next = e.next || null;
+            turn.asks = /\?\s*$/.test(e.text || "");
+            if (!String(e.text || "").trim()) {
+                if (last && last.kind === "text" && last.live) turn.items.pop();
+                break;
+            }
             if (last && last.kind === "text" && last.live) { last.text = e.text; last.live = false; }
             else add({ kind: "text", text: e.text, live: false });
             break;
@@ -155,6 +169,7 @@ window.ScimapTalk = (function () {
         }
         case "turn_finished":
             turn.doing = null;
+            turn.ended = e.at || null;
             turn.items.forEach((i) => { if (i.live) i.live = false; if (i.kind === "live") i.open = false; });
             if (turn.state === "running") turn.state = "done";
             break;

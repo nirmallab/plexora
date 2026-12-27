@@ -52,6 +52,10 @@ STEP_WRITES = ("Its result goes into the notebook's working data, as a step the 
 #: How an answer cites steps: [step 4], [steps 4, 5 and 7].
 CITED = re.compile(r"\[steps? ([\d,\s\u2013and-]+)\]", re.I)
 
+#: The line an answer ends with: what the person could ask for next, shown in the message box and not in the answer.
+NEXT = re.compile(r"^[ \t>*_`-]*\[next\][ \t:*_`]*(.*)$", re.I | re.M)
+NEXT_CHARS = 120
+
 #: The notebook's own tools (capabilities.assistant_specs, questions.specs), by capability name.
 OWN = ("scimap.analyze", "scimap.panel.check", "scimap.gate", "scimap.notebook.read", "scimap.tool.search", "scimap.tool.describe", "scimap.step.look",
        "scimap.step.change", "scimap.questions.read", "scimap.questions.record", "scimap.questions.test")
@@ -153,12 +157,16 @@ ANSWERS = (
     "- Leave out how you worked, what you did not do, what the page shows, and cautions that hold for any analysis "
     "of this kind (that being neighbors is not signaling, that a description is not a test).\n"
     "- End with a next step only if it would change the answer, as a statement.\n"
+    "- Last, on a line of its own, write [next] and the most useful thing to do now in this notebook, in the words the "
+    "person would type to you: at most 10 words, no step numbers. The page takes it out of the answer and offers it in "
+    "the message box. Leave it out when you asked them something or nothing useful is left.\n"
     "Example: \"Beta cells are almost gone in the long-duration samples: under 0.1% of cells, against 7% without "
     "diabetes [step 9]. Each stage here is a single patient, so this may be that patient and not the disease. More "
-    "patients per stage would settle it.\""
+    "patients per stage would settle it.\"\n[next] Which immune cells are near the remaining beta cells?"
 )
 #: Said again with every message, where the model reads it last: the rule alone is forgotten after long results.
-BRIEFLY = "[Answer in plain words, at most 80, the answer first; more only if the message asks for it.]"
+BRIEFLY = ("[Answer in plain words, at most 80, the answer first; more only if the message asks for it. "
+           "Then the [next] line.]")
 
 SCRIPT_RULE = (
     "When several calls follow from each other without your judgment in between (the same analysis over settings, "
@@ -526,6 +534,9 @@ def _store_class():
         heard = None
 
         def append_event(self, conversation_id, event):
+            if event.get("event") in ("text", "done"):
+                text, following = parted(event.get("text"))
+                event = {**event, "text": text, **({"next": following} if following else {})}
             numbered = super().append_event(conversation_id, event)
             if self.heard is not None:
                 self.heard(conversation_id, numbered)
@@ -783,6 +794,16 @@ def _service_class():
             return rows
 
     return NotebookChat
+
+
+def parted(text) -> tuple:
+    """An answer without its `[next]` line, and that line's words (None: it has none that can be offered)."""
+    text = str(text or "")
+    found = NEXT.findall(text)
+    if not found:
+        return text, None
+    words = " ".join(re.sub(r"\s*" + CITED.pattern, "", found[-1], flags=re.I).split()).strip("\"'\u201c\u201d*_` ")
+    return NEXT.sub("", text).strip(), words if 0 < len(words) <= NEXT_CHARS else None
 
 
 def _title(text) -> str:

@@ -521,3 +521,24 @@ def test_a_plot_is_opened_as_asked_on_a_new_step_and_on_one_already_there(world)
     more = agentsteps.analyze(world.id, cell_id=cell["id"], views=["network"], confirm=True)
     cell = next(c for c in store.load(world.id)["cells"] if c["id"] == cell["id"])
     assert more["reused"] and cell["run"]["run_id"] == ran and len(cell["views"]) == 3  # only drawn, not run again
+
+
+@pytest.mark.parametrize("said, text, following", [
+    ("Rarely [step 4].\n[next] Compare the groups", "Rarely [step 4].", "Compare the groups"),
+    ("Rarely.\n\n**[Next]** \"Which cells are near them [step 4]?\"\n", "Rarely.", "Which cells are near them?"),
+    ("Rarely.\n[next]", "Rarely.", None),
+    ("Rarely.\n[next] " + "a word " * 40, "Rarely.", None),
+    ("The [next] step is yours.", "The [next] step is yours.", None),
+])
+def test_the_suggestion_leaves_the_answer(said, text, following):
+    assert assistant.parted(said) == (text, following)
+
+
+def test_the_page_gets_the_suggestion_apart_from_the_answer(world):
+    demo_assistant.SCRIPTS.insert(0, (r"what follows", lambda body, state: "Nothing yet.\n[next] Name the cell types"))
+    try:
+        said = world.settled(world.ask("what follows?"))
+    finally:
+        demo_assistant.SCRIPTS.pop(0)
+    answer = next(e for e in said["events"] if e["event"] == "text")
+    assert answer["text"] == "Nothing yet." and answer["next"] == "Name the cell types"

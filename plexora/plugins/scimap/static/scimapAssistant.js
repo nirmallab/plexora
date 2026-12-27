@@ -258,7 +258,17 @@ window.ScimapAssistant = (function () {
             }
             if (!this.usable() || !this.canSend()) {
                 if (this.usable()) await this.readCredits(true);
-                if (!this.usable() || !this.canSend()) { this.instead(text); return; }
+                if (!this.usable() || !this.canSend()) {
+                    const step = this.named(text);
+                    if (!step) { this.instead(text); return; }
+                    this.suggested = null;
+                    this.input.value = "";
+                    this.grow();
+                    this.paintBox();
+                    if (step.after) this.ws.addTool(step.tool, step.params, step.after);
+                    else this.ws.pickTool(step.tool);
+                    return;
+                }
             }
             this.sending = true;
             this.paintBox();
@@ -436,6 +446,7 @@ window.ScimapAssistant = (function () {
                 this.nodes.delete(key);
             }
             if (this.chip) this.paintChip();
+            this.paintHint();
         }
 
         paintEntries() {
@@ -756,8 +767,9 @@ window.ScimapAssistant = (function () {
             this.notice = h("div.sm-as-notice", { hidden: true, role: "status" });
             this.status = h("div.sm-as-status", { hidden: true, role: "status" });
             this.input = h("textarea", { rows: "1", "aria-label": "Message", maxlength: "8000",
-                oninput: () => { this.grow(); this.paintSend(); if (this.suggested && !this.input.value.trim()) { this.suggested = null; this.paintNotice(); } },
+                oninput: () => { this.grow(); this.paintSend(); this.paintHint(); if (this.suggested && !this.input.value.trim()) { this.suggested = null; this.paintNotice(); } },
                 onkeydown: (e) => this.typed(e) });
+            this.tab = h("button.sm-as-tab", { type: "button", hidden: true, tabindex: "-1", onclick: () => this.take() }, "Tab");
             this.addButton = iconButton("plus", "Add", (e) => this.addMenu(e.currentTarget));
             this.slash = iconButton("slash", "Add a step  /", (e) => this.steps(e.currentTarget));
             this.chip = h("span.sm-as-chip");
@@ -768,7 +780,7 @@ window.ScimapAssistant = (function () {
             this.mode = h("button.sm-as-mode", { type: "button", "aria-haspopup": "menu", onclick: (e) => this.modeMenu(e.currentTarget) });
             this.go = h("button.sm-as-send", { type: "button", onclick: () => (this.running && !this.input.value.trim() ? this.stop() : this.send(this.input.value)) });
             this.box = h("div.sm-as-box", { onclick: (e) => { if (e.target === e.currentTarget || e.target.classList.contains("sm-as-row")) this.input.focus(); } },
-                this.input, iconButton("chevD", "Close the message box", () => this.fold(true, { chosen: true }), "sm-as-close"),
+                this.input, this.tab, iconButton("chevD", "Close the message box", () => this.fold(true, { chosen: true }), "sm-as-close"),
                 h("div.sm-as-row", null, this.addButton, this.slash, this.chip, h("span.sm-spacer"), this.ring, this.mode, this.go));
             this.foot = h("p.sm-as-foot", { hidden: true });
             this.body = h("div.sm-as-body", null, this.notice, this.status, this.box, this.foot);
@@ -779,7 +791,7 @@ window.ScimapAssistant = (function () {
                     if (this.running && this.waiting()) { this.sticky = true; this.keepInView(); }
                 } });
             this.inner = h("div.sm-as-inner", null, this.body, this.strip);
-            this.dock = h("div.sm-as-dock", { hidden: true, role: "region", "aria-label": "Ask or add" }, this.inner);
+            this.dock = h("div.sm-as-dock", { hidden: true, role: "region", "aria-label": "Message box" }, this.inner);
             this.folded = false;
         }
 
@@ -853,7 +865,7 @@ window.ScimapAssistant = (function () {
         /** The strip's words: what it opens, or what the assistant is doing meanwhile. */
         paintStrip() {
             const asks = this.running && this.waiting();
-            const words = this.running ? this.doing() : this.usable() && this.canSend() ? "Ask or add a step" : "Find an analysis";
+            const words = this.running ? this.doing() : this.usable() && this.canSend() ? "What would you like to work on?" : "Find an analysis";
             const seconds = this.running ? Math.round((Date.now() - (this.since || Date.now())) / 1000) : 0;
             this.strip.classList.toggle("is-asking", Boolean(asks));
             this.strip.setAttribute("aria-label", words + ". Open the message box");
@@ -889,12 +901,83 @@ window.ScimapAssistant = (function () {
                 e.preventDefault();
                 e.stopPropagation();
                 this.send(this.input.value);
+            } else if (e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !this.input.value && this.offered) {
+                e.preventDefault();
+                this.take();
             } else if (e.key === "/" && !this.input.value) {
                 e.preventDefault();
                 this.steps(this.slash);
             } else if (e.key === "Escape") {
                 this.input.blur();
             }
+        }
+
+        /** What could come next, in grey in the empty box: the assistant's own suggestion when its answer was the last
+         *  thing to happen, else the next analysis after the last step that finished. Only on the day it happened: a
+         *  notebook opened later asks what to work on. */
+        following() {
+            const view = this.ws.view;
+            const turn = this.lastTurn();
+            if (!view || this.running || this.sending || this.queued || (turn && ["running", "paused"].includes(turn.state))) return null;
+            const today = (at) => Boolean(at) && new Date(at * 1000).toDateString() === new Date().toDateString();
+            const at = (c) => (c.run && c.run.status === "done" && c.run.finished_at) || 0;
+            const done = this.cells().filter((c) => c.tool !== "prepare" && at(c)).sort((a, b) => at(b) - at(a));
+            const last = done.length ? at(done[0]) : 0;
+            const asks = this.usable() && this.canSend();
+            if (asks && turn && turn.ended >= last && turn.decided !== "discarded") {
+                if (!today(turn.ended) || turn.asks) return null;
+                if (turn.next) return { text: turn.next };
+            }
+            if (!today(last)) return null;
+            const have = new Set(this.cells().map((c) => c.tool));
+            const a = view.availability || {};
+            for (const cell of done) {
+                const found = ((view.next_by_cell || {})[cell.id] || []).find((n) => n.ask && !have.has(n.tool) && a[n.tool] && a[n.tool].enabled
+                    && this.ws.tools[n.tool]);
+                // Without the assistant the box takes an analysis by its name.
+                if (found) return { text: asks ? found.ask : this.ws.tools[found.tool].name, tool: found.tool, params: found.params || {}, after: cell.id };
+            }
+            return null;
+        }
+
+        /** Whether its last word was a question to the person. */
+        askedBack() {
+            const turn = this.lastTurn();
+            return Boolean(turn && turn.state === "done" && turn.asks);
+        }
+
+        /** Tab: the suggestion becomes the message, to send or to change. */
+        take() {
+            if (!this.offered) return;
+            this.input.value = this.offered.text;
+            this.grow();
+            this.paintSend();
+            this.paintHint();
+            this.input.focus();
+            this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+        }
+
+        /** The empty box's words. */
+        paintHint() {
+            this.offered = this.following();
+            const words = this.offered ? this.offered.text : this.running ? "Add something while it works"
+                : this.usable() && this.canSend() ? (this.askedBack() ? "Write a reply" : "What would you like to work on today?") : "Which analysis would you like to run?";
+            if (this.input.placeholder !== words) this.input.placeholder = words;
+            const shown = Boolean(this.offered) && !this.input.value;
+            this.tab.hidden = !shown;
+            this.box.classList.toggle("has-next", shown);
+            if (shown) this.tab.setAttribute("aria-label", "Use the suggestion: " + words);
+            this.input.setAttribute("aria-description", shown ? "Suggestion: " + words + ". Press Tab to use it." : "");
+        }
+
+        /** An analysis named in full, when the assistant cannot answer: its step, added. */
+        named(text) {
+            const name = text.toLowerCase();
+            const next = this.offered || this.following();
+            if (next && next.tool && next.text.toLowerCase() === name) return { tool: next.tool, params: next.params, after: next.after };
+            const a = (this.ws.view || {}).availability || {};
+            const tool = Object.values(this.ws.tools).find((t) => t.id !== "function" && String(t.name).toLowerCase() === name && (!a[t.id] || a[t.id].enabled !== false));
+            return tool ? { tool: tool.id } : null;
         }
 
         grow() {
@@ -935,8 +1018,7 @@ window.ScimapAssistant = (function () {
             this.mode.replaceChildren(icon("modes", "sm"), h("span", null, mode[2]));
             this.mode.setAttribute("aria-label", "How much it does by itself: " + mode[1]);
             this.mode.setAttribute("data-tooltip", mode[3]);
-            this.input.placeholder = this.running ? "Add something while it works"
-                : !this.usable() || !this.canSend() ? "Name an analysis to add it" : "Ask about this notebook, or add a step";
+            this.paintHint();
             this.foot.hidden = !this.talk.turns.length;
             this.foot.textContent = (this.state && this.state.disclosure) || "";
             this.paintChip();

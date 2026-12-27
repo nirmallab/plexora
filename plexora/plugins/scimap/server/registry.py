@@ -355,6 +355,8 @@ def search(query, limit=8) -> list:
         if heard in text:
             for w in _words(meant):
                 asked.setdefault(w, 0.8)
+    if not asked and " type" in text:  # "cell types": every word of it is in most analyses, so alone it means naming them
+        asked = dict.fromkeys(_words("cell types from gates, clustering, name groups"), 1.0)
     entries, rarity = _shelf()
     found = []
     for entry, first, weights in entries:

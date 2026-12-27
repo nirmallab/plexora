@@ -118,3 +118,10 @@ def test_the_pixel_size_is_the_notebooks_when_it_has_one():
 
 def test_the_function_step_has_a_guide_like_any_library_tool():
     assert (GUIDES / "function.yaml").exists()
+
+
+def test_cell_types_alone_finds_the_steps_that_name_them():
+    """Each word of it is in most analyses, so none counts by itself."""
+    found = [f["tool"] for f in registry.search("cell types", 4)]
+    assert found[0] == "celltypes" and {"cluster", "name_groups"} <= set(found)
+    assert registry.search("how many of each cell type", 1)[0]["tool"] == "composition"

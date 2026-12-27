@@ -99,3 +99,20 @@ say(go([...open,{event:"turn_finished"}]));say(shown(open));say(shown([...open,l
     assert first == [[True, ["one"]]] and moved == [[True, ["one", "two"]]]
     assert done == ended == [[False, ["one"]]]
     assert placed and not after
+
+
+def test_the_next_line_is_never_seen_in_an_answer_being_written():
+    seen, end = run('const S=T.blank();let n=0;const go=(e)=>T.reduce(S,[{seq:++n,...e}]);'
+                    'go({event:"anchor",after:"a",turn:1});const seen=[];'
+                    'for(const c of "Yes [step 2].\\n[next] Compare the groups"){go({event:"text_delta",text:c});'
+                    'seen.push(S.turns[0].items[0].text)}say(seen.filter(t=>/\\n\\[|next/i.test(t)));'
+                    'go({event:"text",text:"Yes [step 2].",next:"Compare the groups"});go({event:"turn_finished",at:5});'
+                    'const t=S.turns[0];say([t.items.map(i=>i.text),t.next,t.asks,t.ended])')
+    assert seen == []
+    assert end == [["Yes [step 2]."], "Compare the groups", False, 5]
+
+
+def test_a_question_back_is_known_as_one():
+    asks, = run('const S=T.reduce(T.blank(),[{seq:1,event:"anchor",turn:1},{seq:2,event:"text",text:"Which column holds the stage?"},'
+                '{seq:3,event:"turn_finished"}]);say([S.turns[0].asks,S.turns[0].next])')
+    assert asks == [True, None]
