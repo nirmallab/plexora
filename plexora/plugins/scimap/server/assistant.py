@@ -58,7 +58,8 @@ NEXT_CHARS = 120
 
 #: The notebook's own tools (capabilities.assistant_specs, questions.specs), by capability name.
 OWN = ("scimap.analyze", "scimap.panel.check", "scimap.gate", "scimap.notebook.read", "scimap.tool.search", "scimap.tool.describe", "scimap.step.look",
-       "scimap.step.change", "scimap.questions.read", "scimap.questions.record", "scimap.questions.test")
+       "scimap.step.change", "scimap.questions.read", "scimap.questions.record", "scimap.questions.test",
+       "scimap.lookup.search", "scimap.lookup.marker", "scimap.lookup.read")
 #: The one call that may spend credits by itself (gating on the images).
 GATE = "scimap_gate"
 #: Plexora's tools that help read a notebook's images. Reads only: what changes gates, ROIs or QC is the viewer's.
@@ -142,7 +143,11 @@ RULES = (
     "Ask only when you cannot go on without something the person alone has: an ROI drawn by hand, what a column "
     "means when nothing shows it, or their agreement to what a needs_answer reply says. Then ask one short question. "
     "Never offer a menu of options, never ask whether to go on, and never end an answer with a question.",
-    "Look up what you can look up. Do not read the notebook again when the outline came with the message, and do not "
+    "What is known outside the data is looked up, not remembered: when the person asks what is known, or a sentence "
+    "of the answer rests on it. scimap_search_papers first; its `web` only for what no paper covers. One or two "
+    "searches, then read the source you use. Never name a paper no search returned. When looking things up is off or "
+    "finds nothing, say it was not looked up. An answer from the data alone needs none of this.",
+    "Do not read the notebook again when the outline came with the message, and do not "
     "keep a checklist for work of fewer than five steps. Write nothing between calls.",
 )
 
@@ -160,7 +165,8 @@ ANSWERS = (
     "- Plain sentences: no headings, no bold labels, no bullets. A table only when asked for one, and then with one "
     "sentence and the table alone.\n"
     "- Say \"this suggests\" or \"it is known that\" when a sentence is your reading or background, so it is never "
-    "taken for a result. Cite a step as [step 4].\n"
+    "taken for a result. Cite a step as [step 4] and a paper by its id, as "
+    "[src_1a2b3c]; the page shows its name.\n"
     "- Leave out how you worked, what you did not do, what the page shows, and cautions that hold for any analysis "
     "of this kind (that being neighbors is not signaling, that a description is not a test).\n"
     "- End with a next step only if it would change the answer, as a statement.\n"
@@ -386,6 +392,7 @@ def _backend_class():
                 arguments = arguments if cap.name == "scimap.questions.test" else turn.placed(arguments)
             session = _Bound(self.session, {"kind": "assistant", "id": self.cid, "turn": turn.number,
                                             "on_step": turn.made, "on_look": turn.watched,
+                                            "said": lambda: self.chat.said(self.cid),
                                             # A gating call nobody was told a price of must not start spending.
                                             "credits_left": agreed if agreed is not None else
                                             0 if tool == GATE else turn.credits_left()})
@@ -670,6 +677,10 @@ def _service_class():
                 self.note(cid, "[The notebook now" + (", what changed" if before else "") + ": "
                           + json.dumps(changed, ensure_ascii=False, separators=(",", ":"), default=str) + "]")
                 facts["outline"] = body
+            if record.get("unfounded"):
+                self.note(cid, "[Your last answer " + " It also ".join(record["unfounded"]) + " Correct it if it "
+                               "matters to what is asked now.]")
+                facts["unfounded"] = None
             mode = autonomy_note(policy)
             if mode != record.get("told_mode"):
                 self.note(cid, f"[{mode}]")
@@ -714,11 +725,23 @@ def _service_class():
 
                 ideas.after_turn(self.notebook_id)
 
+        def said(self, cid) -> list:
+            """What the person wrote in this conversation: an address they gave may be opened (lookups.py)."""
+            return [e.get("text") or "" for e in self.store.events(cid) if e.get("event") == "user_message"]
+
         def _cited(self, cid, text):
             """The steps an answer cites by number, kept by id: the numbers move when steps are added, moved or
-            removed, and a citation must keep leading to the step it was written about."""
-            from plexora.plugins.scimap.server import store
+            removed, and a citation must keep leading to the step it was written about. The sources it cites, as the
+            page names them, and the papers it names that no search returned: the page says so under the answer, and
+            the model is told before its next message."""
+            from plexora.plugins.scimap.server import lookups, store
 
+            sources, strangers = lookups.cited(self.notebook_id, text), lookups.unfounded(self.notebook_id, text)
+            if sources or strangers:
+                self.store.append_event(cid, {"event": "sources", "sources": sources,
+                                              "unfounded": [s["text"] for s in strangers]})
+            if strangers:
+                self.mark(cid, unfounded=[f"{s['text']}. {s['detail']}" for s in strangers])
             numbers = {int(n) for found in CITED.findall(str(text or "")) for n in re.findall(r"\d+", found)}
             if not numbers:
                 return
@@ -770,6 +793,10 @@ def _service_class():
                 fields["mode"] = given["mode"]
             if "instructions" in given:
                 fields["instructions"] = str(given["instructions"] or "")[:4000]
+            if "lookups" in given:
+                from plexora.plugins.scimap.server import lookups
+
+                lookups.switch(given["lookups"])
             if isinstance(given.get("limits"), dict):
                 kept = dict(self.settings()["limits"])
                 for name, value in given["limits"].items():

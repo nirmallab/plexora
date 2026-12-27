@@ -100,10 +100,10 @@ class RunInput(AgentModel):
     channels: list[str] | None = Field(None, max_length=200, description="qc: the channels "
                                        "(default: every channel of the image).")
     mode: Literal["apply", "propose"] = Field(
-        "apply", description="apply: gates / regions are written as they are decided; propose: "
-                             "nothing is written until the session is committed.")
-    resume_session: str | None = Field(None, description="Continue this paused session (after "
-                                       "a credit pause, say) instead of starting one.")
+        "apply", description="apply: written as decided; propose: nothing is written until the "
+                             "session is committed.")
+    resume_session: str | None = Field(None, description="Continue this paused session "
+                                       "instead of starting one.")
     dev: bool = Field(False, description="The gateway's dev route (internal testing accounts "
                                          "only).")
     model: str | None = Field(None, max_length=80, description="With dev only: the model to use.")
@@ -112,18 +112,15 @@ class RunInput(AgentModel):
     #: Default: the session's `lanes`, chosen from the panel; more lanes
     #: finish sooner.
     parallel_markers: int | None = Field(None, ge=1, le=32, description="gating and qc: packets "
-                                         "answered side by side, each lane its own workers; the "
-                                         "results are the serial run's. 1: one at a time.")
-    start_options: dict | None = Field(None, description="Extra options for the session's start "
-                                       "(the workflow's own, e.g. QC's map_cell_um).")
-    on_setup: Literal["wait", "fail"] = Field("wait", description="What to do when a project does not say what "
-                                              "the run needs (a cell id, the matrix to read): wait for the "
-                                              "set-up form in the viewer, or fail and say what is missing.")
+                                         "answered side by side; the results are the serial run's.")
+    start_options: dict | None = Field(None, description="The workflow's own options, e.g. "
+                                       "QC's map_cell_um.")
+    on_setup: Literal["wait", "fail"] = Field("wait", description="A project lacks what the run needs: wait "
+                                              "for the viewer's set-up form, or fail.")
     #: A cheap text model normalises it (plexora.ai.context); empty: no call.
     context: str | None = Field(None, max_length=1000, description="gating: the user's note about "
                                 "the sample, as typed (\"melanoma from skin\", \"only gate CD3 and "
-                                "CD8\"): read into the session's biology, narrowing the markers only "
-                                "when it says so.")
+                                "CD8\"); narrows the markers only when it says so.")
 
 
 class _Relay:

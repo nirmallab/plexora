@@ -104,7 +104,9 @@ def assistant_state(notebook_id):
         return _ok(available=False, message=why)
     chat = _chat(notebook_id)
     settings = chat.settings()
-    return _ok(available=True, entitled=assistant._GATEWAY is not None or credits.payer() is not None,  # noqa: SLF001
+    from plexora.plugins.scimap.server import lookups
+
+    return _ok(available=True, lookups=lookups.state(), entitled=assistant._GATEWAY is not None or credits.payer() is not None,  # noqa: SLF001
                settings={k: settings[k] for k in ("mode", "limits", "instructions")},
                ranges=assistant.LIMIT_RANGE, current=chat.current(), conversations=chat.listing(),
                disclosure=assistant.DISCLOSURE)
@@ -112,8 +114,10 @@ def assistant_state(notebook_id):
 
 @_route("", methods=["PATCH"])
 def assistant_settings(notebook_id):
+    from plexora.plugins.scimap.server import lookups
+
     settings = _chat(notebook_id).configure(_body())
-    return _ok(settings={k: settings[k] for k in ("mode", "limits", "instructions")})
+    return _ok(lookups=lookups.state(), settings={k: settings[k] for k in ("mode", "limits", "instructions")})
 
 
 @_route("/credits", methods=["GET"])
@@ -148,7 +152,7 @@ def _conversation(chat, given) -> str:
 #: What an event tells the page. Usage and the model's own bookkeeping stay out: the ring reads the balance.
 SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "step", "note", "live",
          "approval_requested", "approval_decided", "error", "paused", "stopped", "limit", "decided", "checklist",
-         "done", "turn_finished", "control", "cites")
+         "done", "turn_finished", "control", "cites", "sources")
 
 
 @_route("/events", methods=["GET"])

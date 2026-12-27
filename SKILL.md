@@ -9084,6 +9084,18 @@ as a person's.
   `alike` (`ALIKE` 0.6 shared content words) to a finding, question,
   hypothesis or earlier idea is dropped. `after_turn` runs a round after an
   assistant turn only when auto is on and `can_pay()`.
+- `server/lookups.py`: the conversation's three lookup tools
+  (`scimap_search_papers`, `scimap_look_up_marker`, `scimap_read_source`) over
+  scimappro's `_lookup`; same `sources.jsonl` as the ideas. A search naming an
+  image or patient is refused (`refused`); a page opens only when the person
+  gave its address or a search returned it (`_may_open`). `[src_...]` in an
+  answer becomes a link (`cited`, event `sources`); a paper no search returned
+  is said under the answer (`unfounded`) and to the model before its next
+  message. The switch is scimappro's own preference, for every notebook. A test
+  must point `_lookup.cacheRoot` at its own folder.
+- What Biocognia Intelligence has that the notebook does not yet:
+  `docs/internal/INTELLIGENCE_PARITY.md`. Keep it current: the app retires
+  when that list is empty.
 - `server/questions_routes.py`: `GET /api/notebooks/<id>/questions` takes
   `?findings=1` (`{highlights, themes, short}`), `?ideas=1`, `?map=1`;
   `POST /api/notebooks/<id>/ideas`

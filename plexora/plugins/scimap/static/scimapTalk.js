@@ -20,6 +20,9 @@ window.ScimapTalk = (function () {
         scimap_change_step: "changed a step",
         scimap_read_questions: "read the questions",
         scimap_record_question: "wrote to Questions",
+        scimap_search_papers: "searched for papers",
+        scimap_look_up_marker: "looked up a marker",
+        scimap_read_source: "read a source",
         run_program: "ran a script",
         read_skill: "read a guide",
         list_skills: "read a guide",
@@ -42,7 +45,7 @@ window.ScimapTalk = (function () {
     // The line an answer ends with ("[next] ..."): the message box's suggestion. The server takes it out of a finished
     // answer; while the answer is being written the page leaves it out, from its first bracket on.
     function unsaid(text) {
-        return text.replace(/(^|\n)[ \t>*_`-]*\[(n(e(x(t(\][\s\S]*)?)?)?)?)?$/i, "");
+        return text.replace(/\[src_[^\]]*$/, "").replace(/(^|\n)[ \t>*_`-]*\[(n(e(x(t(\][\s\S]*)?)?)?)?)?$/i, "");
     }
 
     function blank() {
@@ -103,6 +106,12 @@ window.ScimapTalk = (function () {
         case "cites": {
             const said = [...turn.items].reverse().find((i) => i.kind === "text");
             if (said) said.cites = Object.assign({}, e.steps);
+            break;
+        }
+        case "sources": {
+            // The papers and pages the answer cites, by id, and the ones it names that no search returned.
+            const said = [...turn.items].reverse().find((i) => i.kind === "text");
+            if (said) { said.sources = Object.assign({}, e.sources); said.unfounded = (e.unfounded || []).slice(); }
             break;
         }
         case "tool_call": {
@@ -291,10 +300,10 @@ window.ScimapTalk = (function () {
         return out;
     }
 
-    /** `[{t: "text"|"b"|"i"|"code"|"step", s}]`; a citation is one part per step number. */
+    /** `[{t: "text"|"b"|"i"|"code"|"step"|"src", s}]`; a citation is one part per step number or source id. */
     function inline(text) {
         const out = [];
-        const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[steps?\s+([\d,\s\u2013and-]+)\]|(?<![\w*])\*([^*\s][^*]*)\*(?![\w*])/gi;
+        const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[steps?\s+([\d,\s\u2013and-]+)\]|(?<![\w*])\*([^*\s][^*]*)\*(?![\w*])|\[((?:src_[0-9a-f]+[,;\s]*(?:and\s+)?)+)\]/gi;
         let from = 0;
         let m;
         while ((m = re.exec(text))) {
@@ -302,6 +311,7 @@ window.ScimapTalk = (function () {
             if (m[1] !== undefined) out.push({ t: "b", s: m[1] });
             else if (m[2] !== undefined) out.push({ t: "code", s: m[2] });
             else if (m[3] !== undefined) (m[3].match(/\d+/g) || []).forEach((k) => out.push({ t: "step", s: k }));
+            else if (m[5] !== undefined) (m[5].match(/src_[0-9a-f]+/gi) || []).forEach((k) => out.push({ t: "src", s: k }));
             else out.push({ t: "i", s: m[4] });
             from = m.index + m[0].length;
         }

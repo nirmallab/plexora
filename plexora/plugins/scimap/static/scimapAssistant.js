@@ -190,7 +190,7 @@ window.ScimapAssistant = (function () {
         /** What of the conversation is laid out: when it stays the same, only the words being written move. */
         shape() {
             return this.talk.turns.map((t) => [t.n, t.state, t.decided, t.last, t.cells.length, t.items.map((i) => [i.kind, i.after, i.live, i.status,
-                i.calls && i.calls.map((c) => c.ok), i.cites, i.live ? null : (i.text || "").length])]);
+                i.calls && i.calls.map((c) => c.ok), i.cites, i.sources, i.unfounded, i.live ? null : (i.text || "").length])]);
         }
 
         async readSteps() {
@@ -323,6 +323,7 @@ window.ScimapAssistant = (function () {
             try {
                 const said = await this.api.configure(this.id, fields);
                 this.state.settings = said.settings;
+                this.state.lookups = said.lookups || this.state.lookups;
             } catch (err) { this.ws.refusal(err); }
             this.paintBox();
         }
@@ -583,7 +584,7 @@ window.ScimapAssistant = (function () {
         }
 
         citeKey(item) {
-            return item.cites ? Object.values(item.cites).map((id) => this.number(id)) : null;
+            return [item.cites ? Object.values(item.cites).map((id) => this.number(id)) : null, item.sources || null, item.unfounded || null];
         }
 
         /** An answer's words as nodes; `[step 4]` leads to that step, numbered as it is now. */
@@ -596,6 +597,12 @@ window.ScimapAssistant = (function () {
                     const id = item.cites && item.cites[x.s];
                     if (id && this.cell(id)) return this.stepLink(id, "sm-as-cite", true);
                     return h("span.sm-as-cite.is-gone", { "data-tooltip": id ? "This step was removed" : null }, "step " + x.s);
+                }
+                if (x.t === "src") {
+                    const s = (item.sources || {})[x.s];
+                    // Named when the answer is complete; an id no search returned is said under the answer instead.
+                    return s ? h("a.sm-as-cite.is-source", { href: s.url || null, target: "_blank", rel: "noopener noreferrer",
+                        "data-tooltip": (s.web ? "Web page: " : "") + s.title }, s.label) : null;
                 }
                 return x.s;
             };
@@ -610,6 +617,7 @@ window.ScimapAssistant = (function () {
                 }
                 return h("p", null, parts(b.parts));
             });
+            if ((item.unfounded || []).length) nodes.push(h("p.sm-as-unfounded", null, "Not checked: this answer " + item.unfounded.join("; it ") + "."));
             return nodes;
         }
 
@@ -1260,16 +1268,21 @@ window.ScimapAssistant = (function () {
             const words = h("textarea.sm-input.sm-as-words", { rows: "4", maxlength: "4000", "aria-label": "Instructions",
                 placeholder: "One sample is one patient. Batch 3 was stained again." });
             words.value = s.instructions || "";
+            const look = this.state.lookups || {};
+            const online = h("input", { type: "checkbox", checked: look.on || null, disabled: look.can_change ? null : true });
             this.ws.dialog((close) => [
                 h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Limits and instructions"), h("p", null, "For this notebook.")), iconButton("x", "Close", close)),
                 h("div.sm-dialog-body", null, h("strong.sm-as-set-title", null, "One message may use"),
                     h("div.sm-as-limits", null, field("steps", "Steps"), field("plots", "Open plots"), field("minutes", "Time", "min"), field("credits", "Credits")),
-                    h("strong.sm-as-set-title", null, "Always keep in mind"), words),
+                    h("strong.sm-as-set-title", null, "Always keep in mind"), words,
+                    h("label.sm-as-online", null, online, h("span", null, h("strong", null, "Look things up online"),
+                        h("small", null, look.can_change || look.on ? "Papers, markers and web pages, for every notebook. Search words are sent, never your data."
+                            : (look.why || "Not available") + ".")))),
                 h("div.sm-dialog-foot", null, button("Cancel", { onclick: close }), button("Save", { kind: "primary", onclick: async () => {
                     const limits = {};
                     Object.entries(inputs).forEach(([k, node]) => { limits[k] = Number(node.value) || 0; });
                     close();
-                    await this.configure({ limits, instructions: words.value });
+                    await this.configure({ limits, instructions: words.value, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) });
                 } })),
             ], { width: 520 });
         }

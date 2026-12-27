@@ -343,7 +343,7 @@ def searching() -> tuple:
     except ImportError:
         return False, "Update SCIMAP Pro to search papers."
     on, why = _lookup.enabled()
-    return bool(on), None if on else f"Paper search is off ({why})."
+    return bool(on), None if on else "Looking things up is switched off."
 
 
 def _session(notebook_id):

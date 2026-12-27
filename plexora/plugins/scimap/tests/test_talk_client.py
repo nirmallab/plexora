@@ -116,3 +116,15 @@ def test_a_question_back_is_known_as_one():
     asks, = run('const S=T.reduce(T.blank(),[{seq:1,event:"anchor",turn:1},{seq:2,event:"text",text:"Which column holds the stage?"},'
                 '{seq:3,event:"turn_finished"}]);say([S.turns[0].asks,S.turns[0].next])')
     assert asks == [True, None]
+
+
+def test_a_cited_paper_is_a_part_of_its_own_and_an_id_half_written_is_not_seen():
+    parts, half, kept = run(
+        'say(T.inline("Known [src_0a1b2c, src_ff00aa] here [step 2]."));'
+        'const go=(...e)=>T.reduce(T.blank(),[{event:"anchor",turn:1},...e].map((x,i)=>({seq:i+1,...x}))).turns[0].items[0];'
+        'say(go({event:"text_delta",text:"Known [src_0a1"}).text);'
+        'const i=go({event:"text",text:"Known [src_0a1b2c]."},{event:"sources",sources:{src_0a1b2c:{label:"Smith 2021"}},unfounded:["names X"]});'
+        'say([i.sources.src_0a1b2c.label,i.unfounded])')
+    assert [p["s"] for p in parts if p["t"] == "src"] == ["src_0a1b2c", "src_ff00aa"]
+    assert [p["s"] for p in parts if p["t"] == "step"] == ["2"]
+    assert half == "Known " and kept == ["Smith 2021", ["names X"]]

@@ -417,6 +417,9 @@
 }
 
 button.sm-as-cite:hover { background: #d6dde8; }
+a.sm-as-cite.is-source { background: none; border: 1px solid #ccd5e2; display: inline-block; max-width: 220px; overflow: hidden; text-decoration: none; text-overflow: ellipsis; vertical-align: -4px; }
+a.sm-as-cite.is-source:hover { background: #eef2f7; }
+.sm-as-unfounded { color: var(--text-secondary); font-size: 12.5px; line-height: 18px; }
 .sm-as-cite.is-gone { cursor: default; opacity: 0.6; text-decoration: line-through; }
 
 .sm-as-fold, .sm-as-checks {
@@ -535,6 +538,10 @@ button.sm-as-cite:hover { background: #d6dde8; }
 .sm-as-limit { color: var(--text-secondary); display: flex; flex-direction: column; font-size: 12px; gap: 5px; }
 .sm-as-limit-in { align-items: center; display: flex; gap: 6px; }
 .sm-as-limit-in input { min-width: 0; width: 100%; }
+.sm-as-online { align-items: flex-start; cursor: pointer; display: flex; gap: 9px; margin-top: 16px; }
+.sm-as-online input { margin-top: 3px; }
+.sm-as-online strong { display: block; font-size: 13px; font-weight: 600; }
+.sm-as-online small { color: var(--text-secondary); font-size: 12px; line-height: 17px; }
 .sm-as-words { font: inherit; font-size: 13px; height: auto; line-height: 19px; padding: 8px 10px; resize: vertical; width: 100%; }
 
 @media (max-width: 900px) {

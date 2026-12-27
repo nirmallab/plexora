@@ -2655,7 +2655,7 @@
        "type": "array"
       },
       "context": {
-       "description": "gating: the user's note about the sample, as typed (\"melanoma from skin\", \"only gate CD3 and CD8\"): read into the session's biology, narrowing the markers only when it says so.",
+       "description": "gating: the user's note about the sample, as typed (\"melanoma from skin\", \"only gate CD3 and CD8\"); narrows the markers only when it says so.",
        "maxLength": 1000,
        "type": "string"
       },
@@ -2689,7 +2689,7 @@
       },
       "mode": {
        "default": "apply",
-       "description": "apply: gates / regions are written as they are decided; propose: nothing is written until the session is committed.",
+       "description": "apply: written as decided; propose: nothing is written until the session is committed.",
        "enum": [
         "apply",
         "propose"
@@ -2701,8 +2701,17 @@
        "maxLength": 80,
        "type": "string"
       },
+      "on_setup": {
+       "default": "wait",
+       "description": "A project lacks what the run needs: wait for the viewer's set-up form, or fail.",
+       "enum": [
+        "wait",
+        "fail"
+       ],
+       "type": "string"
+      },
       "parallel_markers": {
-       "description": "gating and qc: packets answered side by side, each lane its own workers; the results are the serial run's. 1: one at a time.",
+       "description": "gating and qc: packets answered side by side; the results are the serial run's.",
        "maximum": 32,
        "minimum": 1,
        "type": "integer"
@@ -2711,12 +2720,12 @@
        "type": "string"
       },
       "resume_session": {
-       "description": "Continue this paused session (after a credit pause, say) instead of starting one.",
+       "description": "Continue this paused session instead of starting one.",
        "type": "string"
       },
       "start_options": {
        "additionalProperties": true,
-       "description": "Extra options for the session's start (the workflow's own, e.g. QC's map_cell_um).",
+       "description": "The workflow's own options, e.g. QC's map_cell_um.",
        "type": "object"
       },
       "units_per_worker": {
