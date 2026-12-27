@@ -199,7 +199,7 @@ def linked(document, work, image=None) -> bool:
 
 #: How the cells were keyed to the mask when a frame was fitted (`embedding._identity`): a frame kept from an older
 #: keying is fitted again.
-IDS = "cellid-v5"
+IDS = "cellid-v6"
 
 
 def frame(notebook_id, image, *, cell_id=None, data_id=None) -> dict:
@@ -345,18 +345,26 @@ def _fit(document, work, image, project, projects, cache, embedding, notebooks) 
         if repeated > 0.01:
             out["mask"] = False
             out["keying_note"] = (f"{repeated:.0%} of these cells share a cell id with another, so the mask's "
-                                  "outlines cannot be coloured by cell: the cells are drawn as dots.")
+                                  "outlines cannot be colored by cell: the cells are drawn as dots.")
         elif agree is not None and agree < MASK_AGREE:
-            out["mask"] = False
-            out["keying_note"] = (f"The cell ids match the segmentation mask's labels for only {agree:.0%} of the "
-                                  "cells checked, so the outlines would be coloured by the wrong cells: the cells "
-                                  "are drawn as dots. Check the cell id column in Prepare.")
-            # The fit paired the same wrongly keyed cells, so it is no guide either: cells whose positions lie
-            # within the image are on its pixels (S&Q's, MCMICRO's), and are put there one to one.
+            # Cells whose positions lie within the image are on its pixels (S&Q's, MCMICRO's), and need no fit.
             inside = mine & (xs >= 0) & (ys >= 0) & (xs <= out["width"] * 1.01) & (ys <= out["height"] * 1.01)
-            if mine.any() and inside.sum() >= 0.99 * mine.sum():
+            pixels = bool(mine.any() and inside.sum() >= 0.99 * mine.sum())
+            # The fit may be what is wrong, and not the keying: a project that names no cell-id role counts its
+            # cells 0, 1, 2..., one off a CellID that starts at 1, and every pair was then a cell and its neighbor
+            # (2026-12-27, an .h5ad CosMx run: 657 px off, every overlay in dots).
+            straight = _mask_agreement(project, [(xs[i], ys[i], int(labels[i])) for i in a],
+                                       out["width"], out["height"]) if pixels else None
+            if pixels:
                 out["transform"] = [1.0, 0.0, 1.0, 0.0]
                 out.pop("warn", None)
+            if straight is not None and straight >= MASK_AGREE:
+                out.update(mask_agree=straight, error_px=0.0)
+            else:
+                out["mask"] = False
+                out["keying_note"] = (f"The cell ids match the segmentation mask's labels for only {agree:.0%} of the "
+                                      "cells checked, so the outlines would be colored by the wrong cells: the cells "
+                                      "are drawn as dots. Check the cell id column in Prepare.")
     return out
 
 

@@ -12,6 +12,7 @@ repeated, and the cells are drawn as dots, which are always right, with the reas
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from plexora.plugins.scimap.server import embedding, tissue
 
@@ -101,4 +102,34 @@ def test_the_frame_checks_its_keying_and_falls_back_to_dots():
     assert "agree < MASK_AGREE" in fit and "repeated > 0.01" in fit
     assert fit.count('out["mask"] = False') == 2 and fit.count('out["keying_note"]') == 2
     # A frame kept from before the check is fitted again.
-    assert 'IDS = "cellid-v5"' in src and '.get("ids") == IDS' in src
+    assert 'IDS = "cellid-v6"' in src and '.get("ids") == IDS' in src
+
+
+@pytest.mark.parametrize("shift", [0, 1])
+def test_a_project_that_counts_from_zero_does_not_lose_its_outlines(monkeypatch, shift):
+    """The project names no cell-id role, so its cells are 0, 1, 2...; the working file's CellID starts at 1 and is
+    the mask's label. Every pair of the fit is then one cell off (shift 0). The positions are the image's pixels:
+    the mask agrees with them as they are, and the outlines stay. Labels that are truly another's still go to dots."""
+    import threading
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    rng = np.random.default_rng(1)
+    at = rng.permutation(64)[:40]
+    x, y = 60.0 + 120 * (at % 8), 60.0 + 120 * (at // 8)
+    mask = np.zeros((1024, 1024), np.uint32)
+    for k in range(40):
+        mask[int(y[k]) - 5:int(y[k]) + 5, int(x[k]) - 5:int(x[k]) + 5] = k + 1
+    labels = np.arange(1, 41) if not shift else np.roll(np.arange(1, 41), 3)
+    monkeypatch.setattr(tissue, "_mask", lambda project: (_Provider(mask), threading.Lock()))
+    monkeypatch.setattr(tissue, "_microns", lambda record: None)
+    record = SimpleNamespace(image=SimpleNamespace(src="here.tif", real_channels=[{"name": "DNA"}], width=1024, height=1024),
+                             segmentation=SimpleNamespace(available=True), resources=None)
+    monkeypatch.setattr(tissue, "_session", lambda: SimpleNamespace(project=lambda p: record, data=lambda p: None))
+    monkeypatch.setattr("plexora.agent.cell_gallery.table_cells", lambda data: (np.arange(40), x, y, None))
+    embedding = SimpleNamespace(positions=lambda work, image: (np.stack([x, y], 1).reshape(-1), None),
+                                identity=lambda work, projects, cache: (["p"], np.zeros(40, np.uint16), labels))
+    out = tissue._fit({}, {"path": "w"}, "p", "p", ["p"], None, embedding,  # noqa: SLF001
+                      SimpleNamespace(_reading=lambda path: nullcontext()))
+    assert out["transform"] == [1.0, 0.0, 1.0, 0.0] and "warn" not in out
+    assert out["mask"] is (shift == 0) and ("keying_note" in out) is (shift == 1)
