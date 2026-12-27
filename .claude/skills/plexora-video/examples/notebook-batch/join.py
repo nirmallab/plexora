@@ -1,4 +1,4 @@
-"""Join rendered takes of "Find markers", with crossfades, and lay the narration on it.
+"""Join rendered takes of "Batch correction", with crossfades, and lay the narration on it.
 
     python join.py <work dir> <out.mp4> --takes <t1,t2,...> [--preview <out-720p.mp4>] [--vo <vo dir>]
 
@@ -28,12 +28,12 @@ from pathlib import Path
 FADE_INTO = {"10-add": 0.6, "30-rank": 0.4, "40-tissue": 0.5, "50-set": 0.6, "52-kept": 0.5, "54-top": 0.5, "56-leak": 0.5, "60-images": 0.6, "64-knn": 0.6, "70-add": 0.6, "76-three": 0.5, "85-claim": 0.6, "90-end": 0.8}
 FADE = 0.3
 # narration spelled for the voice -> as written, for the subtitles
-WRITTEN = {"A U rock": "AUROC", "P I G R": "PIGR", "C D seventy-four": "CD74", "C D one sixty-three": "CD163", "C one Q C": "C1QC",
-           "L C N two": "LCN2", "O L F M four": "OLFM4", "I B D": "IBD", "keratin eight": "keratin 8",
-           "Ninety-eight percent": "98%", "ninety-nine percent": "99%", "forty-three percent": "43%", "eighty-six percent": "86%",
-           "seventeen percent": "17%", "sixty-six against nine": "66 against 9", "ninety-three times": "93 times", "fifty-four out": "54 out",
-           "nine hundred and seventy-five": "975", "nine hundred and eighty": "980", "four hundred and sixty thousand": "460,000",
-           "Five hundred and ten": "510", "five hundred and ten": "510", "Point five": "0.5"}
+WRITTEN = {"I G H G one": "IGHG1", "I G A": "IgA", "I G G": "IgG", "thirty-six percent, to seventy": "36% to 70%",
+           "between sixty-nine and ninety-six percent": "between 69% and 96%", "So seventy is fine": "So 70% is fine",
+           "Eighty-eight percent before, eighty-five after": "88% before, 85% after",
+           "fifty-seven percent, down to thirty-eight": "57%, down to 38%", "ninety-six percent": "96%",
+           "Sixty-six percent, seventy, and seventy": "66%, 70%, and 70%", "forty-eight percent": "48%",
+           "it's thirty-eight": "it's 38%", "forty-seven percent": "47%"}
 FPS = 30
 
 work, out = Path(sys.argv[1]), Path(sys.argv[2])

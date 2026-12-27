@@ -26,7 +26,7 @@ apart here. The study's table does not say which samples were run together.
 
 ## Story
 
-Look first. Check what it cost. Compare on the original values.
+6:40. Look first. Check what it cost. Compare on the original values.
 
 | Take | Chapter | What happens | Voice | State |
 |---|---|---|---|---|
