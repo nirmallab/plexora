@@ -1286,7 +1286,9 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
         from plexora.plugins.scimap.server import batchfigs, countfigs, gradientfigs, samplefigs
 
         hidden = (opts or {}).get("hidden")
-        for page in (batchfigs, samplefigs, countfigs):
+        if spec["kwargs"].get("draw") in batchfigs.DRAWN:
+            return batchfigs.export(spec, path, c, fmt, hidden), f"{stem}.{fmt}"
+        for page in (samplefigs, countfigs):
             if spec["kwargs"].get("draw") in page.DRAWN:
                 return page.export(spec, path, c, fmt, hidden), f"{stem}.{fmt}"
         return gradientfigs.export(spec, path, c, eff, fmt, hidden), f"{stem}.{fmt}"
