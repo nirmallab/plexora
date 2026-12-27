@@ -888,7 +888,7 @@ def controls(c: Ctx) -> dict:
                        "noun": "{features}", "defaulted": True},
         "gene_color": {"label": "Color", "section": "data", "type": "segment",
                        "choices": _seg(("gene", "{Feature}"), ("types", "Cell types")),
-                       "note": "The same shapes in both: the {feature} only follows its cell type."},
+                       "note": "The same shapes in both: the {feature} may only follow its cell type."},
         # Boundaries around one region: where, and which cell types.
         "edge_place": {"label": "Where", "section": "data", "type": "segment",
                        "choices": _seg(("inside", "Inside"), ("inner edge", "Inner"), ("outer edge", "Outer")),

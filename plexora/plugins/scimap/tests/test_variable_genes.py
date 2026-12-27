@@ -242,6 +242,12 @@ def test_a_comparison_nothing_passes_never_leads_with_a_difference():
         "AQP8" in made["headline"]["rest"]
     one = headlines.compare(rows[:1], params, noun="genes", pairs=pairs)
     assert one["headline"]["strong"] == "IL12B: no difference shown between the groups"
+    # Three a group cannot reach 0.05 at all: said first, too.
+    few = headlines.compare(rows, {**params, "nPerGroup": [3, 3], "canReachAlpha": False, "minP": 0.1}, noun="genes",
+                            pairs=pairs)["headline"]
+    assert few["strong"] == "Too few patients to show a difference"
+    assert few["rest"].startswith(". With 3 patients per group the test cannot reach p < 0.05") \
+        and "The largest: AQP8" in few["rest"]
     # A gene that passes leads, whatever the size of the others.
     passes = headlines.rank_compare([*rows, {**rows[0], "feature": "KRT20", "pval_adj": 0.01}], by_p="passing")
     assert passes[0]["feature"] == "KRT20"

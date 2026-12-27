@@ -557,8 +557,8 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                  f"{none_pass(len(rows), noun)} an adjusted p below {alpha:g}; that does not show they are "
                  "alike.")
         contract["passing"] = hits
-    if (pairs or {}).get("tool") == "svg" and contract.get("passing") == 0:
-        strong, rest = _no_pattern_differs(name, strong, rest, extra if not lead_floor else [], rows, noun, alpha)
+    if (pairs or {}).get("tool") == "svg" and (contract.get("passing") == 0 or g["note"]):
+        strong, rest = _no_pattern_differs(name, strong, [] if lead_floor else extra, rows, noun, g, many)
         contract["quiet"] = True
     left = len(every) - len(rows)
     note = {} if not left else {"notes": [{"kind": "caveat", "text":
@@ -567,11 +567,14 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, **note}
 
 
-def _no_pattern_differs(name, strong, rest, extra, rows, noun, alpha) -> tuple:
-    """Compare groups on Spatially variable genes when nothing passes: that first, and the largest difference only as
-    what it is. A lead in bold, though it did not pass, read as the finding."""
+def _no_pattern_differs(name, strong, extra, rows, noun, g, many) -> tuple:
+    """Compare groups on Spatially variable genes when nothing passes, or nothing could: that first, and the largest
+    difference only as what it is. A lead in bold, though it did not pass, read as the finding."""
     told = strong[len(name) + 2:]
     why = "; ".join(extra)
+    if g["note"]:
+        return f"Too few {many} to show a difference", f". {g['note']} The largest: {name}, {told} ({why})."
+    alpha = g["alpha"]
     if len(rows) == 1:
         return f"{name}: no difference shown between the groups", (
             f" ({told}; {why}). That does not show they are alike.")
