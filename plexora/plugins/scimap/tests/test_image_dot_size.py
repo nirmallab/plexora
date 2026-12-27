@@ -46,6 +46,41 @@ def test_dots_over_an_image_follow_the_spacing_of_the_tissue_not_the_slide():
     assert got["close"] == pytest.approx(14.0, rel=0.15)
 
 
+_ONE = r"""
+global.window = {};
+require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
+const P = window.ScimapScatterGL.ScatterGL.prototype;
+const gl = new Proxy({}, { get: () => () => null });
+// One image of 40: 5,000 of 200,000 cells have a position, scattered 14 units apart over 1000 x 1000.
+const xy = new Float32Array(2 * 200000).fill(NaN);
+let seed = 1;
+const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+for (let i = 0; i < 5000; i += 1) { xy[2 * i] = rand() * 1000; xy[2 * i + 1] = rand() * 1000; }
+const plot = { gl, vao: null, buffers: {}, loc: {}, style: { scale: 1, base: 3 },
+               view: { zoom: 1 }, unitsPerPixel() { return 1; }, fit() {}, redraw() {} };
+P.setPoints.call(plot, xy, [0, 1000, 0, 1000], true);
+const alone = { ...plot };
+P.setPoints.call(alone, xy.slice(0, 10000), [0, 1000, 0, 1000], true);
+process.stdout.write(JSON.stringify({ n: plot.n, placed: plot.placed, covered: plot.occupied / 1e6,
+    size: P.pointSize.call(plot, 1), alone: P.pointSize.call(alone, 1) }));
+"""
+
+
+def test_one_image_of_many_draws_its_dots_for_its_own_cells():
+    """The other images' cells are in the array without a position: sized for all of them, one image's dots were
+    half their size, and the empty squares between its cells read as no tissue."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    done = subprocess.run([node, "-e", _ONE, str(STATIC / "scimapScatterGL.js")], capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    got = json.loads(done.stdout)
+    assert (got["n"], got["placed"]) == (200000, 5000)
+    assert got["size"] == pytest.approx(got["alone"])
+    assert got["covered"] > 0.9
+
+
 _LIFT = r"""
 global.window = {};
 require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));

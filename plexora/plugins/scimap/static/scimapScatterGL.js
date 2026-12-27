@@ -159,23 +159,37 @@ void main() {
   else discard;
 }`;
 
-    /** The area the cells cover, in data units: the extent cut into a 256 x 256 grid, the squares holding a
-     *  cell counted. Null when there is nothing to measure. */
+    /** The area the cells cover, in data units: the extent cut into a 256 x 256 grid, the squares holding a cell
+     *  counted. With few cells the squares are made larger until one holds about four: finer than the spacing
+     *  between cells, the empty squares between neighbors would read as no tissue. Null when there is nothing to
+     *  measure. */
     function occupiedArea(xy, extent) {
         const n = xy ? xy.length >> 1 : 0;
         const [x0, x1, y0, y1] = extent || [0, 0, 0, 0];
         const w = x1 - x0, hgt = y1 - y0;
         if (!n || !(w > 0) || !(hgt > 0)) return null;
-        const G = 256;
-        const seen = new Uint8Array(G * G);
-        let count = 0;
-        for (let i = 0; i < n; i += 1) {
-            const gx = Math.min(G - 1, Math.max(0, Math.floor(((xy[2 * i] - x0) / w) * G)));
-            const gy = Math.min(G - 1, Math.max(0, Math.floor(((xy[2 * i + 1] - y0) / hgt) * G)));
-            const k = gy * G + gx;
-            if (!seen[k]) { seen[k] = 1; count += 1; }
+        for (let G = 256; ; G >>= 1) {
+            const seen = new Uint8Array(G * G);
+            let count = 0, placed = 0;
+            for (let i = 0; i < n; i += 1) {
+                const x = xy[2 * i], y = xy[2 * i + 1];
+                if (Number.isNaN(x) || Number.isNaN(y)) continue;   // a cell of another image: no position here
+                placed += 1;
+                const gx = Math.min(G - 1, Math.max(0, Math.floor(((x - x0) / w) * G)));
+                const gy = Math.min(G - 1, Math.max(0, Math.floor(((y - y0) / hgt) * G)));
+                const k = gy * G + gx;
+                if (!seen[k]) { seen[k] = 1; count += 1; }
+            }
+            if (!placed) return null;
+            if (placed >= 4 * count || G <= 8) return (count / (G * G)) * w * hgt;
         }
-        return (count / (G * G)) * w * hgt;
+    }
+
+    /** How many cells have a position: on a map of one image of many, that image's cells, not the data's. */
+    function placedCells(xy) {
+        let count = 0;
+        for (let i = 0; i + 1 < xy.length; i += 2) if (!Number.isNaN(xy[i]) && !Number.isNaN(xy[i + 1])) count += 1;
+        return count;
     }
 
     /** 0..n-1 shuffled (Fisher-Yates, a fixed seed): the same picture on every draw and every reload. */
@@ -224,6 +238,7 @@ void main() {
             this.vao = gl.createVertexArray();
             this.buffers = { pos: gl.createBuffer(), color: gl.createBuffer(), flag: gl.createBuffer(), order: gl.createBuffer() };
             this.n = 0;
+            this.placed = 0;      // the cells with a position: what the dots are sized for
             this.xy = null;
             this.extent = [0, 1, 0, 1];
             this.bounds = this.extent;
@@ -415,6 +430,7 @@ void main() {
             this.ySign = yDown ? -1 : 1;
             this.xy = xy;
             this.n = xy.length >> 1;
+            this.placed = placedCells(xy);
             this.extent = extent;
             this.bounds = frame || extent;
             this.occupied = occupiedArea(xy, extent);
@@ -565,7 +581,8 @@ void main() {
          *  the cells under them as one zooms in. */
         pointSize(dpr) {
             const scale = this.style.scale || 1;
-            const density = Math.max(0.6, Math.min(this.style.base * 1.6, this.style.base * Math.sqrt(150000 / Math.max(1, this.n))));
+            const cells = this.placed || this.n;
+            const density = Math.max(0.6, Math.min(this.style.base * 1.6, this.style.base * Math.sqrt(150000 / Math.max(1, cells))));
             let size = Math.min(18, density * Math.sqrt(this.view.zoom) * scale);
             let cap = Infinity;
             if (this.style.fill) {
@@ -573,7 +590,7 @@ void main() {
                 // on a wide slide made the box mostly empty and every dot several cells wide (owner, 2026-12-14).
                 const [x0, x1, y0, y1] = this.extent;
                 const area = this.occupied || Math.abs((x1 - x0) * (y1 - y0));
-                const spacing = Math.sqrt(area / Math.max(1, this.n)) / this.unitsPerPixel();
+                const spacing = Math.sqrt(area / Math.max(1, cells)) / this.unitsPerPixel();
                 size = Math.max(size, Math.min(18, this.style.fill * spacing * scale));
                 // Zoomed out, neighbors touch at most: the floor never grows a dot over the next cell's.
                 cap = Math.max(1, spacing * scale);

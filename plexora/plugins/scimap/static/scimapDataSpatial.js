@@ -33,12 +33,18 @@ window.ScimapDataSpatial = (function () {
         };
         const off = shared.on((what) => { if (what === "data") build(); });
 
-        /** A colour to start from: a phenotype or cluster column, else the first marker. */
-        function firstColor() {
-            const roles = ws.view.roles || {};
-            const cols = (shared.working.columns || []).filter((c) => c.kind === "category");
-            const pick = ["labels", "clusters", "neighborhoods", "regions"].map((r) => cols.find((c) => roles[c.name] === r)).find(Boolean);
-            return (pick && pick.name) || (shared.working.markers || [])[0] || null;
+        /** A color to start from: a phenotype or cluster column of the data shown (a subset has its own), else the
+         *  first marker. */
+        async function firstColor() {
+            let roles = ws.view.roles || {};
+            let names = (shared.working.columns || []).filter((c) => c.kind === "category").map((c) => c.name);
+            try {
+                const a = await shared.about();
+                if (a.labels) names = Object.keys(a.labels);
+                if (a.roles && Object.keys(a.roles).length) roles = a.roles;
+            } catch (_) { /* All cells' columns stand in */ }
+            const pick = ["labels", "clusters", "neighborhoods", "regions"].map((r) => names.find((n) => roles[n] === r)).find(Boolean);
+            return pick || (shared.working.markers || [])[0] || null;
         }
 
         function imageFor() {
@@ -62,11 +68,15 @@ window.ScimapDataSpatial = (function () {
             ws.go(ws.viewerHref(project));
         }
 
-        function build() {
+        let building = 0;
+        async function build() {
+            const mine = ++building;
             if (embed) { embed.destroy(); embed = null; }
             shared.setSelection(null);
             root.innerHTML = "";
-            const scatter = { key: "spatial", image: imageFor(), color: kept.color || firstColor(), layer: kept.layer || null,
+            const color = kept.color || await firstColor();
+            if (!alive || mine !== building) return;
+            const scatter = { key: "spatial", image: imageFor(), color, layer: kept.layer || null,
                 points: kept.points || 1 };
             if (kept.opacity) scatter.opacity = kept.opacity;
             if (kept.cmap) scatter.cmap = kept.cmap;
@@ -83,6 +93,7 @@ window.ScimapDataSpatial = (function () {
                 onOpacity: (opacity) => save({ opacity }),
                 onCmap: (cmap) => save({ cmap }),
                 imageToggle: true,
+                countImage: true,
                 onImageMode: (mode) => save({ mode }),
                 onOverlay: (key, value) => { if (key === "mask" || key === "show") save({ [key]: value }); },
                 onSelection: (sel) => {

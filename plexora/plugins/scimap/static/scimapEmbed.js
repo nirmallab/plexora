@@ -117,7 +117,8 @@ window.ScimapEmbed = (function () {
      *  (a Set of codes), collapsed, glass, onFold(), onAll(codes to hide),
      *  sel}. `sel` ({counts: per code, the last for no value; total}): a
      *  selection, so each row reads what of it is in that group, and the
-     *  groups it has none of are dimmed. */
+     *  groups it has none of are dimmed. `here` ({counts, total, name}): the
+     *  same for the one image on screen, when nothing is selected. */
     function fillLegend(legend, meta, o) {
         legend.removeAttribute("data-tip");
         // The last paint's pickers: each parks a popover on <body> and listens on document.
@@ -138,9 +139,12 @@ window.ScimapEmbed = (function () {
                 "aria-label": anyHidden ? "Show every group" : "Hide every group",
                 onclick: () => o.onAll && o.onAll(anyHidden ? [] : codes) }, icon(anyHidden ? "eyeOff" : "eye", 13)));
         legend.append(head);
-        const sel = o.sel && o.sel.total > 0 ? o.sel : null;
+        const picked = o.sel && o.sel.total > 0 ? o.sel : null;
+        const sel = picked || (o.here && o.here.total > 0 ? o.here : null);
         legend.classList.toggle("has-sel", Boolean(sel));
-        if (sel) legend.append(h("div.sm-emb-legend-sel", null, h("strong", null, fmt(sel.total) + " selected"),
+        if (sel && !picked) legend.append(h("div.sm-emb-legend-sel", null, h("strong", null, sel.name),
+            h("span", null, " · " + fmt(sel.total) + " cells")));
+        if (picked) legend.append(h("div.sm-emb-legend-sel", null, h("strong", null, fmt(sel.total) + " selected"),
             h("span", null, " of " + fmt(o.n || 0))));
         if (collapsed) return;
         // Clustering's suggested names (ScimapUi.names): muted beside each id, said once to be inferred.
@@ -170,7 +174,8 @@ window.ScimapEmbed = (function () {
             const empty = sel && !inSel;
             list.append(h("div.sm-emb-legend-row" + (off ? ".is-off" : "") + (empty ? ".is-empty" : ""), { role: "option",
                 "aria-selected": String(!off), "data-code": String(code),
-                title: sel ? name + ": " + fmt(inSel) + " of the " + fmt(sel.total) + " selected, " + fmt(all) + " in all" : name },
+                title: sel ? name + ": " + fmt(inSel) + " of the " + fmt(sel.total) + (picked ? " selected, " : " in " + sel.name + ", ")
+                    + fmt(all) + " in all" : name },
             pick && code !== MISSING ? swatchPicker(legend, color, name, (hex) => o.onColor(code, hex))
                 : h("span.sm-emb-swatch", { style: { background: color } }), h("span.sm-emb-legend-name", null, name,
                 nameOf && code !== MISSING ? N.tag(nameOf(name), { focusable: false }) : null),
@@ -3260,6 +3265,7 @@ window.ScimapEmbed = (function () {
                 this.paintColors();
                 if (recmap) { this.paintLegend(); this.paintCmap(); this.announce(); } else if (rescale) this.paintLegend();
             }
+            if (moved && !recolor && this.o.countImage) this.paintLegend(); // it counts the image on screen
             if (Number(spec.points || 1) !== Number(before.points || 1)) this.gl.setStyle({ scale: this.pointScale() });
             this.paintAll();
             if (moved || ((spec.heat || {}).column || null) !== ((before.heat || {}).column || null)) this.loadHeat();
@@ -4166,7 +4172,7 @@ window.ScimapEmbed = (function () {
                     ramp,
                     h("span.sm-emb-scale-end", null, hi.toFixed(digits)),
                     means ? h("span.sm-emb-scale-sel", null, h("strong", null, fmt(means.count) + " selected"),
-                        " · mean " + fmtValue(means.selected) + " · all " + fmtValue(means.all)) : null);
+                        " · mean " + fmtValue(means.selected) + " · " + (means.of || "all") + " " + fmtValue(means.all)) : null);
                 // A pair map's range is the person's to set, under the scale.
                 const adjust = this.scaleAdjust(meta, log);
                 legend.classList.toggle("has-adjust", Boolean(adjust));
@@ -4185,7 +4191,7 @@ window.ScimapEmbed = (function () {
                 this.takeColor({ column: meta.column, category: meta.categories[code], color: hex });
             } : null;
             fillLegend(legend, meta, {
-                n, hidden: this.hiddenSet(), collapsed, glass: this.glass, sel: this.selectionByGroup(),
+                n, hidden: this.hiddenSet(), collapsed, glass: this.glass, sel: this.selectionByGroup(), here: this.imageByGroup(),
                 onFold: () => { this.saveSettings({ legend: collapsed }); this.paintLegend(); },
                 onAll: (codes) => this.setHidden(codes),
                 onColor: own || (colors ? (code, hex) => colors.save(meta.column, meta.categories[code], hex, this.root) : null),
@@ -4257,17 +4263,42 @@ window.ScimapEmbed = (function () {
             return out;
         }
 
-        /** For a number colour: the mean of the selected cells and of all,
-         *  over the cells with a value; null with no selection. */
+        /** The cells of the one image on screen per group of the category colour, as `selectionByGroup` counts a
+         *  selection: {counts, total, name}. Only where the page asks (`countImage`: View data's Spatial) and the
+         *  map shows one image of several; else null, and the legend counts the whole data. */
+        imageByGroup() {
+            const meta = this.colorMeta, values = this.colorValues, gl = this.gl;
+            if (!this.oneImageOfMany() || !meta || meta.kind !== "category" || !values) return null;
+            const size = meta.categories.length;
+            const counts = new Uint32Array(size + 1);
+            for (let i = 0; i < gl.n; i += 1) {
+                if (Number.isNaN(gl.xy[2 * i]) || Number.isNaN(gl.xy[2 * i + 1])) continue;
+                counts[values[i] < size ? values[i] : size] += 1;
+            }
+            return { counts, total: gl.placed, name: this.state.image };
+        }
+
+        /** The legend counts the image on screen (`countImage`), and the map shows one of several. */
+        oneImageOfMany() {
+            const gl = this.gl;
+            return Boolean(this.o.countImage && gl && gl.xy && gl.placed < gl.n && this.isSpatial() && this.state.image);
+        }
+
+        /** For a number colour: the mean of the selected cells and of all (of the one image on screen, where the
+         *  legend counts that), over the cells with a value; null with no selection. */
         selectionMeans() {
             const meta = this.colorMeta;
             const values = this.colorValues;
             if (!meta || meta.kind === "category" || !values || !this.rows || !this.count1()) return null;
-            if (!this.allMean || this.allMean.values !== values) {
+            const xy = this.oneImageOfMany && this.oneImageOfMany() ? this.gl.xy : null;
+            if (!this.allMean || this.allMean.values !== values || this.allMean.xy !== xy) {
                 let s = 0;
                 let c = 0;
-                for (let i = 0; i < values.length; i += 1) { const v = values[i]; if (v === v) { s += v; c += 1; } }
-                this.allMean = { values, mean: c ? s / c : NaN };
+                for (let i = 0; i < values.length; i += 1) {
+                    const v = values[i];
+                    if (v === v && (!xy || xy[2 * i] === xy[2 * i])) { s += v; c += 1; }
+                }
+                this.allMean = { values, xy, mean: c ? s / c : NaN };
             }
             let s = 0;
             let c = 0;
@@ -4279,7 +4310,7 @@ window.ScimapEmbed = (function () {
                 const v = values[i];
                 if (v === v) { s += v; c += 1; }
             }
-            return { count: k, selected: c ? s / c : NaN, all: this.allMean.mean };
+            return { count: k, selected: c ? s / c : NaN, all: this.allMean.mean, ...(xy ? { of: this.state.image } : {}) };
         }
 
         setHidden(codes) {

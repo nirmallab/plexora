@@ -638,9 +638,11 @@
     row-gap: 3px;
 }
 
+/* A line of its own, whether the scale is a row or (in a side column) a grid. */
 .sm-emb-scale-sel {
     color: var(--e-ink-3);
     flex-basis: 100%;
+    grid-column: 1 / -1;
     font-size: 11px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

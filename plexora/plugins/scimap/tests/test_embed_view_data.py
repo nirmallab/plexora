@@ -291,6 +291,37 @@ def test_the_legend_shows_what_is_in_the_selection():
     assert got["means"] == {"count": 3, "selected": 2, "all": 4}
 
 
+def test_the_legend_of_one_image_counts_that_image():
+    """View data's Spatial shows one image of the data at a time: 41.8% of all cells beside a map of CRC_29 was not
+    what the map showed."""
+    got = node(DOM + """
+        const meta = { kind: "category", column: "celltypes", categories: ["T", "B"], colors: ["#f00", "#0f0"],
+                       counts: [4, 1], missing: 1 };
+        const N = NaN;
+        const gl = { n: 6, placed: 3, xy: new Float32Array([1, 1, 2, 2, 3, 3, N, N, N, N, N, N]) };
+        const view = { o: { countImage: true }, state: { image: "CRC_29" }, isSpatial: () => true, gl, colorMeta: meta,
+                       colorValues: new Uint16Array([0, 1, 65535, 0, 0, 0]), oneImageOfMany: P.oneImageOfMany };
+        const here = P.imageByGroup.call(view);
+        const legend = new Node("div");
+        E.fillLegend(legend, meta, { n: 6, here });
+        const rows = (l) => find(l, "sm-emb-legend-row").map((r) => r.textContent);
+        const line = find(legend, "sm-emb-legend-sel")[0].textContent;
+        const selected = new Node("div");
+        E.fillLegend(selected, meta, { n: 6, here, sel: { counts: new Uint32Array([1, 0, 0]), total: 1 } });
+        const off = [P.imageByGroup.call({ ...view, o: {} }), P.imageByGroup.call({ ...view, gl: { ...gl, placed: 6 } })];
+        const numbers = { ...view, colorMeta: { kind: "number" }, colorValues: new Float32Array([2, 4, NaN, 100, 100, 100]),
+                          rows: new Uint8Array([1, 0, 0, 0, 0, 0]), count1: P.count1 };
+        console.log(JSON.stringify({ counts: Array.from(here.counts), line, rows: rows(legend),
+            selLine: find(selected, "sm-emb-legend-sel")[0].textContent, off, means: P.selectionMeans.call(numbers) }));
+    """)
+    assert got["counts"] == [1, 1, 1]
+    assert got["line"] == "CRC_29 · 3 cells"
+    assert got["rows"] == ["T133.3%", "B133.3%", "No value133.3%"]
+    assert got["selLine"] == "1 selected of 6", "a selection is counted first"
+    assert got["off"] == [None, None], "only where the page asks, and only for one image of several"
+    assert got["means"] == {"count": 1, "selected": 2, "all": 3, "of": "CRC_29"}
+
+
 def test_a_click_on_empty_space_clears_the_selection_read_only():
     got = node("""
         const run = (o) => {
@@ -318,3 +349,15 @@ def test_a_click_on_empty_space_clears_the_selection_read_only():
     # The polygon's clicks place points; only Navigate and the Lasso click.
     assert 'if (click && (done.tool === "navigate" || done.tool === "lasso")) this.clickAt(done.start);' in js
     assert "if (this.colorMeta && this.legendSel !== this.selVersion) this.paintLegend();" in js
+
+
+def test_the_overview_describes_the_subsets_own_labels(scoped):  # noqa: F811
+    """`celltypes` is a column of the subset, not of All cells: the page read it off All cells as "0 groups"."""
+    from plexora.plugins.scimap.server import dataview, store
+
+    doc = store.load("nb_wp26")
+    mine = dataview.structure(doc, "d_s")
+    assert mine["labels"]["celltypes"]["n"] > 1 and mine["labels"]["celltypes"]["categories"]
+    assert sum(mine["image_counts"].values()) == 48
+    whole = dataview.structure(doc, "main")
+    assert "celltypes" not in whole["labels"] and sum(whole["image_counts"].values()) == 60
