@@ -9,10 +9,10 @@ const at = (x, y) => () => { const r = canvasOf().getBoundingClientRect(); retur
 const page = scrollEl(UI.main, [[0, scrollTo(step(MAP), 110)], [20.2, scrollTo(step(MAP), 110)]], 0.03);
 const over = () => !!UI.seg(/^Tissue map$/)() && imageUp(MAP)();
 PV.story({
-  duration: 42.8, hd: false, fadeIn: 0.01, fadeOut: 0.01,
-  hud: hud(6, 42.8),
-  screenPoses: { ALL: [1130, 432, 1.25], MAP: [860, 500, 1.6], POP: [1240, 560, 1.5], TIS: [835, 560, 1.75], FIELD: [880, 580, 2.6] },
-  screenCam: [[0, "MAP"], [6.0, "MAP"], [7.0, "ALL"], [9.6, "ALL"], [10.6, "POP"], [17.6, "POP"], [18.6, "ALL"], [24.4, "ALL"], [25.4, "TIS"], [31.0, "TIS"], [33.0, "FIELD"], [42.8, "FIELD"]],
+  duration: 40.7, hd: false, fadeIn: 0.01, fadeOut: 0.01,
+  hud: hud(6, 40.7),
+  screenPoses: { ALL: [1130, 432, 1.25], MAP: [860, 500, 1.6], POP: [1240, 560, 1.5], TIS: [835, 560, 1.75], FIELD: [850, 580, 2.3] },
+  screenCam: [[0, "MAP"], [6.0, "MAP"], [7.0, "ALL"], [9.6, "ALL"], [10.6, "POP"], [17.6, "POP"], [18.6, "ALL"], [24.4, "ALL"], [25.4, "TIS"], [31.0, "TIS"], [33.0, "FIELD"], [40.7, "FIELD"]],
   voice: [[0.5, "g01"], [17.7, "g02"], [30.5, "g03"]],
   tracks(s) { page(s); },
   cues: [

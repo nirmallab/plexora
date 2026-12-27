@@ -3,10 +3,10 @@ TOOL = MAP;
 const done = () => colored(/cell_type/)() && !!within(MAP, "button", /^Rerun$/)();
 const page = scrollEl(UI.main, [[0, null], [2.7, scrollTo(step(MAP), 140)], [15.6, scrollTo(step(MAP), 110)]], [0.8, 0.03]);
 PV.story({
-  duration: 17.4, hd: false, fadeIn: 0.01, fadeOut: 0.01,
-  hud: hud(4, 17.4),
+  duration: 16.9, hd: false, fadeIn: 0.01, fadeOut: 0.01,
+  hud: hud(4, 16.9),
   screenPoses: { LIST: [487, 520, 1.97], FORM: [950, 360, 1.55], RES: [950, 470, 1.35] },
-  screenCam: [[0, "LIST"], [2.3, "LIST"], [3.3, "FORM"], [15.55, "FORM"], [15.65, "RES"], [17.4, "RES"]],
+  screenCam: [[0, "LIST"], [2.3, "LIST"], [3.3, "FORM"], [15.55, "FORM"], [15.65, "RES"], [16.9, "RES"]],
   voice: [[0.5, "e01"]],
   tracks(s) { page(s); },
   cues: [
