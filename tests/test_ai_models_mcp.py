@@ -402,7 +402,7 @@ def test_qc_workers_scoped_by_task_take_turns_to_the_end(tmp_path, models_file):
     from tests.test_qc_session import QCOracle
     from tests.test_qc_session import start as qc_start
 
-    registry.discover(["qc"])
+    registry.discover(["roi", "qc"])
     models_file("qc:\n  default: routine-model\n  artifact_inspection: judge-model\n"
                 "  final_review: judge-model\n")
     info = make_qc_project(tmp_path, artifacts=("saturation", "fold"))
