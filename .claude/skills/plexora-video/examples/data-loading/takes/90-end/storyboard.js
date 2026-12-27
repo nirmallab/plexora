@@ -1,4 +1,4 @@
-// End card: the Plexora mark and wordmark, then "Explore and analyse spatial biology."
+// End card: the Plexora mark and wordmark, then "Explore and analyze spatial biology."
 PV.story({
   duration: 6.4, hd: false, fadeIn: 0.01, fadeOut: 1.2,
   async setup() { await window.sceneReady; },

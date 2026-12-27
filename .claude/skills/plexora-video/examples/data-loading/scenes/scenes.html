@@ -2,7 +2,7 @@
 <!-- The motion-graphics scenes of the data-loading explainer.
        ?part=intro  the hook (one image, its mask, its cell table) and Step 1
                     (a folder per sample; folders make a dataset), 25 s
-       ?part=end    the logo and "Explore and analyse spatial biology."
+       ?part=end    the logo and "Explore and analyze spatial biology."
      Everything is a pure function of time: window.renderScene(t) sets every
      style, so the kit's recorder (pv.js + record.mjs) films it frame by frame
      like the app. Assets come from make_assets.py (real data of Sample_01:
@@ -349,10 +349,10 @@ function sample(t, tAll) {
 }
 
 // ================================ end card ===================================
-// v21 at 0.5: "Plexora." (~0.5-1.2) "Explore and analyse spatial biology." (~1.4-3.6)
+// v21 at 0.5: "Plexora." (~0.5-1.2) "Explore and analyze spatial biology." (~1.4-3.6)
 async function buildEnd() {
   T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
-    <div class="rule"></div><div class="tag">${words("Explore and analyse spatial biology.")}</div></div>`));
+    <div class="rule"></div><div class="tag">${words("Explore and analyze spatial biology.")}</div></div>`));
   await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
 }
 function end(t) {

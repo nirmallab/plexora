@@ -2,7 +2,7 @@
 <!-- The motion-graphics scenes of the viewer tour.
        ?part=intro  the title, the tour's three parts and nine steps, then the
                     question the tour follows, 11.6 s
-       ?part=end    the logo and "Explore and analyse spatial biology."
+       ?part=end    the logo and "Explore and analyze spatial biology."
      Everything is a pure function of time: window.renderScene(t) sets every
      style, so the kit's recorder films it frame by frame like the app. The
      background is real: Sample_01's cell positions (make_assets.py), nucleus
@@ -174,10 +174,10 @@ function intro(t) {
 }
 
 // ================================ end card ===================================
-// v29 at 0.5: "Plexora." (~0.5-1.2) "Explore and analyse spatial biology." (~1.4-3.6)
+// v29 at 0.5: "Plexora." (~0.5-1.2) "Explore and analyze spatial biology." (~1.4-3.6)
 async function buildEnd() {
   T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
-    <div class="rule"></div><div class="tag">${words("Explore and analyse spatial biology.")}</div></div>`));
+    <div class="rule"></div><div class="tag">${words("Explore and analyze spatial biology.")}</div></div>`));
   await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
 }
 function end(t) {

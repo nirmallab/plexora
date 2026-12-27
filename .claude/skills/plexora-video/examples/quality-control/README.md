@@ -37,7 +37,7 @@ reviews what they found, marks what they missed, and sees what is left out.
 | 60-draw | Mark what they miss | Add ROIs -> "Tissue / acquisition artifact" -> freehand round the bright arc (a hedged user judgement: no check flags it) -> Done | g01-g04 |
 | 70-after | Leave out and export | hover a cell inside: Excluded; the category's ⋯ "Counts toward exclusions" (ringed, not clicked); the download menu; "Save into CSV file…" ringed | h01-h02, i01-i02 |
 | 90-ai | (Leave out and export) | the AI button; Plexora AI dialog; AI Quality Control block ringed; cursor on "QC with Plexora AI", no click; Escape | j01 |
-| 190-end | (scene) | "Run the checks. Look at what they find." / "Mark what they miss. Then analyse." -> logo card | z01 |
+| 190-end | (scene) | "Run the checks. Look at what they find." / "Mark what they miss. Then analyze." -> logo card | z01 |
 
 Left out: Registration's run (Orion has one DNA round, so it can only compare against a
 picked channel), and an AI run (it spends credits).

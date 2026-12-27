@@ -40,7 +40,7 @@ One question carries the tour: *where are the immune cells in this tumour?* The 
 | 80-menu | sample_01 | 9 | Image card "•••": Copy rendering settings | v24, v26 |
 | 85-paste | sample_02 | 9 | "•••": Paste rendering settings (Sample_02 takes Sample_01's look); Clear rendering settings; Undo | v27, v28 |
 | 88-log | sample_01 | 9 | Pan-CK on a wide window [600, 9000], so it is dim; "•••": Log brightness lifts it. Log's effect depends on the window: with Pan-CK on [200, 3800] it floods, and on C37 with the pasted look it dims | v25 |
-| 90-end | scenes.html | — | The logo and "Explore and analyse spatial biology." | v29 |
+| 90-end | scenes.html | — | The logo and "Explore and analyze spatial biology." | v29 |
 
 There is no "landmark" tool in Plexora. The place-marking tool is **Saved views**: the pin in the sidebar header, or M. It needs the Figure Builder plugin, which the scratch server loads.
 

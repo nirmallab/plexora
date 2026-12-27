@@ -5,7 +5,7 @@ Plexora. A hook (one image, its mask, its cell table), then five steps, each
 opened by a step card: 1 prepare your data (a folder per sample; folders make
 a dataset), 2 open an image, 3 add its mask and cell data, 4 build a dataset,
 5 switch between images (from the thumbnail list, then with the arrow), down
-to single cells. The end card is the logo and "Explore and analyse spatial
+to single cells. The end card is the logo and "Explore and analyze spatial
 biology."
 
 Made on 2026-12-20 from the user's brief, revised three times from their notes.
@@ -76,7 +76,7 @@ Every page load needs its own take, because the recorder holds one document.
 | `70-switch-image` | 6.2 s | Step 5 card over Sample_01. The camera moves in on the dataset navigation; "1 / 3" opens the thumbnails; press Sample_03. | v17, v18 |
 | `75-switch-arrow` | 3.0 s | Sample_03, "3 / 3" ringed, same channels; press the previous-sample arrow. | v19a |
 | `80-explore` | 9.6 s | Sample_02, "2 / 3" ringed; the camera pulls out; SMA eases in, a flight to single cells, Pan-CK out and CD68 in. | v19b, v20 |
-| `90-end` | 6.4 s | `scenes.html?part=end`: the mark and wordmark, a gold rule, "Explore and analyse spatial biology."; a low chord under it. | v21 |
+| `90-end` | 6.4 s | `scenes.html?part=end`: the mark and wordmark, a gold rule, "Explore and analyze spatial biology."; a low chord under it. | v21 |
 
 Crossfades between takes are listed in `join.py` (`FADES`). Frame 0 of each take is
 the kit's fade-in (black) and is dropped.

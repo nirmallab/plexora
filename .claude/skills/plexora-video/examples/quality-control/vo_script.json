@@ -31,5 +31,5 @@
   ["i01", "When you are done, download the result. Every cell with its QC call, the regions, and why each was flagged."],
   ["i02", "Or save QC's columns straight into the table this image came from."],
   ["j01", "For a second look, Plexora AI runs these checks as a session. It looks at places sampled across each score, judges every marker's stain, and leaves its findings here, for you to review."],
-  ["z01", "Run the checks. Look at what they find. Mark what they miss. Then analyse what you can trust."]
+  ["z01", "Run the checks. Look at what they find. Mark what they miss. Then analyze what you can trust."]
 ]
