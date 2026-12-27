@@ -772,7 +772,10 @@ window.ScimapAssistant = (function () {
             this.tab = h("button.sm-as-tab", { type: "button", hidden: true, tabindex: "-1", onclick: () => this.take() }, "Tab");
             this.addButton = iconButton("plus", "Add", (e) => this.addMenu(e.currentTarget));
             this.slash = iconButton("slash", "Add a step  /", (e) => this.steps(e.currentTarget));
-            this.chip = h("span.sm-as-chip");
+            this.chip = h("span.sm-as-chip", { hidden: true });
+            // What the page shows, chosen here: twice, as the box folds into its strip.
+            this.viewers = this.ws.questions ? ["", ".is-out"].map((kind) => h("button.sm-as-view" + kind, { type: "button", "aria-haspopup": "menu",
+                onclick: (e) => this.ws.questions.views(e.currentTarget) })) : [];
             this.ring = h("button.sm-as-ring", { type: "button", "aria-haspopup": "dialog", onclick: (e) => this.creditCard(e.currentTarget),
                 html: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle class="sm-as-ring-track" cx="9" cy="9" r="7"/>'
                     + '<circle class="sm-as-ring-fill" cx="9" cy="9" r="7" pathLength="100"/></svg>' });
@@ -781,16 +784,17 @@ window.ScimapAssistant = (function () {
             this.go = h("button.sm-as-send", { type: "button", onclick: () => (this.running && !this.input.value.trim() ? this.stop() : this.send(this.input.value)) });
             this.box = h("div.sm-as-box", { onclick: (e) => { if (e.target === e.currentTarget || e.target.classList.contains("sm-as-row")) this.input.focus(); } },
                 this.input, this.tab, iconButton("chevD", "Close the message box", () => this.fold(true, { chosen: true }), "sm-as-close"),
-                h("div.sm-as-row", null, this.addButton, this.slash, this.chip, h("span.sm-spacer"), this.ring, this.mode, this.go));
+                h("div.sm-as-row", null, this.addButton, this.slash, this.viewers[0] || null, this.chip, h("span.sm-spacer"), this.ring, this.mode, this.go));
             this.foot = h("p.sm-as-foot", { hidden: true });
             this.body = h("div.sm-as-body", null, this.notice, this.status, this.box, this.foot);
-            this.strip = h("button.sm-as-strip", { type: "button", hidden: true, "aria-expanded": "false",
+            this.strip = h("button.sm-as-strip", { type: "button", "aria-expanded": "false",
                 onclick: () => {
                     this.fold(false, { chosen: true });
                     // It waits for an answer: gone to, at the end of the notebook.
                     if (this.running && this.waiting()) { this.sticky = true; this.keepInView(); }
                 } });
-            this.inner = h("div.sm-as-inner", null, this.body, this.strip);
+            this.rest = h("div.sm-as-rest", { hidden: true }, this.viewers[1] || null, this.strip);
+            this.inner = h("div.sm-as-inner", null, this.body, this.rest);
             this.dock = h("div.sm-as-dock", { hidden: true, role: "region", "aria-label": "Message box" }, this.inner);
             this.folded = false;
         }
@@ -804,7 +808,7 @@ window.ScimapAssistant = (function () {
             }
             if (this.folded === on) return;
             if (this.moving) this.moving();
-            const { inner, body, strip, dock } = this;
+            const { inner, body, rest, strip, dock } = this;
             const main = this.ws.main;
             const still = o.still || dock.hidden || !dock.isConnected || !inner.animate
                 || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -819,7 +823,7 @@ window.ScimapAssistant = (function () {
             this.folded = on;
             const settle = () => {
                 body.hidden = this.folded;
-                strip.hidden = !this.folded;
+                rest.hidden = !this.folded;
                 dock.classList.toggle("is-folded", this.folded);
                 if (dock.parentElement) dock.parentElement.classList.toggle("has-strip", this.folded);
             };
@@ -835,13 +839,13 @@ window.ScimapAssistant = (function () {
             const timing = { duration: FOLD_MS, easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "both" };
             const shape = h("div.sm-as-shape", { "aria-hidden": "true" });
             inner.prepend(shape);
-            body.hidden = strip.hidden = false;
+            body.hidden = rest.hidden = false;
             dock.classList.add("is-moving");
             // What it is leaves at once, what it becomes arrives with the shape.
             const leave = [{ opacity: 1 }, { opacity: 0, offset: 0.35 }, { opacity: 0 }];
             const arrive = [{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }];
             const runs = [shape.animate([at(was), at(now)], timing), inner.animate([{ height: px(was.all) }, { height: px(now.all) }], timing),
-                body.animate(on ? leave : arrive, { ...timing, easing: "linear" }), strip.animate(on ? arrive : leave, { ...timing, easing: "linear" })];
+                body.animate(on ? leave : arrive, { ...timing, easing: "linear" }), rest.animate(on ? arrive : leave, { ...timing, easing: "linear" })];
             const end = () => {
                 if (this.moving !== end) return;
                 this.moving = null;
@@ -1002,13 +1006,18 @@ window.ScimapAssistant = (function () {
             if (!this.ws.view) return;
             const view = this.ws.questions ? this.ws.questions.mode : "steps";
             const id = view === "steps" ? this.about() : null;
-            this.chip.className = "sm-as-chip" + (id ? " is-step" : "");
-            const name = id ? String(this.number(id)).padStart(2, "0") + " " + this.stepName(id)
-                : view === "summary" ? "Summary" : view === "map" ? "Map" : this.ws.view.notebook.context.name;
-            this.chip.setAttribute("data-tooltip", id ? "The message is about this step" : "The message is about the whole notebook");
-            this.chip.replaceChildren(h("span.sm-as-chip-dot", { "aria-hidden": "true" }), h("span.sm-as-chip-name", null, name),
-                ...(id ? [h("button.sm-as-chip-x", { type: "button", "aria-label": "Ask about the whole notebook instead",
-                    onclick: () => { this.pointed = null; this.paintChip(); } }, icon("x", "xs"))] : []));
+            this.viewers.forEach((b) => {
+                b.replaceChildren(h("span", null, this.ws.questions.name), icon("chevD", "xs"));
+                b.setAttribute("aria-label", "Showing " + this.ws.questions.name + ". Choose what to show");
+            });
+            // Only a message about one step says what it is about: any other is about the whole notebook.
+            this.chip.hidden = !id;
+            if (!id) return;
+            this.chip.setAttribute("data-tooltip", "The message is about this step");
+            this.chip.replaceChildren(h("span.sm-as-chip-dot", { "aria-hidden": "true" }),
+                h("span.sm-as-chip-name", null, String(this.number(id)).padStart(2, "0") + " " + this.stepName(id)),
+                h("button.sm-as-chip-x", { type: "button", "aria-label": "Ask about the whole notebook instead",
+                    onclick: () => { this.pointed = null; this.paintChip(); } }, icon("x", "xs")));
         }
 
         paintBox() {

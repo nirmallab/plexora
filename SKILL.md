@@ -9097,8 +9097,10 @@ as a person's.
 - `server/elsewhere.py`: the same call done in another notebook on the same
   data is taken over (`run["adopted"]`) instead of run.
 - Client: `scimapTalk.js` (events to turns, pure), `scimapAssistant.js`,
-  `scimapQuestions.js` (tabs Steps, Summary, Map; Summary is one page: In
-  short, Asked, Found, What to try next; Map is the layered network),
+  `scimapQuestions.js` (views Steps, Summary, Map, chosen from a menu in the
+  message box and beside its folded strip, each gone back to where it was left:
+  `views()`, `places`; Summary is one page: In short, Asked, Found, What to
+  try next; Map is the layered network),
   `scimapFunction.js`,
   `scimapAssistant.css`. `ScimapFunction.toolOf(cell, tools)` names a step.
 - `plexora --start scimap` makes the notebook the home page

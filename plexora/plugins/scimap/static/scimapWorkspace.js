@@ -1407,8 +1407,7 @@ window.ScimapWorkspace = (function () {
                 this.titleMeta = h("span.sm-title-meta");
                 this.titleActions = h("div.sm-title-actions");
                 this.titleRow = h("div.sm-titlebar", null,
-                    h("div.sm-titlebar-text", null, this.titleInput, this.titleMeta), this.titleActions,
-                    this.questions ? this.questions.tabs() : null);
+                    h("div.sm-titlebar-text", null, this.titleInput, this.titleMeta), this.titleActions);
             }
             if (document.activeElement !== this.titleInput) this.titleInput.value = nb.title;
             const w = this.view.working || {};

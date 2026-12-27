@@ -35,7 +35,7 @@
 
 .sm-as-dock.is-folded:not(.is-moving) { pointer-events: none; }
 .sm-as-dock.is-in { animation: sm-as-in 320ms ease-out; }
-.sm-as-dock[hidden], .sm-as-body[hidden], .sm-as-strip[hidden], .sm-as-notice[hidden], .sm-as-status[hidden], .sm-as-ring[hidden], .sm-as-mode[hidden], .sm-as-foot[hidden] { display: none; }
+.sm-as-dock[hidden], .sm-as-body[hidden], .sm-as-rest[hidden], .sm-as-chip[hidden], .sm-as-notice[hidden], .sm-as-status[hidden], .sm-as-ring[hidden], .sm-as-mode[hidden], .sm-as-foot[hidden] { display: none; }
 
 .sm-as-inner {
     margin: 0 auto;
@@ -43,7 +43,8 @@
     position: relative;
 }
 
-/* Folded: a short strip at the foot of the page, which opens the box again. */
+/* Folded: a short strip at the foot of the page, which opens the box again, beside what the page shows. */
+.sm-as-rest { align-items: center; display: flex; gap: 6px; justify-content: center; }
 .sm-as-strip {
     align-items: center;
     background: var(--surface-1);
@@ -58,8 +59,8 @@
     font-weight: 500;
     gap: 7px;
     height: 26px;
-    margin: 0 auto;
     max-width: 100%;
+    min-width: 0;
     padding: 0 10px 0 11px;
     pointer-events: auto;
     transition: border-color var(--sm-fast) var(--sm-ease), color var(--sm-fast) var(--sm-ease);
@@ -86,7 +87,7 @@
 
 .is-moving > .sm-as-inner { pointer-events: none; }
 .is-moving .sm-as-body { bottom: 0; left: 0; position: absolute; right: 0; }
-.is-moving .sm-as-strip { bottom: 0; left: 0; position: absolute; right: 0; }
+.is-moving .sm-as-rest { bottom: 0; left: 0; position: absolute; right: 0; }
 .is-moving .sm-as-box, .is-moving .sm-as-strip:not(.is-asking) { background: none; border-color: transparent; box-shadow: none; }
 
 .sm-as-box .sm-as-close { color: var(--text-muted); height: 26px; position: absolute; right: 8px; top: 9px; width: 26px; }
@@ -174,10 +175,9 @@
     margin-left: 2px;
     max-width: 260px;
     min-width: 0;
-    padding: 0 10px;
+    padding: 0 4px 0 10px;
 }
 
-.sm-as-chip.is-step { padding-right: 4px; }
 .sm-as-chip-dot { background: var(--sm-ok-dot); border-radius: 50%; flex: none; height: 6px; width: 6px; }
 .sm-as-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -216,6 +216,40 @@
 }
 
 .sm-as-mode:hover, .sm-as-mode.is-open { background: var(--sm-hover); }
+
+/* What the page shows: Steps, Summary or Map. */
+.sm-as-view {
+    align-items: center;
+    background: var(--surface-2);
+    border: 0;
+    border-radius: 999px;
+    color: var(--text-primary);
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+    font: inherit;
+    font-size: 12px;
+    gap: 4px;
+    height: 24px;
+    margin-left: 2px;
+    padding: 0 7px 0 10px;
+    white-space: nowrap;
+}
+
+/* Beside the folded strip it floats over the page, as the strip does. */
+.sm-as-view.is-out {
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.05);
+    height: 26px;
+    margin: 0;
+    pointer-events: auto;
+}
+
+.sm-as-view:hover, .sm-as-view.is-open { background: var(--sm-press); }
+.sm-as-view.is-out:hover, .sm-as-view.is-out.is-open { background: var(--surface-1); border-color: #aab3c2; }
+.sm-as-view:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-as-view .sm-ic { color: var(--text-muted); transform: rotate(180deg); }
 
 .sm-as-send {
     align-items: center;
@@ -512,9 +546,8 @@ button.sm-as-cite:hover { background: #d6dde8; }
     .sm-as-pulse, .is-in, .sm-as-dock.is-in, .sm-cell.is-new, .sm-cell.is-back > * { animation: none; }
 }
 
-/* -- Steps | Summary | Map -------------------------------------------------------------------- */
+/* -- Steps, Summary, Map ------------------------------------------------------------------------ */
 
-.sm-q-tabs { background: #e3e7ee; flex: none; min-width: 264px; }
 .sm-titlebar { align-items: center; }
 .sm-column:is([data-show="summary"], [data-show="map"]) > :not(.sm-titlebar):not(.sm-q-page) { display: none !important; }
 .sm-column:is([data-show="summary"], [data-show="map"]) .sm-title-actions { display: none; }
@@ -524,21 +557,6 @@ button.sm-as-cite:hover { background: #d6dde8; }
 .sm-q-hint { padding: 0; }
 .sm-q-bar { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; }
 .sm-q-bar:empty { display: none; }
-
-.sm-q-pill {
-    background: var(--surface-1);
-    border: 1px solid var(--border-subtle);
-    border-radius: 999px;
-    color: var(--text-secondary);
-    cursor: pointer;
-    font: inherit;
-    font-size: 12.5px;
-    height: 28px;
-    padding: 0 12px;
-}
-
-.sm-q-pill[aria-pressed="true"] { border-color: var(--sm-primary); color: var(--sm-ink); font-weight: 500; }
-.sm-q-pill:hover { background: var(--surface-2); }
 
 .sm-q-card, .sm-q-changes {
     background: var(--surface-1);
@@ -561,11 +579,6 @@ button.sm-as-cite:hover { background: #d6dde8; }
 .sm-q-card-head h3 { color: var(--sm-ink); flex: 0 1 auto; font-size: 14px; font-weight: 600; line-height: 20px; margin: 0; overflow-wrap: anywhere; }
 .sm-q-card > .sm-q-card-head > h3:first-child { flex: 1; }
 .sm-q-card-head > .sm-icon-btn { flex: none; height: 28px; margin-right: -6px; width: 28px; }
-
-.sm-q-state { font-size: 12.5px; font-weight: 500; white-space: nowrap; }
-.sm-q-state.is-good { color: var(--sm-ok-ink); }
-.sm-q-state.is-warn { color: var(--sm-warn-ink); }
-.sm-q-state.is-plain { color: var(--text-secondary); }
 
 .sm-q-badge { background: var(--surface-2); border-radius: 5px; color: var(--text-secondary); flex: none; font-size: 12px; font-weight: 500; line-height: 20px; padding: 0 8px; white-space: nowrap; }
 .sm-q-badge.is-good { background: var(--sm-ok-fill); color: var(--sm-ok-ink); }
@@ -599,20 +612,14 @@ button.sm-as-cite:hover { background: #d6dde8; }
 .sm-q-other { border-top: 0; min-height: 28px; padding: 0; }
 .sm-q-card > .sm-q-answer { color: var(--text-primary); line-height: 21px; padding: 2px 0 6px; }
 
-/* What a step found: its number, the finding, how many samples; under it the hypotheses or the question it is about. */
-.sm-q-found { border-top: 1px solid var(--border-subtle); padding: 8px 0; }
-.sm-q-card-head + .sm-q-found { margin-top: 6px; }
-.sm-q-found:last-child { padding-bottom: 0; }
-.sm-q-found-go, .sm-q-found-claim {
+/* The hypotheses a finding bears on. */
+.sm-q-found-claim {
     align-items: baseline; background: none; border: 0; color: var(--text-primary); cursor: pointer; display: flex; font: inherit;
     gap: 10px; line-height: 20px; margin: 0; padding: 2px 0; text-align: left; width: 100%;
 }
-.sm-q-found-num { color: var(--text-muted); flex: none; font-size: 12px; width: 18px; }
-.sm-q-found-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.sm-q-found-text strong { color: var(--sm-ink); font-weight: 600; }
 .sm-q-found-claim { color: var(--text-secondary); font-size: 12.5px; padding-left: 28px; }
 .sm-q-found-claim > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.sm-q-found-go:hover .sm-q-found-text, .sm-q-found-claim:hover > span:first-child { color: var(--sm-ink); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.sm-q-found-claim:hover > span:first-child { color: var(--sm-ink); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 .sm-q-next { align-items: center; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); display: flex; gap: 10px; padding-top: 10px; margin-top: 2px; }
 .sm-q-next > span:first-child { font-size: 12px; font-weight: 500; }
 .sm-q-next-text { color: var(--text-primary); min-width: 0; }

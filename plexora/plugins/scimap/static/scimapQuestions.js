@@ -42,6 +42,7 @@ window.ScimapQuestions = (function () {
             this.changes = null;    // what a run changed: {cell, rows}
             this.changesNode = null;
             this.wide = {};         // the parts of the summary shown in full
+            this.places = {};       // how far down each view was left
             this.load();
         }
 
@@ -55,11 +56,13 @@ window.ScimapQuestions = (function () {
             return null;
         }
 
-        /** Steps | Summary | Map, in the notebook's title row. */
-        tabs() {
-            this.switch = window.ScimapUi.segmented({ label: "Show", fit: true, className: "sm-q-tabs", value: this.mode,
-                choices: VIEWS.map(([value, label]) => ({ value, label })), onChange: (v) => this.show(v) });
-            return this.switch.node;
+        /** The view's name: what the message box and its strip say is shown. */
+        get name() { return VIEWS.find(([id]) => id === this.mode)[1]; }
+
+        /** Steps, Summary or Map, chosen at the message box: it is on screen however far down the page is. */
+        views(anchor) {
+            this.ws.menu(anchor, VIEWS.map(([id, label]) => ({ label, icon: id === this.mode ? "check" : null, current: id === this.mode,
+                onSelect: () => { if (id !== this.mode || this.claim) this.show(id); } })));
         }
 
         show(mode, claim) {
@@ -67,15 +70,19 @@ window.ScimapQuestions = (function () {
             const part = PARTS.includes(mode) ? mode : null;
             if (part) mode = "summary";
             if (part === "questions" && !claim && this.all().length > CAPS.asked) this.wide.asked = true;
+            const main = this.ws.main;
+            const was = this.mode + (this.claim ? " " + this.claim : "");
+            if (main) this.places[was] = main.scrollTop;
+            // Gone back to: where it was left. A hypothesis's page, and a part asked for by name, start at their top.
+            const back = !claim && was !== mode && (!part || this.claim) ? this.places[mode] || 0 : 0;
             this.mode = mode;
             this.claim = claim || null;
-            if (this.switch) this.switch.set(mode);
             this.ws.column.dataset.show = mode;
             if (mode !== "steps") this.load();
             this.paint();
             const at = part && !claim && this.page ? this.page.querySelector('[data-part="' + part + '"]') : null;
             if (at && part !== "questions") at.scrollIntoView({ block: "start" });
-            else if (this.ws.main) this.ws.main.scrollTop = 0;
+            else if (main) main.scrollTop = back;
             if (this.ws.assistant) this.ws.assistant.paintChip();
             if (this.ws.follow) this.ws.follow.sync();
         }
