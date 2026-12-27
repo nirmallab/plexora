@@ -1666,7 +1666,7 @@ DISTANCE_DEFAULTS = {"target_cells": DISTANCE_MIN_CELLS}
 def _cooccurrence(**fixed):
     def kw(c, o):
         out = dict(kind="heatmap", label=c.label, subsetPhenotype=_clean(o, "from"),
-                   subsetNeighborPhenotype=_clean(o, "to"),
+                   subsetNeighbourPhenotype=_clean(o, "to"),
                    clusterRows=_cluster(o, "name"), clusterColumns=_cluster(o, "name"))
         out.update(fixed)
         if out["kind"] != "heatmap":
@@ -1725,7 +1725,7 @@ def _by_image(c, o):
         lead = results.leading_pairs(c.ranked, count, _clean(o, "from"), _clean(o, "to"))
         if lead:
             # Named, so an "Unknown" never leads; From and To have chosen them already.
-            out.update(pairs=_pair_keys(lead), subsetPhenotype=None, subsetNeighborPhenotype=None)
+            out.update(pairs=_pair_keys(lead), subsetPhenotype=None, subsetNeighbourPhenotype=None)
         else:
             out["topPairs"] = count
         out["groupBy"] = image_group(c, o)
