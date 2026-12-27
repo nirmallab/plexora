@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of "Batch correction" (the notebook series).
+       ?part=intro     nine people on one map; two days in the lab; the slide back; the trap (a01-a05)
+       ?part=halves    each sample cut in two: what a good mixing is without a batch effect (d03)
+       ?part=strength  the same step at three strengths: the mixing, and what IgA plasma cells keep (f02 f03)
+       ?part=flip      one gene, healthy against IBD, original and corrected (g04)
+       ?part=design    which column, and a study a correction can work on (h01 h02)
+       ?part=claim     what may be said (i01 i02)
+       ?part=end       the closing lines, then the logo card (z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style. The map, the
+     tissue and the numbers are the notebook's own (make_assets.py); the two days and the slides are drawn. -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .pic { overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+  .pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; will-change: transform, opacity; }
+  .name { font-size: 32px; font-weight: 400; color: #eef1f4; white-space: nowrap; }
+  .sub { font-size: 24px; font-weight: 400; color: #9aa4ae; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .tag { font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 8px; white-space: nowrap; }
+  .tag.keep { color: #7fe0a6; background: rgba(46,160,100,0.18); box-shadow: inset 0 0 0 1.5px rgba(127,224,166,0.55); }
+  .tag.out { color: #ff9a80; background: rgba(232,93,63,0.18); box-shadow: inset 0 0 0 1.5px rgba(255,154,128,0.55); }
+  .head { font-size: 46px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .big { font-size: 132px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mk { font-size: 24px; font-weight: 500; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; font-weight: 500; padding: 9px 18px; border-radius: 9px; white-space: nowrap; color: #eef1f4;
+    background: rgba(255,255,255,0.09); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.22); }
+  .chip.on { color: #ffd9d9; background: rgba(255,60,60,0.20); box-shadow: inset 0 0 0 1.5px rgba(255,110,110,0.6); }
+  .chip.off { color: #8a939d; background: rgba(255,255,255,0.04); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.12); }
+  .call { font-size: 60px; font-weight: 300; letter-spacing: -0.015em; white-space: nowrap; }
+  .num { font-size: 92px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .paper { width: 680px; padding: 22px 26px; border-radius: 12px; background: rgba(17,20,25,0.94); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .paper b { display: block; font-size: 27px; font-weight: 400; line-height: 1.32; color: #eef1f4; }
+  .paper i { display: block; margin-top: 10px; font-style: normal; font-size: 22px; color: #9aa4ae; }
+  .setc { width: 500px; height: 500px; padding: 36px 40px; box-sizing: border-box; border-radius: 14px; background: rgba(17,20,25,0.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .setc h3 { margin: 0 0 28px; font-size: 46px; font-weight: 300; letter-spacing: -0.01em; }
+  .setc p { margin: 0 0 20px; font-size: 28px; line-height: 1.25; color: #dfe5ec; }
+  .setc p span { display: block; margin-top: 4px; font-size: 23px; color: #9aa4ae; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 62px; font-weight: 300; letter-spacing: -0.015em; }
+  .bar { width: 560px; height: 14px; border-radius: 7px; background: rgba(255,255,255,0.10); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; border-radius: 7px; }
+  .pct { font-size: 32px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cl { font-size: 26px; font-weight: 600; color: #fff; text-shadow: 0 0 5px #050607, 0 0 5px #050607, 0 0 3px #050607; font-variant-numeric: tabular-nums; }
+  .pt { font-size: 34px; font-weight: 300; color: #dfe5ec; white-space: nowrap; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+// the canvas draws at the page's device scale, so a DSF 3 render is as sharp as the text
+const cv = document.getElementById("cv"), DPR = window.devicePixelRatio || 1;
+cv.width = 1920 * DPR; cv.height = 1080 * DPR; cv.style.width = "1920px"; cv.style.height = "1080px";
+const cx = cv.getContext("2d"); cx.scale(DPR, DPR);
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const pic = (w, h, ...srcs) => add($(`<div class="pic" style="width:${w}px;height:${h}px">${srcs.map((s) => `<img src="${A}${s}.png">`).join("")}</div>`));
+const zoom = (el, k, i = 0) => { el.querySelectorAll("img")[i].style.transform = `scale(${k})`; };
+const T = {};
+const part = new URLSearchParams(location.search).get("part") || "intro";
+const D = window.DATA;
+
+// a canvas over the pictures (the page's own is under them)
+function over() {
+  const c = document.createElement("canvas"); c.className = "abs"; c.width = 1920 * DPR; c.height = 1080 * DPR;
+  c.style.width = "1920px"; c.style.height = "1080px"; stage.appendChild(c); const g = c.getContext("2d"); g.scale(DPR, DPR); return g;
+}
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, e) => { const p = hex(a), q = hex(b); return `#${p.map((v, i) => Math.round(L(v, q[i], e)).toString(16).padStart(2, "0")).join("")}`; };
+const line = (g, x1, y1, x2, y2, col, w, a = 1) => { if (a <= 0) return; g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.globalAlpha = 1; };
+const circle = (g, x, y, r, { fill, stroke, w = 2, a = 1 } = {}) => { if (a <= 0) return; g.globalAlpha = a; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = w; g.stroke(); } g.globalAlpha = 1; };
+const GOLD = "#e9c25a", GREY = "#9aa4ae", RED = "#ff7a66", BLUE = "#6fb0ff";
+// ================================ opening ===================================
+// Narration a01-a05 at V (the take's own `voice`).
+const V = [3.0, 17.6, 34.8, 44.0, 56.0], END = 61.3;
+const OKC = "#5ec962", SICK = "#e0785c", HEAL = "#5fa8e8", MON = "#e9c25a", TUE = "#8d7bf0";
+const rnd = (n) => { let s = n * 7919 + 17; return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; };
+// three kinds of cells, as three groups of dots: the same draw for both days
+const gauss = (r) => Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(6.2832 * r());
+const KINDS = [[-250, 60, 60], [40, -150, 52], [230, 110, 56]].map(([x, y, s], k) => { const r = rnd(k + 3); return [...Array(110)].map(() => [x + gauss(r) * s, y + gauss(r) * s * 0.8, gauss(r) * 9, gauss(r) * 9]); });
+const SHIFT = [190, -150];
+function buildIntro() {
+  T.ttl = add($(`<div class="ttl"><div class="lab"><i></i><span>Plexora · Single-cell analysis</span><i></i></div><div class="main">${words("Batch correction")}</div></div>`));
+  T.g = over();
+  T.nm = D.samples.map((n) => lbl("name", n.replace("_", " ").replace("Crohns", "Crohn's")));
+  T.big = lbl("call", "One dot, one cell"); T.big2 = lbl("call", "One color, one person"); T.big3 = lbl("call gold", "They don't mix"); T.or1 = lbl("call gold", "People?"); T.or2 = lbl("call gold", "Or the lab?");
+  T.mon = lbl("call", "Monday"); T.tue = lbl("call", "Tuesday"); T.mon.style.color = MON; T.tue.style.color = TUE;
+  T.same = lbl("name", "The same tissue"); T.be = lbl("call gold", "A batch effect");
+  T.why = lbl("name", "It doesn't know why they were apart");
+  T.d1 = lbl("call", "Monday"); T.d2 = lbl("call", "Tuesday"); T.h = lbl("name", "All the healthy samples"); T.s = lbl("name", "All the sick samples");
+  T.eq = lbl("call gold", "The day and the disease are the same thing"); T.gone = lbl("call", "Take out one, and you take out the other");
+  T.q = ["Do I need this?", "Did it work?", "What did it cost me?"].map((x) => lbl("call", x)); T.q.forEach((e) => { e.style.color = GOLD; });
+}
+function tube(g, x, y, h, col, a) {       // one sample: a small slide with a piece of tissue on it
+  if (a <= 0) return; g.save(); g.globalAlpha = a; g.beginPath(); g.roundRect(x - 34, y - h / 2, 68, h, 8); g.fillStyle = "rgba(255,255,255,0.07)"; g.fill(); g.strokeStyle = "rgba(255,255,255,0.35)"; g.lineWidth = 1.5; g.stroke();
+  g.beginPath(); g.ellipse(x, y + 6, 21, 32, 0.35, 0, 7); g.fillStyle = col; g.fill(); g.restore();
+}
+function intro(t) {
+  const g = T.g, out = 1 - acc(t, END, 0.5), go = acc(t, 2.6, 0.5); cx.clearRect(0, 0, 1920, 1080); g.clearRect(0, 0, 1920, 1080);
+  T.ttl.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.15, 0.5)}px`; });
+  T.ttl.querySelector(".lab").style.opacity = String(dec(t, 0.2, 0.4) * (1 - go)); rise(T.ttl, t, 0.3, 2.5); put(T.ttl, 960, 510);
+  const show = (a, b, d = 0.5) => dec(t, a, d) * (1 - acc(t, b, 0.35)) * out;
+  // the map of real cells: gray, then a color for each person
+  const mp = dec(t, 2.9, 1.0) * (1 - mov(t, V[1] + 4.0, 0.7)), col = mov(t, V[0] + 5.6, 1.4), S = 960, mx = 90, my = 60;
+  if (mp > 0) { const n = D.map.length; for (let i = 0; i < n; i++) { const c = D.map[i]; g.globalAlpha = mp * L(0.55, 0.85, col); g.fillStyle = mix("#7a838d", D.colors[c[2]], col); g.beginPath(); g.arc(mx + c[0] * S, my + c[1] * S, 1.9, 0, 7); g.fill(); } g.globalAlpha = 1; }
+  put(T.big, 1230, 210, { ax: 0, o: show(V[0] + 1.7, V[1] + 4.0) }); put(T.big2, 1230, 300, { ax: 0, o: show(V[0] + 5.6, V[1] + 4.0) });
+  T.nm.forEach((e, i) => { const y = 400 + i * 52, a = show(V[0] + 6.0 + i * 0.08, V[1] + 4.0); circle(g, 1246, y, 11, { fill: D.colors[i], a }); put(e, 1280, y, { ax: 0, o: a }); });
+  put(T.big3, 1230, 930, { ax: 0, o: show(V[0] + 9.5, V[1] - 0.2) }); put(T.or1, 1230, 930, { ax: 0, o: show(V[1] + 0.6, V[1] + 4.0) }); put(T.or2, 1470, 930, { ax: 0, o: show(V[1] + 2.3, V[1] + 4.0) });
+  // the same tissue on two days: three kinds of cells, and the same three a little further on; then slid back
+  const d1 = show(V[1] + 5.4, V[3] - 0.4), d2 = show(V[1] + 7.0, V[3] - 0.4), sh = mov(t, V[1] + 9.0, 1.2) * (1 - mov(t, V[2] + 1.8, 1.8)), ox = 960, oy = 560, u = 1.35;
+  KINDS.forEach((k) => k.forEach((p) => {
+    circle(g, ox + p[0] * u, oy + p[1] * u, 6.5, { fill: MON, a: d1 * 0.85 });
+    circle(g, ox + (p[0] + p[2] + SHIFT[0] * sh) * u, oy + (p[1] + p[3] + SHIFT[1] * sh) * u, 6.5, { fill: TUE, a: d2 * 0.85 });
+  }));
+  put(T.same, 960, 120, { o: show(V[1] + 4.8, V[1] + 13.4) }); put(T.mon, 300, 900, { o: d1 }); put(T.tue, 1620, 900, { o: d2 });
+  put(T.be, 960, 120, { o: show(V[1] + 15.3, V[2] - 0.3) }); put(T.why, 960, 960, { o: show(V[2] + 4.8, V[3] - 0.4) });
+  // the trap: a day for each group; the day taken out, the groups go with it
+  const w = [show(V[3] + 1.4, V[4] - 0.4), show(V[3] + 4.2, V[4] - 0.4)], join = mov(t, V[3] + 9.4, 1.2);
+  [[560, HEAL], [1360, SICK]].forEach(([x, c], k) => {
+    for (let i = 0; i < 6; i++) tube(g, L(x, 960, join * 0.42) + (i % 3 - 1) * 110, 420 + Math.floor(i / 3) * 170, 140, mix(c, "#8a939d", join), w[k]);
+    put([T.d1, T.d2][k], L(x, 960, join * 0.42), 240, { o: w[k] * (1 - join) }); put([T.h, T.s][k], L(x, 960, join * 0.42), 740, { o: dec(t, V[3] + [2.0, 4.6][k], 0.5) * w[k] * (1 - join) });
+  });
+  put(T.eq, 960, 850, { o: show(V[3] + 6.3, V[4] - 0.4) }); put(T.gone, 960, 940, { o: show(V[3] + 9.2, V[4] - 0.4) });
+  T.q.forEach((e, i) => put(e, 960, 400 + i * 130, { o: show(V[4] + [1.6, 2.5, 3.2][i], END) }));
+}
+// ================================ a sample cut in two ===================================
+// Narration d03 at 0.5: "So should it be a hundred? No (2.2). ... cut it in two (5.6). ... no batch effect (9.6). ... 69 and 96 (14.0). So seventy is fine (17.0)."
+const HB = [2.4, 5.4, 7.2, 9.6, 12.8, 16.1], HO = 18.4, AX = 1010, AW = 720, pos = (v) => AX + AW * v / 100;
+function buildHalves() {
+  T.g = over(); T.a = lbl("call", "One sample, cut in two"); T.b = lbl("name", "The same person, the same run"); T.l = lbl("name", "Left"); T.r = lbl("name", "Right"); T.l.style.color = MON; T.r.style.color = TUE;
+  T.h = lbl("call", "How mixed the two halves are"); T.t = [0, 25, 50, 75, 100].map((v) => lbl("sub", `${v}%`)); T.lo = lbl("name", `${Math.round(Math.min(...Object.values(D.halves)))}%`); T.hi = lbl("name", `${Math.round(Math.max(...Object.values(D.halves)))}%`);
+  T.n = lbl("sub", "One dot, one of our nine samples"); T.o = lbl("name gold", `Our samples, corrected: ${D.strength[2].mixing}%`);
+}
+function halvesR(t) {
+  const g = T.g, out = 1 - acc(t, HO, 0.4), S = 760, x0 = 110, y0 = 150 + (1 - D.halfSize[1]) * S / 2; cx.clearRect(0, 0, 1920, 1080); g.clearRect(0, 0, 1920, 1080);
+  const a = dec(t, 0.2, 0.8) * out, c = mov(t, HB[1], 0.9), gap = 26 * mov(t, HB[1], 0.9);
+  for (const p of D.half) { g.globalAlpha = a * 0.85; g.fillStyle = mix("#7a838d", p[2] ? TUE : MON, c); g.beginPath(); g.arc(x0 + p[0] * S + (p[2] ? gap : -gap), y0 + p[1] * S, 2.3, 0, 7); g.fill(); } g.globalAlpha = 1;
+  put(T.a, 110, 110, { ax: 0, o: dec(t, HB[0] + 1.6, 0.5) * out }); put(T.l, x0 + S * D.halfSize[0] * 0.25, 985, { o: c * out }); put(T.r, x0 + S * D.halfSize[0] * 0.75, 985, { o: c * out }); put(T.b, 1010, 330, { ax: 0, o: dec(t, HB[2], 0.5) * out });
+  const s = dec(t, HB[3] + 1.4, 0.6) * out, y = 640; put(T.h, AX, 440, { ax: 0, o: s }); line(g, AX, y, AX + AW, y, "#59626d", 6, s); T.t.forEach((e, i) => { line(g, pos(i * 25), y - 9, pos(i * 25), y + 9, "#59626d", 3, s); put(e, pos(i * 25), y + 44, { o: s }); });
+  Object.values(D.halves).forEach((v, i) => circle(g, pos(v), y, 15, { fill: "#dfe5ec", stroke: "#050607", w: 3, a: dec(t, HB[4] + i * 0.08, 0.4) * out }));
+  const vs = Object.values(D.halves); put(T.lo, pos(Math.min(...vs)), y - 56, { o: dec(t, HB[4] + 1.2, 0.4) * out }); put(T.hi, pos(Math.max(...vs)), y - 56, { o: dec(t, HB[4] + 2.2, 0.4) * out }); put(T.n, AX, y + 104, { ax: 0, o: dec(t, HB[4] + 0.6, 0.4) * out });
+  const v = D.strength[2].mixing, o = dec(t, HB[5], 0.5) * out; line(g, pos(v), y + 78, pos(v), y + 210, GOLD, 4, 0); circle(g, pos(v), y + 190, 15, { fill: GOLD, a: o }); put(T.o, pos(v) - 30, y + 190, { ax: 1, o });
+}
+// ================================ three strengths ===================================
+// Narration f02 at 0.5, f03 after it. FT: the mixing's three points, the IgA line, its two numbers, the advice, ComBat
+const FT = [0.9, 2.7, 4.0, 4.9, 6.4, 8.4, 11.8, 12.6], FO = 31.8, CB = [17.6, 20.0, 21.4], FX = [330, 700, 1070, 1440], FY = (v) => 860 - 6.2 * v, IGA = "#f08fb0";
+function buildStrength() {
+  T.g = over(); T.t = [0, 25, 50, 75, 100].map((v) => lbl("sub", `${v}%`));
+  T.x = [["Before", ""], ["0", "the gentlest"], ["2", "where it starts"], ["10", "the strongest"]].map(([a, b]) => ({ a: lbl("call", a), b: lbl("name", b) })); T.ms = lbl("name", "Mixing strength");
+  T.m = D.strength.map((q) => lbl("num gold", `${q.mixing}%`)); T.o = D.strength.map((q) => lbl("num", `${q.own}%`)); [...T.m, ...T.o].forEach((e) => { e.style.fontSize = "54px"; }); T.o.forEach((e) => { e.style.color = IGA; });
+  T.cx = lbl("call", "ComBat"); T.cn = [lbl("num gold", `${D.combat.mixing}%`), lbl("num", `${D.combat.own}%`)]; T.cn.forEach((e) => { e.style.fontSize = "54px"; }); T.cn[1].style.color = IGA;
+  T.lm = lbl("call gold", "Mixing"); T.lo = lbl("call", "IgA cells beside their own kind"); T.lo.style.color = IGA; T.lm.style.fontSize = T.lo.style.fontSize = "44px";
+}
+function strength(t) {
+  const g = T.g, out = 1 - acc(t, FO, 0.4), P = D.strength; cx.clearRect(0, 0, 1920, 1080); g.clearRect(0, 0, 1920, 1080); const a = dec(t, 0.2, 0.6) * out;
+  T.t.forEach((e, i) => { line(g, 230, FY(i * 25), 1560, FY(i * 25), "#262c34", 2, a); put(e, 200, FY(i * 25), { ax: 1, o: a }); });
+  T.x.forEach((q, i) => { put(q.a, FX[i], 930, { o: a }); put(q.b, FX[i], 990, { o: a }); }); put(T.ms, 1070, 1044, { o: a });
+  const run = (key, at, col, up, els) => P.forEach((q, i) => {
+    const e = mov(t, at[i], 0.6), y = FY(q[key]); if (i) { const p = FY(P[i - 1][key]); line(g, FX[i - 1], p, L(FX[i - 1], FX[i], e), L(p, y, e), col, 7, e > 0 ? out : 0); }
+    circle(g, FX[i], y, 15 * dec(t, at[i] + (i ? 0.45 : 0), 0.3), { fill: col, a: out }); put(els[i], FX[i], y + (i ? up : -up), { o: dec(t, at[i] + (i ? 0.45 : 0), 0.4) * out });
+  });
+  run("mixing", [FT[0], FT[1], FT[2], FT[3]], GOLD, -52, T.m); run("own", [FT[4], FT[5], FT[6], FT[7]], IGA, 54, T.o);
+  // ComBat, the same two numbers in a place of their own
+  const cb = dec(t, CB[0], 0.5) * out; line(g, 1625, 200, 1625, 990, "#3a4350", 2, cb); put(T.cx, 1760, 930, { o: cb });
+  [["mixing", GOLD, -52], ["own", IGA, 54]].forEach(([k, c, up], i) => { const o = dec(t, CB[1 + i], 0.4) * out, y = FY(D.combat[k]) + (i ? 6 : -6); circle(g, 1760, y, 15, { fill: c, a: o }); put(T.cn[i], 1760, y + up, { o }); });
+  put(T.lm, 230, 100, { ax: 0, o: dec(t, FT[0], 0.4) * out }); put(T.lo, 460, 100, { ax: 0, o: dec(t, FT[4], 0.4) * out });
+}
+// ================================ never compare on corrected values ===================================
+// Narration g04 at 0.5: the gene, the original, after ComBat, the rule
+const GT = [4.0, 8.6, 15.4, 20.4], GO = 23.2;
+function buildFlip() {
+  T.g = over(); T.w = lbl("call", "What if you compare the corrected values?"); T.h = lbl("call", "IGHG1, the gene of IgG"); T.hs = lbl("name", "In the IgG plasma cells. Each dot is one person, higher is more");
+  T.p = ["The original values", "After ComBat"].map((x) => lbl("call", x)); T.k = [0, 1].map(() => ["Healthy", "Crohn's and colitis"].map((x) => lbl("name", x))); T.r = lbl("call gold", "Compare on the original values");
+}
+function flip(t) {
+  const g = T.g, out = 1 - acc(t, GO, 0.4); cx.clearRect(0, 0, 1920, 1080); g.clearRect(0, 0, 1920, 1080);
+  put(T.w, 960, 500, { o: dec(t, 0.4, 0.5) * (1 - acc(t, GT[0] - 0.5, 0.35)) }); put(T.h, 960, 110, { o: dec(t, GT[0], 0.5) * out }); put(T.hs, 960, 176, { o: dec(t, GT[0] + 1.0, 0.5) * out }); put(T.r, 960, 1000, { o: dec(t, GT[3], 0.5) * out });
+  const top = Math.max(...["before", "after"].flatMap((k) => D.flip[k].map((q) => q[2]))) * 1.08, Y = (v) => 830 - 520 * v / top;
+  ["before", "after"].forEach((k, j) => {
+    const x0 = 220 + j * 860, a = dec(t, GT[1 + j], 0.6) * out, f = dec(t, GT[0] + 1.6 + j * 0.3, 0.6) * out; put(T.p[j], x0 + 310, 260, { o: f }); line(g, x0, 830, x0 + 620, 830, "#59626d", 3, f);
+    [["Healthy"], ["Colitis", "Crohns"]].forEach((of, i) => {
+      const v = D.flip[k].filter((q) => of.includes(q[1])).map((q) => q[2]).sort((p, q) => p - q), m = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2, x = x0 + 160 + i * 300, e = dec(t, GT[1 + j] + 0.5 + i * 0.3, 0.6), c = [HEAL, SICK][i];
+      line(g, x - 70, Y(m * e), x + 70, Y(m * e), c, 7, a); v.forEach((q, n) => circle(g, x + (n - (v.length - 1) / 2) * 24, Y(q * e), 12, { fill: c, stroke: "#050607", w: 2.5, a })); put(T.k[j][i], x, 876, { o: f });
+    });
+  });
+}
+// ================================ the batch column, and the study ===================================
+// Narration h01 at 0.5, h02 at DT[4]
+const DT = [2.3, 4.4, 9.6, 0, 14.6, 17.0, 22.4], DO = 28.2;
+function buildDesign() {
+  T.g = over();
+  T.c = [["The slide, the run, the day", "What the lab did differently", "keep", "First choice"], ["The sample", "When you know nothing more", "keep", "If that's all you have"], ["The group you compare", "Healthy or sick, treated or not", "out", "Never"]].map(([a, b, c, d]) => ({ a: lbl("call", a), b: lbl("name", b), c: lbl("tag " + c, d) }));
+  T.two = [["Both groups on every slide", "The two can be told apart", "keep"], ["Each group on its own slide", "No method can tell them apart", "out"]].map(([a, b, c]) => ({ a: lbl("call", a), b: lbl("tag " + c, b) }));
+  T.k = [["Healthy", HEAL], ["Sick", SICK]].map(([a]) => lbl("name", a));
+}
+function slide(g, x, y, cols, a) {
+  if (a <= 0) return; g.save(); g.globalAlpha = a; g.beginPath(); g.roundRect(x, y, 190, 420, 14); g.fillStyle = "rgba(255,255,255,0.06)"; g.fill(); g.strokeStyle = "rgba(255,255,255,0.32)"; g.lineWidth = 2; g.stroke();
+  cols.forEach((c, i) => { g.beginPath(); g.ellipse(x + 95, y + 70 + i * 94, 54, 34, 0.25 * (i % 2 ? 1 : -1), 0, 7); g.fillStyle = c; g.fill(); }); g.restore();
+}
+function design(t) {
+  const g = T.g, out = 1 - acc(t, DO, 0.4), one = 1 - acc(t, DT[4] - 0.5, 0.35), w = dec(t, DT[4], 0.5) * out; cx.clearRect(0, 0, 1920, 1080); g.clearRect(0, 0, 1920, 1080);
+  T.c.forEach((q, i) => { const y = 260 + i * 240, a = one * out, s = [DT[0], DT[1], DT[2]][i]; put(q.a, 300, y, { ax: 0, o: dec(t, s, 0.5) * a }); put(q.b, 300, y + 66, { ax: 0, o: dec(t, s + 0.3, 0.5) * a }); put(q.c, 1620, y + 20, { ax: 1, o: dec(t, s + 0.6, 0.5) * a }); });
+  const a1 = dec(t, DT[5], 0.6) * w, a2 = dec(t, DT[6], 0.6) * w, H = HEAL, Q = SICK;
+  [[H, Q, H, Q], [Q, H, Q, H], [H, Q, H, Q]].forEach((c, i) => slide(g, 180 + i * 230, 300, c, a1)); [[H, H, H, H], [Q, Q, Q, Q], [H, H, H, H]].forEach((c, i) => slide(g, 1080 + i * 230, 300, c, a2));
+  put(T.two[0].a, 505, 210, { o: a1 }); put(T.two[0].b, 505, 810, { o: dec(t, DT[5] + 3.0, 0.5) * w }); put(T.two[1].a, 1405, 210, { o: a2 }); put(T.two[1].b, 1405, 810, { o: dec(t, DT[6] + 2.0, 0.5) * w });
+  T.k.forEach((e, i) => { circle(g, 820 + i * 180, 960, 13, { fill: [H, Q][i], a: a1 }); put(e, 846 + i * 180, 960, { ax: 0, o: a1 }); });
+}
+// ================================ what may be said ===================================
+// Narration i01 at 0.5 and i02 at 12.4; the times are when each line, and its answer, is said
+const CT = [[1.8, 3.7], [6.9, 8.8], [12.5, 14.3], [19.6, 23.4]], CO = 26.8;
+function buildClaim() {
+  const say = (a, tag, cls) => ({ a: lbl("call", a), b: lbl("tag " + cls, tag) });
+  T.s = [say("The samples mix better now.", `Yes. ${D.strength[0].mixing}% → ${D.strength[2].mixing}%`, "keep"), say("We only took out the lab.", "We can't say. Every sample is its own person", "out"),
+    say("The cell types stayed apart.", "Most of them. IgA and IgG plasma cells moved together", "keep"), say("Healthy and sick look the same now, so there's no difference.", "No. Making them look alike was the whole job", "out")];
+  T.s.forEach((q) => { q.a.style.fontSize = "50px"; });
+}
+function claim(t) {
+  cx.clearRect(0, 0, 1920, 1080); const out = 1 - acc(t, CO, 0.4);
+  T.s.forEach((q, i) => { const y = 220 + i * 190; put(q.a, 220, y, { ax: 0, o: dec(t, CT[i][0], 0.6) * out }); put(q.b, 220, y + 74, { ax: 0, o: dec(t, CT[i][1], 0.5) * out }); });
+}
+// ================================ end ===================================
+// z01 at 0.9 (the times below are half a second less) "Look first (0.4). Check what it cost (1.3). And compare on the original values (2.6)."
+function buildEnd() {
+  T.l = ["Look first.", "Check what it cost.", "Compare on the original values."].map((x) => lbl("line2", words(x)));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyze spatial biology.")}</div></div>`));
+}
+function end(t) {
+  t -= 0.5;   // the scene before has faded by then
+  cx.clearRect(0, 0, 1920, 1080);
+  T.l.forEach((l, i) => { put(l, 960, 420 + i * 110); rise(l, t, [0.4, 1.3, 2.6][i], 5.4 + i * 0.05); });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.1, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 6.3);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 7.0, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 7.25);
+}
+
+const B = { intro: buildIntro, halves: buildHalves, strength: buildStrength, flip: buildFlip, design: buildDesign, claim: buildClaim, end: buildEnd }[part];
+const R = { intro, halves: halvesR, strength, flip, design, claim, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+</script>
+</body></html>

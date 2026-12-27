@@ -1,0 +1,17 @@
+{
+ "Epithelial cell": "#5B8FD6",
+ "IgG plasma cell": "#C2387E",
+ "IgA plasma cell": "#7A4FC4",
+ "B cell": "#E8A0D0",
+ "T cell": "#F28E2B",
+ "Macrophage": "#2FA36B",
+ "Dendritic cell": "#7DB84A",
+ "Neutrophil": "#5E9F8A",
+ "Eosinophil": "#E0484D",
+ "Mast cell": "#D9A400",
+ "Fibroblast": "#B9A58C",
+ "Inflammatory fibroblast": "#A33B20",
+ "Smooth muscle": "#8A6A3B",
+ "Endothelial cell": "#1FA8C9",
+ "Glia": "#8D97A5"
+}
