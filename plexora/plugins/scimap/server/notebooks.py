@@ -2156,7 +2156,9 @@ def _ancestors(document, data_id) -> set:
 
 def scope_note(document, cell) -> dict | None:
     """BEGINNER-03: a step working on wider data than the latest filter made
-    from it says so. `{text, data_id, subset}` or None."""
+    from it says so. `{text, data_id, subset}` or None. A filter that keeps
+    under half of the cells is a group picked to look at (the T cells, the
+    PD-1 positive ones), not cells left out: a step beside it says nothing."""
     if cell.get("tool") in ("prepare", "regions", "subset", "gate"):
         return None
     mine = cell.get("data_id") or MAIN
@@ -2177,6 +2179,8 @@ def scope_note(document, cell) -> dict | None:
         wide, narrow = (entries.get(mine) or {}).get("n_cells"), narrower.get("n_cells")
         if not wide or narrow is None or wide <= narrow:
             return None
+        if 2 * narrow < wide:
+            continue
         return {"text": f"Includes {int(wide) - int(narrow):,} cells you left out in step {i + 1:02d}.",
                 "data_id": narrower["id"], "name": narrower.get("name"), "subset": other["id"],
                 "left_out": int(wide) - int(narrow)}

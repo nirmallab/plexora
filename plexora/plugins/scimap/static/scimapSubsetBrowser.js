@@ -441,9 +441,11 @@ window.ScimapSubsetBrowser = (function () {
                 h("button.sbb-link", { type: "button", onclick: () => { picked.clear(); stepMarkers("name"); } }, "None"));
             if (!bar.isConnected) body.prepend(bar);
             paintTabs();
+            commitMarkers();
         }
 
-        /** The markers chosen, given to the sheet when they changed (leaving the tab, or Done). */
+        /** The markers chosen, given to the sheet as they change: its card beside the panel says the same. None
+         *  is not a choice, so it waits for the first marker. */
         function commitMarkers() {
             const now = [...picked].sort().join("\n");
             if (now === pickedAtOpen || !picked.size || !o.markers) return;

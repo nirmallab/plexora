@@ -118,9 +118,9 @@ def test_done_and_saved_share_one_cell_on_the_notebook_page():
 def test_a_subset_values_long_name_ends_in_an_ellipsis():
     """2026-12-23: in a subset's value list (Cell type or cluster), "Macrophage" showed as "Macropha": the name was
     bare text in a flex row, which cannot end in an ellipsis. It sits in its own span now, the whole name on hover,
-    and the share bar is narrower so more of the name shows."""
+    and the share bar and count are narrow so more of the name shows."""
     js = (STATIC / "scimapSubsetBrowser.js").read_text(encoding="utf-8")
     assert 'h("span.sbb-rname", { title: v }, colors[v] ? h("i.sbb-swatch", { style: { background: colors[v] } }) : null, h("span.sbb-rtext", null, v))' in js
     css = (STATIC / "scimapSubsets.css").read_text(encoding="utf-8")
     assert ".sm-workspace .sbb-valrow .sbb-rtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }" in css
-    assert "grid-template-columns: 14px minmax(0, 1fr) 64px 56px !important;" in css
+    assert "grid-template-columns: 14px minmax(0, 1fr) 40px 48px !important;" in css

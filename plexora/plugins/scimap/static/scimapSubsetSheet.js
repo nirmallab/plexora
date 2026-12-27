@@ -415,8 +415,9 @@ window.ScimapSubsetSheet = (function () {
             evaluateSoon();
             persistSoon();
         }
-        function undo() { if (!S.undo.length) return; S.redo.push(snapshot()); restore(S.undo.pop()); }
-        function redo() { if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); }
+        // The panel hands over its markers as it closes: closed first, that change is the one undone.
+        function undo() { if (S.browser) S.browser.close(); if (!S.undo.length) return; S.redo.push(snapshot()); restore(S.undo.pop()); }
+        function redo() { if (S.browser) S.browser.close(); if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); }
 
         let saveTimer = 0, saveRun = Promise.resolve();
         function persistSoon() { clearTimeout(saveTimer); saving.textContent = "Saving…"; saveTimer = setTimeout(persist, 600); }
@@ -424,7 +425,10 @@ window.ScimapSubsetSheet = (function () {
             clearTimeout(saveTimer);
             const nodes = S.nodes.map(wire);
             saveRun = saveRun.then(async () => {
+                const named = () => JSON.stringify(((ws.view || {}).data || []).map((d) => d.name)), before = named();
                 const answer = await ws.op({ op: "set_subsets", nodes }, { quiet: true });
+                // The data in use is named in the top bar, which stays in view over the sheet: a rename reaches it.
+                if (answer && ws.paintHeader && named() !== before) ws.paintHeader();
                 if (S.closed && !answer) return;
                 if (!answer) {
                     // Refused (a built subset that steps work on): the notebook's tree as it is.

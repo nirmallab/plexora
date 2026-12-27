@@ -181,3 +181,57 @@ def test_over_an_image_the_subset_stands_out_and_the_rest_is_faint():
     red, _, blue, alpha = got["image"]["on"]
     assert red > 200 and blue < 80 and alpha == 255 and got["image"]["sel"] == got["image"]["on"]
     assert got["image"]["off"][3] < 100
+
+
+def test_a_renamed_subset_in_use_is_renamed_in_the_top_bar():
+    """The top bar stays in view over the sheet: it named "Subset 4" until the sheet closed."""
+    got = _node(_CUT + r"""
+        const code = cut("        function persist() {", "        function flush() {");
+        const run = async (after) => {
+            let painted = 0;
+            const ws = { view: { data: [{ id: "main", name: "All cells" }, { id: "d_a", name: "Subset 4" }] }, paintHeader: () => { painted++; },
+                async op() { ws.view = { data: [{ id: "main", name: "All cells" }, { id: "d_a", name: after }], subsets: { nodes: [] } }; return { view: ws.view }; } };
+            const S = { nodes: [], sel: null, closed: false };
+            await new Function("ws", "S", "wire", "saving", "find", "draw", "paintCard", "evaluateSoon", "setTimeout",
+                "let saveTimer = 0, saveRun = Promise.resolve();" + code + "return persist();")(
+                ws, S, (n) => n, {}, () => null, () => {}, () => {}, () => {}, () => 0);
+            return painted;
+        };
+        Promise.all([run("In the tumor"), run("Subset 4")]).then((r) => console.log(JSON.stringify(r)));
+    """, STATIC / "scimapSubsetSheet.js")
+    assert got == [1, 0]
+
+
+def test_undo_takes_back_the_markers_the_open_panel_was_still_holding():
+    """The panel hands over its markers as it closes. Undo closed it after taking the last state off the pile: it
+    undid the change before the markers, and the next Undo brought that one back."""
+    got = _node(_CUT + r"""
+        const code = cut("        function undo() {", "        let saveTimer = 0");
+        const S = { state: "Any of", undo: ["All of"], redo: [], browser: null };
+        const snapshot = () => S.state, restore = (s) => { if (S.browser) S.browser.close(); S.state = s; };
+        const holding = () => ({ close() { S.browser = null; S.undo.push(S.state); S.redo = []; S.state += ", 14 markers"; } });
+        const [undo, redo] = new Function("S", "snapshot", "restore", code + "return [undo, redo];")(S, snapshot, restore);
+        const seen = [];
+        S.browser = holding(); undo(); seen.push(S.state); undo(); seen.push(S.state); redo(); redo(); seen.push(S.state);
+        console.log(JSON.stringify(seen));
+    """, STATIC / "scimapSubsetSheet.js")
+    assert got == ["Any of", "All of", "Any of, 14 markers"]
+
+
+def test_a_marker_clicked_off_reaches_the_card_beside_the_open_panel():
+    """The card said "All 16 markers" beside a panel keeping 14: the panel handed its markers over only as it closed.
+    None is not a choice (a subset keeps some marker), so nothing is handed over for it."""
+    got = _node(_CUT + r"""
+        const code = cut("        function paintMarkersBar() {", "        // -- the panel's two parts");
+        const names = ["CD3", "CD31", "SMA"], picked = new Set(names), said = [];
+        const h = () => ({ isConnected: true, append() {} });
+        const body = { querySelector: () => h(), prepend() {} };
+        const o = { markers: { onChange: (list) => said.push(list) } };
+        const paint = new Function("names", "picked", "h", "body", "o", "paintTabs", "stepMarkers",
+            'let pickedAtOpen = [...picked].sort().join("\\n");' + code + "return paintMarkersBar;")(
+            names, picked, h, body, o, () => {}, () => {});
+        paint(); picked.delete("CD31"); paint(); picked.delete("SMA"); paint(); paint();
+        picked.clear(); paint(); names.forEach((m) => picked.add(m)); paint();
+        console.log(JSON.stringify(said));
+    """, STATIC / "scimapSubsetBrowser.js")
+    assert got == [["CD3", "SMA"], ["CD3"], None]

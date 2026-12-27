@@ -232,6 +232,10 @@ def test_beginner_03_a_step_on_wider_data_than_the_filter_says_how_many_cells_it
     assert note["text"] == "Includes 3,016 cells you left out in step 02."
     assert note["data_id"] == "d_c_s" and note["left_out"] == 3016
     assert notebooks.scope_note(document, document["cells"][2]) is None  # on the filtered data
+    # A group picked to look at (under half of the cells) left nothing out (Subsets tutorial, 2026-12-27).
+    made = next(d for d in notebooks.data_list(document) if d["id"] == "d_c_s")
+    made["n_cells"] = made["n_cells"] // 10
+    assert notebooks.scope_note(document, wide) is None
 
 
 # -- D7: clustering on the log layer -------------------------------------------------------
