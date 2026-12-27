@@ -36,7 +36,7 @@ How do I get from the table to a picture I can read, and how much of that pictur
 | 00-intro | (scene) | The map and its far island; the table; two real plasma cells scaled to one total; the log. | a01-a05 | |
 | 10-add, 12-held | 1 Normalize | One number, 10,000. What the cells held before, a box a person; the log layer; not for proteins. | b01-b04 | O, A |
 | 20-pattern | (scene) | Genes that go together become one score: PCA. | c01 | |
-| 22-pca, 24-follows | 2 Fewer numbers | Components, variable genes. How many: the bars go flat. The first bar follows the counts (0.93). | c02-c05 | A, D |
+| 22-pca, 24-follows, 25-stretch | 2 Fewer numbers | Components, variable genes. How many: the bars go flat. The first bar follows the counts (0.93), because 190 counts were stretched to 10,000. | c02-c05 | A, D |
 | 26-fix, 28-after | 3 Fix the total | 200 instead of 10,000, both steps again. No amber bar; the note. | c06 c07 | D, P |
 | 30-web | (scene) | Fifteen cells most alike in genes: the web. | d01 | |
 | 40-umap, 42-read | 4 The map | Color by, seed. By type, by PIGR, by total counts. | e01-e04 | P, U |
