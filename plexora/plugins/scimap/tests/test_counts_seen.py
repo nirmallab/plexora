@@ -97,6 +97,16 @@ def test_240_images_with_long_names_leave_no_wall_of_text(counted):
     assert heads == ["a (120)", "b (120)"]
 
 
+def test_the_total_is_named_on_its_line_only_where_no_box_is(counted):
+    def said(target):
+        fig = counted[3]["normalize", target][2]["depth"]["figure"]
+        return ([a["text"] for a in fig["layout"]["annotations"] if a.get("name") == "target"],
+                [t["name"] for t in fig["data"] if t["name"].startswith("Scaled")])
+
+    assert said(10000) == (["Every cell scaled to 10,000"], [])
+    assert said(150) == ([], ["Scaled to 150"])
+
+
 def test_the_step_says_when_its_total_is_far_above_the_cells(counted):
     far, near = (counted[3]["normalize", t][3] for t in (10000, 150))
     text = next(n["text"] for n in far["notes"] if "times what the middle cell held" in n["text"])

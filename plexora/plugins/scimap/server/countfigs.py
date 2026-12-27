@@ -124,9 +124,13 @@ def draw_depth(spec, path, c) -> dict:
     span = [math.log10(low) - 0.12, math.log10(high) + 0.18]
     lines.append({"type": "line", "xref": "paper", "yref": "y", "x0": 0, "x1": 1, "y0": target, "y1": target,
                   "line": {"color": AMBER, "width": 2, "dash": "dash"}})
-    notes.append({"name": "target", "text": f"Every cell scaled to {target:,.0f}", "x": 0, "xref": "paper", "xanchor": "left",
-                  "y": math.log10(target), "yref": "y", "yanchor": "bottom", "showarrow": False,
-                  "font": {"size": 12, "color": AMBER}})
+    if target > 1.2 * max((floor(r["p95"]) for r in rows.values()), default=1.0):
+        notes.append({"name": "target", "text": f"Every cell scaled to {target:,.0f}", "x": 0, "xref": "paper",
+                      "xanchor": "left", "y": math.log10(target), "yref": "y", "yanchor": "bottom", "showarrow": False,
+                      "font": {"size": 12, "color": AMBER}})
+    else:  # the line runs through the boxes: words on it would cover them
+        data.append({"type": "scatter", "mode": "lines", "name": f"Scaled to {target:,.0f}", "x": [None], "y": [None],
+                     "line": {"color": AMBER, "width": 2, "dash": "dash"}, "hoverinfo": "skip"})
     ticks = [v for p in range(0, 8) for v in (10 ** p, 3 * 10 ** p) if span[0] <= math.log10(v) <= span[1]]
     raw = {"data": data, "layout": {
         "hovermode": "closest", "showlegend": True, "annotations": notes, "shapes": lines, "bargap": 0.3, "barmode": "overlay",
@@ -280,7 +284,9 @@ def export(spec, path, c, fmt, hidden=()) -> bytes:
             order = layout["xaxis"]["categoryarray"]
             at = {n: i for i, n in enumerate(order)}
             for t in data:
-                if t["type"] == "bar":
+                if t["x"] and t["x"][0] is None:
+                    ax.plot([], [], color=AMBER, linestyle="--", linewidth=1.2, label=t["name"])
+                elif t["type"] == "bar":
                     ax.bar([at[x] for x in t["x"]], t["y"], bottom=t["base"], width=0.6, color=t["marker"]["color"],
                            alpha=t["marker"].get("opacity", 1), label=t["name"])
                 else:
@@ -289,7 +295,8 @@ def export(spec, path, c, fmt, hidden=()) -> bytes:
                                 label=t["name"] if i == 0 else None)
             target = float(spec["kwargs"]["target"])
             ax.axhline(target, color=AMBER, linestyle="--", linewidth=1.2)
-            ax.text(-0.5, target * 1.05, f"Every cell scaled to {target:,.0f}", color=AMBER, fontsize=8, va="bottom")
+            for note in (n for n in layout.get("annotations") or () if n.get("name") == "target"):
+                ax.text(-0.5, target * 1.05, note["text"], color=AMBER, fontsize=8, va="bottom")
             ax.set_yscale("log")
             ax.set_ylim(*(10 ** v for v in layout["yaxis"]["range"]))
             ax.yaxis.set_major_formatter(lambda v, _at: f"{v:,.0f}")

@@ -1,0 +1,1 @@
+{"name": "30-web", "url": "@WORK@/scenes/scenes.html?part=web", "ready": "window.sceneReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}

@@ -1,0 +1,1 @@
+{"name": "50-settings", "url": "@WORK@/scenes/scenes.html?part=settings", "ready": "window.sceneReady", "storyboard": "storyboard.js", "stubs": "stubs.mjs"}
