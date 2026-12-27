@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of "Subsets" (the notebook series).
+       ?part=intro    a file copied again and again, then the same groups as one tree (a01-a03)
+       ?part=end      the closing lines, then the logo card (z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style. The cells, their
+     places, types and groups are the filmed data's own (make_assets.py). -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .pic { overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+  .pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; will-change: transform, opacity; }
+  .name { font-size: 32px; font-weight: 400; color: #eef1f4; white-space: nowrap; }
+  .sub { font-size: 24px; font-weight: 400; color: #9aa4ae; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .tag { font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 8px; white-space: nowrap; }
+  .tag.keep { color: #7fe0a6; background: rgba(46,160,100,0.18); box-shadow: inset 0 0 0 1.5px rgba(127,224,166,0.55); }
+  .tag.out { color: #ff9a80; background: rgba(232,93,63,0.18); box-shadow: inset 0 0 0 1.5px rgba(255,154,128,0.55); }
+  .head { font-size: 46px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .big { font-size: 132px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mk { font-size: 24px; font-weight: 500; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; font-weight: 500; padding: 9px 18px; border-radius: 9px; white-space: nowrap; color: #eef1f4;
+    background: rgba(255,255,255,0.09); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.22); }
+  .chip.on { color: #ffd9d9; background: rgba(255,60,60,0.20); box-shadow: inset 0 0 0 1.5px rgba(255,110,110,0.6); }
+  .chip.off { color: #8a939d; background: rgba(255,255,255,0.04); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.12); }
+  .call { font-size: 60px; font-weight: 300; letter-spacing: -0.015em; white-space: nowrap; }
+  .num { font-size: 92px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .paper { width: 680px; padding: 22px 26px; border-radius: 12px; background: rgba(17,20,25,0.94); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .paper b { display: block; font-size: 27px; font-weight: 400; line-height: 1.32; color: #eef1f4; }
+  .paper i { display: block; margin-top: 10px; font-style: normal; font-size: 22px; color: #9aa4ae; }
+  .setc { width: 500px; height: 500px; padding: 36px 40px; box-sizing: border-box; border-radius: 14px; background: rgba(17,20,25,0.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .setc h3 { margin: 0 0 28px; font-size: 46px; font-weight: 300; letter-spacing: -0.01em; }
+  .setc p { margin: 0 0 20px; font-size: 28px; line-height: 1.25; color: #dfe5ec; }
+  .setc p span { display: block; margin-top: 4px; font-size: 23px; color: #9aa4ae; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 62px; font-weight: 300; letter-spacing: -0.015em; }
+  .bar { width: 560px; height: 14px; border-radius: 7px; background: rgba(255,255,255,0.10); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; border-radius: 7px; }
+  .pct { font-size: 32px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cl { font-size: 26px; font-weight: 600; color: #fff; text-shadow: 0 0 5px #050607, 0 0 5px #050607, 0 0 3px #050607; font-variant-numeric: tabular-nums; }
+  .pt { font-size: 34px; font-weight: 300; color: #dfe5ec; white-space: nowrap; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+// the canvas draws at the page's device scale, so a DSF 3 render is as sharp as the text
+const cv = document.getElementById("cv"), DPR = window.devicePixelRatio || 1;
+cv.width = 1920 * DPR; cv.height = 1080 * DPR; cv.style.width = "1920px"; cv.style.height = "1080px";
+const cx = cv.getContext("2d"); cx.scale(DPR, DPR);
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const pic = (w, h, ...srcs) => add($(`<div class="pic" style="width:${w}px;height:${h}px">${srcs.map((s) => `<img src="${A}${s}.png">`).join("")}</div>`));
+const zoom = (el, k, i = 0) => { el.querySelectorAll("img")[i].style.transform = `scale(${k})`; };
+const T = {};
+const part = new URLSearchParams(location.search).get("part") || "intro";
+const D = window.DATA;
+
+// a canvas over the pictures (the page's own is under them)
+function over() {
+  const c = document.createElement("canvas"); c.className = "abs"; c.width = 1920 * DPR; c.height = 1080 * DPR;
+  c.style.width = "1920px"; c.style.height = "1080px"; stage.appendChild(c); const g = c.getContext("2d"); g.scale(DPR, DPR); return g;
+}
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, e) => { const p = hex(a), q = hex(b); return `#${p.map((v, i) => Math.round(L(v, q[i], e)).toString(16).padStart(2, "0")).join("")}`; };
+const line = (g, x1, y1, x2, y2, col, w, a = 1) => { if (a <= 0) return; g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.globalAlpha = 1; };
+const circle = (g, x, y, r, { fill, stroke, w = 2, a = 1 } = {}) => { if (a <= 0) return; g.globalAlpha = a; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = w; g.stroke(); } g.globalAlpha = 1; };
+const GOLD = "#e9c25a", GREY = "#9aa4ae", RED = "#ff7a66", BLUE = "#6fb0ff";
+// ================================ opening ===================================
+// Narration a01-a03 at V (the take's own `voice`). One image of the data: every dot is one of its cells, at its place.
+// The groups are the ones the video makes; a copy of the file holds only its own cells, the tree shows the rest in gray.
+const V = window.VOICE_INTRO || [2.6, 18.0, 28.0], END = V[2] + (V.end || 8.6);
+const C = { n: 6 };                                                    // a card: its picture, its file name, its name in the tree
+const W0 = 372, GX = 60, X1 = (i) => (1920 - 4 * W0 - 3 * GX) / 2 + i * (W0 + GX) + W0 / 2;
+// cells on a canvas of their own: `keep` in color, the rest left out or gray
+function tile(px, keep, r, rest) {
+  const c = document.createElement("canvas"), k = px * DPR; c.width = c.height = k; const g = c.getContext("2d"); g.scale(k / 1000, k / 1000);
+  for (const on of rest ? [false, true] : [true]) for (let i = 0; i < D.x.length; i++) {
+    if (keep(i) !== on) continue; g.fillStyle = on ? D.types[D.t[i]] : "#2a3038"; g.beginPath(); g.arc(D.x[i], D.y[i], on ? r : 5, 0, 7); g.fill();
+  }
+  return c;
+}
+const IS = { all: () => true, T: (i) => D.g[i] > 0, P: (i) => D.g[i] > 1, U: (i) => D.g[i] > 2, E: (i) => D.e[i] === 1, K: (i) => D.k[i] === 1 };
+const CARDS = [["all", "CRC.h5ad", "All cells", 5.4], ["T", "CRC_Tcells.h5ad", "T cells", 6.6], ["P", "CRC_Tcells_PD1.h5ad", "PD-1 positive", 7.6], ["U", "CRC_Tcells_PD1_tumor.h5ad", "In the tumor", 9]];
+const MORE = [["T", "CRC_Tcells_v2.h5ad", 6.6], ["P", "CRC_PD1_new.h5ad", 7.6], ["U", "CRC_tumor_final.h5ad", 9], ["P", "CRC_PD1_final2.h5ad", 7.6]];
+const SIDE = [["E", "Tumor cells", 1, 5.4], ["K", "Dividing", 2, 8]];   // the tree's other branches
+function buildIntro() {
+  T.ttl = add($(`<div class="ttl"><div class="lab"><i></i><span>Plexora · Single-cell analysis</span><i></i></div><div class="main">${words("Just the T cells")}</div></div>`));
+  T.g = over();
+  T.c = CARDS.map(([k, f, n, r]) => ({ only: tile(W0, IS[k], r, false), rest: tile(W0, IS[k], r, true), f: lbl("mk", f), n: lbl("name", n) }));
+  T.m = MORE.map(([k, f, r]) => ({ only: tile(W0, IS[k], r, false), f: lbl("mk", f) }));
+  T.s = SIDE.map(([k, n, , r]) => ({ rest: tile(W0, IS[k], r, true), n: lbl("name", n) }));
+  T.q = [lbl("call gold", "Which one came from which?"), lbl("call gold", "Which one made your plot?")];
+}
+function card(g, pic, x, y, w, a, { edge = "rgba(255,255,255,0.18)", pic2 = null, mix2 = 0 } = {}) {
+  if (a <= 0) return;
+  g.save(); g.globalAlpha = a; g.translate(x - w / 2, y - w / 2); g.fillStyle = "#0d1014"; g.beginPath(); g.roundRect(0, 0, w, w, 12); g.fill(); g.strokeStyle = edge; g.lineWidth = 1.5; g.stroke();
+  const m = w * 0.05, i = w - 2 * m; g.globalAlpha = a * (1 - mix2); if (mix2 < 1) g.drawImage(pic, m, m, i, i); g.globalAlpha = a * mix2; if (pic2 && mix2 > 0) g.drawImage(pic2, m, m, i, i);
+  g.restore();
+}
+function intro(t) {
+  const g = T.g, out = 1 - acc(t, END, 0.5), go = acc(t, V[0] - 0.4, 0.5); cx.clearRect(0, 0, 1920, 1080); g.clearRect(0, 0, 1920, 1080);
+  T.ttl.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.15, 0.5)}px`; });
+  T.ttl.querySelector(".lab").style.opacity = String(dec(t, 0.2, 0.4) * (1 - go)); rise(T.ttl, t, 0.3, V[0] - 0.5); put(T.ttl, 960, 510);
+  // when each copy is said; then more of them; then the tree
+  const N = V.copies || [-0.1, 2.6, 7.4, 10.6], small = mov(t, V[1] - 0.2, 1.0), more = V[1] + 0.9, tree = mov(t, V[2] + (V.tree || 1.4), 1.2);
+  const Y2 = 330, Y3 = 720, W2 = 268, cols = (i) => 960 + (i - 1.5) * 430, TY = 370, TB = 770, TW = 300, TX = (i) => 960 + (i - 1.5) * 440;
+  const lost = acc(t, V[2] + (V.tree || 1.4) - 0.5, 0.4);
+  // the tree's lines, under its cards
+  const ln = (x1, y1, x2, y2, a) => { if (a > 0) line(g, x1, y1, L(x1, x2, a), L(y1, y2, a), "#5b6673", 3, out); };
+  const t3 = V[2] + (V.tree || 1.4) + 1.0;
+  for (let i = 0; i < 3; i++) ln(TX(i) + TW / 2, TY, TX(i + 1) - TW / 2, TY, dec(t, t3 + i * 0.35, 0.4));
+  SIDE.forEach(([, , k], i) => { const a = dec(t, t3 + 1.3 + i * 0.35, 0.4), x = TX(k) - TW / 2 - 70; ln(x, TY, x, TB, a); ln(x, TB, TX(k) - TW / 2, TB, dec(t, t3 + 1.55 + i * 0.35, 0.3)); });
+  T.c.forEach((q, i) => {
+    const a = dec(t, V[0] + N[i], 0.6) * out, x0 = i ? L(X1(i - 1), X1(i), dec(t, V[0] + N[i], 0.7)) : X1(0);
+    const x = L(L(x0, cols([2, 0, 3, 1][i]), small), TX(i), tree), y = L(L(500, [Y2, Y3, Y3, Y2][i], small), TY, tree), w = L(L(W0, W2, small), TW, tree);
+    card(g, q.only, x, y, w, a, { pic2: q.rest, mix2: tree, edge: i && t < V[0] + N[i] + 1.2 && t > V[0] + N[i] ? GOLD : undefined });
+    put(q.f, x, y + w / 2 + 32, { o: a * (1 - lost) }); put(q.n, x, y + w / 2 + 36, { o: dec(t, t3 - 0.3 + i * 0.2, 0.4) * out });
+  });
+  T.m.forEach((q, i) => {
+    const a = dec(t, more + i * 0.35, 0.5) * (1 - lost) * out, x = cols([0, 2, 1, 3][i]), y = [Y2, Y3, Y3, Y2][i];
+    card(g, q.only, x, y, W2 * L(0.9, 1, dec(t, more + i * 0.35, 0.5)), a); put(q.f, x, y + W2 / 2 + 32, { o: a });
+  });
+  T.s.forEach((q, i) => { const a = dec(t, t3 + 1.6 + i * 0.35, 0.5) * out, x = TX(SIDE[i][2]); card(g, q.rest, x, TB, TW, a); put(q.n, x, TB + TW / 2 + 36, { o: a }); });
+  // the two questions stand over the files, which step back
+  const f = V.q || [4.0, 6.6], dim = dec(t, V[1] + f[0] - 0.2, 0.5) * (1 - lost);
+  if (dim > 0) { g.globalAlpha = 0.72 * dim; g.fillStyle = "#050607"; g.fillRect(0, 0, 1920, 1080); g.globalAlpha = 1; T.c.concat(T.m).forEach((q) => { q.f.style.opacity = String(+q.f.style.opacity * (1 - dim)); }); }
+  f.forEach((d, i) => put(T.q[i], 960, 480 + i * 110, { o: dec(t, V[1] + d, 0.5) * (1 - lost) * out }));
+}
+// ================================ end ===================================
+// z01 at 0.9 (the times below are half a second less) "Name each group after what you picked. Check what the percent is out of. And let the tree remember the rest."
+function buildEnd() {
+  T.l = ["Name it after what you picked.", "Check what the percent is out of.", "Let the tree remember the rest."].map((x) => lbl("line2", words(x)));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyze spatial biology.")}</div></div>`));
+}
+function end(t) {
+  t -= 0.5;   // the scene before has faded by then
+  cx.clearRect(0, 0, 1920, 1080);
+  T.l.forEach((l, i) => { put(l, 960, 420 + i * 110); rise(l, t, [0.4, 2.85, 4.8][i], 6.6 + i * 0.05); });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 7.3, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 7.5);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 8.2, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 8.45);
+}
+
+const B = { intro: buildIntro, end: buildEnd }[part];
+const R = { intro, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+</script>
+</body></html>
