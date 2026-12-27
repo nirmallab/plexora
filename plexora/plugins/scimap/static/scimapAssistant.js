@@ -19,8 +19,8 @@ window.ScimapAssistant = (function () {
     const HIDDEN = "plexora:scimap-assistant-hidden";
     const LOW_SAID = "plexora:scimap-assistant-low";
     const MODES = [
-        ["auto", "Automatic", "Auto", "Runs what can be undone. Asks before anything else."],
-        ["cowork", "Co-working", "Co-work", "Runs routine steps. Asks what to compare and what counts as one sample."],
+        ["auto", "Automatic", "Auto", "Does the work and reports back. Asks before anything that cannot be undone."],
+        ["cowork", "Co-working", "Co-work", "Does the work. Asks when a choice would change the answer, and before writing to your file."],
         ["manual", "Manual", "Manual", "Reads results. Asks before every step."],
         ["plan", "Plan Mode", "Plan", "Writes the whole plan first and runs it once you agree."],
     ];
@@ -716,6 +716,7 @@ window.ScimapAssistant = (function () {
             const item = turn && turn.items[turn.items.length - 1];
             const open = item && item.kind === "work" ? item.calls.find((c) => c.ok === null && !c.step) : null;
             const doing = this.stopping ? "Stopping…" : waiting ? "Waiting for you"
+                : turn && turn.retrying ? "The AI service is busy. Trying again"
                 : turn && turn.doing && this.cell(turn.doing) ? "Running " + this.stepName(turn.doing)
                     : open ? Talk.words(open.tool).replace(/^./, (c) => c.toUpperCase()).replace(/^Read /, "Reading ").replace(/^Looked /, "Looking ")
                         .replace(/^Searched /, "Searching ").replace(/^Ran /, "Running ").replace(/^Wrote /, "Writing ").replace(/^Changed /, "Changing ")

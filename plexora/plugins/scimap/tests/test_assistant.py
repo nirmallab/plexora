@@ -5,6 +5,7 @@ everything but new answers."""
 
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -430,3 +431,93 @@ def test_a_p_value_across_three_groups_does_not_say_which_differs(monkeypatch):
 def test_a_hypothesis_without_its_question_says_what_to_do(world):
     with pytest.raises(Exception, match="record the question first"):
         questions.record(world.id, "hypothesis", text="More B cells")
+
+
+# -- short, plain answers and work carried through (owner, 2026-12-26) -----------------------------------------------
+
+
+def test_it_works_on_its_own_and_is_told_to_answer_briefly(world):
+    system = json.dumps(assistant.prefix(""))
+    assert "HOW TO ANSWER" in system and "At most 80 words" in system
+    assert "never end an answer with a question" in system
+    # SCIMAP Pro's guide is a template for a written report: only its rules on what a result supports are taken.
+    assert "Statistical unit" in system and "Interpretation boundaries" in system and "five" not in \
+        assistant._limits_of_claims().lower()[:200]
+    conversation = world.ask("what is in here?")
+    world.settled(conversation)
+    sent = json.dumps(assistant.service(world.id).store.load_messages(conversation))
+    assert "Answer in plain words, at most 80" in sent
+
+
+def test_too_few_samples_describes_the_groups_instead_of_stopping(world, monkeypatch):
+    from plexora.plugins.scimap.server import tools
+
+    monkeypatch.setattr(tools, "MIN_SAMPLES", 99)
+    asked = {"by": "arm", "replicate": "patient"}
+    said = agentsteps.analyze(world.id, "composition", {}, between=asked, confirm=True)
+    assert said["status"] == "done"
+    # The shares by group are in the first answer: nothing has to be read again or looked up in a plot.
+    assert said["table"]["columns"][0] == "cell type" and "responder" in " ".join(said["table"]["columns"])
+    held = said["comparison"]
+    assert held["status"] == "done" and held["not_tested"].startswith("Testing needs 99 patients per group")
+    assert held["table"]["rows"] and "patients per group" in held["result"]
+    steps = len(world.cells())
+    again = agentsteps.analyze(world.id, "composition", {}, between=asked, confirm=True)
+    assert again["comparison"]["cell_id"] == held["cell_id"] and len(world.cells()) == steps
+    # A result with nothing to show side by side says why, and leaves no empty step behind.
+    pairs = agentsteps.analyze(world.id, "interaction", {}, between=asked, confirm=True)
+    assert pairs["comparison"]["status"] == "not_tested" and len(world.cells()) == steps + 1
+
+
+def test_a_declared_test_with_too_few_samples_says_what_was_seen(world, monkeypatch):
+    from plexora.plugins.scimap.server import tools
+
+    monkeypatch.setattr(tools, "MIN_SAMPLES", 99)
+    h = _hypothesis(world, "B cells are more common in responders", ["B cell"], test="composition")
+    said = questions.test(world.id, h["hypothesis"])
+    assert said["status"] == "too_few" and "% in responder" in said["said"], said
+    assert "Described only" in said["said"] and len(said["steps"]) == 2
+    other = _hypothesis(world, "B cells sit with CD4 T cells more in responders", ["B cell", "CD4 T cell"])
+    said = questions.test(world.id, other["hypothesis"])
+    assert said["status"] == "too_few" and "Testing needs 99 patients" in said["said"], said
+
+
+def test_a_refusal_reads_as_one_and_a_wrong_table_name_says_what_there_is(world):
+    made = agentsteps.analyze(world.id, "composition", {}, confirm=True)
+    conversation = world.ask("what is in here?")
+    world.settled(conversation)
+    backend = assistant.service(world.id)._backend_of(conversation)
+    policy = assistant.service(world.id).policy()
+    said = backend.invoke("scimap_analyze", {"tool": "composition", "params": {"group_by": "arm"}}, policy=policy)
+    assert said["error"]["code"] == "invalid_input" and "no setting 'group_by'" in said["error"]["message"]
+    said = backend.invoke("scimap_read_notebook", {"cell_id": made["cell_id"], "table": "nothing"}, policy=policy)
+    assert not said["ok"] and "no table 'nothing'" in said["error"]["message"]
+    said = backend.invoke("scimap_read_notebook", {"cell_id": made["cell_id"], "table": "table"}, policy=policy)
+    assert said["ok"] and "rows" in json.dumps(said)
+
+
+def test_a_plot_is_opened_as_asked_on_a_new_step_and_on_one_already_there(world):
+    pair = {"view": "byimage", "settings": {"image_group": "arm", "from": "B cell", "to": ["CD4 T cell"]}}
+    made = agentsteps.analyze(world.id, "interaction", {}, views=["matrix"], confirm=True)
+    again = agentsteps.analyze(world.id, "interaction", {}, views=["matrix", pair], confirm=True)
+    assert again["cell_id"] == made["cell_id"] and again["reused"]
+    shown = {p["view"]: p.get("settings") for p in again["plots"] if p.get("open")}
+    assert set(shown) == {"matrix", "byimage"}  # the one that was open stays
+    from plexora.plugins.scimap.server import install
+
+    pairs = {"from": ["B cell"], "to": ["CD4 T cell"]}
+    if install.has_param("pl.spatialCooccurrence", "groupBy"):
+        assert shown["byimage"] == {"image_group": "arm", **pairs}
+    else:  # an older SCIMAP Pro: the answer must not say the images are grouped
+        assert shown["byimage"] == pairs and any("not grouped by arm" in n for n in again["notes"])
+    third = agentsteps.analyze(world.id, "interaction", {}, views=[pair], confirm=True)
+    cell = next(c for c in store.load(world.id)["cells"] if c["id"] == third["cell_id"])
+    assert len(cell["views"]) == 2  # asked for twice, open once
+    entry = notebooks.view_for(world.id, made["cell_id"], "byimage", cell["views"][1]["opts"])
+    assert not entry.get("error"), entry
+    with pytest.raises(Exception, match="no setting 'colour'; it has image_group"):
+        agentsteps.analyze(world.id, "interaction", {}, views=[{"view": "byimage", "settings": {"colour": 1}}])
+    ran = cell["run"]["run_id"]
+    more = agentsteps.analyze(world.id, cell_id=cell["id"], views=["network"], confirm=True)
+    cell = next(c for c in store.load(world.id)["cells"] if c["id"] == cell["id"])
+    assert more["reused"] and cell["run"]["run_id"] == ran and len(cell["views"]) == 3  # only drawn, not run again

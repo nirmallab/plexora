@@ -3497,7 +3497,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs = {"groupBy": source, "imageId": image}
             inputs.update(by=by, **({"name_by": _name_column(document, work, roles, by)}
                                     if _name_column(document, work, roles, by) else {}))
-            display = {"described": True, "groups": tally}
+            display = {"described": True, "groups": tally,
+                       **({"unit": str(replicate)} if replicate not in (None, image) else {})}
         else:
             what = stat_what(tool_id, p)
             short = {g: n for g, n in tally.items() if n < MIN_SAMPLES}

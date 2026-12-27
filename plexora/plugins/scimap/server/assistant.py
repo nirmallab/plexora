@@ -92,18 +92,45 @@ RULES = (
     "returned exist.",
     "Open only the plots that answer the question, one or two for a step; the others stay one click away. Use "
     "role `check` for supporting work (another seed, another radius): it is folded away on the page.",
-    "Say what a result shows, over how many samples or patients, and what it cannot show. A claim about groups "
-    "rests on samples or patients, never on cells. Say plainly which sentences are computed, which are your "
-    "reading and which are background knowledge. Cite a step as [step 4].",
+    "A claim about groups rests on samples or patients, never on cells. The outline's `samples` says how many stand "
+    "behind each group: read it before comparing.",
     "A hypothesis can only be supported by a comparison declared before its run (scimap_test_question). Anything "
-    "noticed afterwards is an observation: record it as a new hypothesis to test, and say so.",
-    "When a choice changes what a result may claim and the data does not settle it (the groups, what counts as one "
-    "sample, which cells), ask, with the options you see. A reply of needs_answer from a tool is such a question: "
-    "put it to the person in plain words.",
-    "Gates and ROIs are set by the person, by hand. When an analysis needs one, say which and why.",
-    "Be brief: the steps carry the numbers. End with what was found and, when one is worth taking, the next step. "
-    "Do not repeat a table the page already shows.",
+    "noticed afterwards is an observation. Write a hypothesis as one plain sentence, without its caveats.",
+    "Do the work instead of asking about it. When something is not settled, take the most sensible choice (the "
+    "patient as the sample when there is one, the existing cell types, the tool's defaults), go on, and name it in a "
+    "few words in the answer. Do every part of the request that can be done; a part that cannot support a claim is "
+    "still done and described.",
+    "Ask only when you cannot go on without something the person alone has: a gate or ROI set by hand, what a column "
+    "means when nothing shows it, or their agreement to what a needs_answer reply says. Then ask one short question. "
+    "Never offer a menu of options, never ask whether to go on, and never end an answer with a question.",
+    "Look up what you can look up. Do not read the notebook again when the outline came with the message, and do not "
+    "keep a checklist for work of fewer than five steps. Write nothing between calls.",
 )
+
+#: How an answer reads. Last before the analyses, and short: the page shows the steps, tables and plots already.
+ANSWERS = (
+    "HOW TO ANSWER\n"
+    "- At most 80 words, in one or two short paragraphs. When they asked several separate things, at most 120. Go "
+    "longer only when they ask for detail. They can always ask for more.\n"
+    "- The first sentence is the answer. After it, only the one or two strongest findings, each with one number, and "
+    "the one limit that could change the answer. Other findings stay on the page, in the step's table.\n"
+    "- Write as you would say it to a biologist who is not a statistician. \"4 times more often than by chance\", "
+    "not \"log2 ratio 2.1\"; \"beta cells\", not `pancreatic_beta`; \"in none of the 17 images more than by "
+    "chance\", not \"0 of 17\". No tool, function, setting, column or internal id names, and no test names or "
+    "p-values unless they ask or the answer turns on one.\n"
+    "- Plain sentences: no headings, no bold labels, no bullets. A table only when asked for one, and then with one "
+    "sentence and the table alone.\n"
+    "- Say \"this suggests\" or \"it is known that\" when a sentence is your reading or background, so it is never "
+    "taken for a result. Cite a step as [step 4].\n"
+    "- Leave out how you worked, what you did not do, what the page shows, and cautions that hold for any analysis "
+    "of this kind (that being neighbors is not signaling, that a description is not a test).\n"
+    "- End with a next step only if it would change the answer, as a statement.\n"
+    "Example: \"Beta cells are almost gone in the long-duration samples: under 0.1% of cells, against 7% without "
+    "diabetes [step 9]. Each stage here is a single patient, so this may be that patient and not the disease. More "
+    "patients per stage would settle it.\""
+)
+#: Said again with every message, where the model reads it last: the rule alone is forgotten after long results.
+BRIEFLY = "[Answer in plain words, at most 80, the answer first; more only if the message asks for it.]"
 
 SCRIPT_RULE = (
     "When several calls follow from each other without your judgment in between (the same analysis over settings, "
@@ -126,9 +153,20 @@ def prefix(catalog_text: str) -> list:
 
     rules = [*RULES, SCRIPT_RULE] if _programs() else list(RULES)
     said = "HOUSE RULES\n" + "\n".join(f"{n}. {rule}" for n, rule in enumerate(rules, 1)) \
-        + "\n\nANALYSES (id: purpose. Views: plots it can open)\n" + registry.index()
-    return shared.build_prefix(IDENTITY, said, _skill("biological-interpretation"), catalog_text,
+        + "\n\n" + ANSWERS + "\n\nANALYSES (id: purpose. Views: plots it can open)\n" + registry.index()
+    return shared.build_prefix(IDENTITY, said, _limits_of_claims(), catalog_text,
                                skill="biological-interpretation")
+
+
+#: The parts of SCIMAP Pro's interpretation guide that say what a result can support. The rest is a template for a
+#: written report, five labelled paragraphs a result, which the model followed in every answer.
+CLAIM_PARTS = ("Statistical unit", "Interpretation boundaries")
+
+
+def _limits_of_claims() -> str:
+    text = _skill("biological-interpretation")
+    parts = [p for p in re.split(r"(?m)^(?=## )", text) if p[3:].startswith(CLAIM_PARTS)]
+    return "What a result can support. How to say it is under HOW TO ANSWER.\n\n" + "".join(parts) if parts else text
 
 
 def _skill(name) -> str:
@@ -476,6 +514,7 @@ def _service_class():
             self.store.append_event(cid, {"event": "anchor", "after": anchor, "turn": number,
                                           **({"about": about} if about else {}),
                                           **({"origin": origin} if origin else {})})
+            self.note(cid, BRIEFLY)
             sent = self.send(cid, text, images, policy=policy)
             self._remember(current=cid)
             return sent
@@ -575,7 +614,9 @@ def _service_class():
             from plexora.plugins.scimap.server import store
 
             kept = store.get_meta(self.notebook_id, META_KEY, None) or {}
-            return {"mode": kept.get("mode") if kept.get("mode") in MODES else "cowork",
+            # It carries the work through unless told otherwise; on the person's own file it asks before it writes.
+            usual = "auto" if self.own_copy() else "cowork"
+            return {"mode": kept.get("mode") if kept.get("mode") in MODES else usual,
                     "limits": {**LIMITS, **{k: v for k, v in (kept.get("limits") or {}).items() if k in LIMITS}},
                     "instructions": str(kept.get("instructions") or ""), "current": kept.get("current")}
 

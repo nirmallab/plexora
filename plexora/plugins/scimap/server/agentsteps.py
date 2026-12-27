@@ -64,6 +64,11 @@ def table(body, name=None, offset=0, limit=TABLE_ROWS) -> dict | None:
             "of": found.get("total") or len(rows), **({"from": offset} if offset else {})}
 
 
+def main_table(body, rows=TABLE_ROWS) -> dict | None:
+    """What a step found, as rows: its own table, or the one its groups, pairs or shares make."""
+    return table(body, limit=rows) or _group_rows(body) or _pair_rows(body, rows) or _share_rows(body)
+
+
 def _group_rows(body) -> dict | None:
     """The groups a labelling step made, as a small table."""
     groups = body.get("groups")
@@ -76,6 +81,31 @@ def _group_rows(body) -> dict | None:
             + ([names.get(str(g.get("id")))] if names else []) for g in groups]
     return {"columns": ["group", "cells", "% of cells"] + (["suggested name"] if names else []),
             "rows": rows[:TABLE_ROWS * 2], "of": len(rows)}
+
+
+def _share_rows(body) -> dict | None:
+    """The share of each cell type: per sample group (the median image) when the data have groups, per value it was
+    split by, or over all images. The largest types first."""
+    kinds, shares = body.get("categories"), body.get("pcts")
+    if body.get("table") or not kinds or not shares or "pooled_pcts" not in body:
+        return None
+    from statistics import median
+
+    order = sorted(range(len(kinds)), key=lambda k: -body["pooled_pcts"][k])
+    groups = body.get("image_groups") or {}
+    split = [str(r) for r in body.get("rows") or []] if body.get("split") else []
+    if groups:
+        names = sorted(set(groups.values()))
+        rows_of = {g: [i for i, image in enumerate(body["images"]) if groups.get(image) == g] for g in names}
+        columns = [f"% of cells, {g} (median of {len(rows_of[g])} images)" for g in names]
+        cells = [[round(float(median(shares[i][k] for i in rows_of[g])), 2) for g in names] for k in order]
+    elif split and len(split) <= 8:
+        columns, cells = [f"% of cells, {s}" for s in split], \
+            [[round(float(shares[i][k]), 2) for i in range(len(split))] for k in order]
+    else:
+        columns, cells = ["% of all cells"], [[round(float(body["pooled_pcts"][k]), 2)] for k in order]
+    return {"columns": ["cell type", *columns], "of": len(order),
+            "rows": [[kinds[k], *held] for k, held in zip(order, cells)][:TABLE_ROWS * 2]}
 
 
 def _pair_rows(body, limit=TABLE_ROWS) -> dict | None:
@@ -107,22 +137,33 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
         "tested_between_samples": bool(contract.get("tested")) or None,
         "reading": _text((body.get("interpretation") or {})) or None,
         "check": _text(body.get("check")) or None,
-        "notes": said[:6], "table": table(body, limit=rows) or _group_rows(body) or _pair_rows(body, rows),
+        "notes": said[:6], "table": main_table(body, rows),
         "other_tables": [t["name"] for t in body.get("tables") or [] if t.get("name")],
         "saved_as": (((notebooks._shown_run(cell) or {}).get("effective") or {}).get("label")),  # noqa: SLF001
     }
-    shown = {p.get("view") for p in cell.get("views") or []}
+    shown = {p.get("view"): p.get("opts") or {} for p in cell.get("views") or []}
     family = views.FAMILY.get(cell["tool"])
     try:
         run, work, effective, display = _drawing(notebook_id, document, cell)
         offered = views.offered(cell["tool"], views.context(cell["tool"], effective, work, display))
-        shown = shown or {p["view"] for p in views.default_panels(cell["tool"],
-                                                                  views.context(cell["tool"], effective, work, display))}
+        context = views.context(cell["tool"], effective, work, display)
+        shown = shown or {p["view"]: p["opts"] for p in views.default_panels(cell["tool"], context)}
+        drawn = {v.id: {k: s for k, s in {**views.defaults(v, context), **shown[v.id]}.items() if k in _TOLD and s}
+                 for v in offered if v.id in shown}
+        for held in drawn.values():
+            if "image_group" in held and held["image_group"] not in context.image_groups:
+                out["notes"] = [*out["notes"], f"The plot is not grouped by {held.pop('image_group')}: this SCIMAP "
+                                               "Pro draws the images in name order."]
     except Exception:  # noqa: BLE001 -- the numbers are the answer; the plots are listed when they can be
-        offered = views.CATALOGUE.get(family, ())
-    out["plots"] = [{"view": v.id, "name": v.name, **({"open": True} if v.id in shown else {})}
+        offered, drawn = views.CATALOGUE.get(family, ()), {}
+    out["plots"] = [{"view": v.id, "name": v.name, **({"open": True} if v.id in shown else {}),
+                     **({"settings": drawn[v.id]} if drawn.get(v.id) else {})}
                     for v in offered if v.id not in ("overlay", "table")]
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}
+
+
+#: The settings of an open plot worth telling: what it is grouped by and what it is about.
+_TOLD = ("image_group", "from", "to", "split", "groupby")
 
 
 def _drawing(notebook_id, document, cell):
@@ -279,7 +320,7 @@ def _run(notebook_id, cell_id, *, confirm=False, on_clash=None, wait=WAIT_SECOND
         if reason in ("confirm", "clash", "shared"):
             return {"status": "needs_answer", "needs": reason, "question": str(exc),
                     "how": {"confirm": "Say these choices to the person, then call again with agreed: true.",
-                            "clash": "Ask whether to replace it (on_clash: overwrite) or keep both (keep_both).",
+                            "clash": "Keep both (on_clash: keep_both), unless they asked to replace it (overwrite).",
                             "shared": "Ask first, then call again with agreed: true."}[reason]}
         raise
     job = runner.wait(queued["job_id"], wait) or {}
@@ -292,17 +333,50 @@ def _run(notebook_id, cell_id, *, confirm=False, on_clash=None, wait=WAIT_SECOND
 
 
 def _panels(tool, wanted):
-    """`views` as the step's plot panels: ids checked against the tool's own views."""
+    """`views` as the step's plot panels: ids, or `{view, settings}`, checked against the tool's own views."""
+    import json
+
     from plexora.plugins.scimap.server import views
 
-    known = {v.id for v in views.CATALOGUE.get(views.FAMILY.get(tool), ())}
+    offered = {v.id: v for v in views.CATALOGUE.get(views.FAMILY.get(tool), ())}
+    known = set(offered)
     panels = []
     for v in wanted or []:
         panel = {"view": v} if isinstance(v, str) else dict(v)
         if panel.get("view") not in known:
             _refuse(f"{tool} has no view {panel.get('view')!r}; it has {', '.join(sorted(known - {'overlay'})) or 'none'}.")
-        panels.append(panel)
+        settings = panel.pop("settings", None) or panel.pop("opts", None) or {}
+        if isinstance(settings, str):
+            try:
+                settings = json.loads(settings)
+            except ValueError:
+                settings = {settings: None}
+        takes = offered[panel["view"]].controls
+        wrong = [k for k in settings if k not in takes]
+        if wrong:
+            _refuse(f"The plot {panel['view']} has no setting {wrong[0]!r}; it has {', '.join(takes) or 'none'}.")
+        panels.append({**panel, "opts": {k: [v] if k in _MANY and isinstance(v, str) else v
+                                         for k, v in settings.items()}})
     return panels
+
+
+#: Plot settings that hold several values: one given alone is a list of one.
+_MANY = frozenset({"from", "to", "images", "groups", "markers"})
+
+
+def _shown_too(notebook_id, cell_id, panels) -> list | None:
+    """The plots of a step that is used as it is, with those asked for added; None when all are open already."""
+    from plexora.plugins.scimap.server import notebooks, views
+
+    document = _document(notebook_id)
+    cell = notebooks._find(document, cell_id)  # noqa: SLF001
+    held = list(cell.get("views") or [])
+    if not held:
+        _run_, work, effective, display = _drawing(notebook_id, document, cell)
+        held = views.default_panels(cell["tool"], views.context(cell["tool"], effective, work, display))
+    more = [p for p in panels if not any(h.get("view") == p["view"] and (not p["opts"] or views.clean_opts(p["opts"])
+                                         == {k: (h.get("opts") or {}).get(k) for k in p["opts"]}) for h in held)]
+    return [*held, *more] if more else None
 
 
 def _comparison(notebook_id, cell_id, tool, between) -> tuple:
@@ -323,6 +397,13 @@ def _comparison(notebook_id, cell_id, tool, between) -> tuple:
     fields = {f["name"] for f in tools.TOOLS[test]["fields"]}
     params = {k: v for k, v in params.items() if k in fields}
     return test, {**params, **given}
+
+
+def _state(notebook_id, cell_id) -> str | None:
+    from plexora.plugins.scimap.server import notebooks
+
+    return next((c.get("state") for c in notebooks.view(notebook_id, guide=False)["notebook"]["cells"]
+                 if c["id"] == cell_id), None)
 
 
 def _already(notebook_id, op) -> str | None:
@@ -361,7 +442,8 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
     """Make one analysis: the step, its run, its plots and, with `between`, the comparison across samples.
 
     `cell_id` changes and reruns a step that is there (the old result stays as a version) instead of adding one.
-    Without it, a step that already says the same is used as it is (`reused`).
+    Without it, a step that already says the same is used as it is (`reused`), as is a finished one asked only for
+    more plots.
     `between`: `{by, replicate, ...}`, the settings of the comparison; `test` picks association or survival.
     `on_step(cell_id, stage)` hears a step start and how it ended, as it happens."""
     from plexora.plugins.scimap.server import notebooks
@@ -381,13 +463,17 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
                 **({"after": after} if after else {}), **({"data_id": data_id} if data_id else {}),
                 **({"by": by} if by else {})}]
     panels = _panels(tool, views)
-    there = None if cell_id else _already(notebook_id, ops[0])
+    there = (cell_id if panels and not params and _state(notebook_id, cell_id) == "done" else None) if cell_id \
+        else _already(notebook_id, ops[0])
     if there:
         ops, cell_id = [], there
     if panels and cell_id and not there:
         ops.append({"op": "set_views", "id": cell_id, "views": panels})
     elif panels and not there:
         ops[0]["views"] = panels
+    elif panels:
+        both = _shown_too(notebook_id, there, panels)
+        ops = [{"op": "set_views", "id": there, "views": both}] if both else []
     if ops:
         notebooks.apply_ops(notebook_id, ops)
     made = cell_id or ops[0]["_created"]
@@ -414,9 +500,64 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
     if between:
         test, settings = _comparison(notebook_id, made, tool, between)
         _checked(test, settings)
-        out["comparison"] = analyze(notebook_id, test, settings, after=made, confirm=True, by=by, wait=wait,
-                                    on_step=on_step)
+        out["comparison"] = _compared(notebook_id, test, settings, after=made, by=by, wait=wait, on_step=on_step)
     return out
+
+
+def _compared(notebook_id, test, settings, *, after, by, wait, on_step) -> dict:
+    """The comparison between groups. With too few samples to test, the groups are described side by side where that
+    can be done (`not_tested` says why there is no test), and the analysis itself still stands."""
+    from plexora.plugins.scimap.server import notebooks
+
+    made = []
+
+    def heard(cell_id, stage):
+        made.append(cell_id)
+        if on_step and stage != "failed":
+            on_step(cell_id, stage)
+
+    try:
+        return analyze(notebook_id, test, settings, after=after, confirm=True, by=by, wait=wait, on_step=heard)
+    except RunError as exc:
+        if (exc.detail or {}).get("reason") != "too_few_samples" or not made:
+            if on_step and made:
+                on_step(made[-1], "failed")
+            raise
+        why, can = exc.message, bool(exc.action)
+    if not can:
+        notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": made[-1]}])
+        return {"status": "not_tested", "not_tested": why}
+    notebooks.apply_ops(notebook_id, [{"op": "set_params", "id": made[-1], "agent": True, "params": {"describe": True}}])
+    same = _described_already(notebook_id, made[-1])
+    if same:
+        notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": made[-1]}])
+        made.append(same)
+        ran = {"status": "done", "reused": True}
+    else:
+        ran = _run(notebook_id, made[-1], confirm=True, wait=wait, by=(by or {}).get("kind") or "agent")
+    if on_step and same:
+        on_step(same, "reused")
+    elif on_step:
+        on_step(made[-1], ran["status"])
+    out = {"cell_id": made[-1], **ran, "not_tested": why}
+    return {**out, **digest(notebook_id, made[-1])} if ran["status"] == "done" else out
+
+
+def _described_already(notebook_id, cell_id) -> str | None:
+    """Another step that describes the same groups side by side, done: one of them is enough."""
+    from plexora.plugins.scimap.server import notebooks, tools
+
+    document = _document(notebook_id)
+    cell = notebooks._find(document, cell_id)  # noqa: SLF001
+    wanted = tools.effective(cell["tool"], cell["params"], notebooks.work_for(document, cell), document, cell_id)
+    states = {c["id"]: c.get("state") for c in notebooks.view(notebook_id, guide=False)["notebook"]["cells"]}
+    for other in document["cells"]:
+        held = (notebooks._shown_run(other) or {}).get("effective") or {}  # noqa: SLF001
+        if other["id"] != cell_id and other["tool"] == cell["tool"] and states.get(other["id"]) == "done" \
+                and (held.get("display") or {}).get("described") and held.get("inputs") == wanted.get("inputs") \
+                and (other.get("data_id") or None) == (cell.get("data_id") or None):
+            return other["id"]
+    return None
 
 
 def change(notebook_id, cell_id, action, *, views=None, position=None, by=None) -> dict:

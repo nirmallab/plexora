@@ -146,11 +146,19 @@ def test_by_image_stands_the_images_group_by_group(step, tissue):
     assert not [n for n in plain["figure"]["layout"].get("annotations") or [] if n.get("name") == "column group"]
 
 
-def test_a_column_with_a_group_per_image_is_no_grouping(step):
+def test_a_column_with_a_group_per_image_is_no_grouping(step, monkeypatch):
+    from plexora.plugins.scimap.server import install
+
     eff, work = step
+    can = {"groupBy": True}
+    real = install.has_param
+    monkeypatch.setattr(install, "has_param", lambda key, name: can.get(name, real(key, name)))
     work["columns"].append({"name": "site", "kind": "category", "n": 13, "categories": [str(i) for i in range(13)]})
     c = views.context("interaction", eff, work, {"image_groups": ["site", "arm", "gone"]})
     assert c.image_groups == ["arm"]
+    # A SCIMAP Pro that cannot group the images: the page does not offer it.
+    can["groupBy"] = False
+    assert views.context("interaction", eff, work, {"image_groups": ["arm"]}).image_groups == []
 
 
 # -- Across radii --------------------------------------------------------------------------------------------

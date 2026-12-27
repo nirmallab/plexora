@@ -35,6 +35,24 @@ def _error(code, message, detail=None):
     return AgentError(code, message, detail=detail)
 
 
+def _plainly(specs) -> list:
+    """`specs` whose refusals reach the caller as refusals: the notebook's own sentence, not an error of Plexora's."""
+    import functools
+
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    def told(handler):
+        @functools.wraps(handler)
+        def call(*args, **kwargs):
+            try:
+                return handler(*args, **kwargs)
+            except RunError as exc:
+                raise _error("invalid_input", exc.message) from exc
+        return call
+
+    return [{**s, "handler": told(s["handler"])} for s in specs]
+
+
 def _data(inp):
     return inp.model_dump(exclude_none=True) if hasattr(inp, "model_dump") else dict(inp)
 
@@ -403,7 +421,7 @@ def notebook_specs():
 
     common = dict(owner=NOTEBOOK_OWNER, version="1", tags=("scimap", "notebook", "analysis"),
                   remote_safe=False)
-    return assistant_specs(Base, common) + [
+    return _plainly(assistant_specs(Base, common) + [
         {**common, "name": "scimap.tools.list", "tool_name": "scimap_list_tools",
          "purpose": "The SCIMAP notebook's analysis tools and the settings each takes.",
          "permission": "read", "input_model": Empty, "handler": tools_list},
@@ -431,7 +449,7 @@ def notebook_specs():
         {**common, "name": "scimap.result.show", "tool_name": "scimap_show_step",
          "purpose": "Colour the image viewer's cells by a step's result (optionally a few groups).",
          "permission": "reversible_write", "input_model": ShowInput, "handler": show},
-    ]
+    ])
 
 
 def assistant_specs(Base, common):
@@ -454,9 +472,10 @@ def assistant_specs(Base, common):
                                                    '"function" runs any other SCIMAP Pro function: params '
                                                    '{"function": "ns.name", "arguments": {...}}.')
         params: dict[str, Any] = Field(default_factory=dict, description="Only what differs from the defaults.")
-        views: list[str] | None = Field(None, description="The plots to open, by id, most telling first. Left "
-                                                          "out: the tool's own. Every other plot stays one click "
-                                                          "away on the step.")
+        views: list[str | dict[str, Any]] | None = Field(
+            None, description="The plots to open, most telling first: an id, or {\"view\": id, \"settings\": {...}} to "
+                              "set it, such as {\"view\": \"byimage\", \"settings\": {\"image_group\": \"stage\", "
+                              "\"from\": [\"a type\"], \"to\": [\"another\"]}}. Left out: the tool's own.")
         between: Between | None = Field(None, description="Also compare the result between groups of samples: "
                                                           "a second step, testing across samples.")
         cell_id: str | None = Field(None, description="Change and rerun this step instead of adding one; its "
@@ -481,7 +500,8 @@ def assistant_specs(Base, common):
         notebook_id: str
         cell_id: str
         action: Literal["remove", "restore", "move", "views", "stop"]
-        views: list[str] | None = Field(None, description="For action views: the plots to show.")
+        views: list[str | dict[str, Any]] | None = Field(None, description="For action views: the plots to show, by "
+                                                                           "id or {view, settings}.")
         position: int | None = Field(None, ge=1, description="For action move: the step number it should have.")
 
     class LookInput(Base):
@@ -619,8 +639,15 @@ def assistant_specs(Base, common):
         if not data.get("cell_id"):
             return agentsteps.outline(data["notebook_id"])
         if data.get("table") or data.get("offset"):
-            found = agentsteps.table(notebooks.summary(data["notebook_id"], data["cell_id"]), data.get("table"),
-                                     data.get("offset") or 0, data.get("rows") or agentsteps.TABLE_ROWS)
+            body = notebooks.summary(data["notebook_id"], data["cell_id"])
+            rows, other = data.get("rows") or agentsteps.TABLE_ROWS, data.get("table")
+            found = agentsteps.table(body, other, data.get("offset") or 0, rows)
+            if found is None and other:
+                names = [t["name"] for t in body.get("tables") or [] if t.get("name")]
+                if other not in ("table", "main") or data.get("offset"):
+                    raise _error("invalid_input", f"This step has no table {other!r}. "
+                                 + (f"It has {', '.join(names)}." if names else "Leave table out to read its rows."))
+                found = agentsteps.main_table(body, rows)
             return {"cell_id": data["cell_id"], "table": found}
         return agentsteps.digest(data["notebook_id"], data["cell_id"], rows=data.get("rows") or agentsteps.TABLE_ROWS)
 

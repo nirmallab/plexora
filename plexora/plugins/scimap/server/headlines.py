@@ -628,18 +628,23 @@ def say_pairs(made, rows, tested, params, column=None) -> None:
     made["headline"]["rest"] = f"{made['headline']['rest']} {text}"
 
 
-def compare_described(shares, by, groups, *, sample_word="image", hand=False) -> dict:
+def compare_described(shares, by, groups, *, sample_word="image", hand=False, units=None, unit=None) -> dict:
     """Compare groups with fewer than MIN_SAMPLES per group, added anyway (owner D14, UX-R5-19): the shares side by
-    side per image, no test, no p and no fold. `groups`: `{group: n images}`."""
+    side per image, no test, no p and no fold. `groups`: `{group: n images}`; `units`: how many `unit`s (patients)
+    those images come from, when a sample is not an image."""
     many = sample_word + "s"
     tally = " vs ".join(f"{n} {g}" for g, n in sorted(groups.items(), key=lambda kv: (-kv[1], kv[0])))
+    of, counted = "", many
+    if units and unit:
+        counted = unit + "s"
+        of = " (" + ", ".join(f"{g}: {n} {unit if n == 1 else counted}" for g, n in units.items()) + ")"
     lead = ""
     if shares:
         top = shares[0]
         lead = f" Largest gap between the group medians: {top['type']}, {top['gap']:.1f} points."
     return {"headline": {"strong": "Computed description only",
-                         "rest": f": {tally} {many} by {by}. Describe only: fewer than 3 {many} per group, so no "
-                                 f"test, no p and no fold.{lead}"},
+                         "rest": f": {tally} {many} by {by}{of}. Describe only: fewer than 3 {counted} per group, "
+                                 f"so no test, no p and no fold.{lead}"},
             "contract": {"effect": "share", "p_read": False, "describes": True, "tested": False,
                          "drawn_by_hand": bool(hand), "by": by, "groups": dict(groups)}}
 

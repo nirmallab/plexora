@@ -3418,7 +3418,9 @@ def compare_described(path, eff, work):
             gaps.append({"type": kind, "gap": max(medians) - min(medians)})
         gaps.sort(key=lambda r: -abs(r["gap"]))
     sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
-    body.update(headlines.compare_described(gaps, by, groups, sample_word=sample, hand=_hand(work)))
+    shown = eff.get("display") or {}
+    counted = {"units": shown.get("groups"), "unit": shown["unit"]} if shown.get("unit") else {}
+    body.update(headlines.compare_described(gaps, by, groups, sample_word=sample, hand=_hand(work), **counted))
     body["described"] = True
     return body
 

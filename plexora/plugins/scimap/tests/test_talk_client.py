@@ -70,3 +70,10 @@ def test_an_answer_is_read_as_words_never_as_markup():
     said = json.dumps(blocks)
     assert "<img src=x onerror=y>" in said  # a text node's words
     assert '"step"' in said
+
+
+def test_a_service_asked_again_is_said_until_it_answers():
+    during, after = run('const E=[{event:"anchor",after:"a",turn:1},{event:"retrying",attempt:1,code:"provider_unavailable"},'
+                        '{event:"text_delta",text:"Here"}].map((e,i)=>({seq:i+1,...e}));'
+                        'say(T.reduce(T.blank(),E.slice(0,2)).turns[0].retrying);say(T.reduce(T.blank(),E).turns[0].retrying)')
+    assert during is True and after is False

@@ -62,6 +62,8 @@ window.ScimapTalk = (function () {
             return;
         }
         if (!turn) return;
+        // The service did not answer and is asked again: said for as long as nothing else has happened.
+        turn.retrying = e.event === "retrying";
         const last = turn.items[turn.items.length - 1];
         const add = (item) => { item.after = turn.last; item.id = turn.n + "." + turn.items.length; turn.items.push(item); return item; };
         switch (e.event) {

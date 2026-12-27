@@ -355,7 +355,7 @@ def test(notebook_id, hypothesis_id, *, by=None, after=None, on_step=None, wait=
         if stage in ("started", "reused"):
             made.append(cell_id)
             _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(
-                error=None, ran={"cell": made[0], "answer": made[-1], "at": time.time(),
+                error=None, short=False, ran={"cell": made[0], "answer": made[-1], "at": time.time(),
                                  "params": declared["params"]}))
         if on_step:
             on_step(cell_id, stage)
@@ -365,6 +365,11 @@ def test(notebook_id, hypothesis_id, *, by=None, after=None, on_step=None, wait=
                               cell_id=again, after=None if again else after, between=declared.get("between"),
                               confirm=True, by=by, on_step=heard, **options)
     failed = said if said.get("status") != "done" else (said.get("comparison") or {})
+    if failed.get("status") == "not_tested":
+        # Too few samples and nothing to show in the test's place: no step answers it.
+        _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(
+            error=failed["not_tested"], short=True, ran=None))
+        failed = {}
     if failed.get("status") not in ("done", None):
         why = failed.get("error") or failed.get("question") or "The step did not finish."
         _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(error=str(why)[:500]))
@@ -410,7 +415,7 @@ def _answer(notebook_id, cell_id, cells=None) -> dict | None:
         except Exception:  # noqa: BLE001 -- a result that cannot be read is no verdict
             body = None
     now = (cells or {}).get(cell_id) or {}
-    return {"cell": cell, "body": body, "started_at": run.get("started_at"),
+    return {"cell": cell, "body": body, "effective": run.get("effective"), "started_at": run.get("started_at"),
             "state": now.get("state") or (cell.get("run") or {}).get("status") or "idle",
             "why": (now.get("stale") or {}).get("reason")}
 
@@ -499,6 +504,8 @@ def _verdicts(notebook_id, book, cells) -> dict:
         declared, ran = h.get("test"), h.get("ran")
         if h.get("error") and not ran:
             said.update(status="failed", why=h["error"])
+            if h.get("short"):
+                said.update(status="too_few", described=h["error"])
         if not declared or not ran:
             continue
         found = _answer(notebook_id, ran.get("answer"), cells)
@@ -515,6 +522,10 @@ def _verdicts(notebook_id, book, cells) -> dict:
             continue
         if not found["body"]:
             said.update(status="failed", why="The step has no result.")
+            continue
+        if found["body"].get("described"):
+            said.update(status="outdated" if found["state"] == "outdated" else "too_few",
+                        why=found["why"], described=_described(found, declared["row"]))
             continue
         row = find_row(tested_rows(found["cell"]["tool"], found["body"]), declared["row"])
         if row is None:
@@ -551,6 +562,26 @@ def _verdicts(notebook_id, book, cells) -> dict:
                 status = "outdated"
             said.update(status=status, q=adjusted.get(hid), family=len(held))
     return out
+
+
+def _described(found, names) -> str:
+    """What the groups look like where there were too few samples to test them, in one sentence."""
+    from statistics import median
+
+    body = found["body"]
+    groups, kinds = body.get("image_groups") or {}, body.get("categories") or []
+    shown = (found.get("effective") or {}).get("display") or {}
+    said = []
+    for name in names:
+        if name not in kinds:
+            continue
+        k = kinds.index(name)
+        per = {g: [body["pcts"][i][k] for i, image in enumerate(body["images"]) if groups.get(image) == g]
+               for g in sorted(set(groups.values()))}
+        said.append(f"{name}: " + ", ".join(f"{median(v):.2g}% in {g}" for g, v in per.items() if v)
+                    + " (median image).")
+    unit = shown.get("unit") or "image"
+    return " ".join([*said, f"Described only: a test needs 3 {unit}s per group."])
 
 
 def _patients(notebook_id, declared, row) -> dict | None:
@@ -610,6 +641,9 @@ def _said(h, v) -> str:
         return "Its step is running."
     if status == "failed":
         return str(v.get("why") or "Its step did not run.")
+    if v.get("described"):
+        return v["described"] + (f" {v.get('why') or 'Something it reads has changed.'} Run it again."
+                                 if status == "outdated" else "")
     n = f"{row['n']} {row['unit']}{'s' if row['n'] != 1 else ''}" if row.get("n") else "the samples"
     size = _size(row)
     p = f"p {_p(v.get('q'))}" if v.get("q") is not None else "no p-value"

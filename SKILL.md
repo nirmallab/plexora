@@ -9067,6 +9067,10 @@ as a person's.
   `scimapAssistant.css`. `ScimapFunction.toolOf(cell, tools)` names a step.
 - `plexora --start scimap` makes the notebook the home page
   (`PLEXORA_START`, `page_routes.my_index`, `?start=1`).
+- How an answer reads (`assistant.ANSWERS`, repeated with each message as `BRIEFLY`): 80 words, plain, no
+  question back. A refusal or a missing number costs more words and calls than any wording saves: with too few
+  samples `agentsteps._compared` describes the groups (`not_tested` says why), `_share_rows` gives a composition's
+  shares by group, and `views` takes `{view, settings}`. A call the service does not answer is `retrying` on the page.
 - Tests: `test_assistant.py` (scripted gateway, no model), `test_registry.py`,
   `test_talk_client.py`, `tests/test_start_page.py`; a demo to click through:
   `python -m plexora.plugins.scimap.tests.demo_assistant <folder> --port N`.
