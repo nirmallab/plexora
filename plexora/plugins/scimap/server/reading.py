@@ -950,7 +950,7 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
     name = _labels_namer(tool_id, body)
     for r in nofold[:1]:
         facts.append(_fact(f"{_cap(name(r['type']))}: {str(r['note'])[len('No fold: '):]}.", group=str(r["type"])))
-    for r in folds[:3 - len(facts)]:
+    for r in () if contract.get("quiet") else folds[:3 - len(facts)]:  # nothing passed: no row is a fact of the groups
         e = _finite(r["effect"])
         arm = other[0] if len(other) == 1 else r.get("group")  # three or more groups: the row's own
         where = f" in {arm} vs {ref}" if arm else f" {vs}" if vs else ""
@@ -1527,8 +1527,62 @@ def _markers(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, caveats, could)
 
 
+def _svg_cohort(view_id, body, opts, entry, w):
+    """Spatially variable genes over a cohort: how many hold across patients, the strongest, and what a cell type
+    draws. A gene shown on the tissue is read by its own numbers."""
+    from plexora.plugins.scimap.server.headlines import ALPHA
+
+    contract = body.get("contract") or {}
+    across = contract.get("across") or {}
+    cols = [c.get("key") for c in (body.get("table") or {}).get("columns") or []]
+    word = contract.get("effect") or "Moran's I"
+    rows = {str(r[0]): dict(zip(cols, r)) for r in (body.get("table") or {}).get("rows") or []}
+    tops = [str(t) for t in body.get("tops") or []]
+    unit = str(across.get("unit") or w["sample"])
+    than = "every control probe" if contract.get("n_controls") else "chance"
+    within = contract.get("within")
+    facts = []
+    if view_id in ("tissue", "overlay") and tops:
+        gene = str(((entry or {}).get("scatter") or {}).get("color") or (opts or {}).get("markerA") or tops[0])
+        row = rows.get(gene)
+        if row:
+            p = row.get("padj")
+            holds = "" if p is None else (f"; it passes across {across.get('n')} {unit}s" if p < ALPHA and gene_past(row)
+                                          else f"; it does not pass across {across.get('n')} {unit}s")
+            facts.append(_fact(f"{gene}: {word} {row['stat']:.2g}{' within the cell types' if within else ''}{holds}.",
+                               marker=gene))
+            if row.get("plain") is not None:
+                facts.append(_fact(f"With every cell as it is: {row['plain']:.2g}."))
+    if not facts:
+        if across.get("hits"):
+            facts.append(_fact(f"{_int(across['hits'])} of {_int(contract.get('n_features') or 0)} {w['features']} are more "
+                               f"patterned than {than}{' within the cell types' if within else ''}.",
+                               tip=f"Adjusted p < {ALPHA:g} across {across.get('n')} {unit}s, each counted once."))
+        elif across.get("can_reach_alpha"):
+            facts.append(_fact(f"No {w['feature']} passes the test across {across.get('n')} {unit}s."))
+        if tops:
+            facts.append(_fact(f"Strongest: {_and(tops[:3])}.", marker=tops[0]))
+        lost = contract.get("followers") or []
+        if lost:
+            facts.append(_fact(f"{_and(lost[:3])} mostly follow{'s' if len(lost[:3]) == 1 else ''} a cell type.",
+                               marker=lost[0]))
+    caveat = _fact("What is left within a cell type can be spill from crowded neighbors.") if within else \
+        _fact(f"A {w['feature']} made by one cell type is patterned wherever that type gathers.")
+    could = _could(f"{tops[0]} may mark a structure of the tissue, or only the cell type that sits there.",
+                   marker=tops[0]) if tops and not within else None
+    return _fit(facts, [caveat], could)
+
+
+def gene_past(row) -> bool:
+    """Whether a gene's typical image is past its control probes, from its table row."""
+    past = row.get("past")
+    return past is None or past == "yes" or (isinstance(past, (int, float)) and past > 0)
+
+
 def _svg(tool_id, view_id, body, opts, entry, mode):
     w = _words(mode)
+    if (body.get("contract") or {}).get("n_features") is not None:
+        return _svg_cohort(view_id, body, opts, entry, w)
     table = body.get("table") or {}
     cols = table.get("columns") or []
     keys = [c.get("key") for c in cols]

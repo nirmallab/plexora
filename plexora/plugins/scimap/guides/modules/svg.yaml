@@ -1,7 +1,7 @@
 id: svg
 tool: svg
 title: Spatially variable {features}
-summary: Rank the {features} whose expression is patterned in the tissue, each {sample} on its own.
+summary: Rank the {features} whose expression is patterned in the tissue, and see which only follow a cell type.
 done_when: {cell: {tool: svg, is: result}}
 intro:
   what: >-
@@ -50,16 +50,25 @@ steps:
     advance: auto
   - id: table
     title: Read the ranking
-    target: {anchor: cell.figure, cell: "@add", panel: table}
+    target: {anchor: cell.figure, cell: "@add"}
     text:
       look: >-
-        One row per {feature} and {sample}, the most organized first, with the statistic, its
-        z-score and an adjusted p-value. Each p-value is about one {sample} and is adjusted within
-        it. The headline counts the pairs below 0.05.
+        The most patterned {features} come first. Read the size of the statistic: with many {units}
+        nearly every {feature} has a tiny p-value, so p does not rank them. Where the data has control
+        probes, a {feature} counts only when it is more patterned than every one of them.
       more: >-
-        This is a ranking to follow up, not a comparison: it says which {features} are patterned in
-        each {sample}, not that a pattern differs between conditions. A {feature} can come out
-        patterned only because it marks a kind of {unit} that sits in one region.
+        This is a ranking to follow up, not a comparison: it does not say that a pattern differs between
+        conditions. **Compare groups** on this result asks that, counting patients.
+    advance: manual
+  - id: within
+    title: A pattern, or a cell type?
+    target: {anchor: cell.field, cell: "@add", field: within}
+    text:
+      why: >-
+        A {feature} can come out patterned only because the cell type that makes it sits in one region.
+      how: >-
+        Turn on **Within each cell type** and run again. What falls was the cell type's place. What stays
+        varies among cells of one type, or is signal spilled from crowded neighbors.
     advance: manual
   - id: tissue
     title: See a {feature} on the tissue

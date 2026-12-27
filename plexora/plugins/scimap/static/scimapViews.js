@@ -1082,7 +1082,7 @@ window.ScimapViews = (function () {
     function pointVals(pt) {
         const horizontal = pt.data && pt.data.orientation === "h";
         return { x: bareCategory(horizontal ? pt.y : pt.x), y: bareCategory(horizontal ? pt.x : pt.y),
-            series: pt.data && pt.data.name };
+            series: pt.data && pt.data.name, name: typeof pt.text === "string" ? pt.text : undefined };
     }
 
     /** `[head, said]`: the pair a cell names in words ("CD8 T cell next to B cell") and, for interaction, its
@@ -1095,6 +1095,7 @@ window.ScimapViews = (function () {
         if (row) head = (row.from || "Every cell type") + (tool === "distance" ? " → " : " next to ") + (row.to || "every cell type") + " · " + row.image;
         else {
             const parts = [];
+            if (axes.name && vals.name) parts.push(vals.name);
             if (axes.y && vals.y !== undefined) parts.push(String(vals.y));
             if (axes.x && vals.x !== undefined) parts.push(String(vals.x));
             head = parts.join(tool === "interaction" ? " next to " : axes.x && axes.x.role === "to" ? " → " : " · ");
@@ -1172,7 +1173,7 @@ window.ScimapViews = (function () {
             });
         }
         const patch = { view: a.view ? inPlace(s, a.view) : p.view, opts };
-        if (a.pair) patch.back = { view: p.view, opts: Object.assign({}, p.opts) };
+        if (a.pair || a.back) patch.back = { view: p.view, opts: Object.assign({}, p.opts) };
         update(s.cell.id, p.id, patch);
     }
 
@@ -1180,7 +1181,7 @@ window.ScimapViews = (function () {
     function backButton(s, p) {
         return h("button.sm-btn.sm-btn-sm.sm-emb-back", { type: "button", title: "Back to " + viewOf(s, p.back.view).name,
             onclick: () => update(s.cell.id, p.id, { view: p.back.view, opts: Object.assign({}, p.back.opts || {}), back: null }) },
-            icon("chevL", "xs"), h("span", null, "Back to heatmap"));
+            icon("chevL", "xs"), h("span", null, viewOf(s, p.back.view).icon === "grid" ? "Back to heatmap" : "Back"));
     }
 
     // -- the hover card on a pair heatmap --------------------------------------
@@ -1360,7 +1361,7 @@ window.ScimapViews = (function () {
         if (!Object.keys(axes).length) return;
         const vals = pointVals(pt);
         const tool = s.cell.tool;
-        const value = pt.z !== undefined ? pt.z : (axes.y ? null : vals.y);
+        const value = pt.z !== undefined ? pt.z : (axes.y || axes.name ? null : vals.y);
         const items = [];
         const [head, said] = pointHeading(s, view, vals, value);
         items.push({ label: head + (said || value === null || value === undefined || value === "" ? "" : "   " + fmt(value)), heading: true });
@@ -1378,7 +1379,7 @@ window.ScimapViews = (function () {
             if (axis && !a.view) covered.add(opt + ":" + axis);
         }));
         const tissue = new Map();
-        ["y", "x", "series"].forEach((axis) => {
+        ["y", "x", "series", "name"].forEach((axis) => {
             const a = axes[axis];
             const v = vals[axis];
             if (!a || v === undefined || v === null) return;

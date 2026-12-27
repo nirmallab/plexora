@@ -565,7 +565,7 @@ tools:
       - {when: {images: {max: 1}}, reason: One image cannot be tested against survival, instead: composition}
 
   svg:
-    calls: [sp.spatiallyVariableFeatures, pp.transform, pp.micronCoordinates]
+    calls: [sp.spatiallyVariableFeatures, tl.summarizeSamples, pp.transform, pp.micronCoordinates]
     needs:
       - id: advice
         if: {supports: advice}

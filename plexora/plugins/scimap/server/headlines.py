@@ -288,10 +288,22 @@ def _absent(row, groups, reference, many, short=False) -> str:
     return said
 
 
+def ranked_by(pairs):
+    """How `rank_compare` orders a comparison of a spatial result (`resultpairs.describe`); a column's by size."""
+    return "passing" if (pairs or {}).get("tool") == "svg" else bool(pairs)
+
+
 def rank_compare(rows, by_p=False) -> list:
     """Compare rows in the order the headline and the table read them: a type absent from one arm first (by its
     point difference), then the folds by size, then the types under one cell per replicate in both arms.
-    `by_p`: the lowest p first, then the size (a spatial result's pairs)."""
+    `by_p`: the lowest p first, then the size (a spatial result's pairs); "passing": only among the rows that pass, the
+    rest by size alone (a thousand genes hold many ties at the lowest p a small cohort can reach)."""
+    if by_p == "passing":
+        def place(r):
+            p = _finite(r.get("pval_adj"))
+            passes = p is not None and p < ALPHA
+            return (not passes, p if passes else 0.0, -abs(_finite(r.get("effect")) or 0.0))
+        return sorted(rows, key=place)
     if by_p:
         return sorted(rows, key=lambda r: (_finite(r.get("pval")) if _finite(r.get("pval")) is not None else 2.0,
                                            -abs(_finite(r.get("effect")) or 0.0)))
@@ -440,7 +452,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     """
     params = params or {}
     if params.get("features") is not None and len(params["features"]):
-        noun = "chosen " + noun
+        noun = ("patterned " if (pairs or {}).get("patterned") else "chosen ") + noun
     groups = [str(g) for g in (params.get("groups") if params.get("groups") is not None else [])]
     reference = str(params.get("reference") or "") or (rows[0].get("effect_reference") if rows else "") or \
         (groups[0] if groups else "")
@@ -461,7 +473,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                    and (v := _finite(x)) is not None]
         smallest = min(within) if within else smallest
     g = gate(params, n_per_group=smallest, unit_word=one, hand=hand)
-    ranked = rank_compare(rows, by_p=bool(pairs))
+    ranked = rank_compare(rows, by_p=ranked_by(pairs))
     contract = {"effect": params.get("effectMeasure") or (rows[0].get("effectType") if rows else None),
                 "reference": reference, "groups": groups, "per_group": per, "n_tests": len(rows), **g,
                 **({"smallest_group": smallest} if smallest is not None else {})}
@@ -474,7 +486,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
         reference = said.get(reference, reference)
         rows = [{**r, **{k: said.get(str(r.get(k)), r.get(k)) for k in ("effect_group", "effect_reference", "group")
                          if r.get(k) is not None}} for r in rows]
-        ranked = rank_compare(rows, by_p=bool(pairs))
+        ranked = rank_compare(rows, by_p=ranked_by(pairs))
     absent = [str(r.get("feature")) for r in rows if floored(r)]
     if absent:
         contract["no_fold"] = absent
@@ -545,11 +557,27 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                  f"{none_pass(len(rows), noun)} an adjusted p below {alpha:g}; that does not show they are "
                  "alike.")
         contract["passing"] = hits
+    if (pairs or {}).get("tool") == "svg" and contract.get("passing") == 0:
+        strong, rest = _no_pattern_differs(name, strong, rest, extra if not lead_floor else [], rows, noun, alpha)
+        contract["quiet"] = True
     left = len(every) - len(rows)
     note = {} if not left else {"notes": [{"kind": "caveat", "text":
             f"{left:,} more {'was' if left == 1 else 'were'} measured in fewer than {params.get('minReplicates') or 3} "
             f"{many} of a group, and not tested."}]}
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, **note}
+
+
+def _no_pattern_differs(name, strong, rest, extra, rows, noun, alpha) -> tuple:
+    """Compare groups on Spatially variable genes when nothing passes: that first, and the largest difference only as
+    what it is. A lead in bold, though it did not pass, read as the finding."""
+    told = strong[len(name) + 2:]
+    why = "; ".join(extra)
+    if len(rows) == 1:
+        return f"{name}: no difference shown between the groups", (
+            f" ({told}; {why}). That does not show they are alike.")
+    return ("No difference between the groups passes",
+            f": of {len(rows):,} {noun}, none has an adjusted p below {alpha:g}. That does not show they are alike. "
+            f"The largest: {name}, {told} ({why}).")
 
 
 def _too_few_measured(rows, params, noun, many, column, hand) -> dict:
@@ -623,7 +651,8 @@ def say_pairs(made, rows, tested, params, column=None) -> None:
     """The headline of one test over three or more groups, then the pairs of groups its lead differs between. Nothing
     when p is not read."""
     contract = made["contract"]
-    if contract.get("note") or contract.get("drawn_by_hand") or not contract.get("can_reach_alpha", True) or not rows:
+    if (contract.get("note") or contract.get("drawn_by_hand") or not contract.get("can_reach_alpha", True) or not rows
+            or contract.get("quiet")):
         return
     said = group_words(params)
     lead = tested.get(str(rows[0].get("feature"))) or []
@@ -1941,9 +1970,11 @@ def svg(tops, values, word, params, n_rows, *, features="genes", n_images=1, pat
                 "n_controls": n_controls, "control_floor": floors, "n_above_controls": above}
     if floors:
         images = len(floors)
-        where = "" if images == 1 else f" (summed over {images} samples)"
+        # A sum over images counted a gene once per image: "3,965 of 980 genes".
+        where = "" if images == 1 else f" (the median of {images} samples)"
         floor = max(floors) if word != "Geary's C" else min(floors)
-        rest = (f". {sum(above):,} of {n_rows:,} {features} are more patterned than the most patterned control probe "
+        typical = int(_median(above)) if above else 0
+        rest = (f". {typical:,} of {n_rows:,} {features} are more patterned than the most patterned control probe "
                 f"({word} {floor:.2g}){where}; that floor is background, not a test.")
     else:
         rest = f". No control probes: ranked by {word} alone, with no cut-off between patterned and not."
@@ -1971,6 +2002,90 @@ def svg(tops, values, word, params, n_rows, *, features="genes", n_images=1, pat
     elif patterned is not None:
         contract["patterned"] = int(patterned)
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+
+
+#: Moran's I a gene loses within the cell types before the headline says its cell type drew its pattern: half of it.
+SVG_FOLLOWS = 0.5
+
+
+def svg_cohort(frame, word, params, across, *, features="genes", n_images=1, unit="image", n_units=1, beside=None,
+               sample_word="image") -> dict:
+    """Spatially variable genes over a cohort: the strongest patterns by the statistic itself, and how many genes are
+    past the control probes in every patient's tissue, by the test across them. A p is never read from the cells.
+    `frame`: one row per gene (value, n, passes, pastControls, pval_adj); `beside`: the same with the cell types left
+    in, for a run within them."""
+    params = params or {}
+    geary = word == "Geary's C"
+    one = features[:-1] if features.endswith("s") else features
+    tops = [str(f) for f in frame.index[:3]]
+    said = ", ".join(f"{f} ({frame['value'][f]:.2g})" for f in tops)
+    n_controls = int(params.get("nControls") or 0)
+    total = len(frame)
+    within = params.get("groupBy")
+    contract = {"effect": word, "ranked_by": word, "p_read": bool(across and across.get("n_tested")),
+                "test": "signed-rank" if across else None, "across": across, "describes": not across,
+                "n_controls": n_controls, "n_features": total,
+                "control_floor": [v for v in (_finite(v) for v in _listed(params.get("controlFloor"))) if v is not None]}
+    if within:
+        contract["within"] = str(within)
+    units = f"{n_units} {plural(n_units, unit)}"
+    than = "every control probe" if n_controls else "chance"
+    median = f" (the median of {units})" if n_units > 1 else ""
+    where = " within each cell type" if within else ""
+    if across and across.get("hits"):
+        strong = f"Strongest patterns{where}: {said}"
+        rest = (f"{median}. {across['hits']:,} of {total:,} {features} are more patterned than {than} across "
+                f"{units} (adjusted p < {ALPHA:g}).")
+    elif across and across.get("can_reach_alpha"):
+        strong = f"No {one} is more patterned than {than}{where}"
+        rest = f" across {units} (adjusted p < {ALPHA:g}). The highest: {said}."
+    else:
+        strong = f"Strongest patterns{where}: {said}" if tops else f"Ranked by {word}"
+        rest = f"{median}."
+        if n_controls and "pastControls" in frame:
+            held = int((frame["pastControls"] >= frame["n"]).sum())
+            rest += (f" {held:,} of {total:,} {features} are more patterned than every control probe"
+                     + (f" in all {units}." if n_units > 1 else "."))
+        if across and across.get("min_p") is not None:
+            rest += f" With {units} the smallest possible p is {across['min_p']:.3g}, so none can pass."
+        elif n_units < ACROSS_MIN and n_units > 1:
+            rest += " Not tested: too few to test across."
+    notes = []
+    if not n_controls:
+        notes.append(f"This data has no control probes: a {one} is held against random placement alone, which nearly "
+                     "every one beats.")
+    if beside is not None:
+        lost = _svg_followers(frame, beside, geary)
+        contract["followers"] = lost
+        if lost:
+            shown = [f"{f} ({beside['value'][f]:.2g} to {frame['value'][f]:.2g})" for f in lost[:3]]
+            notes.append(f"{_and(shown)} {plural(len(shown), 'loses', 'lose')} most of the pattern within the cell "
+                         f"types: {plural(len(shown), 'it', 'they')} mostly {plural(len(shown), 'draws', 'draw')} where "
+                         f"a cell type sits.")
+        notes.append("What is left can also be spill: transcripts of one crowded type counted in the cells beside it.")
+    else:
+        notes.append(f"A {one} made by one cell type is patterned wherever that type gathers. Within each cell type "
+                     "shows what is left without it.")
+    notes.append(f"{word} runs from {'1 (random) down to 0' if geary else '0 (random) to 1'}"
+                 f" (a perfect pattern). It moves with the neighbors chosen: compare runs made the same way.")
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
+            "notes": [{"text": t, "kind": "caveat"} for t in notes]}
+
+
+def _listed(values) -> list:
+    return [] if values is None else list(values)
+
+
+def _svg_followers(frame, beside, geary, n=10) -> list:
+    """Of the `n` genes most patterned with every cell as it is, and past the controls there, those that lose more
+    than `SVG_FOLLOWS` of the pattern once each cell type's mean is out, the largest loss first."""
+    beside = beside["value"][beside["passes"].astype(bool)]
+    order = beside.sort_values(ascending=geary).index[:n]
+    pattern = (lambda v: 1.0 - v) if geary else (lambda v: v)
+    lost = [(pattern(beside[f]) - pattern(frame["value"][f]), str(f)) for f in order
+            if f in frame.index and pattern(beside[f]) > 0
+            and pattern(frame["value"][f]) < (1.0 - SVG_FOLLOWS) * pattern(beside[f])]
+    return [f for _, f in sorted(lost, reverse=True)]
 
 
 def cells_of(name) -> str:

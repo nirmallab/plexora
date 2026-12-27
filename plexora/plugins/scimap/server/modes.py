@@ -165,7 +165,8 @@ TEXT = {
                     "line": "Each {identity}'s share against a reference, as a ratio.",
                     "fields": {"source": {"label": "{Unit} labels"}}},
     "svg": {"name": "Spatially variable {features}",
-            "summary": "Ranks the {features} whose expression is patterned in the tissue, each {sample} on its own.",
+            "summary": "Ranks the {features} whose expression is patterned in the tissue, and shows which only "
+                       "follow a cell type.",
             "fields": {"markers": {"label": "{Features}", "help": "Leave empty to rank every {feature}."}}},
 }
 

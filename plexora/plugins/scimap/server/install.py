@@ -231,6 +231,12 @@ def distance_against_chance_per_image() -> bool:
         return False
 
 
+def variable_across() -> bool:
+    """Whether Spatially variable genes can be read over many images: the margin past the control probes, its test
+    across patients, and the views of `pl.spatiallyVariableFeatures` that draw them (2026-12-26)."""
+    return has_param("pl.spatiallyVariableFeatures", "significance") and has_function("tl.summarizeSamples")
+
+
 def has_kind(key: str, kind: str) -> bool:
     """Whether the installed SCIMAP Pro's plot `ns.fn` draws the view `kind` (its module's `KINDS`): a view added to
     a function that was already there, which no argument of it tells."""

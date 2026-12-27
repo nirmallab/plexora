@@ -200,6 +200,12 @@ class Ctx:
     edge_types: list = field(default_factory=list)
     #: The sample column counting the patients a step tested across.
     replicate: str | None = None
+    #: Spatially variable genes: whether its views over many images can be drawn, and the ranking with every cell as
+    #: it is that a run within the cell types keeps beside it.
+    cohort: bool = False
+    against: str | None = None
+    #: Its images are the pieces of tissue some of them hold (pieces.spatial_key), not the images.
+    pieces: bool = False
     #: Cell composition's scale for cells per mm² (`{microns, bin}`), when every image has one (BIOLOGIST-10).
     density: dict | None = None
     #: Cell composition of a Cell types step's named states (`<label>_state`): the label column they refine,
@@ -321,7 +327,7 @@ _ACROSS = {}
 
 #: The tools with a plot that stands its images group by group ("Group images by").
 BY_IMAGE_GROUPS = ("distance", "interaction", "polarization", "neighborhoods", "boundary", "hotspots", "gradients",
-                   "proximity")
+                   "proximity", "svg")
 
 
 def across_test(eff, work) -> dict | None:
@@ -404,7 +410,15 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     c.enriched = tool_id == "neighborhoods" and any(
         step.get("key") == "sp.domainEnrichment" for step in eff.get("after") or ())
     if tool_id == "svg":
+        from plexora.plugins.scimap.server import install
+
         c.top = _svg_top(work, label)
+        c.cohort = install.variable_across()
+        c.significance = across_test(eff, work) if c.cohort else None
+        given = eff.get("inputs") or {}
+        c.pieces = (eff.get("kwargs") or {}).get("imageId") not in (None, image)
+        c.replicate = given.get("replicate") if given.get("replicate") in columns else None
+        c.against = given.get("against") if c.cohort else None
     if tool_id == "interaction":
         c.significance = across_test(eff, work)
         k = eff.get("kwargs") or {}
@@ -424,6 +438,9 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
         c.group = c.color
+    if tool_id == "svg":  # the cell types a gene's map is set beside
+        named = (eff.get("inputs") or {}).get("labels") or (display or {}).get("labels")
+        c.group = named if named in columns else None
     inputs, shown = eff.get("inputs") or {}, eff.get("display") or {}
     if tool_id in ("composition", "compare"):
         c.by = inputs.get("by") if inputs.get("by") in columns else None
@@ -617,7 +634,9 @@ def _read_compared(c, eff, work) -> None:
             if c.tool == "mixed_model":
                 order = results.mixed_order(work["path"], c.label)
             else:
-                order, baseline, c.one_test = results.compare_order(work["path"], c.label, by_p=c.what == "result")
+                order, baseline, c.one_test = results.compare_order(
+                    work["path"], c.label, by_p=headlines.ranked_by(
+                        ((eff.get("display") or {}).get("result") or {}) or {"tool": None}) if c.what == "result" else False)
                 ref = ref or str(baseline or "")
         except Exception:  # noqa: BLE001 -- the names in their own order, SCIMAP Pro's own pick
             order = []
@@ -859,6 +878,17 @@ def controls(c: Ctx) -> dict:
                     "note": "The type measured to. Every cell type: each cell colored by the type nearest to it."
                     if c.tool == "distance" else "Their neighbors."},
         "markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers, "noun": "markers"},
+        # Spatially variable genes: which genes stand in a view, and a map of one beside the cell types.
+        "gene_count": {"label": "{Features} shown", "section": "data", "type": "range", "min": 5, "max": 60, "step": 5,
+                       "unit": ""},
+        "gene_rank": {"label": "First", "section": "order", "type": "segment",
+                      "choices": _seg(("typical", "Most patterned"), ("varied", "Varies most")),
+                      "note": "Varies most: the {features} patterned in some {sample}s and not in others."},
+        "only_genes": {"label": "{Features}", "section": "data", "type": "multi", "choices": c.markers,
+                       "noun": "{features}", "defaulted": True},
+        "gene_color": {"label": "Color", "section": "data", "type": "segment",
+                       "choices": _seg(("gene", "{Feature}"), ("types", "Cell types")),
+                       "note": "The same shapes in both: the {feature} only follows its cell type."},
         # Boundaries around one region: where, and which cell types.
         "edge_place": {"label": "Where", "section": "data", "type": "segment",
                        "choices": _seg(("inside", "Inside"), ("inner edge", "Inner"), ("outer edge", "Outer")),
@@ -897,7 +927,7 @@ def controls(c: Ctx) -> dict:
                               "tree is rebuilt from the columns shown." if c.tool == "neighborhoods" else
                               "Default markers: the groups do not move while you add markers to look at. Markers "
                               "shown: the tree is rebuilt from them, so adding one can move clusters apart."},
-        "markerA": {"label": "Marker", "section": "data", "type": "one", "choices": c.markers},
+        "markerA": {"label": "{Feature}", "section": "data", "type": "one", "choices": c.markers},
         "markerB": {"label": "Against", "section": "data", "type": "one", "choices": c.markers},
         "split": {"label": "Split by", "section": "data", "type": "one",
                   "choices": [""] + ([c.image] if c.many else []) + c.splits, "labels": {"": "Nothing"}},
@@ -1136,7 +1166,9 @@ def _one(c, o, key="image"):
     value = _clean(o, key)
     if value in c.images:
         return value
-    return c.images[0] if c.images else None
+    # A piece of one image ("LSP1_s2"), clicked where a step read each on its own: the image that holds it.
+    whole = re.sub(r"_s\d+$", "", str(value or ""))
+    return whole if whole in c.images else c.images[0] if c.images else None
 
 
 def _chosen_color(c, o, default):
@@ -2254,9 +2286,19 @@ def _pair_key(c, o):
     return (resultpairs.key(pick, c.pairs, c.pair_keys) if c.pairs else pick) if pick else c.top
 
 
+def _surest_first(c) -> dict:
+    """A spatial result's many pairs: the surest first, as the headline and the table read them. Spatially variable
+    genes that all fail the test tie at one adjusted p: the largest difference first (`headlines.ranked_by`)."""
+    if not c.pairs:
+        return {}
+    ps = [p for by in ((c.tests or {}).get("rows") or {}).values() for p in by.values() if p is not None]
+    if c.pairs.get("tool") == "svg" and ps and min(ps) >= P_CUT:
+        return {"sortBy": "effect"}
+    return {"sortBy": "pval"}
+
+
 def _forest(c, o) -> dict:
-    # A spatial result's many pairs: the surest first, as the headline and the table read them.
-    return dict(label=c.label, kind="forest", **({"sortBy": "pval"} if c.pairs else {}))
+    return dict(label=c.label, kind="forest", **_surest_first(c))
 
 
 def _forest_title(c, o) -> str:
@@ -2275,7 +2317,7 @@ CATALOGUE["compare"] = (
     # Three or more groups: every one against the baseline in one picture (a volcano and a fold are of two).
     View("groups", "By group", "Each group's difference from the baseline, one column per group", "grid",
          "compareGroups",
-         lambda c, o: dict(label=c.label, kind="groups", top=GROUP_ROWS, **({"sortBy": "pval"} if c.pairs else {}),
+         lambda c, o: dict(label=c.label, kind="groups", top=GROUP_ROWS, **_surest_first(c),
                            # A distance is red where it is shorter, as on the step it was measured by.
                            **({"cmap": CHANCE_CMAP} if (c.pairs or {}).get("tool") == "distance" else {})),
          lambda c, o: f"{_compare_title(c, o)}: each group against {c.baseline}",
@@ -2862,15 +2904,96 @@ def _svg_gene(c, o):
     return _clean(o, "markerA") or c.top or (c.markers[0] if c.markers else None)
 
 
+#: The genes a Spatially variable genes view opens with.
+SVG_GENES = 20
+
+
+def _svg_count(o) -> int:
+    try:
+        return max(1, min(60, int(float((o or {}).get("gene_count") or SVG_GENES))))
+    except (TypeError, ValueError):
+        return SVG_GENES
+
+
+def _svg_which(c, o) -> dict:
+    return {"label": c.label, "nFeatures": _svg_count(o), "features": _clean(o, "only_genes"),
+            "rankBy": "varied" if o.get("gene_rank") == "varied" else "typical"}
+
+
+def _svg_ranking(c, o):
+    """One row per gene over every image, a dot per patient, colored by the test across them."""
+    return {**_svg_which(c, o), "kind": "ranking", "replicateBy": c.replicate,
+            "significance": (c.significance or {}).get("key")}
+
+
+def _svg_images(c, o):
+    return {**_svg_which(c, o), "kind": "images", "groupBy": image_group(c, o)}
+
+
+def _svg_within(c, o):
+    out = {**_svg_which(c, o), "kind": "within", "against": c.against, "replicateBy": c.replicate,
+           "significance": (c.significance or {}).get("key")}
+    out.pop("rankBy")
+    return out
+
+
+def _svg_lead(c, o) -> str:
+    where = " within the cell types" if c.against else ""
+    if _clean(o, "only_genes"):
+        return f"How patterned the chosen genes are{where}"
+    return f"Genes whose pattern varies most between images{where}" if o.get("gene_rank") == "varied" \
+        else f"Most patterned genes{where}"
+
+
+def _svg_images_title(c, o):
+    by = image_group(c, o)
+    return f"{_svg_lead(c, o)}, in each {'piece of tissue' if c.pieces else 'image'}" + (f", by {by}" if by else "")
+
+
+def _svg_types(c, o) -> bool:
+    return bool(c.group) and o.get("gene_color") == "types"
+
+
+def _svg_map(c, o):
+    if _svg_types(c, o):
+        return _scatter(c, o, c.group)
+    return {**_scatter(c, o, _svg_gene(c, o)), "layer": "log"}
+
+
+def _svg_map_title(c, o):
+    where = " in " + (_one(c, o) or "the tissue")
+    gene = _svg_gene(c, o) or "A gene"
+    if _svg_types(c, o):
+        return f"{_said_first(c.group)}{where}"
+    return gene + (" (the top gene)" if c.top and gene == c.top else "") + where
+
+
+_SVG_TISSUE = {"label": "See {y} in tissue", "view": "tissue", "set": {"markerA": "y", "gene_color": {"value": "gene"}},
+               "back": True}
+_SVG_THERE = {"label": "See in tissue", "view": "tissue",
+              "set": {"markerA": "y", "image": "x", "gene_color": {"value": "gene"}}, "pair": True}
+
 CATALOGUE["svg"] = (
-    TABLE,
-    View("tissue", "Tissue map", "Where one gene is expressed", "map", "spatialScatterPlot",
-         lambda c, o: {**_scatter(c, o, _svg_gene(c, o)), "layer": "log"},
-         lambda c, o: (_svg_gene(c, o) or "A gene") + (" (the top gene)" if c.top and _svg_gene(c, o) == c.top
-                                                        else "") + " in " + (_one(c, o) or "the tissue"),
-         controls=("markerA", "image", "points"), quick=("markerA",),
-         defaults={"points": 1.0, "markerA": lambda c: c.top},
+    View("ranking", "Ranking", "How patterned each gene is, in every patient", "hbars",
+         "spatiallyVariableFeatures", _svg_ranking, _svg_lead,
+         controls=("gene_count", "gene_rank", "only_genes"), quick=("gene_count",), axes={"y": "feature"},
+         defaults={"gene_count": SVG_GENES, "gene_rank": "typical"}, when=lambda c: c.cohort, actions=(_SVG_TISSUE,)),
+    View("within", "Cell type or not", "Each gene with every cell as it is, and within the cell types", "scatter",
+         "spatiallyVariableFeatures", _svg_within, "What is left of each pattern within the cell types",
+         controls=("gene_count", "only_genes"), quick=("only_genes",), axes={"name": "feature"},
+         defaults={"gene_count": SVG_GENES}, when=lambda c: bool(c.against),
+         actions=({**_SVG_TISSUE, "label": "See {name} in tissue",
+                   "set": {"markerA": "name", "gene_color": {"value": "gene"}}},)),
+    View("images", "By image", "The same genes in each image", "grid", "spatiallyVariableFeatures",
+         _svg_images, _svg_images_title, controls=("image_group", "gene_count", "gene_rank", "only_genes"),
+         quick=("image_group", "gene_rank"), axes={"x": "image", "y": "feature"}, when=lambda c: c.cohort and c.many,
+         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "", "gene_count": SVG_GENES,
+                   "gene_rank": "typical"}, actions=(_SVG_THERE,)),
+    View("tissue", "Tissue map", "Where one gene is expressed", "map", "spatialScatterPlot", _svg_map, _svg_map_title,
+         controls=("markerA", "gene_color", "image", "points"), quick=("markerA", "gene_color", "image"),
+         defaults={"points": 1.0, "markerA": lambda c: c.top, "gene_color": "gene"},
          kind="embedding", when=lambda c: bool(c.markers)),
+    TABLE,
 )
 
 # -- Cell polarization: sp.spatialPolarization's heatmaps, the rose and the distance profile, and the vectors on
@@ -3298,7 +3421,7 @@ DEFAULTS = {
     "normalized": ("histograms",),
     "graph": ("pca",),
     "batch": ("before",),
-    "svg": ("table",),
+    "svg": ("ranking", "table"),
     "regions": ("bars",),
 }
 
@@ -3406,6 +3529,8 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "edge_place", "edge_types", "edge_color",
          # Hotspots' By image: hot or cold.
          "side",
+         # Spatially variable genes.
+         "gene_count", "gene_rank", "only_genes", "gene_color",
          # A pair on the tissue (`pair_spec`).
          "pair_from", "pair_to", "pair_density", "near",
          # Cell polarization's tissue map (`polar_spec`): the marker, what is drawn and how it is colored, and the
@@ -3651,6 +3776,7 @@ def _roles(c: Ctx) -> dict:
         "to": {"opt": "to", "column": c.source},
         "image": {"opt": "images", "column": None},
         "marker": {"opt": "markers", "column": None},
+        "feature": {"opt": "only_genes", "column": None},
         # Cell polarization's heatmaps: a click picks the pair (its actions), never narrows a list.
         "toward": {"opt": None, "column": None},
         "polar_group": {"opt": None, "column": c.group},
@@ -3686,6 +3812,9 @@ def catalogue(tool_id, c: Ctx) -> dict:
         given = defaults(v, c)
         if not c.significance:
             given = {k: value for k, value in given.items() if k not in SIGNIFICANCE}
+        if tool_id == "svg" and not c.group:
+            names = [k for k in names if k != "gene_color"]  # no cell types to set the gene beside
+            given = {k: value for k, value in given.items() if k != "gene_color"}
         if v.fn == "dotplot" and _gated_dots(c):
             names = ["gate_layer" if k == "layer" else k for k in names if k != "log"]
             given = {**given, "gate_layer": GATED}

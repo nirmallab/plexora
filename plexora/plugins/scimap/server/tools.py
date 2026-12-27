@@ -573,7 +573,8 @@ TOOLS = {
     "svg": {
         "name": "Spatially variable genes", "icon": "map", "call": "sp.spatiallyVariableFeatures",
         "produces": "table",
-        "summary": "Ranks the genes whose expression is patterned in the tissue, each sample on its own.",
+        "summary": "Ranks the genes whose expression is patterned in the tissue, and shows which only follow a cell "
+                   "type.",
         "fields": [_f("method", "Statistic", "segmented", "moran", group="advanced",
                       choices=[["moran", "Moran's I"], ["geary", "Geary's C"]]),
                    _f("graph", "Neighbors", "segmented", "knn",
@@ -589,6 +590,8 @@ TOOLS = {
                    _f("labels", "Cell labels", "column", None, role="labels", optional=True,
                       show_if={"within": True},
                       help=LABELS_HELP),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      takes=("pl.spatiallyVariableFeatures", "significance"), help=UNIT_HELP),
                    _f("label", "Result name", "label", None)],
     },
     "regions": {
@@ -3554,6 +3557,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs = {"groupBy": by, "what": SCIMAP_WHAT[what], "values": values, "replicateBy": replicate,
                       "label": label, **matrix}
             chosen = chosen_pairs(p, values, work, read["result"]["tool"], document) if what == "result" else None
+            if chosen is None and what == "result" and read["result"]["tool"] == "svg":
+                chosen, kept = patterned_genes(values, work)
+                read["result"] = {**read["result"], **({"patterned": kept} if kept else {})}
             if chosen:
                 kwargs["features"] = chosen
             reference = str(p.get("reference") or "").strip()
@@ -3960,6 +3966,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 raise ValueError(gone(chosen, "labels"))
             kwargs["groupBy"] = chosen or spatial_labels(document, plain)
             inputs["labels"] = kwargs["groupBy"]
+        across_n = _svg_across(p, roles, work, document, kwargs, before, after, inputs) or across_n
     elif tool_id in ("composition", "expression"):
         kwargs = {"groupBy": source, "imageId": image}
         # A summary makes nothing (below); a folded SCIMAP Pro call names its table.
@@ -4251,6 +4258,42 @@ def gone(column, role=None) -> str:
     words = ROLE_WORDS.get(role, "another column") if role else "another column"
     return (f"{column} is no longer in the data. Choose {words} in the step's settings, "
             "or run the step that makes it again.")
+
+
+def _svg_across(p, roles, work, document, kwargs, before, after, inputs):
+    """Spatially variable genes over a cohort: the plain ranking beside a run within the cell types, and the test
+    across patients of how far each gene stands past the control probes (past random placement where the data has
+    none), each patient counted once. Nothing with a SCIMAP Pro that cannot draw them."""
+    from plexora.plugins.scimap.server import install
+
+    if not install.variable_across():
+        return None
+    label = kwargs["label"]
+    if kwargs.get("groupBy"):
+        # What the cell types explain is read off the same genes without taking them out.
+        plain = f"{label}{SVG_PLAIN}"
+        before.append({"key": "sp.spatiallyVariableFeatures", "label": plain, "unit": True,
+                       "writes": [f"uns:{plain}{part}" for part in ("", "_samples", "_params", "_controls",
+                                                                    "_margin_samples", "_scores")],
+                       "kwargs": {**{k: v for k, v in kwargs.items() if k != "groupBy"}, "label": plain}})
+        inputs["against"] = plain
+    if len((work or {}).get("images") or []) < ACROSS_MIN:
+        return None
+    # Probes still among the genes are scored only when every gene is.
+    probes = bool((work.get("controls") or {}).get("n") or (controls_in_matrix(work) and not kwargs.get("genes")))
+    replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+    across = f"{label}_across"
+    after.append({"key": "tl.summarizeSamples", "label": across, "unit": True,
+                  "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                  "kwargs": {"values": f"{label}_margin" if probes else label,
+                             "nullValue": 0.0 if probes or kwargs.get("method") != "geary" else 1.0,
+                             "replicateBy": replicate, "label": across, "recompute": True}})
+    inputs["replicate"] = replicate
+    return {"replicate": replicate, "n": replicate_count(document, work, replicate)}
+
+
+#: The suffix of the ranking a run within the cell types keeps beside it: every cell as it is.
+SVG_PLAIN = "_all"
 
 
 def _replicate(p, roles, work, image):
@@ -4735,6 +4778,29 @@ def chosen_pairs(p, values, work, tool=None, document=None) -> list | None:
         raise ValueError(f"No pair between {_and(sorted(first))}" + (f" and {_and(sorted(second))}" if second else "")
                          + " was measured in this spatial step.")
     return found
+
+
+def patterned_genes(values, work) -> tuple:
+    """`(genes, {"n", "of", "least"})`: the genes of a Spatially variable genes result a comparison of groups tests,
+    those past every control probe in at least 3 images, and in more than a gene without a pattern would be by chance
+    (one image in 20 with 19 probes; as many or more in 1 gene of 100). A gene patterned nowhere has nothing to compare, and each one tested makes the others harder to pass. The
+    groups are never looked at. `(None, None)`: all of them (no control probes, or none left out)."""
+    from plexora.plugins.scimap.server import results
+
+    if not install_has("tl.compareGroups", "features"):
+        return None, None
+    try:
+        margin = results._samples_frame(work["path"], f"{values}_margin").drop(columns="nCells", errors="ignore")  # noqa: SLF001
+        probes = int(results._uns_dict(work["path"], f"{values}_params").get("nControls") or 0)  # noqa: SLF001
+    except (KeyError, OSError):
+        return None, None
+    from scipy.stats import binom
+
+    least = max(3, int(binom.ppf(0.99, int(margin.notna().any(axis=1).sum()), 1.0 / (probes + 1))) + 1)
+    genes = [str(g) for g in margin.columns[((margin > 0).sum() >= least).to_numpy()]]
+    if not genes or len(genes) == margin.shape[1]:
+        return None, None
+    return genes, {"n": len(genes), "of": int(margin.shape[1]), "least": least}
 
 
 def compared(what, values, inputs, document, work) -> int:
@@ -5822,6 +5888,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
                 f"{len(k['genes'])} genes" if k.get("genes") else "Every gene"]
         if k.get("groupBy"):
             out.append(f"Within each {k['groupBy']}")
+        out += _across_chip(eff, work)
     elif tool_id == "regions":
         used = eff.get("regions") or {}
         cats = list(used.get("categories") or [])

@@ -6,6 +6,58 @@
 family: svg
 line: 'Could mean: a {feature} with a strong pattern marks a structure. If it follows one {identity}, it marks that type, not a separate program.'
 views:
+  ranking:
+    question: Which {features} are most patterned, and does it hold in every {sample}?
+    note:
+      observed: One row per {feature}, one dot per {sample} or patient, the bar at the median. The dashed line is the
+        most patterned control probe, where the data has them.
+      hypothesis: Dots that stay together far from the line are a pattern of the tissue; one far dot is one {sample}'s.
+    patterns:
+    - see: Every dot far past the control line.
+      may_mean: The {feature} is patterned wherever it was looked for.
+      or: Its cell type gathers in every {sample}; rank within each cell type to tell.
+    - see: Dots spread from near zero to high.
+      may_mean: The structure that {feature} marks is missing from some {sample}s.
+      or: Those {sample}s hold few of the cells that make it.
+    - see: Many {features} pass the test but sit close to the line.
+      may_mean: They are patterned, weakly.
+      or: A small, steady effect such as capture that varies over the slide.
+    cannot_conclude: That a pattern differs between conditions; Compare groups on this result asks that.
+    mistakes: Reading a small p as a strong pattern; the statistic is the strength.
+    next: Click a {feature} and see it in the tissue.
+  within:
+    question: How much of each pattern is left within the cell types?
+    note:
+      observed: Across, each {feature} with every cell as it is; up, the same with each cell type's mean taken out.
+        On the diagonal nothing was lost.
+      hypothesis: A {feature} near the bottom follows where its cell type sits; one near the diagonal varies among
+        cells of one type.
+    patterns:
+    - see: A {feature} far right and near the bottom.
+      may_mean: Its pattern is the place of a cell type.
+      or: The labels were made from that {feature}, so taking them out takes it out.
+    - see: A {feature} close to the diagonal.
+      may_mean: Cells of one type differ by place, such as along a crypt.
+      or: Transcripts spilled from a crowded neighbor into other types, or labels too broad to hold its cells apart.
+    cannot_conclude: That what is left is a program of the cells; spill leaves the same trace.
+    mistakes: Taking every {feature} near the diagonal as regulated by place.
+    next: See the {feature} in tissue, then switch Color to Cell types.
+  images:
+    question: Which {features} are patterned in which {sample}s?
+    note:
+      observed: One column per {sample}, one row per {feature}, color = the statistic. Gray = no more patterned than
+        that {sample}'s control probes.
+      hypothesis: A row colored in some {sample}s and gray in others marks a structure not every {sample} has.
+    patterns:
+    - see: A row colored in one group and gray in the other.
+      may_mean: The structure is lost or gained between them.
+      or: Few {sample}s, or few of its cells in them; it is a lead until Compare groups tests it.
+    - see: One pale column.
+      may_mean: That {sample} is less organized.
+      or: It has lower counts, or few of the cells that make these {features}.
+    cannot_conclude: A difference between groups; nothing here tests it.
+    mistakes: Counting {sample}s of one patient as patients.
+    next: Compare groups on this result.
   overlay:
     question: Does the gene's pattern follow a structure in the image?
     note:
@@ -26,7 +78,7 @@ views:
     mistakes: Judging a marker at the wrong contrast; raise or lower the channel's range before deciding.
     next: Open a disagreeing cell in the viewer, or re-gate the marker that defines its label.
   tissue:
-    # Text audit 2026-12-06: this map colors every {unit} by one gene, not by a label.
+    # Text audit 2026-12-06: this map colors every {unit} by one gene, or (Color) by its cell type.
     question: Where in one {sample} is this {feature} expressed?
     note:
       observed: Color = one {feature}'s log expression.

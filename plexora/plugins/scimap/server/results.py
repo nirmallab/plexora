@@ -2222,8 +2222,13 @@ def compare_summary(path, label, work, eff=None):
                              column=str(params.get("values") or "") if what == "proportion" else None)
     # The headline's order: a type absent from one arm first, never a fold against the pseudocount
     # (COMPUTATIONAL-R5-02).
-    records = headlines.rank_compare(records, by_p=bool(pairs))
+    records = headlines.rank_compare(records, by_p=headlines.ranked_by(pairs))
     notes = headlines.abundance_notes(records, params, pairs) if pairs and not hand else []
+    kept = (pairs or {}).get("patterned")
+    if kept:
+        notes.append({"text": f"{kept['of'] - kept['n']:,} of {kept['of']:,} {resultpairs.noun(pairs, markers=noun)} are "
+                              f"left out: no more patterned than the control probes in {kept['least']} {sample}s or more. "
+                              "Values tests the ones you name.", "kind": "caveat"})
     if notes:
         made["notes"] = [*(made.get("notes") or ()), *notes]
     follows = "share_rho" in frame.columns
@@ -3646,6 +3651,25 @@ SVG_P = 0.05
 _SVG_TOP = {}
 
 
+def _svg_cohort(path, label, work, eff=None):
+    """`(frame, params, controls)` of a run SCIMAP Pro can read over many images: one row per gene, most patterned
+    first, with its median over the images (or patients), its lowest and highest, in how many it is past the control
+    probes and the adjusted p of the test across them. None for an older SCIMAP Pro, or a run made by one."""
+    from plexora.plugins.scimap.server import install
+
+    if not install.variable_across():
+        return None
+    after = next((s for s in (eff or {}).get("after") or () if s.get("key") == "tl.summarizeSamples"), None)
+    replicate = ((eff or {}).get("inputs") or {}).get("replicate")
+    try:
+        frame = scimappro_data("spatiallyVariableFeatures", path, label=label, kind="ranking",
+                               nFeatures=max(1, len(work.get("markers") or ()) or SVG_ROWS),
+                               significance=after["label"] if after else None, replicateBy=replicate)
+    except (KeyError, ValueError):
+        return None
+    return frame, _uns_dict(path, f"{label}_params"), after
+
+
 def svg_top(path, label, work):
     """The step's most patterned feature, never a control probe: what the headline names first and the
     tissue map opens on (INTERPRETATION-R5-15). Cached on the file's mtime."""
@@ -3655,7 +3679,8 @@ def svg_top(path, label, work):
         return None
     key = (str(path), label, os.path.getmtime(path))
     if key not in _SVG_TOP:
-        tops = _svg_ranked(path, label, work)[2]
+        cohort = _svg_cohort(path, label, work)
+        tops = [str(f) for f in cohort[0].index[:1]] if cohort else _svg_ranked(path, label, work)[2]
         _SVG_TOP.clear()
         _SVG_TOP[key] = tops[0] if tops else None
     return _SVG_TOP[key]
@@ -3679,11 +3704,76 @@ def _svg_ranked(path, label, work):
     return frame, params, tops, ranked
 
 
-def svg_summary(path, label, work):
+def svg_cohort_summary(path, label, work, eff, cohort):
+    """Spatially variable genes, one row per gene over every image: how patterned, in how many patients past the
+    control probes, and whether that holds across them (`tl.summarizeSamples`). Within the cell types, beside the
+    same gene with every cell as it is."""
+    from plexora.plugins.scimap.server import headlines, lexicon
+
+    frame, params, after = cohort
+    words = _words(work)
+    word = "Geary's C" if str(params.get("method")) == "geary" else "Moran's I"
+    image = lexicon.words((work or {}).get("data_mode")).get("sample") or "image"
+    unit = str(((eff or {}).get("inputs") or {}).get("replicate") or "")
+    unit = image if not unit or unit == (work or {}).get("image_column", "imageid") else unit
+    n_images = len(work.get("images") or ()) or 1
+    n_units = int(frame["n"].max()) if len(frame) else 0
+    across = None
+    if after:
+        test = _uns_dict(path, f"{after['label']}_params")
+        across = {"n": int(test.get("nReplicates") or n_units), "unit": unit, "min_p": _finite_num(test.get("minP")),
+                  "can_reach_alpha": bool(test.get("canReachAlpha")),
+                  "n_tested": int(frame["pval_adj"].notna().sum()) if "pval_adj" in frame else 0,
+                  "hits": int(frame["passes"].sum())}
+    plain = ((eff or {}).get("inputs") or {}).get("against")
+    beside = None
+    if plain:
+        other = _svg_cohort(path, plain, work, {"inputs": {"replicate": (eff["inputs"] or {}).get("replicate")}})
+        beside = other[0] if other else None
+    controls = "pastControls" in frame
+    tops = [str(f) for f in frame.index[:10]]
+    values = {str(f): _num(v, 4) for f, v in frame["value"].items()}
+    made = headlines.svg_cohort(
+        frame, word, params, across, features=words.get("features") or "genes", n_images=n_images,
+        unit=unit, n_units=n_units, beside=beside, sample_word=image)
+    columns = [{"key": "gene", "label": (words.get("feature") or "gene").capitalize()},
+               {"key": "stat", "label": word + (" (median)" if n_units > 1 else ""), "num": True}]
+    if beside is not None:
+        columns.append({"key": "plain", "label": "Every cell", "num": True})
+    if n_units > 1:
+        columns += [{"key": "low", "label": "Lowest", "num": True}, {"key": "high", "label": "Highest", "num": True}]
+    if controls:
+        columns.append({"key": "past", "label": f"Past controls, of {n_units}" if n_units > 1 else "Past controls",
+                        "num": n_units > 1})
+    if across:
+        columns.append({"key": "padj", "label": "Adjusted p", "num": True})
+    rows = []
+    for name, r in frame.head(SVG_ROWS).iterrows():
+        row = [str(name), _num(r["value"], 4)]
+        if beside is not None:
+            row.append(_num(beside["value"].get(name), 4))
+        if n_units > 1:
+            row += [_num(r["low"], 4), _num(r["high"], 4)]
+        if controls:
+            row.append(int(r["pastControls"]) if n_units > 1 else "yes" if r["pastControls"] else "no")
+        if across:
+            row.append(_num(r["pval_adj"], 4))
+        rows.append(row)
+    if len(frame) > SVG_ROWS:
+        made["notes"].append({"text": f"The table shows the first {SVG_ROWS:,} of {len(frame):,}.", "kind": "caveat"})
+    return {**made, "tops": tops, "column": None, "medians": {f: values.get(f) for f in tops}, "n_images": n_images,
+            "experimental_unit": {"unit": unit if across else image, "nReplicates": across["n"] if across else n_images},
+            "table": {"columns": columns, "rows": rows}}
+
+
+def svg_summary(path, label, work, eff=None):
     """Spatially variable genes: SCIMAP Pro's ranked table (`pl.spatiallyVariableFeatures`, `returnData`), most
     organised first in each sample, with what it marks as patterned (adjusted p below `pVal`)."""
     from plexora.plugins.scimap.server import headlines
 
+    cohort = _svg_cohort(path, label, work, eff)
+    if cohort is not None:
+        return svg_cohort_summary(path, label, work, eff, cohort)
     frame, params, tops, ranked = _svg_ranked(path, label, work)
     word = {"I": "Moran's I", "C": "Geary's C"}.get(str(frame["statistic"].iloc[0]) if len(frame) else "", "Statistic")
     values = {str(f): _num(v, 4) for f, v in
@@ -4024,7 +4114,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "fold_change":
         body = fold_change_summary(path, label, work, eff)
     elif tool_id == "svg":
-        body = svg_summary(path, label, work)
+        body = svg_summary(path, label, work, eff)
     elif tool_id == "normalize":
         body = normalize_summary(eff, work)
     elif tool_id == "pca":
@@ -4117,7 +4207,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     # Marker expression comparing two values runs Expression between ROIs' test.
     # Cell polarization's test across images, when the step made one.
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
-              or (tool_id in ("polarization", "boundary", "gradients") and (body.get("contract") or {}).get("p_read")
+              or (tool_id in ("polarization", "boundary", "gradients", "svg") and (body.get("contract") or {}).get("p_read")
                   and (body.get("contract") or {}).get("across"))) and not described
     body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tested,
                                        groups=groups, per_group=per, hand=drawn)
