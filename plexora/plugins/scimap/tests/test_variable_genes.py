@@ -297,3 +297,18 @@ def test_hundreds_of_images_and_a_thousand_genes(tmp_path, monkeypatch):
     for view, opts in (("ranking", {}), ("within", {}), ("images", {"image_group": "group"})):
         drawn = figures.draw("svg", eff, path, work, view, opts)
         assert len(json.dumps(drawn, default=str)) < 4_000_000, view
+
+
+def test_a_microscope_field_is_never_a_cell_label():
+    """CosMx tables number the fields of a slide in `fov`, first in the file: colored as the cell types, and read
+    first by every step that takes cell labels."""
+    work = {"image_column": "imageid", "columns": [
+        {"name": n, "kind": "category"} for n in ("imageid", "fov", "cell_type")]}
+    roles = tools.column_roles({"cells": []}, work)
+    assert "fov" not in roles and tools.columns_for("labels", roles) == ["cell_type"]
+
+
+def test_a_ranking_without_counts_is_read_as_before(monkeypatch):
+    monkeypatch.setattr(install, "variable_across", lambda: True)
+    monkeypatch.setattr(results, "scimappro_data", lambda *a, **k: pd.DataFrame({"median": [.1]}))
+    assert results._svg_cohort("x.h5ad", "svg", {}) is None

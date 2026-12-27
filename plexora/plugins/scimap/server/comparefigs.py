@@ -443,7 +443,8 @@ def _groups(data, layout, compare, pairs) -> None:
         layout[axis] = {**(layout.get(axis) or {}), "type": "category", "tickmode": "array", "tickvals": names,
                         "ticktext": [short(v[:-2], most) + " *" if v.endswith(" *") else short(v, most)
                                      for v in names]}
-    if len(rows) > NAMES_ON_TOP:
+    on_top = len(rows) > NAMES_ON_TOP
+    if on_top:
         layout["xaxis"]["side"] = "top"
     bar = main.setdefault("colorbar", {})
     bar["title"] = {**(bar["title"] if isinstance(bar.get("title"), dict) else {}),
@@ -474,9 +475,12 @@ def _groups(data, layout, compare, pairs) -> None:
         data[:] = [t for t in data if t is main or not _is_key(t)]
         layout["annotations"] = [*(layout.get("annotations") or []), {
             "text": f"In each square: <i>p</i><sub>adj</sub> against {compare.get('baseline')}, <b>bold</b> below {ALPHA:g}",
-            "xref": "paper", "yref": "paper", "x": 0, "y": 1, "xanchor": "left", "yanchor": "bottom",
+            # Over the squares, or under them where the groups' names are on top.
+            "xref": "paper", "yref": "paper", "x": 0, "y": 0 if on_top else 1, "xanchor": "left",
+            "yanchor": "top" if on_top else "bottom", "yshift": -4 if on_top else 0,
             "showarrow": False, "font": {"size": 11, "color": NOT}}]
-        layout["margin"] = {**(layout.get("margin") or {}), "t": 22}
+        margin = layout.get("margin") or {}
+        layout["margin"] = {**margin, "b": max(int(margin.get("b") or 0), 26)} if on_top else {**margin, "t": 22}
 
 
 def _plain(p) -> str:

@@ -233,15 +233,17 @@ def propose_coordinates(inspection: dict) -> dict:
 _FIELD_OF_VIEW = {"fov", "fovid", "fieldofview", "field"}
 
 
+def is_field_of_view(name) -> bool:
+    """Whether a column of this name numbers the microscope's fields."""
+    return classify.normalize_column_name(name) in _FIELD_OF_VIEW
+
+
 def _without_fields_of_view(ambiguous: list, names: list) -> list:
     """`ambiguous` without the fields of view, when `imageid` names the image. A CosMx table read by SCIMAP Pro
     holds one image (`imageid`) of twenty fields (`fov`) in one frame: twenty projects would cut its tissue apart."""
-    def is_field(name):
-        return classify.normalize_column_name(name) in _FIELD_OF_VIEW
-
     if not any(classify.normalize_column_name(name) == "imageid" for name in names):
         return ambiguous
-    return [name for name in ambiguous if not is_field(name)]
+    return [name for name in ambiguous if not is_field_of_view(name)]
 
 
 def propose_read_spec(inspection: dict) -> dict:

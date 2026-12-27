@@ -227,6 +227,16 @@ def test_by_group_opens_first_with_three_groups(staged, monkeypatch, reference):
     assert "against " in blob.decode("utf-8", "ignore")
 
 
+def test_by_group_says_what_its_squares_hold_clear_of_the_names_on_top(staged, monkeypatch):
+    if not install.has_kind("pl.compareGroups", "groups"):
+        pytest.skip("this SCIMAP Pro draws no By group heatmap")
+    monkeypatch.setattr(comparefigs, "NAMES_ON_TOP", 1)
+    eff, work, _body = _three(staged, monkeypatch, "Normal")
+    layout = figures.draw("compare", eff, staged, work, "groups", {})["figure"]["layout"]
+    note = next(a for a in layout["annotations"] if "In each square" in a["text"])
+    assert layout["xaxis"]["side"] == "top" and (note["y"], note["yanchor"]) == (0, "top")
+
+
 def test_two_groups_have_no_by_group(ran):
     eff, work, _body = ran
     c = views.context("compare", eff, work)

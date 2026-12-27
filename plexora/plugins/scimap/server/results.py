@@ -3667,6 +3667,8 @@ def _svg_cohort(path, label, work, eff=None):
                                significance=after["label"] if after else None, replicateBy=replicate)
     except (KeyError, ValueError):
         return None
+    if "n" not in getattr(frame, "columns", ()):   # one row an image, not one over them
+        return None
     return frame, _uns_dict(path, f"{label}_params"), after
 
 

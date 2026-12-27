@@ -2941,13 +2941,14 @@ def _svg_lead(c, o) -> str:
     where = " within the cell types" if c.against else ""
     if _clean(o, "only_genes"):
         return f"How patterned the chosen genes are{where}"
-    return f"Genes whose pattern varies most between images{where}" if o.get("gene_rank") == "varied" \
+    return f"Genes that vary most between images{where}" if o.get("gene_rank") == "varied" \
         else f"Most patterned genes{where}"
 
 
 def _svg_images_title(c, o):
     by = image_group(c, o)
-    return f"{_svg_lead(c, o)}, in each {'piece of tissue' if c.pieces else 'image'}" + (f", by {by}" if by else "")
+    each = "" if o.get("gene_rank") == "varied" else f", in each {'piece of tissue' if c.pieces else 'image'}"
+    return f"{_svg_lead(c, o)}{each}" + (f", by {by}" if by else "")
 
 
 def _svg_types(c, o) -> bool:

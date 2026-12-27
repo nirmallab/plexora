@@ -28,6 +28,7 @@ import re
 
 from plexora.plugins.scimap.server import resultpairs, units
 from plexora.plugins.scimap.server.adapter import RunError
+from plexora.server.models.adapters.inspection import is_field_of_view
 
 #: Sidebar order, by category: the order a first analysis runs in. A category
 #: is a heading only; notebooks store tool ids, never these.
@@ -1703,7 +1704,8 @@ def column_roles(document, work) -> dict:
     skip = (work or {}).get("image_column") or "imageid"
     sampled = [name for name in sample_columns(document) if name in present]
     for name in present:
-        if name != skip and name not in sampled:
+        # The microscope's fields (CosMx: `fov`) are where a cell was imaged, never what it is.
+        if name != skip and name not in sampled and not is_field_of_view(name):
             roles[name] = "labels"
     roles.update(dict.fromkeys(sampled, "samples"))
     # Regions already in the file: a viewer's Map to cells, QC regions, a
