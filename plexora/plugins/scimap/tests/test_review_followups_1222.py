@@ -186,5 +186,5 @@ def test_a_reused_clustering_keeps_its_stability_check():
     source = (STATIC.parent / "server" / "notebooks.py").read_text(encoding="utf-8")
     start = source.index('if tool_id == "cluster":\n        # QA-R5-08')
     block = source[start:start + 1800]
-    assert 'if done["result_of"] != run_id:' in block
+    assert 'if done["result_of"] != run_id or done.get("adopted"):' in block
     assert 'kept.get("verdict") != "failed"' in block
