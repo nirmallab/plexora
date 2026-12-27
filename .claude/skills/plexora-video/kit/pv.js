@@ -175,7 +175,8 @@
   // What the cursor is pressing: the control under it (our layers take no pointer events).
   function pressedRect() {
     const el = document.elementFromPoint(st.cur[0], st.cur[1]);
-    const c = el && (el.closest("button, a, [role=button], [role=radio], [role=tab], input, label, summary, .plx-explorer-row, tr") || el);
+    // a mark of a plot is pressed through the layer over the whole plot: the ripple stays at the cursor
+    const c = el?.closest(".draglayer") ? null : el && (el.closest("button, a, [role=button], [role=radio], [role=tab], input, label, summary, .plx-explorer-row, tr") || el);
     const b = c?.getBoundingClientRect();
     return b && b.width && b.width < 1200 ? { l: b.left, t: b.top, w: b.width, h: b.height, el: c } : { l: st.cur[0] - 14, t: st.cur[1] - 14, w: 28, h: 28 };
   }
