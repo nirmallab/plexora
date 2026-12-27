@@ -283,3 +283,10 @@ def test_quality_is_left_out_when_the_person_said_so_or_gated_without_it(world):
     said = autogates.gate(world.id, ["CD3"], by=BY, clean=False)
     assert said["status"] == "done" and "quality_first" not in said
     assert "quality" not in [c["tool"] for c in world.cells()] and not agentsteps.quality_due(world.id, BY)
+
+
+def test_its_own_clustering_does_not_stand_for_a_quality_check(world):  # noqa: F811
+    notebooks.apply_ops(world.id, [{"op": "add_cell", "tool": "cluster", "params": {}, "by": BY}])
+    assert agentsteps.quality_due(world.id, BY)
+    notebooks.apply_ops(world.id, [{"op": "add_cell", "tool": "cluster", "params": {}}])
+    assert not agentsteps.quality_due(world.id, BY)

@@ -340,10 +340,13 @@ NAMES_CELLS = ("gate", "cluster", "celltypes")
 
 def quality_due(notebook_id, by) -> bool:
     """Whether the assistant checks quality before it says what the cells are: nothing in the notebook did either yet.
-    Where a person has gated, clustered or named cells without it, their choice stands."""
+    Where cells were gated or named without it, or a person clustered them, that choice stands; a clustering of its
+    own names no cell, and settles nothing."""
     if (by or {}).get("kind") != "assistant":
         return False
-    return not any(c.get("tool") in (*NAMES_CELLS, "quality") for c in _document(notebook_id)["cells"])
+    return not any(c.get("tool") in ("quality", "gate", "celltypes")
+                   or (c.get("tool") == "cluster" and (c.get("by") or {}).get("kind") != "assistant")
+                   for c in _document(notebook_id)["cells"])
 
 
 def clean_first(notebook_id, *, by, after=None, wait=WAIT_SECONDS, on_step=None) -> dict | None:
