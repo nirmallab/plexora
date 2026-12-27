@@ -2493,7 +2493,7 @@ def _mixed_model(tool_id, view_id, body, opts, entry, mode):
                                            "of their own.", group=str(r["type"])))
     per, groups = contract.get("per_group") or [], contract.get("groups") or []
     who = str(contract.get("patient") or "patient")
-    unit = _fact(f"Each {who} counted once: " + ", ".join(f"{n} {g}" for n, g in zip(per, groups))
+    unit = _fact(f"It rests on the {who}s: " + ", ".join(f"{n} {g}" for n, g in zip(per, groups))
                  + (f", over {_int(contract['images'])} {w['sample']}s." if contract.get("images") else "."),
                  tip=(body.get("unit") or {}).get("text")) if per and len(per) == len(groups) else None
     if contract.get("drawn_by_hand"):
@@ -2507,9 +2507,9 @@ def _mixed_model(tool_id, view_id, body, opts, entry, mode):
     caveat = _fact(f"{_int(contract['not_fitted'])} not fitted: too few {who}s in a group, or no spread to model."
                    ) if contract.get("not_fitted") else None
     lead = rows[0] if rows else None
-    could = _could(f"{_cap(name(lead['type']))} may differ between the groups beyond the spread between {who}s; a few {who}s "
-                   f"with many {w['sample']}s still weigh less than many {who}s.", group=str(lead["type"])) \
-        if lead else None
+    could = _could(f"{_cap(name(lead['type']))} may truly differ between the groups. More {w['sample']}s of the same "
+                   f"{who}s cannot confirm it; more {who}s can.", group=str(lead["type"])) \
+        if lead and (contract.get("passing") or contract.get("drawn_by_hand")) else None
     return _fit(facts, [p, unit, caveat], could)
 
 

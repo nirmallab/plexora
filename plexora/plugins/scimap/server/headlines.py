@@ -126,14 +126,15 @@ def _words(work):
 # -- the unit line -----------------------------------------------------------
 
 
-def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_group=None, hand=False) -> dict:
+def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_group=None, hand=False, kept=False) -> dict:
     """The unit and its count in words.
 
     `record` is the run's `experimental_unit` (`{unit, nReplicates}`). A step
     that tests across replicates (`tested`) names them, and per group when
     `groups`/`per_group` are known; every other step describes the images it
     read, and cells or neighbor pairs are never called replicates
-    (BIOLOGIST-05, INTERPRETATION-13, BEGINNER-20).
+    (BIOLOGIST-05, INTERPRETATION-13, BEGINNER-20). `kept`: the test used every image, each patient's together
+    (a mixed model), so the images are named beside the patients.
     """
     record = record or {}
     work = work or {}
@@ -174,7 +175,7 @@ def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_grou
             tally = sorted(tally, key=lambda pair: ranks[pair[0]]) if ranks else tally
             split = " (" + ", ".join(f"{int(k):,} {g}" for g, k in tally) + ")"
         out.update(unit=one, describes=False,
-                   text=f"{n:,} {plural(n, one, many)}{split}, each counted once")
+                   text=f"{n:,} {plural(n, one, many)}{split}, {images if kept else 'each counted once'}")
     else:
         cell_part = f", {n_cells:,} {cells}" if isinstance(n_cells, int) else ""
         each = f", each counted separately" if name == "cell" else ""
@@ -296,8 +297,9 @@ def ranked_by(pairs):
 
 
 def rank_compare(rows, by_p=False) -> list:
-    """Compare rows in the order the headline and the table read them: a type absent from one arm first (by its
-    point difference), then the folds by size, then the types under one cell per replicate in both arms.
+    """Compare rows in the order the headline and the table read them: the ones that pass first (a lead in bold that did
+    not pass read as the finding), and among them a type absent from one arm first (by its point difference), then
+    the folds by size, then the types under one cell per replicate in both arms.
     `by_p`: the lowest p first, then the size (a spatial result's pairs); "passing": only among the rows that pass, the
     rest by size alone (a thousand genes hold many ties at the lowest p a small cohort can reach)."""
     if by_p == "passing":
@@ -311,6 +313,10 @@ def rank_compare(rows, by_p=False) -> list:
                                            -abs(_finite(r.get("effect")) or 0.0)))
 
     def key(r):
+        p = _finite(r.get("pval_adj"))
+        return (p is None or p >= ALPHA, *size(r))
+
+    def size(r):
         arm = floored(r)
         if arm in ("reference", "group"):
             return (0, -abs(_finite(r.get("share_difference")) or 0.0))
@@ -1853,13 +1859,16 @@ def mixed_model(rows, params, *, groups=None, images=None, per_patient=None, com
                 "describes": bool(hand), "drawn_by_hand": bool(hand), "alpha": ALPHA,
                 "images": params.get("nImages"), "random_effects": params.get("randomEffects"),
                 "not_fitted": len(rows) - len(fitted)}
-    spread = ""
+    spread, notes = "", []
     if per_patient and len(per_patient) == 2:
         lo_n, hi_n = int(per_patient[0]), int(per_patient[1])
-        spread = (f" Every {one} has {count(lo_n, sample_word)}: Compare groups with Count each {patient} gives the "
-                  f"same answer more simply." if lo_n == hi_n else
-                  f" From {lo_n} to {count(hi_n, sample_word)} per {one}, each kept as a repeated measurement.")
         contract["balanced"] = lo_n == hi_n
+        if lo_n == hi_n:
+            spread = (f" Every {one} has {count(lo_n, sample_word)}: Compare groups with Count each {patient} gives the "
+                      f"same answer more simply.")
+        else:
+            notes.append(f"{lo_n} to {count(hi_n, sample_word)} per {one}, all kept: the {sample_word}s of one {one} "
+                         f"share a baseline.")
     if not ranked:
         why = f" Fewer than {least} {many} in a group for {len(short)} of them." if short else ""
         return {"headline": {"strong": f"No model could be fitted for {len(rows)} {noun}",
@@ -1879,35 +1888,57 @@ def mixed_model(rows, params, *, groups=None, images=None, per_patient=None, com
     if p_adj is not None and not hand:
         extra.append(f"adjusted p {p_text(p_adj)}")
     rest = f" ({'; '.join(extra)})" if extra else ""
+    passed = [r for r in ranked if _finite(r.get("pval_adj")) is not None and _finite(r["pval_adj"]) < ALPHA]
+    if not passed and not hand and p_adj is not None:
+        # A lead in bold that did not pass read as the finding: that nothing passes first, then the largest.
+        noun = noun if len({str(r.get("feature")) for r in rows}) == len(rows) else "comparisons"
+        contract["passing"] = 0
+        strong, rest = _no_pattern_differs(name, strong, extra, fitted, noun, {"note": None, "alpha": ALPHA}, many)
+        rest += spread
+        return {"headline": {"strong": strong, "rest": rest + _mixed_left(short, least, many)}, "contract": contract,
+                "notes": _mixed_notes(fitted, notes, contract, column, one, sample_word)}
     bits = []
-    for r in ranked[1:3]:
+    for r in ([r for r in passed if r is not lead] if passed else ranked[1:])[:2]:
         e = _finite(r.get("effect"))
         bits.append(f"{feature_name(r.get('feature'), column)} " + (f"{100 * e:+.1f} points" if composition
-                                                                    else f"{e:+.3g}"))
+                                                                    else f"{e:+.3g}")
+                    + (f" in {r.get('group')}" if len(groups) > 2 else ""))
     if bits:
         rest += "; then " + ", ".join(bits)
     rest += "."
     if hand:
         rest += " " + HAND_NOTE
     else:
-        hits = sum(1 for r in fitted if (_finite(r.get("pval_adj")) or 1.0) < ALPHA)
-        contract["passing"] = hits
-        rest += (f" {hits} of {len(fitted)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
-                 f"{none_pass(len(fitted), noun)} an adjusted p below {ALPHA:g}; that does not show they are "
-                 "alike.")
-    rest += spread
-    if short:
-        rest += f" {len(short)} not fitted: fewer than {least} {many} in a group."
-    singular = sum(1 for r in fitted if str(r.get("singular")).lower() in ("true", "1"))
-    if singular:
-        rest += (f" {singular} put the variance between {many} at zero: their {sample_word}s vary as much within a "
-                 f"{one} as between {many}.")
-        contract["singular"] = singular
-    unconverged = sum(1 for r in fitted if str(r.get("converged")).lower() in ("false", "0"))
-    if unconverged:
-        rest += f" {unconverged} did not converge; read them with care."
-        contract["unconverged"] = unconverged
-    return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+        contract["passing"] = len(passed)
+        noun = noun if len({str(r.get("feature")) for r in rows}) == len(rows) else "comparisons"
+        rest += f" {len(passed)} of {len(fitted)} {noun} pass an adjusted p below {ALPHA:g}." if passed else ""
+    rest += spread + _mixed_left(short, least, many)
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
+            "notes": _mixed_notes(fitted, notes, contract, column, one, sample_word)}
+
+
+def _mixed_left(short, least, many) -> str:
+    return f" {len(short)} not fitted: fewer than {least} {many} in a group." if short else ""
+
+
+def _mixed_notes(fitted, notes, contract, column, one, sample_word) -> list:
+    """A mixed model's notes: how many images a patient gave, the features whose patients did not differ beyond their
+    own images, and the ones whose fit did not settle, by name."""
+    def names(key, wanted):
+        return list(dict.fromkeys(feature_name(r.get("feature"), column) for r in fitted
+                                  if str(r.get(key)).lower() in wanted))
+
+    def said(which):
+        return _and(which[:4]) + (f" and {len(which) - 4} more" if len(which) > 4 else "")
+    flat, open_ = names("singular", ("true", "1")), names("converged", ("false", "0"))
+    if flat:
+        contract["singular"] = len(flat)
+        notes = [*notes, f"{said(flat)}: two {sample_word}s of one {one} are no more alike than two of different "
+                         f"{one}s."]
+    if open_:
+        contract["unconverged"] = len(open_)
+        notes = [*notes, f"The fit did not settle for {said(open_)}: read {'it' if len(open_) == 1 else 'them'} with care."]
+    return [{"text": t, "kind": "caveat"} for t in notes]
 
 
 def fold_change(rows, params, *, pooled=False, sample_word="image", column=None) -> dict:

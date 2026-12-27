@@ -73,7 +73,7 @@ CARDS = {
     "polarization": {"diagram": "polarization", "group": "Spatial",
                      "line": "Which proteins point toward which neighbors, inside each cell."},
     "mixed_model": {"diagram": "mixed_model", "group": "Statistics",
-                    "line": "Group differences, counting each patient once."},
+                    "line": "Group differences, each patient's images kept together."},
     "fold_change": {"diagram": "fold_change", "group": "Statistics",
                     "line": "Each cell type's share against a reference, as a ratio."},
 }
@@ -861,7 +861,7 @@ TOOLS = {
     },
     "mixed_model": {
         "name": "Mixed model", "icon": "forest", "call": "tl.mixedModel", "produces": "table",
-        "summary": "Group differences with several images per patient, counting each patient once.",
+        "summary": "Group differences with several images per patient, each patient's kept together.",
         "fields": [_f("what", "What", "segmented", "composition",
                       choices=[["composition", "Composition"], ["result", "A spatial result"]],
                       help="Each label's share per image, or a spatial step's value for each image."),
@@ -6147,8 +6147,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "mixed_model":
         inputs = eff.get("inputs") or {}
         what = f"From {inputs['result']}" if inputs.get("result") else f"Share of {k.get('values')}"
-        out += [f"By {k.get('groupBy')}", what, f"Images within each {k.get('nestedIn')}",
-                f"Each {k.get('nestedIn')} once"]
+        out += [f"By {k.get('groupBy')}", what, f"Images within each {k.get('nestedIn')}"]
         if k.get("covariates"):
             out.append("Adjusted for " + ", ".join(str(c) for c in k["covariates"]))
         if k.get("reference"):

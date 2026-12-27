@@ -159,8 +159,8 @@ TEXT = {
     "boundary": {"summary": "The {units} on the interface between two regions, and which {identity}s stand there.",
                  "line": "The {units} on the interface between two regions.",
                  "fields": {"labels": {"label": "{Unit} labels"}}},
-    "mixed_model": {"summary": "Group differences with several {sample}s per patient, counting each patient "
-                               "once."},
+    "mixed_model": {"summary": "Group differences with several {sample}s per patient, each patient's "
+                               "kept together."},
     "fold_change": {"summary": "Each {identity}'s share against a reference, as a ratio. No test.",
                     "line": "Each {identity}'s share against a reference, as a ratio.",
                     "fields": {"source": {"label": "{Unit} labels"}}},

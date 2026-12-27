@@ -220,6 +220,8 @@ class Ctx:
     counted: str = "sample"
     #: Mixed model: the column naming the patient each image is nested in.
     nested: str | None = None
+    #: Mixed model and Fold change: the working file, read when a plot needs what each dot or square is of.
+    path: str | None = None
     #: Cell composition split by another column than the image (its values stand where the images stand), and
     #: what one value is called ("ROI"). None: per image, as before.
     per: str | None = None
@@ -605,10 +607,12 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.what = "result" if inputs.get("result") else "composition"
         c.features = c.categories(k.get("values")) if c.what == "composition" else []
         c.nested = k.get("nestedIn")
+        c.path = work.get("path")
         c.by = k.get("groupBy") if k.get("groupBy") in columns else None
         _read_compared(c, eff, work)
     if tool_id == "fold_change":
         ref = [str(v) for v in (eff.get("kwargs") or {}).get("fromGroup") or ()]
+        c.path = work.get("path")
         c.reference = (", ".join(ref[:2]) + (f" and {len(ref) - 2} more" if len(ref) > 2 else "")) if ref else None
     c.density =shown.get("density") if tool_id == "composition" else None
     if c.density:
@@ -3256,9 +3260,10 @@ def _mixed_samples_title(c, o) -> str:
 # Mixed model: SCIMAP Pro's forest and per-replicate dots of a comparison (pl.compareGroups) read its table as they
 # read Compare groups': the effect with its interval and adjusted p, and each image's value in its group.
 CATALOGUE["mixed_model"] = (
+    # The surest first, as the headline and the table: the row it leads with is the top one.
     View("forest", "Differences", "Each feature's difference between the groups, with its interval", "forest",
-         "compareGroups", _forest, _mixed_title),
-    View("samples", "Images", "The images behind one feature, in each group", "dots", "compareGroups",
+         "compareGroups", lambda c, o: dict(label=c.label, kind="forest", sortBy="pval"), _mixed_title),
+    View("samples", "Images", "Every image, the ones of a patient joined by a line", "dots", "compareGroups",
          lambda c, o: dict(label=c.label, kind="samples", feature=_pair_key(c, o)), _mixed_samples_title,
          controls=("feature",), quick=("feature",), defaults={"feature": _lead}),
     TABLE,
@@ -3266,7 +3271,7 @@ CATALOGUE["mixed_model"] = (
 
 
 def _fold_title(c, o) -> str:
-    return f"Each cell type's share against {c.reference or 'the reference'}, as a log2 ratio (0: the same)"
+    return f"Each cell type's share against {c.reference or 'the reference'}"
 
 
 # Fold change: SCIMAP Pro's matrix of ratios (pl.foldChange), one row per sample set against the reference.
@@ -4125,6 +4130,12 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
                                               kwargs.get("feature"))
         if kwargs.get("kind") == "pairs":
             out["compare"]["title"] = title.rsplit(":", 1)[0]
+    if view.fn == "foldChange":
+        from plexora.plugins.scimap.server import foldfigs
+
+        made = foldfigs.describe(c)
+        if made:
+            out["fold"] = made
     if view.fn == "responseAssociation" and view.id == "effect" and c.outcome:
         out["outcome"] = c.outcome
     if view.fn == "survivalAnalysis" and c.outcome:

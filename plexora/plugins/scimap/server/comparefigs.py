@@ -81,6 +81,10 @@ def describe(c, kind, feature=None) -> dict:
         out["unit"], out["flips"] = c.left_out["unit"], c.left_out["flips"]
     if c.what == "composition":
         out["value"] = "Share of cells"
+        if c.tool == "mixed_model":
+            # What it models is the share itself, never a ratio: "5%" on the axis, as the headline's "5 points".
+            out["points"] = kind != "samples"
+            out["measured"] = "Difference in share (95% CI)"
     elif c.what == "expression":
         out["value"] = f"Mean per {c.counted}"
     elif c.what == "result":
@@ -89,8 +93,22 @@ def describe(c, kind, feature=None) -> dict:
         out["share"] = kind == "samples" and resultpairs.is_share(c.pairs)
         # So does the axis its difference is read on: 0.2 is "20%", as the headline's "20 points".
         out["points"] = kind != "samples" and resultpairs.is_share(c.pairs)
-    out["ratio"] = c.what == "composition"
+    out["ratio"] = c.what == "composition" and c.tool != "mixed_model"
+    if c.tool == "mixed_model" and kind == "samples" and c.path and c.nested and c.by:
+        from plexora.plugins.scimap.server import results
+
+        # Which patient each image is of: the images of one stand on one line.
+        feature = feature if feature is not None else next(iter(c.pair_keys or c.features), None)
+        rows = results.nested_values(c.path, c.label, c.image, feature, c.nested, c.by)
+        out["nest"] = {"rows": rows, "unit": _patient_word(c.nested)} if rows else None
     return out
+
+
+def _patient_word(column) -> str:
+    from plexora.plugins.scimap.server import headlines
+
+    word = headlines._replicate_word(column, "image")[0]  # noqa: SLF001
+    return "patient" if word.startswith("value of ") else word
 
 
 def short(name, most=24) -> str:
@@ -102,6 +120,7 @@ def effect_axis(title, compare, pairs=None, line=None) -> str | None:
     """The effect axis' title: SCIMAP Pro's, plain, between the two directions; with three or more groups, with the
     baseline every row is read against, on a line of its own when `line` (a break) is given."""
     ends, base = compare.get("ends"), compare.get("baseline")
+    title = compare.get("measured") or title
     said = pairs["axis"] if pairs and pairs.get("axis") else str(title or "").replace("Shift, Hodges-Lehmann",
                                                                                      "Difference")
     if not said or (pairs and pairs.get("axis") and ends):
@@ -279,6 +298,8 @@ def _forest(data, layout, compare, pairs) -> None:
             said.update({f"{n} in {a}": (n, a) for n, a in zip(names, arms)})
             names = [f"{n} in {a}" for n, a in zip(names, arms)]
             trace["y"] = names
+        if compare.get("measured"):
+            _hovered_points(trace)
         beside += zip(names, _hovered_p(trace))
         rows += [v for v in names if v not in rows]
     narrow = max((len(r) for r in rows), default=0) > ONE_LINE
@@ -370,6 +391,20 @@ def _range_axis(compare, pairs) -> str:
     if compare.get("ends"):
         return f"{compare['ends'][0]}    {said}    {compare['ends'][1]}"
     return said
+
+
+def _hovered_points(trace) -> None:
+    """The hover's difference and its interval in points of share, as the headline and the axis have them."""
+    template, rows = str(trace.get("hovertemplate")), trace.get("customdata")
+    if not isinstance(rows, list):
+        return
+    for name in ("Effect", "95% CI"):
+        found = re.search(re.escape(name) + r": %\{customdata\[(\d+)\]\}", template)
+        if found:
+            at = int(found.group(1))
+            for row in rows:
+                row[at] = re.sub(r"-?\d+(\.\d+)?(e-?\d+)?", lambda m: f"{100 * float(m.group(0)):.1f}", str(row[at]))
+    trace["hovertemplate"] = template.replace("Effect:", "Difference (points):")
 
 
 def _hovered_p(trace) -> list:
@@ -497,8 +532,157 @@ def _plain_key(text) -> str:
     return re.sub(r"^FDR\b", "Adjusted p", text)
 
 
+#: Images nested in their patient: how far from its group's middle a patient may stand, the dot and its room, px.
+NEST_HALF, NEST_ROOM = 0.42, 3
+#: The plot's own height and width a patient's place is worked out for, px.
+NEST_PX = (300, 900)
+
+
+def nested_dot(n) -> float:
+    """A dot of an Images plot, px: large with a cohort's tens of images, smaller once hundreds would touch."""
+    return SAMPLE_DOT if n <= 80 else max(4.0, SAMPLE_DOT * (80 / n) ** 0.5)
+
+
+def nested_places(rows, groups) -> dict:
+    """Where an Images plot puts each patient: `{group: [(patient, x, [(image, value)])]}`, `x` from the group's
+    middle. A patient's images share one place, and no patient stands over another while the group has room: the
+    closest free place to the middle, then the emptiest. Two joined pairs share a place only when none is left."""
+    import numpy as np
+
+    held = {g: {} for g in groups}
+    for group, patient, image, value in rows:
+        if group in held:
+            held[group].setdefault(patient, []).append((image, float(value)))
+    values = [float(r[3]) for r in rows if r[0] in held]
+    if not values:
+        return {g: [] for g in groups}
+    height, width = NEST_PX
+    size = nested_dot(len(values)) + NEST_ROOM
+    tall = size * ((max(values + [0.0]) - min(values + [0.0])) or 1.0) / height
+    step = size / (width / max(1, len(held)))
+    most = max(0, int(NEST_HALF / step))
+    order = [0] + [s * i for i in range(1, most + 1) for s in (1, -1)]
+    out = {}
+    for group, patients in held.items():
+        taken = {i: [] for i in order}
+        out[group] = []
+        for patient, images in sorted(patients.items(), key=lambda v: (float(np.mean([x for _i, x in v[1]])), v[0])):
+            low, high = min(v for _i, v in images) - tall / 2, max(v for _i, v in images) + tall / 2
+
+            def over(place):
+                return sum(max(0.0, min(high, b) - max(low, a)) for a, b in taken[place])  # noqa: B023
+            # Two lines on one place would read as one patient: each takes a place of its own while there is one.
+            place = next((i for i in [*(i for i in order if i % 3 == 0), *order] if not taken[i]), None) \
+                if len(images) > 1 else None
+            place = next((i for i in order if not over(i)), None) if place is None else place
+            place = min(order, key=lambda i: (over(i), abs(i))) if place is None else place
+            taken[place].append((low, high))
+            out[group].append((patient, place * step, sorted(images, key=lambda v: v[1])))
+    return out
+
+
+def _nest_label(group, patients, unit) -> str:
+    images = sum(len(images) for _p, _x, images in patients)
+    return f"{short(group)}<br>{_count(len(patients), unit)}, {_count(images, 'image')}"
+
+
+def _count(n, word) -> str:
+    return f"{n:,} {word}{'' if n == 1 else 's'}"
+
+
+def _patients_mean(patients):
+    """The mean of the patients of a group, each one's images averaged first."""
+    each = [sum(v for _i, v in images) / len(images) for _p, _x, images in patients]
+    return sum(each) / len(each) if each else None
+
+
+def _nested(data, layout, compare) -> bool:
+    """Mixed model's Images: a patient's images on one line, so ten dots of five patients read as five. The bar is
+    the mean of the patients, which is what the model compares."""
+    nest, drawn = compare["nest"], [t for t in data if t.get("type") == "box"]
+    names = [str(t.get("name")) for t in drawn]
+    places = nested_places(nest["rows"], names)
+    if not names or not any(places.values()):
+        return False
+    size, said = nested_dot(len(nest["rows"])), "%{y:.1%}" if compare["share"] else "%{y:.3g}"
+    shapes, traces, ends = list(layout.get("shapes") or []), [], []
+    for i, (name, box) in enumerate(zip(names, drawn)):
+        color = (box.get("marker") or {}).get("color")
+        x, y, dots, images, who = [], [], [], [], []
+        for patient, at, held in places[name]:
+            if len(held) > 1:
+                x += [i + at, i + at, None]
+                y += [held[0][1], held[-1][1], None]
+            for image, value in held:
+                dots.append((i + at, value))
+                images.append(image)
+                who.append(patient)
+        traces.append({"type": "scatter", "mode": "lines", "x": x, "y": y, "hoverinfo": "skip", "showlegend": False,
+                       "line": {"color": color, "width": max(1.5, size / 4)}, "opacity": 0.55, "name": name})
+        traces.append({"type": "scatter", "mode": "markers", "x": [d[0] for d in dots], "y": [d[1] for d in dots],
+                       "text": images, "customdata": who, "name": name, "showlegend": False,
+                       "marker": {"color": color, "size": size, "opacity": 0.9,
+                                  "line": {"color": "#ffffff", "width": 1}},
+                       "hovertemplate": f"<b>%{{text}}</b> · %{{customdata}}<br>{said}<extra></extra>"})
+        mean = _patients_mean(places[name])
+        if mean is not None:
+            shapes.append({"type": "line", "xref": "x", "yref": "y", "x0": i - NEST_HALF, "x1": i + NEST_HALF, "y0": mean,
+                           "y1": mean, "line": {"color": MEDIAN, "width": 2.5}})
+        ends += [d[1] for d in dots]
+    data[:] = [t for t in data if t not in drawn] + traces
+    layout["xaxis"] = {**{k: v for k, v in (layout.get("xaxis") or {}).items() if k not in ("categoryorder", "categoryarray")},
+                       "type": "linear", "tickmode": "array", "tickvals": list(range(len(names))),
+                       "ticktext": [_nest_label(n, places[n], nest["unit"]) for n in names],
+                       "range": [-0.5, len(names) - 0.5], "autorange": False, "showgrid": False, "zeroline": False,
+                       "tickangle": "auto"}
+    layout["shapes"], layout["showlegend"] = shapes, False
+    layout["height"] = min(int(layout.get("height") or 420), 400)
+    _values_axis(layout, compare)
+    _brackets(layout, names, compare, ends)
+    for shape in layout["shapes"]:
+        # A linear axis has no category to shift from: the brackets' feet stand where the shift would put them.
+        for end in ("x0", "x1"):
+            if f"{end}shift" in shape:
+                shape[end] += shape.pop(f"{end}shift")
+    return True
+
+
+def nested_note(compare) -> str:
+    """Under an Images plot: how many patients and images, and what the line and the bar are."""
+    rows, unit = compare["nest"]["rows"], compare["nest"]["unit"]
+    many = len({r[1] for r in rows}) < len(rows)
+    return (f"{_count(len({r[1] for r in rows}), unit)}, {_count(len(rows), 'image')}"
+            + (f" · A line joins the images of one {unit}" if many else "") + f" · Bar: mean of the {unit}s")
+
+
+def _values_axis(layout, compare) -> None:
+    _put(layout, "yaxis", compare.get("value"))
+    layout["yaxis"]["zeroline"] = False
+    if compare["share"] or compare.get("zero"):
+        layout["yaxis"]["rangemode"] = "tozero"
+    if compare["share"]:
+        layout["yaxis"]["tickformat"] = ".2~%"
+
+
+def _zero_line(layout, compare) -> None:
+    if compare.get("zero"):
+        layout["shapes"] = [*(layout.get("shapes") or []), {
+            "type": "line", "xref": "paper", "yref": "y", "x0": 0, "x1": 1, "y0": 0, "y1": 0, "layer": "below",
+            "line": {"color": "#8a93a1", "width": 1, "dash": "dash"}}]
+        layout["annotations"] = [*(layout.get("annotations") or []), {
+            "text": compare["zero"], "xref": "paper", "yref": "y", "x": 1, "y": 0, "xanchor": "right",
+            "yanchor": "bottom", "showarrow": False, "font": {"size": 11, "color": "#6b7689"}}]
+
+
 def _samples(data, layout, compare) -> None:
     import numpy as np
+
+    if compare.get("nest"):
+        held = dict(layout)
+        _zero_line(layout, compare)
+        if _nested(data, layout, compare):
+            return
+        layout.update(shapes=held.get("shapes"), annotations=held.get("annotations"))
 
     from plexora.plugins.scimap.server import figures
 
@@ -526,24 +710,14 @@ def _samples(data, layout, compare) -> None:
                            "y1": middle, "x0shift": -HALF, "x1shift": HALF, "line": {"color": MEDIAN, "width": 2.5}})
     if not names:
         return
-    if compare.get("zero"):
-        shapes.append({"type": "line", "xref": "paper", "yref": "y", "x0": 0, "x1": 1, "y0": 0, "y1": 0,
-                       "layer": "below", "line": {"color": "#8a93a1", "width": 1, "dash": "dash"}})
-        layout["annotations"] = [*(layout.get("annotations") or []), {
-            "text": compare["zero"], "xref": "paper", "yref": "y", "x": 1, "y": 0, "xanchor": "right",
-            "yanchor": "bottom", "showarrow": False, "font": {"size": 11, "color": "#6b7689"}}]
     layout["shapes"] = shapes
+    _zero_line(layout, compare)
     layout["showlegend"] = False
     layout["height"] = min(int(layout.get("height") or 420), 400)
     layout["xaxis"] = {**(layout.get("xaxis") or {}), "type": "category", "categoryorder": "array",
                        "categoryarray": names, "tickmode": "array", "tickvals": names, "ticktext": labels,
                        "tickangle": "auto", "showgrid": False}
-    _put(layout, "yaxis", compare.get("value"))
-    layout["yaxis"]["zeroline"] = False
-    if compare["share"] or compare.get("zero"):
-        layout["yaxis"]["rangemode"] = "tozero"
-    if compare["share"]:
-        layout["yaxis"]["tickformat"] = ".2~%"
+    _values_axis(layout, compare)
     if ends:
         _brackets(layout, names, compare, ends)
 
@@ -789,10 +963,38 @@ def _float(text):
         return None
 
 
+def _nested_file(axis, compare) -> None:
+    """The file's dots placed as the page places them, a patient's joined; SCIMAP Pro's own are taken away."""
+    from matplotlib.collections import PathCollection
+
+    rows, unit = compare["nest"]["rows"], compare["nest"]["unit"]
+    known = {r[0] for r in rows}
+    ticks, names = list(axis.get_xticks()), [_group(t.get_text(), known) for t in axis.get_xticklabels()]
+    dots = [a for a in axis.collections if isinstance(a, PathCollection)]
+    if not all(names) or len(dots) != len(names):
+        return
+    places = nested_places(rows, names)
+    for line in list(axis.lines):
+        line.remove()
+    for at, name, old in zip(ticks, names, dots):
+        color = old.get_facecolor()[0]
+        old.remove()
+        for _patient, x, held in places[name]:
+            if len(held) > 1:
+                axis.plot([at + x] * 2, [held[0][1], held[-1][1]], color=color, alpha=0.6, linewidth=1.4, gid="nested")
+        axis.scatter([at + x for _p, x, held in places[name] for _v in held],
+                     [v for _p, _x, held in places[name] for _i, v in held], color=[color], zorder=3)
+        mean = _patients_mean(places[name])
+        axis.plot([at - NEST_HALF, at + NEST_HALF], [mean, mean], color=MEDIAN, linewidth=1.8, zorder=4, gid="nested")
+    axis.set_xticks(ticks, [_nest_label(n, places[n], unit).replace("<br>", "\n") for n in names])
+
+
 def _samples_file(axis, compare) -> None:
     from matplotlib.collections import PathCollection
     from matplotlib.ticker import FixedLocator, FuncFormatter
 
+    if compare.get("nest"):
+        _nested_file(axis, compare)
     values = [float(v) for a in axis.collections if isinstance(a, PathCollection) for v in a.get_offsets()[:, 1]]
 
     for artist in axis.collections:
@@ -805,6 +1007,8 @@ def _samples_file(axis, compare) -> None:
     for line in axis.lines:
         x, y = list(line.get_xdata()), list(line.get_ydata())
         # A box plot's median is the one line as wide as its box; its whiskers are upright, its caps half as wide.
+        if line.get_gid() == "nested":
+            continue
         if len(x) == 2 and y[0] == y[1] and abs(x[1] - x[0]) > 0.4:
             line.set(color=MEDIAN, linewidth=1.8, zorder=4)
         else:

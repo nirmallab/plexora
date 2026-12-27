@@ -1,7 +1,7 @@
 id: mixed_model
 tool: mixed_model
 title: Compare groups when patients have several images
-summary: Whether a share or a spatial result differs between groups, every {sample} kept, each patient counted once.
+summary: Whether a share or a spatial result differs between groups, every {sample} kept, each patient's together.
 done_when: {cell: {tool: mixed_model, is: result}}
 intro:
   what: >-
@@ -10,7 +10,7 @@ intro:
   why: >-
     {Sample}s from one patient are not independent. Compare groups averages them per patient first, which is
     right when every patient has about the same number of {sample}s; with one patient holding twelve and
-    another one, a mixed model keeps every {sample} and still counts each patient once.
+    another one, a mixed model keeps every {sample} and knows which ones share a patient.
   how: >-
     Choose what to model, the groups and the patient column, then press Run. Read each difference with its
     interval.
@@ -68,6 +68,6 @@ steps:
     target: {anchor: cell.next, cell: "@add"}
     text:
       next: >-
-        The Images view shows the {sample}s behind one {identity}. Confirm a difference in new patients;
+        The Images view shows the {sample}s behind one {identity}, a line joining those of one patient. Confirm a difference in new patients;
         with few in each group it is a lead.
     advance: manual

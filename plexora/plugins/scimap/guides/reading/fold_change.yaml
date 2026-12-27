@@ -6,12 +6,15 @@ views:
   heatmap:
     question: How much more, or less, of each {identity} does each sample hold than the reference?
     patterns:
+    - see: A bar to the right, or a red square.
+      may_mean: That {identity} is a larger part of the sample than of the reference.
+      or: Two pieces of one tumor can differ as much; nothing here says how much they do.
     - see: A column red in every row.
       may_mean: That {identity} is more common in every sample than in the reference.
       or: The reference is unusual for that {identity}, such as a section from another region.
     - see: A very large ratio for one {identity}.
       may_mean: A real expansion.
-      or: The type is rare in the reference, so a few {units} make a large ratio.
+      or: The type is rare in the reference, so a few {units} make a large ratio; a pale bar marks one under 0.5%.
     cannot_conclude: That any ratio is more than chance; there is no test and no p-value.
     mistakes: Reading one sample against another as a difference between conditions.
     next: Table view for the shares behind each ratio; Compare groups to test across samples.

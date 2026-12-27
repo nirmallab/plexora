@@ -662,10 +662,30 @@ def image_values(path, work, column):
     except KeyError:
         return {}
     out = {}
-    for image, value in zip(images.astype(str), values.astype(str)):
+    import pandas as pd
+
+    pairs = pd.DataFrame({"image": images, "value": values}).drop_duplicates()
+    for image, value in zip(pairs["image"].astype(str), pairs["value"].astype(str)):
         if image not in out and value not in ("", "nan", "None"):
             out[image] = value
     return out
+
+
+def nested_values(path, label, work_images, feature, nested, by) -> list:
+    """What a Mixed model read of one feature: `[(group, patient, image, value)]`, an image without a value left
+    out. [] when the per-image table does not hold the feature under its own name."""
+    try:
+        frame = _samples_frame(path, label)
+    except (KeyError, OSError):
+        return []
+    held = {str(c): c for c in frame.columns}
+    if str(feature) not in held:
+        return []
+    work = {"image_column": work_images}
+    patients, groups = (image_values(path, work, column) for column in (nested, by))
+    values = zip((str(i) for i in frame.index), frame[held[str(feature)]])
+    return [(groups[i], patients[i], i, float(v)) for i, v in values
+            if i in groups and i in patients and _finite_num(v) is not None]
 
 
 def composition(path, column, work, by=None, name_by=None, density=None):
@@ -3709,32 +3729,36 @@ def mixed_model_summary(path, label, work, eff):
                                  sample_word=sample)
     order = sorted(records, key=lambda r: (_num(r.get("pval_adj"), 8) if _num(r.get("pval_adj"), 8) is not None
                                            else 2.0, -abs(_finite_num(r.get("effect")) or 0.0)))
-    scale = 100.0 if composition else 1.0
+    scale, digits = (100.0, 2) if composition else (1.0, 3)
 
     def scaled(v, digits):
         v = _finite_num(v)
         return None if v is None else _num(scale * v, digits)
 
-    test_words = {"randomIntercept": "Random intercept", "varianceComponents": "Variance components",
-                  "insufficient": "Too few patients in a group", "failed": "Fit failed"}
-    rows = [[r["feature"], str(r.get("group") or ""), scaled(r.get("effect"), 3), scaled(r.get("ci_low"), 3),
-             scaled(r.get("ci_high"), 3), _num(r.get("nGroups"), 0), _num(r.get("nObs"), 0),
-             _num(r.get("groupVariance"), 6)]
+    def _spread(variance):
+        """How far the patients' own baselines lie apart, in the effect's unit (a standard deviation)."""
+        v = _finite_num(variance)
+        return None if v is None or v < 0 else _num(scale * math.sqrt(v), digits)
+
+    test_words = {"randomIntercept": "Fitted", "varianceComponents": "Fitted",
+                  "insufficient": "Too few patients", "failed": "No fit"}
+    rows = [[r["feature"], str(r.get("group") or ""), scaled(r.get("effect"), digits), scaled(r.get("ci_low"), digits),
+             scaled(r.get("ci_high"), digits), _num(r.get("nGroups"), 0), _num(r.get("nObs"), 0),
+             _spread(r.get("groupVariance"))]
             + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)])
             + [test_words.get(str(r.get("test")), str(r.get("test") or ""))
-               + ("; singular" if str(r.get("singular")).lower() in ("true", "1") else "")
-               + ("; not converged" if str(r.get("test")) in headlines.MIXED_FITTED
+               + ("; did not settle" if str(r.get("test")) in headlines.MIXED_FITTED
                   and str(r.get("converged")).lower() in ("false", "0") else "")]
             for r in order]
-    patient = str(params.get("nestedIn") or "patient")
-    unit = "points of share" if composition else "difference"
+    word = headlines._replicate_word(str(params.get("nestedIn") or "patient"), "image")[0]  # noqa: SLF001
+    patient = "patient" if word.startswith("value of ") else word
     columns = ([{"key": "type", "label": "Cell type" if composition else _tested_word("result", pairs)},
                 {"key": "group", "label": f"Against {params.get('reference') or 'the reference'}"},
-                {"key": "effect", "label": f"Effect ({unit})", "num": True},
+                {"key": "effect", "label": "Difference (points)" if composition else "Difference", "num": True},
                 {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True},
-                {"key": "patients", "label": f"n {patient}", "num": True},
+                {"key": "patients", "label": f"n {patient}s", "num": True},
                 {"key": "images", "label": f"n {sample}s", "num": True},
-                {"key": "between", "label": f"Variance between {patient}s", "num": True}]
+                {"key": "between", "label": f"{patient[:1].upper()}{patient[1:]} spread (SD)", "num": True}]
                + ([] if hand else [{"key": "p", "label": "p", "num": True},
                                    {"key": "padj", "label": "Adjusted p", "num": True}])
                + [{"key": "test", "label": "Fit"}])
@@ -3743,23 +3767,21 @@ def mixed_model_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": rows}}
 
 
-def fold_change_summary(path, label, work, eff):
-    """Fold change: SCIMAP Pro's ratios (`uns[label]`, one row per sample set against the reference, one column
-    per cell type), with each sample's share from its compositions (`uns[label_samples]`) and the reference's
-    share the ratio implies. Nothing is tested."""
-    from plexora.plugins.scimap.server import headlines
-
+def fold_records(path, label, k=None) -> tuple:
+    """Fold change's rows, `[{sample, feature, ratio, share, reference}]` (shares as fractions; the ratio infinite
+    when the reference has none of the type, None when neither has any), and whether they are ratios of shares."""
     frame = _uns_frame(path, label)
     params = _uns_dict(path, f"{label}_params")
     try:
         shares = _samples_frame(path, label)
+        shares.index = [str(i) for i in shares.index]
+        shares.columns = [str(c) for c in shares.columns]
     except (KeyError, AttributeError):
         shares = None
-    k = (eff or {}).get("kwargs") or {}
-    normalize = bool(params.get("normalize", k.get("normalize", True)))
+    normalize = bool(params.get("normalize", (k or {}).get("normalize", True)))
     records = []
+
     def as_ratio(value):
-        """The stored ratio: inf where the reference has none of the type, None where neither has any."""
         try:
             v = float(value)
         except (TypeError, ValueError):
@@ -3768,15 +3790,37 @@ def fold_change_summary(path, label, work, eff):
 
     for sample, row in zip([str(i) for i in frame.index], frame.to_dict("records")):
         for feature, ratio in row.items():
-            ratio = as_ratio(ratio)
-            share = None
-            if shares is not None and sample in set(map(str, shares.index)) and feature in shares.columns:
-                share = _finite_num(shares.loc[[i for i in shares.index if str(i) == sample][0], feature])
-            reference = None
+            feature, ratio, share, reference = str(feature), as_ratio(ratio), None, None
+            if shares is not None and sample in shares.index and feature in shares.columns:
+                share = _finite_num(shares.at[sample, feature])
             if normalize and ratio is not None and share is not None:
                 reference = 0.0 if ratio == math.inf else (share / ratio if ratio > 0 else None)
-            records.append({"sample": sample, "feature": str(feature), "ratio": ratio, "share": share,
+            records.append({"sample": sample, "feature": feature, "ratio": ratio, "share": share,
                             "reference": reference})
+    return records, normalize
+
+
+def _images_read(path, column, values, image) -> tuple:
+    """The images holding any of a column's `values` and how many cells they give: what a Fold change set side by
+    side, which can be two images of forty."""
+    try:
+        held = obs_column(path, column).astype(str)
+        images = held if column == image else obs_column(path, image).astype(str)
+    except KeyError:
+        return None, None
+    taken = np.isin(held, [str(v) for v in values])
+    return natural(np.unique(images[taken]).tolist()), int(taken.sum())
+
+
+def fold_change_summary(path, label, work, eff):
+    """Fold change: SCIMAP Pro's ratios (`uns[label]`, one row per sample set against the reference, one column
+    per cell type), with each sample's share from its compositions (`uns[label_samples]`) and the reference's
+    share the ratio implies. Nothing is tested."""
+    from plexora.plugins.scimap.server import headlines
+
+    params = _uns_dict(path, f"{label}_params")
+    k = (eff or {}).get("kwargs") or {}
+    records, normalize = fold_records(path, label, k)
     inputs = (eff or {}).get("inputs") or {}
     image = (work or {}).get("image_column") or "imageid"
     by = k.get("imageId") or params.get("imageId") or image
@@ -3805,7 +3849,10 @@ def fold_change_summary(path, label, work, eff):
                {"key": "share", "label": "% here", "num": True},
                {"key": "ref", "label": "% in the reference", "num": True},
                {"key": "note", "label": "Note"}]
+    images, cells = _images_read(path, by, [*(params.get("fromGroup") or k.get("fromGroup") or ()),
+                                            *(r["sample"] for r in records)], image)
     return {**made, "samples": sorted({r["sample"] for r in records}),
+            **({"images_read": images, "n_cells": cells} if images else {}),
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
             "table": {"columns": columns, "rows": rows}}
 
@@ -4588,8 +4635,12 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
               or (tool_id in ("polarization", "boundary", "gradients", "svg", "markers", "composition") and (body.get("contract") or {}).get("p_read")
                   and (body.get("contract") or {}).get("across"))) and not described
-    body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tested,
-                                       groups=groups, per_group=per, hand=drawn)
+    read = body.pop("images_read", None)
+    kept = tool_id == "mixed_model" and not described   # every image, each patient's together: both are said
+    if kept and (body.get("contract") or {}).get("images"):
+        read = read or range(int(body["contract"]["images"]))
+    body["unit"] = headlines.unit_line(unit, {**work, "images": read} if read else work, n_cells=body.get("n_cells"), tested=tested,
+                                       groups=groups, per_group=per, hand=drawn, kept=kept)
     if isinstance(body.get("enrichment"), dict):
         body["enrichment"]["unit"] = body["unit"]
     contract = body.get("contract")
