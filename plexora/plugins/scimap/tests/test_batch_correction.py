@@ -141,6 +141,14 @@ def test_on_counts_it_corrects_the_components_pca_and_neighbors_made(monkeypatch
     monkeypatch.setattr(modes, "advice", lambda document, work: None)
     eff = tools.effective("batch", {}, work, _doc(), "c_b")
     assert eff["before"] == [] and eff["kwargs"]["useRep"] == "X_pca"
+    # The components and genes are that step's own: said as they are, and ComBat's values are reduced the same way.
+    pca = {"id": "c_p", "tool": "pca", "params": {}, "run": {"status": "done", "effective": {
+        "kwargs": {"nNeighbors": 15}, "before": [{"key": "pp.pca", "kwargs": {"nComps": 2, "useHighlyVariable": False}}]}}}
+    eff = tools.effective("batch", {}, work, _doc([pca]), "c_b")
+    assert "2 components" in tools.chips("batch", eff, work)
+    eff = tools.effective("batch", {"method": "combat"}, work, _doc([pca]), "c_b")
+    made = next(c["kwargs"] for c in eff["after"] if c["key"] == "pp.pca")
+    assert made["nComps"] == 2 and made["useHighlyVariable"] is False
     with pytest.raises(ValueError, match="Run PCA & neighbors first"):
         tools.effective("batch", {}, {**work, "obsm": []}, _doc(), "c_b")
 

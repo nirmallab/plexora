@@ -587,7 +587,7 @@ TOOLS = {
                       placeholder="None",
                       help="Also checks that cell types stay apart after the correction. Empty measures the "
                            "mixing only."),
-                   _f("components", "Components", "number", 30, min=2, max=200, step=1, group="advanced",
+                   _f("components", "Components", "number", 30, min=2, max=200, step=1, group="advanced", only="imaging",
                       short="pc", help="Principal components of the logged values, before and after."),
                    _f("theta", "Mixing strength", "number", 2.0, min=0.0, max=10.0, step=0.5, group="advanced",
                       show_if={"method": "harmony"}, help="Higher mixes the batches harder, and pulls cell types together sooner. 0 is the "
@@ -3108,7 +3108,13 @@ def _batch(p, roles, work, document, label, image, said):
     markers = None if rna else _markers(p.get("markers"), work)
     n_features = len(markers) if markers is not None else len(work.get("markers") or [])
     _two_features("Batch correction", n_features, work)
-    n_comps = max(1, min(int(p.get("components") or 30), n_features - 1))
+    n_comps, variable = max(1, min(int(p.get("components") or 30), n_features - 1)), rna
+    if rna:
+        # Counts: PCA & neighbors chose the components and the genes; ComBat's values are reduced the same way, so
+        # before and after differ by the correction alone.
+        built = ((_graph_run(document, work) or {}).get("effective") or {}).get("before") or ()
+        pca = next((c.get("kwargs") or {} for c in built if c.get("key") == "pp.pca"), {})
+        n_comps, variable = int(pca.get("nComps") or n_comps), bool(pca.get("useHighlyVariable", True))
     matrix, before = matrix_for(work, takes_log=False)
     layer = matrix["layer"]
     after = []
@@ -3120,7 +3126,7 @@ def _batch(p, roles, work, document, label, image, said):
             calls.append({"key": "pp.scale", "label": None, "writes": [f"layers:{scaled}"],
                           "kwargs": {"layer": source, "targetLayer": scaled, "maxValue": 10.0, "recompute": True}})
             read = scaled
-        pca = {"layer": read, "nComps": n_comps, "useHighlyVariable": rna, "randomState": seed, "label": key,
+        pca = {"layer": read, "nComps": n_comps, "useHighlyVariable": variable, "randomState": seed, "label": key,
                "recompute": True}
         if markers is not None:
             pca["subsetMarkers"] = markers
