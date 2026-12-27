@@ -81,6 +81,49 @@ views:
     cannot_conclude: That the type is a {feature} of that sample's condition.
     mistakes: Forgetting images differ in total cell number.
     next: Check gates and staining of that image; Compare groups.
+  contrast:
+    question: Which cell types are higher or lower in this ROI than in the one it is compared with, across {sample}s?
+    note:
+      observed: A gray dot is one patient (or one image); the large dot is the middle one, with its interval. Colored
+        ones pass across patients (adjusted p under 0.05). Right of the line is higher in the ROI.
+      hypothesis: A type that passes, and that the ROI was not drawn by, is part of what sets the two regions apart.
+    patterns:
+    - see: One type far to the right and every other to the left.
+      may_mean: The ROI was drawn around that type, and shares add to 100%.
+      or: The others are kept out. Leave out the type the ROI was drawn by, and look again.
+    - see: A black dot near the line.
+      may_mean: No difference was found.
+      or: There are too few patients or cells to see one; it does not show the two are alike.
+    - see: The gray dots spread to both sides of the line.
+      may_mean: Patients differ.
+      or: Few cells of that type, so a few move the ratio.
+    cannot_conclude: That cells moved in or were kept out; that the ROI is a real compartment, when it was drawn by eye.
+    mistakes: Reading the type an ROI was drawn by as a finding; reading a lower share as fewer cells.
+    next: Sample by sample for one type; Per mm² for how many cells there are; Compare groups on this result.
+  patients:
+    question: For one cell type, how does each patient's ROI compare with the other region of the same patient?
+    patterns:
+    - see: Most dots on one side of the dashed line.
+      may_mean: The difference holds from patient to patient.
+      or: The regions were drawn with the same bias on every image.
+    - see: One dot far from the others.
+      may_mean: That patient differs.
+      or: Few cells were counted there; check how many.
+    cannot_conclude: A difference from one patient, however far the dot is.
+    mistakes: Judging the size of the difference by the farthest dot.
+    next: That patient's image on the tissue; Across samples for every cell type.
+  regions:
+    question: Which cell types are higher or lower in each ROI, for every ROI at once?
+    patterns:
+    - see: A row red in one ROI and blue in the others.
+      may_mean: That type is concentrated in that ROI.
+      or: The ROI was drawn around it.
+    - see: Two ROIs with the same colors down the column.
+      may_mean: They hold a similar mix.
+      or: Neither has enough patients to show a difference.
+    cannot_conclude: A difference in a gray square; it did not pass, or too few patients have that ROI.
+    mistakes: Comparing two ROIs by their colors; set one as Compare with instead.
+    next: One ROI in Across samples; Compare with set to the other ROI.
   grouped:
     question: Do the images of one condition look alike and differ from the other condition?
     patterns:

@@ -979,6 +979,8 @@ CHOICE_HELP = {
                                  "neighbors."},
     ("svg", "graph"): {"knn": "Nearest: each cell's few nearest, however far.",
                        "radius": "Within a radius: every cell this near is a neighbor."},
+    ("composition", "measure"): {"share": "Share: of the cells counted there. One falls when another rises.",
+                                 "density": "Per mm²: of the tissue there. It needs Compare with and the pixel size."},
     ("region_enrichment", "by_name"): {"category": "Category: the ROIs of one category (Imported) pooled.",
                                        "name": "ROI name: each named ROI (Zone A, Zone B) compared on its own."},
     ("region_expression", "by_name"): {"category": "Category: the ROIs of one category (Imported) pooled.",

@@ -122,6 +122,34 @@ views:
     cannot_conclude: Which cells are positive or where they are.
     mistakes: Gating on the pooled histogram of images that stain differently.
     next: Split by image; gate in the viewer.
+  contrast:
+    question: Which {features} are higher or lower in the first ROI, inside each cell type, each patient counted once?
+    note:
+      observed: A square is one {feature} in one cell type. Red is higher in the first ROI, blue is lower, and gray did
+        not pass across patients (adjusted p 0.05 or more), or too few patients have those cells.
+      hypothesis: A single colored square in a gray row is a stronger candidate than a row colored all along.
+    patterns:
+    - see: A row colored the same way in most cell types.
+      may_mean: The signal of the cells next door, caught inside each cell's outline.
+      or: Staining or background that differs between the two regions.
+    - see: A {feature} colored in one cell type only.
+      may_mean: Those cells differ between the regions.
+      or: The type is a mix, and the mix differs.
+    cannot_conclude: That a cell makes a {feature} its neighbors carry; look at the image first.
+    mistakes: Reading a gray square as no change.
+    next: Sample by sample for one square; the {feature} on the tissue in both regions.
+  patients:
+    question: For one {feature}, how do the two regions of each patient compare?
+    patterns:
+    - see: Most dots on one side of the dashed line.
+      may_mean: The difference holds from patient to patient.
+      or: The neighbors differ between the regions in every patient.
+    - see: Dots on both sides.
+      may_mean: Patients differ, and the average hides it.
+      or: Too few cells in some of them.
+    cannot_conclude: A difference from one patient, however far the dot is.
+    mistakes: Judging the size of the difference by the farthest dot.
+    next: That patient's image on the tissue; Two ROIs for every {feature}.
   volcano:
     question: Which {features} differ between the two values compared, each sample counted once?
     patterns:

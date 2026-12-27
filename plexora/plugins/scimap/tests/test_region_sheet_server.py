@@ -52,7 +52,9 @@ def test_an_older_step_makes_the_same_call_as_before():
     assert made["writes_columns"] == ["obs:ROI", "obs:ROI_name"]
 
 
-def test_left_out_regions_go_to_their_projects_call_only(newer):
+def test_left_out_regions_go_to_their_projects_call_only(newer, monkeypatch):
+    # One call per project: a SCIMAP Pro that reads one project at a time (all in one: test_regions_every_image).
+    monkeypatch.setattr(install, "many_projects", lambda: False)
     made = regionstep.plan(DOCUMENT, WORK, {"skip": {"imgA": ["a2"]}, "ids": True}, "imageid")
     by_project = {c["kwargs"]["project"]: c["kwargs"]["regionOptions"] for c in calls(made)}
     assert by_project["imgA"]["excludeRegions"] == ["a2"]
