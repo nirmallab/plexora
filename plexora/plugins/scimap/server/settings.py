@@ -80,7 +80,7 @@ def _measure(document, work, pairs) -> None:
             sizes[image["name"]] = ROIRepository(image["project"]).image_size()
         except Exception:  # noqa: BLE001 -- no size, no share
             sizes[image["name"]] = (None, None)
-    table = openTable(str(work["path"]), path="")
+    table = openTable(str(work["path"]), path="", writable=False)
     try:
         column = work.get("image_column") or "imageid"
         names = np.asarray(table.obsValues(column)).astype(str) if table.hasObs(column) else None

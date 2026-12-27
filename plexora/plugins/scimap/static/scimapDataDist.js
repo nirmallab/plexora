@@ -28,6 +28,9 @@ window.ScimapDataDist = (function () {
     const SELECTION = "__selection__";
     const KEY = "plexora:scimap-dv-dist";
     const MAX_ROWS = 500000;
+    /** Past this many groups (every image of a cohort) boxes and violins are drawn in one color, thinner. */
+    const MANY = 24;
+    const MANY_COLOR = "#3d6a9e";
 
     function num(v, digits) {
         if (v === null || v === undefined || !Number.isFinite(v)) return "—";
@@ -67,6 +70,18 @@ window.ScimapDataDist = (function () {
         layout.height = (layout.height || 280) + rows * row;
     }
 
+    /** One group's violin around `at`: its curve on the feature's shared bins, `half` wide at its peak, cut to
+     *  the values the group has (a tight group beside a wide one drew a spike over the whole axis). */
+    function violinShape(g, centres, at, half) {
+        const dens = g.density || g.hist || []; // no curve: the histogram's shape
+        const peak = Math.max(...dens, 0) || 1;
+        const step = centres.length > 1 ? centres[1] - centres[0] : 0;
+        const known = Number.isFinite(g.min) && Number.isFinite(g.max);
+        const keep = centres.map((_, i) => i).filter((i) => !known || (centres[i] >= g.min - step && centres[i] <= g.max + step));
+        const w = keep.map((i) => ((dens[i] || 0) / peak) * half), y = keep.map((i) => centres[i]);
+        return { x: w.map((v) => at - v).concat(w.slice().reverse().map((v) => at + v)), y: y.concat(y.slice().reverse()) };
+    }
+
     function mount(host, shared) {
         const root = h("div.sm-dvd");
         host.append(root);
@@ -77,7 +92,7 @@ window.ScimapDataDist = (function () {
         const key = KEY + ":" + shared.nbId;
         let kept = {};
         try { kept = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (_) { kept = {}; }
-        const st = Object.assign({ features: [], layer: null, by: null, kind: "hist", only: false, combine: false }, kept);
+        const st = Object.assign({ features: [], layer: null, by: null, kind: "hist", only: false, combine: false, byMedian: false }, kept);
         const save = () => { try { localStorage.setItem(key, JSON.stringify(st)); } catch (_) { /* private mode */ } };
 
         const bar = h("div.sm-dvd-bar");
@@ -111,9 +126,23 @@ window.ScimapDataDist = (function () {
             if (st.layer && !(offer.layers || []).includes(st.layer)) st.layer = null;
             const cats = new Set((offer.categories || []).map((c) => c.name));
             if (st.by && st.by !== SELECTION && !cats.has(st.by)) st.by = null;
+            // A selection does not outlive the sheet: reopened without one, there is nothing to split or narrow by.
+            if (!shared.selection) { if (st.by === SELECTION) st.by = null; st.only = false; }
             paintBar();
             draw();
         }
+
+        /** Boxes and violins stand side by side; histograms and curves lie over each other. */
+        const isSide = () => st.kind === "violin" || st.kind === "box";
+        /** Side by side, one feature a plot: there is room for every group, else for the largest few. */
+        const wantsAll = () => isSide() && !(st.combine && st.features.length > 1);
+        /** The same values as another kind of plot: read again only when that changes the groups shown. */
+        function restyle(was) {
+            const n = last && last.features && last.features[0] ? (last.features[0].groups || []).length : 0;
+            if (was !== wantsAll() && last && ((last.left_out || []).length || n > MANY)) draw(); else redraw();
+        }
+        /** A layer as the person knows it: whether X holds logged values. */
+        const layerName = (l) => (l === "X" && offer && offer.x_logged ? "X · log" : l);
 
         // -- the controls --
 
@@ -134,8 +163,8 @@ window.ScimapDataDist = (function () {
                 items, value: st.features, onChange: (v) => { st.features = v.slice(0, 8); save(); paintBar(); draw(); } }));
             const anyMarker = st.features.some((f) => markers.includes(f));
             const layers = offer.layers || [];
-            const layer = anyMarker && layers.length > 1 ? chip("Layer", st.layer || offer.default_layer || layers[0], (e) => window.ScimapUi.pickList(e.currentTarget, {
-                title: "Layer", noun: "layers", items: layers, value: st.layer || offer.default_layer || layers[0],
+            const layer = anyMarker && layers.length > 1 ? chip("Layer", layerName(st.layer || offer.default_layer || layers[0]), (e) => window.ScimapUi.pickList(e.currentTarget, {
+                title: "Layer", noun: "layers", items: layers.map((l) => ({ value: l, label: layerName(l) })), value: st.layer || offer.default_layer || layers[0],
                 onChange: (v) => { st.layer = v; save(); paintBar(); draw(); } })) : null;
             const groups = [{ value: "", label: "Nothing (all cells together)" }]
                 .concat(shared.selection ? [{ value: SELECTION, label: "Selected cells vs the rest" }] : [])
@@ -149,12 +178,19 @@ window.ScimapDataDist = (function () {
             // Several features: one plot each, or all on one (owner 2026-12-04).
             const combine = st.features.length > 1 ? h("button.sm-dvd-only" + (st.combine ? ".is-on" : ""), { type: "button",
                 "aria-pressed": String(st.combine), "data-tooltip": "All the features on one plot",
-                onclick: () => { st.combine = !st.combine; save(); paintBar(); redraw(); } }, icon("layers", "xs"), "Combine") : null;
+                onclick: () => { const was = wantsAll(); st.combine = !st.combine; save(); paintBar(); restyle(was); } }, icon("layers", "xs"), "Combine") : null;
+            // In order of their medians, the odd image stands at an end.
+            const sort = isSide() && st.by && st.by !== SELECTION && !(st.combine && st.features.length > 1) ? h("button.sm-dvd-only" + (st.byMedian ? ".is-on" : ""), { type: "button",
+                "aria-pressed": String(st.byMedian), "data-tooltip": "Order the groups by their median",
+                onclick: () => { st.byMedian = !st.byMedian; save(); paintBar(); redraw(); } }, icon("bars", "xs"), "By median") : null;
             const kinds = window.ScimapUi.segmented({ label: "Plot", className: "sm-dvd-kinds",
                 choices: KINDS.map((k) => ({ value: k.value, label: k.tip })), value: st.kind,
-                onChange: (v) => { st.kind = v; save(); redraw(); } });
+                onChange: (v) => {
+                    const was = wantsAll();
+                    st.kind = v; save(); paintBar(); restyle(was);
+                } });
             // Element.append writes "null" for a null: only the controls that apply.
-            bar.append(...[what, layer, by, only, h("span.sm-spacer"), combine, kinds.node].filter(Boolean));
+            bar.append(...[what, layer, by, only, h("span.sm-spacer"), sort, combine, kinds.node].filter(Boolean));
         }
 
         // -- reading and drawing --
@@ -166,7 +202,7 @@ window.ScimapDataDist = (function () {
             const mine = ++seq;
             out.classList.add("is-busy");
             if (!out.childNodes.length || !last) { out.innerHTML = ""; out.append(h("div.sm-dv-loading", null, h("span.sm-spin"), "Reading the values…")); }
-            const body = { data: shared.dataId, features: st.features, layer: st.layer || null, group_by: st.by || null };
+            const body = { data: shared.dataId, features: st.features, layer: st.layer || null, group_by: st.by || null, side: wantsAll() };
             const sel = shared.selection;
             if (sel && (st.only || st.by === SELECTION)) {
                 if (sel.count > MAX_ROWS) { out.classList.remove("is-busy"); shared.ws.toast("The selection is too large to split here; select fewer than " + fmt(MAX_ROWS) + " cells."); return; }
@@ -212,24 +248,45 @@ window.ScimapDataDist = (function () {
 
         function panel(f, Plotly) {
             const plot = h("div.sm-dvd-plot");
-            const groups = f.groups || [];
+            const groups = (f.groups || []).map((g, i) => Object.assign({}, g, { color: colorOf(g, i) }));
+            const lined = isSide() && groups.length > 2;
+            if (isSide() && st.byMedian && st.by && st.by !== SELECTION) groups.sort((a, b) => (b.median === null ? -Infinity : b.median) - (a.median === null ? -Infinity : a.median));
             const head = h("header.sm-dvd-panel-head", null, h("h3", null, f.name),
-                h("span.sm-dvd-panel-sub", null, (f.kind === "marker" ? "marker" + (f.layer ? " · " + f.layer : "") : "column") +
-                    (f.clip ? " · " + num(f.clip[0]) + " to " + num(f.clip[1]) + " (middle 99%)" : "")));
+                h("span.sm-dvd-panel-sub", null, (f.kind === "marker" ? "marker" + (f.layer ? " · " + layerName(f.layer) : "") : "column") +
+                    (lined ? " · " + groups.length + " groups · dashed line: the middle of their medians" : f.clip ? " · " + num(f.clip[0]) + " to " + num(f.clip[1]) + " (middle 99%)" : "")));
             const node = h("section.sm-dvd-panel", null, head, plot, stats(groups));
             requestAnimationFrame(() => {
                 if (!plot.isConnected) return;
-                const { data, layout } = figure(f, groups);
+                const { data, layout } = figure(f, groups, plot.clientWidth || 900);
                 fitLegend(plot, layout, data);
                 Plotly.newPlot(plot, data, layout, { displaylogo: false, displayModeBar: false, responsive: true });
             });
             return node;
         }
 
-        function figure(f, groups) {
+        /** The names under groups that stand side by side: level while each has its room, else slanted; when they
+         *  are too many to read, every k-th (each name is on the hover and in the table). */
+        function sideTicks(names, width) {
+            const slot = Math.max(1, (width - 70) / Math.max(1, names.length));
+            const labels = names.map((n) => short(n, 22));
+            if (Math.max(...labels.map((l) => l.length)) * 6.3 < slot) return { at: names.map((_, i) => i), text: labels, angle: 0 };
+            const step = Math.max(1, Math.ceil(17 / slot));
+            const at = names.map((_, i) => i).filter((i) => i % step === 0);
+            return { at, text: at.map((i) => labels[i]), angle: -45, step };
+        }
+        /** The middle of the groups' medians, dashed across the plot: what a group far off is far off from. */
+        function middleLine(layout, groups) {
+            const m = groups.map((g) => g.median).filter((v) => v !== null && v !== undefined).sort((a, b) => a - b);
+            if (m.length < 3) return;
+            const y = (m[(m.length - 1) >> 1] + m[m.length >> 1]) / 2;
+            layout.shapes = [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: y, y1: y, layer: "below", line: { color: "#667085", width: 1, dash: "dash" } }];
+        }
+
+        function figure(f, groups, width) {
             const edges = f.edges || [];
             const centres = edges.slice(0, -1).map((e, i) => (e + edges[i + 1]) / 2);
-            const width = edges.length > 1 ? edges[1] - edges[0] : 1;
+            const binW = edges.length > 1 ? edges[1] - edges[0] : 1;
+            const many = groups.length > MANY;
             const font = { family: "Inter, system-ui, sans-serif", size: 11, color: "#475467" };
             const axis = { gridcolor: "#eef0f4", zerolinecolor: "#e4e7ee", linecolor: "#d0d5dd", tickfont: font };
             const layout = { margin: { l: 52, r: 12, t: 8, b: 40 }, height: 280, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
@@ -243,7 +300,7 @@ window.ScimapDataDist = (function () {
                     const c = colorOf(g, i);
                     if (st.kind === "hist") {
                         const total = (g.hist || []).reduce((a, b) => a + b, 0) || 1;
-                        return { type: "bar", x: centres, y: share ? g.hist.map((v) => (v / total) * 100) : g.hist, width, name: g.name,
+                        return { type: "bar", x: centres, y: share ? g.hist.map((v) => (v / total) * 100) : g.hist, width: binW, name: g.name,
                             marker: { color: c, opacity: share ? 0.55 : 0.85, line: { width: 0 } },
                             hovertemplate: g.name + "<br>%{x:.3g}: %{y:.3g}" + (share ? "%" : " cells") + "<extra></extra>" };
                     }
@@ -254,21 +311,32 @@ window.ScimapDataDist = (function () {
                 layout.barmode = "overlay";
                 layout.xaxis.title = { text: f.name, font };
                 layout.yaxis.title = { text: st.kind === "density" ? "Density" : share ? "% of the group's cells" : "Cells", font };
+            } else if (st.kind === "violin" && many) {
+                // One shape for all, broken between groups: hundreds of images draw as fast as a few.
+                const x = [], y = [], ix = [], iy = [];
+                groups.forEach((g, i) => {
+                    const shape = violinShape(g, centres, i, 0.45);
+                    x.push(...shape.x, null);
+                    y.push(...shape.y, null);
+                    ix.push(i, i, null); iy.push(g.q1, g.q3, null);
+                });
+                data.push({ type: "scatter", mode: "lines", fill: "toself", fillcolor: MANY_COLOR + "55", line: { color: MANY_COLOR, width: 0.8 }, x, y, hoverinfo: "skip", showlegend: false });
+                data.push({ type: "scatter", mode: "lines", x: ix, y: iy, line: { color: "#344054", width: 2 }, hoverinfo: "skip", showlegend: false });
+                data.push({ type: "scatter", mode: "markers", x: groups.map((_, i) => i), y: groups.map((g) => g.median), text: groups.map((g) => g.name),
+                    marker: { color: "#fff", size: 5, line: { color: "#1d2939", width: 1.2 } }, hovertemplate: "%{text}<br>median %{y:.3g}<extra></extra>", showlegend: false });
             } else if (st.kind === "violin") {
                 groups.forEach((g, i) => {
                     const c = colorOf(g, i);
-                    const dens = g.density || (g.hist || []).map((v) => v); // no curve: the histogram's shape
-                    const peak = Math.max(...dens, 0) || 1;
-                    const half = dens.map((d) => (d / peak) * 0.42);
                     data.push({ type: "scatter", mode: "lines", fill: "toself", fillcolor: c + "55", line: { color: c, width: 1.2 },
-                        x: half.map((w) => i - w).concat(half.slice().reverse().map((w) => i + w)),
-                        y: centres.concat(centres.slice().reverse()), name: g.name, hoverinfo: "skip", showlegend: false });
+                        ...violinShape(g, centres, i, 0.42), name: g.name, hoverinfo: "skip", showlegend: false });
                     data.push({ type: "scatter", mode: "markers", x: [i], y: [g.median], marker: { color: "#fff", size: 7, line: { color: c, width: 2 } },
                         hovertemplate: g.name + "<br>median %{y:.3g}<extra></extra>", showlegend: false });
                     data.push({ type: "scatter", mode: "lines", x: [i, i], y: [g.q1, g.q3], line: { color: "#344054", width: 3 }, hoverinfo: "skip", showlegend: false });
                 });
-                layout.xaxis = Object.assign(layout.xaxis, { tickmode: "array", tickvals: groups.map((_, i) => i), ticktext: groups.map((g) => g.name), zeroline: false });
-                layout.yaxis.title = { text: f.name, font };
+            } else if (many) {
+                data = [{ type: "box", x: groups.map((g) => g.name), q1: groups.map((g) => g.q1), median: groups.map((g) => g.median), q3: groups.map((g) => g.q3),
+                    lowerfence: groups.map((g) => (g.whiskers || [])[0]), upperfence: groups.map((g) => (g.whiskers || [])[1]),
+                    marker: { color: MANY_COLOR }, line: { color: MANY_COLOR, width: 1.2 }, fillcolor: MANY_COLOR + "44", showlegend: false }];
             } else {
                 data = groups.map((g, i) => {
                     const c = colorOf(g, i);
@@ -276,9 +344,17 @@ window.ScimapDataDist = (function () {
                         lowerfence: [(g.whiskers || [])[0]], upperfence: [(g.whiskers || [])[1]], marker: { color: c },
                         line: { color: c, width: 1.5 }, fillcolor: c + "44", boxmean: true, showlegend: false };
                 });
-                layout.yaxis.title = { text: f.name, font };
             }
-            if (st.kind === "violin" || st.kind === "box") layout.height = 300;
+            if (isSide()) {
+                const names = groups.map((g) => String(g.name)), ticks = sideTicks(names, width || 900);
+                layout.height = 300 + (ticks.angle ? 40 : 0);
+                layout.yaxis.title = { text: f.name, font };
+                Object.assign(layout.xaxis, { tickmode: "array", ticktext: ticks.text, tickangle: ticks.angle, zeroline: false, showgrid: false, automargin: true,
+                    tickvals: st.kind === "box" ? ticks.at.map((i) => names[i]) : ticks.at, range: [-0.6, groups.length - 0.4] });
+                // Names are names: "01" is no number, and the axis keeps the order given.
+                if (st.kind === "box") Object.assign(layout.xaxis, { type: "category", categoryorder: "array", categoryarray: names });
+                middleLine(layout, groups);
+            }
             return { data, layout };
         }
 
@@ -344,11 +420,8 @@ window.ScimapDataDist = (function () {
                     const x0 = fi - 0.4 + slot * (gi + 0.5);
                     const legend = grouped && fi === 0;
                     if (st.kind === "violin") {
-                        const dens = g.density || g.hist || [];
-                        const peak = Math.max(...dens, 0) || 1;
-                        const half = dens.map((d) => (d / peak) * slot * 0.46);
                         data.push({ type: "scatter", mode: "lines", fill: "toself", fillcolor: c + "55", line: { color: c, width: 1.1 },
-                            x: half.map((w) => x0 - w).concat(half.slice().reverse().map((w) => x0 + w)), y: centres.concat(centres.slice().reverse()),
+                            ...violinShape(g, centres, x0, slot * 0.46),
                             name: g.name, legendgroup: g.name, showlegend: legend, hoverinfo: "skip" });
                         data.push({ type: "scatter", mode: "markers", x: [x0], y: [g.median], showlegend: false,
                             marker: { color: "#fff", size: 6, line: { color: c, width: 2 } }, hovertemplate: f.name + (grouped ? " · " + g.name : "") + "<br>median %{y:.3g}<extra></extra>" });
@@ -373,17 +446,18 @@ window.ScimapDataDist = (function () {
             const by = last && last.group_by;
             const data = shared.dataId || "main";
             const nameOf = N && by && N.has(by, data) ? N.of(by, data) : null;
+            const gaps = groups.some((g) => g.missing);
             const rows = groups.map((g, i) => h("tr", null,
                 h("td.sm-dvd-g", null, h("span.sm-dvd-sw", { style: { background: colorOf(g, i) } }),
-                    h("span", { title: String(g.name) }, short(g.name)),
+                    h("span", { title: String(g.name) }, short(g.name, 60)),
                     nameOf && nameOf(g.name) ? N.tag(nameOf(g.name), { focusable: false }) : null),
                 h("td", { title: exact(g.n) }, fmt(g.n)),
                 h("td", null, num(g.mean)), h("td", null, num(g.median)), h("td", null, num(g.sd)),
                 h("td", null, num(g.q1) + " – " + num(g.q3)), h("td", null, num(g.min) + " – " + num(g.max)),
-                h("td.sm-muted", null, g.missing ? fmt(g.missing) : "")));
+                gaps ? h("td.sm-muted", null, g.missing ? fmt(g.missing) : "") : null));
             // In its own scroller: a narrow card scrolls the table, not the page past the card.
-            return h("div.sm-dvd-stats-wrap", null, h("table.sm-dvd-stats", null,
-                h("thead", null, h("tr", null, ["Group", "Cells", "Mean", "Median", "SD", "Middle half", "Range", "No value"].map((t) => h("th", null, t)))),
+            return h("div.sm-dvd-stats-wrap" + (groups.length > MANY ? ".is-long" : ""), null, h("table.sm-dvd-stats", null,
+                h("thead", null, h("tr", null, ["Group", "Cells", "Mean", "Median", "SD", "Middle half", "Range"].concat(gaps ? ["No value"] : []).map((t) => h("th", null, t)))),
                 h("tbody", null, rows)));
         }
 
@@ -399,5 +473,5 @@ window.ScimapDataDist = (function () {
         };
     }
 
-    return { mount };
+    return { mount, violinShape };
 })();

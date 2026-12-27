@@ -391,7 +391,7 @@ def on_image(document, work, made) -> dict:
         if key in _shares:
             return dict(_shares[key])
     out = {}
-    table = openTable(str(work["path"]), path="")
+    table = openTable(str(work["path"]), path="", writable=False)
     try:
         xs = np.asarray(table.obsValues(x_col), dtype=float)
         ys = np.asarray(table.obsValues(y_col), dtype=float)

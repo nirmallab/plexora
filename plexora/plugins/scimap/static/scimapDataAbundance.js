@@ -465,7 +465,11 @@ window.ScimapDataAbundance = (function () {
         /** The column a comparison counts once, or null for the image. Until the person chooses, the notebook's own rule
          *  (server: tools.replicate_for), when it applies to this comparison. */
         function unitOf() {
-            if (!st.compare || compareBlock()) return null;   // a unit is the comparison's: the plots alone show each image
+            return st.compare ? comparedUnit() : null;   // a unit is the comparison's: the plots alone show each image
+        }
+        /** ... and the one it would count, said on the button before it is pressed. */
+        function comparedUnit() {
+            if (compareBlock()) return null;
             const choices = unitChoices();
             const want = st.unit === undefined || st.unit === null ? P.replicate : st.unit;
             return choices.find((c) => c.name === want) || null;
@@ -568,7 +572,7 @@ window.ScimapDataAbundance = (function () {
             const block = compareBlock();
             // Always there; where it cannot be done (split by image, or not split), off with the reason on hover.
             const compare = toggleBtn("Compare groups", "compare", st.compare && !block, splitOf().level === "cell"
-                ? "Test whether the groups differ, within the " + unitWord() + " (paired: one value per " + unitOne() + " and group)" : "Test whether the groups differ, one value per " + unitOne(),
+                ? "Test whether the groups differ, within the " + units(2, comparedUnit()).replace(/^2 /, "") + " (paired: one value per " + unitOne(comparedUnit()) + " and group)" : "Test whether the groups differ, one value per " + unitOne(comparedUnit()),
                 () => { st.compare = !st.compare; save(); paintBar(); draw(); }, block);
             const flat = st.kind === "heat" || st.kind === "tissue";
             const tissue = st.kind === "tissue";
@@ -835,7 +839,7 @@ window.ScimapDataAbundance = (function () {
                     row("Colors", seg("colors", [{ value: "groups", label: "Group colors" }, { value: "one", label: "One color" }])),
                     st.kind === "heat" ? row("Heatmap colors", seg("heat", [{ value: "values", label: "Values", tip: "One scale for every square" }, { value: "rows", label: "Each row scaled", tip: "Each population against its own mean: shows where it is high or low, whatever its size" }])) : null,
                     st.kind === "heat" ? null : row("Error bars", seg("err", [{ value: "sd", label: "SD" }, { value: "sem", label: "SEM" }, { value: "none", label: "None" }])),
-                    st.kind === "heat" ? null : row("A dot per image", sw("dots")),
+                    st.kind === "heat" ? null : row("A dot per " + unitOne(), sw("dots")),
                     st.compare && !compareBlock() && st.kind !== "heat" ? row("p values on the plot", sw("pvals")) : null,
                     row("Axis label", label.node),
                     row("Figure size, mm", h("span.sm-dva-sizes", null, size("w", "Width in mm"), "×", size("hgt", "Height in mm")))].filter(Boolean)),
@@ -877,7 +881,7 @@ window.ScimapDataAbundance = (function () {
                 { label: "PDF", icon: "download", onSelect: () => picture("pdf") },
                 { label: "SVG", icon: "download", onSelect: () => picture("svg") },
                 { sep: true },
-                { label: "Values, one row per image (CSV)", icon: "fileTable", onSelect: () => file("abundance-values.csv", valuesCsv()) }];
+                { label: "Values, one row per " + unitOne() + " (CSV)", icon: "fileTable", onSelect: () => file("abundance-values.csv", valuesCsv()) }];
             if (st.compare && !compareBlock()) items.push({ label: "Group comparison (CSV)", icon: "fileTable", onSelect: () => file("abundance-comparison.csv", statsCsv()) });
             shared.ws.menu(anchor, items);
         }
@@ -1068,7 +1072,7 @@ window.ScimapDataAbundance = (function () {
                 const gs = cats.map((_, ci) => slot(ci, si));
                 const xs = cats.map((_, ci) => x0(ci, si));
                 const colors = cats.map((_, ci) => colorOf(ci, si));
-                const hover = cats.map((c, ci) => (nS > 1 ? esc(s) + " · " : "") + esc(c) + (gs[ci] && gs[ci].n > 1 ? "<br>" + st.opts.center + " of " + gs[ci].n + " images" : ""));
+                const hover = cats.map((c, ci) => (nS > 1 ? esc(s) + " · " : "") + esc(c) + (gs[ci] && gs[ci].n > 1 ? "<br>" + st.opts.center + " of " + units(gs[ci].n) : ""));
                 gs.forEach((g, ci) => {
                     if (!g || !g.n) return;
                     tops[ci + ":" + si] = Math.max(g.max, kind === "bar" ? (g.center || 0) + errOf(g) : g.max);
@@ -1409,7 +1413,7 @@ window.ScimapDataAbundance = (function () {
             if (t.pop) {
                 const here = (P.count(t.pop, refOf(t.pop), null)[t.image] || {})[""] || null;
                 said = here ? [h("b", null, popLabel(t.pop)), " in " + t.image + ": ", h("b", null, exact(here.pos)), " of " + exact(here.ref) + " " + refName(t.pop) + (here.ref ? " · " + pct((here.pos / here.ref) * 100) + "%" : "") + "."]
-                    : [h("b", null, popLabel(t.pop)), " has no gate in " + t.image + ", so its cells are not coloured there. It has one in " + list(t.images, 4) + "."];
+                    : [h("b", null, popLabel(t.pop)), " has no gate in " + t.image + ", so its cells are not colored there. It has one in " + list(t.images, 4) + "."];
             } else said = ["Colored by " + t.color + "."];
             const line = h("p.sm-dvd-note.sm-dva-tissue-note", null, ...said, h("span.sm-dva-left", null, " Color by lists everything shown in the plots, under Abundance."));
             if (!viewer || !out.classList.contains("is-tissue")) {
@@ -1429,7 +1433,7 @@ window.ScimapDataAbundance = (function () {
                 if ((st.tissue || {}).show) look.show = st.tissue.show;
                 if ((st.tissue || {}).mode === "overlay") scatter.overlay = look; else scatter.overlay_off = look;
                 viewer = { embed: window.ScimapEmbed.create({ notebookId: shared.nbId, dataId: shared.dataId, theme: "light", readOnly: true, outlines: true, inspect: true, dock: true,
-                    scatter, imageToggle: true, extraColors,
+                    scatter, imageToggle: true, countImage: true, extraColors,
                     // The map's own Color by: kept, and said over the map.
                     onColor: (column) => { if ((st.tissue || {}).color === column) return; keep({ color: column, image: tissueNow().image }); drawTissue(true); },
                     onPoints: (points) => keep({ points }), onOpacity: (opacity) => keep({ opacity }), onCmap: (cmap) => keep({ cmap }),
@@ -1564,7 +1568,7 @@ window.ScimapDataAbundance = (function () {
             const by = pops[0].split.level === "image" ? "image" : pops[0].split.level === "none" ? "all images" : pops[0].split.value;
             return h("section.sm-dvd-panel", null,
                 h("header.sm-dvd-panel-head", null, h("h3", null, pops.length + (pops.length === 1 ? " population" : " populations") + " by " + by),
-                    h("span.sm-dvd-panel-sub", null, MEASURES.find((x) => x.value === st.measure).label + (pops[0].split.level === "image" || pops[0].split.level === "none" ? "" : " · " + st.opts.center + " of each group's images") +
+                    h("span.sm-dvd-panel-sub", null, MEASURES.find((x) => x.value === st.measure).label + (pops[0].split.level === "image" || pops[0].split.level === "none" ? "" : " · " + st.opts.center + " of each group's " + unitWord()) +
                         " · blue low, red high" + (rowsScaled ? ", each row against its own mean" : "") + (lettered ? "" : " · hover a square for its value") + " · gray squares have no gate")),
                 plot, summary(pops));
         }
@@ -1587,13 +1591,13 @@ window.ScimapDataAbundance = (function () {
             const many = reads.length > 1;
             const perImage = reads[0].split.level === "image";
             const heads = (many ? ["Population"] : []).concat(perImage ? ["Image", "Cells", "Positive", MEASURES.find((x) => x.value === st.measure).label]
-                : ["Group", "Images", "Cells", "Positive", "Mean", "Median", "SD", "Range"]);
+                : ["Group", unitWord().replace(/^./, (c) => c.toUpperCase()), "Cells", "Positive", "Mean", "Median", "SD", "Range"]);
             const u = unit();
             const rows = reads.flatMap((r) => r.groups.map((g) => h("tr" + (g.n ? "" : ".is-none"), null,
                 many ? h("td.sm-dvd-g", null, r.pop.name) : null,
                 h("td" + (many ? ".sm-dva-gcell" : ".sm-dvd-g"), null, h("span.sm-dvd-sw", { style: { background: g.color } }), h("span", { title: g.name }, g.name)),
                 ...(g.n ? (perImage ? [h("td", { title: exact(g.ref) }, fmt(g.ref)), h("td", { title: exact(g.pos) }, fmt(g.pos)), h("td", null, (u ? pct(g.center) : num(g.center, 0)) + u)]
-                    : [h("td", null, g.n + (g.of && g.of !== g.n ? " of " + g.of : "")), h("td", { title: exact(g.ref) }, fmt(g.ref)), h("td", { title: exact(g.pos) }, fmt(g.pos)),
+                    : [h("td", null, g.n + (g.of && g.of !== g.n && !r.unit ? " of " + g.of : "")), h("td", { title: exact(g.ref) }, fmt(g.ref)), h("td", { title: exact(g.pos) }, fmt(g.pos)),
                         h("td", null, (u ? pct(g.mean) : num(g.mean, 0)) + u), h("td", null, (u ? pct(g.median) : num(g.median, 0)) + u), h("td", null, g.sd === null ? "—" : (u ? pct(g.sd) : num(g.sd, 0))),
                         h("td", null, (u ? pct(g.min) : num(g.min, 0)) + " – " + (u ? pct(g.max) : num(g.max, 0)))])
                     : [h("td.sm-muted", { colSpan: heads.length - (many ? 2 : 1) }, "No gate" + (perImage ? " in this image" : " in these images") + ": not counted")]))));

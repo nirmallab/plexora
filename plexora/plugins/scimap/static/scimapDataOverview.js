@@ -54,14 +54,17 @@ window.ScimapDataOverview = (function () {
             root.innerHTML = "";
             root.append(h("div.sm-dv-loading", null, h("span.sm-spin"), "Reading what the data holds…"));
             // The structure says the columns, layers and embeddings of this data object (a subset has its own).
-            let structure = null;
+            let structure = null, labels = null, roles = ws.view.roles || {}, held = null;
             try {
-                const a = await shared.call("GET", "/api/notebooks/" + encodeURIComponent(shared.nbId) + "/dataview/structure?data=" + encodeURIComponent(dataId));
+                const a = await shared.about(dataId);
                 structure = window.ScimapData.normalize(a.structure, working);
+                labels = a.labels || null;
+                if (a.roles && Object.keys(a.roles).length) roles = a.roles;
+                held = a.image_counts || null;
             } catch (_) {
                 structure = window.ScimapData.fromWorking(working, entry);
             }
-            let counts = main ? working.image_counts || null : null;
+            let counts = held || (main ? working.image_counts || null : null);
             if (!counts && working.image_column) {
                 try {
                     const a = await shared.call("GET", "/api/notebooks/" + encodeURIComponent(shared.nbId) + "/dataview/column?data=" +
@@ -86,7 +89,7 @@ window.ScimapDataOverview = (function () {
             if (images.length > 1) grid.append(imageBars(counts, nCells));
             grid.append(valuesCard(structure, working));
             root.append(grid);
-            root.append(annotations(structure, working));
+            root.append(annotations(structure, working, labels, roles));
             const subs = subsetsCard(nCells);
             if (subs) root.append(subs);
             root.append(resultsCard());
@@ -126,6 +129,8 @@ window.ScimapDataOverview = (function () {
                     list.append(h("button.sm-dvo-more", { type: "button", onclick: () => draw(true) },
                         "Show all " + rows.length + " images"));
                 }
+                // A cohort's hundreds of images scroll in their own box.
+                list.classList.toggle("is-long", Boolean(all) && rows.length > 30);
             };
             draw(false);
             const ns = rows.map((r) => r[1]);
@@ -139,7 +144,11 @@ window.ScimapDataOverview = (function () {
                 .concat((s.layers || []).map((l) => ({ name: l.name, note: l.made_by ? "from " + l.made_by : null })));
             const pos = [];
             if (working.x_column && working.y_column) pos.push(working.x_column + ", " + working.y_column);
-            (s.obsm || []).forEach((m) => pos.push(m.name + (m.made_by ? " (" + m.made_by + ")" : "")));
+            // A step's own table with a row per cell (celltypes_states) is kept in obsm too; it places no cell.
+            const places = (m) => /^(X_|spatial)/.test(m.name);
+            const named = (m) => m.name + (m.made_by ? " (" + m.made_by + ")" : "");
+            (s.obsm || []).filter(places).forEach((m) => pos.push(named(m)));
+            const tables = (s.obsm || []).filter((m) => !places(m)).map(named);
             const unit = working.coordinate_unit || (working.spatial_scale ? "µm" : null);
             return card("Values and positions", null, h("div.sm-dvo-kv", null,
                 h("div.sm-dvo-kv-row", null, h("span.sm-dvo-k", null, "Expression layers"),
@@ -148,15 +157,17 @@ window.ScimapDataOverview = (function () {
                 h("div.sm-dvo-kv-row", null, h("span.sm-dvo-k", null, "Positions and embeddings"),
                     pos.length ? h("span.sm-dvo-chips", null, pos.map((p) => h("span.sm-dvo-chip", null, h("code", null, p))))
                         : h("span.sm-muted", null, "None")),
+                tables.length ? h("div.sm-dvo-kv-row", null, h("span.sm-dvo-k", null, "Tables per cell"),
+                    h("span.sm-dvo-chips", null, tables.map((p) => h("span.sm-dvo-chip", null, h("code", null, p))))) : null,
                 unit ? h("div.sm-dvo-kv-row", null, h("span.sm-dvo-k", null, "Coordinate unit"), h("span", null, unit)) : null,
                 h("div.sm-dvo-kv-row", null, h("span.sm-dvo-k", null, "Shape"),
                     h("span", null, exact(s.obs.n) + " × " + exact(s.var.n) + (s.X.sparse ? " · sparse" : "")))));
         }
 
         /** The label columns, grouped by what made them; each opens to its groups. */
-        function annotations(s, working) {
-            const roles = ws.view.roles || {};
-            const byName = new Map((working.columns || []).map((c) => [c.name, c]));
+        function annotations(s, working, labels, roles) {
+            // This data's own columns; All cells' stand in until the server has said.
+            const byName = labels ? new Map(Object.entries(labels)) : new Map((working.columns || []).map((c) => [c.name, c]));
             const made = new Map((s.obs.columns || []).map((c) => [c.name, c.made_by]));
             const cats = (s.obs.columns || []).filter((c) => (byName.get(c.name) || c).kind === "category" && c.name !== working.image_column);
             const groups = ROLE_GROUPS.map((g) => ({ ...g, cols: cats.filter((c) => roles[c.name] === g.role) }));

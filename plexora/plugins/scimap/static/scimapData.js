@@ -196,6 +196,9 @@ window.ScimapData = (function () {
             setSelection(sel) { shared.selection = sel && sel.count ? sel : null; emit("selection"); paintSelChip(); },
             on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
             show: (tab) => show(tab),
+            /** What the data open here holds (GET dataview/structure): its blocks, and its own label columns with
+             *  their groups, colors and roles -- a subset has columns All cells does not. */
+            about: (id) => call("GET", "/api/notebooks/" + encodeURIComponent(ws.view.notebook.id) + "/dataview/structure?data=" + encodeURIComponent(id || state.dataId)),
             // A tab that cannot be used now is greyed in the bar, with the reason (Abundance before any gate).
             tabDisabled: (value, reason) => tabs.setDisabled(value, reason || null),
         };

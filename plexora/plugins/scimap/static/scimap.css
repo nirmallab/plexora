@@ -10779,6 +10779,7 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-dvo-empty { color: var(--text-muted); font-size: 13px; margin: 0; }
 
 .sm-dvo-bars { display: flex; flex-direction: column; gap: 6px; }
+.sm-dvo-bars.is-long { max-height: 420px; overflow-y: auto; padding-right: 8px; }
 .sm-dvo-bar { align-items: center; display: grid; font-size: 12px; gap: 10px; grid-template-columns: minmax(90px, 180px) minmax(0, 1fr) 56px 40px; }
 .sm-dvo-bar-name { color: var(--sm-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-dvo-bar-track { background: var(--surface-2); border-radius: 3px; height: 8px; overflow: hidden; }
@@ -10871,6 +10872,9 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-dvd-panel-sub { color: var(--text-muted); font-size: 12px; }
 .sm-dvd-plot { min-height: 280px; }
 .sm-dvd-stats-wrap { max-width: 100%; overflow-x: auto; }
+/* Every image of a cohort: the numbers scroll under their own head, the next plot stays near. */
+.sm-dvd-stats-wrap.is-long { max-height: 360px; overflow-y: auto; }
+.sm-dvd-stats-wrap.is-long th { background: var(--surface-1); position: sticky; top: 0; z-index: 1; }
 .sm-dvd-stats { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 6px; width: 100%; }
 .sm-dvd-stats th { color: var(--text-muted); font-weight: 600; padding: 6px 8px; text-align: right; white-space: nowrap; }
 .sm-dvd-stats td { border-top: 1px solid var(--border-subtle); color: var(--text-secondary); padding: 5px 8px; text-align: right; white-space: nowrap; }

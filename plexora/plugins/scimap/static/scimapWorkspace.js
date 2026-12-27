@@ -516,7 +516,7 @@ window.ScimapWorkspace = (function () {
                                 : this.dataPickerStep() ? "The data the selected step works on" : "The data new steps start on" }),
                     h("span.sm-tbar-rule", { "aria-hidden": "true" }),
                     tbtn("View data", "fileTable", (e) => this.openDataView(e.currentTarget), { disabled: !ready, guide: "tool:dataview",
-                        tip: "Look through the data's tables" }),
+                        tip: "See what is in the data. Nothing here changes it" }),
                     tbtn("ROIs", "map", (e) => (window.ScimapRegionSheet && window.ScimapRegionSheet.current
                         ? window.ScimapRegionSheet.current.close() : window.ScimapRegions.menu(this, e.currentTarget)), { disabled: !ready, guide: "tool:regions",
                         tip: "Draw, import or choose the ROIs that label cells" }),

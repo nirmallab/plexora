@@ -1401,7 +1401,7 @@ def read_record(path) -> dict:
     """`uns["plexora_analysis"]` of a file, `{}` when it has none."""
     from scimappro._store import openTable
 
-    table = openTable(str(path), path="")
+    table = openTable(str(path), path="", writable=False)
     try:
         for key in RECORD_KEYS:
             if table.hasUns(key):

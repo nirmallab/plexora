@@ -140,6 +140,9 @@ def test_a_groups_filter_and_the_cap(work):
     assert set(capped["left_out"]) == {f"k{i}" for i in range(6)}
     assert "6 left out" in capped["note"]
     assert capped["n_shown"] == sum(g["n"] for g in capped["features"][0]["groups"])
+    # Side by side (violin, box) there is room for every one.
+    side = dataview.distribution(DOC, features=["CD3"], group_by="cluster", side=True)
+    assert len(side["features"][0]["groups"]) == 30 and not side["left_out"]
 
 
 def test_rows_narrow_the_cells_and_the_selection_splits_them(work):
@@ -151,7 +154,11 @@ def test_rows_narrow_the_cells_and_the_selection_splits_them(work):
     assert [(g["name"], g["n"]) for g in alone] == [("Selected", 300)]
     split = dataview.distribution(DOC, features=["CD3"], rows=rows, group_by=dataview.SELECTION)
     groups = split["features"][0]["groups"]
-    assert [(g["name"], g["n"]) for g in groups] == [("Selected", 300), ("Other cells", N - 300)]
+    # The selection is of one image: beside the other cells of that image, not of every image.
+    assert [(g["name"], g["n"]) for g in groups] == [("Selected", 300), ("Other cells", N // 2 - 300)]
+    assert "the rest of img1" in split["note"]
+    both = dataview.distribution(DOC, features=["CD3"], rows=[0, 1, N - 1], group_by=dataview.SELECTION)
+    assert [g["n"] for g in both["features"][0]["groups"]] == [3, N - 3]
     with pytest.raises(RunError):
         dataview.distribution(DOC, features=["CD3"], group_by=dataview.SELECTION)
     with pytest.raises(RunError):
@@ -185,8 +192,33 @@ def test_nothing_is_written(work):
     dataview.features(DOC)
     dataview.distribution(DOC, features=["CD3", "area"], group_by="phenotype", layer="raw")
     dataview.distribution(DOC, features=["CD20"], rows=[1, 2, 3], group_by=dataview.SELECTION)
+    dataview.column(DOC, None, "phenotype")
+    dataview.column(DOC, None, "area")
     assert _stamp(work["path"]) == before
     assert sorted(os.listdir(os.path.dirname(work["path"]))) == ["work.h5ad"]
+
+
+def test_a_violin_covers_the_values_its_group_has():
+    """72 cells between 5.47 and 5.56 beside a group reaching 8.6 drew a spike over the whole axis."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    source = (Path(dataview.__file__).resolve().parents[1] / "static" / "scimapDataDist.js").read_text(encoding="utf-8")
+    done = subprocess.run(["node", "-"], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          input="const window = globalThis; window.ScimapDom = { h() {}, icon() {}, n: String };\n" + source + """
+        const centres = [0, 1, 2, 3, 4, 5], V = window.ScimapDataDist.violinShape;
+        const tight = V({ min: 0.9, max: 1.4, density: [0, 2, 0, 0, 0, 0] }, centres, 3, 0.4);
+        const wide = V({ min: 0, max: 5, density: null, hist: [1, 2, 4, 2, 1, 1] }, centres, 0, 0.4);
+        console.log(JSON.stringify({ tight, wide }));""")
+    assert done.returncode == 0, done.stderr
+    got = json.loads(done.stdout)
+    assert got["tight"]["y"] == [0, 1, 2, 2, 1, 0], "a bin past its values at each end, to close the shape"
+    assert max(got["tight"]["x"]) == pytest.approx(3.4) and min(got["tight"]["x"]) == pytest.approx(2.6)
+    assert len(got["wide"]["y"]) == 12 and max(got["wide"]["x"]) == pytest.approx(0.4)
 
 
 def test_a_million_cells_answer_quickly(tmp_path, monkeypatch):

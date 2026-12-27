@@ -1385,7 +1385,8 @@ def dataview_distribution(notebook_id):
         bins = 60
     return _ok(distribution=dataview.distribution(
         store.load(notebook_id), body.get("data") or None, features=features, layer=body.get("layer") or None,
-        group_by=body.get("group_by") or None, groups=groups, rows=rows, bins=bins))
+        group_by=body.get("group_by") or None, groups=groups, rows=rows, bins=bins,
+        side=bool(body.get("side"))))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/dataview/abundance/cells", methods=["GET"])

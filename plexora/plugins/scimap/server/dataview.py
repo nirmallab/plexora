@@ -99,6 +99,22 @@ def _made_by_prefix(made, block, name):
     return best[1] if best else None
 
 
+#: The most groups of a label column whose names the Overview draws in its strip.
+STRIP = 24
+
+
+def _roles(document, work) -> dict:
+    """`{column: role}` on this data (`tools.column_roles`), `{}` when it cannot be told."""
+    from plexora.plugins.scimap.server import tools
+
+    try:
+        # Under the file's lock: finding regions already in the file may open it.
+        with _read(work["path"]):
+            return dict(tools.column_roles(document, work))
+    except Exception:  # noqa: BLE001 -- a role is a hint for the page, never a reason to refuse
+        return {}
+
+
 def structure(document, data_id=None) -> dict:
     work = _work(document, data_id)
     sm = _sm()
@@ -127,7 +143,14 @@ def structure(document, data_id=None) -> dict:
     # uns as a tree keyed by name, the way the sheet walks it.
     if isinstance(found.get("uns"), list):
         found["uns"] = {"children": {str(e.get("key")): e for e in found["uns"] if isinstance(e, dict)}}
-    return {"data_id": data_id or "main", "name": work.get("data_name") or "All cells", "structure": found}
+    return {"data_id": data_id or "main", "name": work.get("data_name") or "All cells", "structure": found,
+            "roles": _roles(document, work), "image_counts": work.get("image_counts") or None,
+            # This data's own label columns: a subset has columns All cells does not (its cell types).
+            "labels": {c["name"]: {"kind": "category", "n": int(c.get("n") or len(c.get("categories") or [])),
+                                   "categories": [str(v) for v in (c.get("categories") or [])[:STRIP]],
+                                   "colors": {str(v): (c.get("colors") or {}).get(v) for v in (c.get("categories") or [])
+                                              if (c.get("colors") or {}).get(v)}}
+                       for c in work.get("columns") or [] if c.get("kind") == "category"}}
 
 
 def window(document, data_id, block, *, start=0, stop=100, columns=None, search=None, sort=None,
@@ -158,7 +181,9 @@ def column(document, data_id, name) -> dict:
 
     work = _work(document, data_id)
     with _read(work["path"]):
-        table = openTable(str(work["path"]), path="")
+        # Read only: opened to write, a look at a column moved the file's time on, and everything read since
+        # (Abundance's counts, the maps) was read again.
+        table = openTable(str(work["path"]), path="", writable=False)
         try:
             if not table.hasObs(name):
                 raise RunError("invalid_input", f"The data has no column {name}.")
@@ -189,7 +214,10 @@ def column(document, data_id, name) -> dict:
 
 #: The most features and groups one request draws: more is unreadable on a page.
 MAX_FEATURES = 8
+#: Curves over each other: past this many none can be told apart.
 MAX_GROUPS = 24
+#: Boxes and violins stand side by side: every image of a large cohort, so the odd one is never the one left out.
+MAX_SIDE = 400
 #: The group-by value that splits the cells into the temporary selection and the rest.
 SELECTION = "__selection__"
 #: The histogram range: the middle 99% of values, so one bright cell does not
@@ -201,6 +229,8 @@ CLIP = (0.5, 99.5)
 KDE_MAX = 50_000
 KDE_BUDGET = 400_000
 KDE_MIN = 10_000
+#: ... and with more groups than curves are drawn for (one violin an image).
+KDE_MIN_SIDE = 1_000
 
 
 def _round(x):
@@ -231,23 +261,16 @@ def _feature_kinds(work) -> tuple[list, list]:
 def features(document, data_id=None) -> dict:
     """What the Distributions tab can draw for one data object, from the work
     record alone (no array is read)."""
-    from plexora.plugins.scimap.server import tools
-
     work = _work(document, data_id)
     markers, numbers = _feature_kinds(work)
-    try:
-        # Under the file's lock: finding regions already in the file may open it.
-        with _read(work["path"]):
-            roles = tools.column_roles(document, work)
-    except Exception:  # noqa: BLE001 -- a role is a hint for the picker, never a reason to refuse
-        roles = {}
+    roles = _roles(document, work)
     image_column = work.get("image_column") or "imageid"
     roles[image_column] = "image"
     categories = [{"name": c["name"], "n": int(c.get("n") or len(c.get("categories") or [])),
                    "role": roles.get(c["name"])}
                   for c in work.get("columns") or [] if c.get("kind") == "category"]
     return {"data_id": data_id or "main", "markers": markers, "numbers": numbers, "categories": categories,
-            "layers": _layers(work), "default_layer": "X", "n_cells": int(work.get("n_cells") or 0)}
+            "layers": _layers(work), "default_layer": "X", "x_logged": bool(work.get("x_logged")), "n_cells": int(work.get("n_cells") or 0)}
 
 
 def _values(work, name, kind, layer):
@@ -325,7 +348,30 @@ def _rows(rows, n):
     return np.unique(picked)
 
 
-def _groups(work, group_by, groups, rows, n):
+def _same_images(work, rows, n):
+    """`(kept rows, image names)`: every cell of the images the selected `rows` are in. The rest of the tissue a
+    selection was drawn on, not the other images: those differ in staining before they differ in biology."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import embedding
+
+    if not rows.size or not any(c.get("name") == (work.get("image_column") or "imageid") for c in work.get("columns") or []):
+        return np.arange(n), []
+    try:
+        names, codes = embedding.image_codes(work)
+    except (KeyError, OSError, ValueError):
+        return np.arange(n), []
+    if codes.size != n:
+        return np.arange(n), []
+    held = np.unique(codes[rows])
+    held = held[held != embedding.MISSING]
+    if not held.size:
+        return np.arange(n), []
+    kept = np.union1d(np.flatnonzero(np.isin(codes, held)), rows)
+    return kept, ([str(names[int(k)]) for k in held] if len(names) > 1 else [])
+
+
+def _groups(work, group_by, groups, rows, n, most=MAX_GROUPS):
     """`(names, colors, code per kept cell, kept rows, left_out, unassigned)`.
     Codes index `names`; kept rows are those in a shown group."""
     import numpy as np
@@ -335,9 +381,8 @@ def _groups(work, group_by, groups, rows, n):
     if group_by == SELECTION:
         if rows is None:
             raise RunError("invalid_input", "Select some cells on the Spatial tab first.")
-        code = np.ones(n, dtype=np.int64)
-        code[rows] = 0
-        return ["Selected", "Other cells"], [None, None], code, np.arange(n), [], 0
+        kept, _ = _same_images(work, rows, n)
+        return ["Selected", "Other cells"], [None, None], (~np.isin(kept, rows)).astype(np.int64), kept, [], 0
     kept = rows if rows is not None else np.arange(n)
     if not group_by:
         return ["Selected" if rows is not None else "All cells"], [None], np.zeros(kept.size, np.int64), kept, [], 0
@@ -360,10 +405,10 @@ def _groups(work, group_by, groups, rows, n):
             raise RunError("invalid_input", f"None of those groups are in {group_by}.")
     shown = np.flatnonzero(wanted & (counts > 0))
     left_out = []
-    if shown.size > MAX_GROUPS:
+    if shown.size > most:
         by_size = shown[np.argsort(-counts[shown], kind="stable")]
-        left_out = [cats[i] for i in by_size[MAX_GROUPS:]]
-        shown = np.sort(by_size[:MAX_GROUPS])
+        left_out = [cats[i] for i in by_size[most:]]
+        shown = np.sort(by_size[:most])
     # Old code -> place among the shown groups, -1 for every cell not drawn.
     remap = np.full(len(cats) + 1, -1, dtype=np.int64)
     remap[shown] = np.arange(shown.size)
@@ -374,9 +419,10 @@ def _groups(work, group_by, groups, rows, n):
 
 
 def distribution(document, data_id=None, features=(), layer=None, group_by=None, groups=None, rows=None,
-                 bins=60) -> dict:
+                 bins=60, side=False) -> dict:
     """Histograms, density and box-plot numbers of up to 8 markers or numeric
-    columns, over the same bins for every group so groups compare by eye."""
+    columns, over the same bins for every group so groups compare by eye.
+    `side`: for boxes or violins, which stand side by side (`MAX_SIDE` groups, not `MAX_GROUPS`)."""
     import numpy as np
 
     work = _work(document, data_id)
@@ -398,7 +444,9 @@ def distribution(document, data_id=None, features=(), layer=None, group_by=None,
 
     with _read(work["path"]):
         picked = _rows(rows, n)
-        labels, colors, codes, kept, left_out, unassigned = _groups(work, group_by, groups, picked, n)
+        labels, colors, codes, kept, left_out, unassigned = _groups(work, group_by, groups, picked, n,
+                                                                  MAX_SIDE if side else MAX_GROUPS)
+        same = _same_images(work, picked, n)[1] if group_by == SELECTION else []
         columns = [(f, "marker" if f in markers else "obs") for f in names]
         values = {f: _values(work, f, kind, layer) for f, kind in columns}
 
@@ -407,7 +455,8 @@ def distribution(document, data_id=None, features=(), layer=None, group_by=None,
     rows_sorted = kept[order]
     sizes = np.bincount(codes, minlength=len(labels))
     bounds = np.concatenate([[0], np.cumsum(sizes)])
-    cap = max(KDE_MIN, min(KDE_MAX, KDE_BUDGET // max(1, len(labels))))
+    least = KDE_MIN if len(labels) <= MAX_GROUPS else KDE_MIN_SIDE
+    cap = max(least, min(KDE_MAX, KDE_BUDGET // max(1, len(labels))))
 
     out = []
     for name, kind in columns:
@@ -439,7 +488,9 @@ def distribution(document, data_id=None, features=(), layer=None, group_by=None,
                     "clip_percentiles": list(CLIP), "groups": described})
     note = None
     if left_out:
-        note = f"Showing the {MAX_GROUPS} largest groups; {len(left_out)} left out."
+        note = f"Showing the {len(labels)} largest groups; {len(left_out)} left out."
+    if same:
+        note = "Other cells are the rest of " + (same[0] if len(same) == 1 else f"the same {len(same)} images") + "."
     return {"data_id": data_id or "main", "features": out,
             "group_by": group_by or None, "left_out": left_out, "note": note, "unassigned": unassigned,
             "n_cells": n, "n_shown": int(kept.size)}
