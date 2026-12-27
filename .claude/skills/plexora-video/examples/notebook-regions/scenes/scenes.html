@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<!-- The motion-graphics scenes of "Compare two regions" (the notebook series).
+       ?part=intro    a real tumor: Pan-CK, SMA, and the two outlines (a01-a03)
+       ?part=trap     what a region was drawn by is in it; shares add to 100 (d01)
+       ?part=light    one CD8 T cell between tumor cells, and whose Pan-CK is in its outline (f03)
+       ?part=claim    what may be said (h01 h02)
+       ?part=end      the closing lines, then the logo card (z01)
+     Everything is a pure function of time: window.renderScene(t) draws the canvas and sets every style. The tissue, the
+     outlines, the cells and the shares are real (make_assets.py). -->
+<html lang="en"><head><meta charset="utf-8"><title>scenes</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #050607;
+    font-family: -apple-system, system-ui, "Segoe UI", sans-serif; color: #eef1f4; }
+  canvas#cv { position: absolute; left: 0; top: 0; }
+  #stage { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .w { display: inline-block; overflow: hidden; padding: 0 0.02em 0.1em; vertical-align: top; }
+  .w > span { display: inline-block; }
+  .ttl { width: 1920px; text-align: center; }
+  .ttl .lab { display: inline-flex; align-items: center; gap: 20px; font-size: 24px; font-weight: 600;
+    letter-spacing: 0.36em; text-transform: uppercase; color: #e9c25a; }
+  .ttl .lab span { margin-right: -0.36em; }
+  .ttl .lab i { display: block; width: 0; height: 1.5px; background: rgba(233,194,90,0.85); }
+  .ttl .main { margin-top: 26px; font-size: 112px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.05; }
+  .pic { overflow: hidden; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+  .pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; will-change: transform, opacity; }
+  .name { font-size: 32px; font-weight: 400; color: #eef1f4; white-space: nowrap; }
+  .sub { font-size: 24px; font-weight: 400; color: #9aa4ae; white-space: nowrap; }
+  .gold { color: #e9c25a; }
+  .tag { font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 8px; white-space: nowrap; }
+  .tag.keep { color: #7fe0a6; background: rgba(46,160,100,0.18); box-shadow: inset 0 0 0 1.5px rgba(127,224,166,0.55); }
+  .tag.out { color: #ff9a80; background: rgba(232,93,63,0.18); box-shadow: inset 0 0 0 1.5px rgba(255,154,128,0.55); }
+  .head { font-size: 46px; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; }
+  .big { font-size: 132px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mk { font-size: 24px; font-weight: 500; color: #dfe5ec; white-space: nowrap; }
+  .chip { font-size: 26px; font-weight: 500; padding: 9px 18px; border-radius: 9px; white-space: nowrap; color: #eef1f4;
+    background: rgba(255,255,255,0.09); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.22); }
+  .chip.on { color: #ffd9d9; background: rgba(255,60,60,0.20); box-shadow: inset 0 0 0 1.5px rgba(255,110,110,0.6); }
+  .chip.off { color: #8a939d; background: rgba(255,255,255,0.04); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.12); }
+  .call { font-size: 60px; font-weight: 300; letter-spacing: -0.015em; white-space: nowrap; }
+  .num { font-size: 92px; font-weight: 300; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .paper { width: 680px; padding: 22px 26px; border-radius: 12px; background: rgba(17,20,25,0.94); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .paper b { display: block; font-size: 27px; font-weight: 400; line-height: 1.32; color: #eef1f4; }
+  .paper i { display: block; margin-top: 10px; font-style: normal; font-size: 22px; color: #9aa4ae; }
+  .setc { width: 500px; height: 500px; padding: 36px 40px; box-sizing: border-box; border-radius: 14px; background: rgba(17,20,25,0.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }
+  .setc h3 { margin: 0 0 28px; font-size: 46px; font-weight: 300; letter-spacing: -0.01em; }
+  .setc p { margin: 0 0 20px; font-size: 28px; line-height: 1.25; color: #dfe5ec; }
+  .setc p span { display: block; margin-top: 4px; font-size: 23px; color: #9aa4ae; }
+  #endc { width: 1920px; display: flex; flex-direction: column; align-items: center; }
+  #endc .lg { display: flex; align-items: center; gap: 34px; }
+  #endc .lg img { width: 150px; height: auto; }
+  #endc .lg .wm { font-size: 124px; font-weight: 300; letter-spacing: -0.02em; }
+  #endc .rule { width: 0; height: 1.5px; background: rgba(233,194,90,0.85); margin: 44px 0 40px; }
+  #endc .tagl { font-size: 50px; font-weight: 300; color: #dfe5ec; }
+  .line2 { width: 1920px; text-align: center; font-size: 62px; font-weight: 300; letter-spacing: -0.015em; }
+  .bar { width: 560px; height: 14px; border-radius: 7px; background: rgba(255,255,255,0.10); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; border-radius: 7px; }
+  .pct { font-size: 32px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cl { font-size: 26px; font-weight: 600; color: #fff; text-shadow: 0 0 5px #050607, 0 0 5px #050607, 0 0 3px #050607; font-variant-numeric: tabular-nums; }
+  .pt { font-size: 34px; font-weight: 300; color: #dfe5ec; white-space: nowrap; }
+</style></head>
+<body>
+<canvas id="cv" width="1920" height="1080"></canvas>
+<div id="stage"></div>
+<script src="../scenes-assets/data.js"></script>
+<script>
+"use strict";
+const A = "../scenes-assets/";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
+const stage = document.getElementById("stage");
+const add = (el) => { el.classList.add("abs"); stage.appendChild(el); return el; };
+// the canvas draws at the page's device scale, so a DSF 3 render is as sharp as the text
+const cv = document.getElementById("cv"), DPR = window.devicePixelRatio || 1;
+cv.width = 1920 * DPR; cv.height = 1080 * DPR; cv.style.width = "1920px"; cv.style.height = "1080px";
+const cx = cv.getContext("2d"); cx.scale(DPR, DPR);
+const cl = (x) => Math.max(0, Math.min(1, x));
+const L = (a, b, e) => a + (b - a) * e;
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - 3 * t) + 3 * b * t * (2 - 3 * t) + 3 * t * t;
+  return (x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) { const g = d(x1, x2, t); if (Math.abs(g) < 1e-6) break; t -= (f(x1, x2, t) - x) / g; }
+    return f(y1, y2, cl(t));
+  };
+}
+const DEC = bezier(0.22, 1, 0.36, 1), ACC = bezier(0.4, 0, 1, 1), MOV = bezier(0.65, 0, 0.35, 1);
+const dec = (t, t0, d = 0.5) => DEC(cl((t - t0) / d));
+const acc = (t, t0, d = 0.3) => ACC(cl((t - t0) / d));
+const mov = (t, t0, d = 0.8) => MOV(cl((t - t0) / d));
+function put(el, x, y, { o = 1, ax = 0.5, ay = 0.5, s = 1 } = {}) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.transform = `translate(${x - w * ax}px, ${y - h * ay}px) scale(${s})`;
+  el.style.opacity = String(cl(o));
+}
+const words = (html) => html.split(" ").map((w) => `<span class="w"><span>${w}</span></span>`).join(" ");
+function rise(el, t, t0, out = Infinity) {
+  [...el.querySelectorAll(".w > span")].forEach((w, i) => {
+    const e = dec(t, t0 + i * 0.06, 0.5), x = acc(t, out + i * 0.03, 0.3);
+    w.style.transform = `translateY(${(1 - e) * 105 - x * 60}%)`;
+    w.style.opacity = String(Math.min(1, e * 1.4) * (1 - x));
+  });
+}
+const lbl = (cls, html) => add($(`<div class="${cls}">${html}</div>`));
+const pic = (w, h, ...srcs) => add($(`<div class="pic" style="width:${w}px;height:${h}px">${srcs.map((s) => `<img src="${A}${s}.png">`).join("")}</div>`));
+const zoom = (el, k, i = 0) => { el.querySelectorAll("img")[i].style.transform = `scale(${k})`; };
+const T = {};
+const part = new URLSearchParams(location.search).get("part") || "intro";
+const D = window.DATA;
+
+// a canvas over the pictures (the page's own is under them)
+function over() {
+  const c = document.createElement("canvas"); c.className = "abs"; c.width = 1920 * DPR; c.height = 1080 * DPR;
+  c.style.width = "1920px"; c.style.height = "1080px"; stage.appendChild(c); const g = c.getContext("2d"); g.scale(DPR, DPR); return g;
+}
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, e) => { const p = hex(a), q = hex(b); return `#${p.map((v, i) => Math.round(L(v, q[i], e)).toString(16).padStart(2, "0")).join("")}`; };
+const line = (g, x1, y1, x2, y2, col, w, a = 1) => { if (a <= 0) return; g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.globalAlpha = 1; };
+const circle = (g, x, y, r, { fill, stroke, w = 2, a = 1 } = {}) => { if (a <= 0) return; g.globalAlpha = a; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = w; g.stroke(); } g.globalAlpha = 1; };
+const GOLD = "#e9c25a", GREY = "#9aa4ae", RED = "#ff7a66", BLUE = "#6fb0ff";
+// ================================ opening ===================================
+// Narration a01-a03 at V (the take's own `voice`). The tissue is on the left; what is said of it is on the right.
+const V = [3.0, 11.9, 22.8], END = 30.4;
+const BOX = { x: 90, y: 90, s: 900 }, RX = 1090;
+const INK = { nuclei: "#6f93ff", panck: "#ff8f29", sma: "#40d973", cd8: "#ff4b52", Tumor: "#ffd92f", Stroma: "#22d3ee" };
+const swatch = (c) => `<span style="display:inline-block;width:22px;height:22px;border-radius:11px;background:${c};margin-right:20px;vertical-align:-2px"></span>`;
+const key = (c, a, b) => ({ a: lbl("call", swatch(c) + a), b: lbl("name", b) });
+const show_ = (t, out) => (a, b, d = 0.5) => dec(t, a, d) * (1 - acc(t, b, 0.35)) * out;
+const pictures = async (names) => { T.im = {}; for (const n of names) { T.im[n] = new Image(); T.im[n].src = `${A}${n}.png`; await T.im[n].decode(); } };
+const say = (q, y, o, o2 = o) => { put(q.a, RX, y, { ax: 0, o }); put(q.b, RX + 42, y + 64, { ax: 0, o: o2 }); };
+// the tissue: each stain's own picture, added as light. ink {name: alpha}; after(P, scale) draws over it, P a point of the image on the page
+function tissue(g, seen, ink, side, cam, after) {
+  if (seen <= 0) return;
+  const s = BOX.s / side * cam.z, P = (x, y) => [BOX.x + BOX.s / 2 + (x - cam.x) * s, BOX.y + BOX.s / 2 + (y - cam.y) * s];
+  g.save(); g.beginPath(); g.roundRect(BOX.x, BOX.y, BOX.s, BOX.s, 14); g.clip(); g.globalAlpha = seen; g.fillStyle = "#000"; g.fillRect(BOX.x, BOX.y, BOX.s, BOX.s);
+  g.globalCompositeOperation = "lighter"; const [x0, y0] = P(0, 0);
+  for (const n in ink) if (ink[n] > 0) { g.globalAlpha = seen * ink[n]; g.drawImage(T.im[n], x0, y0, side * s, side * s); }
+  g.globalCompositeOperation = "source-over"; if (after) after(P, s); g.restore();
+}
+// a ring, drawn round to `e` of its length, then filled a little
+function ring(g, P, r, col, { e = 1, w = 5, fill = 0, a = 1 } = {}) {
+  if (e <= 0 || a <= 0) return; const pts = []; for (let k = 0; k < r.length; k += 2) pts.push(P(r[k], r[k + 1])); pts.push(pts[0]);
+  let len = 0; for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+  g.beginPath(); pts.forEach((p, k) => (k ? g.lineTo(...p) : g.moveTo(...p)));
+  if (fill > 0) { g.globalAlpha = a * fill; g.fillStyle = col; g.fill(); }
+  g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.lineJoin = "round"; g.lineCap = "butt"; g.setLineDash(e < 1 ? [len * e, len] : []); g.stroke(); g.setLineDash([]);
+}
+const outlines = (g, kind, e, fill, a = 1) => (P) => D.rois.filter((r) => r[0] === kind).forEach((r) => ring(g, P, r[1], INK[kind], { e, fill, a }));
+function buildIntro() {
+  T.ttl = add($(`<div class="ttl"><div class="lab"><i></i><span>Plexora · Single-cell analysis</span><i></i></div><div class="main">${words("Compare two regions")}</div></div>`));
+  T.g = over();
+  T.q = [lbl("call", "Who gets into the tumor?"), lbl("call", "Who stays around it?")];
+  T.k = [key(INK.panck, "Pan-CK", "Marks the tumor cells"), key(INK.sma, "SMA", "Marks the stroma, the tissue in between")];
+  T.r = [key(INK.Tumor, "Tumor", "Outlined by eye"), key(INK.Stroma, "Stroma", "Outlined by eye")]; T.c = lbl("call gold", "Who's inside each one?");
+  return pictures(["nuclei", "panck", "sma"]);
+}
+function intro(t) {
+  const g = T.g, out = 1 - acc(t, END, 0.5), go = acc(t, 2.6, 0.5), show = show_(t, out); cx.clearRect(0, 0, 1920, 1080); g.clearRect(0, 0, 1920, 1080);
+  T.ttl.querySelectorAll(".lab i").forEach((i) => { i.style.width = `${56 * dec(t, 0.15, 0.5)}px`; });
+  T.ttl.querySelector(".lab").style.opacity = String(dec(t, 0.2, 0.4) * (1 - go)); rise(T.ttl, t, 0.3, 2.5); put(T.ttl, 960, 510);
+  const ck = mov(t, V[1] + IT.ck, 1.0), sm = mov(t, V[1] + IT.sm, 1.0), e1 = mov(t, V[2] + IT.t, 1.6), e2 = mov(t, V[2] + IT.s, 1.6), dim = 1 - 0.35 * mov(t, V[2] + IT.t, 1.0);
+  tissue(g, dec(t, 2.9, 1.2) * out, { nuclei: L(0.9, 0.7, ck) * dim, panck: 0.95 * ck * dim, sma: 0.95 * sm * dim }, D.side, { x: D.side / 2, y: D.side / 2, z: 1 + 0.03 * cl(t / 36) }, (P) => {
+    outlines(g, "Tumor", e1, 0.16 * mov(t, V[2] + IT.t + 1.0, 0.8))(P); outlines(g, "Stroma", e2, 0.16 * mov(t, V[2] + IT.s + 1.0, 0.8))(P); });
+  T.q.forEach((q, i) => put(q, RX, 480 + i * 100, { ax: 0, o: show(V[0] + IT.q[i], V[1] - 0.3) }));
+  T.k.forEach((q, i) => { const a = V[1] + [IT.ck, IT.sm][i]; say(q, 420 + i * 190, show(a, V[2] - 0.3), show(a + 1.2, V[2] - 0.3)); });
+  T.r.forEach((q, i) => say(q, 330 + i * 190, show(V[2] + [IT.t, IT.s][i], END))); put(T.c, RX, 740, { ax: 0, o: show(V[2] + IT.c, END) });
+}
+// when each thing is said, in seconds after its line starts
+const IT = { q: [6.2, 7.4], ck: 1.9, sm: 5.4, t: 1.7, s: 3.0, c: 4.4 };
+// ================================ the trap ===================================
+// Narration d01 at 0.5
+const TT = { full: 5.4, not: 7.5, put: 9.0, bars: 13.0, ck: 16.2, rest: 19.6, low: 21.5 }, TE = 23.4;
+function buildTrap() {
+  T.g = over(); T.m = [lbl("call", swatch(INK.Tumor) + "Drawn around tumor cells"), lbl("call", swatch(INK.panck) + "Full of tumor cells"), lbl("call gold", "Not a result"), lbl("name", "Whatever you draw a region by, you'll find in it")];
+  T.b = [["Tumor", 91.5], ["Stroma", 1.5]].map(([n, v]) => ({ n: lbl("call", n), v, c: lbl("call", `${Math.round(v)}%`) }));
+  T.h = lbl("head", "What each region holds"); T.l = [lbl("name", swatch("#5B8FD6") + "Tumor cells"), lbl("name", swatch("#d9b45a") + "Everyone else")]; T.w = lbl("call gold", "Every other type looks low");
+  return pictures(["nuclei", "panck", "sma"]);
+}
+function trap(t) {
+  const g = T.g, out = 1 - acc(t, TE, 0.4), show = show_(t, out), sw = TT.bars - 0.5; cx.clearRect(0, 0, 1920, 1080); g.clearRect(0, 0, 1920, 1080);
+  tissue(g, dec(t, 0, 0.6) * (1 - acc(t, sw, 0.4)), { nuclei: 0.5, panck: L(0.6, 1, mov(t, TT.full - 0.5, 0.8)), sma: 0.35 }, D.side, { x: 1180, y: 760, z: L(1.35, 1.5, mov(t, 0, 14)) }, (P) => outlines(g, "Tumor", mov(t, 1.0, 1.8), 0.08)(P));
+  put(T.m[0], RX, 380, { ax: 0, o: show(2.6, sw) }); put(T.m[1], RX, 490, { ax: 0, o: show(TT.full, sw) }); put(T.m[2], RX, 660, { ax: 0, o: show(TT.not, sw) }); put(T.m[3], RX, 730, { ax: 0, o: show(TT.put, sw) });
+  const o = show(TT.bars, TE), X0 = 460, W = 1160; put(T.h, X0, 250, { ax: 0, o });
+  T.b.forEach((b, i) => {
+    const y = 390 + i * 230, k = mov(t, TT.bars + 0.3 + i * 0.3, 1.0), w = W * k * b.v / 100; put(b.n, X0 - 40, y + 55, { ax: 1, o });
+    g.globalAlpha = o; g.fillStyle = "#5B8FD6"; g.fillRect(X0, y, w, 110); g.fillStyle = "#d9b45a"; g.fillRect(X0 + w, y, (W * k - w), 110); g.globalAlpha = 1;
+    if (i) put(b.c, X0, y, { o: 0 }); else { put(b.c, X0 + w / 2, y + 55, { o: show(TT.ck, TE) }); const r = show(TT.rest, TE); line(g, X0 + w, y + 126, X0 + W, y + 126, "#d9b45a", 5, r); }
+  });
+  T.l.forEach((q, i) => put(q, X0 + i * 330, 860, { ax: 0, o: show(TT.bars + 0.6, TE) })); put(T.w, X0 + W, 860, { ax: 1, o: show(TT.low, TE) }); T.w.style.fontSize = "46px";
+}
+// ================================ whose light is it ===================================
+// Narration f03 at 0.5
+const LT = { ck: 2.9, pack: 4.8, light: 7.9, not: 10.5 }, LE = 13.9;
+function buildLight() {
+  T.g = over(); T.k = [key(INK.cd8, "A CD8 T cell", "Inside the tumor"), key(INK.panck, "Pan-CK", "Made by the tumor cells around it")]; T.w = [lbl("call gold", "Their light lands in its outline"), lbl("name", "The T cell didn't change")];
+  return pictures(["c_nuclei", "c_panck", "c_cd8"]);
+}
+function light(t) {
+  const g = T.g, out = 1 - acc(t, LE, 0.4), show = show_(t, out), C = D.cell, ck = mov(t, LT.ck, 1.0), pk = mov(t, LT.pack, 0.8), lt = mov(t, LT.light, 0.8); cx.clearRect(0, 0, 1920, 1080); g.clearRect(0, 0, 1920, 1080);
+  tissue(g, dec(t, 0, 0.6) * out, { c_nuclei: 0.75, c_cd8: L(1, 0.75, lt), c_panck: ck }, C.side, { x: C.side / 2, y: C.side / 2, z: L(1.05, 1.7, mov(t, LT.pack - 0.6, 2.6)) }, (P, s) => {
+    C.rings.forEach((r, i) => { if (i !== C.i && r[1] === "Epithelial") ring(g, P, r[0], "#ffc48a", { w: 2.5, a: 0.75 * pk }); }); ring(g, P, C.rings[C.i][0], "#ffffff", { e: mov(t, 1.0, 1.0), w: L(5, 8, lt) }); });
+  say(T.k[0], 330, show(1.0, LE)); say(T.k[1], 520, show(LT.ck, LE), show(LT.pack, LE)); T.w.forEach((q, i) => put(q, RX, 730 + i * 74, { ax: 0, o: show([LT.light, LT.not][i], LE) }));
+}
+// ================================ what may be said ===================================
+// Narration h01 h02 at 0.5 and H2; the times are when each line, and its answer, is said
+const CT = [[1.8, 6.7], [10.1, 12.8], [15.1, 18.3], [21.2, 24.1]], CO = 26.6;
+function buildClaim() {
+  const say = (a, tag, cls) => ({ a: lbl("call", a), b: lbl("tag " + cls, tag) });
+  T.s = [say("Tregs and CD4 T cells: a smaller part of the mix in the tumor.", "Yes. Across 32 patients", "keep"), say("The tumor region is full of tumor cells.", "True, but we drew it that way", "out"),
+    say("CD8 T cells get in just as easily.", "We can't say that. We just don't see a difference", "out"), say("T cells turn on Pan-CK in the tumor.", "No. It's the light from next door", "out")];
+  T.s.forEach((q) => { q.a.style.fontSize = "50px"; });
+}
+function claim(t) {
+  cx.clearRect(0, 0, 1920, 1080); const out = 1 - acc(t, CO, 0.4);
+  T.s.forEach((q, i) => { const y = 220 + i * 190; put(q.a, 220, y, { ax: 0, o: dec(t, CT[i][0], 0.6) * out }); put(q.b, 220, y + 74, { ax: 0, o: dec(t, CT[i][1], 0.5) * out }); });
+}
+// ================================ end ===================================
+// z01 at 0.9 (the times below are half a second less) "Draw every image the same way (0.4). Leave out what you drew by (EN[1]). And count patients, not cells (EN[2])."
+const EN = [0.4, 2.4, 4.0];
+function buildEnd() {
+  T.l = ["Draw every image the same way.", "Leave out what you drew by.", "Count patients, not cells."].map((x) => lbl("line2", words(x)));
+  T.end = add($(`<div id="endc"><div class="lg"><img src="${A}logo.svg"><span class="wm">${words("Plexora")}</span></div>
+    <div class="rule"></div><div class="tagl">${words("Explore and analyze spatial biology.")}</div></div>`));
+}
+function end(t) {
+  t -= 0.5;   // the scene before has faded by then
+  cx.clearRect(0, 0, 1920, 1080);
+  T.l.forEach((l, i) => { put(l, 960, 420 + i * 110); rise(l, t, EN[i], 6.1 + i * 0.05); });
+  put(T.end, 960, 560);
+  const mark = T.end.querySelector(".lg img"), e = dec(t, 6.8, 0.7);
+  mark.style.opacity = String(e);
+  mark.style.transform = `translateY(${(1 - e) * 16}px) scale(${L(0.94, 1, e)})`;
+  rise(T.end.querySelector(".wm"), t, 7.0);
+  T.end.querySelector(".rule").style.width = `${84 * dec(t, 7.7, 0.6)}px`;
+  rise(T.end.querySelector(".tagl"), t, 7.95);
+}
+
+const B = { intro: buildIntro, trap: buildTrap, light: buildLight, claim: buildClaim, end: buildEnd }[part];
+const R = { intro, trap, light, claim, end }[part];
+window.sceneReady = Promise.resolve(B()).then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))))
+  .then(() => { window.renderScene(0); return true; });
+window.renderScene = (t) => R(t);
+</script>
+</body></html>
