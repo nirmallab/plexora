@@ -422,6 +422,18 @@ def on_image(document, work, made) -> dict:
     return out
 
 
+def data_of(document) -> str:
+    """The data the ROIs label: that of the step there is (a save runs it again), else the data in use, where a new
+    step starts. All cells when that data has no file."""
+    from plexora.plugins.scimap.server import notebooks
+
+    step = next((c for c in reversed(document.get("cells") or []) if c.get("tool") == "regions"), None)
+    wanted = notebooks.data_id_of(document, step) if step else document.get("data_current")
+    if not wanted or wanted == notebooks.MAIN or notebooks.data_object(document, wanted) is None:
+        return notebooks.MAIN
+    return wanted if notebooks.work_of(document, wanted).get("exists") else notebooks.MAIN
+
+
 def work_stamp(work) -> str:
     """The working file's version: its path, size and modification time ("" when it cannot be read)."""
     path = (work or {}).get("path")

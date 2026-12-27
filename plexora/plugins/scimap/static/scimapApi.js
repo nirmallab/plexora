@@ -215,8 +215,9 @@ window.ScimapApi = (function () {
         reviewByType: (id, cid, decisions, suggested) => request("POST", cell(id, cid) + "/review/by_type", { decisions, suggested: !!suggested }),
         reviewExamples: (id, cid, body) => request("POST", cell(id, cid) + "/review/examples", body),
         reviewView: (id, cid, finding, image) => request("POST", cell(id, cid) + "/review/view", { finding, image: image || null }),
-        tissueFrame: (id, image, cid) => request("GET", nb(id) + "/tissue/frame?image=" + encodeURIComponent(image)
-            + (cid ? "&cell=" + encodeURIComponent(cid) : ""), undefined, { quiet: true }),
+        tissueFrame: (id, image, cid, dataId) => request("GET", nb(id) + "/tissue/frame?image=" + encodeURIComponent(image)
+            + (cid ? "&cell=" + encodeURIComponent(cid) : "")
+            + (dataId && dataId !== "main" ? "&data=" + encodeURIComponent(dataId) : ""), undefined, { quiet: true }),
         tissueTileUrl: (id, frame, level, x, y, channel) => url(nb(id) + "/tissue/tile/" + encodeURIComponent(frame.project)
             + "/" + level + "/" + x + "_" + y + ".webp?ch=" + encodeURIComponent(channel) + "&c=" + encodeURIComponent(frame.version)),
         tissueLabelUrl: (id, frame, level, x, y) => url(nb(id) + "/tissue/labels/" + encodeURIComponent(frame.project)

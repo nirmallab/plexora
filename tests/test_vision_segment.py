@@ -169,6 +169,28 @@ def test_the_crop_is_the_finest_level_that_fits_and_never_bigger():
     assert max(lbox[2] - lbox[0], lbox[3] - lbox[1]) <= segmenter.CROP_SIDE
 
 
+def test_a_box_drawn_away_from_the_middle_is_inside_the_window():
+    """2026-12-27: with the whole of a one-level image on screen, a box (Magic select's own default) near a corner
+    found nothing: the window the model sees was centered on the screen, and the box was outside it."""
+    class Source:
+        levels = 1
+
+        @staticmethod
+        def level_shape(level):
+            return (2064, 2064)
+
+    whole, none = (0, 0, 2064, 2064), np.zeros((0, 2))
+    box = (411, 210, 615, 393)
+    _level, (x0, y0, x1, y1), _factor, capped = segmenter.choose_crop(Source, (2064, 2064), whole, none, box)
+    assert capped and x0 <= box[0] and y0 <= box[1] and x1 >= box[2] and y1 >= box[3]
+    # A box too big for the window: the points say where to look, else its middle.
+    wide = (0, 0, 2064, 1100)
+    lbox = segmenter.choose_crop(Source, (2064, 2064), whole, np.array([[300.0, 600.0]]), wide)[1]
+    assert lbox[0] <= 300 <= lbox[2] and lbox[0] == 0
+    lbox = segmenter.choose_crop(Source, (2064, 2064), whole, none, wide)[1]
+    assert lbox[0] <= 1032 <= lbox[2] and lbox[1] <= 550 <= lbox[3]
+
+
 def test_outline_keeps_the_part_under_the_click_and_flags_the_edge():
     mask = np.zeros((100, 100), bool)
     mask[10:30, 10:30] = True

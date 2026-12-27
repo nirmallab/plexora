@@ -136,7 +136,7 @@ def save(notebook_id, body) -> dict:
     from plexora.plugins.scimap.server import notebooks
 
     document = store.load(notebook_id)
-    work = notebooks.work_of(document)
+    work = notebooks.work_of(document, regions.data_of(document))
     if not work.get("exists"):
         raise RunError("invalid_input", "Prepare the data first.")
     writes = plan_writes(document, work, body)

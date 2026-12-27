@@ -386,6 +386,23 @@ def _column_colors(work, column) -> dict | None:
     return None
 
 
+def _roi_colors(document) -> dict:
+    """`{column: {category: color}}` of the columns the ROIs steps wrote: an ROI category's color as it was drawn,
+    and greys for the cells in none."""
+    from plexora.plugins.scimap.server import regions
+
+    out = {}
+    for cell in document.get("cells") or ():
+        if cell.get("tool") != "regions":
+            continue
+        effective = (_shown_run(cell) or {}).get("effective") or {}
+        colors = (effective.get("regions") or {}).get("colors")
+        label = effective.get("label")
+        if colors and label:
+            out[label] = out[f"{label}_qc"] = {regions.OUTSIDE: "#AEB6C2", regions.NO_REGIONS: "#DCE1E8", **colors}
+    return out
+
+
 def _inherit_colors(document, work) -> dict:
     """A column written by Name groups keeps the colours of the groups it was
     named from (PRINCIPLES-11): a named or merged group takes the colour of the
@@ -399,6 +416,19 @@ def _inherit_colors(document, work) -> dict:
     columns = work.get("columns") or []
     by_name = {c.get("name"): c for c in columns if c.get("kind") == "category"}
     changed = False
+    for name, colors in _roi_colors(document).items():
+        target = by_name.get(name)
+        if not target:
+            continue
+        chosen = palette.picked(document.get("id")).get(name) or {}
+        derived = {c: colors[c] for c in map(str, target.get("categories") or ()) if c in colors and c not in chosen}
+        if derived:
+            if not changed:
+                columns = [dict(c) for c in columns]
+                by_name.update({c.get("name"): c for c in columns if c.get("kind") == "category"})
+                changed = True
+            by_name[name]["colors"] = {**(by_name[name].get("colors") or {}), **derived}
+            palette.inherit(work.get("path"), name, by_name[name]["colors"])
     for cell in document.get("cells") or ():
         if cell.get("tool") != "name_groups":
             continue

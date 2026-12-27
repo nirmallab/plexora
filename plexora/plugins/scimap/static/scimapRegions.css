@@ -312,10 +312,11 @@
 .sm-rg-catbtn:hover { border-color: var(--border-strong); }
 .sm-rg-catlist, .sm-rg-catpop-list { display: flex; flex-direction: column; gap: 1px; max-height: 180px; overflow: auto; }
 .sm-rg-catlist { border: 1px solid var(--border-subtle); border-radius: 8px; margin-top: 4px; padding: 4px; }
-.sm-rg-catlist .sm-input { margin-top: 4px; }
+/* The new-category field stays in reach at the foot of a long list. */
+.sm-rg-catlist .sm-input { bottom: -4px; flex: none; margin-top: 4px; position: sticky; z-index: 1; }
 .sm-rg-cat {
     align-items: center; background: none; border: 0; border-radius: 6px; color: var(--sm-ink); cursor: pointer; display: flex; font: inherit;
-    font-size: 12.5px; gap: 8px; min-height: 28px; padding: 0 8px; text-align: left;
+    flex: none; font-size: 12.5px; gap: 8px; line-height: 1.3; min-height: 28px; overflow-wrap: anywhere; padding: 4px 8px; text-align: left;
 }
 .sm-rg-cat:hover { background: var(--sm-hover); }
 .sm-rg-cat.is-on { background: var(--sm-tint); font-weight: 600; }
@@ -558,6 +559,17 @@
     left: 50%; max-width: calc(100% - 260px); padding: 3px; position: absolute; top: 10px; transform: translateX(-50%); white-space: nowrap; z-index: 6;
 }
 .sm-rg-canvas .plx-magic-modes[hidden] { display: none; }
+/* The category a new outline goes into, at the head of the strip (viewer.css's, which is not on this page). */
+.sm-rg-canvas .plx-magic-head {
+    align-items: center; border-right: 1px solid rgba(255, 255, 255, 0.14); color: #fff; display: inline-flex; font-size: 12.5px;
+    font-weight: 650; gap: 7px; height: 30px; margin-right: 3px; max-width: 180px; padding: 0 12px 0 11px;
+}
+.sm-rg-canvas .plx-magic-head[hidden] { display: none; }
+.sm-rg-canvas .plx-magic-head-dot {
+    background: var(--plx-magic-head-color, rgba(255, 255, 255, 0.56)); border-radius: 50%;
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.22); flex: none; height: 9px; width: 9px;
+}
+.sm-rg-canvas .plx-magic-head-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-rg-canvas .plx-magic-mode {
     align-items: center; background: transparent; border: 0; border-radius: 999px; color: rgba(255, 255, 255, 0.78); cursor: pointer;
     display: inline-flex; font: inherit; font-size: 12.5px; font-weight: 550; gap: 6px; height: 30px; min-width: 0; padding: 0 12px 0 10px;

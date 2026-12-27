@@ -212,13 +212,14 @@ def _signature(specs) -> str:
 # -- crop geometry --------------------------------------------------------------
 
 
-def choose_crop(source, image_size, view, positives):
+def choose_crop(source, image_size, view, positives, box=None):
     """(level, level box, (fx, fy), capped) for a full-resolution view.
 
     The finest level whose crop of the view fits in CROP_SIDE, from the real
     level shapes (a pyramid's levels are not always exact halves). When even
-    the coarsest level is too big, a CROP_SIDE window centred on the positive
-    prompts is taken instead and `capped` says so.
+    the coarsest level is too big, a CROP_SIDE window centered on the prompts
+    is taken instead and `capped` says so: on the box where it fits in the
+    window, else on the positive points, else on the box.
     """
     width, height = image_size
     x0, y0, x1, y1 = view
@@ -235,9 +236,11 @@ def choose_crop(source, image_size, view, positives):
         level = levels - 1
         lh, lw = source.level_shape(level)
         fx, fy = width / max(1, lw), height / max(1, lh)
-        cx, cy = (np.mean(positives, axis=0) if len(positives)
-                  else ((x0 + x1) / 2, (y0 + y1) / 2))
         half_w, half_h = CROP_SIDE * fx / 2, CROP_SIDE * fy / 2
+        bx0, by0, bx1, by1 = view if box is None else box
+        fits = box is not None and bx1 - bx0 <= 2 * half_w and by1 - by0 <= 2 * half_h
+        cx, cy = (np.mean(positives, axis=0) if len(positives) and not fits
+                  else ((bx0 + bx1) / 2, (by0 + by1) / 2))
         x0, x1 = max(x0, cx - half_w), min(x1, cx + half_w)
         y0, y1 = max(y0, cy - half_h), min(y1, cy + half_h)
     else:
@@ -368,7 +371,7 @@ def segment(session, project, *, view, points, channels=None, box=None, token=No
         entry = None
     if entry is None:
         entry = _embedding_for(session, project, record, view, positives, channels, timing,
-                               image_size, image_view=image_view, asked=asked)
+                               image_size, image_view=image_view, asked=asked, box=box)
     timing["read_ms"] = timing.get("read_ms", 0.0)
 
     level_x0, level_y0, level_x1, level_y1 = entry.lbox
@@ -629,7 +632,7 @@ def _asked(project, image_view, channels) -> tuple:
 
 
 def _embedding_for(session, project, record, view, positives, channels, timing, image_size,
-                   image_view=None, asked=()):
+                   image_view=None, asked=(), box=None):
     """Read + composite inside the shelf lock, embed outside it, cache."""
     from plexora.server.utils import pixel_scale, source_image
     from plexora.server.volume.viewspec import BadView
@@ -640,7 +643,7 @@ def _embedding_for(session, project, record, view, positives, channels, timing, 
     t = time.perf_counter()
     try:
         with source_image.SHELF.reader(image_data, view=image_view or None) as source:
-            level, lbox, factor, capped = choose_crop(source, image_size, view, positives)
+            level, lbox, factor, capped = choose_crop(source, image_size, view, positives, box)
             specs = (resolve_channels(source, record, channels)
                      if not source.is_brightfield else [])
             # The plane is part of what was embedded: plane 12's embedding is

@@ -212,7 +212,7 @@ window.ScimapSubsetBrowser = (function () {
                     type: "button", onclick: () => { layer = l; items = catalogue(fields, o.gated, layer); stepList(kind, q); } }, l)));
             }
             const list = h("div.sbb-list");
-            const search = searchField(kind ? "Find a " + KINDS[kind].title.toLowerCase() : "Search every column and marker",
+            const search = searchField(kind === "rois" ? "Find an ROI column" : kind ? "Find a " + KINDS[kind].title.toLowerCase() : "Search every column and marker",
                 (value) => { q = value; paintRows(); },
                 () => { const first = list.querySelector(".sbb-row"); if (first) first.click(); });
             search.input.value = q;

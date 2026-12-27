@@ -185,3 +185,57 @@ def test_the_outcome_is_read_from_the_data_the_step_ran_on(monkeypatch):
     out = regionstep.outcome("nb", "c1")
     assert out["columns"][0]["groups"] == [{"label": "Tumor", "cells": 2, "color": None}]
     assert out["columns"][0]["outside"] == 1 and out["written"] == ["ROI"]
+
+
+def test_an_roi_name_two_images_share_is_counted_per_image(monkeypatch):
+    """2026-12-27: "Lumen 1" of one image and "Lumen 1" of the next were one entry, their cells summed."""
+    from plexora.plugins.scimap.server import notebooks, regions, regionstep, results, store
+
+    features = [["imgA", "a1", "h", "Lumen 1", "Lumen"], ["imgA", "a2", "h", "Lumen 2", "Lumen"],
+                ["imgB", "b1", "h", "Lumen 1", "Lumen"]]
+    values = {"ROI": ["Lumen"] * 5 + ["Outside"], "ROI_name": ["Lumen 1"] * 4 + ["Lumen 2", "Outside"],
+              "ROI_id": ["a1", "a1", "a1", "b1", "a2", "Outside"]}
+    monkeypatch.setattr(store, "load", lambda _id: {"id": "nb2", "cells": [cell]})
+    monkeypatch.setattr(notebooks, "work_of", lambda _doc, data="main": {
+        "path": "/shared.h5ad", "exists": True, "mtime": 1, "n_cells": 6, "columns": [{"name": c} for c in values]})
+    monkeypatch.setattr(regions, "inventory", lambda *_a: {"categories": []})
+    monkeypatch.setattr(results, "obs_column", lambda path, name: values[name])
+
+    def names(rows, at):
+        nonlocal cell
+        cell = {"id": "c1", "tool": "regions", "run": {"status": "done", "finished_at": at, "effective": {
+            "label": "ROI", "regions": {"features": rows}}}}
+        return [(r["label"], r.get("image"), r["cells"]) for r in regionstep.outcome("nb2", "c1")["names"]]
+
+    cell = None
+    assert names(features, 1) == [("Lumen 1", "imgA", 3), ("Lumen 2", None, 1), ("Lumen 1", "imgB", 1)]
+    # A cell in two ROIs has an id of both: counted by name, as before.
+    values["ROI_id"] = ["a1", "a1", "a1", "b1", "a1_a2", "Outside"]
+    assert names(features, 2) == [("Lumen 1", None, 4), ("Lumen 2", None, 1)]
+
+
+def test_every_bar_of_the_card_is_on_one_scale():
+    """2026-12-27: 1% inside and 93% on images with no ROI had bars of the same length."""
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "static" / "scimapRegions.js").read_text(encoding="utf-8")
+    assert "Math.max(1, col.outside || 0, col.none || 0, ...col.groups.map((g) => g.cells))" in js
+
+
+def test_the_roi_column_wears_the_colors_the_rois_were_drawn_in(monkeypatch):
+    """2026-12-27: a pink ROI category was purple in Subsets and in every plot."""
+    from plexora.plugins.scimap.server import notebooks, palette
+
+    made = regionstep.plan(DOCUMENT, WORK, {"categories": ["Tumor"]}, "imageid")
+    tumor = next(c["color"] for c in regions.inventory(DOCUMENT, WORK)["categories"] if c["label"] == "Tumor")
+    assert made["regions"]["colors"] == {"Tumor": tumor}
+    document = {**DOCUMENT, "cells": [{"id": "r", "tool": "regions", "run": {"status": "done", "effective": made}}]}
+    work = {"path": "/roi-colors.h5ad", "columns": [{"name": made["label"], "kind": "category",
+            "categories": ["Tumor", "Outside", "Tumor_Stroma"], "colors": {"Tumor": "#111111", "Tumor_Stroma": "#222222"}}]}
+    monkeypatch.setattr(palette, "picked", lambda _nb: {})
+    colors = notebooks._inherit_colors(document, work)["columns"][0]["colors"]
+    assert colors["Tumor"] == tumor and colors["Tumor_Stroma"] == "#222222" and colors["Outside"] == "#AEB6C2"
+    assert work["columns"][0]["colors"]["Tumor"] == "#111111", "the record it was read from is left as it was"
+    # A color picked in the notebook stands.
+    monkeypatch.setattr(palette, "picked", lambda _nb: {made["label"]: {"Tumor": "#abcdef"}})
+    assert notebooks._inherit_colors(document, work)["columns"][0]["colors"]["Tumor"] == "#111111"

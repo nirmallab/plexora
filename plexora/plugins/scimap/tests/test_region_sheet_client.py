@@ -115,6 +115,14 @@ def test_done_and_saved_share_one_cell_on_the_notebook_page():
     assert ".sm-rg-drawslot .plx-draw-bar-done-words > span:not(.is-shown) { visibility: hidden; }" in css
 
 
+def test_the_magic_strips_category_is_styled_on_the_notebook_page():
+    """2026-12-27: the category at the head of Magic select's strip was dark text on dark glass, with no dot: its rules
+    are viewer.css's, which is not on the notebook page."""
+    css = (STATIC / "scimapRegions.css").read_text(encoding="utf-8")
+    for part in ("plx-magic-head {", "plx-magic-head-dot {", "plx-magic-head-text {"):
+        assert ".sm-rg-canvas ." + part in css
+
+
 def test_a_subset_values_long_name_ends_in_an_ellipsis():
     """2026-12-23: in a subset's value list (Cell type or cluster), "Macrophage" showed as "Macropha": the name was
     bare text in a flex row, which cannot end in an ellipsis. It sits in its own span now, the whole name on hover,
@@ -124,3 +132,77 @@ def test_a_subset_values_long_name_ends_in_an_ellipsis():
     css = (STATIC / "scimapSubsets.css").read_text(encoding="utf-8")
     assert ".sm-workspace .sbb-valrow .sbb-rtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }" in css
     assert "grid-template-columns: 14px minmax(0, 1fr) 40px 48px !important;" in css
+
+
+def test_the_map_and_its_colors_are_of_the_data_the_rois_label():
+    """2026-12-27: every read of the sheet names the data its setup names, or Color by lacks that data's columns."""
+    js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
+    assert '"/embedding" + onData("?")' in js
+    assert 'encodeURIComponent(S.colorBy) + onData("&")' in js
+    assert '"&image=" + encodeURIComponent(image)) + onData("&")' in js
+    assert js.count("tissueFrame(nbId, S.image, null, dataId())") == js.count("tissueFrame(") == 2
+    assert 'ScimapEmbed.Data(window.ScimapApi.url(""), nbId, null, dataId())' in js
+
+
+def test_a_new_roi_is_named_for_its_category_and_the_next_number():
+    """2026-12-27: an ROI left unnamed was "ROI 3" in the list and "Lumen" on the map."""
+    js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
+    body = js[js.index("function freeName(category)"):]
+    body = body[:body.index("\n        }\n") + 11]
+    got = node(f"""
+        let names = [];
+        const here = () => names.map((name) => ({{ name }}));
+        {body}
+        const out = [freeName("Lumen")];
+        names = ["Lumen 1", "lumen 2", "", null, "Lumen 4"];
+        out.push(freeName("Lumen"), freeName("Tumor bed"));
+        console.log(JSON.stringify(out));
+    """)
+    assert got == ["Lumen 1", "Lumen 3", "Tumor bed 1"]
+
+
+def test_a_repainted_list_keeps_the_sheets_keys_alive():
+    """2026-12-27: after a click on a fold or a row the focus was nowhere, so F and P did nothing."""
+    js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
+    body = js[js.index("function paintSide()"):js.index("function importRow()")]
+    assert "else if (at) keepFocus();" in body
+    assert "search.setSelectionRange(caret[0], caret[1])" in body
+
+
+def test_the_legend_counts_the_image_or_the_roi_picked():
+    """2026-12-27: the legend beside one image's map counted every image's cells. It counts the cells on the map, and
+    with an ROI picked the cells in it."""
+    got = node("""
+        const xy = new Float32Array([1, 1, 2, 2, 9, 9, NaN, NaN]);
+        const values = new Uint16Array([0, 1, 65535, 1]);
+        const g = { type: "Polygon", coordinates: [[[0, 0], [5, 0], [5, 5], [0, 5], [0, 0]]] };
+        const say = (c) => [Array.from(c.counts), c.total];
+        console.log(JSON.stringify([say(G.countCodes(xy, values, 2)), say(G.countCodes(xy, values, 2, g))]));
+    """)
+    assert got == [[[1, 1, 1], 3], [[1, 1, 0], 2]]
+    js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
+    assert "here: keyHere(cats.length)" in js
+    # Colored by a column, the picked ROI's cells keep that color (they were all gold).
+    assert "flags[i] = by ? 1 : 2" in js
+
+
+def test_long_category_names_never_overlap_or_leave_the_legend():
+    """2026-12-27: with long names the namer's category lines lay on each other (a column flexbox shrank them to one
+    line), and the picked ROI's name ran the legend off the screen."""
+    css = (STATIC / "scimapRegions.css").read_text(encoding="utf-8")
+    cat = css[css.index(".sm-rg-cat {"):css.index(".sm-rg-cat:hover")]
+    assert "flex: none;" in cat and "overflow-wrap: anywhere;" in cat
+    assert "position: sticky;" in css[css.index(".sm-rg-catlist .sm-input {"):css.index(".sm-rg-cat {")]
+    embed = (STATIC / "scimapEmbed.css").read_text(encoding="utf-8")
+    named = embed[embed.index(".sm-emb-legend-sel strong {"):embed.index(".sm-emb-legend.is-scale.has-sel")]
+    assert "text-overflow: ellipsis;" in named and "white-space: pre;" in named
+
+
+def test_a_first_opening_lands_on_an_image_that_has_an_roi():
+    """2026-12-27: the sheet opened on the first image of the dataset, empty, while the ROIs drawn in the viewer were on
+    another: only an image the notebook was really on goes before the first one with an ROI."""
+    menu = (STATIC / "scimapRegions.js").read_text(encoding="utf-8")
+    assert "(context.projects || [])[0]" not in menu
+    js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
+    pick = js[js.index("function O_image()"):js.index("function subline()")]
+    assert pick.index("o.image &&") < pick.index("o.project &&") < pick.index("images.find((i) => i.regions)")

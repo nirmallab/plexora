@@ -81,6 +81,44 @@ def test_every_region_left_out_is_refused(newer):
         regionstep.plan(DOCUMENT, WORK, {"skip": {"imgA": ["a1", "a2"], "imgB": ["a1"]}}, "imageid")
 
 
+def test_a_project_with_rois_goes_first(monkeypatch):
+    """2026-12-27: with no ROI on the first image, Save failed ("The viewer had nothing to bring back for regions"):
+    SCIMAP Pro 0.1.47 reads one project a call, and refuses an empty one while the ROI column is not there yet."""
+    monkeypatch.setattr(install, "many_projects", lambda: False, raising=False)
+    order = lambda: [c["kwargs"]["project"] for c in calls(regionstep.plan(DOCUMENT, WORK, {}, "imageid"))]  # noqa: E731
+    assert order() == ["imgA", "imgB"]
+    monkeypatch.setitem(STORE, "imgA", {**STORE["imgA"], "features": []})
+    assert order() == ["imgB", "imgA"], "imgB makes the column, imgA's cells are labeled after it"
+
+
+def test_the_sheet_reads_the_data_its_rois_label(monkeypatch, newer):
+    """2026-12-27: the sheet read All cells while its step ran on the data in use, so a cell type labeled on the cells
+    that passed quality was missing from Color by."""
+    from plexora.plugins.scimap.server import notebooks
+
+    objects = {"main": WORK, "good": {**WORK, "path": "/tmp/good.h5ad", "n_cells": 5}, "gone": {"exists": False}}
+    monkeypatch.setattr(notebooks, "data_object", lambda document, data_id: objects.get(data_id) and {"id": data_id})
+    monkeypatch.setattr(notebooks, "work_of", lambda document, data_id=None: objects[data_id or "main"])
+    monkeypatch.setattr(notebooks, "_reading", lambda path: _Null())
+    monkeypatch.setattr(regions, "on_image", lambda *a: {})
+    read = []
+    monkeypatch.setattr(regions, "listing", lambda document, work, only=None: read.append(work["path"]) or [])
+
+    def data(current=None, step=None):
+        document = {**DOCUMENT, "data_current": current,
+                    "cells": [{"id": "r", "tool": "regions", "data_id": step}] if step else []}
+        monkeypatch.setattr(notebooks, "_embedding_work", lambda notebook_id: (document, WORK))
+        return regionstep.setup("nb_test")["data_id"]
+
+    assert data() == "main" and read[-1] == WORK["path"]
+    assert data(current="good") == "good" and read[-1] == "/tmp/good.h5ad"
+    # The step there is runs again on its own data, whatever is in use now.
+    assert data(current="good", step="main") == "main"
+    assert data(current="main", step="good") == "good"
+    # Data that was removed, or whose file is not there: all cells.
+    assert data(current="gone") == "main" and data(current="never") == "main"
+
+
 def test_a_skip_is_not_a_change_the_viewer_made(newer):
     made = regionstep.plan(DOCUMENT, WORK, {"skip": {"imgA": ["a2"]}}, "imageid")
     cell = {"params": {"skip": {"imgA": ["a2"]}},

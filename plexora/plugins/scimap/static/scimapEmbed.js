@@ -142,7 +142,7 @@ window.ScimapEmbed = (function () {
         const picked = o.sel && o.sel.total > 0 ? o.sel : null;
         const sel = picked || (o.here && o.here.total > 0 ? o.here : null);
         legend.classList.toggle("has-sel", Boolean(sel));
-        if (sel && !picked) legend.append(h("div.sm-emb-legend-sel", null, h("strong", null, sel.name),
+        if (sel && !picked) legend.append(h("div.sm-emb-legend-sel", null, h("strong", { "data-tip": sel.name }, sel.name),
             h("span", null, " · " + fmt(sel.total) + " cells")));
         if (picked) legend.append(h("div.sm-emb-legend-sel", null, h("strong", null, fmt(sel.total) + " selected"),
             h("span", null, " of " + fmt(o.n || 0))));

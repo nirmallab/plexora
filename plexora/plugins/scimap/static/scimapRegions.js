@@ -50,9 +50,8 @@ window.ScimapRegions = (function () {
 
     function sheet(ctx, mode, origin) {
         const ws = window.__scimap;
-        const context = (ws && ws.view.notebook.context) || {};
         if (window.ScimapRegionSheet) window.ScimapRegionSheet.open(ws, { mode, origin,
-            project: (ws && ws.lastProject) || (context.projects || [])[0] || null });
+            project: (ws && ws.lastProject) || null });
     }
 
     // -- the step's body ---------------------------------------------------------------------------------------
@@ -134,7 +133,8 @@ window.ScimapRegions = (function () {
 
     /** One column's result: cells per category as bars, and the cells outside every ROI. */
     function outcomeBlock(col, out) {
-        const top = Math.max(1, ...col.groups.map((g) => g.cells));
+        // One scale for every bar, the cells outside too: 1% never looks like 93%.
+        const top = Math.max(1, col.outside || 0, col.none || 0, ...col.groups.map((g) => g.cells));
         const inside = col.groups.reduce((s, g) => s + g.cells, 0);
         const line = (swatch, name, cells, muted) => h("div.sm-rg-bar-row" + (muted ? ".is-muted" : ""), null,
             swatch, h("span.sm-rg-bar-name", null, name),
@@ -155,8 +155,8 @@ window.ScimapRegions = (function () {
         const shown = out.names.slice(0, 8);
         return h("section.sm-rg-outcol", null,
             h("div.sm-rg-outhead", null, h("strong", null, "By ROI"), h("code", null, out.label + "_name")),
-            h("div.sm-rg-chips.is-flat", null, shown.map((r) => h("span.sm-rg-chip", null,
-                h("span.sm-rg-chip-name", null, r.label), h("span.sm-rg-chip-n", null, n(r.cells)))),
+            h("div.sm-rg-chips.is-flat", null, shown.map((r) => h("span.sm-rg-chip", { title: r.image ? r.label + " on " + r.image : r.label },
+                h("span.sm-rg-chip-name", null, r.image ? r.label + " · " + r.image : r.label), h("span.sm-rg-chip-n", null, n(r.cells)))),
             out.names.length > 8 ? h("span.sm-rg-chip.is-more", null, "+" + (out.names.length - 8)) : null));
     }
 
@@ -196,14 +196,14 @@ window.ScimapRegions = (function () {
 
     // -- the Regions menu ------------------------------------------------------------------------------------------
 
-    /** The Regions sheet, on the image the notebook was last on. Drawing, the viewer and the file import are inside it. */
+    /** The Regions sheet, on the image the notebook was last on (never opened: the first with an ROI).
+     *  Drawing, the viewer and the file import are inside it. */
     function menu(ws, anchor) {
         if (!ws) return;
-        const context = ws.view.notebook.context || {};
         let last = null;
         try { last = window.localStorage.getItem(LAST_IMAGE + ws.notebookId); } catch (err) { last = null; }
         window.ScimapRegionSheet.open(ws, { mode: "browse", origin: anchor,
-            image: last || undefined, project: ws.lastProject || (context.projects || [])[0] || null });
+            image: last || undefined, project: ws.lastProject || null });
     }
 
     // -- the trip to the viewer and back ---------------------------------------------------------------------------
@@ -338,7 +338,7 @@ window.ScimapRegions = (function () {
             reset();
             ws.apply(answer.view);
             if (answer.cell) { ws.select(answer.cell); ws.focusCell(answer.cell, true); }
-            ws.toast(plural(fresh.length, "ROI") + " drawn in the viewer. Labelling the cells…");
+            ws.toast(plural(fresh.length, "ROI") + " drawn in the viewer. Labeling the cells…");
             return true;
         } catch (err) {
             ws.toast(err.message);

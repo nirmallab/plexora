@@ -43,7 +43,11 @@ def setup(notebook_id, cell_id=None, known=None) -> dict:
     own rows for them. Without `known`, every region is sent."""
     from plexora.plugins.scimap.server import notebooks
 
+    # The cells the ROIs label: the ROI sheet counts, colors and draws the same ones (`data_id`).
     document, work = notebooks._embedding_work(notebook_id)
+    data_id = regions.data_of(document)
+    if data_id != notebooks.MAIN:
+        work = notebooks.work_of(document, data_id)
     projects = list(dict.fromkeys(i["project"] for i in regions.images_of(document, work)))
     revisions = {p: regions.project_digest(p)[:16] for p in projects}
     kept = [p for p in projects if isinstance(known, dict) and known.get(p) == revisions[p]]
@@ -83,6 +87,7 @@ def setup(notebook_id, cell_id=None, known=None) -> dict:
         "overlaps": [{"value": v, "label": t} for v, t in OVERLAPS],
         "unit": "µm" if (work or {}).get("coordinates") == "um" else "px",
         "digest": regions.digest(document),
+        "data_id": data_id,
         # The Regions sheet: every region, what the step leaves out, and what
         # the installed SCIMAP Pro can do (`why` says what it cannot).
         "regions": regions.listing(document, work, only=set(projects) - set(kept) if kept else None),
@@ -187,6 +192,11 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
         groups = [(together, sorted(together))]
     else:
         groups = sorted(by_project.items())
+        # SCIMAP Pro refuses a call that finds no ROI while the column is not there yet: a project that has some goes
+        # first and makes it. The order is left alone when it already does, so an older step keeps its identity.
+        drawn = [bool(regions._inventory_of(project)["features"]) for project, _ in groups]  # noqa: SLF001
+        if groups and not drawn[0] and any(drawn):
+            groups.insert(0, groups.pop(drawn.index(True)))
     for project, names in groups:
         if plain:
             calls.append(call(project, names, label, plain, f"{label}_name"))
@@ -201,7 +211,9 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
     outputs = (([f"obs:{label}", f"obs:{label}_name"] + ([f"obs:{label}_id"] if ids else [])) if plain else []) \
         + ([f"obs:{label}_qc"] if qc else [])
     used = {"fingerprint": regions.fingerprint(rows), "features": rows,
-            "digest": regions.digest(document), "categories": plain, "qc": qc, "overlap": overlap}
+            "digest": regions.digest(document), "categories": plain, "qc": qc, "overlap": overlap,
+            # The categories' colors as drawn: the column wears them in every later step (notebooks._inherit_colors).
+            "colors": {c["label"]: c["color"] for c in inv["categories"] if c["label"] in plain + qc and c.get("color")}}
     if skip:
         used["skip"] = {project: sorted(found) for project, found in skip.items()}
     return {"key": main["key"], "kwargs": main["kwargs"], "label": label, "before": calls[:-1],
@@ -261,10 +273,18 @@ def outcome(notebook_id, cell_id) -> dict | None:
         columns.append({"name": name, "kind": kind, "groups": groups,
                         "outside": int(found.get(regions.OUTSIDE, 0)), "none": int(found.get(regions.NO_REGIONS, 0))})
     per_name = []
-    if f"{label}_name" in names:
+    # A feature row: [image, id, hash, name, category].
+    rows = [f for f in used.get("features") or [] if len(f) > 4]
+    held = [str(f[3] or "") for f in rows]
+    by_id = counted(f"{label}_id") if len(set(held)) < len(held) and f"{label}_id" in names else {}
+    if by_id and set(by_id) - empty <= {str(f[1]) for f in rows} and len({f[1] for f in rows}) == len(rows):
+        # Two images may each have a "Tumor 1": counted by id, with the image said, never summed into one.
+        per_name = sorted(({"label": str(f[3] or f[4]), "category": f[4], "cells": by_id.get(str(f[1]), 0),
+                            **({"image": f[0]} if held.count(str(f[3] or "")) > 1 else {})} for f in rows),
+                          key=lambda g: -g["cells"])
+    elif f"{label}_name" in names:
         found = counted(f"{label}_name")
-        # A feature row: [image, id, hash, name, category].
-        category_of = {str(f[3] or ""): f[4] for f in used.get("features") or [] if len(f) > 4}
+        category_of = {str(f[3] or ""): f[4] for f in rows}
         per_name = sorted(({"label": k, "category": category_of.get(k), "cells": v} for k, v in found.items()
                            if k not in empty), key=lambda g: -g["cells"])
     images = {str(f[0]) for f in used.get("features") or [] if f}

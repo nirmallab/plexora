@@ -623,6 +623,7 @@
 
 .sm-emb-legend-sel {
     color: var(--e-ink-3);
+    display: flex;
     font-size: 11px;
     padding: 0 5px 3px;
     white-space: nowrap;
@@ -631,6 +632,13 @@
 .sm-emb-legend-sel strong {
     color: var(--e-ink);
     font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sm-emb-legend-sel span {
+    flex: none;
+    white-space: pre;
 }
 
 .sm-emb-legend.is-scale.has-sel {

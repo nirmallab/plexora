@@ -103,7 +103,7 @@ def parse(notebook_id, filename, data: bytes) -> dict:
         raise
     from plexora.plugins.scimap.server import notebooks
 
-    work = notebooks.work_of(document)
+    work = notebooks.work_of(document, regions.data_of(document))
     images = [{"name": i["name"], "project": i["project"]} for i in regions.images_of(document, work)]
     return {"file": token, "name": name, "tool": read["tool"], "skipped": read["skipped"],
             "regions": [{k: v for k, v in r.items() if k != "full"} for r in read["regions"]],
@@ -173,7 +173,7 @@ def _context(notebook_id, image):
     from plexora.plugins.scimap.server import notebooks
 
     document = store.load(notebook_id)
-    work = notebooks.work_of(document)
+    work = notebooks.work_of(document, regions.data_of(document))
     if not work.get("exists"):
         raise RunError("invalid_input", "Prepare the data first.")
     project = next((i["project"] for i in regions.images_of(document, work) if i["name"] == image), None)

@@ -60,6 +60,20 @@ window.ScimapRegionGeom = (function () {
         return count;
     }
 
+    /** How many cells hold each code of `values` (a code past `size` counts as none, at `size`), among the cells with a
+     *  place here (another image's are NaN) and, with `geometry`, inside it: `{counts, total}`. */
+    function countCodes(xy, values, size, geometry) {
+        const m = geometry ? mask(xy, geometry) : null;
+        const counts = new Uint32Array(size + 1);
+        let total = 0;
+        for (let i = 0; i < values.length; i += 1) {
+            if (m ? !m[i] : xy[2 * i] !== xy[2 * i] || xy[2 * i + 1] !== xy[2 * i + 1]) continue;
+            counts[Math.min(size, values[i])] += 1;
+            total += 1;
+        }
+        return { counts, total };
+    }
+
     /** Shoelace area of the outer rings less the holes (absolute). */
     function area(geometry) {
         const ringArea = (ring) => {
@@ -139,5 +153,5 @@ window.ScimapRegionGeom = (function () {
         return best;
     }
 
-    return { rings, bounds, inside, mask, countInside, area, simplify, polygon, transform, centre, matchImage };
+    return { rings, bounds, inside, mask, countInside, countCodes, area, simplify, polygon, transform, centre, matchImage };
 })();
