@@ -1,6 +1,6 @@
 // ================================ three strengths ===================================
 // Narration f02 at 0.5, f03 after it. FT: the mixing's three points, the IgA line, its two numbers, the advice, ComBat
-const FT = [0.9, 2.7, 4.0, 4.9, 6.4, 8.4, 11.8, 12.6], FO = 31.8, CB = [17.6, 20.0, 21.4], FX = [330, 700, 1070, 1440], FY = (v) => 860 - 6.2 * v, IGA = "#f08fb0";
+const FT = [0.9, 2.5, 3.9, 4.8, 8.4, 10.8, 14.2, 15.1], FO = 35.5, CB = [21.2, 23.6, 25.6], FX = [330, 700, 1070, 1440], FY = (v) => 860 - 6.2 * v, IGA = "#f08fb0";
 function buildStrength() {
   T.g = over(); T.t = [0, 25, 50, 75, 100].map((v) => lbl("sub", `${v}%`));
   T.x = [["Before", ""], ["0", "the gentlest"], ["2", "where it starts"], ["10", "the strongest"]].map(([a, b]) => ({ a: lbl("call", a), b: lbl("name", b) })); T.ms = lbl("name", "Mixing strength");
@@ -19,7 +19,7 @@ function strength(t) {
   run("mixing", [FT[0], FT[1], FT[2], FT[3]], GOLD, -52, T.m); run("own", [FT[4], FT[5], FT[6], FT[7]], IGA, 54, T.o);
   // ComBat, the same two numbers in a place of their own
   const cb = dec(t, CB[0], 0.5) * out; line(g, 1625, 200, 1625, 990, "#3a4350", 2, cb); put(T.cx, 1760, 930, { o: cb });
-  [["mixing", GOLD, -52], ["own", IGA, 54]].forEach(([k, c, up], i) => { const o = dec(t, CB[1 + i], 0.4) * out, y = FY(D.combat[k]) + (i ? 6 : -6); circle(g, 1760, y, 15, { fill: c, a: o }); put(T.cn[i], 1760, y + up, { o }); });
+  [["mixing", GOLD], ["own", IGA]].forEach(([k, c], i) => { const up = D.combat[k] > D.combat[i ? "mixing" : "own"] ? -52 : 54, o = dec(t, CB[1 + i], 0.4) * out, y = FY(D.combat[k]); circle(g, 1760, y, 15, { fill: c, a: o }); put(T.cn[i], 1760, y + up, { o }); });
   put(T.lm, 230, 100, { ax: 0, o: dec(t, FT[0], 0.4) * out }); put(T.lo, 460, 100, { ax: 0, o: dec(t, FT[4], 0.4) * out });
 }
 // ================================ never compare on corrected values ===================================

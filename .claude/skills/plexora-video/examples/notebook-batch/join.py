@@ -28,12 +28,13 @@ from pathlib import Path
 FADE_INTO = {"10-add": 0.6, "30-rank": 0.4, "40-tissue": 0.5, "50-set": 0.6, "52-kept": 0.5, "54-top": 0.5, "56-leak": 0.5, "60-images": 0.6, "64-knn": 0.6, "70-add": 0.6, "76-three": 0.5, "85-claim": 0.6, "90-end": 0.8}
 FADE = 0.3
 # narration spelled for the voice -> as written, for the subtitles
-WRITTEN = {"I G H G one": "IGHG1", "I G A": "IgA", "I G G": "IgG", "thirty-six percent, to seventy": "36% to 70%",
-           "between sixty-nine and ninety-six percent": "between 69% and 96%", "So seventy is fine": "So 70% is fine",
-           "Eighty-eight percent before, eighty-five after": "88% before, 85% after",
-           "fifty-seven percent, down to thirty-eight": "57%, down to 38%", "ninety-six percent": "96%",
-           "Sixty-six percent, seventy, and seventy": "66%, 70%, and 70%", "forty-eight percent": "48%",
-           "it's thirty-eight": "it's 38%", "forty-seven percent": "47%"}
+WRITTEN = {"I G H G one": "IGHG1", "I G A": "IgA", "I G G": "IgG", "normalized to two hundred": "normalized to 200",
+           "thirty-one percent, to fifty-seven": "31% to 57%", "thirty-one percent to fifty-seven": "31% to 57%",
+           "between sixty-eight and ninety-five percent": "between 68% and 95%", "So fifty-seven is": "So 57% is",
+           "Eighty-seven percent before, eighty-six after": "87% before, 86% after",
+           "fifty-three percent, down to forty-four": "53%, down to 44%", "ninety-six percent": "96%",
+           "Fifty-four percent, fifty-seven, and fifty-eight": "54%, 57%, and 58%", "forty-nine percent": "49%",
+           "it's thirty-nine": "it's 39%", "thirty-nine percent": "39%"}
 FPS = 30
 
 work, out = Path(sys.argv[1]), Path(sys.argv[2])

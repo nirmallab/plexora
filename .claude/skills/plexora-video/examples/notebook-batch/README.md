@@ -26,15 +26,15 @@ apart here. The study's table does not say which samples were run together.
 
 ## Story
 
-6:40. Look first. Check what it cost. Compare on the original values.
+7:00. Look first. Check what it cost. Compare on the original values.
 
 | Take | Chapter | What happens | Voice | State |
 |---|---|---|---|---|
 | 00-intro | (scene) | Nine people on one map; two days in the lab; the slide back; the trap; three questions. | a01-a05 | |
-| 10-look | 1 Look first | The UMAP by cell type, two islands of epithelial cells; by sample, the small one is two people. | b01-b03 | P |
+| 10-look | 1 Look first | The UMAP by cell type, two islands of epithelial cells; by sample, the small one is mostly two people. | b01-b03 | P |
 | 20-run | 2 Run it | Batch, Harmony or ComBat, Cell labels, run. | c01-c03 | P |
-| 30-read | 3 Did it work? | Before and after; mixing 36% to 70%. | d01 d02 | B |
-| 34-halves | 3 (scene) | Each sample cut in two: what no batch effect looks like. | d03 | |
+| 30-read | 3 Did it work? | Before and after; mixing 31% to 57%. | d01 d02 | B |
+| 34-halves | 3 (scene) | Each sample cut in two scores 68% to 95%: the correction helps, and some difference stays. | d03 | |
 | 36-who | 3 | "Little to correct"; By batch. | d04 d05 | B |
 | 40-types | 4 What did it cost? | By cell type: IgA plasma cells moved in with IgG plasma cells. | e01-e03 | B |
 | 50-settings, 52-strength (scene) | 5 How strong | Mixing strength 0, 2 and 10; ComBat. | f01-f03 | B |
@@ -51,18 +51,23 @@ app's own steps; `snap.sh` saves and loads them. `scenes/make_assets.py` reads t
 
 ## Facts on screen
 
-- PCA & neighbors: every gene, 20 components, 15 neighbors. Harmony by sample, strength 2, checked on the cell types.
-- Mixing (iLISI against sample names shuffled inside each cell type): 36% before, 70% after; per sample 21-50% before,
-  64-79% after. Seeds 0, 1 and 2: 70.5% each. Strength 0: 66%, 10: 70%. ComBat: 47%.
-- Neighbors of a cell's own type: 67% before; 64%, 60%, 56% at strength 0, 2 and 10.
-- IgA plasma cells beside their own kind: 57% before; 48%, 38%, 38%; ComBat 47%. IgG plasma cells beside them: 17% to 34%
-  at strength 2. Epithelial cells: 88% to 85%.
+- Normalize to 200 counts a cell, then the log, as in `../notebook-prepare` ("From counts to a map"), which compares the
+  two targets on this same data. The first version of this video used 10,000 and said 36% to 70%: keep the two agreeing.
+- PCA & neighbors: every gene, 20 components, 15 neighbors. Both UMAPs with seed 0. Harmony by sample, strength 2,
+  checked on the cell types.
+- Mixing (iLISI against sample names shuffled inside each cell type): 31% before, 57% after; per sample 17-48% before,
+  48-68% after. Strength 0: 54%, 10: 58%. ComBat: 39%.
+- Neighbors of a cell's own type: 65% before; 63%, 60%, 56% at strength 0, 2 and 10; ComBat 60%.
+- IgA plasma cells beside their own kind: 53% before; 49%, 44%, 39%; ComBat 47%. IgG plasma cells beside them: 17% to 26%
+  at strength 2. Epithelial cells: 87% to 86%.
 - IgG plasma cells: 93,641, of them 96% from the six people with Crohn's or colitis.
-- Each sample cut at its middle (up to 20,000 cells, uncorrected, two draws): 69% to 96% (median draw).
-- The small epithelial island of the first UMAP: 5,913 cells, 90% of them from Colitis_A and Crohns_B. On the corrected
-  map 89% and 95% of those two people's epithelial cells are in the big island.
-- IGHG1 in IgG plasma cells, mean of the logged values per person: 5 of 6 with IBD above every healthy one (medians 6.3
-  and 5.0). ComBat's values: healthy 7.9, IBD 4.7. Not a test: three healthy people.
+- Each sample cut at its middle (up to 20,000 cells, uncorrected, two draws): 68% to 95% (median draw). So 57% is short
+  of what no batch effect scores, and nothing here says if the rest is the lab or the people.
+- The small epithelial island of the first UMAP: 6,778 cells, 91% of them from Colitis_A and Crohns_B. On the corrected
+  map 92% and 97% of those two people's epithelial cells are in the big island. On the map, IgG plasma cells beside IgA
+  plasma cells go from 18% to 30%.
+- IGHG1 in IgG plasma cells, mean of the logged values per person: 5 of 6 with IBD above every healthy one (medians 2.6
+  and 1.7). ComBat's values: healthy 3.8, IBD 1.9. Not a test: three healthy people.
 
 ## Traps found while filming
 

@@ -23,7 +23,7 @@ M = sys.modules["scimappro.pp.batchMetrics"]
 snap = lambda n: ad.read_h5ad(work / "snaps" / n / "analysis" / "Colon.h5ad", backed="r")
 B = snap("B"); o = B.obs; im = o["imageid"].astype(str).to_numpy(dtype=object); kind = o["cell_type"].astype(str).to_numpy(dtype=object)
 names, types = sorted(set(im)), sorted(set(kind)); rng = np.random.default_rng(0)
-U = np.asarray(B.obsm["umap_n15_md0p1"]); lo, hi = np.percentile(U, 0.05, 0), np.percentile(U, 99.95, 0); u = (U - lo) / (hi - lo).max()
+U = np.asarray(B.obsm["umap_n15_md0p1_s0"]); lo, hi = np.percentile(U, 0.05, 0), np.percentile(U, 99.95, 0); u = (U - lo) / (hi - lo).max()
 pick = rng.permutation(B.n_obs)[:26000]
 D = {"samples": names, "types": types, "aspect": float((hi - lo)[0] / (hi - lo).max()), "colors": ["#5C41E7", "#669BB5", "#41A393", "#117733", "#999933", "#E77331", "#CC6677", "#AC2E6D", "#AA4499"],
      "map": [[round(float(u[i, 0]), 4), round(float((hi - lo)[1] / (hi - lo).max() - u[i, 1]), 4), names.index(im[i]), types.index(kind[i])] for i in pick]}

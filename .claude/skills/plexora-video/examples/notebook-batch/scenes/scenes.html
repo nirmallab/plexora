@@ -177,12 +177,12 @@ function intro(t) {
   T.q.forEach((e, i) => put(e, 960, 400 + i * 130, { o: show(V[4] + [1.6, 2.5, 3.2][i], END) }));
 }
 // ================================ a sample cut in two ===================================
-// Narration d03 at 0.5: "So should it be a hundred? No (2.2). ... cut it in two (5.6). ... no batch effect (9.6). ... 69 and 96 (14.0). So seventy is fine (17.0)."
-const HB = [2.4, 5.4, 7.2, 9.6, 12.8, 16.1], HO = 18.4, AX = 1010, AW = 720, pos = (v) => AX + AW * v / 100;
+// Narration d03 at 0.5: "So should it be a hundred? No (2.2). ... cut it in two (5.6). ... no batch effect (9.6). ... 69 and 96 (14.0). So fifty-seven is a step up (15.4). ... The lab, or them (20.3)."
+const HB = [2.4, 5.4, 7.2, 9.6, 12.8, 15.7, 20.3], HO = 23.7, AX = 1010, AW = 720, pos = (v) => AX + AW * v / 100;
 function buildHalves() {
   T.g = over(); T.a = lbl("call", "One sample, cut in two"); T.b = lbl("name", "The same person, the same run"); T.l = lbl("name", "Left"); T.r = lbl("name", "Right"); T.l.style.color = MON; T.r.style.color = TUE;
   T.h = lbl("call", "How mixed the two halves are"); T.t = [0, 25, 50, 75, 100].map((v) => lbl("sub", `${v}%`)); T.lo = lbl("name", `${Math.round(Math.min(...Object.values(D.halves)))}%`); T.hi = lbl("name", `${Math.round(Math.max(...Object.values(D.halves)))}%`);
-  T.n = lbl("sub", "One dot, one of our nine samples"); T.o = lbl("name gold", `Our samples, corrected: ${D.strength[2].mixing}%`);
+  T.n = lbl("sub", "One dot, one of our nine samples"); T.o = lbl("name gold", `Our samples, corrected: ${D.strength[2].mixing}%`); T.q = lbl("call gold", "The lab, or the people?");
 }
 function halvesR(t) {
   const g = T.g, out = 1 - acc(t, HO, 0.4), S = 760, x0 = 110, y0 = 150 + (1 - D.halfSize[1]) * S / 2; cx.clearRect(0, 0, 1920, 1080); g.clearRect(0, 0, 1920, 1080);
@@ -192,11 +192,11 @@ function halvesR(t) {
   const s = dec(t, HB[3] + 1.4, 0.6) * out, y = 640; put(T.h, AX, 440, { ax: 0, o: s }); line(g, AX, y, AX + AW, y, "#59626d", 6, s); T.t.forEach((e, i) => { line(g, pos(i * 25), y - 9, pos(i * 25), y + 9, "#59626d", 3, s); put(e, pos(i * 25), y + 44, { o: s }); });
   Object.values(D.halves).forEach((v, i) => circle(g, pos(v), y, 15, { fill: "#dfe5ec", stroke: "#050607", w: 3, a: dec(t, HB[4] + i * 0.08, 0.4) * out }));
   const vs = Object.values(D.halves); put(T.lo, pos(Math.min(...vs)), y - 56, { o: dec(t, HB[4] + 1.2, 0.4) * out }); put(T.hi, pos(Math.max(...vs)), y - 56, { o: dec(t, HB[4] + 2.2, 0.4) * out }); put(T.n, AX, y + 104, { ax: 0, o: dec(t, HB[4] + 0.6, 0.4) * out });
-  const v = D.strength[2].mixing, o = dec(t, HB[5], 0.5) * out; line(g, pos(v), y + 78, pos(v), y + 210, GOLD, 4, 0); circle(g, pos(v), y + 190, 15, { fill: GOLD, a: o }); put(T.o, pos(v) - 30, y + 190, { ax: 1, o });
+  const v = D.strength[2].mixing, o = dec(t, HB[5], 0.5) * out; line(g, pos(v), y + 78, pos(v), y + 210, GOLD, 4, 0); circle(g, pos(v), y + 190, 15, { fill: GOLD, a: o }); put(T.o, pos(v) - 30, y + 190, { ax: 1, o }); put(T.q, AX, y + 300, { ax: 0, o: dec(t, HB[6], 0.5) * out });
 }
 // ================================ three strengths ===================================
 // Narration f02 at 0.5, f03 after it. FT: the mixing's three points, the IgA line, its two numbers, the advice, ComBat
-const FT = [0.9, 2.7, 4.0, 4.9, 6.4, 8.4, 11.8, 12.6], FO = 31.8, CB = [17.6, 20.0, 21.4], FX = [330, 700, 1070, 1440], FY = (v) => 860 - 6.2 * v, IGA = "#f08fb0";
+const FT = [0.9, 2.5, 3.9, 4.8, 8.4, 10.8, 14.2, 15.1], FO = 35.5, CB = [21.2, 23.6, 25.6], FX = [330, 700, 1070, 1440], FY = (v) => 860 - 6.2 * v, IGA = "#f08fb0";
 function buildStrength() {
   T.g = over(); T.t = [0, 25, 50, 75, 100].map((v) => lbl("sub", `${v}%`));
   T.x = [["Before", ""], ["0", "the gentlest"], ["2", "where it starts"], ["10", "the strongest"]].map(([a, b]) => ({ a: lbl("call", a), b: lbl("name", b) })); T.ms = lbl("name", "Mixing strength");
@@ -215,7 +215,7 @@ function strength(t) {
   run("mixing", [FT[0], FT[1], FT[2], FT[3]], GOLD, -52, T.m); run("own", [FT[4], FT[5], FT[6], FT[7]], IGA, 54, T.o);
   // ComBat, the same two numbers in a place of their own
   const cb = dec(t, CB[0], 0.5) * out; line(g, 1625, 200, 1625, 990, "#3a4350", 2, cb); put(T.cx, 1760, 930, { o: cb });
-  [["mixing", GOLD, -52], ["own", IGA, 54]].forEach(([k, c, up], i) => { const o = dec(t, CB[1 + i], 0.4) * out, y = FY(D.combat[k]) + (i ? 6 : -6); circle(g, 1760, y, 15, { fill: c, a: o }); put(T.cn[i], 1760, y + up, { o }); });
+  [["mixing", GOLD], ["own", IGA]].forEach(([k, c], i) => { const up = D.combat[k] > D.combat[i ? "mixing" : "own"] ? -52 : 54, o = dec(t, CB[1 + i], 0.4) * out, y = FY(D.combat[k]); circle(g, 1760, y, 15, { fill: c, a: o }); put(T.cn[i], 1760, y + up, { o }); });
   put(T.lm, 230, 100, { ax: 0, o: dec(t, FT[0], 0.4) * out }); put(T.lo, 460, 100, { ax: 0, o: dec(t, FT[4], 0.4) * out });
 }
 // ================================ never compare on corrected values ===================================
