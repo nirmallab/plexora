@@ -423,7 +423,7 @@ def test_pr_3_1_a_violin_opens_on_the_steps_top_markers_and_names_them(built, cl
 
 def test_pr_3_2_on_a_dataset_every_summary_of_several_images_says_how(built, client):
     b = built["three"]
-    how = re.compile(r"pooled|mean of|each image|per image|one image|of 3 images|image by image|averaged", re.I)
+    how = re.compile(r"pooled|mean of|each image|per image|one image|of 3 images|image by image|averaged|compared inside \d+ of \d+", re.I)
     missing = []
     for tool, view, entry in _plots(client, b):
         if entry.get("error") or entry.get("unavailable"):
