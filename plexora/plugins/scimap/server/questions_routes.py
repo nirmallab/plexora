@@ -1,6 +1,7 @@
 """The Questions and Map views' requests (questions.py). They need no assistant: a person asks, declares and tests.
 
-    GET  /api/notebooks/<id>/questions         the ledger; ?forms=1 adds what the test form offers, ?map=1 the map
+    GET  /api/notebooks/<id>/questions         the ledger; ?forms=1 adds what the test form offers, ?map=1 the map,
+                                               ?findings=1 what the steps found
     POST /api/notebooks/<id>/questions         one thing said: {kind, text, question, hypothesis, role, form|test, run}
     POST /api/notebooks/<id>/questions/test    {hypothesis}: run its declared test; the page follows the steps
 """
@@ -11,28 +12,32 @@ import logging
 
 from flask import request
 
-from plexora.plugins.scimap.server import notebooks, questions, store
+from plexora.plugins.scimap.server import asked, notebooks, questions, store
 from plexora.plugins.scimap.server.routes import _body, _guarded, _ok, scimap_bp
 
 log = logging.getLogger("plexora.scimap.questions")
 
 
-def _say(notebook_id, forms=False, graph=False):
+def _say(notebook_id, forms=False, graph=False, findings=False):
     if not store.exists(notebook_id):
         raise store.UnknownNotebook(notebook_id)
+    asked.catch_up(notebook_id)
     shown = notebooks.view(notebook_id)
     out = questions.ledger(notebook_id, shown)
     if forms:
         out["forms"] = questions.forms(notebook_id, shown)
     if graph:
         out["map"] = questions.graph(notebook_id, shown)
+    if findings:
+        out["findings"] = questions.findings(notebook_id, shown, out)
     return out
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/questions", methods=["GET"])
 @_guarded
 def get_questions(notebook_id):
-    return _ok(ledger=_say(notebook_id, request.args.get("forms") == "1", request.args.get("map") == "1"))
+    return _ok(ledger=_say(notebook_id, request.args.get("forms") == "1", request.args.get("map") == "1",
+                          request.args.get("findings") == "1"))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/questions", methods=["POST"])

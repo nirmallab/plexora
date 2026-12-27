@@ -338,9 +338,9 @@
 
 .sm-as-about:hover { color: var(--sm-ink); text-decoration: underline; }
 
-.sm-as-text { color: var(--sm-ink); font-size: 14px; line-height: 22px; max-width: 820px; overflow-wrap: anywhere; padding: 0 4px; }
+.sm-as-text { color: var(--sm-ink); font-size: 14px; line-height: 22px; overflow-wrap: anywhere; padding: 0 4px; }
 /* What was found and what comes next, between two steps: the conversation's own words, a shade quieter. */
-.sm-as-say { color: var(--text-secondary); font-size: 14px; line-height: 21px; margin: 0; max-width: 820px; padding: 0 4px; }
+.sm-as-say { color: var(--text-secondary); font-size: 14px; line-height: 21px; margin: 0; padding: 0 4px; }
 /* Gates being set on the images, watched under the step (scimapLive.js): the dark is the viewer's own. */
 .sm-live { background: var(--sm-surface, #fff); border: 1px solid var(--border-subtle); border-radius: 10px; box-sizing: border-box; overflow: hidden; }
 .sm-live-head { align-items: center; display: flex; gap: 8px; min-height: 44px; padding: 0 8px 0 14px; }
@@ -512,13 +512,12 @@ button.sm-as-cite:hover { background: #d6dde8; }
     .sm-as-pulse, .is-in, .sm-as-dock.is-in, .sm-cell.is-new, .sm-cell.is-back > * { animation: none; }
 }
 
-/* -- Steps | Questions | Map ------------------------------------------------------------------ */
+/* -- Steps | Findings | Questions | Map ------------------------------------------------------- */
 
-.sm-q-tabs { background: #e3e7ee; flex: none; min-width: 236px; }
+.sm-q-tabs { background: #e3e7ee; flex: none; min-width: 312px; }
 .sm-titlebar { align-items: center; }
-.sm-column[data-show="questions"] > :not(.sm-titlebar):not(.sm-q-page),
-.sm-column[data-show="map"] > :not(.sm-titlebar):not(.sm-q-page) { display: none !important; }
-.sm-column[data-show="questions"] .sm-title-actions, .sm-column[data-show="map"] .sm-title-actions { display: none; }
+.sm-column:is([data-show="findings"], [data-show="questions"], [data-show="map"]) > :not(.sm-titlebar):not(.sm-q-page) { display: none !important; }
+.sm-column:is([data-show="findings"], [data-show="questions"], [data-show="map"]) .sm-title-actions { display: none; }
 
 .sm-q-page { display: flex; flex-direction: column; gap: 14px; }
 .sm-q-none, .sm-q-hint { color: var(--text-secondary); font-size: 13px; margin: 0; padding: 4px; }
@@ -598,6 +597,22 @@ button.sm-as-cite:hover { background: #d6dde8; }
 .sm-q-row-text .sm-q-role { margin-left: 8px; }
 .sm-q-row-n { color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; }
 .sm-q-other { border-top: 0; min-height: 28px; padding: 0; }
+.sm-q-card > .sm-q-answer { color: var(--text-primary); line-height: 21px; padding: 2px 0 6px; }
+
+/* What a step found: its number, the finding, how many samples; under it the hypotheses or the question it is about. */
+.sm-q-found { border-top: 1px solid var(--border-subtle); padding: 8px 0; }
+.sm-q-card-head + .sm-q-found { margin-top: 6px; }
+.sm-q-found:last-child { padding-bottom: 0; }
+.sm-q-found-go, .sm-q-found-claim {
+    align-items: baseline; background: none; border: 0; color: var(--text-primary); cursor: pointer; display: flex; font: inherit;
+    gap: 10px; line-height: 20px; margin: 0; padding: 2px 0; text-align: left; width: 100%;
+}
+.sm-q-found-num { color: var(--text-muted); flex: none; font-size: 12px; width: 18px; }
+.sm-q-found-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sm-q-found-text strong { color: var(--sm-ink); font-weight: 600; }
+.sm-q-found-claim { color: var(--text-secondary); font-size: 12.5px; padding-left: 28px; }
+.sm-q-found-claim > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.sm-q-found-go:hover .sm-q-found-text, .sm-q-found-claim:hover > span:first-child { color: var(--sm-ink); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 .sm-q-next { align-items: center; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); display: flex; gap: 10px; padding-top: 10px; margin-top: 2px; }
 .sm-q-next > span:first-child { font-size: 12px; font-weight: 500; }
 .sm-q-next-text { color: var(--text-primary); min-width: 0; }

@@ -626,6 +626,10 @@ def _questions_html(document) -> str:
     parts = []
     for q in asked:
         parts.append(f"<section><h2>{html.escape(q['text'])}</h2>")
+        if q["answer"]:
+            stands = ", ".join(f"{s['number']:02d} {s['name']}" for s in q["answer"]["steps"])
+            parts.append("".join(f"<p>{html.escape(p)}</p>" for p in q["answer"]["text"].split("\n\n"))
+                         + (f"<p class='meta'>Written by the assistant from {html.escape(stands)}.</p>" if stands else ""))
         for h in q["hypotheses"]:
             steps = ", ".join(f"{s['number']:02d} {s['name']}" for s in h["steps"] if s.get("number"))
             parts.append(f"<p><span class='tag {'computed' if h['tone'] != 'warn' else 'hypothesis'}'>"

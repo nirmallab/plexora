@@ -1,6 +1,8 @@
-// What the notebook asks, and what the data says about it: the Questions and
-// Map views beside the steps.
+// What the notebook asks, and what the data says about it: the Findings,
+// Questions and Map views beside the steps.
 //
+// Findings is what the finished steps found, whoever ran them. The questions
+// of a conversation are written down by themselves (server/asked.py).
 // A question holds hypotheses; a hypothesis holds one test, declared before it
 // is run. The steps are the notebook's, and what is said about a hypothesis
 // is worked out from them as they are now (server/questions.py): run a step
@@ -10,11 +12,16 @@ window.ScimapQuestions = (function () {
     "use strict";
     const { h, icon, button, iconButton } = window.ScimapDom;
 
-    const VIEWS = [["steps", "Steps"], ["questions", "Questions"], ["map", "Map"]];
+    const VIEWS = [["steps", "Steps"], ["findings", "Findings"], ["questions", "Questions"], ["map", "Map"]];
     // No verdict on the data as it is now.
     const UNDECIDED = ["untested", "running", "outdated"];
     const FILTERS = [["all", "All"], ["answered", "Answered"], ["open", "Open"], ["outdated", "Out of date"]];
     const STATES = { answered: ["Answered", "good"], open: ["Open", "plain"], outdated: ["Out of date", "warn"] };
+    const stateOf = (q) => (q.status !== "open" ? STATES[q.status] || STATES.open : q.trend ? ["Trend", "plain"] : q.few ? ["Too few samples", "warn"] : STATES.open);
+
+    // How far a finding carries, strongest first.
+    const STRENGTHS = [["tested", "Tested across samples"], ["trend", "Trends", "Too few samples to test"],
+        ["described", "Described", "What these samples look like"]];
 
     const badge = (word, tone) => h("span.sm-q-badge.is-" + (tone || "plain"), null, word);
 
@@ -41,7 +48,7 @@ window.ScimapQuestions = (function () {
             return null;
         }
 
-        /** Steps | Questions | Map, in the notebook's title row. */
+        /** Steps | Findings | Questions | Map, in the notebook's title row. */
         tabs() {
             this.switch = window.ScimapUi.segmented({ label: "Show", fit: true, className: "sm-q-tabs", value: this.mode,
                 choices: VIEWS.map(([value, label]) => ({ value, label })), onChange: (v) => this.show(v) });
@@ -80,7 +87,7 @@ window.ScimapQuestions = (function () {
             const mine = this.asking = (this.asking || 0) + 1;
             let said;
             try {
-                said = (await window.ScimapApi.questions(this.id, { forms: this.mode === "questions", map: this.mode === "map" })).ledger;
+                said = (await window.ScimapApi.questions(this.id, { forms: this.mode === "questions", map: this.mode === "map", findings: this.mode === "findings" })).ledger;
             } catch (err) {
                 this.failed = err.message;
                 if (this.mode !== "steps") this.paint();
@@ -95,6 +102,7 @@ window.ScimapQuestions = (function () {
         take(said) {
             const before = this.ledger;
             if (before && !said.forms) said.forms = before.forms;
+            if (before && !said.findings) said.findings = before.findings;
             this.ledger = said;
             if (before) {
                 const was = new Map();
@@ -161,7 +169,8 @@ window.ScimapQuestions = (function () {
                 return;
             }
             const page = h("div.sm-q-page", null, this.failed && !this.ledger ? h("p.sm-q-none", { role: "alert" }, this.failed)
-                : !this.ledger ? h("p.sm-q-none", null, "Reading the questions…")
+                : !this.ledger || (this.mode === "findings" && !this.ledger.findings) ? h("p.sm-q-none", null, "Reading the notebook…")
+                    : this.mode === "findings" ? this.findings()
                     : this.mode === "map" ? this.map() : this.claim && this.find(this.claim) ? this.claimPage(this.find(this.claim)) : this.list());
             // A field being typed in keeps its text and caret through a refresh.
             const at = document.activeElement;
@@ -174,6 +183,45 @@ window.ScimapQuestions = (function () {
                 if (again) { again.focus(); if (again.setSelectionRange && kept.from !== null) again.setSelectionRange(kept.from, kept.to); }
             }
             if (this.mode === "map") this.wire();
+        }
+
+        // -- what was found -------------------------------------------------------------------
+
+        findings() {
+            const all = this.ledger.findings;
+            if (!all.length) {
+                return h("div.sm-empty.sm-q-empty", null, h("div", null, h("h2", null, "Nothing found yet"),
+                    h("p", null, "What each finished step found shows here.")));
+            }
+            return STRENGTHS.map(([id, label, note]) => {
+                const rows = all.filter((f) => f.strength === id);
+                return rows.length ? h("section.sm-q-card", { "data-strength": id },
+                    h("div.sm-q-card-head", null, h("h3", null, label), note ? h("span.sm-q-note", null, note) : null),
+                    rows.map((f) => this.finding(f))) : null;
+            });
+        }
+
+        finding(f) {
+            return h("div.sm-q-found", null,
+                h("button.sm-q-found-go", { type: "button", "data-tooltip": "Open the step", onclick: () => this.openStep(f.cell_id) },
+                    h("span.sm-q-found-num", null, String(f.number).padStart(2, "0")),
+                    h("span.sm-q-found-text", null, h("strong", null, f.strong), f.rest),
+                    f.outdated ? badge("Out of date", "warn") : null,
+                    f.over ? h("span.sm-q-row-n", null, f.over) : null),
+                f.hypotheses.map((x) => h("button.sm-q-found-claim", { type: "button", onclick: () => this.show("questions", x.id) },
+                    h("span", null, x.text), badge(x.word, x.tone))),
+                f.hypotheses.length ? null : f.questions.map((q) => h("button.sm-q-found-claim", { type: "button", onclick: () => this.show("questions") },
+                    h("span", null, q.text))));
+        }
+
+        /** The assistant's answer to a question, and the steps it stands on. */
+        answer(q) {
+            const a = q.answer;
+            if (!a) return null;
+            const said = a.text.split("\n\n");
+            const last = said.pop();
+            return [said.map((p) => h("p.sm-q-answer", null, p)), h("p.sm-q-answer", null, last, a.steps.map((s) => [" ", h("button.sm-as-cite", { type: "button",
+                "data-tooltip": s.name + (s.outdated ? " · out of date" : ""), onclick: () => this.openStep(s.cell_id) }, "step " + s.number)]))];
         }
 
         list() {
@@ -197,10 +245,11 @@ window.ScimapQuestions = (function () {
         }
 
         question(q) {
-            const [word, tone] = STATES[q.status] || STATES.open;
+            const [word, tone] = stateOf(q);
             return h("section.sm-q-card", { "data-question": q.id },
                 h("div.sm-q-card-head", null, h("h3", null, q.text), h("span.sm-q-state.is-" + tone, null, word),
                     iconButton("dots", "Question menu", (e) => this.questionMenu(e.currentTarget, q))),
+                this.answer(q),
                 q.hypotheses.map((x) => h("button.sm-q-row", { type: "button", onclick: () => this.show("questions", x.id) }, icon("chevR", "xs"),
                     h("span.sm-q-row-text", null, x.text, x.role === "rival" ? h("span.sm-q-role", null, "Rival") : null),
                     x.effect && x.effect.n ? h("span.sm-q-row-n", null, x.effect.n + " " + x.effect.unit + (x.effect.n === 1 ? "" : "s")) : null,
@@ -228,9 +277,11 @@ window.ScimapQuestions = (function () {
                 { label: "Edit the question", icon: "rename", onSelect: () => this.edit({ question: q.id }, q.text, "Question") },
                 q.state === "closed" ? { label: "Reopen", icon: "undo", onSelect: () => this.say({ kind: "reopen", question: q.id }) }
                     : { label: "Mark as answered", icon: "check", onSelect: () => this.say({ kind: "close", question: q.id }) },
+                q.answer && q.answer.conversation && this.ws.assistant ? { label: "Show in the conversation", icon: "assistant",
+                    onSelect: () => { this.show("steps"); this.ws.assistant.goToTurn(q.answer); } } : null,
                 { sep: true },
                 { label: "Remove", icon: "trash", danger: true, onSelect: () => this.say({ kind: "remove", question: q.id }) },
-            ]);
+            ].filter(Boolean));
         }
 
         async say(body) {
@@ -430,7 +481,7 @@ window.ScimapQuestions = (function () {
                 others.map((y) => h("section.sm-q-card.is-slim", null, h("button.sm-q-other", { type: "button", onclick: () => this.show("questions", y.id) },
                     h("span", null, y.role === "rival" ? "Rival: " : "", y.text), badge(y.word, y.tone)), y.effect ? this.evidence(y) : null)),
                 x.test ? h("div.sm-q-two", null,
-                    h("section.sm-q-card.is-slim", null, h("h4", null, x.test.seen_in ? "Declared after the result" : "Declared before the run"), h("dl", null, this.declared(x, q))),
+                    h("section.sm-q-card.is-slim", null, h("h4", null, x.test.supposed ? "What the question supposes" : x.test.seen_in ? "Declared after the result" : "Declared before the run"), h("dl", null, this.declared(x, q))),
                     x.limits.length ? h("section.sm-q-card.is-slim", null, h("h4", null, "What limits it"), x.limits.map((l) => h("p", null, l))) : null) : null,
             ];
         }
@@ -444,8 +495,8 @@ window.ScimapQuestions = (function () {
             else if (t.between && t.between.replicate) rows.push(["One sample is", "One " + t.between.replicate]);
             const tested = q.hypotheses.filter((y) => y.effect).length;
             if (tested > 1) rows.push(["Correction", "Across the " + tested + " hypotheses tested"]);
-            if (t.declared_at) rows.push(["Declared", new Date(t.declared_at * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
-                + (t.by && t.by.kind === "assistant" ? ", by the assistant" : "")]);
+            if (t.declared_at) rows.push([t.supposed ? "Asked" : "Declared", new Date(t.declared_at * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+                + (t.by && t.by.kind === "assistant" && !t.supposed ? ", by the assistant" : "")]);
             return rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)]);
         }
 
@@ -503,9 +554,9 @@ window.ScimapQuestions = (function () {
             const node = (x) => h("button.sm-q-node.is-" + x.column, { type: "button", "data-node": x.id, onclick: () => this.openNode(x),
                 onmouseenter: () => this.light(x.id), onmouseleave: () => this.light(null), onfocus: () => this.light(x.id), onblur: () => this.light(null) },
             h("strong", null, x.text), x.column === "hypothesis" ? badge(x.word, x.tone)
-                : x.column === "question" ? h("span", null, (STATES[x.status] || STATES.open)[0])
+                : x.column === "question" ? h("span", null, stateOf(x)[0])
                     : x.column === "open" ? h("span", null, x.status === "open" ? "Not dealt with" : "Not tested") : x.said ? h("span", null, x.said) : null);
-            return [h("div.sm-q-map", { style: { "--cols": String(columns.length) } }, this.lines,
+            return [h("div.sm-q-map", { style: "--cols:" + columns.length }, this.lines,
                 columns.map(([id, label]) => h("div.sm-q-col", null, h("span.sm-q-col-name", null, label), m.nodes.filter((x) => x.column === id).map(node)))),
             h("div.sm-q-key", null, h("span.is-supports", null, "Supports"), h("span.is-against", null, "Goes against"), h("span", null, "Belongs to, or made from"))];
         }
@@ -541,8 +592,9 @@ window.ScimapQuestions = (function () {
                     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
                     const same = Math.abs(a.l - b.l) < 4;
                     const back = b.l < a.l;
-                    const [x1, x2] = same ? [a.r, b.r] : back ? [a.l, b.r] : [a.r, b.l];
-                    const bend = same ? 26 : (x2 - x1) / 2;
+                    // Between two nodes of one column: round their left side, in the gap (the last column has none on its right).
+                    const [x1, x2] = same ? [a.l, b.l] : back ? [a.l, b.r] : [a.r, b.l];
+                    const bend = same ? -26 : (x2 - x1) / 2;
                     path.setAttribute("d", same ? "M" + x1 + " " + a.y + "C" + (x1 + bend) + " " + a.y + " " + (x2 + bend) + " " + b.y + " " + x2 + " " + b.y
                         : "M" + x1 + " " + a.y + "C" + (x1 + bend) + " " + a.y + " " + (x2 - bend) + " " + b.y + " " + x2 + " " + b.y);
                     path.setAttribute("class", "is-" + e.kind);

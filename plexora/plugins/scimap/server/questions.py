@@ -95,6 +95,10 @@ def carried(notebook_id) -> dict | None:
                  *[h["test"] for h in out["hypotheses"].values() if h.get("test")]]:
         if isinstance(made.get("by"), dict):
             made["by"] = {"kind": made["by"].get("kind") or "person"}
+    for q in out["questions"]:
+        q.pop("turns", None)
+        if q.get("answer"):
+            q["answer"] = {k: q["answer"][k] for k in ("text", "steps", "at") if k in q["answer"]}
     return out
 
 
@@ -106,6 +110,10 @@ def put_carried(notebook_id, book) -> bool:
         for q in questions:
             _text(q["text"], "question")
             if any(hypotheses[h]["question"] != q["id"] for h in q["hypotheses"]):
+                return False
+            answer = q.get("answer")
+            if answer is not None and not (isinstance(answer["text"], str) and isinstance(answer["steps"], list)
+                                           and all(isinstance(s, str) for s in answer["steps"])):
                 return False
         held = {h for q in questions for h in q["hypotheses"]}
         for hid, h in hypotheses.items():
@@ -177,9 +185,9 @@ def _declared(notebook_id, given) -> dict | None:
             "why": " ".join(str(given.get("why") or "").split())[:300] or None}
 
 
-def _seen(notebook_id, declared) -> str | None:
-    """The step that already showed this row before the test was declared, or None: the same comparison run again on
-    the same samples would only repeat it."""
+def _seen(notebook_id, declared, before=None) -> str | None:
+    """The step that already showed this row before the test was declared (`before`: when it was, if not now), or
+    None: the same comparison run again on the same samples would only repeat it."""
     from plexora.plugins.scimap.server import notebooks, store
 
     document = store.load(notebook_id)
@@ -188,7 +196,7 @@ def _seen(notebook_id, declared) -> str | None:
     for cell in document["cells"]:
         run = notebooks._shown_run(cell) or {}  # noqa: SLF001
         params = cell.get("params") or {}
-        if not run.get("run_id"):
+        if not run.get("run_id") or before and (run.get("started_at") or 0) >= before:
             continue
         if declared.get("between"):
             if cell["tool"] not in _COMPARING or params.get("by") != declared["between"]["by"]:
@@ -237,14 +245,18 @@ def expectation(test) -> str | None:
 
 
 def record(notebook_id, kind, *, text=None, question=None, hypothesis=None, role=None, test=None, note=None,
-           critique=None, by=None) -> dict:
+           critique=None, by=None, at=None, supposed=False) -> dict:
     """One thing said: a `question`, a `hypothesis` on one, a `test` declared for a hypothesis, a `critique` of it,
-    `addressed` (an objection dealt with), `edit`, `close`, `reopen`, `remove`. Returns the ids it made."""
+    `addressed` (an objection dealt with), `edit`, `close`, `reopen`, `remove`. Returns the ids it made.
+
+    `at` with `supposed`: the hypothesis was read from a question asked then (asked.py), by its words alone."""
     who = {k: v for k, v in (by or {"kind": "person"}).items() if k in ("kind", "conversation", "turn") and v}
-    at = time.time()
+    before, at = at, at or time.time()
     declared = _declared(notebook_id, test) if test else None
     if declared:
-        declared["seen_in"] = _seen(notebook_id, declared)
+        declared["seen_in"] = _seen(notebook_id, declared, before)
+        if supposed:
+            declared["supposed"] = True
 
     def hypothesis_of(book, q):
         if len([h for h in q["hypotheses"]]) >= MAX_HYPOTHESES:
@@ -342,8 +354,8 @@ def test(notebook_id, hypothesis_id, *, by=None, after=None, on_step=None, wait=
     if not declared:
         raise RunError("invalid_input", "Say first which analysis would show it.")
     cells = {c["id"] for c in store.load(notebook_id)["cells"]}
-    ran = held.get("ran") or {}
-    again = ran.get("cell") if ran.get("cell") in cells else None
+    last = held.get("ran") or {}
+    again = last.get("cell") if last.get("cell") in cells else None
     if not again:
         again, same = None, _same(notebook_id, declared)
         if same:  # the question's other hypotheses share the step: one run, one family
@@ -354,9 +366,7 @@ def test(notebook_id, hypothesis_id, *, by=None, after=None, on_step=None, wait=
     def heard(cell_id, stage):
         if stage in ("started", "reused"):
             made.append(cell_id)
-            _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(
-                error=None, short=False, ran={"cell": made[0], "answer": made[-1], "at": time.time(),
-                                 "params": declared["params"]}))
+            ran(notebook_id, [hypothesis_id], made, declared["params"])
         if on_step:
             on_step(cell_id, stage)
 
@@ -364,16 +374,46 @@ def test(notebook_id, hypothesis_id, *, by=None, after=None, on_step=None, wait=
     said = agentsteps.analyze(notebook_id, None if again else declared["tool"], declared["params"] or None,
                               cell_id=again, after=None if again else after, between=declared.get("between"),
                               confirm=True, by=by, on_step=heard, **options)
-    failed = said if said.get("status") != "done" else (said.get("comparison") or {})
-    if failed.get("status") == "not_tested":
+    ended(notebook_id, hypothesis_id, said)
+    return {**verdict_of(notebook_id, hypothesis_id), "cell_id": said.get("cell_id"), "status_of_step": said["status"]}
+
+
+def ran(notebook_id, hypothesis_ids, cells, params) -> None:
+    """The steps that test these hypotheses: the analysis first, the one their verdict is read from last."""
+    def work(book):
+        for one in hypothesis_ids:
+            held = book["hypotheses"].get(one)
+            if held is not None:
+                held.update(error=None, short=False, ran={"cell": cells[0], "answer": cells[-1], "at": time.time(),
+                                                          "params": dict(params or {})})
+
+    _change(notebook_id, work)
+
+
+def ended(notebook_id, hypothesis_id, said) -> None:
+    """How the analysis that tests a hypothesis ended (`agentsteps.analyze`), where that was not with a result."""
+    over = said if said.get("status") != "done" else (said.get("comparison") or {})
+    if over.get("status") == "not_tested":
         # Too few samples and nothing to show in the test's place: no step answers it.
         _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(
-            error=failed["not_tested"], short=True, ran=None))
-        failed = {}
-    if failed.get("status") not in ("done", None):
-        why = failed.get("error") or failed.get("question") or "The step did not finish."
-        _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(error=str(why)[:500]))
-    return {**verdict_of(notebook_id, hypothesis_id), "cell_id": said.get("cell_id"), "status_of_step": said["status"]}
+            error=over["not_tested"], short=True, ran=None))
+    elif over.get("status") not in ("done", None):
+        failed(notebook_id, hypothesis_id, over.get("error") or over.get("question") or "The step did not finish.")
+
+
+def in_turn(notebook_id, question_id, turn) -> None:
+    """A question a conversation's turn was about: `[conversation, turn]`."""
+    def work(book):
+        q = _question(book, question_id)
+        if turn not in q.setdefault("turns", []):
+            q["turns"].append(list(turn))
+
+    _change(notebook_id, work)
+
+
+def answered(notebook_id, question_id, answer) -> None:
+    """What the conversation answered to a question: `{text, steps, conversation, turn, at}`, the latest one."""
+    _change(notebook_id, lambda book: _question(book, question_id).update(answer=dict(answer)))
 
 
 def failed(notebook_id, hypothesis_id, why) -> None:
@@ -710,11 +750,12 @@ def ledger(notebook_id, shown=None) -> dict:
                           if c["hypothesis"] == hid]
             open_ones = [c for c in objections if c["state"] == "open"]
             word, tone = STATUS[v["status"]]
-            row = v.get("row") or {}
+            row, leans = v.get("row") or {}, _leans(v)
+            word = {1: "Trend for", -1: "Trend against"}.get(leans, word)
             rows.append({
                 "id": hid, "text": h["text"], "role": h["role"], "by": h.get("by"), "status": v["status"],
                 "word": word, "tone": tone if not (open_ones and v["status"] == "supported") else "plain",
-                "held": bool(open_ones and v["status"] == "supported"), "said": _said(h, v),
+                "held": bool(open_ones and v["status"] == "supported"), "trend": bool(leans), "said": _said(h, v),
                 "test": h.get("test"), "expects": expectation(h.get("test")), "objections": objections,
                 "earlier": len(h.get("earlier") or ()),
                 "steps": [{"cell_id": c, "number": numbers.get(c), "name": agentsteps.step_name(cells[c])}
@@ -722,10 +763,42 @@ def ledger(notebook_id, shown=None) -> dict:
                 "effect": {k: row.get(k) for k in ("effect", "lo", "hi", "scale", "of", "against", "unit", "n")}
                 if row else None,
                 "limits": _limits(v), "sign": v.get("sign")})
+        answer = q.get("answer")
+        if answer:
+            answer = {**{k: answer.get(k) for k in ("text", "conversation", "turn")}, "steps": [
+                {"cell_id": c, "number": numbers[c], "name": agentsteps.step_name(cells[c]),
+                 "outdated": cells[c]["state"] == "outdated"} for c in answer["steps"] if c in cells]}
+            answer["untested"] = any(_described_only(notebook_id, cells[s["cell_id"]]) for s in answer["steps"])
         out.append({**{k: q.get(k) for k in ("id", "text", "by", "at", "state", "note")}, "hypotheses": rows,
-                    "status": _state(q, rows), "next": _next(rows)})
+                    "answer": answer, "status": _state(q, rows, answer), "trend": _trend(rows),
+                    "few": bool(not rows and answer and answer["untested"]), "next": _next(rows, answer)})
     counts = {"all": len(out), **{k: sum(q["status"] == k for q in out) for k in ("answered", "open", "outdated")}}
     return {"questions": out, "counts": counts, "why": why}
+
+
+def _leans(v) -> int:
+    """1 or -1 when too few images to test all go one way, for the hypothesis or against it; else 0."""
+    from plexora.plugins.scimap.server.agentsteps import FEW_SAMPLES
+
+    row = v.get("row") or {}
+    above, of = row.get("agree") or (None, None)
+    if v["status"] != "unsettled" or not of or not 3 <= of < FEW_SAMPLES or above not in (0, of):
+        return 0
+    return 1 if row["effect"] * v["sign"] > 0 else -1
+
+
+def _described_only(notebook_id, cell) -> bool:
+    """Whether a step set groups side by side without testing them, for too few samples."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    run = notebooks._shown_run(cell) or {}  # noqa: SLF001
+    return cell["tool"] in _COMPARING and bool((store.get_result(notebook_id, run.get("run_id") or "") or {}).get("described"))
+
+
+def _trend(rows) -> bool:
+    """Whether the best that can be said of a question's main hypotheses is a trend."""
+    main = [r for r in rows if r["role"] == "main"] or rows
+    return bool(main) and all(r["trend"] for r in main)
 
 
 def _limits(v) -> list:
@@ -744,18 +817,20 @@ def _limits(v) -> list:
     return out
 
 
-def _state(q, rows) -> str:
-    if any(r["status"] == "outdated" for r in rows):
+def _state(q, rows, answer=None) -> str:
+    if any(r["status"] == "outdated" for r in rows) or answer and any(s["outdated"] for s in answer["steps"]):
         return "outdated"
     if q.get("state") == "closed":
         return "answered"
+    if not rows and answer and answer["steps"] and not answer["untested"]:
+        return "answered"  # asked for a description, not for a test
     main = [r for r in rows if r["role"] == "main"] or rows
     settled = [r for r in main if r["status"] in ("supported", "against") and not r["held"]]
     waiting = [r for r in rows if r["status"] in ("untested", "running", "failed", "gone")]
     return "answered" if settled and not waiting else "open"
 
 
-def _next(rows) -> dict | None:
+def _next(rows, answer=None) -> dict | None:
     """The one thing worth doing next on a question: the page's button and the assistant's hint."""
     for r in rows:
         if r["status"] == "outdated":
@@ -766,7 +841,7 @@ def _next(rows) -> dict | None:
     for r in rows:
         if r["status"] == "untested":
             return {"do": "declare", "hypothesis": r["id"], "label": "Choose a test"}
-    if not rows:
+    if not rows and not answer:
         return {"do": "hypothesis", "label": "Add a hypothesis"}
     if len(rows) == 1 and rows[0]["status"] == "supported":
         return {"do": "hypothesis", "label": "Add a rival"}
@@ -784,7 +859,13 @@ def graph(notebook_id, shown=None) -> dict:
     book = ledger(notebook_id, shown)
     nodes, edges, used = [], [], []
     for q in book["questions"]:
-        nodes.append({"id": q["id"], "column": "question", "text": q["text"], "status": q["status"]})
+        nodes.append({"id": q["id"], "column": "question", "text": q["text"], "status": q["status"],
+                      "trend": q["trend"], "few": q["few"]})
+        tested = {s["cell_id"] for h in q["hypotheses"] for s in h["steps"]}
+        for step in (q["answer"] or {}).get("steps") or ():
+            if step["cell_id"] not in tested:
+                used.append(step["cell_id"])
+                edges.append({"from": q["id"], "to": step["cell_id"], "kind": "about"})
         for h in q["hypotheses"]:
             nodes.append({"id": h["id"], "column": "hypothesis", "text": h["text"], "status": h["status"],
                           "word": h["word"], "tone": h["tone"]})
@@ -816,6 +897,53 @@ def graph(notebook_id, shown=None) -> dict:
                           "status": c["state"], "said": agentsteps._said(notebook_id, c)})  # noqa: SLF001
             edges += [{"from": u, "to": c["id"], "kind": "made_from"} for u in reads[c["id"]] if u in kept]
     return {"nodes": nodes, "edges": edges}
+
+
+# -- what was found ----------------------------------------------------------------------------
+
+
+def findings(notebook_id, shown=None, asked=None) -> list:
+    """What the notebook's finished steps found, whoever ran them: each step's own headline, how far it carries
+    (`tested` across enough samples, `trend` in too few, `described`), and the questions and hypotheses it is about."""
+    from plexora.plugins.scimap.server import agentsteps, headlines, notebooks, store
+    from plexora.plugins.scimap.server.asked import SETUP
+
+    shown = shown or notebooks.view(notebook_id)
+    asked = asked or ledger(notebook_id, shown)
+    about, claims = {}, {}
+    for q in asked["questions"]:
+        steps = {s["cell_id"] for s in (q["answer"] or {}).get("steps") or ()}
+        for h in q["hypotheses"]:
+            for s in h["steps"][-1:]:
+                steps.add(s["cell_id"])
+                claims.setdefault(s["cell_id"], []).append({k: h[k] for k in ("id", "text", "word", "tone")})
+        for s in steps:
+            about.setdefault(s, []).append({"id": q["id"], "text": q["text"]})
+    out = []
+    for number, cell in enumerate(shown["notebook"]["cells"], 1):
+        by = cell.get("by") or {}
+        run = notebooks._shown_run(cell) or {}  # noqa: SLF001
+        if cell["tool"] in SETUP or by.get("role") == "check" or cell["state"] not in ("done", "outdated") \
+                or not run.get("run_id"):
+            continue
+        body = store.get_result(notebook_id, run["run_id"]) or {}
+        head = body.get("headline")
+        head = head if isinstance(head, dict) else {"strong": headlines.text(head) or "", "rest": ""}
+        if not (head.get("strong") or head.get("rest")):
+            continue
+        unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
+        contract = body.get("contract") if isinstance(body.get("contract"), dict) else {}
+        few = bool(agentsteps._few(body))  # noqa: SLF001
+        tested = not few and not body.get("described") and bool(contract.get("tested") or _tests_alone(cell["tool"]))
+        n = unit.get("n") if unit.get("unit") != "cell" else unit.get("n_images")
+        name = str(unit.get("unit") if unit.get("unit") not in (None, "cell") else "image").replace("_", " ")
+        out.append({"cell_id": cell["id"], "number": number, "name": agentsteps.step_name(cell),
+                    "strong": head.get("strong") or "", "rest": head.get("rest") or "",
+                    "strength": "trend" if few else "tested" if tested else "described",
+                    "over": f"{n} {name}{'' if n == 1 else 's'}" if n else None, "outdated": cell["state"] == "outdated",
+                    "by": by.get("kind") or "person", "questions": about.get(cell["id"], []),
+                    "hypotheses": claims.get(cell["id"], [])})
+    return out
 
 
 def verdict_of(notebook_id, hypothesis_id) -> dict:

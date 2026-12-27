@@ -457,7 +457,7 @@ def assistant_specs(Base, common):
     page's own operations on the page's own steps, described by the one registry (registry.py)."""
     from pydantic import Field
 
-    from plexora.plugins.scimap.server import agentsteps, functionstep, notebooks, registry
+    from plexora.plugins.scimap.server import agentsteps, asked, functionstep, notebooks, registry, store
 
     class Between(Base):
         by: str = Field(description="The sample column that holds the groups, e.g. a condition or response.")
@@ -466,8 +466,20 @@ def assistant_specs(Base, common):
         test: str | None = Field(None, description='"compare" (the default), "association" or "survival".')
         settings: dict[str, Any] = Field(default_factory=dict, description="Other settings of that tool.")
 
+    class Expect(Base):
+        text: str = Field(description="One plain sentence.")
+        row: list[str] = Field(description="What it is about, as named in the data: a cell type, a marker, or the two "
+                                           "cell types of a pair.")
+        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart"]
+        group: str | None = Field(None, description="With `between`: the group that should be higher or lower.")
+        role: Literal["main", "rival"] | None = None
+
     class AnalyzeInput(Base):
         notebook_id: str
+        question: str | None = Field(None, description="With the analysis that answers it: what the person wants to "
+                                                       "know, as one short question, or its id when it is there.")
+        hypotheses: list[Expect] | None = Field(None, max_length=6, description="What the question supposes, written "
+                                                                                "down before the run that tests it.")
         tool: str | None = Field(None, description="A tool id (scimap.tool.describe says what each takes). "
                                                    '"function" runs any other SCIMAP Pro function: params '
                                                    '{"function": "ns.name", "arguments": {...}}.')
@@ -625,11 +637,28 @@ def assistant_specs(Base, common):
         between = data.get("between")
         if between:
             between = {k: v for k, v in {**(between.pop("settings", None) or {}), **between}.items() if v is not None}
+        expected = None
+        if data.get("question") and data.get("role") != "check":
+            tool = data.get("tool") or next((c["tool"] for c in store.load(data["notebook_id"])["cells"]
+                                             if c["id"] == data.get("cell_id")), None)
+            expected = asked.Expected(data["notebook_id"], author(call), tool=tool, params=data.get("params"),
+                                      between=between, question=data["question"], hypotheses=data.get("hypotheses"))
+        try:
+            out = _analyzed(call, data, between, expected.heard(_heard(call)) if expected else _heard(call))
+        except Exception as exc:
+            if expected:
+                expected.failed(getattr(exc, "message", None) or str(exc))
+            raise
+        if expected and isinstance(out, dict):
+            out["asked"] = expected.ended(out)
+        return out
+
+    def _analyzed(call, data, between, on_step):
         return agentsteps.analyze(
             data["notebook_id"], data.get("tool"), data.get("params"), cell_id=data.get("cell_id"),
             after=data.get("after"), views=data.get("views"), between=between, confirm=bool(data.get("agreed")),
             on_clash=data.get("on_clash"), by=author(call, data.get("role") or "result"),
-            on_step=_heard(call), clean=not data.get("skip_quality"))
+            on_step=on_step, clean=not data.get("skip_quality"))
 
     def gate(call, inp):
         from plexora.plugins.scimap.server import autogates

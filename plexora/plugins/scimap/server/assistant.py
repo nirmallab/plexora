@@ -130,8 +130,11 @@ RULES = (
     "A claim about groups rests on samples or patients, never on cells. The outline's `samples` says how many stand "
     "behind each group: read it before comparing. A result with a `strength` is a trend: say which way it goes and in "
     "how many images, call it a trend, and give no test.",
-    "A hypothesis can only be supported by a comparison declared before its run (scimap_test_question). Anything "
-    "noticed afterwards is an observation. Write a hypothesis as one plain sentence, without its caveats.",
+    "The page keeps what was asked, expected and found. With the analysis that answers the person's question pass "
+    "`question`, theirs in one short plain sentence (its id when the outline has it), and, where that analysis tests "
+    "something, `hypotheses`: what the question supposes, one plain sentence each without caveats, and a rival when "
+    "there is a real one. They are written down before the run, so give what is supposed, not the result you guess. "
+    "Anything noticed afterwards is an observation.",
     "Do the work instead of asking about it. When something is not settled, take the most sensible choice (the "
     "patient as the sample when there is one, the existing cell types, the tool's defaults), go on, and name it in a "
     "few words in the answer. Do every part of the request that can be done; a part that cannot support a claim is "

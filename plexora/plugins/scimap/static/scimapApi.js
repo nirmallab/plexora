@@ -313,8 +313,10 @@ window.ScimapApi = (function () {
         findTools: (words, limit) => request("GET", "/api/registry/search?q=" + encodeURIComponent(words) + "&limit=" + (limit || 6), undefined, { quiet: true }),
         otherFunctions: (id) => request("GET", "/api/registry/functions?notebook=" + encodeURIComponent(id), undefined, { quiet: true }),
         // The questions this notebook asks, and the tests declared for them (server/questions_routes.py).
-        questions: (id, options) => request("GET", nb(id) + "/questions" + (options && (options.forms || options.map)
-            ? "?" + [options.forms ? "forms=1" : "", options.map ? "map=1" : ""].filter(Boolean).join("&") : ""), undefined, { quiet: true }),
+        questions: (id, options) => {
+            const asked = ["forms", "map", "findings"].filter((k) => options && options[k]).map((k) => k + "=1");
+            return request("GET", nb(id) + "/questions" + (asked.length ? "?" + asked.join("&") : ""), undefined, { quiet: true });
+        },
         sayQuestion: (id, body) => request("POST", nb(id) + "/questions", body),
         testQuestion: (id, hypothesis) => request("POST", nb(id) + "/questions/test", { hypothesis }),
         // The message box (server/assistant_routes.py).
