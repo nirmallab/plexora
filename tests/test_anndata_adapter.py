@@ -334,6 +334,25 @@ def test_is_likely_image_identifier_name_rejects_ordinary_annotations():
         assert not is_likely_image_identifier_name(name), name
 
 
+@pytest.mark.parametrize("columns, asked", [
+    ({"imageid": 1, "fov": 4}, []),              # CosMx, as SCIMAP Pro reads it: one image of four fields
+    ({"imageid": 2, "fov": 4}, ["imageid"]),     # two images, each with its fields
+    ({"fov": 4}, ["fov"]),                       # nothing else names the image: ask, as before
+])
+def test_fields_of_view_do_not_split_an_image_that_is_named(tmp_path, columns, asked):
+    from plexora.server.models.adapters.inspection import propose_read_spec
+
+    n, path = 24, tmp_path / "cosmx.h5ad"
+    obs = pd.DataFrame({name: pd.Categorical([f"{i % k + 1}" for i in range(n)]) for name, k in columns.items()},
+                       index=[f"c{i}" for i in range(n)])
+    adata = ad.AnnData(X=np.ones((n, 1), np.float32), obs=obs, var=pd.DataFrame(index=["GeneA"]))
+    adata.obsm["spatial"] = np.zeros((n, 2))
+    adata.write_h5ad(path)
+    proposed = propose_read_spec(inspect_anndata(path))
+    assert proposed["ambiguous"] == asked
+    assert proposed["roles"]["image_id"] == ("imageid" if "imageid" in columns else "fov")
+
+
 def test_inspect_anndata_does_not_flag_ordinary_categorical_columns_as_likely_identifier(tmp_path):
     """Mirrors the real exemplar data shape: a single-image file (imageid has
     only 1 distinct value) with ordinary phenotype/cluster annotations should

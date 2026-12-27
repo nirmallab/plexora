@@ -229,6 +229,21 @@ def propose_coordinates(inspection: dict) -> dict:
     return {}
 
 
+#: Columns that number the microscope's fields inside one image (CosMx: `fov`).
+_FIELD_OF_VIEW = {"fov", "fovid", "fieldofview", "field"}
+
+
+def _without_fields_of_view(ambiguous: list, names: list) -> list:
+    """`ambiguous` without the fields of view, when `imageid` names the image. A CosMx table read by SCIMAP Pro
+    holds one image (`imageid`) of twenty fields (`fov`) in one frame: twenty projects would cut its tissue apart."""
+    def is_field(name):
+        return classify.normalize_column_name(name) in _FIELD_OF_VIEW
+
+    if not any(classify.normalize_column_name(name) == "imageid" for name in names):
+        return ambiguous
+    return [name for name in ambiguous if not is_field(name)]
+
+
 def propose_read_spec(inspection: dict) -> dict:
     """How to read this file, worked out from its own structure.
 
@@ -252,9 +267,9 @@ def propose_read_spec(inspection: dict) -> dict:
     return {
         "coordinates": propose_coordinates(inspection),
         "features": {"source": "X"},
-        "ambiguous": [
-            c["name"] for c in obs_columns if c.get("likely_multi_image_identifier")
-        ],
+        "ambiguous": _without_fields_of_view(
+            [c["name"] for c in obs_columns if c.get("likely_multi_image_identifier")],
+            [str(c.get("name")) for c in obs_columns]),
         **classify.classify_from_inspection(inspection),
     }
 

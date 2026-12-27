@@ -133,7 +133,10 @@ _ROLE_PATTERNS = {
     "z": (r"^zcentroid$", r"^centroidz$", r"^zposition$", r"^zcoordinate$",
           r"^globalz$", r"^z$", r"^zplane$", r"^zslice$", r"^zindex$", r"^plane$"),
     "celltype": (r"^phenotype$", r"^celltype$", r"^cluster$", r"^leiden$"),
-    "image_id": tuple(rf"^{re.escape(name)}$" for name in sorted(_LIKELY_IMAGE_IDENTIFIER_NAMES)),
+    # The image's own name first, and the microscope's fields inside one image last: alphabetical order read a CosMx
+    # table's `fov` as its images.
+    "image_id": tuple(rf"^{re.escape(name)}$" for name in sorted(
+        _LIKELY_IMAGE_IDENTIFIER_NAMES, key=lambda n: (n != "imageid", n == "fov", n))),
 }
 
 
