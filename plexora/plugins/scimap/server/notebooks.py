@@ -6204,7 +6204,7 @@ def embedding_info(notebook_id, cell_id=None, data_id=None) -> dict:
     the projects (in the order identity codes index), and which columns were
     made by labelling (only those can be labelled into). `cell_id`: those of
     the data the step ran on; `data_id`: those of that data object."""
-    from plexora.plugins.scimap.server import embedding
+    from plexora.plugins.scimap.server import embedding, views
 
     document, work = _embedding_work(notebook_id, cell_id, data_id=data_id)
     with _reading(work["path"]):
@@ -6216,6 +6216,8 @@ def embedding_info(notebook_id, cell_id=None, data_id=None) -> dict:
             "projects": list(context.get("projects") or []),
             "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
             "label_columns": labelled, "file": os.path.basename(work["path"]),
+            # The layer a gene picked on the map is read from (null: X).
+            "gene_layer": views.gene_layer_of(work),
             "data_id": work.get("data_id") or MAIN,
             # The roles a hover card reads one row by (the image, the cell id).
             "image_column": work.get("image_column"), "cell_column": work.get("cell_column"),

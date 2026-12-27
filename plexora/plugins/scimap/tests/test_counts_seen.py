@@ -195,3 +195,29 @@ def test_a_normalize_from_before_keeps_its_genes_and_offers_no_counts(counted):
 @pytest.mark.parametrize("value,want", [(189, 200), (340, 300), (1450, 1500), (27, 30), (9000, 10000), (0, 0), (1, 1)])
 def test_a_round_total(value, want):
     assert countfigs.near(value) == want
+
+
+def test_a_normalize_step_opens_on_the_counts(counted):
+    eff, work = counted[3]["normalize", 150][:2]
+    assert views.default_panels("normalize", views.context("normalize", eff, work, {}))[0]["view"] == "depth"
+
+
+def test_a_map_colored_by_a_gene_reads_the_normalized_layer(counted):
+    """X still holds counts: a gene's raw count on a map is mostly how much was read of the cell."""
+    path, _held, _image, done = counted
+    work = done["pca", 150][1]
+    eff = tools.effective("umap", {}, work, {"cells": []}, "umap")
+    c = views.context("umap", eff, work, {})
+
+    def spec(view, color, ctx=c):
+        return views.spec("umap", views.find("umap", view, ctx), ctx, {"color": color})
+
+    for view in ("embedding", "tissue"):
+        gene, column = spec(view, "GENE3"), spec(view, "imageid")
+        assert gene["kwargs"]["layer"] == gene["scatter"]["layer"] == "log"
+        assert not column["scatter"]["layer"]
+    assert views.gene_layer_of(work) == "log" and views.gene_layer_of({**work, "layers": ["X"]}) is None
+    # A matrix that is not counts, or has no logged layer: read as it was.
+    for other in ({**work, "layers": ["X"]}, {**work, "data_mode": "imaging", "layers": ["X", "raw"]}):
+        ctx = views.context("umap", eff, other, {})
+        assert not spec("embedding", "GENE3", ctx)["scatter"]["layer"]

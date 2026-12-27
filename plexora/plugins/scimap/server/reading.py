@@ -715,6 +715,8 @@ def _normalized(tool_id, view_id, body, opts, entry, mode):
         most, least = max(carried, key=lambda g: g[1]), min(carried, key=lambda g: g[1])
         facts.append(_fact(f"{most[0]} is in {_pct(most[1])} of {w['units']}" +
                            (f", {least[0]} in {_pct(least[1])}." if least[0] != most[0] else ".")))
+    else:
+        facts.append(_fact(f"The histograms show each {w['feature']}'s values after this, one {w['unit']} at a time."))
     could = _could(f"Scaling cannot add what was not read: {w['units']} with very few counts stay noisy.")
     return _fit(facts, [], could)
 

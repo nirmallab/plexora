@@ -1317,6 +1317,26 @@ def _color_said(c, name):
     return headlines.column_title(name)
 
 
+def gene_layer(c) -> str | None:
+    """The layer a map reads a gene from when none is chosen: the normalized, logged one, while X still holds counts.
+    A gene's raw count in a cell is mostly how much was read of that cell."""
+    return "log" if "log" in c.layers and _needs_log(c, "X") else None
+
+
+def gene_layer_of(work) -> str | None:
+    """`gene_layer` of a working file's record, for a map with no view behind it."""
+    from types import SimpleNamespace
+
+    return gene_layer(SimpleNamespace(layers=work.get("layers") or [], matrix=work.get("matrix") or {},
+                                      x_logged=bool(work.get("x_logged"))))
+
+
+def _gene(c, color) -> dict:
+    """`{"layer": ...}` of a map's call colored by a gene (`gene_layer`); {} for a column or for X."""
+    layer = gene_layer(c) if color in c.markers else None
+    return {"layer": layer} if layer else {}
+
+
 def _scatter(c, o, color, scale=None):
     """A tissue map's call: one image, every cell (the export draws them all;
     the page's scatter reads the same spec), coloured as chosen on the plot.
@@ -1325,7 +1345,7 @@ def _scatter(c, o, color, scale=None):
     image = _one(c, o)
     color = _chosen_color(c, o, color)
     out = dict(colorBy=[color], subset=[image] if image else None,
-               xCoordinate=c.x, yCoordinate=c.y, imageId=c.image, customColors=_custom_colors(c, color))
+               xCoordinate=c.x, yCoordinate=c.y, imageId=c.image, customColors=_custom_colors(c, color), **_gene(c, color))
     if scale == "log":
         out["_scale"] = "log"
     return out
@@ -2196,7 +2216,8 @@ CATALOGUE = {
         # SCIMAP Pro's pl.umap.
         View("embedding", "Embedding", "Every cell on the UMAP", "scatter", "umap",
              lambda c, o: dict(colorBy=_chosen_color(c, o, c.color), basis=c.label,
-                               customColors=_custom_colors(c, _chosen_color(c, o, c.color))),
+                               customColors=_custom_colors(c, _chosen_color(c, o, c.color)),
+                               **_gene(c, _chosen_color(c, o, c.color))),
              lambda c, o: "UMAP" + (f" colored by {_color_said(c, _chosen_color(c, o, c.color))}"
                                     if _chosen_color(c, o, c.color) else ""),
              controls=("points",), defaults={"points": 1.0}, kind="embedding"),
@@ -3132,8 +3153,8 @@ def _gradient_map(c, o):
     marker, g = o.get("tint") == "marker", _within(c, {"within": o.get("within") or WITHIN_ALL})
     out = _scatter(c, {**o, "color": None}, _gradient_color(c, o))
     out["colorBy"] = [_gradient_color(c, o)]
-    if marker and c.read_layer:
-        out["layer"] = c.read_layer
+    if marker:
+        out["layer"] = c.read_layer or "X"  # what the step read, whatever a map would read
     if g != WITHIN_ALL and c.group:
         out["_within"] = [c.group, g]
     out["_color_title"] = (_profile_feature(c, o) if marker else f"Distance to {c.reference or 'the structure'}") + (
@@ -3926,7 +3947,7 @@ DEFAULTS = {
     "mixed_model": ("forest",),
     "fold_change": ("heatmap",),
     "quality": ("perimage",),
-    "normalized": ("histograms",),
+    "normalized": ("depth", "histograms"),
     "graph": ("pca",),
     "batch": ("before",),
     "svg": ("ranking", "table"),

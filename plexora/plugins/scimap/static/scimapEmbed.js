@@ -3374,9 +3374,14 @@ window.ScimapEmbed = (function () {
             if (extra && extra.owns(this.state.column)) { await this.applyColor(); this.paintAll(); }
         }
 
-        /** What a colour is read as: the column, and the layer when it is the spec's own column. */
+        /** What a colour is read as: the column, and the layer when it is the spec's own column; a gene picked on
+         *  the map is read from the normalized layer while X holds counts (`gene_layer`), as the download is; pl.pca
+         *  colors by X. */
         colorLayer(column) {
-            return column && column === (this.scatter && this.scatter.color) ? this.state.layer : null;
+            const spec = this.scatter || {}, info = this.state.info || {};
+            if (column && column === spec.color) return this.state.layer;
+            if (!info.gene_layer || String(this.state.key || "").startsWith("X_pca")) return null;
+            return ((info.columns && info.columns.markers) || []).includes(column) ? info.gene_layer : null;
         }
 
         colorKey() {
@@ -4167,7 +4172,7 @@ window.ScimapEmbed = (function () {
                 append(legend, named
                         ? h("span.sm-emb-scale-name.is-words", null, named.scale, h("span.sm-emb-scale-kind", null, log ? " · log scale" : " · linear scale"))
                         : own && this.legendSec ? h("span.sm-emb-scale-name.is-words", null, own.color_note || "")
-                        : h("span.sm-emb-scale-name", null, title),
+                        : h("span.sm-emb-scale-name", null, title, meta.layer && meta.layer !== "X" ? h("span.sm-emb-scale-kind", null, " · " + meta.layer + " layer") : null),
                     h("span.sm-emb-scale-end", null, lo.toFixed(digits)),
                     ramp,
                     h("span.sm-emb-scale-end", null, hi.toFixed(digits)),

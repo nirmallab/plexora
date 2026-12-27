@@ -1603,23 +1603,12 @@ button.sm-emb-pairchip-side > svg {
     height: 6px;
 }
 
-.sm-emb-bar-v,
-.sm-emb-kv span:last-child {
+.sm-emb-bar-v {
     color: var(--e-ink-3);
     font-family: 'Source Code Pro', ui-monospace, monospace;
     font-size: 11px;
     text-align: right;
     width: 46px;
-}
-
-.sm-emb-kv {
-    display: flex;
-    font-size: 12px;
-    justify-content: space-between;
-}
-
-.sm-emb-kv span:last-child {
-    width: auto;
 }
 
 .sm-emb-range-row {
