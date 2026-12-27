@@ -2261,7 +2261,8 @@ window.ScimapCells = (function () {
     }
 
     function compositionTable(cell, ctx, body) {
-        const colorOf = ctx.colorOf(body.column);
+        const stored = body.colors || {}, lookup = ctx.colorOf(body.column);
+        const colorOf = (id, i) => stored[String(id)] || lookup(id, i);
         const nameOf = ctx.nameOf ? ctx.nameOf(body.column, cell.data_id || "main") : () => null;
         const named = body.categories.some((c) => nameOf(c));
         const local = ctx.local(cell.id);
@@ -2284,12 +2285,14 @@ window.ScimapCells = (function () {
                         h("span.sm-swatch", { style: { background: colorOf(it.id, it.i) } }), it.id, nameTag(nameOf(it.id)))),
                     h("td.is-num", null, n(it.count)), h("td.is-num.is-muted", null, pct(it.pct)))))),
             named ? inferredNote() : null);
-        // Split by ROIs, neighborhoods or aggregates: SCIMAP Pro's enrichment table under the shares.
+        // Split by ROIs, neighborhoods or aggregates: SCIMAP Pro's enrichment table beside the shares.
         const enrichment = body.enrichment && body.enrichment.table;
         if (!enrichment) return shares;
-        return h("div.sm-stack", null, shares,
-            h("div.sm-stack-head", null, h("span.sm-section-label", null, "Against the rest of each image")),
-            plainTable(cell, ctx, enrichment));
+        const against = (body.contract || {}).reference;
+        const tested = [h("div.sm-stack-head", null, h("span.sm-section-label", null, against ? "Against " + against : "Against the rest of each image")),
+            plainTable(cell, ctx, enrichment)];
+        // Tested across the patients, it leads: the shares of all cells are beside the question.
+        return body.regions ? h("div.sm-stack", null, tested, shares) : h("div.sm-stack", null, shares, tested);
     }
 
     // The numbers behind a step, as CSV.

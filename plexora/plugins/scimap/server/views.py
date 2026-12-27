@@ -226,6 +226,10 @@ class Ctx:
     per_noun: str = "group"
     #: Cell composition split by ROIs, neighborhoods or aggregates: the `sp.roiEnrichment` table it ran.
     enrichment: str | None = None
+    #: What that table sets each value against: `{reference, measure, regions, kinds, top}` -- another value of the
+    #: split (None: the whole image), share or density, the values and cell types it holds, and each value's
+    #: strongest type.
+    contrast: dict | None = None
     #: Marker expression comparing two values of its Group by column (`sp.roiPseudobulkDE`):
     #: `{label, target, reference, unit}`.
     compared: dict | None = None
@@ -332,7 +336,8 @@ _ACROSS = {}
 
 #: The tools with a plot that stands its images group by group ("Group images by").
 BY_IMAGE_GROUPS = ("distance", "interaction", "polarization", "neighborhoods", "boundary", "hotspots", "gradients",
-                   "proximity", "svg", "aggregates")
+                   "proximity", "svg", "aggregates",
+                   "composition", "expression")
 
 
 def _markers_top(work, label):
@@ -617,10 +622,26 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.per = inputs["split"]
         c.per_noun = str(shown.get("split_noun") or "group")
         c.enrichment = label if eff.get("key") == "sp.roiEnrichment" else None
+        if c.enrichment and work.get("path"):
+            from plexora.plugins.scimap.server import results
+
+            k = eff.get("kwargs") or {}
+            c.significance = across_test(eff, work)
+            c.replicate = inputs.get("replicate") if inputs.get("replicate") in columns else None
+            held = results.region_contrast(work["path"], label, (c.significance or {}).get("key"))
+            if held:
+                c.contrast = {**held, "reference": k.get("reference"), "measure": k.get("measure") or "share"}
+                c.features = held["kinds"]
     if tool_id == "expression" and eff.get("key") == "sp.roiPseudobulkDE" and label:
         k = eff.get("kwargs") or {}
         c.compared = {"label": label, "target": k.get("target"), "reference": k.get("reference"),
                       "unit": k.get("replicateBy") or image}
+        c.replicate = k.get("replicateBy") if k.get("replicateBy") in columns else None
+        if work.get("path"):
+            from plexora.plugins.scimap.server import results
+
+            held = results.expression_contrast(work["path"], label, k.get("cellType"))
+            c.features, c.within, c.top, c.top_within = held["markers"], held["within"], held["top"], held["top_within"]
     own = {label, source, image}
     if tool_id in BY_IMAGE_GROUPS:
         # The sample table's columns, one value per image (tools.image_groups).
@@ -991,6 +1012,9 @@ def controls(c: Ctx) -> dict:
                        "label": "Show at most", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
                        "unit": "", "note": "Samples: the cell types furthest above chance. Elsewhere: those with the "
                                            "most cells in patches."} if c.tool == "aggregates" else {
+                       "label": "Show at most", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
+                       "unit": "", "note": "Those furthest from no difference."
+                       } if c.tool in ("composition", "expression") else {
                        "label": "Pairs", "section": "data", "type": "range", "min": 2, "max": 60, "step": 1,
                        "unit": "", "note": (f"Of {len(c.ranked)} pairs, those furthest from chance: half "
                                             f"{'closer, half farther' if c.tool == 'distance' else 'together, half apart'}"
@@ -1063,7 +1087,10 @@ def controls(c: Ctx) -> dict:
                 "note": f"Every one of the {len(c.markers)} {{features}}, in place of the top of each group."},
         # A Statistics step: what it tested (each label, marker or measure); a composition of cell types reads
         # "Cell type" as before.
-        "feature": {"label": _one_said(c) if c.what in (None, "composition") else
+        # Cell composition's split: the value set against the reference, or against its whole image.
+        "region": {"label": c.per_noun[:1].upper() + c.per_noun[1:], "section": "data", "type": "one",
+                   "choices": (c.contrast or {}).get("regions") or []},
+        "feature": {"label": "{Feature}" if c.compared else _one_said(c) if c.what in (None, "composition") else
                     {"expression": "Marker", "measure": "Measure",
                      "result": resultpairs.noun(c.pairs, many=False)}.get(c.what, "Feature"),
                     "section": "data", "type": "one",
@@ -1493,7 +1520,7 @@ def _split_bars(method):
 
 
 def _split_where(c, o):
-    """Where each kind is across the values of the split column, image by image when there are several."""
+    """Where each kind is across the values of the split column, image by image when there are a few."""
     from plexora.plugins.scimap.server import install
 
     apart = _split_apart(c, {**o, "_of": "source"})
@@ -1508,6 +1535,82 @@ def _split_where(c, o):
 
 def _apart(c, o=None) -> str:
     return "" if not c.many else ", image by image" if _split_apart(c, o or {}) else ", images pooled"
+
+
+def _contrast_drawn(kind):
+    """Whether SCIMAP Pro draws `kind` of what this step compared (`pl.roiContrast`)."""
+    from plexora.plugins.scimap.server import install
+
+    def when(c):
+        if not install.has_kind("pl.roiContrast", kind):
+            return False
+        if c.compared:
+            return bool(c.features) and (kind == "heatmap" or c.many)
+        if not c.contrast:
+            return False
+        if kind == "pairs":
+            return bool(c.contrast["reference"]) and c.many
+        return bool(c.significance) and (kind == "samples" or len(c.contrast["regions"]) > 1
+                                         and install.has_function("pl.roiContrast"))
+    return when
+
+
+def _region(c, o) -> str:
+    """The value of the split a view shows: the one picked, else the one that differs most."""
+    held = (c.contrast or {}).get("regions") or [""]
+    pick = _clean(o, "region")
+    return pick if pick in held else held[0]
+
+
+def _region_kind(c, o) -> str | None:
+    """The cell type the patients view opens on: the one picked, else the region's strongest."""
+    pick = _clean(o, "feature")
+    return pick if pick in c.features else ((c.contrast or {}).get("top") or {}).get(_region(c, o)) \
+        or (c.features[0] if c.features else None)
+
+
+def _set_against(c) -> str:
+    return str((c.contrast or {}).get("reference") or "the rest of its image")
+
+
+def _region_title(c, o) -> str:
+    what = "Cells per mm²" if (c.contrast or {}).get("measure") == "density" else "Cell types"
+    return f"{what} in {_region(c, o)}, against {_set_against(c)}"
+
+
+def _contrast_pairs(c, o):
+    """One cell type (Cell composition) or marker (Marker expression), a point per patient."""
+    by = image_group(c, o)
+    out = dict(kind="pairs", groupBy=by, replicateBy=c.replicate, palette=_custom_colors(c, by) if by else None)
+    if not c.compared:
+        return {**out, "label": c.enrichment, "roi": _region(c, o), "feature": _region_kind(c, o)}
+    marker = _compared_marker(c, o)
+    kind = _compared_within(c, o)
+    return {**out, "label": c.compared["label"], "feature": f"{kind}{resultpairs.SEPARATOR}{marker}" if kind else marker}
+
+
+def _compared_marker(c, o) -> str | None:
+    pick = _clean(o, "feature")
+    return pick if pick in c.features else c.top
+
+
+def _compared_within(c, o) -> str | None:
+    pick = _clean(o, "within")
+    return pick if pick in c.within else c.top_within
+
+
+def _pairs_title(c, o) -> str:
+    who = (c.significance or {}).get("unit") if not c.compared else (c.replicate or "image")
+    each = f", in each {who or 'image'}"
+    if c.compared:
+        kind = _compared_within(c, o)
+        said = f"{_compared_marker(c, o)}{f' in {kind}' if kind else ''}"
+        return f"{said}: {c.compared['target']} against {c.compared['reference']}"
+    return f"{_region_kind(c, o)}: {_region(c, o)} against {_set_against(c)}{each}"
+
+
+#: The most rows and markers the comparisons of two regions open with.
+CONTRAST_ROWS, CONTRAST_MARKERS = 25, 40
 
 
 # -- Similarity: what is compared, and by what (owner, 2026-12-06) ---------------
@@ -2023,10 +2126,32 @@ CATALOGUE = {
              controls=("groups", "images", "horizontal"), axes={"x": "group"}, when=lambda c: bool(c.per)),
         # Split by ROIs, neighborhoods or aggregates: SCIMAP Pro's sp.roiEnrichment, drawn as Cell types by ROI
         # draws it (pl.volcano kind="bars"; p ranks within an image and is not drawn).
+        # Tested across the images: one value of the split at a time with every patient behind it, one cell type
+        # patient by patient, and every value at once.
+        View("contrast", "Across samples", "Each cell type there against the reference, with every patient", "forest",
+             "roiContrast",
+             lambda c, o: dict(kind="samples", label=c.enrichment, significance=c.significance["key"], pVal=P_CUT,
+                               roi=_region(c, o), top=pair_count(o, CONTRAST_ROWS)),
+             _region_title, controls=("region", "pair_count"), quick=("region",),
+             defaults={"region": lambda c: _region(c, {}), "pair_count": CONTRAST_ROWS},
+             when=_contrast_drawn("samples")),
+        View("patients", "Sample by sample", "One cell type in both, a point per patient", "scatter", "roiContrast",
+             _contrast_pairs, _pairs_title, controls=("feature", "region", "image_group"),
+             quick=("feature", "region", "image_group"),
+             defaults={"feature": lambda c: _region_kind(c, {}), "region": lambda c: _region(c, {}),
+                       "image_group": ""},
+             when=_contrast_drawn("pairs")),
+        View("regions", "Every one at once", "Each cell type in each value of the split", "grid", "roiContrast",
+             lambda c, o: dict(kind="heatmap", label=c.enrichment, significance=c.significance["key"], pVal=P_CUT,
+                               top=pair_count(o, 60)),
+             lambda c, o: f"Cell types in each {c.per_noun}, against {_set_against(c)}",
+             controls=("pair_count",), defaults={"pair_count": 60}, when=_contrast_drawn("heatmap")),
         View("enrichment", "Against the rest of the image", "Each value's cell types against the rest of its image",
              "hbars", "volcano", lambda c, o: dict(label=c.enrichment, kind="bars", groupBy="roi", names="feature"),
              lambda c, o: f"Cell types in each {c.per_noun} against the whole image (log2 observed / expected)",
-             when=lambda c: bool(c.enrichment)),
+             # Drawn without a test across the images, or by a SCIMAP Pro without pl.roiContrast.
+             when=lambda c: bool(c.enrichment) and not (c.contrast or {}).get("reference")
+             and not _contrast_drawn("samples")(c)),
         View("grouped", "Grouped by a sample column", "Images side by side within each group of samples",
              "grouped", "barplot", _grouped,
              lambda c, o: "Share of cells per image, by " + (_clean(o, "groupby") or (c.splits[0] if c.splits else "")),
@@ -2064,6 +2189,21 @@ CATALOGUE = {
     "expression": (
         # Two values of a region-like Group by compared (owner, 2026-12-05): Expression between ROIs' test,
         # SCIMAP Pro's sp.roiPseudobulkDE, each sample counted once; its table beside it.
+        View("contrast", "Two ROIs", "Each {feature}'s difference between the two, in each cell type", "grid",
+             "roiContrast",
+             lambda c, o: dict(kind="heatmap", label=(c.compared or {}).get("label"), pVal=P_CUT,
+                               top=pair_count(o, CONTRAST_MARKERS)),
+             lambda c, o: "{} against {}{}".format((c.compared or {}).get("target"), (c.compared or {}).get("reference"),
+                                                   ", in each cell type" if c.within else ""),
+             controls=("pair_count",), axes={"x": "within", "y": "marker"}, defaults={"pair_count": CONTRAST_MARKERS},
+             when=_contrast_drawn("heatmap"),
+             actions=({"label": "Patient by patient", "view": "patients", "set": {"feature": "y", "within": "x"}},)),
+        View("patients", "Sample by sample", "One {feature} in both, a point per patient", "scatter", "roiContrast",
+             _contrast_pairs, _pairs_title, controls=("feature", "within", "image_group"),
+             quick=("feature", "within", "image_group"),
+             defaults={"feature": lambda c: _compared_marker(c, {}), "within": lambda c: _compared_within(c, {}),
+                       "image_group": ""},
+             when=_contrast_drawn("pairs")),
         View("volcano", "Between two values", "Each {feature}'s difference between the two, against its adjusted p",
              "scatter", "volcano",
              lambda c, o: dict(label=(c.compared or {}).get("label"), kind="volcano", pValue="pval_adj", top=10),
@@ -3684,7 +3824,10 @@ def primary(tool_id, c: Ctx | None = None) -> View | None:
         wanted = ("curve",) + tuple(wanted)
     elif c is not None and c.compared:
         # Marker expression comparing two values opens on the comparison.
-        wanted = ("volcano",) + tuple(wanted)
+        wanted = ("contrast", "volcano") + tuple(wanted)
+    elif c is not None and (c.contrast or {}).get("reference"):
+        # One region against another: the answer, before the shares.
+        wanted = ("contrast",) + tuple(wanted)
     elif c is not None and c.state_of:
         wanted = ("states",)
     elif c is not None and c.by and c.many and FAMILY.get(tool_id) == "composition":
@@ -3705,8 +3848,11 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
     out = [{"id": view.id, "view": view.id, "opts": {}}] if view else []
     # A folded call's result beside the step's own (owner, 2026-12-05): Cell composition's enrichment beside
     # the shares, Marker expression's heatmap beside its comparison.
-    second = ("enrichment" if c is not None and c.enrichment else
-              "heatmap" if c is not None and c.compared else None)
+    second = (next((v for v in (("patients",) if (c.contrast or {}).get("reference") else ("regions", "contrast"))
+                    + ("enrichment",) if find(tool_id, v, c) is not None), None)
+              if c is not None and c.enrichment else
+              next((v for v in ("patients", "heatmap") if find(tool_id, v, c) is not None), None)
+              if c is not None and c.compared else None)
     if view and second and second != view.id and find(tool_id, second, c) is not None:
         out.append({"id": second, "view": second, "opts": {}})
     return out
@@ -3735,6 +3881,8 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "side",
          # Cell aggregates By image: the share in a patch, that above chance, or the patches.
          "patch_value",
+         # Cell composition's split: the value shown against the reference.
+         "region",
          # Spatially variable genes.
          "gene_count", "gene_rank", "only_genes", "gene_color", "marker_group",
          # A pair on the tissue (`pair_spec`).
@@ -4019,6 +4167,7 @@ def catalogue(tool_id, c: Ctx) -> dict:
                  # Cell polarization: Cells only where results were split by cell type, Contacts only over the
                  # cells that touch, Toward only after the test.
                  and (k != "within" or len(c.within) > 1) and (k != "image_group" or c.image_groups)
+                 and (k != "region" or len((c.contrast or {}).get("regions") or ()) > 1)
                  and (k != "polar_group" or c.polar_groups) and (k != "polar_contacts" or c.contact)
                  and (k != "polar_toward" or c.towards)]
         if v.kind == "embedding" and v.fn in SCATTER_FNS:

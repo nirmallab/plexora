@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from plexora.plugins.scimap.server import notebooks, regions, regionstep, tools
+from plexora.plugins.scimap.server import install, notebooks, regions, regionstep, tools
 
 DOCUMENT = {"id": "nb_test", "context": {"kind": "dataset", "projects": ["imgA", "imgB"]}, "cells": []}
 WORK = {"images": ["imgA", "imgB"], "image_column": "imageid", "coordinates": "px",
@@ -33,6 +33,8 @@ def _store(monkeypatch):
         "revision": None, "categories": [], "features": []}))
     monkeypatch.setattr(regions, "_correction_scales", lambda project: {})
     monkeypatch.setattr(regions, "digest", lambda document: "digest")
+    # One call a project, whatever SCIMAP Pro is here (test_regions_every_image.py has the one-call plan).
+    monkeypatch.setattr(install, "many_projects", lambda: False)
 
 
 def test_the_run_is_one_sync_per_project_with_the_steps_choices():
@@ -164,3 +166,22 @@ def test_region_enrichment_reads_the_regions_and_the_cell_labels():
     assert eff["kwargs"]["roi"] == "ROI" and eff["kwargs"]["feature"] == "phenotype"
     assert eff["kwargs"]["exclude"] == ["Outside", "No regions"]
     assert set(eff["inputs"].values()) == {"ROI", "phenotype"}
+
+
+def test_the_outcome_is_read_from_the_data_the_step_ran_on(monkeypatch):
+    """Run on the cells that passed quality, the labels are in that file: read from the main data, the step's card
+    was empty."""
+    from plexora.plugins.scimap.server import notebooks, regions, regionstep, results, store
+
+    cell = {"id": "c1", "tool": "regions", "data_id": "d_s",
+            "run": {"status": "done", "finished_at": 1, "effective": {"label": "ROI", "regions": {}}}}
+    document = {"id": "nb", "cells": [cell], "data": [{"id": "main"}, {"id": "d_s"}]}
+    monkeypatch.setattr(store, "load", lambda _id: document)
+    monkeypatch.setattr(notebooks, "work_of", lambda _doc, data="main": {
+        "path": f"/{data}.h5ad", "exists": True, "mtime": 1, "n_cells": 3,
+        "columns": [{"name": "ROI"}] if data == "d_s" else []})
+    monkeypatch.setattr(regions, "inventory", lambda *_a: {"categories": []})
+    monkeypatch.setattr(results, "obs_column", lambda path, _name: ["Tumor", "Tumor", regions.OUTSIDE])
+    out = regionstep.outcome("nb", "c1")
+    assert out["columns"][0]["groups"] == [{"label": "Tumor", "cells": 2, "color": None}]
+    assert out["columns"][0]["outside"] == 1 and out["written"] == ["ROI"]

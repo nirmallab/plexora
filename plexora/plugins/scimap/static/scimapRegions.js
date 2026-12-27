@@ -94,23 +94,23 @@ window.ScimapRegions = (function () {
         const head = h("div.sm-rg-sum-main", null,
             h("span.sm-rg-sum-icon", null, icon("map")),
             h("div.sm-rg-sum-text", null,
-                h("strong", null, (done ? "Cells labelled by " : "") + plural(used.length, "ROI") + (many ? " on " + plural(images.size, "image") : "")),
+                h("strong", null, (done ? "Cells labeled by " : "") + plural(used.length, "ROI") + (many ? " on " + plural(images.size, "image") : "")),
                 h("span", null, [sources.length ? "From " + sources.join(", ") : null, left ? n(left) + " more in Plexora, not used" : null]
                     .filter(Boolean).join(" · "))));
         const body = h("div.sm-rg-out");
         wrap.append(head, body);
         if (!done) {
-            body.append(h("p.sm-rg-sum-cols", null, "Run the step to label each cell by the ROI its centre is in."));
+            body.append(h("p.sm-rg-sum-cols", null, "Run the step to label each cell by the ROI its center is in."));
             return;
         }
-        body.append(h("p.sm-rg-sum-wait", null, h("span.sm-spin"), "Counting the labelled cells…"));
+        body.append(h("p.sm-rg-sum-wait", null, h("span.sm-spin"), "Counting the labeled cells…"));
         outcome(ctx.nb.id, cell).then((out) => {
             body.innerHTML = "";
             if (!out) return;
             out.columns.forEach((col) => body.append(outcomeBlock(col, out)));
             if (out.names.length > 1) body.append(namesBlock(out));
             body.append(h("p.sm-rg-sum-cols", null, "Wrote ", ...out.written.flatMap((c, i) => (i ? [" · ", h("code", null, c)] : [h("code", null, c)])),
-                " · a cell is in an ROI when its centre is"));
+                " · each cell is in the ROI that holds its center"));
         }).catch((err) => { body.innerHTML = ""; body.append(h("p.sm-rg-sum-cols", null, err.message)); });
     }
 

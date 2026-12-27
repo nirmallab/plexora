@@ -76,6 +76,8 @@ def _run(path, eff):
     for step in eff.get("before") or []:
         adapter.execute(path, step["key"], step["kwargs"], label=step.get("label"))
     adapter.execute(path, eff["key"], eff["kwargs"], label=eff["label"])
+    for step in eff.get("after") or []:
+        adapter.execute(path, step["key"], step["kwargs"], label=step.get("label"))
 
 
 # -- Split by: the default is today's step --------------------------------------------------------------------
@@ -130,35 +132,40 @@ def test_split_by_rois_gives_shares_per_roi_and_runs_roi_enrichment(roles, zoned
     assert eff["key"] == "sp.roiEnrichment" and eff["label"] == "roiEnrichment"
     assert eff["kwargs"] == {"roi": "ROI", "feature": "ct", "imageId": "imageid", "perImage": True,
                              "exclude": ["Outside", "No regions"], "minCells": 10, "label": "roiEnrichment"}
-    assert eff["inputs"] == {"source": "ct", "split": "ROI"} and eff["display"]["split_noun"] == "ROI"
-    assert tools.chips("composition", eff, work) == ["By ct", "Per ROI", "Against the rest of each image"]
+    assert eff["inputs"] == {"source": "ct", "split": "ROI", "replicate": "imageid"}
+    assert eff["display"]["split_noun"] == "ROI"
+    assert tools.chips("composition", eff, work) == ["By ct", "Per ROI", "Against the rest of each image",
+                                                     "Each imageid once"]
     _run(zoned, eff)
     body = results.summarize("composition", eff, zoned, work)
     assert body["split"] == "ROI" and body["rows"] == ["Stroma", "Tumour"] and body["categories"] == ["B", "T"]
     shares = dict(zip(body["rows"], body["pcts"]))
     assert sum(shares["Tumour"]) == pytest.approx(100.0)
     assert shares["Tumour"][1] > 60 > shares["Stroma"][1]  # T cells fill the tumours
-    # The headline leads with the strongest enrichment, with the per-image caveat, then the shares per ROI.
+    # The headline leads with the largest difference across the images; three cannot show one.
     head = body["headline"]
-    assert head["strong"].startswith("Most over-represented: ")
-    assert "Each image on its own." in head["rest"]
-    assert head["rest"].endswith("2 groups across 2 ROIs (ROI) in 3 images, 1,200 cells.")
+    assert "the share in " in head["strong"] and head["strong"].endswith("vs the rest of the image")
+    assert "With 3 images the smallest possible p is 0.25, so none can pass." in head["rest"]
     assert body["enrichment"]["table"]["rows"] and body["contract"]["enrichment"]["p_read"] is False
-    # The views: a bar per ROI, each image apart; the enrichment beside it.
+    # The views: a bar per ROI, each image apart; the enrichment beside it, tested where SCIMAP Pro draws that.
+    from plexora.plugins.scimap.server import install
+
+    new = install.has_function("pl.roiContrast")
+    beside = "regions" if new else "enrichment"
     c = views.context("composition", eff, work)
     assert c.per == "ROI" and c.enrichment == "roiEnrichment"
-    assert [p["view"] for p in views.default_panels("composition", c)] == ["stacked", "enrichment"]
+    assert [p["view"] for p in views.default_panels("composition", c)] == ["stacked", beside]
     spec = views.spec("composition", views.find("composition", "stacked", c), c, {})
     assert spec["kwargs"]["xAxis"] == "ROI" and spec["kwargs"]["groupBy"] == "imageid"
     assert spec["title"] == "Share of cells per ROI, image by image"
     offered = {v.id for v in views.offered("composition", c)}
-    assert {"stacked", "counts", "where", "enrichment", "table"} <= offered
+    assert {"stacked", "counts", "where", beside, "table"} <= offered
     assert not {"grouped", "similarity", "pies", "kinds"} & offered
-    for view_id in ("stacked", "enrichment"):
+    for view_id in ("stacked", beside, *(["contrast"] if new else [])):
         drawn = figures.draw("composition", eff, zoned, work, view_id)
         assert "error" not in drawn, (view_id, drawn.get("error"))
-    enrich = views.spec("composition", views.find("composition", "enrichment", c), c, {})
-    assert enrich["fn"] == "volcano" and enrich["kwargs"]["label"] == "roiEnrichment"
+    enrich = views.spec("composition", views.find("composition", beside, c), c, {})
+    assert enrich["fn"] == ("roiContrast" if new else "volcano") and enrich["kwargs"]["label"] == "roiEnrichment"
 
 
 def test_split_by_a_sample_column_runs_no_enrichment(roles, zoned):
@@ -200,7 +207,10 @@ def test_expression_grouped_by_rois_compares_two_with_roi_pseudobulk_de(roles, z
     assert body["unit"]["text"].startswith("3 images")
     c = views.context("expression", eff, work)
     assert c.compared["target"] == "Tumour"
-    assert [p["view"] for p in views.default_panels("expression", c)] == ["volcano", "heatmap"]
+    from plexora.plugins.scimap.server import install
+
+    assert [p["view"] for p in views.default_panels("expression", c)] == (
+        ["contrast", "patients"] if install.has_function("pl.roiContrast") else ["volcano", "heatmap"])
     drawn = figures.draw("expression", eff, zoned, work, "volcano")
     assert "error" not in drawn, drawn.get("error")
     assert drawn["note"].endswith("One value per imageid, each counted once")

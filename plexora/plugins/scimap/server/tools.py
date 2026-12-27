@@ -304,7 +304,23 @@ TOOLS = {
                    # Not `split`: that is the views' facet control (views.controls).
                    _f("split_by", "Split by", "column", None, role="splits",
                       help="Counts per image by default, or per value of another column. ROIs, neighborhoods and "
-                           "aggregates also show which kinds each holds more or less of than the rest of its image.")],
+                           "aggregates also show which kinds each holds more or less of than the rest of its image."),
+                   # Shown when Split by is ROIs, neighborhoods or aggregates: one of its values as the reference the
+                   # others are set against, image by image, each patient counted once (`_roi_enrichment`).
+                   _f("against", "Compare with", "category", None, of="split_by", optional=True,
+                      placeholder="The whole image", takes=("sp.roiEnrichment", "reference"),
+                      show_if_area="split_by",
+                      help="Each value against this one, in the same image."),
+                   _f("leave_out", "Leave out", "categories", None, of="source", optional=True, noun="cell types",
+                      placeholder="None", takes=("sp.roiEnrichment", "omit"), show_if_area="split_by",
+                      help="Cells not counted. Leave out the type an ROI was drawn around: it differs because of the "
+                           "drawing."),
+                   _f("measure", "Compare", "segmented", "share", choices=[["share", "Share"], ["density", "Per mm²"]],
+                      takes=("sp.roiEnrichment", "measure"), show_if_area="split_by",
+                      help="Share: of the cells counted there. Per mm²: of the tissue there. It needs Compare with "
+                           "and the pixel size."),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True,
+                      show_if_area="split_by", help=UNIT_HELP)],
     },
     "expression": {
         "name": "Marker expression", "icon": "grid", "call": None,
@@ -4082,6 +4098,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
 
                 kwargs = _roi_enrichment(split, source, image, p.get("min_cells", 10), folded,
                                          [v for v in _category_info(work).get(split, ()) if v == BELOW_PURITY])
+                kwargs.update(_against(p, split, source, work, display, xy))
+                across_n = _split_across(p, roles, work, document, split, folded, after, inputs) or across_n
         if tool_id == "expression":
             markers = _markers(p.get("markers"), work)
             if markers is not None:
@@ -4388,6 +4406,52 @@ def _roi_enrichment(roi, source, image, min_cells, label, outside=()) -> dict:
     aggregates. `outside`: more values that are no place of their own, such as the cells in no patch."""
     return {"roi": roi, "feature": source, "imageId": image, "perImage": True,
             "exclude": ["Outside", "No regions", *outside], "minCells": int(min_cells or 10), "label": label}
+
+
+#: Cell composition's split is tested across patients up to this many values: a column naming each region of its own
+#: image ("P01 tumor core 3") holds one value per image, and no two images to test.
+SPLIT_TESTED = 40
+
+
+def _against(p, split, source, work, display, xy) -> dict:
+    """What Cell composition's split sets each value against: another value of the same image (`reference`), the kinds
+    left out of the count, and shares or cells per mm². Nothing with a SCIMAP Pro that compares with the whole image
+    only."""
+    from plexora.plugins.scimap.server import install
+
+    if not install.has_param("sp.roiEnrichment", "reference"):
+        return {}
+    out = {}
+    if p.get("against") not in (None, "", []):
+        out["reference"] = _one_value(p["against"], split, work, "a value")
+    omit = _values_of(source, p.get("leave_out"), work, "a value")
+    if omit:
+        out["omit"] = omit
+    if p.get("measure") == "density":
+        if "reference" not in out:
+            raise ValueError("Per mm² compares one value with another: choose Compare with.")
+        microns = (display.get("density") or {}).get("microns")
+        if not microns:
+            raise ValueError(display.get("density_ask") or "Cells per mm² needs the pixel size: set it in Prepare.")
+        out.update(measure="density", micronsPerUnit=microns, binSize=float(display["density"].get("bin") or 50),
+                   **xy)
+    return out
+
+
+def _split_across(p, roles, work, document, split, label, after, inputs):
+    """Cell composition's split tested across the images: each kind's log ratio in each value against 0, each patient
+    counted once. None with too few images, or a split that names each image's own regions."""
+    if len((work or {}).get("images") or []) < ACROSS_MIN or not _has_function("tl.summarizeSamples") \
+            or len(_category_info(work).get(split) or ()) > SPLIT_TESTED:
+        return None
+    replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+    across = f"{label}_across"
+    after.append({"key": "tl.summarizeSamples", "label": across, "unit": True,
+                  "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                  "kwargs": {"values": label, "nullValue": 0.0, "replicateBy": replicate, "label": across,
+                             "recompute": True}})
+    inputs["replicate"] = replicate
+    return {"replicate": replicate, "n": replicate_count(document, work, replicate)}
 
 
 def _pseudobulk(p, roles, work, document, image, roi, target, reference, label, call, inputs):
@@ -5801,7 +5865,7 @@ def _pseudobulk_chips(k) -> list:
     comparison)."""
     out = [f"{k.get('target')} against {k.get('reference') or 'the rest'}", f"Each {k.get('replicateBy')} once"]
     if k.get("pairBy"):
-        out.append(f"Paired by {k['pairBy']}")
+        out.append(f"Paired by {'image' if k['pairBy'] == 'imageid' else k['pairBy']}")
     if k.get("aggregate"):
         out.append("Summed counts" if k["aggregate"] == "sum" else "Mean intensity")
     if k.get("cellType"):
@@ -5903,7 +5967,13 @@ def chips(tool_id, eff, work, ran=None) -> list:
         else:
             out += [f"By {group}", f"Per {split}" if split else (f"Per image, by {by}" if by else "Per image")]
         if eff.get("key") == "sp.roiEnrichment":
-            out.append("Against the rest of each image")
+            out.append(f"Against {k['reference']}" if k.get("reference") else "Against the rest of each image")
+            if k.get("omit"):
+                out.append(f"Without {', '.join(k['omit'])}")
+            if k.get("measure") == "density":
+                out.append("Per mm²")
+            if inputs.get("replicate"):
+                out.append(f"Each {inputs['replicate']} once")
     elif tool_id == "name_groups":
         rename = k.get("rename") or {}
         n = sum(len(v) for v in rename.values())

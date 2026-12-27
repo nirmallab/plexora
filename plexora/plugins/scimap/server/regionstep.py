@@ -1,9 +1,9 @@
 """The Regions from the viewer step: the regions drawn in Plexora, as columns.
 
 Plexora's ROI store is the one record of a region. The step's run is Scimap
-Pro's `hl.syncFromViewer(what="regions")`, one call per project, which reads
-the regions out of this Plexora and labels each cell by the region its centre
-is in. This module answers the step's reads and builds the call:
+Pro's `hl.syncFromViewer(what="regions")`, which reads the regions out of this
+Plexora and labels each cell by the region its center is in: one call for the
+whole dataset, or one per project where SCIMAP Pro reads one project at a time. This module answers the step's reads and builds the call:
 
 * `setup`: the categories (QC ones apart), how many regions each image has,
   the columns that already hold regions, and whether each image's cells land
@@ -154,6 +154,7 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
             by_project.setdefault(image["project"], []).append(image["name"])
 
     def call(project, names, column, categories, name_column):
+        """`project`: one project, or `{image: project}` for all of them."""
         options = {"overlap": overlap, "outsideLabel": regions.OUTSIDE, "noRegionsLabel": regions.NO_REGIONS,
                    "categories": categories,
                    "transform": {n: made[n]["xy"] for n in names if "xy" in (made.get(n) or {})}}
@@ -163,15 +164,30 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
                 options["idLabel"] = f"{column}_id"
         # Only when something is left out: an option that is not passed keeps
         # an older step's call, and its identity, as it was.
-        if skip.get(project):
-            options["excludeRegions"] = sorted(skip[project])
+        out = {rid for each in dict.fromkeys(project.values()) for rid in skip.get(each) or ()} \
+            if isinstance(project, dict) else set(skip.get(project) or ())
+        if out:
+            options["excludeRegions"] = sorted(out)
         return {"key": "hl.syncFromViewer", "label": None,
                 "kwargs": {"what": ["regions"], "viewer": "plexora", "project": project, "subset": names,
                            "imageId": image_column, "regionsLabel": column, "regionsBy": "category",
                            "regionOptions": options, "recompute": True, "peer": "inprocess"}}
 
     calls = []
-    for project, names in sorted(by_project.items()):
+    # A region is left out by its id: two projects that hold the same id (one
+    # was copied from the other) and do not both leave it out are read apart.
+    held = {}
+    for project in by_project:
+        for feature in regions._inventory_of(project)["features"] if skip else ():  # noqa: SLF001
+            held.setdefault(feature["id"], set()).add(project)
+    clash = any(held.get(rid, set()) - {each for each in by_project if rid in (skip.get(each) or ())}
+                for left_out in skip.values() for rid in left_out)
+    if len(by_project) > 1 and install.many_projects() and not clash:
+        together = {name: project for project, names in sorted(by_project.items()) for name in names}
+        groups = [(together, sorted(together))]
+    else:
+        groups = sorted(by_project.items())
+    for project, names in groups:
         if plain:
             calls.append(call(project, names, label, plain, f"{label}_name"))
         if qc:
@@ -212,7 +228,8 @@ def outcome(notebook_id, cell_id) -> dict | None:
     run = (cell or {}).get("run") or {}
     if run.get("status") != "done":
         return None
-    work = notebooks.work_of(document)
+    # The data the step ran on: on cells that passed quality, its labels are not in the main data.
+    work = notebooks.work_of(document, notebooks.data_id_of(document, cell))
     path = work.get("path")
     if not path or not work.get("exists"):
         return None

@@ -74,6 +74,14 @@ VALUES = {
     "markers": {"title": "Difference in how well each marker sets its group apart", "axis": "Difference in AUROC",
                 "ends": ("sets it apart less", "sets it apart more"), "value": "AUROC against the other cells",
                 "said": "AUROC", "one": "Marker", "many": "markers"},
+    "composition": {"title": "Difference in what the regions hold", "axis": "Log2 difference between the groups",
+                    "ends": ("fewer there", "more there"), "value": "Log2 region against its reference",
+                    "zero": "same in both", "unit": "times", "effect": "against the rest of the image, {0} as many",
+                    "one": "Cell type", "many": "comparisons", "parts": "{1} in {0}"},
+    "expression": {"title": "Difference between the two regions", "axis": "Difference in the log difference",
+                   "ends": ("lower there", "higher there"), "value": "Log difference between the regions",
+                   "zero": "same in both", "said": "difference between the regions", "one": "Marker", "many": None,
+                   "parts": "{1} in {0}"},
     "density": {"title": "Difference in cells per mm²", "axis": "Difference in cells per mm²",
                 "ends": ("fewer", "more"), "value": "Cells per mm²", "unit": "per mm²", "one": "Cell type",
                 "many": "cell types"},
@@ -139,6 +147,13 @@ def describe(document, work, result, measured=None) -> dict:
     out = {"tool": tool, "chance": bool(chance), **({"statistic": "geary"} if flipped else {})}
     if tool == "markers":
         out["of"] = str((cell["run"]["effective"].get("kwargs") or {}).get("groupBy") or "")
+    if tool in ("composition", "expression"):
+        # Which region is held against which: "Tumor against Stroma".
+        k = cell["run"]["effective"].get("kwargs") or {}
+        out["beside"] = next((str(v) for v in (k.get("reference"), k.get("roiReference")) if v), None)
+        out["target"] = str(k.get("target")) if k.get("target") else None
+        out["per_area"] = k.get("measure") == "density"
+        out["within"] = bool(k.get("cellType"))
     if tool == f"proximity{BEYOND}":
         # The whole set in few words: "CD8 T cell + Macrophage + Treg" is wider than a row.
         kinds = [str(k) for k in ((cell["run"]["effective"].get("kwargs") or {}).get("proximity")) or ()]
@@ -153,6 +168,14 @@ def value(pairs) -> dict | None:
     if entry and pairs.get("statistic") == "geary":
         return {**entry, "axis": "Difference in Geary's C", "ends": entry["ends"][::-1], "value": "Geary's C",
                 "said": "Geary's C", "zero": None}
+    if entry and pairs.get("tool") == "composition":
+        beside = f"against {pairs['beside']}" if pairs.get("beside") else "against the rest of the image"
+        many = "as many per mm²" if pairs.get("per_area") else "as many"
+        return {**entry, "effect": f"{beside}, {{0}} {many}", "value": f"Log2 {beside}"}
+    if entry and pairs.get("tool") == "expression" and pairs.get("beside"):
+        said = f"{pairs.get('target') or 'The region'} against {pairs['beside']}"
+        return {**entry, "title": f"Difference in {said}", "value": f"Log difference, {said}", "said": said,
+                **({"many": "marker and cell type pairs"} if pairs.get("within") else {})}
     return entry
 
 

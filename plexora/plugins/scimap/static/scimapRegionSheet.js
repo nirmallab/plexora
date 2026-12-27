@@ -1153,7 +1153,7 @@ window.ScimapRegionSheet = (function () {
                 : r.edited ? h("span.sm-rg-tag", null, "Edited") : null;
             const source = r.kind === "stored" ? (SOURCES[r.origin] || "Viewer") : null;
             const count = r.cells === undefined || r.cells === null ? h("span.sm-rg-count.is-none", null, "–")
-                : h("span.sm-rg-count", { "data-tooltip": "Cells inside: a cell is in an ROI when its centre is" }, n(r.cells));
+                : h("span.sm-rg-count", { "data-tooltip": "Cells inside: a cell is in an ROI when its center is" }, n(r.cells));
             const more = h("button.sm-icon-btn.sm-rg-more.sm-rg-act", { type: "button", "aria-label": "More for " + label(r),
                 "data-tooltip": "More", onclick: (e) => { e.stopPropagation(); rowMenu(e.currentTarget, r); } }, icon("dots", "xs"));
             const locked = isLocked(r);
@@ -1492,7 +1492,7 @@ window.ScimapRegionSheet = (function () {
                         onclick: commit }, icon("enter", "xs"))),
                 h("p.sm-rg-colnote", null, "Writes ",
                     cols.map(([c, what], i) => [i ? ", " : "", h("code", null, c), " (" + what + ")"]),
-                    ". A cell is in an ROI when its centre is; otherwise “Outside”."));
+                    ". A cell is in an ROI when its center is; otherwise “Outside”."));
 
             // 2. Where ROIs overlap: the choice, and what it means, in a line under it.
             const OVERLAP_WHAT = {

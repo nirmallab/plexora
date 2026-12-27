@@ -358,7 +358,7 @@ tools:
 
   composition:
     # Split by ROIs, neighborhoods or aggregates, it runs sp.roiEnrichment (owner, 2026-12-05).
-    calls: [sp.roiEnrichment]
+    calls: [sp.roiEnrichment, tl.summarizeSamples]
     needs:
       - id: labels
         if: {role: labels}
@@ -902,7 +902,7 @@ functions:
           pl.spatiallyVariableFeatures, pl.rankFeatures, pl.compareGroups, pl.pca, pl.domainEnrichment,
           pl.volcano, pl.responseAssociation, pl.survivalAnalysis, pl.spatialProximityScore, pl.boundary,
           pl.foldChange, pl.spatialPolarization, pl.leaveOneOut, pl.spatialHotspots,
-          pl.spatialAggregate]
+          pl.spatialAggregate, pl.roiContrast]
   # Not offered in the notebook yet ("does not do yet"), with the reason.
   not_offered:
     other readers, the notebook reads cell tables, AnnData and Xenium: [io.readCosmx, io.readMerscope, io.readSparse,

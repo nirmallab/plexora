@@ -226,13 +226,21 @@ class _InMemory:
             return "all"
         changed = _execution._diff(self.snapshot, _execution._snapshot(table))
         products, _ = _execution._products(table, self.label, self.ledgers)
+        # Every record that moved, not only the step's own: a call made before
+        # the main one carries no label, and a column it rewrote in place (the
+        # ROIs of the second image on) is in no other list. Without this only
+        # the first and the last image of the ROIs step kept their labels.
+        moved = _ledger_states(table)
+        for label, state in moved.items():
+            if label != self.label and state != self.allLedgers.get(label):
+                products = products + _execution._products(table, label, self.ledgers)[0]
         sections = _execution.writtenSections(changed, products)
         if sections != "all":
             sections = set(sections)
             ledger = _execution._ledgerState(table, self.label)
             if ledger is None or ledger != self.ledger:
                 sections |= _lineage.declaredOutputs(self.record, self.kwargs, self.function)
-            if _ledger_states(table) != self.allLedgers:
+            if moved != self.allLedgers:
                 sections.add("uns:scimappro")
         if sections == "all" or "X" in sections:
             self.why = "rewrites the table's matrix (X)"

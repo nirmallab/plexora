@@ -588,7 +588,7 @@ def _correlation(entry, w) -> list[dict]:
 
 
 def _expression(tool_id, view_id, body, opts, entry, mode):
-    if view_id in ("volcano", "table") and body.get("compared"):
+    if view_id in ("volcano", "table", "contrast", "patients") and body.get("compared"):
         # Two values compared (sp.roiPseudobulkDE): read as Expression between ROIs reads its table.
         return _regions("region_expression", view_id, body, opts, entry, mode)
     if view_id == "correlation":
@@ -700,6 +700,8 @@ def _composition_rows(body, opts, entry):
 
 
 def _composition(tool_id, view_id, body, opts, entry, mode):
+    if body.get("regions") is not None and view_id in ("contrast", "patients", "regions", "enrichment", "table"):
+        return _regions_across(view_id, body, opts, entry, mode)
     if view_id == "enrichment":
         # Split by ROIs, neighborhoods or aggregates: sp.roiEnrichment's table, read as Cell types by ROI reads it.
         return _regions("region_enrichment", "bars", body.get("enrichment") or {}, opts, entry, mode)
@@ -1673,6 +1675,61 @@ def _svg(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _regions_across(view_id, body, opts, entry, mode):
+    """Cell composition's split, tested across the patients: what is higher and lower in the region shown."""
+    from plexora.plugins.scimap.server import headlines
+
+    contract = body.get("contract") or {}
+    across, beside = contract.get("across") or {}, contract.get("reference") or "the rest of the image"
+    rows, name = body.get("regions") or [], _labels_namer("composition", body)
+    region = (opts or {}).get("region") or (contract.get("lead") or [None])[0]
+    if view_id in ("contrast", "patients") and any(r["region"] == region for r in rows):
+        rows = [r for r in rows if r["region"] == region]
+    unit = across.get("unit") or "image"
+    read = bool(across.get("can_reach_alpha"))
+    dense = contract.get("measure") == "density"
+    what = "cells per mm²" if dense else "share"
+
+    def amount(v):
+        return f"{v:,.3g}" + ("" if dense else "%")
+
+    def said(r):
+        sides = f" ({amount(r['there'])} against {amount(r['beside'])})" if r.get("there") is not None else ""
+        many = r["higher"] if r["log_ratio"] > 0 else r["lower"]
+        return _fact(f"{_cap(name(r['type']))}: {headlines.times(r['log_ratio'])} the {what} in {r['region']} as in "
+                     f"{beside}{sides}, {'higher' if r['log_ratio'] > 0 else 'lower'} in {many} of {r['n']} {unit}s.",
+                     tip="Median of the images." if sides else None, group=str(r["type"]))
+
+    facts, caveats = [], []
+    if view_id == "patients":
+        kind = (opts or {}).get("feature") or (contract.get("lead") or [None, None])[1]
+        held = next((r for r in rows if r["type"] == kind), None)
+        if held:
+            facts.append(said(held))
+            if read and held.get("p_adjusted") is not None:
+                facts.append(_fact(f"Adjusted p {headlines.p_text(held['p_adjusted'])} across {held['n']} {unit}s."
+                                   if held["p_adjusted"] < headlines.ALPHA else
+                                   f"No difference shown (adjusted p {headlines.p_text(held['p_adjusted'])})."))
+    else:
+        passing = sorted((r for r in rows if read and r.get("p_adjusted") is not None
+                          and r["p_adjusted"] < headlines.ALPHA), key=lambda r: r["log_ratio"])
+        if passing:
+            facts.append(said(passing[0]))
+            if len(passing) > 1:
+                facts.append(said(passing[-1]))
+        rest = [r for r in rows if r.get("p_adjusted") is not None and r not in passing]
+        if read and rest:
+            facts.append(_fact(f"No difference shown: {_and([name(r['type']) for r in rest[:4]])}"
+                               + (f" and {len(rest) - 4} more" if len(rest) > 4 else "") + "."))
+        small = contract.get("too_small") or []
+        if small:
+            caveats.append(_fact(f"Left out for too few cells: {_and(small[:3])}"
+                                 + (f" and {len(small) - 3} more" if len(small) > 3 else "") + "."))
+    could = _could("A type that is rarer in a region may be kept out of it, or have no room there: the count does not say "
+                   "which.")
+    return _fit(facts, caveats, could)
+
+
 def _regions(tool_id, view_id, body, opts, entry, mode):
     w = _words(mode)
     from plexora.plugins.scimap.server import headlines
@@ -1687,22 +1744,36 @@ def _regions(tool_id, view_id, body, opts, entry, mode):
     facts = []
     if tool_id == "region_expression":
         ranked = sorted((r for r in rows if _finite(r.get("logFC")) is not None), key=lambda r: -abs(r["logFC"]))
+        if contract.get("passing"):
+            ranked = [r for r in ranked if (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None else 1)
+                      < (contract.get("alpha") or 0.05)]
+        elif contract.get("passing") == 0:
+            ranked = []
+        kinds = contract.get("within") or "cellType"
+        if view_id == "patients" and (opts or {}).get("feature"):
+            ranked = [r for r in ranked if r.get("feature") == opts["feature"]
+                      and (not opts.get("within") or str(r.get(kinds)) == opts["within"])]
         target, ref = contract.get("target") or "the target ROI", contract.get("reference") or "the reference"
         for r in ranked[:2]:
             x = math.exp(abs(float(r["logFC"])))
             word = "higher" if r["logFC"] > 0 else "lower"
-            within = f" in {r['cellType']}" if r.get("cellType") not in (None, "", "nan") else ""
+            within = f" in {r[kinds]}" if r.get(kinds) not in (None, "", "nan") else ""
             facts.append(_fact(f"{r.get('feature')}{within} is {_mult(x)} {word} in {target} than in {ref}.",
                                tip=f"log fold change (natural log) {float(r['logFC']):.2f}.",
                                marker=str(r.get("feature"))))
         g = headlines.gate({"canReachAlpha": contract.get("can_reach_alpha"), "minP": contract.get("min_p"),
                             "alpha": contract.get("alpha")}, hand=contract.get("drawn_by_hand"))
         caveat = _fact("With this design the test cannot reach p below 0.05: this describes.") if g["note"] else \
-            _fact(f"{contract.get('passing') or 0} {w['features']} pass an adjusted p below 0.05.") \
+            _fact(f"{contract.get('passing') or 0} of {len(rows)} {'pairs of marker and cell type' if contract.get('within') else w['features']} "
+                  "pass an adjusted p below 0.05.") \
             if "passing" in contract else None
         lead = ranked[0] if ranked else None
-        could = _could(f"{lead.get('feature')} may follow what the ROI is; drawn ROIs and the cells in them are "
-                       "chosen, so check it in a second ROI.", marker=str(lead.get("feature"))) if lead else None
+        wide = next((e for e in contract.get("everywhere") or [] if e[0] == str((lead or {}).get("feature"))), None)
+        if wide:
+            facts.append(_fact(f"{wide[0]} is {wide[1]} in {wide[2]} cell types at once.", marker=wide[0]))
+        could = _could(f"{lead.get('feature')} may read {'higher' if lead['logFC'] > 0 else 'lower'} there because of the "
+                       "cells beside: a cell catches some of its neighbors' signal.",
+                       marker=str(lead.get("feature"))) if lead else None
         return _fit(facts, [caveat, _unit(body, mode) if contract.get("drawn_by_hand") else None], could)
     readable = [r for r in rows if _finite(r.get("log2Ratio")) is not None and not headlines._floored(r)]  # noqa: SLF001
     up = max((r for r in readable if r["log2Ratio"] > 0), key=lambda r: r["log2Ratio"], default=None)

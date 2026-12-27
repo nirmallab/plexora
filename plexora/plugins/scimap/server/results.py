@@ -4021,10 +4021,11 @@ def pooled_names(path, roi) -> dict:
     return {cat: natural(sorted(v)) for cat, v in sorted(out.items()) if len(v) > 1}
 
 
-def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_only=False):
+def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_only=False, words=None):
     """A region analysis' table (`uns[label]`, SCIMAP Pro's own columns), the
     largest effects first. `headline(records, params)` writes the headline
-    (`headlines.region_*`); without it, how many pass an adjusted p below `p`."""
+    (`headlines.region_*`); without it, how many pass an adjusted p below `p`. `words(params)`: the columns shown and
+    how each is headed, in order; every column by its own name without it."""
     frame = _uns_frame(path, label)
     if not hasattr(frame, "columns"):
         return {"headline": {"strong": "No table", "rest": " was written."}}
@@ -4046,6 +4047,10 @@ def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_o
         frame = frame.iloc[(-frame[effect].abs()).argsort(kind="stable")]
     hits = int((frame[padj] < p).sum()) if padj else None
     names = {"pval": RANKS_ONLY, "pval_adj": "Adjusted " + RANKS_ONLY} if ranks_only else {}
+    whole = frame
+    if words is not None:
+        names = words(_uns_dict(path, f"{label}_params"))
+        frame = frame[[c for c in names if c in frame.columns]]
     columns = [{"key": str(c), "label": names.get(str(c), str(c)), "num": bool(str(frame[c].dtype)[0] in "fiu")}
                for c in frame.columns]
     import numpy as np
@@ -4063,7 +4068,7 @@ def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_o
     more = f" Showing the {REGION_ROWS:,} largest effects." if len(frame) > REGION_ROWS else ""
     if headline is not None:
         records = [{k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in r.items()}
-                   for r in frame.to_dict("records")]
+                   for r in whole.to_dict("records")]
         made = headline(records, _uns_dict(path, f"{label}_params"))
         made["headline"]["rest"] += more
         return {**made, "table": {"columns": columns, "rows": rows}}
@@ -4079,26 +4084,177 @@ def pseudobulk_table(path, label, kwargs, drawn=False) -> dict:
     from plexora.plugins.scimap.server import headlines
 
     target, reference = kwargs.get("target"), kwargs.get("reference")
+
+    def words(params):
+        kinds, mean = str(params.get("cellType") or ""), str(params.get("aggregate") or "") == "mean"
+        what = "Mean log intensity" if mean else "Mean log CPM"
+        return {"feature": "Marker", **({kinds: "In cells"} if kinds else {}), "logFC": "Log difference",
+                "meanTarget": f"{what}, {target}", "meanReference": f"{what}, {reference}",
+                "nPairs": f"{(kwargs.get('replicateBy') or 'image').replace('imageid', 'image').capitalize()}s with both",
+                "pval": "p", "pval_adj": "Adjusted p"}
+
     return region_table(path, label, "logFC", "markers differ",
                         f"between {target} and {reference}, each "
                         f"{kwargs.get('replicateBy') or 'image'} counted once"
                         + (f", paired by {kwargs['pairBy']}" if kwargs.get("pairBy") else ""),
                         headline=lambda rows, params: headlines.region_expression(rows, target, reference,
-                                                                                params, hand=drawn))
+                                                                                params, hand=drawn), words=words)
+
+
+@functools.lru_cache(maxsize=16)
+def _region_contrast(path, _stamp, label, across):
+    from plexora.plugins.scimap.server import headlines, resultpairs
+
+    if across:
+        rows = _uns_frame(path, across)
+        rows = rows[rows["test"].astype(str) != "insufficient"] if "test" in rows else rows
+        held = [(*str(name).split(resultpairs.SEPARATOR, 1), _finite_num(r.get("median")), _finite_num(r.get("pval_adj")))
+                for name, r in zip(rows.index, rows.to_dict("records")) if resultpairs.SEPARATOR in str(name)]
+    else:
+        rows = _uns_frame(path, label)
+        middle = rows.groupby([rows["roi"].astype(str), rows["feature"].astype(str)])["log2Ratio"].median()
+        held = [(roi, kind, _finite_num(v), None) for (roi, kind), v in middle.items()]
+    best = {}
+    for roi, kind, middle, p in held:
+        # The strongest that passes, before a larger one that does not.
+        rank = ((p is not None and p < headlines.ALPHA), abs(middle or 0.0))
+        if roi not in best or rank > best[roi][0]:
+            best[roi] = (rank, kind)
+    return {"regions": natural({r for r, *_ in held}), "kinds": natural({k for _r, k, *_ in held}),
+            "top": {roi: kind for roi, (_rank, kind) in best.items()}}
+
+
+def region_contrast(path, label, across=None) -> dict | None:
+    """The values of a split and the cell types Cell composition compared, and each value's strongest type; None for a
+    run without its table."""
+    import os
+
+    try:
+        return _region_contrast(str(path), os.stat(path).st_mtime_ns, label, across)
+    except (KeyError, OSError, AttributeError):
+        return None
+
+
+def expression_contrast(path, label, by_type) -> dict:
+    """The markers and cell types Marker expression compared between two regions, and the clearest of them."""
+    try:
+        frame = _uns_frame(path, label)
+        genes = [str(g) for g in frame.index]
+        kinds = [str(v) for v in frame[by_type]] if by_type and by_type in frame.columns else [None] * len(genes)
+        size = frame["logFC"].astype(float).abs().fillna(0.0).to_numpy()
+        passes = (frame["pval_adj"].astype(float) < 0.05).to_numpy()
+    except (KeyError, AttributeError, OSError):
+        return {"markers": [], "within": [], "top": None, "top_within": None}
+    lead = max(range(len(genes)), key=lambda i: (passes[i], size[i]), default=None)
+    return {"markers": natural(set(genes)), "within": natural({k for k in kinds if k is not None}),
+            "top": None if lead is None else genes[lead], "top_within": None if lead is None else kinds[lead]}
+
+
+def _region_rows(path, label) -> tuple:
+    """`(rows, across)` of a split tested across the images (`tl.summarizeSamples` on its log ratios): per region and
+    cell type the typical log ratio, how many patients are higher and lower, the median share or density on both
+    sides, and the adjusted p. `([], None)` without the test."""
+    from plexora.plugins.scimap.server import headlines, resultpairs
+
+    key = f"{label}_across"
+    try:
+        test, params, units = _uns_frame(path, key), _uns_dict(path, f"{key}_params"), _samples_frame(path, key)
+        each = _uns_frame(path, label)
+    except KeyError:
+        return [], None
+    if "valueReference" in each.columns:
+        middle = each.assign(roi=each["roi"].astype(str), feature=each["feature"].astype(str)) \
+            .groupby(["roi", "feature"])[["value", "valueReference"]].median()
+        middle = {k: (float(v.iloc[0]), float(v.iloc[1])) for k, v in middle.iterrows()}
+    else:
+        middle = {}
+    rows = []
+    for name in units.columns:
+        region, _, kind = str(name).partition(resultpairs.SEPARATOR)
+        values = units[name].astype(float).dropna()
+        if not kind or not len(values):
+            continue
+        held = test.loc[name] if name in test.index else {}
+        tested = len(held) and str(held.get("test", "")) != "insufficient"
+        there, beside = middle.get((region, kind), (None, None))
+        rows.append({"region": region, "type": kind, "log_ratio": float(values.median()),
+                     "higher": int((values > 0).sum()), "lower": int((values < 0).sum()), "n": int(len(values)),
+                     "there": there, "beside": beside,
+                     "low": _finite_num(held.get("ci_low")) if tested else None,
+                     "high": _finite_num(held.get("ci_high")) if tested else None,
+                     "p": _finite_num(held.get("pval")) if tested else None,
+                     "p_adjusted": _finite_num(held.get("pval_adj")) if tested else None})
+    across = {"n": int(params.get("nReplicates") or len(units)), "min_p": _finite_num(params.get("minP")),
+              "can_reach_alpha": bool(params.get("canReachAlpha")),
+              "unit": headlines._replicate_word(params.get("unitOfReplication"), "image")[0],  # noqa: SLF001
+              "n_tested": sum(r["p_adjusted"] is not None for r in rows),
+              "hits": sum(r["p_adjusted"] is not None and r["p_adjusted"] < headlines.ALPHA for r in rows)}
+    return rows, across
+
+
+def regions_across(path, label, split, noun, column, sample_word) -> dict | None:
+    """Cell composition's split read across the patients: `{headline, contract, notes, table, rows}`, or None when the
+    step made no such test."""
+    from plexora.plugins.scimap.server import headlines
+
+    rows, across = _region_rows(path, label)
+    if not across:
+        return None
+    if across["unit"] == "image":
+        across["unit"] = sample_word
+    params = _uns_dict(path, f"{label}_params")
+    reference, dense = str(params.get("reference") or "") or None, str(params.get("measure") or "") == "density"
+    omit = params.get("omit")
+    omit = [v for v in (str(omit).split(", ") if isinstance(omit, str) else list(omit if omit is not None else ())) if v]
+    small = params.get("tooSmall")
+    made = headlines.regions_across(rows, across, noun=noun, reference=reference,
+                                    measure="density" if dense else "share", omit=omit, sample_word=sample_word,
+                                    too_small=list(small) if small is not None else None, column=column)
+    place = {v: i for i, v in enumerate(natural({r["region"] for r in rows}))}
+    rows.sort(key=lambda r: (place[r["region"]], r["log_ratio"]))
+    who = across["unit"].capitalize() + "s"
+    what = "Cells per mm²" if dense else "Median %"
+    several, sides = len({r["region"] for r in rows}) > 1, any(r["there"] is not None for r in rows)
+    columns = ([{"key": "region", "label": noun[:1].upper() + noun[1:]}] if several else []) \
+        + [{"key": "type", "label": "Cell type"}] \
+        + ([{"key": "there", "label": f"{what}, " + ("there" if several else rows[0]["region"]), "num": True},
+            {"key": "beside", "label": f"{what}, {reference}", "num": True}] if sides else []) \
+        + [{"key": "times", "label": f"Times {reference}" if reference else "Times the rest of the image", "num": True},
+           {"key": "higher", "label": f"{who} with more", "num": True},
+           {"key": "lower", "label": f"{who} with fewer", "num": True},
+           {"key": "p", "label": "p", "num": True}, {"key": "padj", "label": "Adjusted p", "num": True}]
+    table = [([r["region"]] if several else []) + [r["type"]]
+             + ([_num(r["there"], 3), _num(r["beside"], 3)] if sides else [])
+             + [_num(2.0 ** r["log_ratio"], 2), r["higher"], r["lower"],
+                *(None if v is None else _sig(v) for v in (r["p"], r["p_adjusted"]))]
+             for r in rows]
+    return {**made, "rows": rows, "table": {"columns": columns, "rows": table[:REGION_ROWS]},
+            "experimental_unit": {"unit": across["unit"], "nReplicates": across["n"]}}
 
 
 def composition_enrichment(path, label, split, body, drawn=False) -> dict:
     """Cell composition split by ROIs, neighborhoods or aggregates: SCIMAP Pro's `sp.roiEnrichment` table under
     `label` (as Cell types by ROI reads it), and the headline leading with its strongest pairs, then the shares.
-    `{headline, contract, enrichment}`."""
+    `{headline, contract, enrichment}`. Tested across the images, the test leads instead (`regions_across`)."""
     from plexora.plugins.scimap.server import headlines
 
+    tested = None if drawn else regions_across(path, label, split, body.get("split_noun") or "group",
+                                               body.get("column"), body.get("sample_word") or "image")
+    if tested:
+        rows = tested.pop("rows")
+        contract = {**(body.get("contract") or {}), **tested["contract"], "describes": False,
+                    "enrichment": tested["contract"]}
+        return {"headline": tested["headline"], "contract": contract,
+                "notes": tested["notes"] + list(body.get("notes") or ()),
+                "experimental_unit": tested["experimental_unit"], "regions": rows,
+                "enrichment": {"headline": tested["headline"], "contract": tested["contract"],
+                               "table": tested["table"], "regions": rows}}
     made = region_table(path, label, "log2Ratio", "pairs over- or under-represented",
                         f"in {split}, each image on its own",
                         headline=lambda rows, params: headlines.region_enrichment(
                             rows, split, hand=drawn, too_small=(params or {}).get("tooSmall"),
                             min_cells=(params or {}).get("minCells"), pooled=pooled_names(path, split),
-                            split_hint=f"Split by {split}_name"),
+                            split_hint=f"Split by {split}_name", reference=(params or {}).get("reference") or None),
                         ranks_only=True)
     shares = body.get("headline") or {}
     said = made.get("headline") or {}
@@ -4202,6 +4358,15 @@ def batch_summary(path, label, work, eff) -> dict:
 
 #: Tools whose result is a test across replicates: the unit line names them.
 TESTED = frozenset({"compare", "region_expression", "association", "survival", "mixed_model"})
+
+
+def pairs_regions(eff) -> bool:
+    """Whether a run set the regions of each image against one another and counted each patient once: Cell
+    composition's split with its test across the images, Marker expression between two regions paired by image."""
+    key = (eff or {}).get("key")
+    if key == "sp.roiPseudobulkDE":
+        return bool(((eff or {}).get("kwargs") or {}).get("pairBy"))
+    return key == "sp.roiEnrichment" and any(s.get("key") == "tl.summarizeSamples" for s in (eff or {}).get("after") or ())
 
 
 def hand_used(eff, hand) -> bool:
@@ -4347,6 +4512,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body.update(headlines.composition(body, sample_word=headlines._words(work).get("sample") or "image",  # noqa: SLF001
                                           column=source))
         if split and eff.get("key") == "sp.roiEnrichment":
+            body["sample_word"] = headlines._words(work).get("sample") or "image"  # noqa: SLF001
             body.update(composition_enrichment(path, label, split, body, drawn))
     elif tool_id == "expression":
         folded = eff.get("key") == "sp.roiPseudobulkDE"
@@ -4404,7 +4570,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     # Marker expression comparing two values runs Expression between ROIs' test.
     # Cell polarization's test across images, when the step made one.
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
-              or (tool_id in ("polarization", "boundary", "gradients", "svg", "markers") and (body.get("contract") or {}).get("p_read")
+              or (tool_id in ("polarization", "boundary", "gradients", "svg", "markers", "composition") and (body.get("contract") or {}).get("p_read")
                   and (body.get("contract") or {}).get("across"))) and not described
     body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tested,
                                        groups=groups, per_group=per, hand=drawn)

@@ -234,6 +234,18 @@ def distance_against_chance_per_image() -> bool:
         return False
 
 
+@functools.lru_cache(maxsize=1)
+def many_projects() -> bool:
+    """Whether `hl.syncFromViewer(project=)` takes `{image: project}`, so a dataset's ROIs are read in one call. SCIMAP
+    Pro 0.1.47 and before read one project a call, each opening the working file again, and no argument tells."""
+    import importlib
+
+    try:
+        return hasattr(importlib.import_module("scimappro.hl.syncFromViewer"), "_projectOfImages")
+    except Exception:  # noqa: BLE001 -- no SCIMAP Pro here: one call a project
+        return False
+
+
 def variable_across() -> bool:
     """Whether Spatially variable genes can be read over many images: the margin past the control probes, its test
     across patients, and the views of `pl.spatiallyVariableFeatures` that draw them (2026-12-26)."""

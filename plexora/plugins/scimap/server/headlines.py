@@ -529,7 +529,10 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
 
     ratio = (resultpairs.value(pairs) or {}).get("unit") == "ratio"
     bits = []
-    for r in ranked[1:3]:
+    passed = [r for r in ranked if (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None else 1.0)
+              < g["alpha"]] if g["note"] is None else []
+    # Beside a lead that passes, only others that pass.
+    for r in ([r for r in passed if r is not lead] if lead in passed else ranked[1:])[:2]:
         arm = floored(r)
         e, diff = _finite(r.get("effect")), _finite(r.get("share_difference"))
         said = feature_name(r.get("feature"), column)  # "cluster 3", never a bare "3"
@@ -560,7 +563,8 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                  f"{none_pass(len(rows), noun)} an adjusted p below {alpha:g}; that does not show they are "
                  "alike.")
         contract["passing"] = hits
-    if ranked_by(pairs) == "passing" and (contract.get("passing") == 0 or g["note"]):
+    if (ranked_by(pairs) == "passing" or (pairs or {}).get("tool") in ("composition", "expression")) and (
+            contract.get("passing") == 0 or g["note"]):
         strong, rest = _no_pattern_differs(name, strong, [] if lead_floor else extra, rows, noun, g, many)
         contract["quiet"] = True
     left = len(every) - len(rows)
@@ -571,7 +575,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
 
 
 def _no_pattern_differs(name, strong, extra, rows, noun, g, many) -> tuple:
-    """Compare groups on many genes (`resultpairs.MANY`) when nothing passes, or nothing could: that first, and the largest
+    """Compare groups on many genes (`resultpairs.MANY`) or on two regions, when nothing passes, or nothing could: that first, and the largest
     difference only as what it is. A lead in bold, though it did not pass, read as the finding."""
     told = strong[len(name) + 2:]
     why = "; ".join(extra)
@@ -2549,11 +2553,13 @@ def _floored(row) -> bool:
 
 
 def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, pooled=None,
-                      split_hint=None, column=None) -> dict:
+                      split_hint=None, column=None, reference=None) -> dict:
     """Cell types by region: most over- and under-represented by observed
     over expected; p ranks pairs within an image, so it is not read
     (BIOLOGIST-04, QA-DATA-20). Pairs under the count floor are not read.
-    `split_hint`: how to compare pooled named regions one by one (Cell composition: "Split by ROI_name")."""
+    `split_hint`: how to compare pooled named regions one by one (Cell composition: "Split by ROI_name").
+    `reference`: the region the others are set against, when it is not the whole image."""
+    against = f"what {reference} holds" if reference else "expected"
     readable = [r for r in rows if _finite(r.get("log2Ratio")) is not None and not _floored(r)]
     floored = sum(1 for r in rows if _floored(r))
     up = max((r for r in readable if r["log2Ratio"] > 0), key=lambda r: r["log2Ratio"], default=None)
@@ -2568,10 +2574,10 @@ def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, 
     if up is None and down is None:
         strong, rest = f"No cell type stands out in {roi}", "."
     elif up is not None:
-        strong = f"Most over-represented: {name(up)}, {times(up['log2Ratio'])} expected"
+        strong = f"Most over-represented: {name(up)}, {times(up['log2Ratio'])} {against}"
         rest = f"; most under-represented: {name(down)}, {times(down['log2Ratio'])}." if down is not None else "."
     else:
-        strong, rest = f"Most under-represented: {name(down)}, {times(down['log2Ratio'])} expected", "."
+        strong, rest = f"Most under-represented: {name(down)}, {times(down['log2Ratio'])} {against}", "."
     # Owner, 2026-12-05 (minimal text): the headline is the finding. Pairs not read and regions left out
     # for size are named under "In your result" (reading.py, from the contract), not here.
     small = [str(x) for x in (too_small if too_small is not None else [])]
@@ -2588,6 +2594,71 @@ def region_enrichment(rows, roi, *, hand=False, too_small=None, min_cells=None, 
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
+#: What the values of a split are made from, by what one is called: a difference in that is the making, not a finding.
+_MADE_FROM = {"ROI": "An ROI drawn around a cell type holds more of it because of the drawing.",
+              "neighborhood": "Neighborhoods are found from the cell types around each cell, so they differ in them by "
+                              "how they are made.",
+              "aggregate": "Aggregates are found from chosen cell types, so they hold more of those by how they are "
+                           "made."}
+
+
+def regions_across(rows, across, *, noun="ROI", reference=None, measure="share", omit=(), sample_word="image",
+                   too_small=None, column=None) -> dict:
+    """Cell composition split by regions, tested across the images: which cell types each region holds more or less
+    of than `reference` (None: the rest of its image), each patient counted once. `rows`: `[{region, type, log_ratio,
+    higher, lower, n, p_adjusted}]`; `across`: `{n, unit, n_tested, hits, can_reach_alpha, min_p}`."""
+    contract = {"effect": "log2 ratio", "p_read": bool(across.get("n_tested") and across.get("can_reach_alpha")),
+                "test": "signed-rank", "across": across, "reference": reference, "measure": measure}
+    unit = across.get("unit") or sample_word
+    units = count(int(across["n"]), unit)
+    tested = [r for r in rows if r.get("p_adjusted") is not None]
+    hits = sorted((r for r in tested if r["p_adjusted"] < ALPHA),
+                  key=lambda r: (str(r["type"]).lower() in NOT_A_TYPE, -abs(r["log_ratio"])))
+    beside = reference or "the rest of the image"
+    what = "the cells per mm²" if measure == "density" else "the share"
+    several = len({r["region"] for r in rows}) > 1
+    things = "comparison" if several else "cell type"
+
+    def said(r):
+        return (f"{feature_name(r['type'], column)}: {times(r['log_ratio'])} {what} in "
+                f"{feature_name(r['region'])} vs {beside}")
+
+    if not tested:
+        headline = {"strong": f"Too few {unit}s hold enough cells to compare {_ROLE_MANY.get(noun, noun + 's')}",
+                    "rest": "."}
+    elif hits:
+        lead = hits[0]
+        agree = lead["higher"] if lead["log_ratio"] > 0 else lead["lower"]
+        headline = {"strong": said(lead),
+                    "rest": f", {'higher' if lead['log_ratio'] > 0 else 'lower'} in {agree} of "
+                            f"{count(lead['n'], unit)}. {len(hits)} of {count(len(tested), things)} "
+                            f"{plural(len(hits), 'differs', 'differ')} (adjusted p < {ALPHA:g})."}
+        contract.update(lead=[lead["region"], lead["type"]], passing=len(hits))
+    elif across.get("can_reach_alpha"):
+        headline = {"strong": f"No cell type differs against {beside}",
+                    "rest": f" across {units} (adjusted p < {ALPHA:g}); that does not show they are alike."}
+        contract["passing"] = 0
+    else:
+        lead = max(tested, key=lambda r: abs(r["log_ratio"]))
+        headline = {"strong": said(lead),
+                    "rest": f", the largest difference. With {units} the smallest possible p is "
+                            f"{across.get('min_p') or 1:.3g}, so none can pass."}
+    notes = []
+    if omit:
+        named = ", ".join(feature_name(v, column) for v in omit)
+        notes.append(f"{named} left out of the count.")
+    if _MADE_FROM.get(noun):
+        notes.append(_MADE_FROM[noun])
+    if measure != "density":
+        notes.append("Shares add to 100%: one type's share falls when another's rises. Per mm² does not.")
+    if too_small:
+        contract["too_small"] = [str(v) for v in too_small]
+    return {"headline": headline, "contract": contract, "notes": [{"text": t, "kind": "caveat"} for t in notes]}
+
+
+_ROLE_MANY = {"ROI": "ROIs", "neighborhood": "neighborhoods", "aggregate": "aggregates"}
+
+
 def region_expression(rows, target, reference, params, *, hand=False) -> dict:
     """Expression between regions: the largest log fold change first, then
     what p may say (pseudobulk per replicate)."""
@@ -2599,22 +2670,60 @@ def region_expression(rows, target, reference, params, *, hand=False) -> dict:
     mean = str(params.get("aggregate") or "") == "mean"
     contract = {"effect": "difference of mean log intensity" if mean else "log fold change (natural log)",
                 "reference": reference, "target": target, "paired": bool(params.get("paired")), **g}
+    kinds = str(params.get("cellType") or "")
+    contract["within"] = kinds or None
     if not ranked:
         return {"headline": {"strong": "No marker measured", "rest": "."}, "contract": contract}
-    lead = ranked[0]
-    within = f" in {lead['cellType']}" if lead.get("cellType") not in (None, "", "nan") else ""
+    read = not g["drawn_by_hand"] and g["note"] is None and any(_finite(r.get("pval_adj")) is not None for r in ranked)
+    hits = [r for r in ranked if (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None else 1.0)
+            < g["alpha"]] if read else []
+    if read and not hits:
+        # A difference that did not pass is not led with.
+        contract["passing"] = 0
+        return {"headline": {"strong": f"No marker differs between {target} and {reference}",
+                             "rest": f" at an adjusted p below {g['alpha']:g}; that does not show they are alike."},
+                "contract": contract}
+    lead = (hits or ranked)[0]
+    held = lead.get(kinds) if kinds else lead.get("cellType")
+    within = f" in {held}" if held not in (None, "", "nan") else ""
     what = " mean intensity" if mean else ""
     strong = (f"{lead.get('feature')}{within}: {times(float(lead['logFC']) / math.log(2))}{what} in {target} "
               f"vs {reference}")
     rest = "."
     if g["note"]:
         rest += " " + g["note"]
-    elif g["note"] is None:
-        hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < g["alpha"])
-        rest += (f" {hits} of {len(rows)} pass an adjusted p below {g['alpha']:g}." if hits else
-                 f"{none_pass(len(rows), '')} an adjusted p below {g['alpha']:g}; that does not show they are alike.")
-        contract["passing"] = hits
-    return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+    elif read:
+        n = _finite(params.get("nReplicates"))
+        unit = _replicate_word(params.get("unitOfReplication"), "image")[0]
+        of = "marker and cell type pairs" if kinds else "markers"
+        rest += (f" {len(hits)} of {len(rows)} {of} {plural(len(hits), 'differs', 'differ')} (adjusted p < "
+                 f"{g['alpha']:g})" + (f" across {count(int(n), unit)}" if n else "") + ".")
+        contract["passing"] = len(hits)
+    notes = []
+    if mean and kinds and hits:
+        # Imaging: a marker that goes the same way in many cell types follows what is beside them, not one of them.
+        everywhere = {}
+        for r in hits:
+            everywhere.setdefault((str(r.get("feature")), r["logFC"] > 0), set()).add(str(r.get(kinds)))
+        types = len({str(r.get(kinds)) for r in rows})
+        # The most cell types first, then the largest difference.
+        found = sorted((k for k, held in everywhere.items() if len(held) >= max(3, types / 3)),
+                       key=lambda k: -len(everywhere[k]))
+        contract["everywhere"] = [[m, "higher" if up else "lower", len(everywhere[(m, up)])] for m, up in found]
+        led = (str(lead.get("feature")), lead["logFC"] > 0)
+        if led in found:
+            # The marker in the title is one of them: said beside it, not in the notes.
+            rest += (f" It is {'higher' if led[1] else 'lower'} in {len(everywhere[led])} of {types} cell types: a "
+                     "cell catches some of the signal of the cells beside it.")
+        for way, up in (("higher", True), ("lower", False)):
+            named = [m for m, u in found if u is up and (m, u) != led]
+            if named:
+                held = len(everywhere[(named[0], up)])
+                also = f", and {', '.join(named[1:4])} in several" if len(named) > 1 else ""
+                notes.append(f"{named[0]} is {way} in {held} of {types} cell types in {target}{also}: a cell catches "
+                             "some of the signal of the cells beside it.")
+    return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
+            **({"notes": [{"text": t, "kind": "caveat"} for t in notes]} if notes else {})}
 
 
 def share_text(count, total) -> str:

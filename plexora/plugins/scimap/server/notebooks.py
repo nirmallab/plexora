@@ -37,7 +37,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 36  # 36: Cell aggregates counts its patches, against chance and across patients; 35: Find markers says which groups' markers hold across patients; 34: Spatially variable genes ranked by strength, counted against the control probes and tested across patients; 33: Proximity score says whether its zone is more than chance; 32: Distance gradients leads with a trend tested across the patients, inside the cells that carry the marker; 31: Hotspots says where several are concentrated together and whether they meet more than by chance; 30: Boundaries around one region say who stands at its edge, tested across patients; 29: small images still name the pair the test across them reads, and a pair left out of some images says so; Spatial distance names two different types, how many images agree, and the pairs its test across images finds; 27: neighborhoods counted by patient when one has several images, and those most of whose cells come from one named in the notes; 25: Cell polarization over several images leads with a pair that passes its test across them, names the markers that point one way whatever the neighbor, and counts the markers that share one direction; 23: over several images the polarization headline leads with a pair tested in the most images, "in 1 of 4 images" when not all, and in how many its adjusted p passed; 22: Cell polarization names the cell types it never tested in its notes (3 named, the rest counted); 21: the share of labels a neighbor decided is said on Cell types only, compact ("32 cells (<0.1%) labelled partly from their neighbors (spill 32)"), never on the spatial steps after it; 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 38  # 38: Cell composition and Marker expression between two regions read across patients; 36: Cell aggregates counts its patches, against chance and across patients; 35: Find markers says which groups' markers hold across patients; 34: Spatially variable genes ranked by strength, counted against the control probes and tested across patients; 33: Proximity score says whether its zone is more than chance; 32: Distance gradients leads with a trend tested across the patients, inside the cells that carry the marker; 31: Hotspots says where several are concentrated together and whether they meet more than by chance; 30: Boundaries around one region say who stands at its edge, tested across patients; 29: small images still name the pair the test across them reads, and a pair left out of some images says so; Spatial distance names two different types, how many images agree, and the pairs its test across images finds; 27: neighborhoods counted by patient when one has several images, and those most of whose cells come from one named in the notes; 25: Cell polarization over several images leads with a pair that passes its test across them, names the markers that point one way whatever the neighbor, and counts the markers that share one direction; 23: over several images the polarization headline leads with a pair tested in the most images, "in 1 of 4 images" when not all, and in how many its adjusted p passed; 22: Cell polarization names the cell types it never tested in its notes (3 named, the rest counted); 21: the share of labels a neighbor decided is said on Cell types only, compact ("32 cells (<0.1%) labelled partly from their neighbors (spill 32)"), never on the spatial steps after it; 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -1830,9 +1830,10 @@ def _apply(document, op):
                 cell["params"]["radius"] = radius
         # A new step starts on the data last used (a subset just made, or the
         # one a step was switched to), unless the page says which.
+        # ROIs too: labelled on all cells, a subset made before them never got the column, and no later step on it
+        # could split by ROI.
         wanted = op.get("data_id") or document.get("data_current")
-        # Regions from the viewer labels the data itself: it starts on all cells.
-        if tool_id not in ("prepare", "regions") and wanted and data_object(document, wanted) is not None:
+        if tool_id != "prepare" and wanted and data_object(document, wanted) is not None:
             cell["data_id"] = wanted
         _wait_for_pending(document, cell, op)
         if tool_id not in ("prepare", "regions", "subset"):
@@ -4351,6 +4352,16 @@ def hand_drawn(document) -> set:
     return drawn | viewer_regions(document)
 
 
+def drawn_for(document, effective) -> set:
+    """The hand-drawn columns whose use leaves a run describing. A comparison of two ROIs of the same images counts
+    patients, each against itself: the test is read, with what the ROIs were drawn on named as no finding. Cells
+    labelled by hand still only describe."""
+    from plexora.plugins.scimap.server import results
+
+    hand = hand_drawn(document)
+    return hand - viewer_regions(document) if results.pairs_regions(effective) else hand
+
+
 def viewer_regions(document) -> set:
     """The obs columns a done Regions from the viewer step wrote (`ROI`,
     `ROI_name`): regions drawn by eye in the viewer."""
@@ -4653,7 +4664,8 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
         try:
             # Under the file's lock, on whichever thread builds it (WP18 lock audit).
             with working.reading(work["path"]):
-                body = results.summarize(cell["tool"], effective, work["path"], work, hand=hand_drawn(document))
+                body = results.summarize(cell["tool"], effective, work["path"], work,
+                                         hand=drawn_for(document, effective))
         except KeyError as exc:
             raise RunError("precondition_missing",
                            f"The result {exc.args[0] if exc.args else ''} is no longer in the working file. "
@@ -4685,8 +4697,8 @@ def _expression_names_only(body, cell, run, document):
         # in, and with 12 neighborhoods the tumor and the macrophages had one color.
         colors = _column_colors(work_of(document, data_id_of(document, cell)), body["column"])
         return {**body, "colors": colors} if colors else body
-    if cell.get("tool") == "markers" and body.get("column"):
-        # Top markers' swatches in the colours the plots use, read from the data the step ran on (as below).
+    if cell.get("tool") in ("markers", "composition") and body.get("column"):
+        # Top markers' swatches, and Cell composition's table's, in the colours the plots use, read from the data the step ran on (as below).
         colors = _column_colors(work_of(document, data_id_of(document, cell)), body["column"])
         return {**body, "colors": colors} if colors else body
     if cell.get("tool") != "cluster" or not (body.get("names") or body.get("names_note")):
@@ -4722,7 +4734,7 @@ def _figure_inputs(notebook_id, cell_id):
     edit = edits.edit_of(document, cell, work)
     effective = dict(edits.effective(run.get("effective") or {}, edit, work=work))
     display = {"color": _umap_color(cell, document, work)} if cell["tool"] == "umap" else {}
-    if results.hand_used(effective, hand_drawn(document)):
+    if results.hand_used(effective, drawn_for(document, effective)):
         work = {**work, "_hand": True}  # a comparison of labels drawn by hand shows no p, as its table
     if edits.shown(edit):
         # v1-edit: its plots are kept apart from the step's own (the figure keys read `display`).

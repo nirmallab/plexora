@@ -71,6 +71,10 @@ def test_a_subset_becomes_data_and_new_steps_start_on_it(monkeypatch):
     notebooks._apply(doc, op)
     added = next(c for c in doc["cells"] if c["id"] == op["_created"])
     assert added["data_id"] == "d_s"
+    # ROIs too: labelled on every cell, the subset would lack the column a later step splits by.
+    op = {"op": "add_cell", "tool": "regions"}
+    notebooks._apply(doc, op)
+    assert next(c for c in doc["cells"] if c["id"] == op["_created"])["data_id"] == "d_s"
 
 
 def test_switching_data_outdates_the_result_and_never_onto_itself(monkeypatch):
