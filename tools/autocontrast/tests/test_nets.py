@@ -27,6 +27,7 @@ def test_model_is_small_and_bounded():
 
 
 def test_onnx_matches_torch_and_loads_for_inference(tmp_path):
+    pytest.importorskip("onnx")  # torch.onnx.export needs it; requirements-train.txt
     from biological_autocontrast.model import ContrastModel
     from biological_autocontrast.nets import ContrastNet, export_onnx
 

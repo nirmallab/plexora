@@ -55,9 +55,9 @@ def gmm_window(plane, random_state=0, max_pixels=GMM_MAX_PIXELS):
     if max_pixels and nonzero.size > max_pixels:
         pick = np.random.default_rng(random_state).choice(nonzero.size, max_pixels, replace=False)
         nonzero = nonzero[np.sort(pick)]
-    # In the image's own dtype, as channel_gmm_of does (log of uint16 is
-    # float32); the fit is sensitive enough that float64 lands elsewhere.
-    logged = np.log(nonzero)
+    # In float64 whatever the image's dtype, as channel_gmm_of does (log of
+    # uint16 is float32, in which the fit stops early and lands elsewhere).
+    logged = np.log(nonzero.astype(np.float64, copy=False))
     if np.ptp(logged) <= 0:
         return None
     gmm = GaussianMixture(3, max_iter=1000, tol=1e-6, random_state=random_state)
