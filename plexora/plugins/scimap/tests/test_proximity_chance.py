@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("scimappro")
 
-from plexora.plugins.scimap.server import (adapter, figures, headlines, install, notebooks, palette, reading,
+from plexora.plugins.scimap.server import (adapter, embedding, figures, headlines, install, notebooks, palette, reading,
                                            resultpairs, results, tools, views)
 
 CHANCE = install.has_param("sp.spatialProximityScore", "fixed")
@@ -230,6 +230,8 @@ def test_a_zone_takes_the_colors_its_types_have(ran, tissue):
     own, zone = held["ct"], held["zone3_zone"]
     assert {t: zone[t] for t in MEET} == {t: own[t] for t in MEET}
     assert set(zone) == {*MEET, "other type", "outside"} and len(set(zone.values())) == 5
+    legend = embedding.legend(ran[1], "zone3_zone", next(iter(IMAGES)))
+    assert legend["categories"] == [*MEET, "other type", "outside"] and legend["title"] == "Zone"
 
 
 @needs

@@ -255,7 +255,7 @@ def _records(**lead):
 @pytest.mark.parametrize("flagged, said", [
     (["CD8 T cell::CD8 T cell"], ["Check the numbers first: CD8 T cells make up 5.2 points more"]),
     (["CD8 T cell::CD8 T cell", "A::B"], ["Check the numbers first", "1 other pair follows a cell type's share"]),
-    (["A::B"], ["The leading pair does not follow how common its cell types are; 1 other pair does"]),
+    (["A::B"], ["How common the cell types are is not likely to give the leading pair's difference; it could give that of 1 other"]),
     ([], [])])
 def test_a_difference_a_types_numbers_would_make_is_said(flagged, said):
     params = {"abundanceConfound": {"flagged": flagged}, "groups": ["dMMR", "pMMR"], "reference": "pMMR"}

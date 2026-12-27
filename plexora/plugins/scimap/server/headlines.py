@@ -602,8 +602,8 @@ def abundance_notes(records, params, pairs, sample_word="sample") -> list:
             out.append(f"{others} other {pair}{'s follow' if others > 1 else ' follows'} a cell type's share the same "
                        "way (Follows, in the table).")
     elif others:
-        out.append(f"How common the cell types are would not give the leading {pair}'s difference; it could give that "
-                   f"of {others} other{'s' if others > 1 else ''} (Follows, in the table).")
+        out.append(f"How common the cell types are is not likely to give the leading {pair}'s difference; it could give "
+                   f"that of {others} other{'s' if others > 1 else ''} (Follows, in the table).")
     return [{"text": text, "kind": "caveat"} for text in out]
 
 

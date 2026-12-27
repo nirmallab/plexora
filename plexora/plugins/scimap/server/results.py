@@ -80,11 +80,18 @@ def word_ranks(names):
     return wordRanks(names)
 
 
+#: Proximity score's names for a cell of the zone that is of no chosen type, and for one outside it.
+ZONE_REST = ("other type", "outside")
+
+
 def natural(values):
     """Natural order, as SCIMAP Pro's `naturalOrder`: 0, 1, 2, ..., 10, and CD8
     before CD10; and grades as graded (absent, mild, moderate, marked). A label's "(n=...)" note is not part of its
-    name, so rows with counts sort as their labels do (INTERPRETATION-R5-04)."""
+    name, so rows with counts sort as their labels do (INTERPRETATION-R5-04). A zone's cells: the chosen types, then
+    the rest of the zone, then the cells outside it."""
     values = list(values)
+    if set(ZONE_REST) <= {v for v in values if isinstance(v, str)}:
+        return natural([v for v in values if v not in ZONE_REST]) + [v for rest in ZONE_REST for v in values if v == rest]
     ranks = word_ranks([_ROW_NOTE.sub("", str(v)) for v in values])
     if ranks:
         return sorted(values, key=lambda v: ranks[_ROW_NOTE.sub("", str(v))])

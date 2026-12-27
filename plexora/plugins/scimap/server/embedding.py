@@ -468,7 +468,7 @@ def color(work, column, layer=None) -> tuple[dict, np.ndarray]:
 def _category_meta(path, column, cats, codes, work=None) -> dict:
     """A label column's legend: its groups in order, each one's colour (the
     notebook's map, which the figures are drawn in too: WP35) and count."""
-    from plexora.plugins.scimap.server import overlay, palette
+    from plexora.plugins.scimap.server import overlay, palette, results
 
     missing = codes == MISSING
     counts = np.bincount(codes[~missing], minlength=len(cats)) if len(cats) else np.zeros(0)
@@ -486,6 +486,7 @@ def _category_meta(path, column, cats, codes, work=None) -> dict:
             "colors": [colors.get(c) or fallback[c] for c in cats],
             "counts": [int(v) for v in counts], "missing": int(missing.sum()), "n": int(codes.size),
             **({"title": "Hotspots", "missingLabel": "Not hot" if palette.is_shared_map(cats) else "Neither"} if palette.is_hot_map(cats) else {}),
+            **({"title": "Zone"} if set(results.ZONE_REST) <= set(cats) else {}),
             **({"names": [named.get(str(c)) for c in cats]} if named else {})}
 
 
