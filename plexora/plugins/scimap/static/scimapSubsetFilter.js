@@ -126,7 +126,7 @@ window.ScimapSubsetFilter = (function () {
     const num = (v) => { const n = Number(v); return Number.isFinite(n) ? String(+n.toPrecision(6)) : String(v); };
     function values(list, limit = 3) {
         const v = (Array.isArray(list) ? list : [list]).map(String);
-        if (v.length <= limit) return v.length <= 2 ? v.join(" or ") : v.slice(0, -1).join(", ") + " or " + v[v.length - 1];
+        if (v.length <= limit + 1) return v.length <= 2 ? v.join(" or ") : v.slice(0, -1).join(", ") + " or " + v[v.length - 1];
         return v.slice(0, limit).join(", ") + " or " + (v.length - limit) + " more";
     }
     function range(name, n) {

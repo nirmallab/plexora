@@ -82,7 +82,7 @@ function sheet(opts) {
         fieldsFor: () => ({ markers: [] }), body: {}, gated: () => "gated", keptOf: () => null, change: (fn) => fn(),
         nbId: "nb", previewCounts() {}, drawShape() {}, countLine: () => "",
         remember: (t) => remembered.push(t), use() {}, discard: (id) => { discarded.push(id); S.nodes = S.nodes.filter((n) => n.id !== id); },
-        draw() {}, paintCard() {}, evaluateSoon() {}, localStorage: { setItem() {} }, LAST_NODE: "k:", ROOT: "__root__",
+        draw() {}, paintCard() {}, evaluateSoon() {}, labeledElsewhere: () => [], clearOfPanel() {}, backFromPanel() {}, localStorage: { setItem() {} }, LAST_NODE: "k:", ROOT: "__root__",
     };
     const names = Object.keys(scope);
     const body = "let reopen = 0;\n" + panelCode + selectCode

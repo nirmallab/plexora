@@ -2098,6 +2098,8 @@ window.ScimapWorkspace = (function () {
                 if (!was) return false;
                 const ran = stamp(was) !== stamp(c), a = was.params || {}, b = c.params || {};
                 return Object.keys({ ...a, ...b }).some((k) => a[k] != null && !(ran && k === "drafts") &&
+                    // a subset renamed in the Subsets sheet: its step takes the name
+                    !(c.tool === "subset" && (k === "name" || k === "node")) &&
                     JSON.stringify(a[k]) !== JSON.stringify(b[k]));
             });
             const changed = this.view.notebook.cells.filter((c) => (ids || []).includes(c.id) || differs(c));

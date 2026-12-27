@@ -190,6 +190,10 @@ window.ScimapSubsetBrowser = (function () {
                 icon("chevR", "xs")));
             });
             body.append(list);
+            const from = (o.labeled || []).slice(0, 3);
+            if (!counts.types && from.length) {
+                body.append(h("p.sbb-note", null, "Cell types were made on " + from.join(", ") + ". Add a subset of it to choose by cell type."));
+            }
             // The search waits to be clicked: the kinds and the list are read first.
         }
 
@@ -569,7 +573,7 @@ window.ScimapSubsetBrowser = (function () {
                     const byValue = new Map(counted.map((v) => [v.value, v]));
                     const max = Math.max(1, ...counted.map((v) => v.kept));
                     let q = "";
-                    const list = h("div.sbb-rows");
+                    const list = h("div.sbb-rows" + (known.some((v) => v.length > 22) ? ".is-long" : ""));
                     const paintList = () => {
                         list.textContent = "";
                         known.filter((v) => !q || v.toLowerCase().includes(q)).forEach((v) => {

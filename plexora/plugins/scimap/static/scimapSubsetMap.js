@@ -16,6 +16,9 @@ window.ScimapSubsetMap = (function () {
     const KEY = "scimap.subsetMap.v1";
     const REST = [196, 203, 214, 255];       // every cell: light grey
     const ACCENT = [2, 132, 199, 255];       // the subset: the notebook's accent (--accent-channel)
+    const ON_IMAGE = [255, 178, 36, 255];    // the subset over an image: blue is lost on a blue nuclear stain
+    const REST_ON_IMAGE = 0.3;               // the cells left out over an image: faint, so the subset is what one sees
+    const DOT_FILL = 0.7;                    // a dot's size as a share of the space between cells, at any size of the map
     const MARGIN = 16, MIN_W = 240, MIN_H = 200;
 
     function stored() {
@@ -28,19 +31,21 @@ window.ScimapSubsetMap = (function () {
     function create(stage, options) {
         const o = options || {};
         const images = (o.images || []).map(String);
-        const place = Object.assign({ w: 360, h: 300, dx: MARGIN, dy: MARGIN, folded: false, wide: false, mode: "map",
+        const place = Object.assign({ w: 420, h: 340, dx: MARGIN, dy: MARGIN, folded: false, wide: false, mode: "map",
                                       cells: "outlines", opacity: 0.85 }, stored());
         let image = place.image && images.includes(place.image) ? place.image : images[0] || null;
+        let refit = false;   // the panel changed between small and large: the whole image shows again at its new size
         let gl = null, mask = null, total = 0, n = 0, loading = null, drawing = null, shape = null;
         const cache = new Map();
 
         const canvas = h("canvas.sb-map-gl");
         const ink = h("canvas.sb-map-ink");
         const status = h("span.sb-map-status");
-        const imageBtn = images.length > 1 ? h("button.sb-map-image", { type: "button", "data-tooltip": "Show another image",
+        const imageBtn = images.length > 1 ? h("button.sb-map-image", { type: "button", "data-tooltip": (image || "") + " · Show another image",
             onclick: (e) => pickImage(e.currentTarget) }, h("span", null, image || ""), icon("chevD", "xs")) : null;
         const lassoBtn = h("button.sb-map-btn", { type: "button", "aria-label": "Draw a shape (L)", "data-tooltip": "Draw a shape (L)",
             "aria-pressed": "false", onclick: () => (drawing ? stopDrawing() : startDrawing(null)) }, icon("lasso", "xs"));
+        const wideBtn = h("button.sb-map-btn", { type: "button", onclick: () => { place.wide = !place.wide; refit = true; layout(true); } });
         // Tissue map or Image overlay, the choice every map offers (ScimapTissue.imageChoice; short words: the panel
         // is small). `place.mode` is the person's choice, kept; an image with no picture shows the map, and
         // "Link an image…" sits in the foot.
@@ -53,8 +58,7 @@ window.ScimapSubsetMap = (function () {
             // The share every map has: this map in the image viewer, the subset as the cells chosen.
             h("button.sb-map-btn", { type: "button", "aria-label": "Open in the image viewer", "data-tooltip": "Open in the image viewer, as shown here",
                 onclick: () => share() }, icon("external", "xs")),
-            h("button.sb-map-btn", { type: "button", "aria-label": "Larger", "data-tooltip": "Over the tree",
-                onclick: () => { place.wide = !place.wide; layout(true); } }, icon("expand", "xs")),
+            wideBtn,
             h("button.sb-map-btn", { type: "button", "aria-label": "Fold", "data-tooltip": "Fold", onclick: () => fold(true) }, icon("minus", "xs")));
         const grip = h("span.sb-map-grip", { "aria-hidden": "true" });
         // The image under the cells (scimapTissue.js) in Image overlay: OpenSeadragon draws it and drives the camera.
@@ -78,7 +82,7 @@ window.ScimapSubsetMap = (function () {
 
         try {
             gl = window.ScimapScatterGL.create(canvas);
-            gl.setStyle({ sel: ACCENT, rest: 1, base: 1.6 });
+            gl.setStyle({ sel: ACCENT, rest: 1, base: 1.6, fill: DOT_FILL });
             gl.onView = () => paintInk();
         } catch (err) {
             gl = null;
@@ -94,6 +98,9 @@ window.ScimapSubsetMap = (function () {
             panel.hidden = place.folded;
             pill.hidden = !place.folded;
             panel.classList.toggle("is-wide", place.wide);
+            wideBtn.replaceChildren(icon(place.wide ? "shrink" : "enlarge", "xs"));
+            wideBtn.setAttribute("aria-label", place.wide ? "Smaller" : "Larger");
+            wideBtn.setAttribute("data-tooltip", place.wide ? "Back beside the tree" : "Larger, over the tree");
             let w, hh, right, bottom;
             if (place.wide) {
                 w = W - 2 * MARGIN; hh = H - 2 * MARGIN; right = MARGIN; bottom = MARGIN;
@@ -282,7 +289,7 @@ window.ScimapSubsetMap = (function () {
             panel.classList.remove("has-image");
             body.classList.remove("is-moving");
             if (chanUi) chanUi.hide();
-            if (gl) { gl.setStyle({ floor: 0, fill: 0 }); gl.fit(false); }
+            if (gl) { gl.setStyle({ floor: 0, fill: DOT_FILL }); gl.fit(false); }
             paintCells();
         }
 
@@ -304,12 +311,15 @@ window.ScimapSubsetMap = (function () {
             const a = Math.round(Math.max(0.1, Math.min(1, place.opacity)) * 255);
             const rgba = new Uint8Array(n * 4);
             const sub = mask !== null && flagsNow;
+            const ink = tissue ? ON_IMAGE : ACCENT;
+            const faint = sub && tissue ? Math.round(a * REST_ON_IMAGE) : a;
             for (let i = 0; i < n; i += 1) {
-                rgba.set(sub && flagsNow[i] ? ACCENT : REST, i * 4);
-                rgba[i * 4 + 3] = a;
+                const on = sub && flagsNow[i];
+                rgba.set(on ? ink : REST, i * 4);
+                rgba[i * 4 + 3] = on ? a : faint;
             }
             gl.setColors(rgba);
-            gl.setStyle({ sel: [ACCENT[0], ACCENT[1], ACCENT[2], a] });
+            gl.setStyle({ sel: [ink[0], ink[1], ink[2], a] });
             const hasMask = Boolean(tissue && tissue.frame.mask);
             if (cellsBar) cellsBar.set({ mask: hasMask, image: Boolean(tissue) });
             const mode = cellsBar ? cellsBar.mode : "centroids";
@@ -365,7 +375,7 @@ window.ScimapSubsetMap = (function () {
 
         function setImage(name) {
             image = name;
-            if (imageBtn) imageBtn.querySelector("span").textContent = name;
+            if (imageBtn) { imageBtn.querySelector("span").textContent = name; imageBtn.setAttribute("data-tooltip", name + " · Show another image"); }
             remember(Object.assign({}, place, { image }));
             load(image);
         }
@@ -390,9 +400,10 @@ window.ScimapSubsetMap = (function () {
             g.moveTo(pts[0][0], pts[0][1]);
             pts.slice(1).forEach((p) => g.lineTo(p[0], p[1]));
             if (!path) g.closePath();
-            g.fillStyle = "rgba(2,132,199,.08)";
-            g.strokeStyle = "rgba(2,132,199,.9)";
-            g.lineWidth = 1.5;
+            // White over an image, where the accent's blue is lost on the nuclei.
+            g.fillStyle = tissue ? "rgba(255,255,255,.08)" : "rgba(2,132,199,.08)";
+            g.strokeStyle = tissue ? "rgba(255,255,255,.95)" : "rgba(2,132,199,.9)";
+            g.lineWidth = tissue ? 2 : 1.5;
             g.setLineDash(path ? [4, 3] : []);
             if (!path) g.fill();
             g.stroke();
@@ -458,7 +469,7 @@ window.ScimapSubsetMap = (function () {
             body.addEventListener("pointerup", up);
         });
 
-        const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => { sizeInk(); if (gl) gl.redraw(); if (tissue) tissue.resize(); }) : null;
+        const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => { sizeInk(); if (gl) gl.redraw(); if (tissue) tissue.resize(); if (refit && gl) { refit = false; cam().fit(false); } }) : null;
         if (observer) observer.observe(body);
 
         requestAnimationFrame(() => { layout(false); load(image); });

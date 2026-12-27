@@ -173,6 +173,33 @@ def base_of(document, nodes, node_id) -> tuple:
     return notebooks.MAIN, None
 
 
+def as_built(document, nodes, node) -> bool:
+    """Whether a built node's file holds what the tree `nodes` says it keeps: the filters down to it are the ones
+    it was built with. A build from before the tree has no record of them, and is taken as it is."""
+    from plexora.plugins.scimap.server import lineage
+
+    cell = next((c for c in document.get("cells") or [] if c["id"] == node.get("cell")), None)
+    shown = lineage.shown_run(cell) if cell else None
+    recorded = (((shown or {}).get("effective") or {}).get("data") or {}).get("chain")
+    return recorded is None or _same(chain_of(nodes, node["id"]), recorded)
+
+
+def counting_base(document, nodes, node_id) -> tuple:
+    """`(data_id, passed over)`: where a node is counted from -- the nearest built ancestor whose file is still
+    what the tree says (`as_built`), else All cells. A parent edited since it was built is passed over, so the
+    subsets below it are counted on the cells it keeps now; `passed over` is the nearest such one, or None."""
+    from plexora.plugins.scimap.server import notebooks
+
+    over = None
+    for ancestor in reversed(path_of(nodes, node_id)[:-1]):
+        if built(document, ancestor) is None:
+            continue
+        if as_built(document, nodes, ancestor):
+            return data_id_of_node(document, ancestor), over
+        over = over or ancestor
+    return notebooks.MAIN, over
+
+
 # -- filters -------------------------------------------------------------------
 
 
@@ -429,7 +456,7 @@ def _number(value) -> str:
 
 def _values(values, limit=3) -> str:
     values = [str(v) for v in (values if isinstance(values, (list, tuple)) else [values])]
-    if len(values) <= limit:
+    if len(values) <= limit + 1:   # one name more takes no more room than "1 more"
         return " or ".join(values) if len(values) <= 2 else ", ".join(values[:-1]) + " or " + values[-1]
     return ", ".join(values[:limit]) + f" or {len(values) - limit} more"
 
@@ -566,27 +593,55 @@ def normalise(document, given, *, strict=True) -> list:
 
 
 def users_of(document, node) -> list:
-    """The steps working on a node's data, its own Subset step aside."""
+    """The steps working on a node's data. Not counted: a Subset step (a subset below, which the tree itself
+    shows and which reads from wherever its parent is), and Gate on the data (a page that is never run and goes
+    where the data in use goes)."""
     data_id = data_id_of_node(document, node)
     if not data_id:
         return []
     return [c for c in document.get("cells") or []
-            if c.get("data_id") == data_id and c["id"] != node.get("cell")]
+            if c.get("data_id") == data_id and c["id"] != node.get("cell")
+            and not (c.get("tool") in ("subset", "gate") and not c.get("job_id"))]
 
 
 def save(document, nodes) -> None:
     """Store the tree, and drop the steps of built nodes no longer in it."""
     keep = {n.get("cell") for n in nodes if n.get("cell")}
-    gone = {n.get("cell") for n in nodes_of(document) if n.get("cell")} - keep
+    before = nodes_of(document)
+    gone = {n.get("cell") for n in before if n.get("cell")} - keep
     document["subsets"] = {"v": VERSION, "nodes": nodes}
     for cell in document.get("cells") or []:
         if cell["id"] in keep:
             node = next(n for n in nodes if n.get("cell") == cell["id"])
             cell["params"] = {**(cell.get("params") or {}), "node": node["id"], "name": node["name"]}
     if gone:
+        _move_off(document, before, nodes, gone)
         document["cells"] = [c for c in document.get("cells") or [] if c["id"] not in gone]
         document["data"] = [d for d in document.get("data") or []
                             if not (isinstance(d, dict) and d.get("cell_id") in gone)]
+
+
+def _move_off(document, before, nodes, gone) -> None:
+    """What stood on the data of a removed subset (the steps of `gone`) stands on the nearest subset above it
+    that is still there and built, else on All cells: the data in use, Gate on the data, and the Subset steps of
+    the subsets that moved up."""
+    from plexora.plugins.scimap.server import notebooks
+
+    kept = {n["id"] for n in nodes}
+    onto = {}
+    for node in before:
+        if node.get("cell") not in gone:
+            continue
+        above = next((a for a in reversed(path_of(before, node["id"])[:-1])
+                      if a["id"] in kept and built(document, a) is not None), None)
+        onto[f"d_{node['cell']}"] = data_id_of_node(document, above) if above else notebooks.MAIN
+    for cell in document.get("cells") or []:
+        if cell.get("data_id") in onto:
+            cell["data_id"] = onto[cell["data_id"]]
+    if document.get("data_current") in onto:
+        document["data_current"] = onto[document["data_current"]]
+    if document.get("data_pending") in onto:
+        document.pop("data_pending", None)
 
 
 def status(document, node) -> str:
@@ -633,7 +688,7 @@ def evaluate(notebook_id, given, *, selected=None, describe=None) -> tuple:
     """`(meta, arrays)`: every node of the page's tree counted, the selected
     node's cells as packed bits over All cells' rows, and the summaries asked.
 
-    Each node is counted on its base's file (`base_of`), one `tl.subsetTree`
+    Each node is counted on its base's file (`counting_base`), one `tl.subsetTree`
     call per base; a node whose base is a built subset has its cells put back
     into All cells' rows through that file's `source_row`. Nothing is built
     and nothing is written."""
@@ -649,18 +704,19 @@ def evaluate(notebook_id, given, *, selected=None, describe=None) -> tuple:
         raise RunError("precondition_missing", "Prepare the data first.")
     total = int(main.get("n_cells") or 0)
     groups = {}
+    over = {}   # node id -> the edited parent whose file, now out of date, was passed over
     for node in nodes:
-        base, _ = base_of(document, nodes, node["id"])
+        base, over[node["id"]] = counting_base(document, nodes, node["id"])
         groups.setdefault(base, []).append(node)
     asked = []
     for item in describe or []:
         if not isinstance(item, dict) or not (item.get("obs") or item.get("marker")):
             continue
         target = find(nodes, item.get("node")) if item.get("node") else None
-        if target is not None and built(document, target) is not None:
+        if target is not None and built(document, target) is not None and as_built(document, nodes, target):
             base, node = data_id_of_node(document, target), None
         elif target is not None:
-            base, node = base_of(document, nodes, target["id"])[0], target["id"]
+            base, node = counting_base(document, nodes, target["id"])[0], target["id"]
         else:
             base, node = notebooks.MAIN, None
         groups.setdefault(base, [])
@@ -685,6 +741,9 @@ def evaluate(notebook_id, given, *, selected=None, describe=None) -> tuple:
             continue
         found = _count(notebooks, work, tree, wanted, [spec for _, spec in items])
         for key, entry in (found.get("nodes") or {}).items():
+            if entry.get("error") and over.get(key):
+                # It reads something only the edited parent's file has (a label made on it).
+                entry = {**entry, "error": f"Make {over[key]['name']} again to count this."}
             out["nodes"][key] = {**entry, "base": base}
         for (index, _), summary in zip(items, found.get("describe") or []):
             out["describe"][index] = summary

@@ -92,6 +92,9 @@ window.ScimapIcons = (function () {
         // Cell aggregates: a patch packed with one kind of cell.
         clump: '<circle cx="12" cy="12" r="9" stroke-dasharray="2.6 2.4"/><circle cx="9.6" cy="10" r="1.8"/><circle cx="14.4" cy="10" r="1.8"/><circle cx="12" cy="14.4" r="1.8"/>',
         voronoi: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 11l6-2 3-6M9 9l3 7-9 1M12 16l5-4 4 1M17 12l-2-9M12 16l-1 5"/>',
+        // Larger, and back to its size: the Subsets map.
+        enlarge: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
+        shrink: '<path d="M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7"/>',
         full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
         stacked: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="4" y="10" width="6" height="10" rx="1"/><rect x="14" y="7" width="6" height="6" rx="1"/><rect x="14" y="13" width="6" height="7" rx="1"/>',
         columns: '<path d="M3 20h18"/><rect x="5" y="11" width="3.2" height="9" rx=".6"/><rect x="10.4" y="5" width="3.2" height="15" rx=".6"/><rect x="15.8" y="14" width="3.2" height="6" rx=".6"/>',

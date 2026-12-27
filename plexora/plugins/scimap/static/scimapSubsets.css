@@ -338,7 +338,7 @@
 .sm-workspace .sb-markers-text { flex: 1 1 auto; min-width: 0;color: var(--sb-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* -- choosing what a subset reads (scimapSubsetBrowser.js): a panel beside the card, in steps ------------- */
-.sm-workspace .sbb-scrim { position: absolute; top: 0; bottom: 0; left: 384px; right: 0; z-index: 10; background: rgba(244,245,248,.55);}
+.sm-workspace .sbb-scrim { position: absolute; top: 0; bottom: 0; left: 384px; right: 0; z-index: 10; background: none; }   /* the tree and the map stay clear beside the panel: they follow each choice */
 .sm-workspace .sbb { position: absolute; z-index: 11; top: 12px; bottom: 12px; left: 392px; width: min(600px, calc(100% - 408px));
   background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: 12px; display: grid;
   box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 18px 48px rgba(15,23,42,.16); overflow: hidden; color: var(--text-primary); font-size: 12px;}
@@ -464,7 +464,8 @@
 .sm-workspace .sbb-ops .sbb-seg { height: 28px; padding: 0 11px; font-size: 12px; border-radius: 14px; }
 .sm-workspace .sbb-link.is-on { color: var(--sm-fail-ink); }
 .sm-workspace .sbb-value { display: flex; flex-direction: column;}
-.sm-workspace .sbb-valrow { grid-template-columns: 14px minmax(0, 1fr) 64px 56px !important; }
+.sm-workspace .sbb-valrow { grid-template-columns: 14px minmax(0, 1fr) 40px 48px !important; }
+.sm-workspace .sbb-rows.is-long { grid-template-columns: minmax(0, 1fr); }
 .sm-workspace .sbb-valrow .sbb-rname { display: flex; align-items: center; gap: 6px; }
 .sm-workspace .sbb-valrow .sbb-rtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-workspace .sbb-swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; }
@@ -684,6 +685,22 @@
 /* With the Image and Cells toggles the bar spans the small map, so the display card sits above it. */
 .sb-map:not(.is-wide) .sb-map-dock {
     bottom: 50px;
+}
+
+/* The small map is mostly its controls when they all show: they come with the pointer. */
+.sb-map:not(.is-wide) .sb-map-dock,
+.sb-map:not(.is-wide) .sm-cells-bar {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 140ms;
+}
+
+.sb-map:not(.is-wide):hover .sb-map-dock,
+.sb-map:not(.is-wide):focus-within .sb-map-dock,
+.sb-map:not(.is-wide):hover .sm-cells-bar,
+.sb-map:not(.is-wide):focus-within .sm-cells-bar {
+    opacity: 1;
+    pointer-events: auto;
 }
 
 /* Over the image the slider takes the glass's light ink (scimap.css sets the notebook's dark ink on the slider itself). */

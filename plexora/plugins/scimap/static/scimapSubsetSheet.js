@@ -179,12 +179,12 @@ window.ScimapSubsetSheet = (function () {
         }
         const inUseTag = () => h("span.sb-inuse", { "data-tooltip": "The data in use for analysis: new steps start on it" }, "In use");
         const STATUS = {
-            lazy: ["Lazy", "A definition: counted on demand, nothing is copied until it is used."],
+            lazy: ["Not built", "A definition: counted as you go, nothing is copied until it is used."],
             unsaved: ["Not saved", "Built in the notebook's folder for the steps on it; Save to keep it among your files."],
             saved: ["Saved", "Kept among your files."],
             outdated: ["Out of date", "Its filter, or one above it, changed since it was built; it is rebuilt before the next step on it runs."],
             running: ["Building", "Its Subset step is running."],
-            failed: ["Not built", "Its Subset step failed; open the step for the reason."],
+            failed: ["Failed", "Its Subset step failed; open the step for the reason."],
         };
 
         function nodeHTML(el, d) {
@@ -294,9 +294,29 @@ window.ScimapSubsetSheet = (function () {
             return a;
         }
 
+        // While the panel is open, the subset it edits stays in view beside it: its count changes with every choice.
+        // The tree goes back to where it was when the panel closes, unless it was moved meanwhile.
+        let aside = null;
+        function clearOfPanel(id) {
+            const p = lastPos[id], t = d3.zoomTransform(canvas), box = room();
+            if (!p || !canvas.clientWidth || t.applyX(p.x) >= box.left) return;
+            if (!aside) aside = { from: t };
+            aside.to = t.translate((box.left - t.applyX(p.x)) / t.k, 0);
+            canvasSel.transition().duration(dur(320)).call(zoom.transform, aside.to);
+        }
+        function backFromPanel() {
+            const was = aside, t = d3.zoomTransform(canvas);
+            aside = null;
+            if (was && !S.closed && Math.abs(t.k - was.to.k) < 0.001 && Math.abs(t.x - was.to.x) < 1 && Math.abs(t.y - was.to.y) < 1) {
+                canvasSel.transition().duration(dur(320)).call(zoom.transform, was.from);
+            }
+        }
+
         function room() {
             const r = map ? map.insets() : { right: 0, bottom: 0 };
-            return { left: 24, top: 24, right: canvas.clientWidth - 24 - (r.right > canvas.clientWidth / 2 ? 0 : r.right),
+            const panel = S.browser && S.browser.el && S.browser.el.isConnected ? S.browser.el : null;
+            const over = panel ? panel.offsetLeft + panel.offsetWidth - stage.offsetLeft : 0;
+            return { left: Math.max(0, over) + 24, top: 24, right: canvas.clientWidth - 24 - (r.right > canvas.clientWidth / 2 ? 0 : r.right),
                 bottom: canvas.clientHeight - 24 - (r.right > canvas.clientWidth / 2 ? r.bottom : 0) };
         }
 
@@ -665,6 +685,7 @@ window.ScimapSubsetSheet = (function () {
                     filter: { group, onChange: (g) => { const expr = F().toExpr(g); change(() => { find(id).expr = expr; }); } },
                     markers: { selected: keptOf(id) || fields.markers,
                         onChange: (list) => change(() => { const x = find(id); if (!list) delete x.markers; else x.markers = list; }) },
+                    labeled: labeledElsewhere(id),
                     profile: async (variables, extra) => {
                         const response = await fetch(window.ScimapApi.url("/api/notebooks/" + encodeURIComponent(nbId) + "/subsets/profile"), {
                             method: "POST", headers: { "Content-Type": "application/json" },
@@ -678,6 +699,7 @@ window.ScimapSubsetSheet = (function () {
                     onClose: () => {
                         // It closes after its fade: a panel opened meanwhile stays the sheet's.
                         if (S.browser === browser) S.browser = null;
+                        if (!S.browser) backFromPanel();
                         const latest = seq === panelSeq;
                         if (latest) asked = null;
                         // Replaced by a panel on the same subset: that one carries on.
@@ -691,6 +713,7 @@ window.ScimapSubsetSheet = (function () {
                     },
                 });
                 S.browser.setCount(countLine(id));
+                clearOfPanel(id);
                 remember(tabName || "cells");
             });
         }
@@ -753,7 +776,7 @@ window.ScimapSubsetSheet = (function () {
             const top = childrenOf(ROOT);
             card.append(
                 h("div.sb-card-head", null, h("div.sb-card-title", null, "All cells")),
-                h("p.sb-root-count", null, h("b", null, fmt(total)), " cells", images.length > 1 ? " in " + images.length + " images" : ""),
+                h("p.sb-root-count", null, h("b.sb-root-n", null, fmt(total)), " cells", images.length > 1 ? " in " + images.length + " images" : ""),
                 h("p.sb-note", null, "A subset keeps the cells of the one above it that meet its filter: on any column, a marker's expression, a gate or a shape on the map. "
                     + "It is a definition until you use it for analysis; then it is built once."),
                 h("button.sb-btn.is-primary.sb-add-first", { type: "button", onclick: () => addChild(startParent()) }, icon("plus", "xs"),
@@ -763,7 +786,7 @@ window.ScimapSubsetSheet = (function () {
                 const list = h("div.sb-quick");
                 top.forEach((n) => {
                     const c = S.counts.nodes[n.id] || {};
-                    list.append(h("button.sb-quick-row", { type: "button", onclick: () => select(n.id) },
+                    list.append(h("button.sb-quick-row", { type: "button", "data-id": n.id, onclick: () => select(n.id) },
                         h("span.sb-quick-name", null, n.name), h("span.sb-quick-count", null, fmt(c.kept))));
                 });
                 card.append(list);
@@ -772,7 +795,16 @@ window.ScimapSubsetSheet = (function () {
         }
 
         function paintResult() {
-            if (!resultNode || !S.sel) return;
+            if (!S.sel) {
+                // All cells: its own count and those of the subsets listed, as they are counted.
+                const total = card.querySelector(".sb-root-n");
+                if (total) total.textContent = fmt(S.counts.total);
+                card.querySelectorAll(".sb-quick-row").forEach((row) => {
+                    row.querySelector(".sb-quick-count").textContent = fmt((S.counts.nodes[row.dataset.id] || {}).kept);
+                });
+                return;
+            }
+            if (!resultNode) return;
             const n = find(S.sel);
             const from = card.querySelector(".sb-from-count");
             if (from && n) {
@@ -814,8 +846,20 @@ window.ScimapSubsetSheet = (function () {
             if (id && !(find(id) || {}).system) editNode(id, "cells");
         }
 
-        /** Where a new subset goes when none is chosen: under Measured cells when Prepare left cells out. */
-        function startParent() { const v = S.nodes.find((x) => x.system); return v ? v.id : null; }
+        /** Where a new subset goes when none is chosen: under the data in use, which holds what the steps so far
+         *  made (its cell types); else under Measured cells when Prepare left cells out. */
+        function startParent() {
+            const v = S.nodes.find((x) => inUse(x.id)) || S.nodes.find((x) => x.system);
+            return v ? v.id : null;
+        }
+
+        /** The subsets whose cells carry labels (cell types, clusters) that the data this one reads does not. */
+        function labeledElsewhere(id) {
+            const here = baseOf(id);
+            const makers = ((ws.view.notebook || {}).cells || []).filter((c) => ["celltypes", "cluster"].includes(c.tool) && c.run);
+            const on = new Set(makers.map((c) => c.data_id || "main").filter((d) => d !== here));
+            return S.nodes.filter((n) => on.has(facts(n.id).dataId)).map((n) => n.name);
+        }
 
         function nameFor(parent) {
             const taken = new Set(S.nodes.map((n) => n.name));
