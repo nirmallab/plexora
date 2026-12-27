@@ -591,6 +591,8 @@ def _expression(tool_id, view_id, body, opts, entry, mode):
     if view_id in ("volcano", "table", "contrast", "patients") and body.get("compared"):
         # Two values compared (sp.roiPseudobulkDE): read as Expression between ROIs reads its table.
         return _regions("region_expression", view_id, body, opts, entry, mode)
+    if (entry or {}).get("sampled"):
+        return _sample_means(entry, _words(mode))
     if view_id == "correlation":
         w = _words(mode)
         facts = _correlation(entry, w)
@@ -706,6 +708,8 @@ def _composition(tool_id, view_id, body, opts, entry, mode):
         # Split by ROIs, neighborhoods or aggregates: sp.roiEnrichment's table, read as Cell types by ROI reads it.
         return _regions("region_enrichment", "bars", body.get("enrichment") or {}, opts, entry, mode)
     w = _words(mode)
+    if (entry or {}).get("sampled"):
+        return _dense(entry, w, mode)
     similar = (entry or {}).get("similar") or {}
     if view_id == "similarity" and similar and (similar.get("compare") != "samples" or similar.get("basis") != "shares"
                                                 or similar.get("pooled")):
@@ -719,6 +723,13 @@ def _composition(tool_id, view_id, body, opts, entry, mode):
         opts = {k: v for k, v in (opts or {}).items() if k not in ("images", "image")}
         entry = {k: v for k, v in (entry or {}).items() if k != "shows"}
         w = {**w, "sample": body.get("split_noun") or "group"}
+    elif (entry or {}).get("pooled") and body.get("counts"):
+        body, w = _pooled(body, entry["pooled"]), {**w, "sample": entry["pooled"]["by"]}
+        opts = {k: v for k, v in (opts or {}).items() if k not in ("images", "image")}
+    if view_id in ("stacked", "grouped", "pies"):
+        # Bars and pies share out the kinds shown: with some left out, so do the sentences.
+        body, some = _shown_only(body, set(_shown(opts, entry, "groups")))
+        w = {**w, "units": f"{w['units']} shown"} if some else w
     name = _namer(tool_id, body.get("column"))
     cats, images, pcts, counts, keep_i, keep_c = _composition_rows(body, opts, entry)
     facts = []
@@ -781,6 +792,64 @@ def _composition(tool_id, view_id, body, opts, entry, mode):
         could = _could(f"A change in {name(lead)}'s share may follow the biology, or where each section was cut.",
                        group=lead) if lead else None
     return _fit(facts, [caveat], could)
+
+
+def _shown_only(body, wanted) -> tuple:
+    """`(the composition over the kinds chosen, whether any is left out)`."""
+    cats, counts = [str(c) for c in body.get("categories") or []], body.get("counts")
+    keep = [k for k, c in enumerate(cats) if c in wanted]
+    if not counts or not keep or len(keep) == len(cats):
+        return body, False
+    rows = [[int(r[k] or 0) for k in keep] for r in counts]
+    return {**body, "categories": [cats[k] for k in keep], "counts": rows, "pooled_pcts": None,
+            "pcts": [[100.0 * v / max(1, sum(r)) for v in r] for r in rows]}, True
+
+
+def _pooled(body, pooled) -> dict:
+    """A composition's counts with the images of one patient added up."""
+    of, rows = pooled["of"], {}
+    for image, row in zip(body.get("images") or [], body["counts"]):
+        name = str(of.get(str(image), image))
+        rows[name] = [int(a or 0) + int(b or 0) for a, b in zip(rows.get(name) or [0] * len(row), row)]
+    return {**body, "images": list(rows), "counts": list(rows.values()), "image_groups": {},
+            "pcts": [[100.0 * v / max(1, sum(r)) for v in r] for r in rows.values()]}
+
+
+def _dense(entry, w, mode) -> list:
+    """Cells per mm²: read from the bars drawn, so grouped or per patient it says what the plot shows."""
+    f = entry["sampled"]
+    word, facts = w["sample"] if f["word"] == "image" else f["word"], []
+    if f.get("one"):
+        facts.append(_fact(f"{_cap(f['one'])} is densest in {f['most'][0]}: {_int(f['most'][1])} per mm². It is thinnest "
+                           f"in {f['least'][0]}: {_int(f['least'][1])}.", group=f["one"]))
+    elif f.get("most"):
+        facts.append(_fact(f"{f['most'][0]} is the most crowded: {_int(f['most'][1])} {w['units']} per mm². "
+                           f"{f['least'][0]} is the least: {_int(f['least'][1])}."))
+    against = f.get("against")
+    if against:
+        (a, sa, da), (b, sb, db), kind = against["less"], against["more"], against["kind"]
+        facts.append(_fact(f"{_cap(kind)} is a smaller share of {a} than of {b} ({_pct(sa)} against {_pct(sb)}), "
+                           f"with more {w['units']} per mm² ({_int(da)} against {_int(db)}).",
+                           tip="The two samples where share and density disagree the most.", group=kind))
+    could = _could(f"{_cap(against['kind'])} may be no rarer there: the other {w['units']} are more.", group=against["kind"]) \
+        if against else None
+    return _fit(facts, [_fact(f"This describes {f['n']} {word}s; Compare groups tests a difference.")], could)
+
+
+def _sample_means(entry, w) -> list:
+    """Marker expression's By image: the ends of the marker the images stand by, and an image bright in everything."""
+    f, facts = entry["sampled"], []
+    cells = f.get("within") or f"all {w['units']}"
+    if f.get("lead"):
+        m, hi, vhi, lo, vlo = f["lead"]
+        facts.append(_fact(f"{m} in {cells} is highest in {hi} ({vhi:.2f} on average), lowest in {lo} ({vlo:.2f}).",
+                           marker=m, group=f.get("within")))
+    could = None
+    if f.get("bright"):
+        image, n = f["bright"]
+        facts.append(_fact(f"{image} is above the average {w['sample']} in {n} of {f['markers']} markers."))
+        could = _could(f"{image} may be stained brighter overall, rather than differ in each marker.")
+    return _fit(facts, [_fact(f"This describes {f['n']} {w['sample']}s; Compare groups tests a difference.")], could)
 
 
 def _similar_images(images, pcts, keep_i, keep_c, w):

@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Callable
 
-from plexora.plugins.scimap.server import outcomefigs, resultpairs
+from plexora.plugins.scimap.server import outcomefigs, resultpairs, samplefigs
 
 SECTIONS = ("data", "statistic", "order", "style")
 
@@ -642,6 +642,8 @@ def context(tool_id, eff, work, display=None) -> Ctx:
 
             held = results.expression_contrast(work["path"], label, k.get("cellType"))
             c.features, c.within, c.top, c.top_within = held["markers"], held["within"], held["top"], held["top_within"]
+    if tool_id == "expression" and not c.compared and not c.within:
+        c.within = [WITHIN_ALL, *c.groups]
     own = {label, source, image}
     if tool_id in BY_IMAGE_GROUPS:
         # The sample table's columns, one value per image (tools.image_groups).
@@ -1036,6 +1038,11 @@ def controls(c: Ctx) -> dict:
                    "labels": {c.image: "{Sample}", **{name: _said(name)[:1].upper() + _said(name)[1:]
                                                        for name in sample_columns(c)}},
                    "note": "Each value's cells pooled."},
+        # What the images stand by, highest first: a kind of cell (Cell composition) or a marker (Marker expression).
+        "sort_by": {"label": "Order by", "section": "data", "type": "one",
+                    "choices": ["", *c.markers] if c.tool == "expression" else ["", samplefigs.TOTAL, *c.kinds],
+                    "labels": {"": "Name", samplefigs.TOTAL: "Number of cells"},
+                    "note": "The highest first, inside each group."},
         "layer": {"label": "Layer", "section": "data", "type": "one", "choices": c.layers,
                   "labels": {"raw": "Raw intensities", "X": "Main matrix (X)"},
                   "note": "Which expression values the plot reads."},
@@ -1485,11 +1492,83 @@ SIZES = View("sizes", "Sizes", "How many cells each group holds, by image", "col
 
 
 def _composition(method):
-    return lambda c, o: dict(xAxis=c.image, yAxis=c.source, method=method,
-                             subsetXAxis=_clean(o, "images"), subsetYAxis=_clean(o, "groups"),
-                             orderXAxis=_order(c, c.image, _clean(o, "images")),
-                             orderYAxis=_order(c, c.source, _clean(o, "groups")),
-                             horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.source))
+    def kw(c, o):
+        # Per: an image, or a sample column that holds several (a patient), their cells added up.
+        per = _per(c, o)
+        images = _clean(o, "images") if per == c.image else None
+        return dict(xAxis=per, yAxis=c.source, method=method, subsetXAxis=images, subsetYAxis=_clean(o, "groups"),
+                    orderXAxis=_order(c, per, images), orderYAxis=_order(c, c.source, _clean(o, "groups")),
+                    horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.source),
+                    _sort=_sorted_by(c, o), _axis=_axis_word(c, per))
+    return kw
+
+
+def _axis_word(c, per) -> str:
+    """The axis under a bar per sample: "Image", or the sample column's own name ("Patient")."""
+    return "Image" if per == c.image else _said(per)[:1].upper() + _said(per)[1:]
+
+
+def _per(c, o) -> str:
+    """What one bar is: an image, or a value of the sample column chosen in Per."""
+    named = _clean(o, "sample")
+    return named if named in sample_columns(c) else c.image
+
+
+def _sorted_by(c, o) -> str | None:
+    named = _clean(o, "sort_by")
+    return named if named in (c.markers if c.tool == "expression" else [samplefigs.TOTAL, *c.kinds]) else None
+
+
+def _per_said(c, o) -> str:
+    """", per image" or ", per patient", and what the bars stand by."""
+    per, by = _per(c, o), _sorted_by(c, o)
+    out = "" if not c.many else f" per {'image' if per == c.image else _said(per)}"
+    return out + ("" if not by else ", most cells first" if by == samplefigs.TOTAL else f", most {_label_said(c, by)} first")
+
+
+def _share_title(c, o) -> str:
+    """Shares are of the kinds shown: with some left out, the title says of what."""
+    chosen = [k for k in (_clean(o, "groups") or []) if k in c.kinds]
+    of = f"Share among the {len(chosen)} cell types shown" if chosen and len(chosen) < len(c.kinds) else "Share of cells"
+    return of + ("," if of != "Share of cells" and c.many else "") + _per_said(c, o)
+
+
+def _density_bars(c, o):
+    """Cells per mm² (samplefigs.density): SCIMAP Pro's `tl.cellDensity`, drawn by the page."""
+    per = _per(c, o)
+    return dict(draw="density", per=per, by=image_group(c, o), sort=_sorted_by(c, o),
+                images=_clean(o, "images") if per == c.image else None,
+                order=_order(c, c.source, _clean(o, "groups")) or [], colors=_custom_colors(c, c.source) or {})
+
+
+def _density_table(c, o):
+    return dict(phenotype=c.source, imageId=c.image, xCoordinate=c.x, yCoordinate=c.y,
+                micronsPerUnit=(c.density or {}).get("microns"), binSize=float((c.density or {}).get("bin") or 50.0))
+
+
+def _density_table_title(c, o) -> str:
+    return (f"Cells per mm² of tissue (area: the {float((c.density or {}).get('bin') or 50):g} µm squares holding a cell)")
+
+
+def _density_title(c, o) -> str:
+    kinds = [k for k in (_clean(o, "groups") or []) if k in c.kinds]
+    by = image_group(c, o)
+    return (f"{_said_first(_label_said(c, kinds[0]))} per mm² of tissue" if len(kinds) == 1 else "Cells per mm² of tissue") \
+        + _per_said(c, o).replace(" per ", ", per ", 1) + (f", by {by}" if by else "")
+
+
+def _by_sample(c, o):
+    """Marker expression's By image (samplefigs.by_image): each marker's mean in each image, inside one kind of cell."""
+    r = resolve(c, {**o, "all": True})
+    within = o.get("within")
+    return dict(draw="by_image", within=within if within in c.groups else None, markers=r["markers"], layer=r["layer"],
+                log=r["log"], reads=r["reads"], by=image_group(c, o), sort=_sorted_by(c, o))
+
+
+def _by_sample_title(c, o) -> str:
+    within, by, sort = o.get("within"), image_group(c, o), _sorted_by(c, o)
+    return ("Mean of each marker in " + (_label_said(c, within) if within in c.groups else "every cell") + ", per image"
+            + (f", by {by}" if by else "") + (f", highest {sort} first" if sort else ""))
 
 
 #: More bars than this cannot be read or named: a split's images are pooled, until some are chosen.
@@ -2001,6 +2080,7 @@ def _grouped(c, o):
     by = _clean(o, "groupby") or (c.splits[0] if c.splits else None)
     named = c.name_by if c.name_by and by == c.by else None
     out = dict(xAxis=named or c.image, yAxis=c.source, method="percent", groupBy=by,
+               _sort=None if named else _sorted_by(c, o), _axis=_axis_word(c, c.image) if not named else None,
                subsetYAxis=_clean(o, "groups"), orderYAxis=_order(c, c.source, _clean(o, "groups")),
                color=_custom_colors(c, c.source))
     if by and install.has_param("pl.barplot", "tickFormat"):
@@ -2099,8 +2179,9 @@ CATALOGUE = {
              "Cells of each kind", controls=("groups", "horizontal"), axes={"x": "group"},
              when=lambda c: not c.many and not c.per),
         View("stacked", "Stacked share", "Share of each kind in each image", "stacked", "barplot",
-             _composition("percent"), lambda c, o: "Share of cells" + (" per image" if c.many else ""),
-             controls=("images", "groups", "horizontal"), axes={"x": "image", "series": "group"},
+             _composition("percent"), _share_title,
+             controls=("sample", "images", "groups", "sort_by", "horizontal"), quick=("sort_by",),
+             defaults={"sample": lambda c: c.image, "sort_by": ""}, axes={"x": "image", "series": "group"},
              when=lambda c: not c.per),
         # Split by another column (owner, 2026-12-05): the same views with its values where the images stand.
         # One id each, so a kept panel opens on the split's own variant.
@@ -2108,8 +2189,9 @@ CATALOGUE = {
              _split_bars("percent"), lambda c, o: f"Share of cells per {c.per_noun}{_apart(c, o)}",
              controls=("images", "groups", "horizontal"), axes={"series": "group"}, when=lambda c: bool(c.per)),
         View("counts", "Counts", "Cells of each kind in each image", "columns", "barplot",
-             _composition("absolute"), lambda c, o: "Cells of each kind" + (" per image" if c.many else ""),
-             controls=("images", "groups", "horizontal"), axes={"x": "image", "series": "group"},
+             _composition("absolute"), lambda c, o: "Cells of each kind" + _per_said(c, o),
+             controls=("sample", "images", "groups", "sort_by", "horizontal"), quick=("sort_by",),
+             defaults={"sample": lambda c: c.image, "sort_by": ""}, axes={"x": "image", "series": "group"},
              when=lambda c: not c.per),
         View("counts", "Counts", "Cells of each kind in each value of the split", "columns", "barplot",
              _split_bars("absolute"), lambda c, o: f"Cells of each kind per {c.per_noun}{_apart(c, o)}",
@@ -2154,8 +2236,11 @@ CATALOGUE = {
              and not _contrast_drawn("samples")(c)),
         View("grouped", "Grouped by a sample column", "Images side by side within each group of samples",
              "grouped", "barplot", _grouped,
-             lambda c, o: "Share of cells per image, by " + (_clean(o, "groupby") or (c.splits[0] if c.splits else "")),
-             controls=("groupby", "groups"), quick=("groupby",), axes={"x": "image", "series": "group"},
+             lambda c, o: _share_title(c, {**o, "sample": None}).split(", most ")[0] + ", by "
+             + (_clean(o, "groupby") or (c.splits[0] if c.splits else ""))
+             + (_per_said(c, {**o, "sample": None}).partition(" per image")[2]),
+             controls=("groupby", "groups", "sort_by"), quick=("groupby", "sort_by"), defaults={"sort_by": ""},
+             axes={"x": "image", "series": "group"},
              when=lambda c: _has_splits(c) and not c.per),
         # Owner, 2026-12-06: images, or cell types, compared by their composition or their marker profile.
         View("similarity", "Similarity", "Which images, or which kinds, are alike", "grid", "correlation",
@@ -2172,13 +2257,16 @@ CATALOGUE = {
              lambda c, o: "Share of each type's cells in each state" + (", per image" if c.many else ""),
              controls=("images",), axes={"x": "group", "series": "group"}, when=lambda c: bool(c.state_of)),
         # BIOLOGIST-10: SCIMAP Pro's `tl.cellDensity`, the tissue area being the squares that hold a cell.
-        View("density", "Cells per mm²", "Cells of each kind per mm² of tissue, per image", "table", "cellDensity",
-             lambda c, o: dict(phenotype=c.source, imageId=c.image, xCoordinate=c.x, yCoordinate=c.y,
-                               micronsPerUnit=(c.density or {}).get("microns"),
-                               binSize=float((c.density or {}).get("bin") or 50.0)),
-             lambda c, o: f"Cells per mm² of tissue (area: the {float((c.density or {}).get('bin') or 50):g} µm "
-                          "squares holding a cell)",
-             kind="rows", when=lambda c: bool(c.density)),
+        View("density", "Cells per mm²", "Cells of each kind per mm² of tissue, per image", "columns", None,
+             _density_bars, _density_title, controls=("sample", "image_group", "images", "groups", "sort_by"),
+             quick=("image_group", "sort_by"), defaults={"sample": lambda c: c.image, "sort_by": "", "image_group": ""},
+             axes={"x": "image", "series": "group"}, kind="lines", when=lambda c: bool(c.density) and c.many),
+        # One image has one bar: its numbers instead.
+        View("density", "Cells per mm²", "Cells of each kind per mm² of tissue", "table", "cellDensity", _density_table,
+             _density_table_title, kind="rows", when=lambda c: bool(c.density) and not c.many),
+        View("density_table", "Per mm² table", "Cells per mm² and the tissue area of each image, as numbers", "table", "cellDensity",
+             _density_table, _density_table_title,
+             kind="rows", when=lambda c: bool(c.density) and c.many),
         View("pies", "Pies", "One pie per image", "pie", "pie",
              lambda c, o: dict(phenotype=c.source, groupBy=c.image, subsetPhenotype=_clean(o, "groups"),
                                subsetGroupBy=_clean(o, "images"), colors=_custom_colors(c, c.source)),
@@ -2212,6 +2300,12 @@ CATALOGUE = {
              when=lambda c: bool(c.compared)),
         replace(TABLE, hint="The test's numbers, sortable", when=lambda c: bool(c.compared)),
         HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN,
+        # How brightly one kind of cell stains, sample by sample: the others pool every image (2026-12-27).
+        View("by_image", "By image", "Each marker in one kind of cell, image by image", "grid", None, _by_sample,
+             _by_sample_title, controls=("within", "image_group", "markers", "sort_by", "layer", "log"),
+             quick=("within", "image_group", "sort_by"), kind="lines", axes={"x": "image", "y": "marker"},
+             defaults={"within": lambda c: WITHIN_ALL, "image_group": "", "sort_by": "", **READING},
+             when=lambda c: c.many and bool(c.group) and bool(c.markers)),
         *MARKER_VIEWS,
     ),
     "distance": (
@@ -3883,6 +3977,8 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "patch_value",
          # Cell composition's split: the value shown against the reference.
          "region",
+         # What the images stand by (samplefigs).
+         "sort_by",
          # Spatially variable genes.
          "gene_count", "gene_rank", "only_genes", "gene_color", "marker_group",
          # A pair on the tissue (`pair_spec`).

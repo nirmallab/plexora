@@ -740,10 +740,9 @@ def composition_split(path, column, work, split, density=None):
     return out
 
 
-def cell_density(path, column, work, density):
-    """Cells per mm² of each kind in each image, by SCIMAP Pro's `tl.cellDensity` on the cells' positions (the
-    tissue area is the squares of `bin` µm holding a cell). Run on an in-memory table of the four obs columns
-    it reads, so the working file is not written (BIOLOGIST-10)."""
+def _measured_density(path, column, work, density):
+    """`tl.cellDensity` run on an in-memory table of the four obs columns it reads: the working file is not
+    written (BIOLOGIST-10). Its long table, its table of a row per image, and its record."""
     import anndata
     import pandas as pd
 
@@ -759,10 +758,27 @@ def cell_density(path, column, work, density):
     scimappro().tl.cellDensity(adata, phenotype=column, imageId=image, xCoordinate=x, yCoordinate=y,
                                micronsPerUnit=density["microns"], binSize=float(density.get("bin") or 50.0),
                                label="density", verbose=False, progress=False)
-    samples = adata.uns["density_samples"]
-    params = adata.uns["density_params"]
+    return adata.uns["density"], adata.uns["density_samples"], adata.uns["density_params"], image
+
+
+def density_counts(path, column, work, density):
+    """`(cells of each kind per image, tissue area in mm² per image)` behind Cells per mm², from `tl.cellDensity`:
+    what adding up a patient's images takes."""
+    table, samples, _params, image = _measured_density(path, column, work, density)
+    cells = table.pivot_table(index=image, columns="population", values="cells", aggfunc="first", observed=True)
+    cells.index, cells.columns = [str(i) for i in cells.index], [str(k) for k in cells.columns]
+    area = table.groupby(image, observed=True)["tissueAreaMm2"].first()
+    area.index = [str(i) for i in area.index]
+    order = [str(i) for i in samples.index]
+    return cells.reindex(order), area.reindex(order)
+
+
+def cell_density(path, column, work, density):
+    """Cells per mm² of each kind in each image, by SCIMAP Pro's `tl.cellDensity` on the cells' positions (the
+    tissue area is the squares of `bin` µm holding a cell)."""
     import json
 
+    _table, samples, params, _image = _measured_density(path, column, work, density)
     area = json.loads(params["tissueAreaMm2"]) if isinstance(params.get("tissueAreaMm2"), str) else {}
     kinds = [c for c in samples.columns if c not in ("nCells",)]
     images = [str(i) for i in samples.index]

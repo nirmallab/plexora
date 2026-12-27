@@ -198,16 +198,29 @@ views:
   density:
     question: How many {units} of each kind does each {sample} hold per mm² of tissue?
     patterns:
-    - see: One type is denser in some images.
-      may_mean: More of that type in the tissue, whatever happened to the others.
-      or: Those sections hold less acellular tissue, or the cells there were segmented more finely.
-    - see: Every type is denser in one image.
-      may_mean: A more cellular tissue.
-      or: Over-segmentation, or a section that is mostly cell-rich region.
-    cannot_conclude: 'A condition effect without a test; the area of lumen or stroma with few cells: the area is
-      the squares (50 µm by default) that hold a cell, not a traced outline.'
-    mistakes: Reading the tissue area as the section's area; comparing images with different pixel sizes left unset.
-    next: Shares beside it; Compare groups on the shares with 3 or more samples per group.
+    - see: A kind with a smaller share in one {sample}, and as many {units} per mm².
+      may_mean: Nothing left. Other {units} came in, and shares add to 100%.
+      or: The two sections were cut from different parts of the tissue.
+    - see: One kind is denser in some {sample}s, the others are not.
+      may_mean: More of that kind in the tissue, whatever happened to the others.
+      or: Those sections hold less tissue without {units}, or the {units} there were segmented more finely.
+    - see: Every kind is denser in one {sample}.
+      may_mean: A more crowded tissue.
+      or: Over-segmentation, or a section cut from a crowded region.
+    cannot_conclude: 'A difference between groups of patients: nothing here is a test. The area is the 50 µm squares
+      that hold a cell, not a traced outline.'
+    mistakes: Reading the tissue area as the section's area; comparing {sample}s with different pixel sizes left unset.
+    next: Stacked share beside it; Compare groups on cells per mm² with 3 or more patients per group.
+  density_table:
+    question: How many {units} of each kind per mm² does each {sample} hold, in numbers, and over how much tissue?
+    patterns:
+    - see: A {sample} with a small tissue area.
+      may_mean: Much of it is empty glass, or a small biopsy.
+      or: Tissue without {units} (lumen, mucus, scar) is not counted.
+    cannot_conclude: 'A difference between groups of patients; the area is the 50 µm squares that hold a cell, not a
+      traced outline.'
+    mistakes: Comparing counts between {sample}s of different area.
+    next: Cells per mm² as bars; Compare groups on cells per mm².
   states:
     question: What share of each cell type's cells is in each named state, in each image?
     patterns:

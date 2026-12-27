@@ -339,12 +339,15 @@ def test_biologist_10_cells_per_mm2_on_a_micron_image(monkeypatch, roles, tonsil
     assert all(800 <= row[0] <= 1200 for row in found["per_mm2"]), found["per_mm2"]
     assert "cells per mm² of tissue, the area being the 50 µm squares that hold a cell" in body["headline"]["rest"]
     c = views.context("composition", eff, work)
-    entry = figures.draw("composition", eff, tonsil, work, "density", {})
+    # A bar per image, and the same numbers as a table (2026-12-27).
+    bars = figures.draw("composition", eff, tonsil, work, "density", {})
+    assert bars["kind"] == "lines" and bars["call"].startswith("sm.tl.cellDensity(")
+    entry = figures.draw("composition", eff, tonsil, work, "density_table", {})
     assert entry["kind"] == "rows" and entry["call"].startswith("sm.tl.cellDensity(")
     assert entry["title"].startswith("Cells per mm² of tissue (area: the 50 µm squares")
     assert entry["table"]["rows"][0][0] == "P03 · hyperplasia"
     assert [col["label"] for col in entry["table"]["columns"]][:3] == ["Image", "Tissue mm²", "All cells /mm²"]
-    assert "density" in {v.id for v in views.offered("composition", c)}
+    assert {"density", "density_table"} <= {v.id for v in views.offered("composition", c)}
 
 
 def test_biologist_10_pixels_without_a_pixel_size_ask_for_it(monkeypatch, roles, tonsil):

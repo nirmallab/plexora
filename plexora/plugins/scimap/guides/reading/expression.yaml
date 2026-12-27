@@ -71,6 +71,23 @@ views:
     cannot_conclude: A difference between conditions; each row is one image, not a test.
     mistakes: Comparing images with a handful of cells of the group.
     next: The gated dot plot for the pooled picture; the gate in Gating for the image that stands out.
+  by_image:
+    question: How bright is each {feature} in one kind of cell, {sample} by {sample}?
+    note:
+      observed: Color is each {sample}'s mean against the average of all the {sample}s, in standard deviations, one
+        {feature} at a time. {Sample}s with fewer than 10 of these cells are left out.
+      hypothesis: A {feature} bright in one kind of cell, and not in the others of the same {sample}, is a candidate for
+        a change in those cells.
+    patterns:
+    - see: One {feature} is red in one {sample} and the rest are near white.
+      may_mean: Those cells carry more of it there.
+      or: That stain is brighter on that slide. Look at the same {feature} in another kind of cell.
+    - see: A whole column red.
+      may_mean: A brighter {sample} in every {feature}, which is staining before it is biology.
+      or: Crowded cells, whose neighbors' stain spills into them.
+    cannot_conclude: A difference between groups of patients; nothing here is a test.
+    mistakes: Comparing colors between rows; each {feature} is scaled on its own.
+    next: The cells on their image at one contrast; Compare groups on Marker expression.
   violin:
     question: How is one {feature} spread within each group?
     patterns:
