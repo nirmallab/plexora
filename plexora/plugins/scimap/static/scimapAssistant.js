@@ -16,10 +16,14 @@ window.ScimapAssistant = (function () {
     const { h, icon, button, iconButton, n } = window.ScimapDom;
     const Talk = window.ScimapTalk;
 
-    const HIDDEN = "plexora:scimap-assistant-hidden";
+    const FOLDED = "plexora:scimap-assistant-folded";
     const LOW_SAID = "plexora:scimap-assistant-low";
     //: How softly the page follows what arrives, in ms: about two thirds of the way in each.
     const GLIDE = 170;
+    //: How long the box takes to fold into its strip and back, in ms.
+    const FOLD_MS = 280;
+    //: No assistant for this account, or none yet: the box starts as its strip.
+    const WITHOUT = new Set(["no_access", "never", "off", "unavailable"]);
     const MODES = [
         ["auto", "Automatic", "Auto", "Does the work and reports back. Asks before anything that cannot be undone."],
         ["cowork", "Co-working", "Co-work", "Does the work. Asks when a choice would change the answer, and before writing to your file."],
@@ -34,15 +38,12 @@ window.ScimapAssistant = (function () {
         return last;
     }
 
-    function hidden() {
-        try { return window.localStorage.getItem(HIDDEN) === "1"; } catch (err) { return false; }
-    }
-
-    function setHidden(on) {
+    /** What the person chose: true folded, false open, null never said. */
+    function foldChosen() {
         try {
-            if (on) window.localStorage.setItem(HIDDEN, "1");
-            else window.localStorage.removeItem(HIDDEN);
-        } catch (err) { /* this visit only */ }
+            const kept = window.localStorage.getItem(FOLDED);
+            return kept === null ? null : kept === "1";
+        } catch (err) { return null; }
     }
 
     class Assistant {
@@ -93,12 +94,17 @@ window.ScimapAssistant = (function () {
             if (this.gone) return;
             // A Plexora that cannot hold a conversation (the website, an install without its AI parts) keeps
             // the notebook as it was.
+            const credits = this.usable() ? this.readCredits() : null;
+            if (this.usable() && this.state.current) this.follow(this.state.current);
+            const said = foldChosen();
+            // Never folded or opened by hand: it waits a moment for the account, so it does not open only to fold.
+            if (said === null && credits) await Promise.race([credits, new Promise((done) => setTimeout(done, 1500))]);
+            if (this.gone) return;
+            this.fold(said !== null ? said : !this.usable() || Boolean(this.credits && WITHOUT.has(this.credits.state)), { still: true });
             this.dock.hidden = false;
             this.dock.classList.toggle("is-plain", !this.usable());
+            this.dock.classList.add("is-in");
             this.paintBox();
-            if (!this.usable()) return;
-            this.readCredits();
-            if (this.state.current) this.follow(this.state.current);
         }
 
         async readCredits(refresh) {
@@ -284,6 +290,7 @@ window.ScimapAssistant = (function () {
 
         /** The assistant cannot answer now: the analyses the words name, which run without it. */
         async instead(text) {
+            this.fold(false);
             this.suggested = { text, found: null };
             this.paintNotice();
             try {
@@ -325,7 +332,10 @@ window.ScimapAssistant = (function () {
             if (conversation) {
                 this.toShow = turn || "last";
                 this.follow(conversation);
-            } else this.input.focus();
+            } else {
+                this.fold(false);
+                this.input.focus();
+            }
         }
 
         async decide(turn, keep) {
@@ -361,13 +371,11 @@ window.ScimapAssistant = (function () {
             const live = turn && turn.items.some((i) => i.kind === "live" && i.open && i.cell === turn.doing);
             if (next && next.state === "idle" && next.by && next.by.kind === "assistant") Object.assign(next, live ? { state: "running", live: true } : { state: "queued" });
             this.plan = new Map();
-            if (!hidden()) {
-                Talk.placed(this.talk, ids).forEach((p) => {
-                    const at = p.after || "";
-                    if (!this.plan.has(at)) this.plan.set(at, []);
-                    this.plan.get(at).push(p);
-                });
-            }
+            Talk.placed(this.talk, ids).forEach((p) => {
+                const at = p.after || "";
+                if (!this.plan.has(at)) this.plan.set(at, []);
+                this.plan.get(at).push(p);
+            });
             this.groups = new Map();
             Talk.checks(this.cells()).forEach((g) => g.cells.forEach((id) => this.groups.set(id, g)));
             this.used = new Set();
@@ -760,14 +768,102 @@ window.ScimapAssistant = (function () {
             this.mode = h("button.sm-as-mode", { type: "button", "aria-haspopup": "menu", onclick: (e) => this.modeMenu(e.currentTarget) });
             this.go = h("button.sm-as-send", { type: "button", onclick: () => (this.running && !this.input.value.trim() ? this.stop() : this.send(this.input.value)) });
             this.box = h("div.sm-as-box", { onclick: (e) => { if (e.target === e.currentTarget || e.target.classList.contains("sm-as-row")) this.input.focus(); } },
-                this.input, h("div.sm-as-row", null, this.addButton, this.slash, this.chip, h("span.sm-spacer"), this.ring, this.mode, this.go));
+                this.input, iconButton("chevD", "Close the message box", () => this.fold(true, { chosen: true }), "sm-as-close"),
+                h("div.sm-as-row", null, this.addButton, this.slash, this.chip, h("span.sm-spacer"), this.ring, this.mode, this.go));
             this.foot = h("p.sm-as-foot", { hidden: true });
-            this.dock = h("div.sm-as-dock", { hidden: true, role: "region", "aria-label": "Ask or add" },
-                h("div.sm-as-inner", null, this.notice, this.status, this.box, this.foot));
+            this.body = h("div.sm-as-body", null, this.notice, this.status, this.box, this.foot);
+            this.strip = h("button.sm-as-strip", { type: "button", hidden: true, "aria-expanded": "false",
+                onclick: () => {
+                    this.fold(false, { chosen: true });
+                    // It waits for an answer: gone to, at the end of the notebook.
+                    if (this.running && this.waiting()) { this.sticky = true; this.keepInView(); }
+                } });
+            this.inner = h("div.sm-as-inner", null, this.body, this.strip);
+            this.dock = h("div.sm-as-dock", { hidden: true, role: "region", "aria-label": "Ask or add" }, this.inner);
+            this.folded = false;
+        }
+
+        /** Fold the box into its strip, or open it again: one shape moves from the one to the other. `chosen`: the
+         *  person did it, so it stays that way in every notebook. `still`: no motion. */
+        fold(on, options) {
+            const o = options || {};
+            if (o.chosen) {
+                try { window.localStorage.setItem(FOLDED, on ? "1" : "0"); } catch (err) { /* this visit only */ }
+            }
+            if (this.folded === on) return;
+            if (this.moving) this.moving();
+            const { inner, body, strip, dock } = this;
+            const main = this.ws.main;
+            const still = o.still || dock.hidden || !dock.isConnected || !inner.animate
+                || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            const inside = dock.contains(document.activeElement);
+            const atEnd = main && main.scrollHeight - main.scrollTop - main.clientHeight < 2;
+            const look = () => {
+                const r = (this.folded ? strip : this.box).getBoundingClientRect(), all = inner.getBoundingClientRect();
+                return { left: r.left - all.left, width: r.width, height: r.height, bottom: all.bottom - r.bottom, all: all.height,
+                    radius: window.getComputedStyle(this.folded ? strip : this.box).borderTopLeftRadius };
+            };
+            const was = still ? null : look();
+            this.folded = on;
+            const settle = () => {
+                body.hidden = this.folded;
+                strip.hidden = !this.folded;
+                dock.classList.toggle("is-folded", this.folded);
+                if (dock.parentElement) dock.parentElement.classList.toggle("has-strip", this.folded);
+            };
+            this.paintStrip();
+            settle();
+            if (!on) this.grow();
+            // The keyboard stays where it was: on what took the place of what it was on.
+            if (o.chosen || inside) (on ? strip : this.input).focus({ preventScroll: true });
+            if (still) return;
+            const now = look();
+            const px = (v) => v + "px";
+            const at = (s) => ({ left: px(s.left), width: px(s.width), height: px(s.height), bottom: px(s.bottom), borderRadius: s.radius });
+            const timing = { duration: FOLD_MS, easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "both" };
+            const shape = h("div.sm-as-shape", { "aria-hidden": "true" });
+            inner.prepend(shape);
+            body.hidden = strip.hidden = false;
+            dock.classList.add("is-moving");
+            // What it is leaves at once, what it becomes arrives with the shape.
+            const leave = [{ opacity: 1 }, { opacity: 0, offset: 0.35 }, { opacity: 0 }];
+            const arrive = [{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }];
+            const runs = [shape.animate([at(was), at(now)], timing), inner.animate([{ height: px(was.all) }, { height: px(now.all) }], timing),
+                body.animate(on ? leave : arrive, { ...timing, easing: "linear" }), strip.animate(on ? arrive : leave, { ...timing, easing: "linear" })];
+            const end = () => {
+                if (this.moving !== end) return;
+                this.moving = null;
+                runs.forEach((run) => run.cancel());
+                shape.remove();
+                dock.classList.remove("is-moving");
+                settle();
+                if (atEnd && main) main.scrollTop = main.scrollHeight;
+            };
+            this.moving = end;
+            runs[0].finished.then(end, () => {});
+            // The end of the notebook stays above the box as it opens.
+            const keep = () => {
+                if (this.moving !== end || !atEnd) return;
+                main.scrollTop = main.scrollHeight;
+                requestAnimationFrame(keep);
+            };
+            keep();
+        }
+
+        /** The strip's words: what it opens, or what the assistant is doing meanwhile. */
+        paintStrip() {
+            const asks = this.running && this.waiting();
+            const words = this.running ? this.doing() : this.usable() && this.canSend() ? "Ask or add a step" : "Find an analysis";
+            const seconds = this.running ? Math.round((Date.now() - (this.since || Date.now())) / 1000) : 0;
+            this.strip.classList.toggle("is-asking", Boolean(asks));
+            this.strip.setAttribute("aria-label", words + ". Open the message box");
+            this.strip.replaceChildren(this.running ? h("span.sm-as-pulse", { "aria-hidden": "true" }) : icon(this.usable() && this.canSend() ? "assistant" : "search", "xs"),
+                h("span.sm-as-strip-words", null, words), ...(seconds > 4 && !asks ? [h("span.sm-as-strip-time", null, window.ScimapDom.clock(seconds))] : []), icon("chevD", "xs"));
         }
 
         mount(main) {
             main.classList.add("has-dock");
+            main.classList.toggle("has-strip", this.folded);
             main.append(this.dock);
             if (!this.onScroll) {
                 // Only a hand on the page lets go of the end; the page's own moves (a figure drawing above) do not.
@@ -847,6 +943,7 @@ window.ScimapAssistant = (function () {
             this.paintSend();
             this.paintRing();
             this.paintNotice();
+            this.paintStrip();
         }
 
         paintSend() {
@@ -858,21 +955,36 @@ window.ScimapAssistant = (function () {
             this.go.replaceChildren(icon(stop ? "stop" : this.usable() && this.canSend() ? "send" : "search", "sm"));
         }
 
+        /** Whether the last message's work is held for an answer. */
+        waiting() {
+            const turn = this.lastTurn();
+            return Boolean(turn && turn.items.some((i) => i.kind === "approval" && i.status === "pending"));
+        }
+
+        /** What it is doing now, in a few words. */
+        doing() {
+            const turn = this.lastTurn();
+            const item = turn && turn.items[turn.items.length - 1];
+            const open = item && item.kind === "work" ? item.calls.find((c) => c.ok === null && !c.step) : null;
+            if (this.stopping) return "Stopping…";
+            if (this.waiting()) return "Waiting for you";
+            if (turn && turn.retrying) return "The AI service is busy. Trying again";
+            if (turn && turn.doing && this.cell(turn.doing)) return "Running " + this.stepName(turn.doing);
+            if (open) {
+                return Talk.words(open.tool).replace(/^./, (c) => c.toUpperCase()).replace(/^Read /, "Reading ").replace(/^Looked /, "Looking ")
+                    .replace(/^Searched /, "Searching ").replace(/^Ran /, "Running ").replace(/^Wrote /, "Writing ").replace(/^Changed /, "Changing ");
+            }
+            return item && item.live ? "Writing" : "Thinking";
+        }
+
         /** While it works: what it is doing, for how long, and what was typed meanwhile. */
         paintStatus() {
             const turn = this.lastTurn();
             this.status.hidden = !this.running;
             this.box.classList.toggle("has-status", this.running);
+            this.paintStrip();
             if (!this.running) return;
-            const waiting = turn && turn.items.some((i) => i.kind === "approval" && i.status === "pending");
-            const item = turn && turn.items[turn.items.length - 1];
-            const open = item && item.kind === "work" ? item.calls.find((c) => c.ok === null && !c.step) : null;
-            const doing = this.stopping ? "Stopping…" : waiting ? "Waiting for you"
-                : turn && turn.retrying ? "The AI service is busy. Trying again"
-                : turn && turn.doing && this.cell(turn.doing) ? "Running " + this.stepName(turn.doing)
-                    : open ? Talk.words(open.tool).replace(/^./, (c) => c.toUpperCase()).replace(/^Read /, "Reading ").replace(/^Looked /, "Looking ")
-                        .replace(/^Searched /, "Searching ").replace(/^Ran /, "Running ").replace(/^Wrote /, "Writing ").replace(/^Changed /, "Changing ")
-                        : item && item.live ? "Writing" : "Thinking";
+            const doing = this.doing();
             const seconds = Math.round((Date.now() - (this.since || Date.now())) / 1000);
             const made = turn ? turn.cells.length : 0;
             const limits = ((this.state || {}).settings || {}).limits || {};
@@ -1072,23 +1184,21 @@ window.ScimapAssistant = (function () {
         }
     }
 
-    /** The workspace drew its shell: the assistant that belongs to it, unless the person hid it. */
+    /** The workspace drew its shell: the assistant that belongs to it. */
     function attach(ws) {
         if (!ws.assistant) {
             ws.assistant = new Assistant(ws);
             ws.assistant.load();
         }
-        if (!hidden()) ws.assistant.mount(ws.main);
+        ws.assistant.mount(ws.main);
         return ws.assistant;
     }
 
-    /** The notebook menu's row: for whoever wants the notebook as it was. */
+    /** The notebook menu's row: the message box, or its strip. */
     function menuItem(ws) {
-        return { label: hidden() ? "Show the message box" : "Hide the message box", icon: hidden() ? "eye" : "eyeOff", onSelect: () => {
-            setHidden(!hidden());
-            if (hidden()) { ws.main.classList.remove("has-dock"); ws.assistant.dock.remove(); } else ws.assistant.mount(ws.main);
-            ws.paintColumn();
-        } };
+        const folded = ws.assistant.folded;
+        return { label: folded ? "Open the message box" : "Close the message box", icon: folded ? "eye" : "eyeOff",
+            onSelect: () => ws.assistant.fold(!folded, { chosen: true }) };
     }
 
     /** Who added a step, in its head: a way back to the message it was added for. */
@@ -1097,9 +1207,9 @@ window.ScimapAssistant = (function () {
         if (!by || by.kind !== "assistant") return null;
         return h("button.sm-as-mark", { type: "button", "aria-label": "Added by the assistant. Show the message",
             "data-tooltip": "Added by the assistant. Change, run or delete it like any step.",
-            onclick: (e) => { e.stopPropagation(); if (ctx.ws && ctx.ws.assistant && !hidden()) ctx.ws.assistant.goToTurn(by); } },
+            onclick: (e) => { e.stopPropagation(); if (ctx.ws && ctx.ws.assistant) ctx.ws.assistant.goToTurn(by); } },
         icon("assistant", "xs"), h("span", null, "Assistant"));
     }
 
-    return { attach, menuItem, mark, hidden };
+    return { attach, menuItem, mark };
 })();

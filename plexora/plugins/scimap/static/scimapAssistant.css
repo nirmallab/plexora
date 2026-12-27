@@ -17,6 +17,7 @@
 }
 
 .sm-main.has-dock { scroll-padding-bottom: 170px; }
+.sm-main.has-dock.has-strip { scroll-padding-bottom: 60px; }
 
 .sm-as-dock {
     /* The column's own ground, solid behind the box and fading above it, so steps pass under it. */
@@ -26,15 +27,70 @@
     margin: 0 -6px;
     padding: 18px 6px 14px;
     position: sticky;
+    transition: padding 280ms var(--sm-ease);
     z-index: 6;
 }
 
-.sm-as-dock[hidden], .sm-as-notice[hidden], .sm-as-status[hidden], .sm-as-ring[hidden], .sm-as-mode[hidden], .sm-as-foot[hidden] { display: none; }
+.sm-as-dock.is-folded { padding: 12px 6px 8px; }
+
+.sm-as-dock.is-folded:not(.is-moving) { pointer-events: none; }
+.sm-as-dock.is-in { animation: sm-as-in 320ms ease-out; }
+.sm-as-dock[hidden], .sm-as-body[hidden], .sm-as-strip[hidden], .sm-as-notice[hidden], .sm-as-status[hidden], .sm-as-ring[hidden], .sm-as-mode[hidden], .sm-as-foot[hidden] { display: none; }
 
 .sm-as-inner {
     margin: 0 auto;
     max-width: 1040px;
+    position: relative;
 }
+
+/* Folded: a short strip at the foot of the page, which opens the box again. */
+.sm-as-strip {
+    align-items: center;
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    border-radius: 13px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.05);
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    gap: 7px;
+    height: 26px;
+    margin: 0 auto;
+    max-width: 100%;
+    padding: 0 10px 0 11px;
+    pointer-events: auto;
+    transition: border-color var(--sm-fast) var(--sm-ease), color var(--sm-fast) var(--sm-ease);
+    white-space: nowrap;
+    width: max-content;
+}
+
+.sm-as-strip:hover { border-color: #aab3c2; color: var(--sm-ink); }
+.sm-as-strip:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-as-strip.is-asking { background: var(--sm-primary); border-color: var(--sm-primary); color: #ffffff; }
+.sm-as-strip.is-asking .sm-as-pulse { background: currentColor; }
+.sm-as-strip > .sm-ic:last-child { transform: rotate(180deg); }
+.sm-as-strip-words { overflow: hidden; text-overflow: ellipsis; }
+.sm-as-strip-time { color: var(--text-muted); font-variant-numeric: tabular-nums; font-weight: 400; }
+
+/* On its way: one shape goes from the box to the strip, and what is in each fades over it. */
+.sm-as-shape {
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.07);
+    box-sizing: border-box;
+    position: absolute;
+}
+
+.is-moving > .sm-as-inner { pointer-events: none; }
+.is-moving .sm-as-body { bottom: 0; left: 0; position: absolute; right: 0; }
+.is-moving .sm-as-strip { bottom: 0; left: 0; position: absolute; right: 0; }
+.is-moving .sm-as-box, .is-moving .sm-as-strip:not(.is-asking) { background: none; border-color: transparent; box-shadow: none; }
+
+.sm-as-box .sm-as-close { color: var(--text-muted); height: 26px; position: absolute; right: 8px; top: 9px; width: 26px; }
+.sm-as-box .sm-as-close:hover { color: var(--sm-ink); }
 
 .sm-as-box {
     background: var(--surface-1);
@@ -64,7 +120,7 @@
     max-height: 180px;
     min-height: 21px;
     outline: none;
-    padding: 0;
+    padding: 0 28px 0 0;
     resize: none;
     width: 100%;
 }
@@ -410,7 +466,7 @@ button.sm-as-cite:hover { background: #d6dde8; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .sm-as-pulse, .is-in, .sm-cell.is-new, .sm-cell.is-back > * { animation: none; }
+    .sm-as-pulse, .is-in, .sm-as-dock.is-in, .sm-cell.is-new, .sm-cell.is-back > * { animation: none; }
 }
 
 /* -- Steps | Questions | Map ------------------------------------------------------------------ */
