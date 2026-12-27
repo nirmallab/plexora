@@ -61,6 +61,7 @@ def scimappro():
     """`import scimappro`, quietly, as an agent host."""
     if "ipykernel" not in sys.modules:
         os.environ.setdefault("SCIMAPPRO_AGENT_HOST", "plexora")
+        _no_windows()
     os.environ.setdefault("SCIMAPPRO_QUIET", "1")
     try:
         with contextlib.redirect_stdout(sys.stderr):
@@ -69,6 +70,22 @@ def scimappro():
         raise RunError("not_installed", "SCIMAP Pro is not installed here.") from exc
     _offer_this_plexora()
     return sm
+
+
+def _no_windows():
+    """Matplotlib without windows, before anything draws: a result read before the first run of a server (its summary is
+    from an older version) draws on a request's thread, where macOS's own backend raises."""
+    if _no_windows.done:
+        return
+    _no_windows.done = True
+    os.environ.setdefault("MPLBACKEND", "Agg")
+    with contextlib.suppress(Exception):  # no matplotlib, no plots
+        import matplotlib
+
+        matplotlib.use("Agg", force=True)
+
+
+_no_windows.done = False
 
 
 def _offer_this_plexora():

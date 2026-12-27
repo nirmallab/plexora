@@ -83,3 +83,18 @@ def test_an_roi_left_out_of_one_image_stays_in_its_copy(monkeypatch):
     calls = _calls(regionstep.plan(DOCUMENT, WORK, {"skip": {"pA": ["r1"]}}, "imageid"))
     assert [c["kwargs"]["project"] for c in calls] == ["pA", "pB"]
     assert "excludeRegions" not in calls[1]["kwargs"]["regionOptions"]
+
+
+def test_a_result_read_before_the_first_run_draws_without_a_window():
+    """A summary from an older version is made again when the page asks for it, on a request's thread: matplotlib's
+    macOS backend raises there, and every such step answered 500 until something had run."""
+    import os
+    import subprocess
+    import sys
+
+    env = {k: v for k, v in os.environ.items() if k != "MPLBACKEND"}
+    out = subprocess.run([sys.executable, "-c",
+                          "from plexora.plugins.scimap.server.adapter import scimappro; scimappro(); "
+                          "import matplotlib; print(matplotlib.get_backend())"],
+                         env=env, capture_output=True, text=True, timeout=300)
+    assert out.stdout.strip().splitlines()[-1].lower() == "agg", out.stderr[-2000:]
