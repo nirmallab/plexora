@@ -102,7 +102,7 @@ def test_each_view_draws_and_exports(made, view, opts):
     made_ = batchfigs.entry(spec, path, c)
     names = [t["name"] for t in made_["figure"]["data"][1:]]
     if view == "types" and not opts:
-        assert names == ["Before", "After", "After, 5 points lower or more"]
+        assert names == ["Before", "After", "Down 5 points or more"]
         beside = [a["text"] for a in made_["figure"]["layout"]["annotations"]]
         assert "Beside it instead" in beside and "IgG 17% → 34%" in beside
     else:

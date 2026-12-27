@@ -120,7 +120,7 @@ def plot(spec, path, c) -> dict:
              "line": {"color": "#cbd2dc", "width": 3}}]
     gone = [(i, r) for i, r in held if measure == "own" and kinds and _fell(r)]
     for name, at, of, color in (("Before", 0, held, BEFORE), ("After", 1, [p for p in held if p not in gone], AFTER),
-                                (f"After, {100 * LOSS:.0f} points lower or more", 1, gone, LOST)):
+                                (f"Down {100 * LOSS:.0f} points or more", 1, gone, LOST)):
         if not of:
             continue
         data.append({
@@ -137,7 +137,9 @@ def plot(spec, path, c) -> dict:
         "Neighbors of its own cell type" if kinds else "Neighbors of a cell's own type"
     raw = {"data": data, "layout": {
         "height": ROW * len(drawn) + 110, "showlegend": True, "hovermode": "closest",
-        "legend": {"orientation": "h", "x": 0, "y": 1, "yanchor": "bottom", "traceorder": "normal"},
+        # One line over the whole figure: beside a narrow plot, three names stacked over the right column's title.
+        "legend": {"orientation": "h", "xref": "container", "x": 0.01, "xanchor": "left", "yref": "container",
+                   "y": 0.995, "yanchor": "top", "traceorder": "normal"},
         "xaxis": {"title": {"text": title}, "range": [0, max(102, top * 1.03)], "autorange": False,
                   "tickvals": [0, 25, 50, 75, 100], "ticktext": ["0%", "25%", "50%", "75%", "100%"], "tickmode": "array",
                   "showgrid": True, "zeroline": False},
@@ -145,10 +147,11 @@ def plot(spec, path, c) -> dict:
                   "ticktext": [short(r["name"], 32) for r in drawn], "range": [len(drawn) - 0.4, -0.6],
                   "autorange": False, "showgrid": False, "zeroline": False}}}
     fig, _ = figures.restyle(raw, {**spec, "own": True})
+    fig["layout"]["margin"] = {**(fig["layout"].get("margin") or {}), "t": 56}
     for trace, size in zip(fig["data"][1:], (10, 12, 12)):
         trace["marker"]["size"] = size
     beside = [(i, _beside(r, measure), LOST if measure == "own" and _fell(r) and
-               (r["beside_share"][1] or 0) > (r["beside_share"][0] or 0) else NOT) for i, r in enumerate(drawn)]
+               (r["beside_share"][1] or 0) >= (r["beside_share"][0] or 0) + 0.01 else NOT) for i, r in enumerate(drawn)]
     if any(t for _i, t, _c in beside) and not (measure == "own" and not kinds):
         _side_column(fig["layout"], words["units"].capitalize() if measure == "mixing" else "Beside it instead", beside,
                      room=70 if measure == "mixing" else 30 + int(6.3 * max(len(t) for _i, t, _c in beside)))
