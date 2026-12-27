@@ -40,12 +40,15 @@ window.ScimapViews = (function () {
     // Cell polarization's sliders: uniforms on the page's arrows (scimapEmbed.js `setPolarOpt`), no redraw.
     ["polar_scale", "polar_opacity", "polar_min"].forEach((k) => LOCAL.add(k));
 
+    // Settings whose empty choice ("Nothing") is a choice: their view starts on a group.
+    const NOTHING = new Set(["image_group", "split"]);
+
     function stable(opts) {
         const out = {};
         Object.keys(opts || {}).sort().forEach((k) => {
             if (LOCAL.has(k)) return;
             const v = opts[k];
-            if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return;
+            if (v === null || v === undefined || (v === "" && !NOTHING.has(k)) || (Array.isArray(v) && !v.length)) return;
             out[k] = v;
         });
         return JSON.stringify(out);
@@ -154,7 +157,7 @@ window.ScimapViews = (function () {
     function effective(s, p, key) {
         const c = control(s, key);
         const value = key === "image" ? drawOpts(s, p).image : p.opts[key];
-        if (value !== undefined && value !== null && value !== "") return value;
+        if (value !== undefined && value !== null && (value !== "" || NOTHING.has(key))) return value;
         const view = viewOf(s, p.view);
         if (view.defaults && view.defaults[key] !== undefined) return view.defaults[key];
         if (!c) return null;
@@ -1039,7 +1042,7 @@ window.ScimapViews = (function () {
         const choices = keep ? c.choices.filter((v) => keep.has(String(v))) : c.choices;
         window.ScimapUi.pickList(anchor, { title: c.label, noun: c.noun || "values", reanchor: reanchor || chipFor(s, p, key),
             items: choices.map((v) => ({ value: v, label: choiceLabel(c, v) })),
-            value: effective(s, p, key), onChange: (v) => setOpt(s.cell.id, p.id, key, v === "" ? null : v) });
+            value: effective(s, p, key), onChange: (v) => setOpt(s.cell.id, p.id, key, v === "" && !NOTHING.has(key) ? null : v) });
     }
 
     // A checklist that applies as it changes: what a view is narrowed to
@@ -1661,7 +1664,7 @@ window.ScimapViews = (function () {
     }
 
     return {
-        grid, step, viewOf, control, effective, valueOf, choiceLabel, multiText, setView, show, setOpt, keep, reset, add, remove,
+        grid, step, viewOf, control, NOTHING, effective, valueOf, choiceLabel, multiText, setView, show, setOpt, keep, reset, add, remove,
         select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker,
         selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, focus, entryFor,
     };

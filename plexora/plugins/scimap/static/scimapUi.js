@@ -147,7 +147,7 @@ window.ScimapUi = (function () {
     /** The popover's width for that many columns of those names. */
     function widthFor(cols, labels) {
         const longest = labels.reduce((m, t) => Math.max(m, t.length), 0);
-        if (cols === 1) return 280;
+        if (cols === 1) return Math.min(480, Math.max(280, Math.round(74 + longest * 7.2)));   // a step's own long name, whole where it fits
         const cell = Math.min(240, Math.max(118, 46 + longest * 7.2));
         return Math.round(cols * cell + (cols - 1) * 4 + 26);
     }
@@ -1271,5 +1271,5 @@ window.ScimapUi = (function () {
     }
 
     return { float, close, isOpen, pickList, segmented, toggle, field, Accordion, preview, combo, ring, mark, columnsFor,
-        names, apart, nameParts };
+        names, apart, nameParts, widthFor };
 })();

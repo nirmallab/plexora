@@ -51,6 +51,19 @@ def test_what_differs_in_the_middle_is_shown_from_there():
         "P07_registered_stitched", "P12_registered_stitched"]
 
 
+def test_a_list_of_long_names_is_wide_enough_to_read_them():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    ask = _HARNESS.split("const names")[0] + "process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map((n) => window.ScimapUi.widthFor(1, [n]))));"
+    names = ["MMR", "proximity_CD8Tcell_Macrophage_1more_b70: the zone, against chance", "x" * 200]
+    done = subprocess.run([node, "-e", ask, str(STATIC / "scimapUi.js"), json.dumps(names)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    short, long, longest = json.loads(done.stdout)
+    assert short == 280 and long > 450 and longest == 480
+
+
 def test_short_single_and_unlike_names_stay_whole():
     assert _tails("Sample_1", "Sample_2") == ["Sample_1", "Sample_2"]
     alone = "HTMA427_Melanoma_CohortB_2026-11-04"

@@ -355,3 +355,24 @@ def test_too_few_of_a_type_everywhere_is_said_and_the_run_stands(world, tissue, 
     assert [v.id for v in views.offered("proximity", c)] == offered
     drawn = figures.draw("proximity", eff, path, work, offered[0])
     assert not drawn.get("error"), drawn.get("error")
+
+
+def test_group_images_by_nothing_is_a_choice():
+    """A view that starts on a group keeps "Nothing" when it is picked (it fell back to the group), and asks for it."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    views_js = (Path(tools.__file__).parents[1] / "static" / "scimapViews.js").read_text(encoding="utf-8")
+    start = views_js.index("    const LOCAL = new Set(")
+    said = views_js[start:views_js.index("    /** Find markers' panels", start)]
+    ask = said + """process.stdout.write(JSON.stringify([{ image_group: "" }, { image_group: "MMR", layer: "" }, {}].map(stable)));"""
+    done = subprocess.run([node, "-e", ask], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert json.loads(done.stdout) == ['{"image_group":""}', '{"image_group":"MMR"}', "{}"]
+    assert 'setOpt(s.cell.id, p.id, key, v === "" && !NOTHING.has(key) ? null : v)' in views_js
+    side = (Path(tools.__file__).parents[1] / "static" / "scimapInspector.js").read_text(encoding="utf-8")
+    assert 'put(v === "" && !V().NOTHING.has(key) ? null : v)' in side

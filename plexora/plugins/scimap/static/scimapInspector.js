@@ -596,7 +596,7 @@ window.ScimapInspector = (function () {
                     const now = live();
                     U().pickList(anchor, { title: c.label, noun: c.noun || "values",
                         items: c.choices.map((v) => ({ value: v, label: V().choiceLabel(c, v) })),
-                        value: V().effective(now.s, now.p, key), onChange: (v) => put(v === "" ? null : v) });
+                        value: V().effective(now.s, now.p, key), onChange: (v) => put(v === "" && !V().NOTHING.has(key) ? null : v) });
                 } });
                 const update = (now) => f.set(V().choiceLabel(c, V().effective(now.s, now.p, key)));
                 update(live());
