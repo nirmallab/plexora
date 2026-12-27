@@ -1,4 +1,4 @@
-"""Join rendered takes of "Find markers", with crossfades, and lay the narration on it.
+"""Join rendered takes of "From counts to a map", with crossfades, and lay the narration on it.
 
     python join.py <work dir> <out.mp4> --takes <t1,t2,...> [--preview <out-720p.mp4>] [--vo <vo dir>]
 
