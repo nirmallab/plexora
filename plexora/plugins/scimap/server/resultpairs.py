@@ -56,10 +56,17 @@ VALUES = {
     "svg": {"title": "Difference in spatial patterning", "axis": "Difference in Moran's I",
             "ends": ("less patterned", "more patterned"), "value": "Moran's I", "zero": "no pattern",
             "said": "Moran's I", "one": "Marker", "many": None},
+    # `8::EPCAM`: how well a gene tells its group's cells from the other cells of the same patient (`name` says it).
+    "markers": {"title": "Difference in how well each marker sets its group apart", "axis": "Difference in AUROC",
+                "ends": ("sets it apart less", "sets it apart more"), "value": "AUROC against the other cells",
+                "said": "AUROC", "one": "Marker", "many": "markers"},
     "density": {"title": "Difference in cells per mm²", "axis": "Difference in cells per mm²",
                 "ends": ("fewer", "more"), "value": "Cells per mm²", "unit": "per mm²", "one": "Cell type",
                 "many": "cell types"},
 }
+#: The results of one value per gene, hundreds or thousands of them: nearly all tie at the lowest p a small cohort can
+#: reach, so a comparison ranks the passing first and the rest by size.
+MANY = frozenset({"svg", "markers"})
 #: Results a step keeps beside its own, each with a per-image table: `{tool: {suffix: what it is called}}`.
 BEYOND = "_overlap"
 PARTS = {"hotspots": {"_together": "shared hotspots", BEYOND: "shared, against chance"},
@@ -113,6 +120,8 @@ def describe(document, work, result, measured=None) -> dict:
                                     for c in (document or {}).get("cells") or []
                                     if (((c.get("run") or {}).get("effective") or {}).get("label")) == result)
     out = {"tool": tool, "chance": bool(chance), **({"statistic": "geary"} if flipped else {})}
+    if tool == "markers":
+        out["of"] = str((cell["run"]["effective"].get("kwargs") or {}).get("groupBy") or "")
     if tool == f"proximity{BEYOND}":
         # The whole set in few words: "CD8 T cell + Macrophage + Treg" is wider than a row.
         kinds = [str(k) for k in ((cell["run"]["effective"].get("kwargs") or {}).get("proximity")) or ()]
@@ -159,6 +168,12 @@ def name(feature, pairs) -> str:
     in: `PD-1::PD-L1::CD8 T cell` is "PD-1 toward PD-L1 in CD8 T cell", and in all cells "PD-1 toward PD-L1"."""
     text = str(feature)
     entry = value(pairs)
+    if entry and pairs.get("tool") == "markers" and SEPARATOR in text:
+        from plexora.plugins.scimap.server.headlines import feature_name
+
+        # A sample table's column cannot hold a slash: CCL3/L1 is stored as CCL3|L1.
+        group, _, gene = text.replace("|", "/").partition(SEPARATOR)
+        return f"{gene} in {feature_name(group, pairs.get('of'))}"
     if entry:
         text = _IN_EVERY.sub(entry["every"], text) if entry.get("every") else text
         if pairs.get("whole"):

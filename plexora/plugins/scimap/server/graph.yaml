@@ -316,7 +316,7 @@ tools:
     not_for: []
 
   markers:
-    calls: [sc.rankFeatures, pp.transform]
+    calls: [sc.rankFeatures, tl.summarizeSamples, pp.transform]
     needs:
       - id: log
         when: {rna: true}
@@ -331,6 +331,7 @@ tools:
       - {slot: "uns:{label}", role: table}
     waives:
       "layer:raw": the layer is passed by name (logged first by pp.transform when needed)
+      "obs:imageid": the image column is passed from the working record
     next:
       - {tool: name_groups, why: Name each group from its top markers.}
       - {tool: expression, why: Compare the markers across every group.}

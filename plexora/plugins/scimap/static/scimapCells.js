@@ -1801,7 +1801,7 @@ window.ScimapCells = (function () {
             const stored = body.colors || {};
             const colorOf = (g, i) => stored[String(g)] || lookup(g, i);
             const nameOf = ctx.nameOf(column, cell.data_id || "main");
-            hooks.markers = (opts, key) => window.ScimapMarkers.render({ body, opts, key, colorOf, nameOf });
+            hooks.markers = (opts, key, onMarker) => window.ScimapMarkers.render({ body, opts, key, colorOf, nameOf, onMarker });
             hooks.markersCsv = (opts) => window.ScimapMarkers.csv(body, opts);
         }
         if (tool === "cluster" && window.ScimapRelated) {

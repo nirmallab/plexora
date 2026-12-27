@@ -290,7 +290,9 @@ def _absent(row, groups, reference, many, short=False) -> str:
 
 def ranked_by(pairs):
     """How `rank_compare` orders a comparison of a spatial result (`resultpairs.describe`); a column's by size."""
-    return "passing" if (pairs or {}).get("tool") == "svg" else bool(pairs)
+    from plexora.plugins.scimap.server import resultpairs
+
+    return "passing" if (pairs or {}).get("tool") in resultpairs.MANY else bool(pairs)
 
 
 def rank_compare(rows, by_p=False) -> list:
@@ -452,7 +454,8 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     """
     params = params or {}
     if params.get("features") is not None and len(params["features"]):
-        noun = ("patterned " if (pairs or {}).get("patterned") else "chosen ") + noun
+        kept = (pairs or {}).get("patterned") or (pairs or {}).get("leading")
+        noun = noun if kept and (pairs or {}).get("tool") == "markers" else ("patterned " if kept else "chosen ") + noun
     groups = [str(g) for g in (params.get("groups") if params.get("groups") is not None else [])]
     reference = str(params.get("reference") or "") or (rows[0].get("effect_reference") if rows else "") or \
         (groups[0] if groups else "")
@@ -557,7 +560,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                  f"{none_pass(len(rows), noun)} an adjusted p below {alpha:g}; that does not show they are "
                  "alike.")
         contract["passing"] = hits
-    if (pairs or {}).get("tool") == "svg" and (contract.get("passing") == 0 or g["note"]):
+    if ranked_by(pairs) == "passing" and (contract.get("passing") == 0 or g["note"]):
         strong, rest = _no_pattern_differs(name, strong, [] if lead_floor else extra, rows, noun, g, many)
         contract["quiet"] = True
     left = len(every) - len(rows)
@@ -568,7 +571,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
 
 
 def _no_pattern_differs(name, strong, extra, rows, noun, g, many) -> tuple:
-    """Compare groups on Spatially variable genes when nothing passes, or nothing could: that first, and the largest
+    """Compare groups on many genes (`resultpairs.MANY`) when nothing passes, or nothing could: that first, and the largest
     difference only as what it is. A lead in bold, though it did not pass, read as the finding."""
     told = strong[len(name) + 2:]
     why = "; ".join(extra)
@@ -1905,13 +1908,16 @@ def _and(items) -> str:
 
 
 def markers(tops, scores, n_groups, column, *, measure="AUROC", hand=False, weak=(), shared=None,
-            word="marker", method=None) -> dict:
+            word="marker", method=None, across=None, sample_word="image") -> dict:
     """Find markers: each group's top markers by AUROC (logFC shown, never
     ranked on; COMPUTATIONAL-R4-08). Cells are the observations: it describes.
 
     One statistic named everywhere (INTERPRETATION-R5-08, UX-R5-18): the list is ranked by `measure`, the
     `method` only made the scores. A feature leading more than 3 groups is said first (BIOLOGIST-R5-06), and
-    groups no feature sets apart (best AUROC under 0.6) are named (BEGINNER-R5-13)."""
+    groups no feature sets apart (best AUROC under 0.6) are named (BEGINNER-R5-13).
+
+    `across`: the test across patients (`results._markers_across`), each group against the rest inside every one:
+    which groups have no marker that holds in it, and which too few patients hold to say."""
     shown = []
     for group, features in list(tops.items())[:4]:
         if features:
@@ -1927,8 +1933,16 @@ def markers(tops, scores, n_groups, column, *, measure="AUROC", hand=False, weak
                      "difference).")
     if method and measure == "AUROC":
         notes.append(f"Ranked by {measure}; the {method} only made the scores.")
-    if not hand:
+    if across and across.get("n_tested") and not hand:
+        one, many = _replicate_word(across.get("unit"), sample_word)
+        notes.append(f"The ranking counts cells, so with many cells nearly every {word} passes a test: read the AUROC. "
+                     f"Adjusted p in the table counts {many}: is the {word} higher in the group than in the rest, "
+                     f"inside each {one}?")
+    elif not hand:
         notes.append("They describe the groups; they do not test them.")
+    if _name_base(column) in ("leiden", "kmeans", "cluster"):
+        notes.append(f"The clusters were made from these same {word}s, so each one always has some that stand out. "
+                     "That names a cluster; it does not show the cluster is real.")
     groups_word = (((column_word(column) if n_groups == 1 else column_title(column))) if column and _name_base(column)
                    else plural(n_groups, "group"))
     warn = []
@@ -1939,15 +1953,40 @@ def markers(tops, scores, n_groups, column, *, measure="AUROC", hand=False, weak
         noun = "clusters" if len(weak) > 1 else "cluster"
         warn.append(f"No {word} sets {noun} {_and(weak)} apart (best AUROC under 0.6): "
                     + ("they may not be distinct cell types." if len(weak) > 1 else "it may not be a distinct cell type."))
+    warn += _markers_unsure(across, weak, column, word, sample_word) if across and not hand else []
     strong = f"Top markers of {n_groups} {groups_word} by {measure}"
     # The warnings come right after the list they qualify.
     rest = (f": {lead}{more}." if lead else ".") + "".join(" " + w for w in warn)
     return {"headline": {"strong": strong, "rest": rest},
-            "contract": {"effect": measure.lower(), "ranked_by": measure.lower(), "p_read": False,
-                         "describes": True, "drawn_by_hand": bool(hand),
+            "contract": {"effect": measure.lower(), "ranked_by": measure.lower(),
+                         "p_read": bool(across and across.get("n_tested")), "describes": not across,
+                         "drawn_by_hand": bool(hand), **({"across": across, "test": "signed-rank"} if across else {}),
                          **({"shared_leader": shared["feature"]} if shared else {}),
                          **({"weak_groups": list(weak)} if weak else {})},
             "notes": [{"text": t, "kind": "caveat"} for t in notes]}
+
+
+def _markers_unsure(across, weak, column, word, sample_word) -> list:
+    """The groups whose markers do not rest on the patients: held by too few of them to be compared across, or with
+    no marker that passes the test across them. The first few by name; a group no marker sets apart is said already."""
+    one, many = _replicate_word(across.get("unit"), sample_word)
+    n, scored = across.get("n") or 0, across.get("scored") or {}
+
+    def named(groups):
+        more = len(groups) - 3
+        return _and([feature_name(g, column) for g in groups[:3]] + ([f"{more} more"] if more > 0 else []))
+
+    out = []
+    few = [g for g, k in scored.items() if k < ACROSS_MIN]
+    if few:
+        most = max(scored[g] for g in few)
+        held = "no " + one if not most else f"{'only ' if len(few) == 1 else 'at most '}{most} of {n} {many}"
+        out.append(f"{_capital(named(few))} {plural(len(few), 'has', 'have')} enough cells in {held}: too few to say "
+                   f"{plural(len(few), 'its', 'their')} markers hold across {many}.")
+    none = [g for g, k in (across.get("holds") or {}).items() if not k and g not in few and g not in set(weak)]
+    if none and across.get("can_reach_alpha"):
+        out.append(f"{_capital(named(none))} {plural(len(none), 'has', 'have')} no {word} that holds across the {many}.")
+    return out
 
 
 #: The adjusted p below which SCIMAP Pro marks a feature as patterned in one image (`pl.spatiallyVariableFeatures`'s

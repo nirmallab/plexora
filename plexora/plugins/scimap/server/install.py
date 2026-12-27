@@ -237,6 +237,13 @@ def variable_across() -> bool:
     return has_param("pl.spatiallyVariableFeatures", "significance") and has_function("tl.summarizeSamples")
 
 
+def markers_across() -> bool:
+    """Whether Find markers can be read patient by patient: each group against the rest inside every image, and the
+    views of `pl.rankFeatures` that draw it (2026-12-26)."""
+    return (has_param("sc.rankFeatures", "imageId") and has_param("pl.rankFeatures", "significance")
+            and has_function("tl.summarizeSamples"))
+
+
 def has_kind(key: str, kind: str) -> bool:
     """Whether the installed SCIMAP Pro's plot `ns.fn` draws the view `kind` (its module's `KINDS`): a view added to
     a function that was already there, which no argument of it tells."""

@@ -694,6 +694,15 @@ window.ScimapViews = (function () {
         return Object.assign({}, view.defaults || {}, p.opts || {}, { display: (view.defaults || {}).display || "bars" });
     }
 
+    /** A bar of Top markers pressed: that marker on the tissue, the way back kept. Null where the step has no map. */
+    function markerToTissue(s, p) {
+        const id = inPlace(s, "tissue");
+        const map = viewOf(s, id);
+        if (!map || map.id !== id || !control(s, "gene_color")) return null;
+        return (marker) => update(s.cell.id, p.id, { view: id, back: { view: p.view, opts: Object.assign({}, p.opts) },
+            opts: Object.assign({}, p.opts, { markerA: marker, gene_color: "gene", mask: "filled" }) });
+    }
+
     function paintPlot(s, p, reg) {
         const view = viewOf(s, p.view);
         const host = reg.host;
@@ -713,7 +722,7 @@ window.ScimapViews = (function () {
             host.style.minHeight = "";
             caption(reg, view.name, "");
             const node = s.hooks.markers && window.ScimapMarkers
-                ? s.hooks.markers(markerOpts(view, p), s.cell.id + "/" + p.id) : null;
+                ? s.hooks.markers(markerOpts(view, p), s.cell.id + "/" + p.id, markerToTissue(s, p)) : null;
             host.textContent = "";
             host.append(node || h("p.sm-figure-error", null, "No ranking for this step."));
             return;

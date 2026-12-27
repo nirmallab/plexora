@@ -11541,6 +11541,8 @@ p.sm-ui-combo-note {
 .sm-mk-tier[data-tier="low"], .sm-mk-tier[data-tier="mixed"] { background: var(--sm-warn-fill); color: var(--sm-warn-ink); }
 .sm-mk-rows { display: flex; flex-direction: column; gap: 2px; }
 .sm-mk-bar-row { align-items: center; display: grid; gap: 6px; grid-template-columns: minmax(44px, 34%) 1fr auto; height: var(--mk-row, 16px); }
+.sm-mk-bar-row.is-link { cursor: pointer; }
+.sm-mk-bar-row.is-link:hover .sm-mk-bar-name, .sm-mk-bar-row.is-link:focus-visible .sm-mk-bar-name { color: var(--accent, #2563eb); text-decoration: underline; }
 .sm-mk-bar-name { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-mk-track { background: linear-gradient(90deg, transparent calc(50% - 0.5px), var(--sm-rule) calc(50% - 0.5px), var(--sm-rule) calc(50% + 0.5px), transparent calc(50% + 0.5px)), #f4f5f8;
     border-radius: 3px; height: 8px; overflow: hidden; }

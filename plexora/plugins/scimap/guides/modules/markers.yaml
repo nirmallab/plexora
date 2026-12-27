@@ -68,6 +68,19 @@ steps:
             independent samples, so the scores order the {features}; they say nothing beyond this
             {sample}.
     advance: manual
+  - id: across
+    title: Does it hold in every {sample}?
+    when: {images: {min: 3}}
+    target: {anchor: cell.figure, cell: "@add"}
+    text:
+      look: >-
+        **Across samples** compares one group with the rest inside every {sample}, a dot each. A marker that
+        holds has all its dots right of the line. **In and outside** shows how many {units} of the group
+        carry each {feature} and how many others do.
+      more: >-
+        With thousands of {units} nearly every {feature} passes a test that counts them. The adjusted p in the
+        table counts {sample}s, or patients.
+    advance: manual
   - id: next
     title: What next
     target: {anchor: cell.next, cell: "@add"}

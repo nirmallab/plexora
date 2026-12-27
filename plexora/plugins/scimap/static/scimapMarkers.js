@@ -17,7 +17,7 @@
 // The matrix scales to hundreds of markers and 50+ groups: only the rows in view are in the DOM (re-laid on
 // scroll), the group and marker labels stay put (sticky), and it zooms (the buttons, or Ctrl/Cmd + wheel).
 //
-// Public: ScimapMarkers.render({body, opts, key, colorOf, nameOf}) -> node; ScimapMarkers.csv(body, opts) ->
+// Public: ScimapMarkers.render({body, opts, key, colorOf, nameOf, onMarker}) -> node; ScimapMarkers.csv(body, opts) ->
 // [header, rows] of what is shown.
 
 window.ScimapMarkers = (function () {
@@ -61,7 +61,8 @@ window.ScimapMarkers = (function () {
         const iG = at("group");
         const iM = at("marker");
         const iRank = at("rank");
-        const index = { auroc: at("auroc"), score: at("score"), fc: at("fc"), pct: at("pct"), pctdiff: at("pctdiff") };
+        const index = { auroc: at("auroc"), score: at("score"), fc: at("fc"), pct: at("pct"), pctdiff: at("pctdiff"),
+            higher: at("higher"), scored: at("scored") };
         // The statistic: the one asked for when the ranking has it, else what the step ranked by.
         let rank = FIELDS[o.rank] ? o.rank : (body.ranked_by === "score" ? "score" : "auroc");
         if (index[FIELDS[rank]] < 0) rank = index.auroc >= 0 ? "auroc" : "score";
@@ -84,7 +85,7 @@ window.ScimapMarkers = (function () {
             allMarkers.add(m);
             const pick = (i) => (i >= 0 ? num(r[i]) : null);
             cells.get(g).set(m, { v: iV >= 0 ? num(r[iV]) : null, auroc: pick(index.auroc), score: pick(index.score),
-                fc: pick(index.fc), pct: pick(index.pct), rank: iRank >= 0 ? num(r[iRank]) : null });
+                fc: pick(index.fc), pct: pick(index.pct), higher: pick(index.higher), scored: pick(index.scored), rank: iRank >= 0 ? num(r[iRank]) : null });
         });
 
         // The groups shown: the ones chosen (Group, or the older one-group setting), in the summary's order.
@@ -152,7 +153,8 @@ window.ScimapMarkers = (function () {
         if (!isAuc) shown.forEach((g) => markers.forEach((mk) => { const v = value(g, mk); if (v !== null && Math.abs(v) > reach) reach = Math.abs(v); }));
         const heat = (v) => (v === null ? 0.5 : isAuc ? clamp(v, 0, 1) : clamp((v + (reach || 1)) / (2 * (reach || 1)), 0, 1));
         const heatDomain = isAuc ? [0, 1] : [-(reach || 1), reach || 1];
-        return { rank, isAuc, measure: MEASURE[rank], floor, prevalence, top, groups, shown, markers, cells, tops,
+        const many = ((body.contract || {}).across || {}).many || "images";
+        return { many, rank, isAuc, measure: MEASURE[rank], floor, prevalence, top, groups, shown, markers, cells, tops,
             domain, kind, share, heat, heatDomain, entry: (g, m) => cells.get(g).get(m) || null, all: Boolean(o.all) };
     }
 
@@ -202,6 +204,8 @@ window.ScimapMarkers = (function () {
     function render(o) {
         const opts = Object.assign({}, o.opts || {});
         const m = model(o.body || {}, opts);
+        // What a press on a bar does: that marker on the tissue, where the step can show it.
+        m.onMarker = o.onMarker || null;
         const display = ["dots", "bars", "heat"].includes(opts.display) ? opts.display : "dots";
         const density = SIZES[opts.density] ? opts.density : "compact";
         const values = opts.values !== false;
@@ -248,7 +252,10 @@ window.ScimapMarkers = (function () {
                 const rows = h("div.sm-mk-rows");
                 list.forEach((marker) => {
                     const e = m.entry(g, marker);
-                    rows.append(h("div.sm-mk-bar-row", { title: marker + ": " + m.measure + " " + fmt(m, e.v) + detail(m, e) },
+                    const go = m.onMarker ? () => m.onMarker(marker, g) : null;
+                    rows.append(h("div.sm-mk-bar-row" + (go ? ".is-link" : ""), { title: marker + ": " + m.measure + " " + fmt(m, e.v) + detail(m, e)
+                        + (go ? "\nClick to see it in tissue" : ""), ...(go ? { role: "button", tabindex: "0", onclick: go,
+                        onkeydown: (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } } } : {}) },
                         h("span.sm-mk-bar-name", null, marker),
                         h("span.sm-mk-track", null, h("span.sm-mk-fill", { style: { width: (100 * m.share(e.v)).toFixed(1) + "%", background: info.color } })),
                         values ? h("span.sm-mk-val", null, fmt(m, e.v)) : null));
@@ -296,6 +303,7 @@ window.ScimapMarkers = (function () {
         if (!m.isAuc && e.auroc !== null) parts.push("AUROC " + e.auroc.toFixed(2));
         if (m.rank !== "logFC" && e.fc !== null) parts.push("log FC " + e.fc.toFixed(2));
         if (e.pct !== null) parts.push(e.pct.toFixed(0) + "% of the group express it");
+        if (e.scored) parts.push("higher in " + e.higher + " of " + e.scored + " " + m.many);
         return parts.length ? " · " + parts.join(" · ") : "";
     }
 

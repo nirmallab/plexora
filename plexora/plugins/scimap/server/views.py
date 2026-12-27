@@ -204,6 +204,8 @@ class Ctx:
     #: it is that a run within the cell types keeps beside it.
     cohort: bool = False
     against: str | None = None
+    #: Find markers on counts: the share of a group's cells that carry a gene can be drawn against the others'.
+    carried: bool = False
     #: Its images are the pieces of tissue some of them hold (pieces.spatial_key), not the images.
     pieces: bool = False
     #: Cell composition's scale for cells per mm² (`{microns, bin}`), when every image has one (BIOLOGIST-10).
@@ -330,6 +332,16 @@ BY_IMAGE_GROUPS = ("distance", "interaction", "polarization", "neighborhoods", "
                    "proximity", "svg")
 
 
+def _markers_top(work, label):
+    """Find markers' first group with a marker, and that marker: what a view of one group or one gene opens on."""
+    from plexora.plugins.scimap.server import results
+
+    try:
+        return results.markers_top((work or {}).get("path"), label, work)
+    except Exception:  # noqa: BLE001 -- the view opens on the first group and feature instead
+        return None
+
+
 def across_test(eff, work) -> dict | None:
     """Cell-cell interaction's test across images, as SCIMAP Pro recorded it: the `tl.summarizeSamples` call
     the step ran after `sp.spatialCooccurrence` (3 images or more, each replicate counted once). Its uns key is
@@ -419,6 +431,17 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.pieces = (eff.get("kwargs") or {}).get("imageId") not in (None, image)
         c.replicate = given.get("replicate") if given.get("replicate") in columns else None
         c.against = given.get("against") if c.cohort else None
+    if tool_id == "markers":
+        from plexora.plugins.scimap.server import install, tools
+
+        c.top_pair = _markers_top(work, label)
+        c.top = c.top_pair[1] if c.top_pair else None
+        c.cohort = bool((eff.get("kwargs") or {}).get("imageId")) and install.markers_across()
+        c.significance = across_test(eff, work) if c.cohort else None
+        # A count is carried or not; an intensity is above zero in every cell.
+        c.carried = tools._rna(work) and install.markers_across()  # noqa: SLF001
+        given = (eff.get("inputs") or {}).get("replicate")
+        c.replicate = given if given in columns else None
     if tool_id == "interaction":
         c.significance = across_test(eff, work)
         k = eff.get("kwargs") or {}
@@ -882,13 +905,21 @@ def controls(c: Ctx) -> dict:
         "gene_count": {"label": "{Features} shown", "section": "data", "type": "range", "min": 5, "max": 60, "step": 5,
                        "unit": ""},
         "gene_rank": {"label": "First", "section": "order", "type": "segment",
-                      "choices": _seg(("typical", "Most patterned"), ("varied", "Varies most")),
-                      "note": "Varies most: the {features} patterned in some {sample}s and not in others."},
+                      **({"choices": _seg(("typical", "Highest AUROC"), ("varied", "Varies most")),
+                          "note": "Varies most: the {features} that mark the group in some {sample}s and not in "
+                                  "others."} if c.tool == "markers" else
+                         {"choices": _seg(("typical", "Most patterned"), ("varied", "Varies most")),
+                          "note": "Varies most: the {features} patterned in some {sample}s and not in others."})},
+        # Find markers' views of one group.
+        "marker_group": {"label": "Group", "section": "data", "type": "one", "choices": c.groups,
+                         "labels": {g: f"{g} · {n}" for g, n in (c.names.get(c.group) or {}).items()
+                                    if g in c.groups}},
         "only_genes": {"label": "{Features}", "section": "data", "type": "multi", "choices": c.markers,
                        "noun": "{features}", "defaulted": True},
         "gene_color": {"label": "Color", "section": "data", "type": "segment",
-                       "choices": _seg(("gene", "{Feature}"), ("types", "Cell types")),
-                       "note": "The same shapes in both: the {feature} may only follow its cell type."},
+                       **({"choices": _seg(("types", "Groups"), ("gene", "{Feature}"))} if c.tool == "markers" else
+                          {"choices": _seg(("gene", "{Feature}"), ("types", "Cell types")),
+                           "note": "The same shapes in both: the {feature} may only follow its cell type."})},
         # Boundaries around one region: where, and which cell types.
         "edge_place": {"label": "Where", "section": "data", "type": "segment",
                        "choices": _seg(("inside", "Inside"), ("inner edge", "Inner"), ("outer edge", "Outer")),
@@ -2198,6 +2229,61 @@ def _ranked(view_id, name, hint, icon, style):
                 defaults={"display": {"bar": "bars", "heatmap": "heat"}.get(style, style), "top": 5, "rank": "auroc",
                           "floor": 0.5, "sort": "group", "values": True, "density": "compact"})
 
+
+
+def _marker_group(c, o):
+    """The one group Patient by patient and In and outside read: the one picked, else the first with a marker."""
+    pick = _clean(o, "marker_group")
+    return pick if pick in c.groups else c.top_pair[0] if c.top_pair else c.groups[0] if c.groups else None
+
+
+def _marker_group_said(c, o) -> str:
+    from plexora.plugins.scimap.server import headlines
+
+    group = _marker_group(c, o)
+    named = (c.names.get(c.group) or {}).get(str(group))
+    said = str(named or "").replace(" (likely)", ", likely")      # no brackets inside these brackets
+    return headlines.feature_name(group, c.group) + (f" ({said})" if said else "")
+
+
+def _markers_of(c, o, style) -> dict:
+    """The markers of one group by the rule of Top markers (`_ranked_kw`)."""
+    from plexora.plugins.scimap.server import topmarkers
+
+    return {"label": c.label, "style": style, "groups": [str(_marker_group(c, o))], "nFeatures": _svg_count(o, MARKER_ROWS),
+            "features": _clean(o, "only_genes"), "minValue": 0.5, "minPct": topmarkers.PREVALENCE,
+            "exclude": list(c.hidden) or None}
+
+
+def _markers_samples(c, o):
+    return {**_markers_of(c, o, "samples"), "rankBy": "varied" if o.get("gene_rank") == "varied" else "top",
+            "replicateBy": c.replicate, "significance": (c.significance or {}).get("key")}
+
+
+def _markers_samples_title(c, o) -> str:
+    what = "Chosen genes in" if _clean(o, "only_genes") else \
+        "Markers that vary most in" if o.get("gene_rank") == "varied" else "Top markers of"
+    unit = (c.significance or {}).get("unit") or "image"
+    return f"{what} {_marker_group_said(c, o)}, {unit} by {unit}"
+
+
+def _markers_map(c, o):
+    if o.get("gene_color") == "gene":
+        return {**_scatter(c, o, _svg_gene(c, o)), "layer": "log" if "log" in c.layers else c.layer}
+    return _scatter(c, o, c.group)
+
+
+def _markers_map_title(c, o) -> str:
+    where = " in " + (_one(c, o) or "the tissue")
+    return (_svg_gene(c, o) or "A marker" if o.get("gene_color") == "gene" else _said_first(c.group)) + where
+
+
+#: The markers Patient by patient and In and outside open with.
+MARKER_ROWS = 15
+#: One marker on the tissue, from a view that names it; the way back kept.
+_MARKER_TISSUE = {"label": "See {y} in tissue", "view": "tissue", "back": True,
+                  "set": {"markerA": "y", "gene_color": {"value": "gene"}, "mask": {"value": "filled"}}}
+
 CATALOGUE["markers"] = (
     # Every group at once, a small panel each (OWNER-04, PR-3): SCIMAP Pro's
     # page figure is one group per menu state, and figures.restyle lays those
@@ -2212,6 +2298,24 @@ CATALOGUE["markers"] = (
             "dots", "dots"),
     _ranked("ranked_heat", "Top markers: heatmap", "Each marker's AUROC in each group, as colour", "grid",
             "heatmap"),
+    View("samples", "Across samples", "One group's markers in every patient, each compared inside it", "hbars",
+         "rankFeatures", _markers_samples, _markers_samples_title,
+         controls=("marker_group", "gene_rank", "gene_count", "only_genes"), quick=("marker_group", "gene_rank"),
+         axes={"y": "feature"}, when=lambda c: c.cohort, actions=(_MARKER_TISSUE,),
+         defaults={"gene_count": MARKER_ROWS, "gene_rank": "typical", "marker_group": lambda c: _marker_group(c, {})}),
+    View("share", "In and outside", "How many cells of the group carry each gene, and how many others do", "scatter",
+         "rankFeatures", lambda c, o: _markers_of(c, o, "share"),
+         lambda c, o: f"Who carries each gene: {_marker_group_said(c, o)} and the other cells",
+         controls=("marker_group", "gene_count", "only_genes"), quick=("marker_group", "only_genes"),
+         axes={"name": "feature"}, when=lambda c: c.carried,
+         defaults={"gene_count": MARKER_ROWS, "marker_group": lambda c: _marker_group(c, {})},
+         actions=({**_MARKER_TISSUE, "label": "See {name} in tissue",
+                   "set": {**_MARKER_TISSUE["set"], "markerA": "name"}},)),
+    View("tissue", "Tissue map", "The groups, or one marker, on the tissue", "map", "spatialScatterPlot",
+         _markers_map, _markers_map_title, controls=("gene_color", "markerA", "image", "points"),
+         quick=("gene_color", "markerA", "image"), kind="embedding",
+         defaults={"points": 1.0, "gene_color": "types", "markerA": lambda c: c.top},
+         when=lambda c: bool(c.images) and bool(c.group)),
     HEATMAP, DOTPLOT, TABLE,
 )
 def _compare_title(c, o) -> str:
@@ -2287,12 +2391,12 @@ def _pair_key(c, o):
 
 
 def _surest_first(c) -> dict:
-    """A spatial result's many pairs: the surest first, as the headline and the table read them. Spatially variable
-    genes that all fail the test tie at one adjusted p: the largest difference first (`headlines.ranked_by`)."""
+    """A spatial result's many pairs: the surest first, as the headline and the table read them. Hundreds of genes that
+    all fail the test tie at one adjusted p: the largest difference first (`headlines.ranked_by`)."""
     if not c.pairs:
         return {}
     ps = [p for by in ((c.tests or {}).get("rows") or {}).values() for p in by.values() if p is not None]
-    if c.pairs.get("tool") == "svg" and ps and min(ps) >= P_CUT:
+    if c.pairs.get("tool") in resultpairs.MANY and ps and min(ps) >= P_CUT:
         return {"sortBy": "effect"}
     return {"sortBy": "pval"}
 
@@ -2908,11 +3012,11 @@ def _svg_gene(c, o):
 SVG_GENES = 20
 
 
-def _svg_count(o) -> int:
+def _svg_count(o, default=SVG_GENES) -> int:
     try:
-        return max(1, min(60, int(float((o or {}).get("gene_count") or SVG_GENES))))
+        return max(1, min(60, int(float((o or {}).get("gene_count") or default))))
     except (TypeError, ValueError):
-        return SVG_GENES
+        return default
 
 
 def _svg_which(c, o) -> dict:
@@ -3321,6 +3425,10 @@ _with_overlay("boundary", "Where the edge runs, on the image")
 _with_overlay("polarization", "The vectors on the image: which way each cell's marker points",
               defaults={"mask": "centroids", "polar_layers": "both", "polar_color": "strength"})
 _with_overlay("svg", "One gene's cells on the image")
+# The groups, or one marker: over its own stain where the image has a channel of that name.
+_with_overlay("markers", "The groups, or one marker, on the image",
+              extra=lambda c, o: {"channels": [_svg_gene(c, o)] if _svg_gene(c, o) else [], "legend": "scale"}
+              if o.get("gene_color") == "gene" else {})
 _with_overlay("nbh_labels", "Each neighborhood on the image", defaults={"mask": "filled"}, controls=("group",))
 
 
@@ -3357,9 +3465,6 @@ _add_overlay("expression", View("tissue", "Tissue map", "", "map", "spatialScatt
 _add_overlay("composition", _map("", lambda c, o: f"{_said_first(c.source)}", lambda c, o: c.source,
                                  when=lambda c: bool(c.images) and bool(c.source) and not c.per),
              "Each kind of cell on the image")
-_add_overlay("markers", _map("", lambda c, o: f"{_said_first(c.group)}", lambda c, o: c.group,
-                             when=lambda c: bool(c.images) and bool(c.group)),
-             "The groups the markers were found for, on the image")
 _GRADIENT_TISSUE = View("tissue", "Tissue map", "Each cell's distance to the structure, or a marker's values", "map",
                         "spatialScatterPlot", _gradient_map, _gradient_map_title,
                         controls=("tint", "feature", "within", "image", "points"),
@@ -3531,7 +3636,7 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          # Hotspots' By image: hot or cold.
          "side",
          # Spatially variable genes.
-         "gene_count", "gene_rank", "only_genes", "gene_color",
+         "gene_count", "gene_rank", "only_genes", "gene_color", "marker_group",
          # A pair on the tissue (`pair_spec`).
          "pair_from", "pair_to", "pair_density", "near",
          # Cell polarization's tissue map (`polar_spec`): the marker, what is drawn and how it is colored, and the

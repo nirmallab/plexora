@@ -1520,11 +1520,46 @@ def _markers(tool_id, view_id, body, opts, entry, mode):
     these = f"this {w['sample']}" if n == 1 else f"these {n} {w['sample']}s" if n else f"these {w['sample']}s"
     caveats.append(_unit(body, mode) if (body.get("unit") or {}).get("hand") else
                    _fact(f"Each {w['unit']} counts once here: the ranking describes {these} and tests nothing."))
+    across = (body.get("contract") or {}).get("across") or {}
+    if across.get("n_tested"):
+        facts, caveats, chosen = _markers_across(rows, chosen, tops, across, facts, caveats, name, w, view_id, opts)
     lead = chosen[0] if chosen else None
     could = _could(f"{_cap(name(lead['group']))} may be the cell type {lead['marker']} marks; a top {w['feature']} "
                    "ranks the groups, it does not name them.", group=str(lead["group"]),
                    marker=str(lead["marker"])) if lead else None
     return _fit(facts, caveats, could)
+
+
+def _markers_across(rows, chosen, tops, across, facts, caveats, name, w, view_id, opts):
+    """Find markers over a cohort: in how many patients each shown marker is higher in its group, and that the
+    cells' own p is not evidence. The two views of one group read that group's first marker."""
+    from plexora.plugins.scimap.server.headlines import ALPHA
+
+    many = across.get("many") or "images"
+    if view_id in ("samples", "share"):
+        # The group picked, else the one the view opens on: the first with a marker.
+        group = str((opts or {}).get("marker_group") or next((g for g, found in tops.items() if found), ""))
+        first = (tops.get(group) or [None])[0]
+        chosen = [r for r in rows if str(r.get("group")) == group and str(r.get("marker")) == str(first)] or chosen
+    held = []
+    for r in chosen:
+        g, m, k, n, p = str(r["group"]), str(r["marker"]), r.get("higher"), r.get("scored"), r.get("padj")
+        if not n:
+            held.append(_fact(f"{_cap(name(g))} has too few {w['unit']}s in every one of the {many} to be compared.",
+                              group=g))
+        elif p is None:
+            held.append(_fact(f"{_cap(name(g))} could be compared in only {int(n)} of {across.get('n')} {many}: too few "
+                              "to test.", group=g))
+        else:
+            passes = p < ALPHA and (_finite(r.get("median")) or 0) > 0.5
+            held.append(_fact(f"{m} is higher in {name(g)} in {int(k)} of {int(n)} {many}"
+                              + ("." if passes else "; that does not pass the test across them."),
+                              tip=f"Median AUROC {r.get('median'):.2f}, adjusted p {p:.2g}, each counted once.",
+                              group=g, marker=m))
+    caveat = _fact(f"With this many {w['unit']}s nearly every {w['feature']} passes a test that counts them. Read the "
+                   f"AUROC, and the test that counts {many}.")
+    kept = [c for c in caveats if "counts once here" not in str(c)]
+    return (held if view_id in ("samples", "share") else [*facts[:1], *held][:3]), [*kept, caveat], chosen
 
 
 def _svg_cohort(view_id, body, opts, entry, w):

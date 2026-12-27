@@ -91,7 +91,8 @@ def test_every_spatial_step_is_offered(world):
     roles = tools.column_roles(document, work) if hasattr(tools, "column_roles") else None
     if roles is not None:
         assert {f"{tool}_1" for tool in STEPS} <= set(tools.columns_for("result", roles, work))
-    assert set(STEPS) | {"distance", "interaction", "polarization"} == set(resultpairs.COMPARED)
+    # markers: its numbers need real clusters, so test_markers_across.py compares them
+    assert set(STEPS) | {"distance", "interaction", "polarization", "markers"} == set(resultpairs.COMPARED)
 
 
 @pytest.mark.parametrize("tool", list(STEPS))

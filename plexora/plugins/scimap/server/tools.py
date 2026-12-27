@@ -282,6 +282,8 @@ TOOLS = {
                    _f("method", "Test", "segmented", "ttest",
                       choices=[["ttest", "t-test"], ["wilcoxon", "Wilcoxon"]], group="advanced",
                       help="Which statistic ranks the markers. Cells are the unit, so it describes the groups and tests nothing."),
+                   _f("replicate", "Count each", "column", None, role="replicates", optional=True, group="advanced",
+                      takes=("pl.rankFeatures", "significance"), help=UNIT_HELP),
                    _f("label", "Result name", "label", None)],
     },
     "name_groups": {
@@ -910,10 +912,11 @@ CHOICE_HELP = {
     ("umap", "fit"): {"auto": "A large table is fit on a sample of cells, chosen per image, then every cell is "
                               "placed on the map.",
                       "all": "Fit on every cell: slower on a large table."},
-    ("markers", "method"): {"ttest": "t-test: compares the group means. Cells are the unit, so it describes the "
-                                     "groups and tests nothing.",
+    ("markers", "method"): {"ttest": "t-test: compares the group means, and estimates the AUROC from them. Cells "
+                                     "are the unit, so it describes the groups and tests nothing.",
                             "wilcoxon": "Wilcoxon: compares the groups by rank, less swayed by a few very bright "
-                                        "cells. Cells are the unit, so it describes the groups and tests nothing."},
+                                        "cells, and counts the AUROC exactly. Cells are the unit, so it describes the "
+                                        "groups and tests nothing."},
     ("distance", "statistic"): {"median": "Median: the typical distance, not pulled by a few far cells.",
                                 "mean": "Mean: the average distance, pulled by a few far cells."},
     ("interaction", "graph"): {"radius": "Within a radius: every cell this near is a neighbor.",
@@ -3420,6 +3423,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         matrix, made = matrix_for(work, takes_log=False)
         before += made
         kwargs = markers_kwargs(source, p.get("method", "ttest"), label, matrix)
+        across_n = _markers_across(p, roles, work, document, kwargs, after, inputs) or across_n
     elif tool_id == "celltypes":
         from plexora.plugins.scimap.server import gates as _gates
         from plexora.plugins.scimap.server import install
@@ -3562,6 +3566,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             if chosen is None and what == "result" and read["result"]["tool"] == "svg":
                 chosen, kept = patterned_genes(values, work)
                 read["result"] = {**read["result"], **({"patterned": kept} if kept else {})}
+            elif chosen is None and what == "result" and read["result"]["tool"] == "markers":
+                chosen, kept = leading_markers(values, work)
+                read["result"] = {**read["result"], **({"leading": kept} if kept else {})}
             if chosen:
                 kwargs["features"] = chosen
             reference = str(p.get("reference") or "").strip()
@@ -4298,6 +4305,27 @@ def _svg_across(p, roles, work, document, kwargs, before, after, inputs):
 SVG_PLAIN = "_all"
 
 
+def _markers_across(p, roles, work, document, kwargs, after, inputs):
+    """Find markers over a cohort: each group against the rest inside every image, then whether each feature is
+    higher in the group across the patients, each counted once. The ranking over all cells is the same one. Nothing
+    under 3 images, or with a SCIMAP Pro that cannot do it."""
+    from plexora.plugins.scimap.server import install
+
+    if len((work or {}).get("images") or []) < ACROSS_MIN or not install.markers_across():
+        return None
+    kwargs["imageId"] = work.get("image_column") or "imageid"
+    replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
+    across = f"{kwargs['label']}_across"
+    # Optional: the ranking stands when no group has cells enough in any image to be compared inside it.
+    after.append({"key": "tl.summarizeSamples", "label": across, "unit": True, "optional": True,
+                  "skip_note": "Not tested across samples",
+                  "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
+                  "kwargs": {"values": kwargs["label"], "nullValue": 0.5, "replicateBy": replicate, "label": across,
+                             "recompute": True}})
+    inputs["replicate"] = replicate
+    return {"replicate": replicate, "n": replicate_count(document, work, replicate)}
+
+
 def _replicate(p, roles, work, image):
     chosen = p.get("replicate")
     if chosen and chosen not in columns_for("replicates", roles, work):
@@ -4708,6 +4736,8 @@ def value_names(document, work, result) -> list | None:
         held = results._samples_frame(work["path"], result).columns  # noqa: SLF001
     except (KeyError, OSError):
         return []
+    if read["tool"] == "markers":
+        held = leading_markers(result, work)[0] or held  # the genes that mark their group, never all of them
     return [resultpairs.name(c, read) for c in held]
 
 
@@ -4803,6 +4833,30 @@ def patterned_genes(values, work) -> tuple:
     if not genes or len(genes) == margin.shape[1]:
         return None, None
     return genes, {"n": len(genes), "of": int(margin.shape[1]), "least": least}
+
+
+def leading_markers(values, work) -> tuple:
+    """`(features, {"n", "of"})`: the values of a Find markers result a comparison of groups tests, the genes that set
+    their group apart over all cells (AUROC 0.6 or more, in 1 cell in 10 of it), whichever patients they come from.
+    Clusters times genes are thousands of values, and each one tested makes the others harder to pass. `(None, None)`:
+    all of them."""
+    from plexora.plugins.scimap.server import results, topmarkers
+
+    try:
+        frame = results._uns_frame(work["path"], values)  # noqa: SLF001
+        held = [str(c) for c in results._samples_frame(work["path"], values).columns if c != "nCells"]  # noqa: SLF001
+    except (KeyError, OSError):
+        return None, None
+    if not install_has("tl.compareGroups", "features") or "auroc" not in frame.columns:
+        return None, None
+    lead = frame[(frame["auroc"].astype(float) >= results.WEAK_AUROC)
+                 & (frame["pctGroup"].fillna(0.0).astype(float) >= topmarkers.PREVALENCE)]
+    lead = lead[~lead["feature"].astype(str).isin(topmarkers.excluded(set(lead["feature"].astype(str)), work))]
+    want = {results.markers_key(g, f) for g, f in zip(lead["group"], lead["feature"])}
+    kept = [c for c in held if c in want]
+    if not kept or len(kept) == len(held):
+        return None, None
+    return kept, {"n": len(kept), "of": len(held)}
 
 
 def compared(what, values, inputs, document, work) -> int:
@@ -5807,6 +5861,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += [f"From {k.get('fromColumn')}", f"{n} named as {len(rename)}"]
     elif tool_id == "markers":
         out += [f"By {k.get('groupBy')}", {"wilcoxon": "Wilcoxon"}.get(k.get("method"), "t-test")]
+        out += _across_chip(eff, work)
     elif tool_id == "celltypes":
         # The rules table: `phenotype=` before SCIMAP Pro 0.1.38, `workflow=` with method="classic" after.
         table = k.get("phenotype") if "phenotype" in k else (k.get("workflow") if k.get("method") == "classic"

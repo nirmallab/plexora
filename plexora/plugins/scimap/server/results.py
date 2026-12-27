@@ -1518,7 +1518,56 @@ def _num(value, digits=3):
     return None if math.isnan(v) else round(v, digits)
 
 
-def markers_summary(path, label, source, work, top=5, method=None):
+def _markers_across(path, eff) -> dict | None:
+    """Find markers' test across samples (`tools._markers_across`): `{unit, n, min_p, can_reach_alpha, rows}`, a row
+    per group and feature as SCIMAP Pro keys them, with in how many samples the group was compared, in how many the
+    feature was higher in it, the median AUROC and the adjusted p. None when the step made no such test."""
+    import pandas as pd
+
+    step = next((s for s in (eff or {}).get("after") or () if s.get("key") == "tl.summarizeSamples"), None)
+    if not step:
+        return None
+    try:
+        test, params = _uns_frame(path, step["label"]), _uns_dict(path, f"{step['label']}_params")
+        held = _samples_frame(path, step["label"]).drop(columns="nCells", errors="ignore").astype(float)
+    except KeyError:
+        return None  # no group had cells enough in any image: the step said so
+    if "feature" in test.columns:
+        test = test.set_index("feature")
+    test.index = test.index.astype(str)
+    held.columns = held.columns.astype(str)
+    rows = pd.DataFrame({"scored": held.notna().sum(), "higher": (held > 0.5).sum(), "median": held.median()})
+    rows["padj"] = pd.to_numeric(test["pval_adj"], errors="coerce").reindex(rows.index)
+    return {"unit": str(((eff or {}).get("inputs") or {}).get("replicate") or ""), "n": len(held),
+            "min_p": _finite_num(params.get("minP")), "can_reach_alpha": bool(params.get("canReachAlpha")),
+            "n_tested": int(rows["padj"].notna().sum()), "rows": rows}
+
+
+def markers_key(group, feature) -> str:
+    """The column a group's feature has in the ranking's per-sample table: `8::EPCAM`."""
+    return f"{group}{resultpairs.SEPARATOR}{str(feature).replace('/', '|')}"
+
+
+#: A step's leading marker, by file: `(path, label, mtime) -> (group, feature)`.
+_MARKERS_TOP = {}
+
+
+def markers_top(path, label, work) -> tuple | None:
+    """`(group, feature)`: the first group with a marker and its top one, what the views of one gene open on."""
+    from plexora.plugins.scimap.server import topmarkers
+
+    if not path or not label:
+        return None
+    key = (str(path), label, os.path.getmtime(path))
+    if key not in _MARKERS_TOP:
+        frame = _uns_frame(path, label)
+        tops = topmarkers.leaders(frame, work)
+        _MARKERS_TOP.clear()
+        _MARKERS_TOP[key] = next(((g, tops[g]) for g in natural(sorted(tops))), None)
+    return _MARKERS_TOP[key]
+
+
+def markers_summary(path, label, source, work, top=5, method=None, eff=None):
     """Find markers: each group's top markers by AUROC (the chance a cell of
     the group is higher than one of the rest), and the full table. logFC is
     shown, never ranked on (COMPUTATIONAL-R4-08). A SCIMAP Pro without AUROC
@@ -1536,6 +1585,9 @@ def markers_summary(path, label, source, work, top=5, method=None):
     drop = topmarkers.excluded(set(frame["feature"]), work)
     share = "pctGroup" if "pctGroup" in frame.columns else None
     tops, rows, scores, best = {}, [], {}, {}
+    across = _markers_across(path, eff)
+    tested = across["rows"] if across else None
+    scored, holds = {}, {}
     for g in groups:
         sub = frame[frame["group"] == g].sort_values(by, ascending=False, na_position="last")
         floor = 0.5 if by == "auroc" else 0.0
@@ -1545,18 +1597,29 @@ def markers_summary(path, label, source, work, top=5, method=None):
         tops[g] = [f for f, sc in zip(kept["feature"], kept[by]) if _num(sc) is not None and float(sc) > floor][:top]
         if by == "auroc" and len(kept):
             best[g] = _num(kept["auroc"].max(), 3)
+        seen = None
+        if across:
+            seen = tested.reindex([markers_key(g, f) for f in sub["feature"]]).set_axis(sub["feature"])
+            scored[g] = int(seen["scored"].max()) if seen["scored"].notna().any() else 0
+            lead = seen.loc[[f for f in kept["feature"]]]
+            holds[g] = [str(f) for f in lead.index[(lead["padj"] < headlines.ALPHA) & (lead["median"] > 0.5)]]
+            seen = [[_num(v, 4) for v in r] for r in seen[["higher", "scored", "median", "padj"]].to_numpy()]
         for rank, row in enumerate(sub.itertuples(index=False), start=1):
             scores[(g, row.feature)] = _num(getattr(row, by), 2)
             rows.append([g, rank, row.feature, _num(getattr(row, "auroc", None), 3), _num(row.score, 2),
                          _num(getattr(row, "logFC", None), 2),
                          _num(100 * float(getattr(row, "pctGroup", float("nan"))), 1),
-                         _num(100 * float(getattr(row, "pctDifference", float("nan"))), 1)])
+                         _num(100 * float(getattr(row, "pctDifference", float("nan"))), 1),
+                         *(seen[rank - 1] if seen else ())])
     words = _words(work)
     weak = [g for g in groups if best.get(g) is not None and best[g] < WEAK_AUROC]
     shared = shared_leader(tops)
     made = headlines.markers(tops, scores, len(groups), source, measure="AUROC" if by == "auroc" else "score",
                              hand=_hand(work), weak=weak, shared=shared, word=words.get("feature") or "marker",
-                             method={"wilcoxon": "Wilcoxon"}.get(str(method), "t-test"))
+                             method={"wilcoxon": "Wilcoxon"}.get(str(method), "t-test"),
+                             across={**{k: v for k, v in across.items() if k != "rows"}, "scored": scored,
+                                     "holds": {g: len(v) for g, v in holds.items()}} if across else None,
+                             sample_word=words.get("sample") or "image")
     columns = [{"key": "group", "label": "Group"}, {"key": "rank", "label": "Rank", "num": True},
                {"key": "marker", "label": "Marker"},
                {"key": "auroc", "label": "AUROC", "num": True},
@@ -1564,6 +1627,13 @@ def markers_summary(path, label, source, work, top=5, method=None):
                {"key": "fc", "label": "log fold change", "num": True},
                {"key": "pct", "label": "% of group", "num": True},
                {"key": "pctdiff", "label": "% difference", "num": True}]
+    if across:
+        many = headlines._replicate_word(across["unit"], words.get("sample") or "image")[1]  # noqa: SLF001
+        columns += [{"key": "higher", "label": f"{many.capitalize()} higher", "num": True},
+                    {"key": "scored", "label": f"{many.capitalize()} compared", "num": True},
+                    {"key": "median", "label": "Median AUROC", "num": True},
+                    {"key": "padj", "label": "Adjusted p", "num": True}]
+        made["contract"]["across"]["many"] = many
     columns, rows = _drop_constant(columns, rows, keep=3)
     out = {**made, "tops": tops, "column": source, "ranked_by": by, "table": {"columns": columns, "rows": rows},
            # The page's Top markers view applies the same rule as `tops`: never these (stains, control probes),
@@ -2224,6 +2294,14 @@ def compare_summary(path, label, work, eff=None):
     # (COMPUTATIONAL-R5-02).
     records = headlines.rank_compare(records, by_p=headlines.ranked_by(pairs))
     notes = headlines.abundance_notes(records, params, pairs) if pairs and not hand else []
+    kept = (pairs or {}).get("leading")
+    if kept:
+        # Every group has a value for every gene: only those that mark it are tested.
+        notes.append({"text": f"{kept['n']:,} of {kept['of']:,} are tested: a {noun[:-1]} with an AUROC of "
+                              f"{WEAK_AUROC:g} or more over all cells. Values tests the ones you name.", "kind": "caveat"})
+        who = headlines._replicate_word(params.get("replicateBy"), sample)[0]  # noqa: SLF001
+        notes.append({"text": f"Each value compares the group with the other cells of the same {who}: a {noun[:-1]} "
+                              "that rises in every cell does not show here.", "kind": "caveat"})
     kept = (pairs or {}).get("patterned")
     if kept:
         notes.append({"text": f"{kept['of'] - kept['n']:,} of {kept['of']:,} {resultpairs.noun(pairs, markers=noun)} are "
@@ -4089,7 +4167,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
             if fitted:
                 body["notes"] = list(body.get("notes") or []) + fitted
     elif tool_id == "markers":
-        body = markers_summary(path, label, source, work, method=kwargs.get("method"))
+        body = markers_summary(path, label, source, work, method=kwargs.get("method"), eff=eff)
     elif tool_id == "compare":
         described = bool((eff.get("display") or {}).get("described"))
         body = compare_described(path, eff, work) if described else compare_summary(path, label, work, eff)
@@ -4209,7 +4287,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     # Marker expression comparing two values runs Expression between ROIs' test.
     # Cell polarization's test across images, when the step made one.
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
-              or (tool_id in ("polarization", "boundary", "gradients", "svg") and (body.get("contract") or {}).get("p_read")
+              or (tool_id in ("polarization", "boundary", "gradients", "svg", "markers") and (body.get("contract") or {}).get("p_read")
                   and (body.get("contract") or {}).get("across"))) and not described
     body["unit"] = headlines.unit_line(unit, work, n_cells=body.get("n_cells"), tested=tested,
                                        groups=groups, per_group=per, hand=drawn)

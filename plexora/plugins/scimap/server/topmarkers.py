@@ -82,6 +82,18 @@ def pick(frame, n=3, work=None, order=None, logged=False) -> dict:
     return out
 
 
+def leaders(frame, work) -> dict:
+    """`{group: feature}`: each group's first marker in a ranking of SCIMAP Pro (`sc.rankFeatures`) by the rule of
+    Find markers: never a stain or a control probe, higher in the group, and in enough of its cells."""
+    by, floor = ("auroc", 0.5) if "auroc" in frame.columns and frame["auroc"].notna().any() else ("score", 0.0)
+    kept = frame[(frame[by].astype(float) > floor) & ~frame["feature"].astype(str).isin(
+        excluded(set(frame["feature"].astype(str)), work))]
+    if "pctGroup" in kept.columns:
+        kept = kept[kept["pctGroup"].fillna(0.0).astype(float) >= PREVALENCE]
+    first = kept.sort_values(by, ascending=False, kind="stable").drop_duplicates("group")
+    return {str(g): str(f) for g, f in zip(first["group"], first["feature"])}
+
+
 def note(found, n=3, word="markers") -> str | None:
     """What a group's list says when fewer than `n` features passed."""
     k = len(found or ())
