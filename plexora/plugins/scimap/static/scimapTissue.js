@@ -7,7 +7,7 @@
 // decoded here (the main viewer's worker pool, tileDecode.js), so OpenSeadragon never decodes a WebP itself.
 //
 // The cell mask is one more tiled image, of labels (RGBA = uint32), served at every level, as the main viewer
-// serves its mask, and four levels past full resolution, so an outline stays one screen pixel wide however far one
+// serves its mask, and four levels past full resolution, so an outline stays as thin however far one
 // zooms. Its tiles
 // are painted here from a lookup table of each cell's colour (the map's own colours, by mask label), as outlines or
 // filled; a new colour, a hidden group or a selection is a new table and a repaint of the tiles on screen.
@@ -204,7 +204,8 @@ window.ScimapTissue = (function () {
     // -- painting a mask tile from the cells' colours --------------------------------------------------------------
 
     /** Paint one label tile: each cell outlined (and filled) in its colour from `lut` (packed RGBA by mask label,
-     *  0 = not drawn). A pixel is on the outline when a neighbor in the tile holds another label. */
+     *  0 = not drawn). A pixel is on the outline when a neighbor in the tile holds another label. The outline is one
+     *  pixel of the page wide, two of a Retina screen's: one of those was a line too faint to tell the cells by. */
     function paintLabels(rendered, tile, lut, mode, fillAlpha, white) {
         const w = rendered.canvas.width, h = rendered.canvas.height;
         rendered.clearRect(0, 0, w, h);
@@ -218,6 +219,7 @@ window.ScimapTissue = (function () {
         const px = new Uint32Array(out.data.buffer);
         const fill = Math.max(0, Math.min(255, Math.round(fillAlpha * 255)));
         const filled = mode === "filled";
+        const wide = Math.max(1, Math.round((typeof window !== "undefined" && window.devicePixelRatio) || 1));
         const table = lut ? lut.table : null;
         const map = lut ? lut.map : null;
         const WHITE = 0xe6ffffff;
@@ -227,8 +229,11 @@ window.ScimapTissue = (function () {
                 if (!l) continue;
                 const c = !lut ? 0xffffffff : table ? (l < table.length ? table[l] : 0) : (map.get(l) || 0);
                 if (!(c >>> 24)) continue;
-                const edge = (x > 0 && labels[p - 1] !== l) || (x < w - 1 && labels[p + 1] !== l)
-                    || (y > 0 && labels[p - w] !== l) || (y < h - 1 && labels[p + w] !== l);
+                let edge = false;
+                for (let d = 1; d <= wide && !edge; d += 1) {
+                    edge = (x >= d && labels[p - d] !== l) || (x < w - d && labels[p + d] !== l)
+                        || (y >= d && labels[p - d * w] !== l) || (y < h - d && labels[p + d * w] !== l);
+                }
                 // The outline at the cell's own alpha: the map's Opacity, and a faded cell outside a selection.
                 if (edge) px[p] = white ? WHITE : ((c & 0x00ffffff) | ((c >>> 24) << 24)) >>> 0;
                 else if (filled) px[p] = ((c & 0x00ffffff) | (Math.round(((c >>> 24) / 255) * fill) << 24)) >>> 0;

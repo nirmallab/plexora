@@ -221,6 +221,24 @@ def test_the_cells_colours_by_mask_label_outline_and_fill_a_label_tile():
     assert got["centre"] == ((0xFF0000FF & 0x00FFFFFF) | (128 << 24)), "filled: the cell's colour at the fill's opacity"
 
 
+def test_an_outline_is_two_pixels_wide_on_a_retina_screen():
+    """One pixel of a screen with two or three to each of the page's was a line nobody could tell the cells by."""
+    got = node("""
+        let put = null;
+        const row = new Uint32Array([1, 1, 1, 1, 2, 2, 2, 2]);
+        const ctx = { canvas: { width: 8, height: 1 }, clearRect: () => {}, putImageData: (d) => { put = d; },
+            createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) };
+        const lut = { table: new Uint32Array([0, 0xFF0000FF, 0xFF00FF00]) };
+        const drawn = (dpr) => {
+            window.devicePixelRatio = dpr;
+            T.paintLabels(ctx, { _array: new Uint8Array(row.buffer) }, lut, "outlines", 0.5, false);
+            return Array.from(new Uint32Array(put.data.buffer)).map((c) => (c ? 1 : 0)).join("");
+        };
+        console.log(JSON.stringify([drawn(undefined), drawn(1), drawn(2), drawn(3)]));
+    """)
+    assert got == ["00011000", "00011000", "00111100", "01111110"]
+
+
 def test_the_overlay_spec_decides_the_mask_the_image_and_the_dots():
     got = node("""
         const seen = [];
