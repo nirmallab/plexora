@@ -575,7 +575,8 @@ TOOLS = {
         "summary": ("Corrects batch effects into a new representation, mixing measured before and after. "
                     "Marker values unchanged."),
         "fields": [_f("by", "Batch", "column", None, role="batches",
-                      help="The images by default, or a sample column such as batch, slide or patient."),
+                      help="What differs for technical reasons: a slide, run or staining day when there is one, else the "
+                           "images. Never the groups you will compare."),
                    _f("method", "Method", "segmented", "harmony",
                       choices=[["harmony", "Harmony"], ["combat", "ComBat"]],
                       help="Harmony adjusts the principal components. ComBat adjusts each marker's values in a "
@@ -589,7 +590,8 @@ TOOLS = {
                    _f("components", "Components", "number", 30, min=2, max=200, step=1, group="advanced",
                       short="pc", help="Principal components of the logged values, before and after."),
                    _f("theta", "Mixing strength", "number", 2.0, min=0.0, max=10.0, step=0.5, group="advanced",
-                      show_if={"method": "harmony"}, help="Higher mixes the batches harder (Harmony's diversity penalty)."),
+                      show_if={"method": "harmony"}, help="Higher mixes the batches harder, and pulls cell types together sooner. 0 is the "
+                                                       "gentlest (Harmony's diversity penalty)."),
                    _f("seed", "Seed", "seed", 0, group="advanced"),
                    _f("label", "Result name", "label", None)],
     },
@@ -3142,7 +3144,9 @@ def _batch(p, roles, work, document, label, image, said):
         kwargs = {"batch": by, "method": "combat", "layer": layer, "log": False, "label": label, "recompute": True}
         rep = f"{label}_pca"
         after += reduce(label, rep, f"{label}_scaled")
-    measured = {}
+    from plexora.plugins.scimap.server import install
+
+    measured, grouped = {}, install.supports("batch_groups")
     for when, key in (("before", uncorrected), ("after", rep)):
         name = f"{label}_{when}"
         metrics = {"batch": by, "useRep": key, "nNeighbors": BATCH_NEIGHBORS, "randomState": seed, "label": name,
@@ -3151,13 +3155,14 @@ def _batch(p, roles, work, document, label, image, said):
             metrics["groupBy"] = labels
         after.append({"key": "pp.batchMetrics", "label": name,
                       "writes": [f"uns:{name}", f"uns:{name}_params", f"obs:{name}_iLISI"]
+                      + ([f"uns:{name}_groups"] if grouped else [])
                       + ([f"obs:{name}_cLISI"] if labels else []),
                       "kwargs": metrics})
         measured[when] = name
     inputs = {"by": by, **({"labels": labels} if labels else {})}
     display = {"method": method, "batch": by, "n_batches": n, "rep": rep, "uncorrected": uncorrected,
                "metrics": measured, "labels": labels, "layer": layer or "X", "components": n_comps,
-               "markers": markers}
+               "markers": markers, "groups": grouped, "condition": slide_condition(document, work, roles)}
     return kwargs, before, after, inputs, display
 
 

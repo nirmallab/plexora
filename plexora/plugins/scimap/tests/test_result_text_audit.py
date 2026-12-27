@@ -419,7 +419,7 @@ def test_computational_15_heatmap_sentence_reads_the_log_layer_the_heatmap_draws
 def test_batch_headline_reads_plainly():
     rows = [{"metric": "iLISI", "before": 3.42, "after": 3.44}]
     made = headlines.batch(rows, 4, "imageid", {"data_mode": "imaging"}, method="harmony", rep="r")
-    assert headlines.text(made["headline"]).startswith("Image mixing barely changed: 3.42 → 3.44 (4 = fully mixed")
+    assert headlines.text(made["headline"]).startswith("Image mixing barely changed: 3.42 → 3.44 (of 4 images; iLISI)")
 
 
 def test_a_kind_next_to_itself_is_said_as_cells_next_to_each_other():

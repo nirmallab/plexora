@@ -4361,7 +4361,8 @@ def normalize_summary(eff, work):
 
 
 #: `pp.batchMetrics`' metrics in the order the table lists them, with their names in words.
-BATCH_METRICS = (("iLISI", "Batch mixing (iLISI)"), ("batchSilhouette", "Batch overlap (silhouette)"),
+BATCH_METRICS = (("batchMixing", "Mixing (1 is as if shuffled)"), ("ownLabel", "Neighbors of a cell's own type"),
+                 ("iLISI", "Batch mixing (iLISI)"), ("batchSilhouette", "Batch overlap (silhouette)"),
                  ("cLISI", "Cell-type purity (cLISI)"), ("labelSilhouette", "Cell-type separation (silhouette)"),
                  ("graphConnectivity", "Cell-type connectivity"))
 
@@ -4385,6 +4386,23 @@ def _metric_rows(path, key) -> dict:
                           "higher": bool(row.get("higherIsBetter")), "range": str(row.get("range") or ""),
                           "n": int(row.get("nCells") or 0)}
     return out
+
+
+def batch_design(path, work, by, condition) -> str | None:
+    """Whether a correction by `by` could tell it from `condition`: "same" when they are one column, "inside" when
+    every batch holds one value of it, "crossed" when a batch holds several. None when there is nothing to read."""
+    if not by or not condition:
+        return None
+    if by == condition:
+        return "same"
+    batches, held = image_values(path, work, by), image_values(path, work, condition)
+    sets = {}
+    for image, value in held.items():
+        if image in batches:
+            sets.setdefault(batches[image], set()).add(value)
+    if len(sets) < 2 or len(set().union(*sets.values())) < 2:
+        return None
+    return "inside" if all(len(v) == 1 for v in sets.values()) else "crossed"
 
 
 def batch_summary(path, label, work, eff) -> dict:
@@ -4414,8 +4432,17 @@ def batch_summary(path, label, work, eff) -> dict:
     body = {"method": display.get("method"), "batch": display.get("batch"), "n_batches": n,
             "rep": display.get("rep"), "uncorrected": display.get("uncorrected"), "labels": display.get("labels"),
             "metrics": rows, "table": table}
+    lost = None
+    if display.get("groups") and display.get("labels"):
+        from plexora.plugins.scimap.server import batchfigs
+
+        lost = batchfigs.lost(batchfigs.pairs(path, keys, "label"))
+    condition = display.get("condition")
+    design = batch_design(path, work, display.get("batch"), condition)
+    body.update({"lost": lost, "design": design, "condition": condition})
     body.update(headlines.batch(rows, n, display.get("batch"), work, method=display.get("method"),
-                                labels=display.get("labels"), rep=display.get("rep")))
+                                labels=display.get("labels"), rep=display.get("rep"), lost=lost, design=design,
+                                condition=condition))
     return body
 
 

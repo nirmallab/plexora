@@ -3040,6 +3040,8 @@ def composition(body, sample_word="image", column=None) -> dict:
 
 #: A change in a batch measure smaller than this share of its range reads as "barely changed".
 BATCH_STEP = 0.05
+#: Batches mixed this well, against shuffled ones, before any correction: there is little to correct.
+WELL_MIXED = 0.75
 #: Batch correction methods in words (`pp.integrate`'s method).
 BATCH_METHODS = {"harmony": "Harmony", "combat": "ComBat"}
 
@@ -3050,11 +3052,14 @@ def corrected_words(method) -> str:
     return f"the {name}-corrected values" if name else "the corrected values"
 
 
-def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
+def batch(rows, n, by, work, *, method=None, labels=None, rep=None, lost=None, design=None, condition=None) -> dict:
     """Batch correction: SCIMAP Pro's `pp.batchMetrics` before and after `pp.integrate`. Leads with how many
     batches each cell's neighbors draw from (iLISI), then whether cell types stayed apart (when labels were
     given), then what Clustering and UMAP can use; what iLISI is and the small-n caveat are notes. Describes the
-    batches read; never a test."""
+    batches read; never a test.
+
+    `lost`: the cell type that lost the most of its own neighborhood (batchfigs). `design`: whether `condition`
+    differs inside a batch (results.batch_design)."""
     sample = _words(work).get("sample") or "image"
     one, many = _replicate_word(by, sample)
     if many == one + "s" and one.endswith(("s", "x", "ch", "sh")):
@@ -3069,8 +3074,22 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
     # The headline says the measures (computed); what they mean and what they cannot say are notes under it.
     notes = []
     span = max(1.0, float(n) - 1.0)
-    mixing = pair("iLISI")
-    if mixing:
+    against, mixing = pair("batchMixing"), pair("iLISI")
+    if against:
+        # Against shuffled labels: "Image mixing rose: 31% → 57%", a scale that means the same for 4 or 400 images.
+        b, a = against
+        said = f"{100 * b:.0f}% → {100 * a:.0f}%"
+        what = f"{_capital(one)} mixing" if one.isalpha() else "Mixing"
+        if b >= WELL_MIXED:
+            strong = f"{_capital(many)} were already well mixed: {said}"
+        else:
+            strong = f"{what} {'rose' if a - b > BATCH_STEP else 'fell' if b - a > BATCH_STEP else 'barely changed'}: {said}"
+        rest = f" (100% = as if the {many} were shuffled)."
+        if b >= WELL_MIXED:
+            rest += " There is little to correct: the uncorrected values will do."
+        notes.append(f"Mixing compares each cell's nearest neighbors with the same cells after the {many} are shuffled"
+                     f"{' inside each cell type' if labels else ''}.")
+    elif mixing:
         b, a = mixing
         # "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)", not "Mixing barely changed (3.42 to 3.44) of 4 images".
         what = f"{_capital(one)} mixing" if one.isalpha() else "Mixing"
@@ -3080,15 +3099,27 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
             strong = f"{what} fell: {b:.2f} → {a:.2f}"
         else:
             strong = f"{what} barely changed: {b:.2f} → {a:.2f}"
-        rest = f" ({n} = fully mixed; iLISI)."
+        rest = f" (of {n} {many}; iLISI)."
         notes.append(f"Mixing (iLISI) is how many {many} each cell's neighbors come from.")
     else:
         overlap = pair("batchSilhouette")
         strong = (f"Batch overlap {overlap[0]:.2f} before, {overlap[1]:.2f} after" if overlap
                   else "No batch measure was stored")
         rest = " (silhouette; 1 is full overlap)." if overlap else "."
-    apart = pair("labelSilhouette")
-    if labels and apart:
+    apart, own = pair("labelSilhouette"), pair("ownLabel")
+    if labels and own:
+        b, a = own
+        said = f"{100 * b:.0f}% → {100 * a:.0f}% of a cell's neighbors are of its own type"
+        rest += f" Cell types {'moved closer together' if b - a > BATCH_STEP else 'stayed apart'}: {said}."
+        if lost:
+            was, now = lost["own"]
+            text = f"{feature_name(lost['name'])} lost the most of its own neighbors: {100 * was:.0f}% → {100 * now:.0f}%"
+            share = lost.get("beside_share") or (None, None)
+            if lost.get("beside") and share[1] is not None:
+                text += f", with {feature_name(lost['beside'])} beside it instead (" + (
+                    f"{100 * share[0]:.0f}% → " if share[0] is not None else "") + f"{100 * share[1]:.0f}%)"
+            notes.append(text + ". See By cell type.")
+    elif labels and apart:
         # The labels column is the step's own Cell labels field: the headline says the separation, not the key.
         b, a = apart
         if b - a > BATCH_STEP:
@@ -3100,8 +3131,18 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None) -> dict:
         notes.append("Choose Cell labels to check that cell types stay apart.")
     if rep:
         rest += f" Clustering and UMAP can use {corrected_words(method)}; the marker values are unchanged."
-    notes.append(f"With {n} {plural(n, one, many)}, this describes them, not a test. Where a condition differs "
-                 f"between {many}, the correction removes it too.")
+    given = f"With {n} {plural(n, one, many)}, this describes them, not a test."
+    if design == "same":
+        given += (f" {condition} is what you will compare: correcting it takes out the difference you are looking for. "
+                  "Choose the slide, the run or the day.")
+    elif design == "inside":
+        given += (f" Each {one} holds one {condition}, so the correction takes out differences in {condition} too: "
+                  "compare on the marker values.")
+    elif design == "crossed":
+        given += f" Some {many} hold more than one {condition}, which lets the correction tell the two apart."
+    else:
+        given += f" Where a condition differs between {many}, the correction removes it too."
+    notes.append(given)
     return {"headline": {"strong": strong, "rest": rest},
             "contract": {"effect": "iLISI", "p_read": False, "describes": True, "n": n},
             "notes": [{"text": t, "kind": "caveat"} for t in notes]}

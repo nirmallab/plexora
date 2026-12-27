@@ -244,7 +244,7 @@ def test_the_headline_reads_the_mixing_before_and_after_with_the_small_n_caveat(
     said = headlines.batch(ROWS, 4, "imageid", _work(), method="harmony", rep="integrate_harmony_imageid")
     text = headlines.text(said["headline"])
     # The measures and what Clustering and UMAP can use; the corrected values in words, never their key.
-    assert text == ("Image mixing rose: 1.31 → 3.02 (4 = fully mixed; iLISI). Clustering and UMAP can "
+    assert text == ("Image mixing rose: 1.31 → 3.02 (of 4 images; iLISI). Clustering and UMAP can "
                     "use the Harmony-corrected values; the marker values are unchanged.")
     # What iLISI is, the suggestion and the small-n caveat are folded under it.
     notes = [n["text"] for n in said["notes"]]
@@ -257,7 +257,7 @@ def test_the_headline_reads_the_mixing_before_and_after_with_the_small_n_caveat(
     assert "Clustering and UMAP can use the ComBat-corrected values" in headlines.text(combat["headline"])
     assert headlines.corrected_words(None) == "the corrected values"
     same = headlines.batch([{**ROWS[0], "after": 1.33}], 4, "slide", _work())
-    assert headlines.text(same["headline"]).startswith("Slide mixing barely changed: 1.31 → 1.33 (4 = fully mixed")
+    assert headlines.text(same["headline"]).startswith("Slide mixing barely changed: 1.31 → 1.33 (of 4 slides; iLISI)")
     lost = headlines.batch(ROWS + [{"metric": "labelSilhouette", "before": 0.7, "after": 0.5, "higher": True,
                                     "range": "0 to 1"}], 2, "batch", _work(), labels="celltype")
     assert "Cell types moved closer together (separation 0.70 to 0.50)" in headlines.text(lost["headline"])
@@ -296,7 +296,12 @@ def test_the_result_shows_scimap_pros_measures_side_by_side(tmp_path):
     assert said[-1]["kind"] == "hypothesis" and not reading.jargon_in(said)
 
 
-def test_the_step_opens_on_before_and_after_side_by_side_then_the_measures():
+def test_the_step_opens_on_before_and_after_side_by_side_then_the_measures(monkeypatch):
+    # The views per cell type and per batch need a newer SCIMAP Pro (test_batch_by_type.py).
+    monkeypatch.setattr(tools, "slide_condition", lambda *a, **k: None)
+    from plexora.plugins.scimap.server import install
+
+    monkeypatch.setattr(install, "supports", lambda feature: False)
     eff = tools.effective("batch", {}, _work(), _doc(), "c_b")
     c = views.context("batch", eff, _work())
     assert [v.id for v in views.offered("batch", c)] == ["before", "after", "table"]

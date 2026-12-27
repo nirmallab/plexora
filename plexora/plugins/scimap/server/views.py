@@ -206,6 +206,9 @@ class Ctx:
     against: str | None = None
     #: Find markers on counts: the share of a group's cells that carry a gene can be drawn against the others'.
     carried: bool = False
+    #: Batch correction: `{metrics: {before, after}, labels}` when SCIMAP Pro kept its measures per batch and per cell
+    #: type (batchfigs); None on 0.1.47 and before.
+    mixed: dict | None = None
     #: Its images are the pieces of tissue some of them hold (pieces.spatial_key), not the images.
     pieces: bool = False
     #: Cell composition's scale for cells per mm² (`{microns, bin}`), when every image has one (BIOLOGIST-10).
@@ -600,6 +603,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         # The components before and after the correction, each colored by the batch (or by a column chosen).
         c.reps = {"before": shown.get("uncorrected"), "after": shown.get("rep")}
         c.group = inputs.get("by") or image
+        c.mixed = {"metrics": shown.get("metrics") or {}, "labels": shown.get("labels")} if shown.get("groups") else None
     if tool_id == "mixed_model":
         # What it modelled (each label's share, or a spatial result's pairs), the patient column, and the feature
         # the images view opens on (the lowest p, as the headline leads).
@@ -1110,6 +1114,11 @@ def controls(c: Ctx) -> dict:
         # Cell aggregates By image: what a square holds.
         "patch_value": {"label": "Show", "section": "statistic", "type": "segment",
                         "choices": _seg(("share", "In a patch"), ("beyond", "Above chance"), ("patches", "Patches"))},
+        # Batch correction By cell type: did it mix, and is it still its own.
+        "kept_apart": {"label": "Show", "section": "statistic", "type": "segment",
+                       "choices": _seg(("own", "Kept apart"), ("mixing", "Mixing")),
+                       "note": "Kept apart: how many of a cell's nearest neighbors are of its own type. Mixing: how "
+                               "close they come to being from every {sample}."},
         "side": {"label": "Show", "section": "statistic", "type": "segment",
                  "choices": _seg(("hot", "Hot"), ("cold", "Cold"))},
         "group": {"label": "Group", "section": "data", "type": "one", "choices": [""] + c.groups,
@@ -3327,11 +3336,29 @@ def _batch_view(when, name, hint):
                 when=lambda c: bool((c.reps or {}).get(when)))
 
 
+def _batches_said(c, one=False) -> str:
+    """The batches in words: "images" for the image column, "slides" for a `slide` column."""
+    from plexora.plugins.scimap.server import headlines, lexicon
+
+    return headlines._replicate_word(c.group if c.group != c.image else None,  # noqa: SLF001
+                                     lexicon.words(c.mode)["sample"])[0 if one else 1]
+
+
 # Batch correction opens on the components before and after side by side, colored alike, with SCIMAP Pro's
 # measures before and after in the table under them (owner, 2026-12-07; it opened on the table, After beside it).
 CATALOGUE["batch"] = (
     _batch_view("before", "Before", "The cells on their first two components before the correction"),
     _batch_view("after", "After", "The cells on their first two corrected components"),
+    View("types", "By cell type", "Whether each cell type mixed, and whether it stayed apart from the others", "dots", None,
+         lambda c, o: dict(draw="batch_types", measure=o.get("kept_apart")),
+         lambda c, o: "Did cell types stay apart?" if o.get("kept_apart") == "own" else
+         f"Did the {_batches_said(c)} mix inside each cell type?",
+         controls=("kept_apart",), quick=("kept_apart",), defaults={"kept_apart": "own"}, kind="lines",
+         when=lambda c: bool(c.mixed and c.mixed["labels"])),
+    View("batches", "By batch", "How well each batch mixed with the others", "dots", None,
+         lambda c, o: dict(draw="batch_batches", measure="mixing"),
+         lambda c, o: f"Did each {_batches_said(c, one=True)} mix with the others?", kind="lines",
+         when=lambda c: bool(c.mixed)),
     View("table", "Before and after", "Each measure before and after the correction, side by side", "table", None,
          kind="table"),
 )
@@ -3980,6 +4007,8 @@ _KEYS = {"images", "image", "groups", "from", "to", "target", "markers", "marker
          "side",
          # Cell aggregates By image: the share in a patch, that above chance, or the patches.
          "patch_value",
+         # Batch correction By cell type: mixing, or its own kind.
+         "kept_apart",
          # Cell composition's split: the value shown against the reference.
          "region",
          # What the images stand by (samplefigs).

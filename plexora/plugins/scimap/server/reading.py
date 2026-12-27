@@ -646,27 +646,37 @@ def _graph(tool_id, view_id, body, opts, entry, mode):
 
 def _batch(tool_id, view_id, body, opts, entry, mode):
     """Batch correction: the mixing before and after, from SCIMAP Pro's tables, and cell types when labelled."""
+    from plexora.plugins.scimap.server import headlines
+
     w = _words(mode)
     rows = {r.get("metric"): r for r in body.get("metrics") or ()}
     facts = []
-    mixing = rows.get("iLISI") or {}
+    mixing, against, own = (rows.get(k) or {} for k in ("iLISI", "batchMixing", "ownLabel"))
+    if against.get("before") is not None and against.get("after") is not None:
+        many = headlines._replicate_word(body.get("batch"), w["sample"])[1]  # noqa: SLF001
+        facts.append(_fact(f"The {many} mixed {100 * against['before']:.0f}% as well as shuffled {many} would before the "
+                           f"correction, and {100 * against['after']:.0f}% after.", tip="batchMixing, pp.batchMetrics."))
+        mixing = {}
     if mixing.get("before") is not None and mixing.get("after") is not None:
-        from plexora.plugins.scimap.server import headlines
-
         # The batches in the headline's word ("images" for the image column), not "batches" beside "of 4 images".
         many = headlines._replicate_word(body.get("batch"), w["sample"])[1]  # noqa: SLF001
         facts.append(_fact(f"Each {w['unit']}'s neighbors came from {mixing['before']:.2f} {many} before the "
                            f"correction and {mixing['after']:.2f} after, of {_int(body.get('n_batches') or 0)}.",
                            tip="iLISI, pp.batchMetrics."))
-    apart = rows.get("labelSilhouette") or {}
+    apart = {} if own.get("before") is not None else rows.get("labelSilhouette") or {}
+    if own.get("before") is not None and own.get("after") is not None:
+        facts.append(_fact(f"{100 * own['before']:.0f}% of a {w['unit']}'s neighbors were of its own type before, and "
+                           f"{100 * own['after']:.0f}% after.", tip="ownLabel, pp.batchMetrics."))
+        lost = body.get("lost") or {}
+        if lost.get("own"):
+            facts.append(_fact(f"{headlines.feature_name(lost['name'])} lost the most: {100 * lost['own'][0]:.0f}% to "
+                               f"{100 * lost['own'][1]:.0f}%."))
     if apart.get("before") is not None and apart.get("after") is not None:
         facts.append(_fact(f"Cell types were {apart['before']:.2f} apart before and "
                            f"{apart['after']:.2f} after (1 is fully apart).",
                            tip=f"Label silhouette of {body.get('labels')}." if body.get("labels") else "Label silhouette."))
     if body.get("rep"):
-        from plexora.plugins.scimap.server.headlines import corrected_words
-
-        facts.append(_fact(f"Clustering and UMAP can use {corrected_words(body.get('method'))}; the marker values "
+        facts.append(_fact(f"Clustering and UMAP can use {headlines.corrected_words(body.get('method'))}; the marker values "
                            "are unchanged."))
     could = _could(f"{w['sample'].capitalize()}s that still sit apart may differ by biology; a condition that "
                    "differs between batches is removed with them.")

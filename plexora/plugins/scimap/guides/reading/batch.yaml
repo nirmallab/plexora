@@ -27,6 +27,31 @@ views:
     cannot_conclude: That the biology survived, without cell labels.
     mistakes: Testing differences on corrected values; tests read the marker values.
     next: Clustering or UMAP on the corrected input.
+  types:
+    question: Does each cell type still sit with its own kind?
+    patterns:
+    - see: The two dots of a type are close together.
+      may_mean: The correction left the type where it was.
+    - see: A type's After dot is far to the left, in red.
+      may_mean: The correction pulled it into the type named beside it.
+      or: The two types were hard to tell apart before as well.
+    - see: On Mixing, a type stays far from 100%.
+      may_mean: That type differs between the {sample}s by biology.
+      or: A batch effect the method did not remove.
+    cannot_conclude: Whether a type that moved was merged wrongly, without its markers.
+    mistakes: Raising Mixing strength for a higher mixing alone; read what each type lost.
+    next: A lower Mixing strength, or the uncorrected values, when a type you need was merged.
+  batches:
+    question: Which {sample}s still sit apart?
+    patterns:
+    - see: Every row moves right by about the same amount.
+      may_mean: One technical difference ran through all of them.
+    - see: One row stays far to the left.
+      may_mean: That {sample} differs by biology, or failed.
+      or: It holds few {units}.
+    cannot_conclude: Whether what was removed was technical.
+    mistakes: Expecting 100%; people differ too.
+    next: By cell type.
   table:
     question: How much did the mixing change, and did cell types stay apart?
     patterns:
