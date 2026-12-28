@@ -199,6 +199,12 @@ def gmm(dataset, payload):
         packet_gmm['gate'] = gate
     packet_gmm['gmm_1'] = _curve(midpoints, background)
     packet_gmm['gmm_2'] = _curve(midpoints, positive)
+    # Where the values are, for the decision ledger: how far a gate was moved
+    # is told in percent of the cells, and they are only in hand here.
+    # `model.gmm_for` takes it off again.
+    from plexora import decisions
+
+    packet_gmm['sketch'] = decisions.sketch(column_data_filtered)
     return packet_gmm
 
 

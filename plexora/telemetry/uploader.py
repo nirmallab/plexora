@@ -51,6 +51,7 @@ from plexora.telemetry import batch, config, identity, redact, schema
 
 REGISTER_PATH = "/v1/telemetry/register"
 EVENTS_PATH = "/v1/telemetry/events"
+CONFIG_PATH = "/v1/telemetry/config"
 
 CONNECT_TIMEOUT = 5.0
 READ_TIMEOUT = 5.0
@@ -114,7 +115,28 @@ def wake():
     _wake.set()
 
 
+def ask_config(telemetry) -> bool:
+    """Ask the service what applies here, once, before anything is sent: a
+    GET with no id and no body. Its answer says whether this country needs
+    the level chosen, which decides what the notice in the page asks."""
+    queue = telemetry.queue
+    base = config.endpoint()
+    if queue is None or not base:
+        return False
+    if "consent_required" in (queue.get_state("server", {}) or {}):
+        return True
+    status, answer, _headers = _post(base + CONFIG_PATH, None)
+    if status != 200 or not isinstance(answer, dict):
+        return False
+    _apply_config(queue, answer.get("config"), telemetry)
+    return True
+
+
 def _run(telemetry):
+    try:
+        ask_config(telemetry)
+    except Exception:
+        config.debug("the service's config could not be read")
     wait = FIRST_ATTEMPT_SECONDS
     while not _stopping.is_set():
         if _wake.wait(wait):
@@ -125,6 +147,9 @@ def _run(telemetry):
             # `recheck` turns a server pause that has run out back on.
             if telemetry.enabled or telemetry.recheck():
                 upload_once(telemetry)
+            from plexora.telemetry import link
+
+            link.sync(telemetry)
         except Exception:
             config.debug("upload attempt raised")
         wait = interval(telemetry)
@@ -165,7 +190,7 @@ def _quiet_upload(telemetry):
 def effective_mode(telemetry, queue) -> str:
     if telemetry.enabled:
         return telemetry.mode
-    return config.resolve(server=queue.get_state("server", {})).mode
+    return config.resolve(server=telemetry.server_state(queue)).mode
 
 
 def upload_once(telemetry, *, include_open=False, force=False) -> str:
@@ -327,6 +352,10 @@ def _apply_config(queue, config_block, telemetry):
     clean = {}
     if config_block.get("level_max") in schema.MODES:
         clean["level_max"] = config_block["level_max"]
+    # Whether this country asks for the level to be chosen, as the service sees
+    # it. Absent from an older service, which reads as yes (config.py).
+    if isinstance(config_block.get("consent_required"), bool):
+        clean["consent_required"] = config_block["consent_required"]
     for key in ("upload_interval_s", "sample", "disabled_until"):
         value = config_block.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -435,8 +464,11 @@ def _user_agent():
 
 
 def _post(url, body, *, token=None, gzip=False):
-    """`(status or None, parsed JSON or None, lower-cased headers)`."""
-    headers = {"Content-Type": "application/json", "User-Agent": _user_agent()}
+    """`(status or None, parsed JSON or None, lower-cased headers)`. A GET
+    when `body` is None."""
+    headers = {"User-Agent": _user_agent()}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
     if gzip:
         headers["Content-Encoding"] = "gzip"
     if token:
@@ -444,7 +476,7 @@ def _post(url, body, *, token=None, gzip=False):
     if os.environ.get("PLEXORA_BACKEND") == "browser":
         return _post_urllib(url, body, headers)
     try:
-        response = _pool(url).request("POST", url, body=body, headers=headers,
+        response = _pool(url).request("GET" if body is None else "POST", url, body=body, headers=headers,
                                       redirect=False, preload_content=True)
     except Exception as exc:  # offline is the normal case, not an error
         config.debug(f"POST failed: {type(exc).__name__}")
@@ -465,7 +497,8 @@ def _post_urllib(url, body, headers):
     page may not set). The same three values, the same timeouts."""
     import urllib.error
 
-    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    request = urllib.request.Request(url, data=body, headers=headers,
+                                     method="GET" if body is None else "POST")
     try:
         with urllib.request.urlopen(request, timeout=CONNECT_TIMEOUT + READ_TIMEOUT) as response:
             status, data, raw_headers = response.status, response.read(65536), response.headers

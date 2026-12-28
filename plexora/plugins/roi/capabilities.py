@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from plexora import telemetry
 from plexora.agent.errors import AgentError
 from plexora.agent.limits import MAX_IDS, MAX_VERTICES
 from plexora.agent.receipts import make_receipt
@@ -163,6 +164,8 @@ def create_roi(call, inp):
         base_revision=inp.base_revision, method=inp.method,
         extent=inp.extent.to_extent() if inp.extent else None,
         solid=solid)
+    telemetry.use("roi.region.create", {"sam": "magic", "freehand": "brush"}.get(
+        inp.method, inp.method) if inp.method else None)
     receipt = make_receipt(call, changed=True, before=None, after=roi,
                            revision_before=before_rev, revision_after=after_rev,
                            persistent_state=STATE,
@@ -201,6 +204,7 @@ def update_roi(call, inp):
         visible=inp.visible, locked=inp.locked, base_revision=inp.base_revision,
         method=inp.method, extent=inp.extent.to_extent() if inp.extent else None,
         solid=inp.solid.to_solid() if inp.solid else None, flatten=inp.flatten)
+    telemetry.use("roi.region.edit")
     undo = {"project": inp.project, "roi_id": inp.roi_id, "name": before["name"],
             "notes": before["notes"], "category": before["category"],
             "visible": before["visible"], "locked": before["locked"],
@@ -241,6 +245,7 @@ def delete_roi(call, inp):
     ds = call.session.image_data(inp.project)
     before_rev, after_rev, deleted = _guarded(
         _service().delete_roi, ds, inp.roi_id, base_revision=inp.base_revision)
+    telemetry.use("roi.region.delete")
     receipt = make_receipt(call, changed=True, before=deleted, after=None,
                            revision_before=before_rev, revision_after=after_rev,
                            persistent_state=STATE, reversible=False,

@@ -22,6 +22,8 @@ import {
   Meter,
   stateFor,
 } from './budget';
+import { clearFacts, factStatements } from './facts';
+import { replaySlice } from './replay';
 import { archiveSweepSlice, purgeBatchesSlice, purgeRollupsSlice, reconcileSlice } from './retention';
 import { clearStatements, foldStatements, LAST, sliceEnd } from './rollup';
 
@@ -61,6 +63,8 @@ export interface StepOutcome {
 
 /** Step name → order. Only these rows are scheduled; log-only rows use ≥ 1000. */
 export const STEP_ORDER: Record<string, number> = {
+  replay: 2,
+  facts: 5,
   fold: 10,
   export: 20,
   verify: 30,
@@ -74,11 +78,16 @@ export const STEP_ORDER: Record<string, number> = {
 };
 
 /** Steps that must not start before another step of the same day finished. */
-const DEPENDS_ON: Record<string, string> = { verify: 'export', monthly_verify: 'monthly_export' };
+const DEPENDS_ON: Record<string, string> = { fold: 'facts', facts: 'replay', verify: 'export', monthly_verify: 'monthly_export' };
+
+/** The steps of a day that is folded again (replay.ts). */
+const REPLAY_STEPS = ['replay', 'facts', 'fold'];
 
 type Runner = (ctx: StepContext) => Promise<StepOutcome>;
 
 const RUNNERS: Record<string, Runner> = {
+  replay: replaySlice,
+  facts: factsSlice,
   fold: foldSlice,
   export: exportDaySlice,
   verify: (ctx) => verifyArchive(ctx, dailyKey(ctx.row.day), 'export'),
@@ -95,12 +104,34 @@ const RUNNERS: Record<string, Runner> = {
 // Steps that live here
 // ---------------------------------------------------------------------------
 
+/** One facts slice; the first also clears the day's facts, atomically with it. */
+async function factsSlice(ctx: StepContext): Promise<StepOutcome> {
+  const lo = ctx.row.state === 'pending' ? '' : ctx.row.cursor ?? '';
+  const hi = await sliceEnd(ctx.meter, ctx.row.day, lo, knob(ctx.env, 'FOLD_SLICE_BATCHES'));
+  const statements = lo === '' ? clearFacts(ctx.meter, ctx.row.day) : [];
+  statements.push(...factStatements(ctx.meter, ctx.row.day, lo, hi));
+  return { state: hi === LAST ? 'done' : 'running', cursor: hi === LAST ? null : hi, statements };
+}
+
 /** One fold slice; the first also clears the day's rollups, atomically with it. */
 async function foldSlice(ctx: StepContext): Promise<StepOutcome> {
   const lo = ctx.row.state === 'pending' ? '' : ctx.row.cursor ?? '';
   const hi = await sliceEnd(ctx.meter, ctx.row.day, lo, knob(ctx.env, 'FOLD_SLICE_BATCHES'));
   const statements = lo === '' ? clearStatements(ctx.meter, ctx.row.day) : [];
   statements.push(...foldStatements(ctx.meter, ctx.row.day, lo, hi));
+  // A replayed day is finished here: its raw rows may be purged again.
+  // Not without the facts step, whose install-days this fold joins: a day that
+  // was already under way when that step was introduced must come round again.
+  if (hi === LAST) {
+    statements.push(
+      ctx.meter
+        .prepare(
+          `DELETE FROM replay_queue WHERE day = ?1
+             AND EXISTS (SELECT 1 FROM maintenance_log WHERE day = ?1 AND step = 'facts' AND state = 'done')`,
+        )
+        .bind(ctx.row.day),
+    );
+  }
   return { state: hi === LAST ? 'done' : 'running', cursor: hi === LAST ? null : hi, statements };
 }
 
@@ -147,7 +178,7 @@ export async function enqueue(meter: Meter, env: Env, today: string): Promise<bo
   );
   if (existing) return false;
 
-  const steps = ['fold', 'export', 'verify', 'purge_batches', 'purge_rollups', 'archive_sweep', 'finalize'];
+  const steps = ['facts', 'fold', 'export', 'verify', 'purge_batches', 'purge_rollups', 'archive_sweep', 'finalize'];
   if (new Date(`${today}T00:00:00Z`).getUTCDay() === 0) steps.push('r2_reconcile');
   // On the 1st, D-1 is the last day of the previous month: its monthly archive.
   if (today.endsWith('-01')) steps.push('monthly_export', 'monthly_verify');
@@ -159,7 +190,7 @@ export async function enqueue(meter: Meter, env: Env, today: string): Promise<bo
       meter
         .prepare(
           `UPDATE maintenance_log SET state = 'pending', cursor = NULL, attempts = 0
-           WHERE day = ?1 AND step IN ('fold', 'export', 'verify') AND state = 'done'
+           WHERE day = ?1 AND step IN ('facts', 'fold', 'export', 'verify') AND state = 'done'
              AND (SELECT MAX(received) FROM batches WHERE day = ?1) >
                  (SELECT finished FROM maintenance_log WHERE day = ?1 AND step = 'fold')`,
         )
@@ -168,6 +199,41 @@ export async function enqueue(meter: Meter, env: Env, today: string): Promise<bo
   }
   await meter.batch(statements);
   return true;
+}
+
+/**
+ * The oldest day waiting to be folded again, its three steps ready to run. A
+ * day whose steps finished before it was queued starts over; one in the middle
+ * of its replay goes on. Runs only when nothing else is due, so a backlog never
+ * delays a night's own work.
+ */
+async function replayRows(meter: Meter, budget: BudgetState): Promise<StepRow[]> {
+  if (!cronAllows(budget, 'replay')) return [];
+  const queued = await meter.first<{ day: string }>(meter.prepare('SELECT day FROM replay_queue ORDER BY day LIMIT 1'));
+  if (!queued) return [];
+  const read = () =>
+    meter.all<StepRow>(
+      meter
+        .prepare(
+          `SELECT day, step, step_order, state, cursor, attempts, started, finished FROM maintenance_log
+           WHERE day = ?1 AND step IN ('replay', 'facts', 'fold') ORDER BY step_order`,
+        )
+        .bind(queued.day),
+    );
+  let rows = await read();
+  if (!rows.some((row) => row.state === 'pending' || row.state === 'running')) {
+    await meter.batch([
+      ...REPLAY_STEPS.map((step) => insertStep(meter, queued.day, step)),
+      meter
+        .prepare(
+          `UPDATE maintenance_log SET state = 'pending', cursor = NULL, attempts = 0, error = NULL
+           WHERE day = ?1 AND step IN ('replay', 'facts', 'fold')`,
+        )
+        .bind(queued.day),
+    ]);
+    rows = await read();
+  }
+  return rows;
 }
 
 const FINISHED = new Set(['done', 'skipped']);
@@ -244,7 +310,9 @@ export async function tick(env: Env, now = nowSeconds(), only?: string): Promise
         )
         .bind(addDays(today, -knob(env, 'MAINTENANCE_LOOKBACK_DAYS'))),
     );
-    const row = pickStep(rows, budget, only);
+    const row =
+      pickStep(rows, budget, only) ??
+      (only === undefined || REPLAY_STEPS.includes(only) ? pickStep(await replayRows(meter, budget), budget) : null);
     if (row) {
       result.step = row.step;
       result.day = row.day;

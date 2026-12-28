@@ -150,6 +150,7 @@ class FigureDocumentState {
             && this._undo.length > 0 && this._undo[this._undo.length - 1] === this._lastMergeEntry
             && Date.now() - (this._lastMergeAt || 0) < FigureDocumentState.MERGE_MS;
         if (!merged) {
+            window.PlexoraTelemetry?.use("figure.panel.edit");
             this._undo.push(before);
             if (this._undo.length > FigureDocumentState.HISTORY_LIMIT) this._undo.shift();
             this._lastMergeEntry = before;
@@ -185,6 +186,7 @@ class FigureDocumentState {
     undo() {
         this._lastMergeKey = null;
         if (!this._undo.length) return Promise.resolve(false);
+        window.PlexoraTelemetry?.friction("figure.panel.edit", "undo");
         const target = this._undo.pop();
         const pushed = this._snapshot();
         this._redo.push(pushed);
@@ -198,6 +200,7 @@ class FigureDocumentState {
     redo() {
         this._lastMergeKey = null;
         if (!this._redo.length) return Promise.resolve(false);
+        window.PlexoraTelemetry?.friction("figure.panel.edit", "redo");
         const target = this._redo.pop();
         const pushed = this._snapshot();
         this._undo.push(pushed);

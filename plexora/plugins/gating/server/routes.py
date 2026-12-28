@@ -1,14 +1,18 @@
 import json
+import time
 
 from flask import Blueprint, Response, abort, jsonify, make_response, request
 import polars as pl
 
 from plexora import api
+from plexora.plugins.gating.server import kept as ledger
 from plexora.plugins.gating.server import model as gating_model
 # Imported for its side effect as much as anything: importing it registers this
 # plugin's table operations, which the routes below name.
 from plexora.plugins.gating.server import tableops  # noqa: F401
 from plexora.plugins.gating.server.model import PLUGIN_NAME
+from plexora.plugins.gating.usage import STATUS_HOW
+from plexora.telemetry import telemetry
 
 # template_folder/static_folder make this plugin self-contained: Flask's
 # DispatchingJinjaLoader already searches every blueprint's template folder, and
@@ -88,6 +92,9 @@ def get_gating_gmm():
     channel = post_data['channel']
     datasource = post_data['datasource']
     selection_ids = post_data['selection_ids']
+    # The Auto button's request, as against the old list's drawing the curves.
+    auto = post_data.get('auto') is True
+    started = time.monotonic()
     # On the website a marker's fit (a second or several over every cell) is
     # made by a helper Python while this request is asked again (api.page_fits).
     try:
@@ -95,6 +102,14 @@ def get_gating_gmm():
             resp = gating_model.get_gating_gmm(channel, datasource, selection_ids)
     except api.AskAgain as exc:
         return api.ask_again(exc)
+    except Exception:
+        if auto:
+            telemetry.run("gating.auto.run", "failed", time.monotonic() - started, driver="ui")
+        raise
+    if auto:
+        telemetry.run("gating.auto.run", "ok", time.monotonic() - started, driver="ui",
+                      same=(datasource, channel))
+        ledger.auto_suggested(api.project_data(datasource), channel, resp)
     return api.json_response(resp)
 
 
@@ -127,7 +142,9 @@ def download_gating_csv():
     filter = json.loads(request.form['filter'])
     channels = json.loads(request.form['channels'])
 
-    csv = gating_model.download_gates(datasource, filter, channels)
+    with telemetry.running("gating.gates.export", driver="ui", format="csv"):
+        csv = gating_model.download_gates(datasource, filter, channels)
+    ledger.used(datasource)
     return Response(
         csv.write_csv(),
         mimetype="text/csv",
@@ -217,6 +234,8 @@ def save_gating_list():
     from plexora.plugins.gating.server import propagate
 
     propagate.note_saved(datasource, before, after)
+    # `uploaded`: the markers of a gates file the panel has just loaded.
+    ledger.saved(datasource, before, after, uploaded=post_data.get('uploaded') or ())
 
     # Other tabs on the project and the Analyze notebook hear a slider save as
     # they hear an agent's: they reload the stored gates. The writing tab knows
@@ -243,6 +262,7 @@ def clear_gates():
     except KeyError as exc:
         return api.json_response({"error": str(exc).strip("'\"")}), 400
     if cleared:
+        ledger.cleared(datasource, cleared)
         api.notify_viewers(datasource, PLUGIN_NAME, "gating.cleared",
                            {"markers": cleared, "origin": post_data.get('origin')})
         # Cleared by hand: this image's own answer, never filled by propagation.
@@ -348,6 +368,9 @@ def set_gate_status():
     current = (row["gate_start"], row["gate_end"]) if row else None
     before, after = provenance.set_status(datasource, marker, status, principal="viewer",
                                           current=current, note=post_data.get('note'))
+    if before != after:
+        telemetry.use("gating.gate.status", STATUS_HOW.get(status, "other"), driver="ui")
+        ledger.status_set(datasource, marker, status, current)
     return api.json_response({"marker": marker, "status": after, "previous": before})
 
 
@@ -367,6 +390,7 @@ def mark_failed_stain():
         abort(400)
     if not post_data.get('failed', True):
         before = provenance.forget(datasource, marker)
+        telemetry.use("gating.gate.status", "other", driver="ui")
         return api.json_response({"marker": marker, "failed": False,
                                   "previous": (before or {}).get("method")})
     row = next((r for r in gating_model.get_saved_gating_list(datasource) or []
@@ -375,6 +399,8 @@ def mark_failed_stain():
         return api.json_response({"error": f"{marker} has no saved gate"}), 400
     before, _ = provenance.mark_failed(datasource, marker, row["gate_start"], row["gate_end"],
                                        principal="viewer")
+    telemetry.use("gating.gate.status", "exclude", driver="ui")
+    ledger.failed(datasource, marker)
     return api.json_response({"marker": marker, "failed": True,
                               "previous": (before or {}).get("method")})
 
@@ -403,6 +429,7 @@ def agent_session_control(session_id):
             current = (row["gate_start"], row["gate_end"]) if row else None
             provenance.set_status(datasource, marker, "locked", principal="viewer",
                                   current=current, note="taken over from an agent session")
+            telemetry.use("gating.gate.status", "lock", driver="ui")
             locked.append(marker)
         return {"locked_markers": locked}
 
@@ -507,10 +534,14 @@ def save_gates_to_anndata():
     # layers (or obsm), one marker batch per request, their records in uns.
     from plexora.plugins.gating.server.classifier import source_write
 
-    result = source_write.save_all(dataset, payload)
+    with telemetry.running("gating.gates.export", driver="ui", format="h5ad") as op:
+        result = source_write.save_all(dataset, payload)
+        if not result.get("ok"):
+            op.outcome = "refused"
     if not result.get("ok"):
         return jsonify(success=False, error=result.get("message", "")), 400
 
+    ledger.used(datasource)
     return jsonify(success=True, **{k: v for k, v in result.items() if k != "ok"})
 
 
@@ -643,15 +674,18 @@ def _classifier_ds(datasource):
         abort(404)
 
 
-def _classifier_answer(work, datasource, marker=None, notify=True):
+def _classifier_answer(work, datasource, marker=None, notify=True, counts=None):
     """Run `work()`; a refusal is a 400 with the panel's message. A change is
-    told to the project's other tabs."""
+    told to the project's other tabs. `counts`: the feature this is, when it
+    is a person's own step."""
     from plexora.plugins.gating.server.classifier import ClassifierRefused
 
     try:
         result = work()
     except ClassifierRefused as exc:
         return api.json_response({"ok": False, "error": {"message": str(exc)}}), 400
+    if counts:
+        telemetry.use(counts, driver="ui")
     if notify:
         api.notify_viewers(datasource, PLUGIN_NAME, "classifier.changed", {"marker": marker})
     return api.json_response({"ok": True, **(result or {})})
@@ -701,7 +735,7 @@ def classifier_review():
         abort(400)
     return _classifier_answer(
         lambda: panel.review_cells(ds, request.args.get('marker'), count), ds.name,
-        notify=False)
+        notify=False, counts="gating.classifier.review")
 
 
 @gating_bp.route('/classifier/annotate', methods=['POST'])
@@ -714,7 +748,7 @@ def classifier_annotate():
     return _classifier_answer(
         lambda: panel.annotate(ds, marker, body.get('cell_id'), body.get('label'),
                                toggle=body.get('toggle', True) is not False),
-        ds.name, marker)
+        ds.name, marker, counts="gating.classifier.annotate")
 
 
 @gating_bp.route('/classifier/examples/clear', methods=['POST'])
@@ -768,7 +802,7 @@ def classifier_revert():
     discard = body.get('discard') is True
     return _classifier_answer(
         lambda: (panel.marker_of(ds, marker), runs.revert(ds, marker, discard=discard))[1],
-        ds.name, marker)
+        ds.name, marker, counts="gating.classifier.revert")
 
 
 @gating_bp.route('/classifier/adopt', methods=['POST'])
@@ -781,7 +815,7 @@ def classifier_adopt():
     marker = body.get('marker')
     return _classifier_answer(
         lambda: (panel.marker_of(ds, marker), runs.adopt_session(ds, marker))[1],
-        ds.name, marker)
+        ds.name, marker, counts="gating.classifier.adopt")
 
 
 @gating_bp.route('/classifier/discard', methods=['POST'])
@@ -795,7 +829,7 @@ def classifier_discard():
     marker = body.get('marker')
     return _classifier_answer(
         lambda: (panel.marker_of(ds, marker), runs.drop_session_run(ds, marker))[1],
-        ds.name, marker)
+        ds.name, marker, counts="gating.classifier.discard")
 
 
 @gating_bp.route('/classifier/reset', methods=['POST'])
@@ -804,7 +838,7 @@ def classifier_reset():
 
     body = _body()
     ds = _classifier_ds(body.get('datasource'))
-    return _classifier_answer(lambda: runs.reset(ds), ds.name)
+    return _classifier_answer(lambda: runs.reset(ds), ds.name, counts="gating.classifier.revert")
 
 
 @gating_bp.route('/classifier/calls', methods=['GET'])
@@ -912,6 +946,7 @@ def classifier_export_csv(kind):
     if not markers:
         return api.json_response({"ok": False, "error": {
             "message": "No marker has a classifier run to download"}}), 409
+    telemetry.use("gating.classifier.export", driver="ui")
     return _download(chunks, f"{store.safe_name(ds.name)}_classifier_{kind}.csv", 'text/csv')
 
 
@@ -921,6 +956,7 @@ def classifier_export_annotations():
 
     ds = _classifier_ds(request.args.get('datasource'))
     text = json.dumps(export.annotations_document(ds), indent=1)
+    telemetry.use("gating.classifier.export", driver="ui")
     return _download([text], f"{store.safe_name(ds.name)}_classifier_annotations.json",
                      'application/json')
 

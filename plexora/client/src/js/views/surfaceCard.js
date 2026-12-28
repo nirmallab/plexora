@@ -201,7 +201,10 @@ window.PlexoraSurfaceCard = (function () {
         };
         action("fa-cube", "Show in 3-D", "Switch the view to 3-D", () => {
             const vs = window.__plexora?.viewState;
-            if (vs?.enabled?.() && !vs.isVolume()) vs.set({ mode: "volume" });
+            if (vs?.enabled?.() && !vs.isVolume()) {
+                window.PlexoraTelemetry?.use("view.volume.open");
+                vs.set({ mode: "volume" });
+            }
         });
         action("fa-table-list", "Objects", "Every object of this surface, measured", () => {
             window.PlexoraSurfaceObjects?.open(layer.id);
@@ -253,6 +256,7 @@ window.PlexoraSurfaceCard = (function () {
                     try {
                         await service()?.retry(layer.id);
                     } catch (error) {
+                        window.PlexoraErrors?.report(error, { component: "viewer", action: "load" });
                         window.PlexoraToast?.show?.({ title: error.message, tone: "warning" });
                     }
                     retry.disabled = false;

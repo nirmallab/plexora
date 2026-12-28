@@ -222,7 +222,7 @@ window.ScimapCells = (function () {
         } else {
             parts.push(iconButton(cell.collapsed ? "chevR" : "chevD",
                 cell.collapsed ? "Expand step" : "Collapse step",
-                () => ctx.op({ op: "set_collapsed", id: cell.id, collapsed: !cell.collapsed })));
+                () => fold(cell, ctx)));
         }
         if (cell.state !== "queued") {
             const menu = iconButton("dots", "Step menu", (e) => stepMenu(e.currentTarget, cell, ctx));
@@ -344,6 +344,15 @@ window.ScimapCells = (function () {
         return { ok: true };
     }
 
+    /** The person folds or unfolds a step; opening one that has a result is looking at it (usage counts). */
+    function fold(cell, ctx, collapsed = !cell.collapsed) {
+        if (!collapsed && shownRun(cell)) {
+            window.PlexoraTelemetry?.use("notebook.result.view");
+            if (cell.tool === "celltypes" && ctx.ws) window.ScimapApi?.usage?.(ctx.ws.notebookId, "phenotype_review");
+        }
+        return ctx.op({ op: "set_collapsed", id: cell.id, collapsed });
+    }
+
     function shownRun(cell) {
         const run = cell.run || {};
         if (run.status === "done") return run;
@@ -381,7 +390,7 @@ window.ScimapCells = (function () {
         items.push({ label: "Move down", icon: "down", disabled: ctx.index(cell.id) >= ctx.nb.cells.length,
                      onSelect: () => ctx.op({ op: "move_cell", id: cell.id, to: ctx.index(cell.id) }) });
         items.push({ label: cell.collapsed ? "Expand" : "Collapse", icon: cell.collapsed ? "expand" : "collapse",
-                     onSelect: () => ctx.op({ op: "set_collapsed", id: cell.id, collapsed: !cell.collapsed }) });
+                     onSelect: () => fold(cell, ctx) });
         items.push({ label: "Duplicate", icon: "copy",
                      onSelect: () => ctx.addTool(cell.tool, cell.params, cell.id) });
         ctx.menu(anchor, items);
@@ -1213,6 +1222,8 @@ window.ScimapCells = (function () {
             const drift = eye.getBoundingClientRect().top - before;
             if (drift) scrollParent(eye).scrollBy(0, drift);
         };
+        /** One name given by hand: a suggested one taken, or another written (usage counts; never the name). */
+        const countName = (taken) => window.PlexoraTelemetry?.use(taken ? "notebook.names.accept" : "notebook.names.set");
         const rows = shown.map((g, i) => {
             const markers = (summary.top_markers || [])[groups.indexOf(g)] || [];
             const row = h("div.sm-annot-row", { role: "row" });
@@ -1224,7 +1235,11 @@ window.ScimapCells = (function () {
                     return top.concat(knownLabels(ctx, names).filter((v) => !top.some((t) => t.value === v)));
                 },
                 onInput: (v) => { names[g.id] = v; statusOf(row, g); paintProgress(); paintAccept(); },
-                onCommit: () => ctx.setParams(cell.id, { names: Object.assign({}, names) }),
+                onCommit: () => {
+                    const v = String(names[g.id] || "").trim();
+                    if (v) countName(suggested(rec).some((t) => t.value === v));
+                    ctx.setParams(cell.id, { names: Object.assign({}, names) });
+                },
                 onNav: (d) => { const next = combos[i + d]; if (next) next.focus(); } });
             combos.push(combo);
             const eye = h("button.sm-annot-eye" + (local.preview === g.id ? ".is-on" : ""), { type: "button",
@@ -1282,6 +1297,7 @@ window.ScimapCells = (function () {
             shown.forEach((g, i) => { combos[i].set(names[g.id] || ""); statusOf(rows[i][0], g); });
             paintProgress();
             paintAccept();
+            countName(true);
             ctx.setParams(cell.id, { names: Object.assign({}, names) }, true);
         } }) : null;
         const paintAccept = () => {
@@ -2729,7 +2745,7 @@ window.ScimapCells = (function () {
                 if (e.target.closest("button, a, input, select, textarea, label, [role=menu]")) return;
                 if (window.getSelection && String(window.getSelection()).length) return;
                 e.stopPropagation();
-                ctx.op({ op: "set_collapsed", id: cell.id, collapsed: !cell.collapsed });
+                fold(cell, ctx);
             });
         }
         section.append(top);
@@ -2740,7 +2756,7 @@ window.ScimapCells = (function () {
             section.classList.add("is-folded");
             section.addEventListener("click", (e) => {
                 if (e.target.closest("button, a, input, select, textarea, [role=menu]")) return;
-                ctx.op({ op: "set_collapsed", id: cell.id, collapsed: false });
+                fold(cell, ctx, false);
             });
         }
         if (!open) return section;

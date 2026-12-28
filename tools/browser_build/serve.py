@@ -72,7 +72,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file(target, cache, head)
         if self.site is not None:
             rel = posixpath.normpath(urllib.parse.unquote(path)).lstrip("/")
-            target = (self.site / rel).resolve() if rel and rel != "." else self.site / "index.html"
+            target = (self.site / rel).resolve() if rel and rel != "." else self.site.resolve() / "index.html"
             if self.site.resolve() not in target.parents and target != self.site.resolve():
                 return self._send(403, b"forbidden")
             if not target.is_file() and target.with_name(target.name + ".html").is_file():

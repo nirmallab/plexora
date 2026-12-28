@@ -15,7 +15,8 @@ time:
   the projects folder, which the desktop app may share. `prefs.json` is the
   settings block (the mode, whether the notice was shown, and the install id:
   a random id of this browser's, never the licence's), and `queue.sqlite` the
-  queue, in the one tab that holds the queue's Web Lock. Another tab counts
+  queue, in the one tab that holds the queue's Web Lock. `markers.json` says
+  which panels' unknown names were already reported. Another tab counts
   into a queue in memory and sends what it counted itself, open hour
   included, when it is hidden: two copies of one queue would send its rows
   twice.
@@ -96,9 +97,17 @@ def tick(hidden: bool = False, now: float | None = None) -> dict:
     from plexora.telemetry.client import telemetry
 
     now = time.monotonic() if now is None else now
+    if _last_upload is None and telemetry.enabled:
+        try:
+            uploader.ask_config(telemetry)
+        except Exception:
+            pass
     due = _last_upload is None or now - _last_upload >= uploader.interval(telemetry)
     if hidden and not _kept:
         due = True
+    from plexora import decisions
+
+    decisions.turn()
     outcome = telemetry.pump(upload=due, include_open=hidden and not _kept)
     if due and outcome not in ("off", "flushed"):
         _last_upload = now

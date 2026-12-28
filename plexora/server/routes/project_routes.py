@@ -1,6 +1,6 @@
 # Open Project page -- lists prior projects with search/sort/grid-list view,
 # replacing the old inline project list in the File dropdown (base.html).
-from plexora import app, get_config, paths
+from plexora import app, get_config, paths, telemetry
 from plexora.datasource import reregister_image
 from plexora.server import plugins as plugin_registry
 from plexora.server.models import data_model, datasets, manifest
@@ -337,6 +337,7 @@ def edit_project_page(name=None):
     if project is None:
         return redirect(f"{_base_url()}/open_project")
 
+    from plexora.contribution import permission, record
     from plexora.server.models.project import LAYER_CATEGORIES
 
     return render_template('project_edit.html', data=template_data(
@@ -344,7 +345,12 @@ def edit_project_page(name=None):
         project=_describe(project),
         needs=_needs_for_tool(project, request.args.get('needs')),
         layerCategories=LAYER_CATEGORIES,
-    ))
+    ),
+        # The terms version while a contribution may be offered, else None.
+        # Beside `data` and not in it: `data` is written into the page.
+        contribution_terms=permission.offered(),
+        # What was given stays listed, with Withdraw, whatever became of the terms.
+        contribution_held=bool(record.withdrawable(project.name)))
 
 
 def known_layers(project):
@@ -652,6 +658,7 @@ def project_remove_layer(name, layer_id):
         pin.forget(project, layer)
     if layer.kind == surface_store.KIND:
         surface_store.forget(project, layer)
+    telemetry.use("data.project.edit")
     return jsonify(success=True, layer=layer_id)
 
 
@@ -686,6 +693,7 @@ def project_order_layers(name):
     except ValueError as error:
         return jsonify(error=str(error)), 400
     saved = Project.find(name)
+    telemetry.use("data.project.edit")
     return jsonify(success=True,
                    ids=[layer.id for layer in saved.spatial_layers],
                    imageDepth=saved.image_depth)
@@ -910,6 +918,7 @@ def project_attach_resource(name, kind):
     except Exception as exc:
         return jsonify(error=str(exc)), 502
 
+    telemetry.use("data.project.edit")
     return jsonify(ok=True, resources=_resource_view(Project.load(name)))
 
 
@@ -1002,6 +1011,7 @@ def save_project(name):
         _retitle(name, payload.get("title"))
 
     project = Project.find(name)
+    telemetry.use("data.project.edit")
     return jsonify(success=True, reloaded=changed,
                    segmentation_pending=project.segmentation.pending,
                    name=name, title=project.title,

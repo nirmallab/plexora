@@ -214,7 +214,9 @@ window.ScimapViews = (function () {
         notify();
     }
 
+    /** The person picks another view of a result (its switcher, the 1-4 keys). */
     function setView(cellId, panelId, viewId) {
+        window.PlexoraTelemetry?.use("notebook.result.view");
         update(cellId, panelId, { view: viewId });
     }
 

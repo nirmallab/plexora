@@ -116,3 +116,25 @@ def test_python_api_is_counted_once_resolved(telemetry_enabled, monkeypatch):
     function()
     found = rows(t, "function.summary")
     assert {"key": "n", "dims": {"fn": "list_datasets", "source": "python"}, "n": 1} in found
+
+
+def test_a_page_reaching_a_capability_is_a_person_and_an_agent_is_not(telemetry_enabled):
+    from types import SimpleNamespace
+
+    from plexora.telemetry.agent_hooks import timed_invoke
+
+    t, _fake = telemetry_enabled
+    t.start(None, "terminal", upload=False)
+    seen = []
+
+    def inner(session, name, arguments, **_kwargs):
+        seen.append(t._driver())
+        return {"ok": True}
+
+    def outer(session, name, arguments, **_kwargs):
+        timed_invoke(inner, session, name, arguments)
+        return inner(session, name, arguments)
+
+    timed_invoke(outer, None, "x", {}, policy=SimpleNamespace(principal="viewer"))
+    timed_invoke(outer, None, "x", {}, policy=SimpleNamespace(principal="token:1"))
+    assert seen == ["ui", "ui", "agent", "agent"] and t._driver() == "ui"

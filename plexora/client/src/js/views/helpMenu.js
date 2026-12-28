@@ -239,12 +239,17 @@ window.PlexoraHelpMenu = (function () {
         else fn();
     }
 
+    /** One help surface opened by the person (usage counts). */
+    function opened() {
+        window.PlexoraTelemetry?.use?.("app.help.open");
+    }
+
     onReady(() => {
-        document.getElementById("nav_about")?.addEventListener("click", () => { about(); });
+        document.getElementById("nav_about")?.addEventListener("click", () => { opened(); about(); });
         document.getElementById("nav_report_issue")?.addEventListener("click", () => { reportIssue(); });
         document.getElementById("nav_request_feature")?.addEventListener("click", () => { requestFeature(); });
-        document.getElementById("nav_docs")?.addEventListener("click", () => openExternal(docsUrl()));
-        document.getElementById("nav_shortcuts")?.addEventListener("click", () => { shortcuts(); });
+        document.getElementById("nav_docs")?.addEventListener("click", () => { opened(); openExternal(docsUrl()); });
+        document.getElementById("nav_shortcuts")?.addEventListener("click", () => { opened(); shortcuts(); });
     });
 
     return { about, reportIssue, requestFeature, shortcuts, docsUrl, info, facts,

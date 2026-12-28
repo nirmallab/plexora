@@ -528,8 +528,12 @@ window.ScimapGate = (function () {
         Object.assign(g.p, from.pop());
         g.said = null;
         g.tick += 1;
+        window.PlexoraTelemetry?.friction("notebook.gate.set", which);
         commit(view);
     }
+
+    /** One gate change made by hand, for the usage counts: a drag, a nudge held down and a typed value each once. */
+    const counted = () => window.PlexoraTelemetry?.useOnce("notebook.gate.set", "manual");
 
     /** No gate, said to the viewer: a line above every cell (set_gate's `empty`). */
     function clearValue(view, marker) {
@@ -1727,7 +1731,7 @@ window.ScimapGate = (function () {
             node.removeEventListener("pointercancel", up);
             node.classList.remove("is-dragging");
             g.live = false;
-            if (moved) commit(view);
+            if (moved) { counted(); commit(view); }
         };
         try { node.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is gone already */ }
         node.addEventListener("pointermove", go);
@@ -1816,6 +1820,7 @@ window.ScimapGate = (function () {
             if ((v !== null && !Number.isFinite(v)) || v === was || (v !== null && was !== null && text === fmt(was))) { input.value = fmt(was); return; }
             pushUndo(g);
             setGate(view, g.p.marker, only, () => v);
+            counted();
             commit(view);
         });
         input.addEventListener("keydown", (e) => {
@@ -1887,9 +1892,9 @@ window.ScimapGate = (function () {
         make("Auto gate", "Fit " + m + " in " + (one ? "this image" : "these images") + (by ? ", replacing gates set by hand" : ""), held,
             () => autoGate(view, "all", { markers: [m], images: list })),
         one ? null : make("Same gate", "Give these images one gate, their median", held || now.value === null || (!now.varies && now.n === list.length),
-            () => act(view, () => setGate(view, m, list, () => now.value))),
+            () => { counted(); act(view, () => setGate(view, m, list, () => now.value)); }),
         make("Clear", "Remove the " + m + " gate in " + (one ? "this image" : "these images"), held || now.value === null,
-            () => act(view, () => setGate(view, m, list, () => null)))].filter(Boolean);
+            () => { counted(); act(view, () => setGate(view, m, list, () => null)); })].filter(Boolean);
     }
 
     /** Round numbers across a range. */
@@ -2256,6 +2261,7 @@ window.ScimapGate = (function () {
         const by = dir * (G.range[1] - G.range[0]) * (fine ? 0.001 : 0.01);
         pushUndo(g);
         setGate(view, marker, imgs, (img) => { const v = gateOf(g, marker, img); return v === null ? undefined : Number((v + by).toPrecision(6)); });
+        counted();
         commit(view);
     }
 

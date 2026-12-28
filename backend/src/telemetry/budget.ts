@@ -16,6 +16,8 @@
  * previous ingest batch.
  */
 import { dayOf, type Env, knob, secondsToMidnight } from '../env';
+import { consentRequired } from './consent';
+import { isLevel, type Level } from './schema';
 
 export type BudgetState = 'ok' | 'warn' | 'aggregate' | 'reduce' | 'critical' | 'stop';
 export const STATES: BudgetState[] = ['ok', 'warn', 'aggregate', 'reduce', 'critical', 'stop'];
@@ -27,10 +29,12 @@ export interface Counters {
 }
 
 export interface WireConfig {
-  level_max: 'anonymous' | 'diagnostics';
+  level_max: Level;
   upload_interval_s: number;
   sample: number;
   disabled_until: number;
+  /** Ask before sending more than anonymous counts (consent.ts). */
+  consent_required: boolean;
 }
 
 export function budgetRatio(env: Env, counters: Counters): number {
@@ -346,24 +350,35 @@ async function configRows(env: Env, now: number): Promise<Map<string, ConfigRow>
 }
 
 /**
- * The `config` block every 2xx/429/503 carries: exactly the four keys the
+ * The `config` block every 2xx/429/503 carries: exactly the five keys the
  * Python client reads. A per-version row overrides the `*` row; the budget
- * state can only make it more conservative.
+ * state can only make it more conservative. `country` is Cloudflare's for the
+ * request and decides `consent_required` alone.
+ *
+ * Clients from before `standard` do not know the word and read it as no
+ * ceiling, which is what it means to them.
  */
 export async function configFor(
   env: Env,
   state: BudgetState,
   version: string | null | undefined,
   now: number,
+  country: string | null,
 ): Promise<WireConfig> {
   const base = knob(env, 'UPLOAD_INTERVAL_S');
-  const config: WireConfig = { level_max: 'diagnostics', upload_interval_s: base, sample: 1, disabled_until: 0 };
+  const config: WireConfig = {
+    level_max: 'standard',
+    upload_interval_s: base,
+    sample: 1,
+    disabled_until: 0,
+    consent_required: consentRequired(country),
+  };
 
   // At stop, D1 may be refusing reads too; the config is then budget-only.
   const rows = state === 'stop' ? configCache?.rows ?? new Map<string, ConfigRow>() : await configRows(env, now);
   for (const row of [rows.get('*'), version ? rows.get(version) : undefined]) {
     if (!row) continue;
-    if (row.level_max === 'anonymous' || row.level_max === 'diagnostics') config.level_max = row.level_max;
+    if (isLevel(row.level_max)) config.level_max = row.level_max;
     if (typeof row.upload_interval_s === 'number' && row.upload_interval_s > 0) {
       config.upload_interval_s = row.upload_interval_s;
     }
@@ -404,10 +419,10 @@ export function retryAfterMidnight(now: number): number {
 }
 
 /** What ingest keeps in each state (see B.5). */
-export function ingestPolicy(state: BudgetState): { levelMax: 'anonymous' | 'diagnostics'; maxPriority: number } {
+export function ingestPolicy(state: BudgetState): { levelMax: Level; maxPriority: number } {
   if (state === 'critical') return { levelMax: 'anonymous', maxPriority: 3 };
   if (state === 'reduce') return { levelMax: 'anonymous', maxPriority: 5 };
-  return { levelMax: 'diagnostics', maxPriority: Infinity };
+  return { levelMax: 'standard', maxPriority: Infinity };
 }
 
 /** Which maintenance steps may run in a state (B.5 "cron" column). */
@@ -416,7 +431,7 @@ export function cronAllows(state: BudgetState, step: string): boolean {
   const exportish = step === 'export' || step === 'verify' || step === 'monthly_export' || step === 'monthly_verify';
   const purge = step === 'purge_batches' || step === 'purge_rollups';
   if (state === 'critical') return exportish || purge;
-  if (state === 'reduce') return step === 'fold' || exportish || purge;
+  if (state === 'reduce') return step === 'facts' || step === 'fold' || exportish || purge;
   return true;
 }
 

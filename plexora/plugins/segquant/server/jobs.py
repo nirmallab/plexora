@@ -31,7 +31,7 @@ import time
 import uuid
 from pathlib import Path
 
-from plexora.plugins.segquant.server import runtime
+from plexora.plugins.segquant.server import kept, runtime
 
 _lock = threading.Lock()
 _procs: dict[str, subprocess.Popen] = {}
@@ -95,11 +95,13 @@ def _pump():
             folder = _folder(job_id)
             if (folder / "CANCEL").exists():
                 (folder / "result.json").write_text(json.dumps({"state": "cancelled"}), encoding="utf-8")
+                kept.ended(job_id)
                 continue
             exe, _ = runtime.python()
             if exe is None:
                 (folder / "result.json").write_text(json.dumps(
                     {"state": "failed", "error": "Segmentation is not set up."}), encoding="utf-8")
+                kept.ended(job_id)
                 continue
             log = open(folder / "worker.log", "w", encoding="utf-8")  # noqa: SIM115 - the child owns it
             proc = subprocess.Popen([exe, str(runtime.WORKER), "--run", str(folder)],
@@ -125,6 +127,7 @@ def _finish(job_id: str):
         if job_id in _finishing:
             return
         _finishing.add(job_id)
+    kept.ended(job_id)
     if (_read(_folder(job_id) / "job.json") or {}).get("kind") == "train":
         return      # a fine-tuning run leaves a model, nothing to name or attach
     try:
@@ -367,6 +370,7 @@ def cancel(job_id: str) -> dict:
         if job_id in _queue:
             _queue.remove(job_id)
             (folder / "result.json").write_text(json.dumps({"state": "cancelled"}), encoding="utf-8")
+            kept.ended(job_id)
     return get(job_id)
 
 

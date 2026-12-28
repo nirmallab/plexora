@@ -1070,9 +1070,17 @@ def gmm_for(ds, channel, selection_ids=()) -> dict:
     with cell_exclusions.using(record):
         payload = cell_exclusions.attach(ds, {
             "channel": channel, "selection_ids": list(selection_ids or [])})
-    return ds.cached((channel, selection_key, cell_exclusions.fingerprint(record)),
-                     lambda: _with_qc(ds.table.run("gating.gmm", payload), ds, record,
-                                      channel))
+    def fit():
+        packet = ds.table.run("gating.gmm", payload)
+        if isinstance(packet, dict) and "sketch" in packet:
+            # Kept for the decision ledger (`kept.auto_suggested`); the
+            # payload the page and the tools read stays as it was.
+            packet = dict(packet)
+            points = packet.pop("sketch")
+            ds.cached(("gmm_sketch", channel), lambda: points)
+        return _with_qc(packet, ds, record, channel)
+
+    return ds.cached((channel, selection_key, cell_exclusions.fingerprint(record)), fit)
 
 
 def _with_qc(result, ds, record, channel):

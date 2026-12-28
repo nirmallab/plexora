@@ -227,6 +227,7 @@ window.PlexoraPluginHelp = (function () {
      */
     function open({ name, label, help, openKey }) {
         if (!help || !help.summary || !window.PlexoraConfirm) return Promise.resolve(null);
+        window.PlexoraTelemetry?.use?.("app.help.open");
         return window.PlexoraConfirm.choose({
             title: label || name,
             body: String(help.summary),

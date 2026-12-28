@@ -374,9 +374,12 @@ function rowsFrom(model) {
   return { rules: rows, states: model.states.map((s) => ({ name: s.name, rule: s.rule, on: s.on.slice() })) };
 }
 function snapshot() { return JSON.stringify({ m: S.model, sel: S.sel }); }
-function commit() { S.undo.push(snapshot()); if (S.undo.length > 200) S.undo.shift(); S.redo = []; }
+/* every edit to the tree a person makes passes here once, before it is made */
+function commit() { S.undo.push(snapshot()); if (S.undo.length > 200) S.undo.shift(); S.redo = []; window.PlexoraTelemetry?.use("notebook.workflow.edit"); told("define"); }
+/* where the person is in phenotyping, for the usage counts (server/usage.py) */
+function told(at) { if (WS && window.ScimapApi) window.ScimapApi.usage(WS.notebookId, "phenotype_" + at); }
 function restore(s) { const o = JSON.parse(s); S.model = o.m; S.sel = o.sel; S.multi = new Set(); }
-function undo() { if (!S.undo.length) return; S.redo.push(snapshot()); restore(S.undo.pop()); C.mode = S.sel ? "edit" : "add"; C.target = S.sel; refresh(true); }
+function undo() { if (!S.undo.length) return; window.PlexoraTelemetry?.friction("notebook.workflow.edit", "undo"); S.redo.push(snapshot()); restore(S.undo.pop()); C.mode = S.sel ? "edit" : "add"; C.target = S.sel; refresh(true); }
 function redo() { if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); C.mode = S.sel ? "edit" : "add"; C.target = S.sel; refresh(true); }
 
 /* model helpers */
@@ -874,7 +877,7 @@ function openBuilder(types, origin, sel) {
   // by reference: between opens the builder's nodes are out of the document, where "#ctb-world" finds nothing
   lastPos = {}; d3.select($("world")).selectAll("div.node").remove(); d3.select($("edges")).selectAll("path").remove();
   if (!open) {
-    BL = L;
+    BL = L; told("open");
     // the notebook on screen: a step drawn before the notebook was drawn again keeps the old one in its ctx
     const ws = WS && WS.root && !WS.root.isConnected && window.__scimap ? window.__scimap : WS;
     let sheet = null;
@@ -2138,6 +2141,7 @@ function checkSoon(L) {
     let by = {};
     try {
       const a = await call(L, "check", { params: p });
+      if (SHEET && BL === L) told("check");
       const put = (u, x) => { (by[u] = by[u] || []).push(x); };
       // "line 4: Odd T (alternative 2): ..." on the node itself reads "alternative 2: ..."
       const plain = (m, name) => { m = String(m || "").replace(/^line \d+:\s*/, "");

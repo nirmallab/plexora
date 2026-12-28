@@ -434,6 +434,14 @@ PlexoraPage.register(function () {
         opening = (pathInput.value.trim() || path).split(/[\\/]/).filter(Boolean).pop() || path;
         phase = "loading";
         paint();
+        // Optional telemetry: step names only. A pick handed to the import
+        // dialog is counted there instead.
+        let at = "pick";
+        const step = (to) => {
+            if (at === "completed" || at === "abandoned" || (to === "abandoned" && at === "pick")) return;
+            window.PlexoraTelemetry?.flow("import", at, to);
+            at = to;
+        };
         const preview = await firstView(path);
         try {
             // Anything this one-press card would have to guess -- several
@@ -458,6 +466,9 @@ PlexoraPage.register(function () {
                 window.PlexoraImportSample.open({paths: [path], proposal});
                 return;
             }
+            // One press, nothing to configure: the import flow from here on.
+            step("inspect");
+            step("register");
             // Not through the website's service worker (Chrome ends what it
             // holds at 5 minutes; this waits on the flat image's pyramid):
             // PlexoraBackend.fetch, as importSample.js sends the same route.
@@ -473,10 +484,13 @@ PlexoraPage.register(function () {
             // Registered: the first view says the viewer is next, and, where
             // this page is about to be replaced by the viewer's (the local
             // app), is kept for the viewer's page to take up.
+            step("completed");
             preview?.step?.("viewer");
             preview?.handOff?.({leaving: document, to: result.redirect});
             PlexoraRouter.go(result.redirect);
         } catch (error) {
+            step("abandoned");
+            window.PlexoraErrors?.report(error, { component: "import", action: "import" });
             preview?.done?.("error");
             phase = "idle";
             problem = error.message || "Could not load that image.";

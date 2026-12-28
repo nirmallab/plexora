@@ -161,10 +161,10 @@ function hub() {
 }
 
 function tab({ clock, service, store = L.memoryStore(), locks = fakeLocks(), channel = null, api = API,
-               keys = { bct: ISSUER.publicKey } } = {}) {
+               keys = { bct: ISSUER.publicKey }, app = null } = {}) {
     const adopted = [];
     const client = L.createLicenseClient({
-        store, fetch: service.fetch, api, version: "0.0.36", keys, clock, locks, channel,
+        store, fetch: service.fetch, api, version: "0.0.36", keys, clock, locks, channel, app,
         label: { name: "Chrome on Windows", platform: "web-windows" },
         adopt: async (files) => {
             adopted.push(JSON.parse(JSON.stringify(files)));
@@ -496,4 +496,54 @@ await check("the platform's address must be https, unless it is this machine", a
     const refused = await ask(client, "POST", "/settings/license/connect");
     assert.equal(refused.body.code, "insecure_server");
     assert.equal(service.requests.length, 0);
+});
+
+await check("the account link goes as a refresh does, its answer reaches Python, and an old id is unlinked", async () => {
+    const install = "a".repeat(32);
+    const old = "b".repeat(32);
+    const told = [];
+    let unlink = [];
+    let due = { install_id: install, level: "standard", app_version: "0.0.36", notice_version: 2, consent: "notice" };
+    const app = async (path, body) => {
+        told.push([path, body]);
+        if (path !== "/telemetry/account") return null;
+        if (body.install_id) { due = null; unlink = [old]; }
+        if (body.unlinked) unlink = [];
+        return { success: true, kept: true, mode: "standard", link: due, unlink };
+    };
+    const page = await connected({ tab: { app } });
+    page.service.script("/analytics/link", 200, { linked: true, level_max: "standard", account_level: "diagnostics" });
+    page.service.script("/analytics/unlink", 200, { ok: true });
+    assert.ok(await until(() => told.some(([, body]) => body.unlinked)), "approval links by itself");
+    const [refreshed] = [await page.client.refresh(), null];
+    assert.equal(refreshed, "ok");
+    const { certificate, binding } = page.service.of("/refresh")[0].body;
+    const [link] = page.service.of("/analytics/link");
+    assert.deepEqual(link.body, { product: "plexora", certificate, binding, install_id: install, level: "standard",
+                                  app_version: "0.0.36", notice_version: 2, consent: "notice" });
+    assert.deepEqual(Object.keys(link.headers).sort(), Object.keys(page.service.of("/refresh")[0].headers).sort());
+    const answer = told.find(([, body]) => body.install_id)[1];
+    assert.deepEqual([answer.linked, answer.organization_level, answer.account_level], [true, "standard", "diagnostics"]);
+    assert.deepEqual(page.service.of("/analytics/unlink")[0].body, { product: "plexora", certificate, binding, install_id: old });
+    assert.deepEqual(told.filter(([path]) => path === "/license/usage").map(([, b]) => [b.event, b.outcome, b.approved]),
+                     [["activation", "ok", true]], "one activation, however often it was polled");
+    assert.ok(!JSON.stringify(told).includes("BIOC"), "no code or certificate is told");
+});
+
+await check("a link that does not get through is tried again later, and a refused key is told as refused", async () => {
+    const told = [];
+    const app = async (path, body) => {
+        told.push([path, body]);
+        return { success: true, kept: true, unlink: [],
+                 link: path === "/telemetry/account" && !body.install_id ? { install_id: "a".repeat(32) } : null };
+    };
+    const page = await connected({ tab: { app } });
+    page.service.down(true);
+    assert.equal(await page.client.linkAccount(), "failed");
+    const last = told.filter(([, body]) => body.install_id).pop()[1];
+    assert.deepEqual([last.linked, last.reason], [false, "unreachable"]);
+    page.service.down(false);
+    page.service.script("/activate", 409, { error: { code: "device_limit", message: "x" } });
+    await ask(page.client, "POST", "/settings/license/activate", { credential: "BIOC-ABCD-EFGH-JKLM-NPQR" });
+    assert.equal(told.filter(([path]) => path === "/license/usage").pop()[1].outcome, "refused");
 });

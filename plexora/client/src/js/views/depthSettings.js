@@ -227,6 +227,7 @@
         "projection.op"(ctx, config, popover) {
             const vs = popover.viewState;
             const control = select("depth_settings_op", OPS, (value) => {
+                window.PlexoraTelemetry?.use("view.volume.mode");
                 if (value === "plane") vs.set({ mode: "plane" });
                 else if (value === "pct") vs.set({ mode: "slab", slab: { op: "pct", q: vs.get().slab.q ?? 95 } });
                 else vs.set({ mode: "slab", slab: { op: value } });
@@ -267,7 +268,10 @@
             const choice = segmented("Render", [
                 ["mip", "MIP", null, "Maximum intensity along each ray"],
                 ["additive", "Additive", null, "Emission and absorption: nearer tissue covers what is behind"],
-            ], (value) => vs.set({ volume: { composite: value } }));
+            ], (value) => {
+                window.PlexoraTelemetry?.use("view.volume.mode");
+                vs.set({ volume: { composite: value } });
+            });
             return {
                 node: field("Render", choice.node),
                 update() { choice.set(vs.get().volume?.composite === "additive" ? "additive" : "mip"); },

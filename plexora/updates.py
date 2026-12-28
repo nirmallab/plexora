@@ -509,6 +509,7 @@ class InstallJob:
             self._lines.append(line.rstrip("\r\n"))
 
     def _run(self):
+        from plexora import telemetry
         from plexora._subprocess import popen_kwargs
 
         env = dict(os.environ if self._env is None else self._env)
@@ -528,6 +529,8 @@ class InstallJob:
         with self._lock:
             self.returncode = returncode
             self.state = "done" if returncode == 0 else "failed"
+        if returncode == 0:
+            telemetry.use("app.update.applied")
 
     def snapshot(self, tail=60):
         with self._lock:

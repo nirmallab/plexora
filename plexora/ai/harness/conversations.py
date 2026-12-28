@@ -40,7 +40,7 @@ from spatialagents import tools as _tools
 from spatialagents.runner import DISCLOSURE, ChatProfile
 from spatialagents.tools import LIST_SKILLS, SERVER_INFO
 
-from plexora.ai.harness import prefix
+from plexora.ai.harness import prefix, usage
 from plexora.ai.harness.backend import RegistryBackend
 from plexora.ai.harness.toolcache import ToolResultCache
 
@@ -118,6 +118,7 @@ class ConversationStore(_conversations.ConversationStore):
 
     def append_event(self, conversation_id: str, event: dict) -> dict:
         numbered = super().append_event(conversation_id, event)
+        usage.event(conversation_id, numbered)
         observer = _OBSERVER
         if observer is not None:
             try:

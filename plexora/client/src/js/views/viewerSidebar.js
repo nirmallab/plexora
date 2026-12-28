@@ -724,6 +724,7 @@ class ViewerSidebar {
             // A second click on the selected row turns it off, and a third on
             // again.
             if (current && current.index === this.selectedSlot && current.name) {
+                this.countChannelToggle();
                 this.setSlotEnabled(current.index, !current.enabled);
                 return;
             }
@@ -739,7 +740,10 @@ class ViewerSidebar {
             // A press already did its work (sweepEyes); this is its click.
             if (this._eyeSweepClick) return;
             const current = this.channelSlots[slot.index];
-            if (current?.name) this.setSlotEnabled(current.index, !current.enabled);
+            if (current?.name) {
+                this.countChannelToggle();
+                this.setSlotEnabled(current.index, !current.enabled);
+            }
         });
         eye.addEventListener("pointerdown", (event) => this.sweepEyes(slot.index, event));
         top.appendChild(eye);
@@ -764,7 +768,10 @@ class ViewerSidebar {
             value: slot.name,
             placeholder: "Select marker…",
             describeOption: (name) => this.describeMarkerOption(name, slot.index),
-            onChange: (name) => this.setSlotMarker(slot.index, name, { keepColor: true, enable: true }),
+            onChange: (name) => {
+                this.countChannelToggle();
+                this.setSlotMarker(slot.index, name, { keepColor: true, enable: true });
+            },
             onClose: ({ picked }) => {
                 if (this._enableOnClose !== slot.index) return;
                 this._enableOnClose = null;
@@ -852,6 +859,7 @@ class ViewerSidebar {
 
     /** The bar's eye: every row with a channel on, or every one off. */
     setAllSlotsEnabled(enabled) {
+        this.countChannelToggle();
         this.channelSlots.forEach((slot) => {
             if (slot?.name && slot.visible && slot.enabled !== enabled) {
                 this.setSlotEnabled(slot.index, enabled);
@@ -880,6 +888,7 @@ class ViewerSidebar {
         if (start < 0) return;
         let end = start;
         const apply = () => {
+            this.countChannelToggle();
             const lo = Math.min(start, end);
             const hi = Math.max(start, end);
             const swept = entries.slice(lo, hi + 1);
@@ -1216,7 +1225,21 @@ class ViewerSidebar {
         if (!slot || !slot.name) return;
         this.setSlotRange(slotIndex, values, true);
         this.updateSlotReadout(slot);
-        if (commit) this.scheduleSaveChannels();
+        if (commit) {
+            this.countContrast();
+            this.scheduleSaveChannels();
+        }
+    }
+
+    /** A channel shown or hidden by the person at this list; a sweep over the
+     *  eyes, or keys held to step through channels, is one. */
+    countChannelToggle() {
+        window.PlexoraTelemetry?.useOnce("view.channel.toggle", undefined, 600);
+    }
+
+    /** A contrast window the person set by hand, once per drag. */
+    countContrast() {
+        window.PlexoraTelemetry?.useOnce("view.contrast.set", "manual", 800);
     }
 
     /** Kept for callers from when each row folded open: selects it. */
@@ -1418,7 +1441,10 @@ class ViewerSidebar {
                 onInput: (values) => {
                     if (this.selectedSlot >= 0) this.setSlotRange(this.selectedSlot, values, true);
                 },
-                onChange: () => this.scheduleSaveChannels(),
+                onChange: () => {
+                    this.countContrast();
+                    this.scheduleSaveChannels();
+                },
             });
             this.contrastSlider = slider;
         }
@@ -1453,6 +1479,7 @@ class ViewerSidebar {
         this.setSlotRange(slot.index, full, true);
         this.updateSlotReadout(slot);
         this.syncSlotAutoButton(slot);
+        this.countContrast();
         this.scheduleSaveChannels();
     }
 
@@ -1473,6 +1500,7 @@ class ViewerSidebar {
         const names = this.columns || [];
         const n = names.length;
         if (!n || !this.el("channel_slot_list")) return;
+        this.countChannelToggle();
         let slot = this.resolveSelectedSlot();
         // Nothing to start from (no named row): a row of its own.
         if (!slot) {
@@ -1777,7 +1805,10 @@ class ViewerSidebar {
                     }
                     this.drawHistogram();
                 },
-                onChange: () => this.scheduleSaveChannels(),
+                onChange: () => {
+                    this.countContrast();
+                    this.scheduleSaveChannels();
+                },
             });
         } else {
             hist.slider.setBounds({ min, max });
@@ -1936,15 +1967,25 @@ class ViewerSidebar {
             rangeSource: slot.rangeSource || null,
             curve: slot.curve || null,
         };
+        // Told with the next save of the list (persistChannelList): how long
+        // it took, whether it landed, and the window it replaced.
+        const rawBefore = [...(this.toRawRangeForSlot?.(slot) || slot.range)];
+        const began = performance.now();
+        const channel = slot.name;
+        let ok = true;
+        slot.autoPress = "running";
         this.syncSlotAutoButton(slot, null, { busy: true });
         try {
             // An auto contrast already settled for this channel (the AI's
             // check) is what Auto means here; without one, the fit, in the
             // image's curve mode (autoChannel): Linear or Log.
             if (!checked || !this.applyGatingContrast(slotIndex, { entry: checked })) {
-                await this.autoChannel(slotIndex, { force: true });
+                ok = (await this.autoChannel(slotIndex, { force: true })) !== false;
             }
         } finally {
+            slot.autoPress = slot.name === channel
+                ? { ms: Math.round(performance.now() - began), ok, before: rawBefore } : null;
+            this.scheduleSaveChannels();
             // A fit that never landed -- no stats for the channel, or the
             // marker changed under it -- leaves the window where it was, and
             // a Revert icon offering to restore the range already on screen
@@ -1978,6 +2019,11 @@ class ViewerSidebar {
         const before = slot?.preAutoRange;
         if (!before) return;
         slot.preAutoRange = null;
+        // Clear's way back carries the override; Auto's does not.
+        if (!("override" in before)) {
+            globalThis.PlexoraTelemetry?.friction("view.contrast.auto", "undo");
+            slot.autoPress = "undone";
+        }
         // `false`: this is putting a range back, not setting one. Passing
         // `true` would stamp the restored numbers over the user's remembered
         // override for this marker and pin the channel against auto-levelling
@@ -3684,7 +3730,9 @@ class ViewerSidebar {
                 // Where the row sits, so a reorder survives a reload: the
                 // rows themselves are written in image order.
                 position: slot.index,
+                ...(slot.autoPress ? { auto: slot.autoPress } : {}),
             };
+            if (slot.autoPress !== "running") slot.autoPress = null;
         });
         return this.dataLayer.saveChannelList(imageChannelsIdx, activeChannels, listColors, listRanges,
                                               listChannels, listMeta, { keepalive: Boolean(this._saveKeepalive) });

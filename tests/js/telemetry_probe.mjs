@@ -25,7 +25,9 @@ async function check(label, fn) {
 }
 
 function sandbox({ status = { mode: "anonymous", enabled: true, ingest_interval_s: 300 },
-                   answer = 204, toast = null } = {}) {
+                   answer = 204, toast = null, datasource = "x" } = {}) {
+    const intervals = [];
+    const timeouts = [];
     const posts = [];
     const beacons = [];
     const windowListeners = {};
@@ -33,7 +35,10 @@ function sandbox({ status = { mode: "anonymous", enabled: true, ingest_interval_
     const ctx = {
         console,
         crypto: { getRandomValues: (buffer) => buffer.fill(7) },
-        setInterval: () => 1,
+        setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+        setTimeout: (fn, ms) => { timeouts.push({ fn, ms }); return timeouts.length; },
+        clearTimeout: (id) => { if (id) timeouts[id - 1] = null; },
+        flaskVariables: { datasource },
         clearInterval: () => {},
         Blob: class { constructor(parts, options) { this.text = parts.join(""); this.type = options.type; } },
         navigator: { sendBeacon: (url, blob) => { beacons.push({ url, blob }); return true; } },
@@ -58,7 +63,7 @@ function sandbox({ status = { mode: "anonymous", enabled: true, ingest_interval_
     ctx.window = ctx;
     createContext(ctx);
     runInContext(SOURCE, ctx);
-    return { ctx, posts, beacons, windowListeners, documentListeners,
+    return { ctx, posts, beacons, windowListeners, documentListeners, intervals, timeouts,
              T: ctx.PlexoraTelemetry };
 }
 
@@ -116,19 +121,20 @@ await check("calls before the server answers are kept, and posted once it says o
 await check("a post goes only to this tab's own server, with only rows", async () => {
     const { T, posts } = sandbox();
     await settle();
-    T.feature("gate.commit", "gating");
+    T.use("gating.gate.commit");
     await T.post("fetch");
     const body = posts[0].body;
     assert.deepEqual(Object.keys(body).sort(), ["rows", "schema", "viewer_id"]);
     assert.match(body.viewer_id, /^[0-9a-f]{32}$/);
-    assert.deepEqual(body.rows[0], { e: "feature.summary", k: "n",
-                                     d: { feature: "gate.commit", plugin: "gating" }, n: 1 });
+    assert.deepEqual(body.rows[0], { e: "feature.use", k: "n",
+                                     d: { feature: "gating.gate.commit", driver: "ui" }, n: 1 });
 });
 
-await check("a feature not on the list is dropped in the tab", async () => {
+await check("a feature that is not shaped like one is dropped in the tab", async () => {
     const { T } = sandbox();
     await settle();
-    T.feature("export.patient_29384", "gating");
+    T.use("Patient 29384");
+    T.friction("gating.gate.commit", "sighed");
     assert.equal(T._rows.size, 0);
 });
 
@@ -184,7 +190,7 @@ await check("hidden -> keepalive fetch; pagehide -> sendBeacon with a JSON Blob"
 await check("the notice appears when due, and OK tells the server it was seen", async () => {
     const shown = [];
     const { posts } = sandbox({
-        status: { mode: "anonymous", enabled: true, notice_pending: true },
+        status: { mode: "anonymous", enabled: true, notice_pending: true, consent_required: false },
         toast: { show: (options) => { shown.push(options); } },
     });
     await settle();
@@ -194,6 +200,68 @@ await check("the notice appears when due, and OK tells the server it was seen", 
     shown[0].actions.find((action) => action.label === "OK").onSelect();
     await settle();
     assert.equal(posts.filter((post) => post.url === "/telemetry/notice_seen").length, 1);
+});
+
+await check("where it must be chosen, the notice asks and closing it chooses nothing", async () => {
+    const shown = [];
+    const { posts } = sandbox({
+        status: { mode: "anonymous", enabled: true, notice_pending: true, consent_required: true },
+        toast: { show: (options) => { shown.push(options); } },
+    });
+    await settle();
+    assert.deepEqual(Array.from(shown[0].actions, (a) => a.label), ["Settings", "Anonymous Only", "Share"]);
+    assert.ok(shown[0].actions.every((a) => !a.primary));
+    assert.equal(shown[0].onDismiss, undefined);
+    shown[0].actions[2].onSelect();
+    await settle();
+    const mode = posts.find((post) => post.url === "/telemetry/mode");
+    assert.equal(mode.body.mode, "standard");
+});
+
+await check("no notice until the service has said which one applies", async () => {
+    const shown = [];
+    const { timeouts } = sandbox({
+        status: { mode: "anonymous", enabled: true, notice_waiting: true },
+        toast: { show: (options) => { shown.push(options); } },
+    });
+    await settle();
+    assert.equal(shown.length, 0);
+    assert.equal(timeouts.length, 1);
+});
+
+await check("a minute is active only if the page was touched with a dataset open", async () => {
+    const active = (box) => [...box.T._rows.values()].filter((r) => r.k === "active_minutes");
+    const open = sandbox();
+    await settle();
+    const tick = open.intervals.find((i) => i.ms === 60000);
+    tick.fn();
+    assert.equal(active(open).length, 0);
+    open.windowListeners.keydown[0]();
+    tick.fn();
+    tick.fn();
+    assert.equal(active(open)[0].n, 1);
+    const home = sandbox({ datasource: "" });
+    await settle();
+    home.windowListeners.keydown[0]();
+    home.intervals.find((i) => i.ms === 60000).fn();
+    assert.equal(active(home).length, 0);
+    // A plugin's page has no viewer: it says so itself.
+    home.T.working(true);
+    home.windowListeners.keydown[0]();
+    home.intervals.find((i) => i.ms === 60000).fn();
+    assert.equal(active(home)[0].n, 1);
+    home.T.working(false);
+    home.windowListeners.keydown[0]();
+    home.intervals.find((i) => i.ms === 60000).fn();
+    assert.equal(active(home)[0].n, 1);
+});
+
+await check("a burst is one gesture", async () => {
+    const { T, timeouts } = sandbox();
+    await settle();
+    for (let i = 0; i < 20; i += 1) T.useOnce("gating.gate.adjust");
+    timeouts.filter(Boolean).forEach((entry) => entry.fn());
+    assert.equal([...T._rows.values()].find((r) => r.e === "feature.use").n, 1);
 });
 
 await check("no notice when it is not due", async () => {

@@ -1,0 +1,56 @@
+---
+title: "Usage data"
+description: "What Plexora and this site report about their use, what they never send, and how to turn it off."
+aliases: ["telemetry", "privacy", "tracking", "analytics", "opt out", "do not track", "usage statistics"]
+---
+
+Plexora reports which features are used, how long they take, what fails, and the rough size and type of data. It works the same with this turned off, and with no network connection. The desktop app, Plexora in your browser or a notebook, and the website all follow the rules below.
+
+## What is never sent
+
+- images, tables, measurements, coordinates or results
+- names of files, folders, projects, datasets, samples or patients
+- your name, email, username, computer name or licence
+- what you write to the AI assistant
+
+## Choose what is sent
+
+Open **Settings › Usage data**:
+
+| Level | What is sent | Linked to your account |
+|---|---|---|
+| **Standard** | Feature use, timings, errors, the size and type of data, corrections to automatic results, and marker names Plexora does not recognise | On a device with a licence |
+| **Anonymous** | Feature use, timings, errors, and the size and type of data | Never |
+| **Off** | Nothing | Never |
+
+Standard is the default. Until you have answered the notice about it, Plexora sends only what Anonymous sends. In the EU, the EEA, the United Kingdom and Switzerland, Standard is used only if you choose it.
+
+Corrections and marker names each have a switch of their own. Marker names are protein panel names only, and are stored without your account or your installation. The same page can pause reporting and show what would be sent next.
+
+From a terminal:
+
+```bash
+plexora telemetry status    # the level in force, and why
+plexora telemetry preview   # the next report, exactly as sent
+plexora telemetry off
+```
+
+`DO_NOT_TRACK=1` turns it off too. On the website, so do your browser's Do Not Track and Global Privacy Control settings.
+
+## For an organisation
+
+An administrator can set the highest level allowed for a machine in a policy file:
+
+- macOS: `/Library/Application Support/Plexora/policy.json`
+- Windows: `%ProgramData%\Plexora\policy.json`
+- Linux: `/etc/plexora/policy.json`
+
+```json
+{ "telemetry": { "max": "anonymous", "markers": false } }
+```
+
+`max` can be `standard`, `anonymous` or `off`.
+
+## This documentation site
+
+These pages count views, the kind of site a visit came from, downloads, and whether a search found anything. They set no cookie, store nothing in your browser, and send no search text and nothing that identifies you. Do Not Track and Global Privacy Control turn this off.

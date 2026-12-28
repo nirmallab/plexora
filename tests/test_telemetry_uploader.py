@@ -10,7 +10,8 @@ import pytest
 from plexora.telemetry import uploader
 from plexora.telemetry.queue import window_of
 
-OLD = "2026-01-01T10"
+#: Closed, and recent enough that the first flush's trim keeps it.
+OLD = window_of(time.time() - 7200)
 
 
 @pytest.fixture
@@ -277,7 +278,7 @@ def test_the_client_block_names_nothing_personal(started, tmp_path):
     # the licence identity fields stay reserved and unset.
     assert set(client) <= {"install_id", "session_id", "plexora_version", "python", "os",
                            "arch", "launch_mode", "deployment", "scheduler", "install_kind", "runtime",
-                           "mode", "plugins", "license_tier"}
+                           "mode", "plugins", "license_tier", "run_class", "internal"}
 
 
 def test_shutdown_sends_the_last_window(telemetry_enabled):

@@ -256,7 +256,15 @@
         // A Google Cloud request carries the page's Google access token
         // (services/googleAuth.js) to Python for this request only (plan L9).
         if (global.PlexoraGoogleAuth) request = global.PlexoraGoogleAuth.sign(request, route);
-        if (!["GET", "HEAD"].includes(request.method)) return python.fetch(request);
+        if (!["GET", "HEAD"].includes(request.method)) {
+            const answer = python.fetch(request);
+            // The level of usage data changed: the account link follows it now
+            // (services/licenseClient.js), as a desktop's does.
+            if (/^\/telemetry\/(mode|pause|notice_seen|reset)$/.test(route)) {
+                Promise.resolve(answer).then(() => global.PlexoraLicense?.linkSoon?.()).catch(() => null);
+            }
+            return answer;
+        }
         return untilGone(request, (signal) => python.fetch(request, { signal }));
     }
 

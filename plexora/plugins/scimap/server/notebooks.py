@@ -25,7 +25,7 @@ import time
 
 from plexora.plugins.scimap.server import (
     commit, context as ctx, edits, figures, install, lexicon, licence, lineage, modes, overlay, pseudo, resultpairs,
-    results, runner, store, tools, units, versions, working)
+    results, runner, store, tools, units, usage, versions, working)
 from plexora.plugins.scimap.server.adapter import RunError
 
 
@@ -72,6 +72,7 @@ def create(kind, ref, title=None, workflow_mode=None, data=None) -> dict:
         document["title"] = _default_title(context, _titles_on(document))
     document["cells"].append(_new_cell("prepare"))
     made = store.create(document)
+    usage.use("notebook.book.create")
     if (made.get("working") or {}).get("shared") and not made.get("data_choice"):
         if adopt_prepare(made["id"]):
             made = store.load(made["id"])
@@ -2448,9 +2449,13 @@ def run_cell(notebook_id, cell_id, *, sample=None, initiated_by="viewer", auto=F
     `<name>_<yymmdd>_<hhmmss>` while this step and its readers stay as they
     are. `confirm` answers Prepare again on a shared file. `revision` is the
     notebook revision the page's form was drawn from (QA-STATE-06)."""
-    with _enqueue_lock(notebook_id):
-        return _run_cell(notebook_id, cell_id, sample=sample, initiated_by=initiated_by, auto=auto,
-                         on_clash=on_clash, confirm=confirm, keep_as=keep_as, revision=revision)
+    try:
+        with _enqueue_lock(notebook_id):
+            return _run_cell(notebook_id, cell_id, sample=sample, initiated_by=initiated_by, auto=auto,
+                             on_clash=on_clash, confirm=confirm, keep_as=keep_as, revision=revision)
+    except RunError as exc:
+        usage.run_refused(notebook_id, cell_id, exc, initiated_by=initiated_by, auto=auto)
+        raise
 
 
 def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, confirm, keep_as, revision):
@@ -2459,7 +2464,7 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
     if cell.get("pseudo"):
         raise RunError("invalid_input", "This is the record of a change, not a step to run.")
     if _busy(notebook_id, cell):
-        raise RunError("invalid_input", "This step is already queued.")
+        raise RunError("invalid_input", "This step is already queued.", {"reason": "queued"})
     _check_revision(document, cell, revision)
     status = install.probe()
     if not status["compatible"]:
@@ -2562,6 +2567,7 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
             except RunError:
                 pass
     store.mutate(notebook_id, mark)
+    usage.run_of(job, document, cell, initiated_by=initiated_by, auto=auto)
     runner.submit(job)
     out = {"job_id": job.id, "run_id": run_id}
     waiting = sharing.reserved_by(path, notebook_id) if path else None
@@ -3112,6 +3118,14 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     if outcome.get("receipts"):
         done["receipts"] = outcome["receipts"]
     effective["experimental_unit"] = outcome.get("experimental_unit")
+    if tool_id == "name_groups":
+        # Which of Clustering's suggested names were used: an addition, absent from runs before it.
+        try:
+            suggested = usage.names_used(store.load(notebook_id), cell, effective)
+        except Exception:  # noqa: BLE001 -- the names are written; only this note is missing
+            suggested = None
+        if suggested:
+            done["suggested_names"] = suggested
     if tool_id == "prepare":
         done["working"] = {k: v for k, v in outcome["working"].items() if k != "columns"}
     else:

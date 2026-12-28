@@ -7,21 +7,23 @@ import worker from '../../src/index';
 import { dayOf, type Env } from '../../src/env';
 import { dailyKey } from '../../src/telemetry/archive';
 import { tick } from '../../src/telemetry/cron';
+import { FACT_TABLES } from '../../src/telemetry/facts';
 import { VECTORS_FINGERPRINT } from '../../src/telemetry/schema';
 import { CLIENT_JS } from '../../src/ui/client';
 import { STYLES } from '../../src/ui/styles';
-import { admin, ADMIN_TOKEN, adminPost, BASE, count, hexId, sampleBatch, seconds, tokenFor, upload } from './helpers';
+import { admin, ADMIN_TOKEN, adminPost, BASE, count, customerBatch, hexId, release, sampleBatch, seconds, tokenFor, upload } from './helpers';
 
 const DAY = 86400;
 
 async function seedAndMaintain() {
+  await release();
   const ids: string[] = [];
   for (let i = 0; i < 2; i += 1) {
     const id = hexId(`${i}9`);
     ids.push(id);
-    expect((await upload(sampleBatch(id), await tokenFor(id))).status).toBe(202);
+    expect((await upload(customerBatch(id), await tokenFor(id))).status).toBe(202);
   }
-  for (let i = 0; i < 10; i += 1) if (!(await tick(env, seconds() + DAY)).step) break;
+  for (let i = 0; i < 12; i += 1) if (!(await tick(env, seconds() + DAY)).step) break;
   return ids;
 }
 
@@ -66,11 +68,14 @@ describe('admin pages', () => {
     await seedAndMaintain();
     const features = (await (await admin('/admin/features')).json()) as Record<string, any>;
     expect(features.plugins[0]).toMatchObject({ plugin: 'gating', opens: 24 });
-    expect(features.unused).toContain('roi.create');
+    // A legacy feature.summary count is under the feature's name now, beside feature.use.
+    expect(features.features.find((f: any) => f.feature === 'gating.gate.adjust')).toMatchObject({ n: 24, installs: 2, label: expect.any(String) });
+    expect(features.unused).toContain('roi.region.create');
+    expect(features.unused).not.toContain('gating.gate.adjust');
     const perf = (await (await admin('/admin/performance?axis=browser')).json()) as Record<string, any>;
     expect(perf.metrics.find((m: any) => m.metric === 'render.summary.tile_ms').value).toBe('firefox');
     const errors = (await (await admin('/admin/errors')).json()) as Record<string, any>;
-    expect(errors.errors[0]).toMatchObject({ fp: '0123456789abcdef', count: 24, exception: 'KeyError' });
+    expect(errors.errors[0]).toMatchObject({ fp: '0123456789abcdef', count: 24, installs: 2, exception: 'KeyError' });
     const budget = (await (await admin('/admin/api/budget')).json()) as Record<string, any>;
     expect(budget.meters).toHaveLength(3);
     expect(budget.state).toBe('ok');
@@ -97,7 +102,11 @@ describe('admin API', () => {
     const row = await env.TELEMETRY_DB.prepare('SELECT muted_at, muted_by FROM error_fingerprints').first<Record<string, unknown>>();
     expect(row!.muted_by).toBe('token');
     const erased = await adminPost(`/admin/api/erase/${ids[0]}`, {});
-    expect(await erased.json()).toMatchObject({ ok: true, batches: 1, daily_installs: 1, install: 1 });
+    expect(await erased.json()).toMatchObject({ ok: true, batches: 1, daily_installs: 0, facts: expect.any(Number), milestones: 1, installs: 1 });
+    for (const table of [...Object.keys(FACT_TABLES), 'install_milestones', 'install_traffic']) {
+      expect(await count(table, 'install_id = ?', ids[0]), table).toBe(0);
+      expect(await count(table, 'install_id = ?', ids[1]), table).toBeGreaterThan(0);
+    }
     expect(await count('batches', 'install_id = ?', ids[0])).toBe(0);
     expect(await count('installs', 'install_id = ? AND erased_at IS NOT NULL AND os IS NULL', ids[0])).toBe(1);
   });
@@ -114,7 +123,7 @@ describe('admin API', () => {
 
   it('rollup CSV is gzipped and capped at CSV_MAX_ROWS', async () => {
     await seedAndMaintain();
-    const response = await direct('/admin/api/rollups/performance_rollups.csv.gz', { CSV_MAX_ROWS: '2' });
+    const response = await direct('/admin/api/rollups/rollup_perf_day.csv.gz', { CSV_MAX_ROWS: '2' });
     expect(response.status).toBe(200);
     expect(response.headers.get('X-Truncated')).toBe('true');
     const csv = new TextDecoder().decode(gunzipSync(new Uint8Array(await response.arrayBuffer()))).trim().split('\n');

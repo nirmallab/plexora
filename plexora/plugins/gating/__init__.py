@@ -14,7 +14,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261224_gates_kept"
+VERSION = "20261226_telemetry"
 
 
 def _blueprint():
@@ -26,8 +26,10 @@ def _blueprint():
 
 def _capabilities():
     from plexora.plugins.gating.capabilities import capabilities
+    from plexora.plugins.gating.usage import TABLE
+    from plexora.telemetry.counted import counted
 
-    return capabilities()
+    return counted(capabilities(), TABLE)
 
 
 def _expression_change():

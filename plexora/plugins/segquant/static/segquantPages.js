@@ -258,6 +258,9 @@
 
     function licenceGate(c) {
         const lic = c.state.status?.licence || {};
+        const tell = (event) => window.PlexoraPro?.tell?.(event, "segquant.mask.run");
+        // Once an opening of the tool: the card is drawn again with every render.
+        if (!c.lockTold) { c.lockTold = true; tell("locked"); }
         const lede = lic.tier === "expired" ? "Your SCIMAP Pro license has ended."
             : lic.tier === "invalid" ? "The SCIMAP Pro license on this computer could not be verified."
                 : "Segment & Quantify runs SCIMAP Pro, a separate product with its own license.";
@@ -265,10 +268,11 @@
             caption("key", "SCIMAP Pro license", pill(lic.tier === "expired" ? "Ended" : "Needed")),
             card("sq-card-pad", h("p", { class: "sq-lede", text: lede }),
                 h("div", { class: "sq-gate-actions" },
-                    button("Add license", () => c.licenceDialog(), { primary: true, lead: "key" }),
-                    button("Start a 30-day trial", () => c.startTrial(), { lead: "clock" }))),
+                    button("Add license", () => { tell("lock_clicked"); c.licenceDialog(); }, { primary: true, lead: "key" }),
+                    button("Start a 30-day trial", () => { tell("lock_clicked"); c.startTrial(); }, { lead: "clock" }))),
             h("div", { class: "sq-meta-row" },
-                lic.purchase_url ? h("a", { class: "sq-action", href: lic.purchase_url, target: "_blank", rel: "noopener" }, "Purchase license") : h("span"),
+                lic.purchase_url ? h("a", { class: "sq-action", href: lic.purchase_url, target: "_blank", rel: "noopener",
+                    onclick: () => { tell("lock_clicked"); tell("checkout"); } }, "Purchase license") : h("span"),
                 action("Check again", () => c.checkSetup())),
             h("p", { class: "sq-note", text: "Already licensed in SCIMAP Pro on this computer? Plexora finds it on its own. The same license unlocks Analyze." }),
         ];

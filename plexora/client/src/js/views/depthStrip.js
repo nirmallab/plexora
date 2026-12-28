@@ -717,6 +717,7 @@
             event?.preventDefault?.();
             const area = global.PlexoraAreaTool;
             const state = vs.get();
+            if (state.mode !== "volume") global.PlexoraTelemetry?.use("view.volume.open");
             if (state.mode !== "volume" && area?.armed?.() && area.hover?.()) {
                 area.place(area.hover());
                 return true;

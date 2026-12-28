@@ -1365,8 +1365,9 @@ async function request(args) {
         pyMs: Math.round(performance.now() - started),
     };
     scheduleSync(answer.get("wrote") === false ? READ_SYNC_DELAY_MS : SYNC_DELAY_MS);
-    // Settings > Usage data (the mode, the notice, a new install id): kept now.
-    if (telemetry && args.method === "POST" && /\/telemetry\/(mode|notice_seen|reset|send)$/.test(args.path || "")) {
+    // Settings > Usage data (the mode, the notice, a new install id), and the account link's: kept now.
+    if (telemetry && args.method === "POST"
+        && /\/telemetry\/(mode|switches|pause|account|notice_seen|reset|send)$/.test(args.path || "")) {
         telemetry.kept.save().catch(() => null);
     }
     answer.destroy(); message.destroy(); handle.destroy(); app.destroy();

@@ -9,6 +9,7 @@
  */
 import type { Child } from 'hono/jsx';
 
+import { CLASS_LABELS } from '../telemetry/classes';
 import { addBins, percentile } from '../telemetry/hist';
 import type {
   backups,
@@ -17,8 +18,10 @@ import type {
   errorDetail,
   errors,
   features,
+  Filters,
   install,
   performance,
+  site,
   usage,
 } from '../telemetry/queries';
 import { VECTORS } from '../telemetry/schema';
@@ -35,11 +38,11 @@ const sum = (rows: Row[], key: string) => rows.reduce((total, row) => total + Nu
 const binsOf = (row: Row) => Array.from({ length: VECTORS.hist_bins }, (_, i) => Number(row[`b${i}`] ?? 0));
 
 /** "2026-09-01 → 2026-09-30 · 30 days", plus any filter that is set. */
-function rangeLede(f: { from: string; to: string; version: string | null; launch_mode: string | null; deployment: string | null }) {
+function rangeLede(f: Filters) {
   const set = (['version', 'launch_mode', 'deployment'] as const).filter((k) => f[k]);
   return (
     <>
-      {f.from} → {f.to} · {daysIn(f.from, f.to)} days
+      {f.from} → {f.to} · {daysIn(f.from, f.to)} days · {CLASS_LABELS[f.class].toLowerCase()}
       {set.map((k) => <> · {k.replace('_', ' ')} <b>{f[k]}</b></>)}
     </>
   );
@@ -54,34 +57,26 @@ export function UsagePage(props: { d: R<typeof usage>; who: string }) {
   const days = d.daily.length;
   const sessions = sum(d.daily, 'sessions');
   const errorsTotal = sum(d.daily, 'errors');
-  const fresh = sum(d.daily, 'new_installs');
   const installDays = sum(d.daily, 'installs');
   const activeDays = d.daily.filter((r) => r.installs > 0).length;
-
-  // One row per version: how much of the range it carried, and when it was last seen.
-  const byVersion = new Map<string, { version: string; installs: number; fresh: number; first: string; last: string; latest: number }>();
-  for (const row of d.versions) {
-    const v = byVersion.get(row.version) ?? { version: row.version, installs: 0, fresh: 0, first: row.day, last: row.day, latest: 0 };
-    v.installs += row.installs;
-    v.fresh += row.new_installs;
-    if (row.day < v.first) v.first = row.day;
-    if (row.day >= v.last) { v.last = row.day; v.latest = row.installs; }
-    byVersion.set(row.version, v);
-  }
-  const versions = [...byVersion.values()].sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
-  const versionTotal = versions.reduce((t, v) => t + v.installs, 0);
-  const peakVersion = Math.max(1, ...versions.map((v) => v.installs));
+  const versions = (d.versions as Row[]).sort((a, b) => String(b.version).localeCompare(String(a.version), undefined, { numeric: true }));
+  const peakVersion = Math.max(1, ...versions.map((v) => Number(v.installs)));
   const split = (rows: { name: string; installs: number }[]) => rows.map((r) => ({ name: r.name, value: r.installs }));
 
   return (
     <Layout title="Usage" active="usage" who={props.who} lede={rangeLede(d.filters)}
       actions={<span class="muted small mono" title="The allowlist this deploy validates against (GET /healthz says the same)">schema {VECTORS.schema} · vectors {VECTORS.fingerprint}</span>}>
       <FilterForm filters={d.filters} />
+      {d.unregistered.length ? (
+        <Note tone="warn">Counted as development until registered as a release: {d.unregistered.map((v) => `${v.version} (${num(v.installs)})`).join(', ')}</Note>
+      ) : null}
       <Stats>
-        <Stat label="Active today" value={num(d.dau)} sub={`installs on ${d.filters.to}`} />
-        <Stat label="Weekly active" value={num(d.wau)} sub="distinct, last 7 days" />
-        <Stat label="Monthly active" value={num(d.mau)} sub="distinct, last 30 days" />
-        <Stat label="New installs" value={num(fresh)} sub={`in ${days} days`} />
+        <Stat label="Installs" value={num(d.installs)} sub={`distinct, in ${days} days`} />
+        <Stat label="Active on 2+ days" value={num(d.returning)} sub={`${share(d.returning, d.installs)} of installs`} />
+        <Stat label="New installs" value={num(d.new_installs)} sub="first seen in range" />
+        <Stat label="Last day" value={num(d.dau)} sub={`installs on ${d.filters.to}`} />
+        <Stat label="Last 7 days" value={num(d.wau)} sub="distinct installs" />
+        <Stat label="Last 30 days" value={num(d.mau)} sub="distinct installs" />
         <Stat label="Sessions" value={num(sessions)} sub={`${(sessions / Math.max(1, days)).toFixed(1)} per day`} />
         <Stat label="Errors" value={num(errorsTotal)} tone={errorsTotal ? 'warn' : undefined}
           sub={sessions ? `${(errorsTotal / sessions).toFixed(2)} per session` : 'no sessions'} />
@@ -97,28 +92,56 @@ export function UsagePage(props: { d: R<typeof usage>; who: string }) {
         </Card>
       </div>
 
-      <div class="grid three">
-        <Card title="Launch mode" sub="install-days"><SplitList rows={split(d.launch_mode)} /></Card>
-        <Card title="Deployment" sub="install-days"><SplitList rows={split(d.deployment)} /></Card>
-        <Card title="Operating system" sub="install-days"><SplitList rows={split(d.os)} /></Card>
+      <Card title="Traffic" sub="every install in range, whichever class is shown; one can appear in two" flush>
+        <Table
+          columns={[
+            { key: 'class', label: 'Class', render: (r: Row) => CLASS_LABELS[r.class as keyof typeof CLASS_LABELS] },
+            { key: 'installs', label: 'Installs', num: true, render: (r: Row) => num(r.installs) },
+            { key: 'install_days', label: 'Install-days', num: true, render: (r: Row) => num(r.install_days) },
+          ]}
+          rows={d.classes as unknown as Row[]}
+        />
+      </Card>
+
+      <div class="grid two">
+        <Card title="Launch mode" sub="installs"><SplitList rows={split(d.launch_mode)} /></Card>
+        <Card title="Deployment" sub="installs"><SplitList rows={split(d.deployment)} /></Card>
+        <Card title="Operating system" sub="installs"><SplitList rows={split(d.os)} /></Card>
+        <Card title="Country" sub="installs"><SplitList rows={split(d.country)} /></Card>
       </div>
 
       <Card title="Versions" sub={`${versions.length} seen in range, newest first`} flush>
         <Table
           columns={[
-            { key: 'version', label: 'Version', render: (r: Row) => <span class="mono">{r.version}</span> },
-            { key: 'latest', label: `Installs on last day`, num: true, render: (r: Row) => num(r.latest) },
-            { key: 'installs', label: 'Install-days', num: true, render: (r: Row) => num(r.installs) },
-            { key: 'share', label: 'Share', num: true, render: (r: Row) => share(r.installs, versionTotal) },
+            { key: 'version', label: 'Version', render: (r: Row) => <span class="mono">{r.version || '(none)'}</span> },
+            { key: 'installs', label: 'Installs', num: true, render: (r: Row) => num(r.installs) },
+            { key: 'share', label: 'Share', num: true, render: (r: Row) => share(r.installs, d.installs) },
             { key: 'bar', label: '', render: (r: Row) => <ShareBar value={r.installs} max={peakVersion} /> },
-            { key: 'fresh', label: 'New installs', num: true, render: (r: Row) => num(r.fresh) },
+            { key: 'install_days', label: 'Install-days', num: true, render: (r: Row) => num(r.install_days) },
             { key: 'seen', label: 'Seen', render: (r: Row) => <span class="muted small nowrap">{r.first === r.last ? r.first : `${r.first} → ${r.last}`}</span> },
           ]}
-          rows={versions as unknown as Row[]}
+          rows={versions}
           empty="No version has reported in this range."
         />
       </Card>
+      <FindInstall />
     </Layout>
+  );
+}
+
+/** One install by its id: where a machine of ours is marked. */
+function FindInstall() {
+  return (
+    <Fold title="Find an install">
+      <form method="get" action="/admin/installs">
+        <div class="field">
+          <label for="f-install">Install id</label>
+          <input id="f-install" name="id" class="mono" required pattern="[0-9a-fA-F]{32}" autocomplete="off" />
+          <span class="hint">On the machine: Settings, Privacy.</span>
+        </div>
+        <button type="submit" class="ghost">Open</button>
+      </form>
+    </Fold>
   );
 }
 
@@ -193,7 +216,7 @@ export function FeaturesPage(props: { d: R<typeof features>; who: string }) {
   const callErrors = sum(functions, 'err');
   const capCalls = sum(caps, 'ok') + sum(caps, 'err');
   const capErrors = sum(caps, 'err');
-  const totalFeatures = used.length + d.unused.length;
+  const totalFeatures = Object.keys(VECTORS.catalogue.features).length;
   const peakOpens = Math.max(1, ...plugins.map((r) => Number(r.opens)));
   const peakUses = Math.max(1, ...used.map((r) => Number(r.n)));
   const hist = (r: Row) => <Hist bins={binsOf(r)} labels={MS_LABELS} />;
@@ -204,7 +227,7 @@ export function FeaturesPage(props: { d: R<typeof features>; who: string }) {
         <Stat label="Tool opens" value={num(opens)} sub={plugins.length === 1 ? '1 tool' : `${plugins.length} tools`} />
         <Stat label="Tool load failures" value={num(loadFailed)} tone={loadFailed ? 'bad' : undefined}
           sub={opens ? `${share(loadFailed, opens)} of opens` : 'no opens'} />
-        <Stat label="Feature uses" value={num(uses)} sub={`${used.length} of ${totalFeatures} features used`} />
+        <Stat label="Feature uses" value={num(uses)} sub={`${totalFeatures - d.unused.length} of ${totalFeatures} features used`} />
         <Stat label="Function calls" value={num(calls)} tone={callErrors ? 'warn' : undefined}
           sub={`${num(callErrors)} errors · ${share(callErrors, calls)}`} />
         <Stat label="Agent calls" value={num(capCalls)} tone={capErrors ? 'warn' : undefined}
@@ -235,11 +258,16 @@ export function FeaturesPage(props: { d: R<typeof features>; who: string }) {
           <Table
             capped
             columns={[
-              { key: 'feature', label: 'Feature', render: (r: Row) => <span class="mono">{r.feature}</span> },
-              { key: 'plugin', label: 'Tool', render: (r: Row) => <span class="muted">{r.plugin}</span> },
+              { key: 'feature', label: 'Feature', render: (r: Row) => <>{r.label}<div class="sub mono">{r.feature}</div></> },
+              { key: 'installs', label: 'Installs', num: true, render: (r: Row) => num(r.installs) },
               { key: 'n', label: 'Uses', num: true, render: (r: Row) => num(r.n) },
               { key: 'bar', label: '', render: (r: Row) => <ShareBar value={Number(r.n)} max={peakUses} /> },
-              { key: 'installs', label: 'Install-days', num: true, render: (r: Row) => num(r.installs) },
+              { key: 'other_drivers', label: 'Not from the UI', num: true, render: (r: Row) => num(r.other_drivers) },
+              { key: 'failed', label: 'Failed', num: true, render: (r: Row) => (r.failed ? <span class="bad-text">{num(r.failed)}</span> : '0') },
+              { key: 'abandoned', label: 'Left', num: true, render: (r: Row) => num(Number(r.abandoned) + Number(r.cancelled)) },
+              { key: 'refused', label: 'Refused', num: true, render: (r: Row) => num(r.refused) },
+              { key: 'undo', label: 'Undone', num: true, render: (r: Row) => num(r.undo) },
+              { key: 'lock_shown', label: 'Lock shown', num: true, render: (r: Row) => num(r.lock_shown) },
             ]}
             rows={used}
             empty="No feature was used in this range."
@@ -320,7 +348,7 @@ export function PerformancePage(props: { d: R<typeof performance>; who: string }
     return { n: sum(rows, 'n'), err: sum(rows, 'err'), p50: percentile(bins, 0.5, undefined, max), p95: percentile(bins, 0.95, undefined, max) };
   };
   const tile = combine('render.summary.tile_ms');
-  const server = combine('server.summary.tile_total_ms');
+  const server = combine('server.summary.tile_ms');
   const firstPaint = combine('render.summary.first_paint_ms');
   const worst = [...new Set(metrics.map((m) => m.metric as string))]
     .map((name) => ({ name, ...combine(name)! }))
@@ -419,7 +447,7 @@ export function ErrorsPage(props: { d: R<typeof errors>; who: string }) {
       <Card title="Fingerprints" sub="most frequent first; muted ones sink to the bottom" flush>
         <Table
           columns={[
-            { key: 'fp', label: 'Fingerprint', render: (r: Row) => <a class="mono" href={`/admin/errors/${r.fp}`}>{r.fp}</a> },
+            { key: 'fp', label: 'Fingerprint', render: (r: Row) => <a class="mono" href={`/admin/errors/${r.fp}${d.filters.class === 'customer' ? '' : `?class=${d.filters.class}`}`}>{r.fp}</a> },
             { key: 'side', label: 'Side', render: (r: Row) => <Badge tone={sideTone(r.side)}>{r.side ?? '–'}</Badge> },
             { key: 'exception', label: 'Exception', render: (r: Row) => (
               <><span class="mono">{r.exception ?? '–'}</span>
@@ -428,7 +456,7 @@ export function ErrorsPage(props: { d: R<typeof errors>; who: string }) {
             { key: 'versions', label: 'Versions', render: (r: Row) => (
               <span class="small">{r.first_version ?? '–'}{r.last_version && r.last_version !== r.first_version ? ` → ${r.last_version}` : ''}</span>
             ) },
-            { key: 'installs', label: 'Install-days', num: true, render: (r: Row) => num(r.installs) },
+            { key: 'installs', label: 'Installs', num: true, render: (r: Row) => num(r.installs) },
             { key: 'count', label: 'Count', num: true, render: (r: Row) => num(r.count) },
             { key: 'bar', label: '', render: (r: Row) => <ShareBar value={Number(r.count)} max={peak} /> },
             { key: 'mute', label: '', render: (r: Row) => (
@@ -485,7 +513,7 @@ export function ErrorDetailPage(props: { d: R<typeof errorDetail>; who: string }
       {r.muted_at ? <Note>Muted: it still counts, but sinks to the bottom of the list.</Note> : null}
       <Stats>
         <Stat label="Last 60 days" value={num(total)} sub={`on ${byDay.size} days`} />
-        <Stat label="Install-days" value={num(sum(series, 'installs'))} />
+        <Stat label="Installs" value={num(props.d.installs)} sub={CLASS_LABELS[props.d.class].toLowerCase()} />
         <Stat label="Introduced" value={r.first_version ?? '–'} text sub={r.first_seen} />
         <Stat label="Last seen" value={r.last_version ?? '–'} text sub={r.last_seen} />
       </Stats>
@@ -506,7 +534,7 @@ export function ErrorDetailPage(props: { d: R<typeof errorDetail>; who: string }
             { key: 'day', label: 'Day' },
             { key: 'version', label: 'Version', render: (x: Row) => <span class="mono">{x.version}</span> },
             { key: 'n', label: 'Count', num: true, render: (x: Row) => num(x.n) },
-            { key: 'installs', label: 'Install-days', num: true, render: (x: Row) => num(x.installs) },
+            { key: 'installs', label: 'Installs', num: true, render: (x: Row) => num(x.installs) },
           ]}
           rows={[...series].reverse()}
           empty="Not seen in the last 60 days."
@@ -519,11 +547,58 @@ export function ErrorDetailPage(props: { d: R<typeof errorDetail>; who: string }
 // -- budget --------------------------------------------------------------------
 
 /** What each budget state does, in the words of backend/README.md. */
+const SITE_LABELS: Record<string, string> = {
+  direct: 'No referrer', search: 'Search engine', ai: 'AI assistant', code: 'GitHub or PyPI', app: 'Plexora', biocognia: 'BioCognia', other: 'Another site',
+  macos: 'macOS', windows: 'Windows', linux: 'Linux', 'web-app': 'Opened the web app', account: 'Opened the account page',
+  'install-command': 'Copied the install command',
+};
+
+export function SitePage(props: { d: R<typeof site>; who: string }) {
+  const d = props.d;
+  const views = sum(d.daily, 'views');
+  const arrivals = sum(d.daily, 'arrivals');
+  const searches = sum(d.searches, 'n');
+  const nothing = d.searches.find((r) => r.name === 'nothing')?.n ?? 0;
+  const peak = Math.max(1, ...d.pages.map((r) => Number(r.n)));
+  const named = (rows: { name: string; n: number }[]) => rows.map((r) => ({ name: SITE_LABELS[r.name] ?? r.name, value: r.n }));
+  return (
+    <Layout title="Docs site" active="site" who={props.who}
+      lede={<>{d.filters.from} → {d.filters.to} · {daysIn(d.filters.from, d.filters.to)} days · plexoraapp.com, views and visits, not people</>}>
+      <FilterForm filters={d.filters} fields={[]} traffic={false} />
+      <Stats>
+        <Stat label="Page views" value={num(views)} sub={`${(views / Math.max(1, d.daily.length)).toFixed(1)} per day`} />
+        <Stat label="Visits" value={num(arrivals)} sub="came from outside the site" />
+        <Stat label="Downloads started" value={num(sum(d.downloads, 'n'))} />
+        <Stat label="Searches" value={num(searches)} sub={`${share(nothing, searches)} found nothing`} />
+        <Stat label="Page not found" value={num(sum(d.missing, 'n'))} />
+      </Stats>
+      <div class="grid two">
+        <Card title="Page views per day"><Bars values={d.daily.map((r) => ({ label: r.day, value: r.views }))} label="Page views per day" /></Card>
+        <Card title="Visits per day"><Bars values={d.daily.map((r) => ({ label: r.day, value: r.arrivals }))} label="Visits per day" alt /></Card>
+        <Card title="Where visits came from"><SplitList rows={named(d.arrivals)} /></Card>
+        <Card title="Downloads and next steps"><SplitList rows={named([...d.downloads, ...d.opened, ...d.copied])} /></Card>
+      </div>
+      <Card title="Pages" sub="most viewed first" flush>
+        <Table
+          capped
+          columns={[
+            { key: 'name', label: 'Page', render: (r: Row) => <a class="mono" href={`https://plexoraapp.com${r.name}`} rel="noreferrer">{r.name}</a> },
+            { key: 'n', label: 'Views', num: true, render: (r: Row) => num(r.n) },
+            { key: 'bar', label: '', render: (r: Row) => <ShareBar value={Number(r.n)} max={peak} /> },
+          ]}
+          rows={d.pages}
+          empty="No page views in this range."
+        />
+      </Card>
+    </Layout>
+  );
+}
+
 const STATE_EFFECT: Record<string, string> = {
   ok: 'Everything runs normally.',
   warn: 'Everything still runs normally; this is the early warning.',
   aggregate: 'Clients are asked to upload a third as often and half of them sample out.',
-  reduce: 'Low-priority events and diagnostics fields are dropped; clients are capped at anonymous.',
+  reduce: 'Low-priority events and fields above anonymous are dropped; clients are capped at anonymous.',
   critical: 'Only the highest-priority events are kept; maintenance runs export and purge only.',
   stop: 'Uploads get 503 until UTC midnight. Nothing is written.',
 };
@@ -586,6 +661,7 @@ export function BudgetPage(props: { d: R<typeof budget>; who: string }) {
               : <span class="muted">none yet</span>}</td></tr>
             <tr><td>Oldest raw batch day</td><td>{d.oldest_batch_day ?? '–'}</td></tr>
             <tr><td>Next purge of raw batches</td><td>{d.next_purge_day ?? '–'}</td></tr>
+            <tr><td>Days waiting to be folded again</td><td>{d.replay.days ? `${num(d.replay.days)}, next ${d.replay.next}` : 'none'}</td></tr>
             <tr><td>Oldest archive</td><td>{d.oldest_archive_day ?? '–'}</td></tr>
             <tr><td>Bytes received today</td><td>{bytes(d.bytes_in)}</td></tr>
             <tr><td>R2 writes / reads this month</td><td>{num(r2.class_a_this_month_seen)} / {num(r2.class_b_this_month_seen)}</td></tr>
@@ -605,6 +681,19 @@ export function BudgetPage(props: { d: R<typeof budget>; who: string }) {
           rows={steps}
           rowClass={(r) => (r.state === 'failed' ? 'failed' : '')}
           empty="Nothing pending: every step of the last 30 days is done."
+        />
+      </Card>
+
+      <Card title="Refused by the allowlist" sub="last 14 days, by client version" flush>
+        <Table
+          columns={[
+            { key: 'version', label: 'Version', render: (r: Row) => <span class="mono">{r.version || '(none)'}</span> },
+            { key: 'rejected', label: 'Rows and events rejected', num: true, render: (r: Row) => num(r.rejected) },
+            { key: 'unknown', label: 'Unknown values dropped', num: true, render: (r: Row) => num(r.unknown) },
+            { key: 'last', label: 'Last seen' },
+          ]}
+          rows={d.refusals as Row[]}
+          empty="Nothing refused in 14 days."
         />
       </Card>
 
@@ -705,7 +794,11 @@ export function InstallPage(props: { d: R<typeof install>; who: string }) {
           columns={[
             { key: 'day', label: 'Day' },
             { key: 'version', label: 'Version', render: (r: Row) => <span class="mono">{r.version}</span> },
+            { key: 'class', label: 'Class', render: (r: Row) => CLASS_LABELS[r.class as keyof typeof CLASS_LABELS] },
             { key: 'sessions', label: 'Sessions', num: true },
+            { key: 'active_minutes', label: 'Active minutes', num: true },
+            { key: 'datasets_opened', label: 'Datasets', num: true },
+            { key: 'qualifying_actions', label: 'Actions', num: true },
             { key: 'batches', label: 'Batches', num: true },
             { key: 'events', label: 'Events', num: true },
             { key: 'errors', label: 'Errors', num: true },
@@ -713,6 +806,14 @@ export function InstallPage(props: { d: R<typeof install>; who: string }) {
           rows={[...days].reverse()}
           empty="No activity in the last 90 days."
         />
+      </Card>
+      <Card title="Whose machine" sub={props.d.internal ? 'It says it is BioCognia’s own.' : props.d.marked
+        ? 'Marked as BioCognia’s own, and left out of every count of users.' : 'Counted as a user’s.'}>
+        {props.d.internal ? null : (
+          <button type="button" class="ghost" data-action={`/admin/api/installs/${i.install_id}/internal`}
+            data-body={JSON.stringify({ internal: !props.d.marked })} data-done={props.d.marked ? 'Counted again.' : 'Marked.'} data-reload="">
+            {props.d.marked ? 'Count it as a user’s' : 'Mark as BioCognia’s own'}</button>
+        )}
       </Card>
       <Fold title="Erase this install">
         <Note tone="bad">Clears its identity columns and deletes its detail rows. Rollups keep their counts. This cannot be undone.</Note>
@@ -747,7 +848,7 @@ export function LoginPage(props: { next: string; access?: boolean }) {
             <button type="submit" class="wide">Sign in</button>
           </form>
         </details>
-        <p class="foot-note">Anonymous usage counts only. Nothing here identifies a person or a dataset.</p>
+        <p class="foot-note">Nothing here identifies a person or a dataset.</p>
       </div>
     </Layout>
   );

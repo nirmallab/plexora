@@ -29,7 +29,7 @@ from __future__ import annotations
 import copy
 import re
 
-from plexora.plugins.qc.server import polygons, results, schemas
+from plexora.plugins.qc.server import kept, polygons, results, schemas
 
 NOTE_TOKEN = re.compile(r"(?:^|\s)qc:(cand_[0-9a-f]{10}|user_[0-9a-z_]+)\b")
 #: The subtype a region drawn by hand was given, until QC adopts it.
@@ -735,6 +735,8 @@ def sync(ds, document, *, save=True) -> dict:
                 changed_rows.append(row)
                 report["deleted"].append(row["roi_id"])
             if candidate is not None:
+                if save and not user.get("deleted"):
+                    kept.deleted(ds.name, candidate)
                 user["deleted"] = True
             continue
         if feature["category_id"] != row.get("written_category_id"):
@@ -752,6 +754,8 @@ def sync(ds, document, *, save=True) -> dict:
                     changed_rows.append(row)
                     report["removed"].append(row["roi_id"])
                 if candidate is not None:
+                    if save and not user.get("removed_from_qc"):
+                        kept.deleted(ds.name, candidate)
                     user["removed_from_qc"] = True
             elif klass != row.get("class"):
                 row["class"] = klass
@@ -760,6 +764,8 @@ def sync(ds, document, *, save=True) -> dict:
                 changed_rows.append(row)
                 report["relabelled"].append(row["roi_id"])
                 if candidate is not None:
+                    if save:
+                        kept.relabelled(ds.name, candidate)
                     candidate["class"] = klass
                     user["relabelled"] = True
                     user["removed_from_qc"] = False
@@ -781,6 +787,8 @@ def sync(ds, document, *, save=True) -> dict:
             report["edited"].append(row["roi_id"])
         if candidate is not None and row.get("user_edited"):
             user["edited"] = True
+            if save and candidate.get("geometry") != feature["geometry"]:
+                kept.redrawn(ds.name, candidate, feature["geometry"])
             candidate["geometry"] = feature["geometry"]
             # A reshape says how it was made (magic select's refine, or a
             # vertex drag of a shape drawn with a known tool).
@@ -797,6 +805,8 @@ def sync(ds, document, *, save=True) -> dict:
             changed_rows.append(row)
             report.setdefault("renamed", []).append(row["roi_id"])
             if candidate is not None:
+                if save:
+                    kept.relabelled(ds.name, candidate)
                 candidate["action"] = named
                 user.pop("approved_by", None)
         if bool(feature.get("locked")) != bool(row.get("locked")):
@@ -804,6 +814,8 @@ def sync(ds, document, *, save=True) -> dict:
             if row["locked"]:
                 row["approved"] = True
                 report["locked"].append(row["roi_id"])
+                if save and candidate is not None:
+                    kept.approved(ds.name, candidate)
             changed_rows.append(row)
         if candidate is not None:
             token = channels_token(feature.get("notes"))

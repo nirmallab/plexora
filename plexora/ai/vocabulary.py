@@ -3,8 +3,9 @@
 Panels name the same antibody a dozen ways -- CD8, CD8a, CD8A, cd8_AF488,
 CD8-2 -- and nothing downstream should care. `canonical(name)` folds a name to
 the vocabulary's entry (case, punctuation, a fluorophore or cycle suffix, a
-trailing replicate number) or returns None when it is not a known marker; the
-entry says what the marker is, where it stains, whether it is binary and how
+trailing replicate number) or returns None when it is not a known marker or
+could be several; the rules are `biocognia_markers.resolve`'s, the same in
+every product. The entry says what the marker is, where it stains, whether it is binary and how
 it relates to other markers.
 
 The entries come from the BioCognia marker graph (`biocognia_markers`), which
@@ -38,7 +39,12 @@ import threading
 import time
 from pathlib import Path
 
-from biocognia_markers import graph as _graph
+from biocognia_markers import graph as _graph, resolve as _resolve
+
+#: Whether the installed biocognia_markers reads a name in its pieces (its
+#: `RESOLVER_VERSION`). An older one reads `CD3_1` as CD31: the rules below
+#: (`_variants`) stand in for it, and only then.
+SHARED_RESOLVER = hasattr(_resolve, "RESOLVER_VERSION")
 
 #: What Plexora is called in the graph (`products`, an overlay item's origin).
 PRODUCT = "plexora"
@@ -172,11 +178,16 @@ LIGANDS = frozenset(fold for fold in ("cd40l", "cd30l", "cd62l", "cd70l", "ox40l
 
 
 def fold(name) -> str:
-    """Lowercase alphanumerics only -- the comparison key."""
-    return re.sub(r"[^0-9a-z]+", "", str(name).casefold())
+    """Lowercase letters and digits only -- the comparison key, the graph's own
+    (`resolve.marker_key`). Greek letters are letters: without them `CD3ζ`
+    (CD247) read as CD3 and `TCRα` as TCRγδ."""
+    return _resolve.marker_key(name)
 
 
 def _variants(name):
+    """The spellings of `name` without what a lab added, for a near match
+    (`close_match`), a name pattern (`structural`) and an installed
+    biocognia_markers that does not read them itself."""
     text = str(name).strip()
     at = text
     while at:
@@ -504,7 +515,7 @@ def _shipped() -> dict:
     # when the version changes (`context.for_project`), and an edited caveat
     # that left the version alone kept reaching readers in its old words
     # (lsp11385 PCNA, 2026-10-20).
-    return {"version": f"{graph.shipped_version}.{_graph.shipped_digest()}", **built}
+    return {"version": f"{graph.shipped_version}.{_graph.shipped_digest()}", "graph": graph, **built}
 
 
 @functools.lru_cache(maxsize=4)
@@ -514,7 +525,8 @@ def _load(signature) -> dict:
     if not paths:
         return {"version": shipped["version"], "entries": dict(shipped["entries"]),
                 "lookup": dict(shipped["lookup"]), "shipped_lookup": shipped["lookup"],
-                "ids": dict(shipped["ids"])}
+                "ids": dict(shipped["ids"]), "graph": shipped["graph"],
+                "shipped_graph": shipped["graph"]}
     graph = _graph.load(paths=paths)
     built = _build(graph)
     entries, lookup = dict(shipped["entries"]), dict(shipped["lookup"])
@@ -541,7 +553,8 @@ def _load(signature) -> dict:
     if graph.overlays:
         version = f"{version}+learned.{graph.version.rpartition('.')[2]}"
     return {"version": version, "entries": entries, "lookup": lookup,
-            "shipped_lookup": shipped["lookup"], "ids": {**shipped["ids"], **built["ids"]}}
+            "shipped_lookup": shipped["lookup"], "ids": {**shipped["ids"], **built["ids"]},
+            "graph": graph, "shipped_graph": shipped["graph"]}
 
 
 def clear_cache():
@@ -587,7 +600,7 @@ def canonical(name, *, learned=True) -> str | None:
     autofluorescence / blank channel (`AF1`, `Blank_3`) -- resolves to
     `DNA` / `Autofluorescence` even when its exact spelling is not a synonym
     (`structural`). `learned=False`: the shipped layer only."""
-    found = synonym(name, learned=learned)
+    found = _resolved(name, learned) if SHARED_RESOLVER else synonym(name, learned=learned)
     if found:
         return found
     lookup = _lookup(learned)
@@ -610,12 +623,48 @@ def _lookup(learned=True) -> dict:
 def synonym(name, *, learned=True) -> str | None:
     """The vocabulary's name for a marker when `name` is one of its listed
     spellings (give or take a fluorophore or cycle suffix), else None -- the
-    first, strictest step of `canonical`, without the name patterns."""
+    first, strictest step of `canonical`, without the name patterns. A name
+    behind a cycle (`c2_DAPI`) is not a listed spelling: a nuclear channel
+    named plainly is preferred to it (`agent.presets.nuclear_channel`)."""
+    if SHARED_RESOLVER:
+        cycle = _resolve.split(name)["cycle"]
+        if cycle and str(name).strip().startswith(cycle):
+            return None
+        return _resolved(name, learned)
     lookup = _lookup(learned)
     for variant in _variants(name):
         found = lookup.get(fold(variant))
         if found:
             return found
+    return None
+
+
+def _resolved(name, learned) -> str | None:
+    """`name` read by the shared resolver: a name taught exactly as it is
+    written, then the shipped graph, then the overlays' own markers."""
+    loaded = load()
+    entries, ids, key = loaded["entries"], loaded["ids"], fold(name)
+    if learned and key in loaded["lookup"] and key not in loaded["shipped_lookup"]:
+        return loaded["lookup"][key]
+    found, _how = _resolve.candidates(loaded["shipped_graph"], name)
+    if len(found) > 1:
+        # Two markers share the spelling (`CR1`): the one it names before it
+        # is a protein or a gene of another, if there is one. Not for a name
+        # with two readings (`CK_1`: keratin 1, or the first PanCK).
+        if "_" in _resolve.split(name, loaded["shipped_graph"])["core"]:
+            return None
+        said = loaded["shipped_lookup"].get(
+            fold(_resolve.split(name, loaded["shipped_graph"])["core"]))
+        return said if said in {ids.get(mid) for mid in found} else None
+    if found:
+        said = ids.get(found[0])
+        held = entries.get(said)
+        return said if held and (learned or held.get("origin") != "learned") else None
+    if learned and loaded["graph"] is not loaded["shipped_graph"]:
+        found, _how = _resolve.candidates(loaded["graph"], name)
+        said = ids.get(found[0]) if len(found) == 1 else None
+        if said in entries and entries[said].get("origin") == "learned":
+            return said
     return None
 
 

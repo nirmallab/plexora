@@ -131,6 +131,32 @@ def machine() -> dict:
     return facts
 
 
+def peak_memory_gb() -> str | None:
+    """The most memory this process has held, as a band of whole GB."""
+    try:
+        import resource
+
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return schema.band_pow2(int(peak / (1 << 30 if sys.platform == "darwin" else 1 << 20)))
+    except Exception:
+        return None  # Windows, or a platform without it
+
+
+def gpu() -> dict:
+    """`{gpu, gpu_memory_gb}` as a vendor and a band, from what this process
+    has already found out: nothing here loads a GPU library."""
+    if sys.platform == "darwin" and arch() == "arm64":
+        return {"gpu": "apple"}
+    torch = sys.modules.get("torch")
+    try:
+        if torch is not None and torch.cuda.is_initialized():
+            total = torch.cuda.get_device_properties(0).total_memory
+            return {"gpu": "nvidia", "gpu_memory_gb": schema.band_pow2(int(total >> 30))}
+    except Exception:
+        pass
+    return {}
+
+
 def plugins(app) -> list:
     """`[{id, version}]` for the plugins this server mounted."""
     found = []
@@ -179,6 +205,8 @@ def website(app=None, context=None) -> dict:
         "install_kind": "web",
         "runtime": "web",
         "plugins": plugins(app),
+        "run_class": "interactive",
+        "internal": identity.internal(),
         "detected": "none",
         "container": False,
         "remote_env": False,
@@ -214,6 +242,8 @@ def describe(app=None, serve_mode="terminal", context=None) -> dict:
         "install_kind": install_kind(),
         "runtime": "desktop",
         "plugins": plugins(app),
+        "run_class": identity.run_class(),
+        "internal": identity.internal(),
         "detected": detected,
         "container": container,
         "remote_env": remote,
@@ -223,4 +253,5 @@ def describe(app=None, serve_mode="terminal", context=None) -> dict:
 
 
 CLIENT_KEYS = ("plexora_version", "python", "os", "arch", "launch_mode", "deployment",
-               "scheduler", "install_kind", "runtime", "plugins")
+               "scheduler", "install_kind", "runtime", "plugins", "run_class",
+               "internal")

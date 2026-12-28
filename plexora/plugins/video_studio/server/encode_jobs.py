@@ -45,7 +45,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from plexora import _work
+from plexora import _work, telemetry
 from plexora.plugins.video_studio.server import encoders, manifest, repository, writers
 
 MAX_JOBS = 10
@@ -167,6 +167,8 @@ def start(video_id: str, document: dict, output: dict, *, frames: int, name: str
         "_directory": directory,
         "_touched": time.monotonic(),
         "_started": time.monotonic(),
+        # The writer thread does not inherit who asked.
+        "_driver": telemetry.telemetry.driver.get(),
     }
     with _LOCK:
         _sweep()
@@ -375,6 +377,9 @@ def _run(job: dict):
             pass
     finally:
         if not paused:
+            telemetry.run("video.file.export",
+                          {"done": "ok", "cancelled": "cancelled"}.get(job["status"], "failed"),
+                          time.monotonic() - job["_started"], driver=job.get("_driver"))
             job["finished_at"] = _now()
             job["_touched"] = time.monotonic()
             job["_document"] = None

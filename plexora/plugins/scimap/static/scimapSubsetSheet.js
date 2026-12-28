@@ -70,6 +70,7 @@ window.ScimapSubsetSheet = (function () {
         if (open_) { open_.focusNode(options && options.node); return open_; }
         const o = options || {};
         const nbId = ws.notebookId;
+        if (window.ScimapApi) window.ScimapApi.usage(nbId, "subset_tree");
         const S = {
             nodes: ((ws.view.subsets || {}).nodes || []).map((n) => Object.assign(wire(n), { cell: n.cell || null })),
             // Without a node to show, the subset last looked at (owner 2026-12-04: the sheet keeps its place).
@@ -395,7 +396,7 @@ window.ScimapSubsetSheet = (function () {
             evaluateSoon();
             persistSoon();
         }
-        function undo() { if (!S.undo.length) return; S.redo.push(snapshot()); restore(S.undo.pop()); }
+        function undo() { if (!S.undo.length) return; window.PlexoraTelemetry?.friction("notebook.subset.create", "undo"); S.redo.push(snapshot()); restore(S.undo.pop()); }
         function redo() { if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); }
 
         let saveTimer = 0, saveRun = Promise.resolve();

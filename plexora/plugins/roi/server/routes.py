@@ -16,16 +16,18 @@ Status codes carry meaning here, because the client acts on them differently:
          written and nothing is drawn until the user decides.
 """
 
+import functools
 import json
+import time
 
 from flask import Blueprint, Response, jsonify, request
 
-from plexora import api
+from plexora import api, telemetry
 from plexora.plugins.roi import VERSION
 # Imported for its side effect as much as for its names: importing it is what
 # registers this plugin's table operations, and the routes below name them. It
 # is import-light on purpose (see the module docstring) so this costs nothing.
-from plexora.plugins.roi.server import external, geojson, schema, tableops
+from plexora.plugins.roi.server import external, geojson, kept, schema, tableops
 from plexora.plugins.roi.server.repository import (
     ConflictError,
     ImageMismatch,
@@ -46,6 +48,35 @@ roi_bp = Blueprint(
 #: import of a few thousand traced contours is megabytes. Past this the request
 #: is a mistake, and the client is told so rather than the server parsing it.
 MAX_BODY_BYTES = 64 * 1024 * 1024
+
+
+def _counted(feature):
+    """Optional telemetry for one export, import or save: how it ended and how
+    long it took. A question back to the user (a size mismatch, a name already
+    there) is not a failure; a mismatch is not counted at all."""
+    def wrap(route):
+        @functools.wraps(route)
+        def counted(*args, **kwargs):
+            began = time.monotonic()
+            try:
+                answer = route(*args, **kwargs)
+            except Exception:
+                telemetry.run(feature, "failed", time.monotonic() - began)
+                raise
+            response, status = answer if isinstance(answer, tuple) else (answer, None)
+            status = status or response.status_code
+            body = response.get_json(silent=True) if response.is_json else None
+            body = body if isinstance(body, dict) else {}
+            if status < 400 and body.get("warning"):
+                return answer
+            if body.get("error") in ("key_exists", "element_exists", "stale_revision"):
+                outcome = "refused"
+            else:
+                outcome = "ok" if status < 400 and body.get("success", True) else "failed"
+            telemetry.run(feature, outcome, time.monotonic() - began)
+            return answer
+        return counted
+    return wrap
 
 
 def _payload():
@@ -177,6 +208,7 @@ def post_operations():
     if needs_3d and not licensing.allows(SOLID_ENTITLEMENT):
         return guards.http_refusal(SOLID_ENTITLEMENT, what="roi.set_solid")
 
+    before = kept.shapes_before(repository, body.get('operations'))
     try:
         revision = repository.apply(body.get('base_revision'), body.get('operations'))
     except ConflictError as exc:
@@ -188,10 +220,12 @@ def post_operations():
         return jsonify(success=False, error=str(exc)), 400
 
     _broadcast(body.get('datasource'), revision)
+    kept.applied(body.get('datasource'), body.get('operations'), before)
     return jsonify(success=True, revision=revision)
 
 
 @roi_bp.route('/api/export.geojson', methods=['GET'])
+@_counted("roi.set.export")
 def export_geojson():
     """The whole annotation project as a file.
 
@@ -211,6 +245,7 @@ def export_geojson():
 
     document = geojson.export_document(state, datasource, VERSION,
                                        image_id=_image_id_or_none(datasource))
+    kept.exported(datasource)
     return Response(
         json.dumps(document, indent=2),
         mimetype=geojson.MIME_TYPE,
@@ -289,6 +324,7 @@ def _import_external(body, repository):
 
 
 @roi_bp.route('/api/import', methods=['POST'])
+@_counted("roi.set.import")
 def import_geojson():
     """Add a GeoJSON document's regions to this project.
 
@@ -414,6 +450,7 @@ def adapter_destination():
 
 
 @roi_bp.route('/api/adapters/anndata', methods=['POST'])
+@_counted("roi.set.save")
 def save_to_anndata():
     """Write the annotations into the source .h5ad at uns/plexora/<key>.
 
@@ -446,10 +483,12 @@ def save_to_anndata():
         return jsonify(success=False, error=result.get("message", "")), 400
 
     repository.remember_destination(result["name"])
+    kept.exported(dataset.name)
     return jsonify(success=True, **{k: v for k, v in result.items() if k != "ok"})
 
 
 @roi_bp.route('/api/adapters/spatialdata', methods=['POST'])
+@_counted("roi.set.save")
 def save_to_spatialdata():
     """Write the annotations into the store as a shapes element."""
     try:
@@ -481,6 +520,7 @@ def save_to_spatialdata():
         return jsonify(success=False, error=result.get("message", "")), 400
 
     repository.remember_destination(result["name"])
+    kept.exported(dataset.name)
     return jsonify(success=True, **{k: v for k, v in result.items() if k != "ok"})
 
 

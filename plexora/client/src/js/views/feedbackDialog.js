@@ -839,6 +839,7 @@ window.PlexoraFeedback = (function () {
     }
 
     function finish(state, result) {
+        window.PlexoraTelemetry?.use?.("app.feedback.send");
         state.sent = { id: result.id, upload: result.upload || {}, api: result.api };
         const failed = (result.files || []).filter((f) => !f.ok);
         state.failedFiles = state.draft.files.filter((file) => failed.some((f) => f.name === file.name));

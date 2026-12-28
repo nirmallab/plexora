@@ -94,6 +94,7 @@ async function reportImageFailure() {
         // A retry that came back `ok` has to take its own stale card down --
         // `show` only ever draws one, it never removes the one from before.
         if (!shown) window.PlexoraViewerError?.hide?.();
+        else window.PlexoraErrors?.report(new Error("image"), { component: "viewer", action: "show" });
         window.PlexoraViewerError?.paintOfflineBanner?.(report);
         return shown;
     } catch (error) {
@@ -2238,7 +2239,7 @@ async function init(config, savedViewTransform = null) {
             // reaching for a concrete core class off window.
             coreEvents: ChannelList.events,
             url: plexoraUrl,
-            // Optional, anonymous usage counts: `ctx.telemetry.feature("gate.commit")`
+            // Optional, anonymous usage counts: `ctx.telemetry.use("gating.gate.commit")`
             // counts that a thing was done, under this plugin's name, with
             // nothing about what it was done to. A no-op when telemetry is off.
             telemetry: globalThis.PlexoraTelemetry?.forPlugin(definition.name)

@@ -50,7 +50,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261127_tutorials"
+VERSION = "20261226_telemetry"
 
 
 def _blueprint():

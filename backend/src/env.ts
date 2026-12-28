@@ -14,6 +14,10 @@ export interface Env {
   IP_HASH_KEY?: string;
   ADMIN_TOKEN?: string;
   ADMIN_COOKIE_KEY?: string;
+  /** Shared with bioc-core, which reads /internal/*; unset, that surface does not exist. */
+  INTERNAL_SECRET?: string;
+  /** Key of the marker reporter hashes; unset in production, /markers refuses. */
+  MARKERS_HMAC_KEY?: string;
 
   /** `production` on the deployed Worker ([vars]); anything else is development. */
   ENVIRONMENT?: string;
@@ -44,6 +48,10 @@ export const DEFAULTS = {
   MAX_CLEAN_BYTES: 131072,
   MAX_EVENTS: 200,
   REGISTER_LIMIT_PER_DAY: 1000,
+  CONFIG_LIMIT_PER_HOUR: 600,
+  SITE_LIMIT_PER_HOUR: 600,
+  MARKERS_PER_INSTALL_PER_DAY: 24,
+  MARKERS_PER_ADDRESS_PER_DAY: 500,
   LOGIN_LIMIT_PER_HOUR: 10,
   LOGIN_GLOBAL_LIMIT_PER_HOUR: 30,
   EVENTS_PER_INSTALL_PER_HOUR: 12,
@@ -52,6 +60,8 @@ export const DEFAULTS = {
   UPLOAD_INTERVAL_S: 3600,
   INSTALL_TOKEN_TTL_DAYS: 365,
   FOLD_SLICE_BATCHES: 2000,
+  REPLAY_SLICE_ROWS: 300,
+  REPLAY_SLICE_BYTES: 900000,
   EXPORT_SEGMENT_BYTES: 1048576,
   EXPORT_PAGE_ROWS: 500,
   MONTHLY_SLICE_ROWS: 3000,
@@ -65,6 +75,7 @@ export const DEFAULTS = {
   ERROR_DAILY_RETENTION_DAYS: 60,
   ROLLUP_RETENTION_DAYS: 365,
   DAILY_INSTALLS_RETENTION_DAYS: 400,
+  FACT_RETENTION_DAYS: 761,
   ARCHIVE_RETENTION_DAILY_DAYS: 180,
   ARCHIVE_RETENTION_MONTHLY_DAYS: 365,
   ARCHIVE_MIN_DAYS: 30,
@@ -85,8 +96,8 @@ export function isProduction(env: Env): boolean {
   return env.ENVIRONMENT === 'production';
 }
 
-/** The secrets that sign tokens and pepper address hashes. */
-export type KeySecret = 'TELEMETRY_HMAC_KEY' | 'IP_HASH_KEY';
+/** The secrets that sign tokens, pepper address hashes and key marker reporters. */
+export type KeySecret = 'TELEMETRY_HMAC_KEY' | 'IP_HASH_KEY' | 'MARKERS_HMAC_KEY';
 
 /**
  * A signing secret, or, outside production only, a fixed development stand-in
@@ -102,6 +113,7 @@ export function signingSecret(env: Env, name: KeySecret, devStandIn: string): st
 
 export const DEV_TELEMETRY_KEY = 'plexora-dev-only-telemetry-key';
 export const DEV_IP_PEPPER = 'plexora-dev-only-pepper';
+export const DEV_MARKERS_KEY = 'plexora-dev-only-markers-key';
 
 export function tokenSecret(env: Env): string | null {
   return signingSecret(env, 'TELEMETRY_HMAC_KEY', DEV_TELEMETRY_KEY);
@@ -109,6 +121,10 @@ export function tokenSecret(env: Env): string | null {
 
 export function ipPepper(env: Env): string | null {
   return signingSecret(env, 'IP_HASH_KEY', DEV_IP_PEPPER);
+}
+
+export function markersKey(env: Env): string | null {
+  return signingSecret(env, 'MARKERS_HMAC_KEY', DEV_MARKERS_KEY);
 }
 
 /** A numeric `[vars]` value, or its default when absent or not a number. */

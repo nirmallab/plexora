@@ -39,7 +39,7 @@ def example(type_):
     raise TypeError(type_)
 
 
-def events(mode=schema.DIAGNOSTICS) -> list:
+def events(mode=schema.STANDARD) -> list:
     found = []
     for name, spec in schema.EVENTS.items():
         if isinstance(spec, schema.Record):
@@ -64,12 +64,12 @@ def events(mode=schema.DIAGNOSTICS) -> list:
     return found
 
 
-def client(mode=schema.DIAGNOSTICS) -> dict:
+def client(mode=schema.STANDARD) -> dict:
     return {key: example(field.type) for key, field in schema.CLIENT_BLOCK.items()
             if key not in schema.RESERVED_LICENSE_FIELDS} | {"mode": mode}
 
 
-def body(mode=schema.DIAGNOSTICS) -> dict:
+def body(mode=schema.STANDARD) -> dict:
     return {"schema": schema.SCHEMA_VERSION, "batch_id": "ab" * 16,
             "client": client(mode), "events": events(mode)}
 

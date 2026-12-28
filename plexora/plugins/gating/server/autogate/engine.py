@@ -50,7 +50,7 @@ from plexora.agent import cell_exclusions
 from plexora.agent.sessions import budget as budgets
 from plexora.agent.sessions.engine import BaseEngine, EngineContext
 from plexora.agent.sessions.store import SessionStore
-from plexora.plugins.gating.server import model
+from plexora.plugins.gating.server import kept, model
 from plexora.plugins.gating.server.autogate import answers as answer_models
 from plexora.plugins.gating.server.autogate import profile as profmod
 from plexora.plugins.gating.server.autogate import memo, schemas, tableops
@@ -1199,6 +1199,8 @@ class Engine(BaseEngine):
             provenance.record(ds.name, marker, **row, value_low=current[0],
                               value_high=current[1], written_low=current[0],
                               written_high=current[1], detail=detail)
+            kept.session_wrote(ds, unit, before=current, after=current, session=self.id, tier=tier,
+                               confidence=confidence)
             return None
         revision_before = model.revision(ds)
         try:
@@ -1223,6 +1225,8 @@ class Engine(BaseEngine):
                           value_high=after["high"], written_low=after["low"],
                           written_high=after["high"], operation_id=receipt.operation_id,
                           detail=detail)
+        kept.session_wrote(ds, unit, before=[before["low"], before["high"]], after=unit["written"],
+                           session=self.id, tier=tier, confidence=confidence)
         return receipt.operation_id
 
     def close(self, unit, state, reason, *, write=False, confidence=None, method=None,

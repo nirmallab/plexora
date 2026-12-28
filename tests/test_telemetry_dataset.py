@@ -69,6 +69,29 @@ def test_load_emits_project_load_and_one_descriptor(telemetry_enabled, tmp_path)
     assert "panel" not in json.dumps(loads + opened)
 
 
+def test_an_opened_panel_is_offered_to_marker_discovery(telemetry_enabled, tmp_path, monkeypatch):
+    from plexora.telemetry import markers
+
+    offered = []
+    monkeypatch.setattr(markers, "offer", lambda *given, **more: offered.append(given))
+    t, _fake = telemetry_enabled
+    t.start(None, "terminal", upload=False)
+    register_image_datasource("study", write_planar_fluorescence(
+        tmp_path / "study.ome.tif", height=256, width=256, names=("CD45", "ZNF831", "DAPI")))
+    register_image_datasource("slide", write_rgb_ome_tiff(tmp_path / "slide.ome.tif", height=256, width=256))
+    for name in ("study", "slide", "study"):
+        data_model.load_datasource(name, reload=True)
+    records(t, "dataset.opened")
+    fluorescent = [given for given in offered if given[1] == "multiplex"]
+    assert [(list(names), key) for names, _modality, key in fluorescent] == [(["CD45", "ZNF831", "DAPI"], "study")]
+    assert all(modality == "he" for _names, modality, key in offered if key == "slide")
+
+    offered.clear()
+    monkeypatch.setattr(dataset, "is_sample_data", lambda project: True)
+    dataset._opened(Project.find("study"), {})
+    assert offered == []
+
+
 def test_missing_image_is_an_outcome_not_a_message(telemetry_enabled, tmp_path):
     t, _fake = telemetry_enabled
     t.start(None, "terminal", upload=False)
@@ -102,7 +125,8 @@ def test_import_summary(telemetry_enabled):
     import_sample._report_import(proposal, "registered", 1200.0, replaced=False)
     (record,) = records(t, "import.summary")
     assert record == {"kind": "xenium", "outcome": "registered", "replaced": False,
-                      "layers": 3, "register_ms": "1k-2.5k"}
+                      "layers": 3, "register_ms": "1k-2.5k",
+                      "failure": "none", "platform": "xenium"}
 
 
 def test_connect_outcomes():

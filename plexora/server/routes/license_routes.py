@@ -54,6 +54,8 @@ import re
 
 from flask import Blueprint, current_app, jsonify, request
 
+from plexora.server import licence_usage as usage
+
 license_bp = Blueprint("license", __name__)
 
 #: What the page answers on the website: every change, and the account.
@@ -95,6 +97,8 @@ def _guard():
         return jsonify(success=False, code="page_licence",
                        error="This page keeps the licence, and its licence client is not running. "
                              "Reload the page."), 409
+    if request.endpoint == "license.license_usage":
+        return None  # changes no licence: a person in a browser elsewhere is counted like any other
     if request.method != "GET" or request.endpoint == "license.license_account":
         return _local_or_token()
     return None
@@ -162,6 +166,33 @@ def license_status():
     return jsonify(success=True, license=status_payload())
 
 
+#: `POST /license/usage`'s events that end an activation the page made (the website's).
+_ACTIVATIONS = ("ok", "failed", "refused", "abandoned")
+
+
+@license_bp.route("/license/usage", methods=["POST"])
+def license_usage():
+    """What only the page sees of licensing, for the usage counts
+    (server/licence_usage.py): `{event, feature?}`, `event` being `locked` (a
+    locked feature was opened), `lock_clicked` (its way on was taken) or
+    `checkout` (the pricing, trial or purchase page was opened). On the
+    website also `activation` with `{outcome, seconds, approved}`: the page
+    makes the activations there."""
+    body = _body()
+    event, feature = body.get("event"), str(body.get("feature") or "")
+    if event == "locked":
+        usage.locked(feature)
+    elif event == "lock_clicked":
+        usage.lock_clicked(feature)
+    elif event == "checkout":
+        usage.checkout()
+    elif event == "activation" and _on_the_website() and body.get("outcome") in _ACTIVATIONS:
+        seconds = body.get("seconds")
+        usage.ended(body["outcome"], float(seconds) if isinstance(seconds, (int, float)) else 0.0,
+                    approved=body.get("approved") is True, began=True)
+    return "", 204
+
+
 @license_bp.route("/settings/license/connect", methods=["POST"])
 def license_connect():
     """Connect this device: a short code the person approves in the portal."""
@@ -175,6 +206,7 @@ def license_connect():
         return _refusal(exc)
     from biocognia import store
 
+    usage.sign_in_started(started["code"], started.get("expires_in"))
     return jsonify(success=True, code=started["code"],
                    verify_url=started.get("verify_url") or store.portal_url("activate"),
                    interval=max(1, int(started.get("interval") or 5)),
@@ -191,11 +223,14 @@ def license_connect_poll():
     try:
         answer = LICENSING.client.activate_poll(code)
     except LicenseError as exc:
+        usage.sign_in_ended(code, exc)
         return _refusal(exc, 410 if getattr(exc, "code", "") in ("expired", "denied") else 400)
     if answer.get("status") == "pending":
         return jsonify(success=True, pending=True, retry_after=answer.get("retry_after"))
     LICENSING.save_certificates(answer, credential=None, source="activation")
     LICENSING.reload(network=False)
+    usage.sign_in_ended(code)
+    usage.link_soon()
     return jsonify(success=True, pending=False, license=status_payload())
 
 
@@ -210,9 +245,11 @@ def license_activate():
                        error="Enter your licence key from account.biocognia.com "
                              "(BIOC-XXXX-XXXX-XXXX-XXXX), an activation code or a BIOCT1_ token."), 400
     try:
-        LICENSING.activate(credential, kind=_kind(body), name=_name(body))
+        with usage.activation():
+            LICENSING.activate(credential, kind=_kind(body), name=_name(body))
     except LicenseError as exc:
         return _refusal(exc, 409 if getattr(exc, "status", None) == 409 else 400)
+    usage.link_soon()
     return jsonify(success=True, license=status_payload())
 
 
@@ -230,7 +267,8 @@ def license_install():
     if cert is None:
         return jsonify(success=False, error="That does not contain a licence certificate."), 400
     try:
-        LICENSING.install_certificate(cert, source="install")
+        with usage.activation():
+            LICENSING.install_certificate(cert, source="install")
     except LicenseError as exc:
         return _refusal(exc)
     return jsonify(success=True, license=status_payload())
@@ -250,6 +288,7 @@ def license_refresh():
     except LicenseError as exc:
         return _refusal(exc)
     outcome = LICENSING.apply_refresh(result, current)
+    usage.link_soon()
     return jsonify(success=True, outcome=outcome, license=status_payload())
 
 

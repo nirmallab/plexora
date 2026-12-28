@@ -3224,6 +3224,9 @@ def rename_saved_channels(datasource_name, renames):
         return False
     database_model.save_list(database_model.ChannelList, datasource=datasource_name,
                              cells=pickle.dumps(saved, protocol=4))
+    from plexora import decisions
+
+    decisions.rename(datasource_name, renames, ("contrast",))
     return True
 
 

@@ -778,8 +778,11 @@ def write_blur_regions(call, inp):
         row_keys=lambda row: [measured[row.get("candidate_id")]]
         if measured.get(row.get("candidate_id"))
         else list(row.get("channels") or []) or [blur.BRIGHTFIELD])
+    from plexora.plugins.qc.server import kept as ledger
+
     per_channel = {}
     for label, (evaluation, bar) in per_bar.items():
+        ledger.written_at(call, project, "qc.focus", label, bar)
         per_channel[label] = {"written": per_key.get(label, {}).get("written", []),
                               "threshold": evaluation["threshold"],
                               "threshold_source": bar.get("source"),
@@ -1103,8 +1106,12 @@ def _write_artifacts(call, project, *, categories=None, channel=None, action="ex
         call, project, detector="artifacts", klass=classes, covered=set(categories),
         work=work, row_keys=lambda row: [art.CLASS_CATEGORY.get(row.get("class"))],
         pinned=action, automatic=automatic)
+    from plexora.plugins.qc.server import kept as ledger
+
     per_category = {}
     for category, (bar, objs, held) in per_bar.items():
+        if not automatic:
+            ledger.written_at(call, project, "qc.artifact", category, bar)
         per_category[category] = {"written": per_key.get(category, {}).get("written", []),
                                   "threshold": bar["value"],
                                   "threshold_source": bar.get("source"),
@@ -1360,7 +1367,10 @@ def write_registration_regions(call, inp):
         covered={c for c, _r in work}, work=work,
         row_keys=lambda row: [c for c in comparisons
                               if c in (row.get("channels") or [])])
+    from plexora.plugins.qc.server import kept as ledger
+
     for comparison in per:
+        ledger.written_at(call, project, "qc.registration", comparison, per[comparison]["threshold"])
         per[comparison]["written"] = per_key.get(comparison, {}).get("written", [])
     return {"receipt": _write_receipt(call, written, kept, removed, receipts, revisions),
             "written": written, "kept": kept, "removed": [r["roi_id"] for r in removed],

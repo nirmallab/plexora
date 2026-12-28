@@ -278,6 +278,7 @@ const PlexoraProjectTitle = (function () {
                 await save(wanted);
             } catch (error) {
                 label.textContent = current();
+                window.PlexoraErrors?.report(error, { component: "viewer", action: "save" });
                 window.PlexoraToast?.show?.({ title: error.message, tone: "warning" });
             } finally {
                 label.classList.remove("is-saving");
@@ -4084,6 +4085,7 @@ class ImageViewer {
     }
 
     downloadCurrentView(format = "png") {
+        window.PlexoraTelemetry?.use("view.screenshot.save", format === "pdf" ? "pdf" : "png");
         if (format === "pdf") {
             this.exportPdf();
             return;

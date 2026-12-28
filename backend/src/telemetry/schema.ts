@@ -13,7 +13,8 @@
  * after this Worker was deployed knows words this allowlist does not:
  *   * a shape fault -- wrong JSON type, an unknown envelope or row key, a bad
  *     count or histogram, an unknown event type, a missing install_id --
- *     rejects the event (or, in the envelope or client block, the batch);
+ *     rejects the counter row or the event it is in (or, in the envelope or
+ *     client block, the batch);
  *   * a vocabulary fault -- a struct or client key the vectors do not name, a
  *     value they do not allow -- drops just that value where it sits and
  *     counts it in `unknown`; the rest is kept. A counter row with an unknown
@@ -22,12 +23,41 @@
  *     unknown id goes, not just its id;
  *   * unknown values are never copied anywhere: what is not allowlisted is
  *     not stored, whichever way it fails;
- *   * diagnostics-level fields are *stripped* (not rejected) when the
- *     effective level is anonymous -- that is policy, not validation.
+ *   * a field whose least level is above the effective one is *stripped* (not
+ *     rejected) -- that is policy, not validation. The effective level is the
+ *     lower of the client's `mode` and the server's ceiling, by rank
+ *     (off < anonymous < diagnostics < standard);
+ *   * a malformed counter row is rejected by itself: a tab's post carries many
+ *     rows from many places, and one bad one says nothing about the others.
  */
 import rawVectors from '../../vectors/plexora-vectors.json';
 
-export type Level = 'anonymous' | 'diagnostics';
+export type Level = 'anonymous' | 'diagnostics' | 'standard';
+
+/** Least to most, as schema.py MODES (`off` never uploads, so it is no Level). */
+const RANK: Record<Level, number> = { anonymous: 1, diagnostics: 2, standard: 3 };
+
+export function isLevel(value: unknown): value is Level {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(RANK, value);
+}
+
+/** The stricter of two levels; one that is missing or unknown is anonymous. */
+export function minLevel(a: unknown, b: unknown): Level {
+  const left: Level = isLevel(a) ? a : 'anonymous';
+  const right: Level = isLevel(b) ? b : 'anonymous';
+  return RANK[left] <= RANK[right] ? left : right;
+}
+
+/**
+ * The rank a spec's `m` asks for. A nested field has none and inherits its
+ * parent's, which the caller has already applied. A level this code does not
+ * know is refused at compile time: guessing would store what it should strip.
+ */
+function leastRank(level: Level | undefined): number {
+  if (level === undefined) return RANK.anonymous;
+  if (!isLevel(level)) throw new Error(`unsupported level ${JSON.stringify(level)}`);
+  return RANK[level];
+}
 
 export interface TypeSpec {
   t: string;
@@ -53,6 +83,27 @@ export interface EventSpec {
   keys?: Record<string, KeySpec>;
 }
 
+/** plexora/telemetry/catalogue.py `describe()`. */
+export interface Catalogue {
+  features: Record<
+    string,
+    {
+      label: string;
+      product: string;
+      plugin: string;
+      kind: 'action' | 'run';
+      qualifies: boolean;
+      completes: boolean;
+      entitlement: string | null;
+    }
+  >;
+  /** What clients before the catalogue called a feature → its id now. */
+  legacy: Record<string, string>;
+  flows: Record<string, string[]>;
+  milestones: string[];
+  algorithms: string[];
+}
+
 export interface Vectors {
   schema: number;
   hist_bins: number;
@@ -64,6 +115,9 @@ export interface Vectors {
   ms_labels: string[];
   first_party: string[];
   feature_keys: string[];
+  /** Duration bands of `feature.run`, one per histogram bin. */
+  run_labels: string[];
+  catalogue: Catalogue;
   /** 16 hex naming this allowlist; /healthz reports it (schema.py `fingerprint`). */
   fingerprint: string;
   [other: string]: unknown;
@@ -197,14 +251,12 @@ export function compile(spec: TypeSpec, histBins = VECTORS.hist_bins, strict = f
 /**
  * A struct: every field is optional, a key the vectors do not name or a value
  * they do not allow is dropped and counted (strict: makes it INVALID), and a
- * field whose minimum mode is diagnostics is dropped at the anonymous level.
- * Nested fields without an `m` inherit their parent's, which the caller has
- * already applied.
+ * field whose least level is above the effective one is dropped.
  */
 function compileFields(fields: Record<string, TypeSpec>, histBins: number, strict = false): Validator {
-  const compiled = new Map<string, { check: Validator; diagnostics: boolean }>();
+  const compiled = new Map<string, { check: Validator; least: number }>();
   for (const [name, spec] of Object.entries(fields)) {
-    compiled.set(name, { check: compile(spec, histBins, strict), diagnostics: spec.m === 'diagnostics' });
+    compiled.set(name, { check: compile(spec, histBins, strict), least: leastRank(spec.m) });
   }
   return (value, level, t) => {
     if (!isObject(value)) return INVALID;
@@ -217,7 +269,7 @@ function compileFields(fields: Record<string, TypeSpec>, histBins: number, stric
         note(t);
         continue;
       }
-      if (field!.diagnostics && level === 'anonymous') continue;
+      if (field!.least > RANK[level]) continue;
       out[name] = clean;
     }
     return out;
@@ -230,14 +282,16 @@ function compileFields(fields: Record<string, TypeSpec>, histBins: number, stric
 
 interface CompiledKey {
   agg: 'count' | 'hist';
-  diagnostics: boolean;
-  dims: Map<string, { check: Validator; diagnostics: boolean }>;
+  least: number;
+  dims: Map<string, { check: Validator; least: number }>;
 }
 
 interface CompiledEvent {
   kind: 'record' | 'counter';
   priority: number;
   props?: Validator;
+  /** Records: the lowest level any prop is sent at; below it nothing is left of the event. */
+  least?: number;
   keys?: Map<string, CompiledKey>;
 }
 
@@ -260,23 +314,24 @@ export function compileVectors(vectors: Vectors): Compiled {
         kind: 'record',
         priority: spec.priority,
         props: compileFields(spec.props ?? {}, vectors.hist_bins),
+        least: Math.min(...Object.values(spec.props ?? {}).map((prop) => leastRank(prop.m)), RANK.standard),
       });
     } else if (spec.kind === 'counter') {
       const keys = new Map<string, CompiledKey>();
       for (const [key, keySpec] of Object.entries(spec.keys ?? {})) {
-        const dims = new Map<string, { check: Validator; diagnostics: boolean }>();
+        const dims = new Map<string, { check: Validator; least: number }>();
         for (const [dim, dimSpec] of Object.entries(keySpec.dims ?? {})) {
           dims.set(dim, {
             // Strict: a dim is part of the bucket's identity, so a value it
             // only partly knows must not become a different, valid one.
             check: compile(dimSpec, vectors.hist_bins, true),
-            diagnostics: dimSpec.m === 'diagnostics',
+            least: leastRank(dimSpec.m),
           });
         }
         if (keySpec.agg !== 'count' && keySpec.agg !== 'hist') {
           throw new Error(`unsupported agg ${JSON.stringify(keySpec.agg)} on ${type}.${key}`);
         }
-        keys.set(key, { agg: keySpec.agg, diagnostics: keySpec.m === 'diagnostics', dims });
+        keys.set(key, { agg: keySpec.agg, least: leastRank(keySpec.m), dims });
       }
       events.set(type, { kind: 'counter', priority: spec.priority, keys });
     } else {
@@ -337,7 +392,7 @@ export interface CleanBatch {
   batch_id: string;
   client: CleanClient;
   events: CleanEvent[];
-  /** Events that failed validation (unknown type included). */
+  /** Events, and rows of events that were kept, that failed validation. */
   rejected: number;
   /** Events removed by the level or priority policy, never invalid ones. */
   dropped: number;
@@ -369,7 +424,7 @@ const ROW_KEYS = new Set(['k', 'd', 'n', 'h', 's', 'mx']);
  * not an object; what the vectors do not know is dropped and counted in `t`.
  */
 export function cleanClient(raw: unknown, t?: Tally): CleanClient | Omit<CleanClient, 'install_id'> | null {
-  const clean = vectorsCompiled().client(raw, 'diagnostics', t);
+  const clean = vectorsCompiled().client(raw, 'standard', t);
   return clean === INVALID ? null : (clean as CleanClient);
 }
 
@@ -390,7 +445,7 @@ export function cleanBatch(raw: unknown, options: CleanOptions = {}): CleanResul
     return { ok: false, error: 'batch_id must be 32 lowercase hex characters.' };
   }
   const t = tally();
-  const client = c.client(raw.client, 'diagnostics', t);
+  const client = c.client(raw.client, 'standard', t);
   if (client === INVALID || typeof (client as CleanClient).install_id !== 'string') {
     return { ok: false, error: 'The client block does not match the schema.' };
   }
@@ -401,17 +456,18 @@ export function cleanBatch(raw: unknown, options: CleanOptions = {}): CleanResul
   }
 
   // The client's own mode can only lower the server's ceiling: an anonymous
-  // client that sent a diagnostics field by mistake has it stripped here, and
-  // a block that does not say is treated as anonymous.
-  const level: Level =
-    options.levelMax !== 'anonymous' && cleanedClient.mode === 'diagnostics' ? 'diagnostics' : 'anonymous';
+  // client that sent a higher field by mistake has it stripped here, and a
+  // block that does not say is treated as anonymous.
+  const level = minLevel(cleanedClient.mode, options.levelMax ?? 'standard');
   const maxPriority = options.maxPriority ?? Infinity;
 
   const events: CleanEvent[] = [];
   let rejected = 0;
   let dropped = 0;
   for (const entry of raw.events) {
-    const event = cleanEvent(c, entry, level, t);
+    const bad = { rows: 0 };
+    const event = cleanEvent(c, entry, level, t, bad);
+    rejected += bad.rows;
     if (event === INVALID) {
       rejected += 1;
     } else if (event === null || priorityOf(event.type) > maxPriority) {
@@ -436,9 +492,16 @@ export function cleanBatch(raw: unknown, options: CleanOptions = {}): CleanResul
 
 /**
  * A clean event, INVALID, or null when the level policy (or the allowlist,
- * row by row) emptied it.
+ * row by row) emptied it. Malformed rows of a counter are counted in `bad`; an
+ * event with nothing but malformed rows is INVALID once, not once a row.
  */
-function cleanEvent(c: Compiled, raw: unknown, level: Level, t: Tally): CleanEvent | Invalid | null {
+function cleanEvent(
+  c: Compiled,
+  raw: unknown,
+  level: Level,
+  t: Tally,
+  bad: { rows: number },
+): CleanEvent | Invalid | null {
   if (!isObject(raw) || typeof raw.type !== 'string') return INVALID;
   const spec = c.events.get(raw.type);
   if (!spec) return INVALID;
@@ -448,6 +511,7 @@ function cleanEvent(c: Compiled, raw: unknown, level: Level, t: Tally): CleanEve
     for (const key of Object.keys(raw)) if (!RECORD_KEYS.has(key)) return INVALID;
     const props = spec.props!(raw.props, level, t);
     if (props === INVALID) return INVALID;
+    if (spec.least! > RANK[level]) return null;
     return { type: raw.type, window: raw.window, props: props as Record<string, unknown> };
   }
 
@@ -457,25 +521,21 @@ function cleanEvent(c: Compiled, raw: unknown, level: Level, t: Tally): CleanEve
     return INVALID;
   }
   const out: CleanRow[] = [];
-  // Counted once the event is known to be kept: a rejected event's rows are
-  // in `rejected`, not here.
-  let unknownRows = 0;
+  let malformed = 0;
   for (const row of rows) {
     const clean = cleanRow(c, spec.keys!, row, level);
-    if (clean === INVALID) return INVALID;
-    if (clean === UNKNOWN) {
-      unknownRows += 1;
-      continue;
-    }
-    if (clean !== null) out.push(clean);
+    if (clean === INVALID) malformed += 1;
+    else if (clean === UNKNOWN) t.unknown += 1;
+    else if (clean !== null) out.push(clean);
   }
-  t.unknown += unknownRows;
+  if (malformed === rows.length) return INVALID;
+  bad.rows = malformed;
   if (out.length === 0) return null;
   return { type: raw.type, window: raw.window, rows: out };
 }
 
 /**
- * A clean row; INVALID for a shape fault (which rejects the event); UNKNOWN
+ * A clean row; INVALID for a shape fault (the row alone is rejected); UNKNOWN
  * for a key, dim or dim value the vectors do not know (the row alone goes);
  * null when the level policy drops it.
  */
@@ -492,7 +552,7 @@ function cleanRow(
   const key = keys.get(raw.k);
   if (!key) return UNKNOWN;
 
-  // Shape before vocabulary: a malformed row rejects its event even when it
+  // Shape before vocabulary: a malformed row counts as rejected even when it
   // also carries a dim this allowlist does not know.
   const row: CleanRow = { k: raw.k, d: {}, n: raw.n };
   const histFields = raw.h !== undefined || raw.s !== undefined || raw.mx !== undefined;
@@ -518,12 +578,12 @@ function cleanRow(
       if (!dim) return UNKNOWN;
       const clean = dim.check(value, level);
       if (clean === INVALID) return UNKNOWN;
-      if (dim.diagnostics && level === 'anonymous') continue;
+      if (dim.least > RANK[level]) continue;
       row.d[name] = clean as string | number | boolean;
     }
   }
-  // Validated first, dropped second: an invalid diagnostics row still rejects.
-  if (key.diagnostics && level === 'anonymous') return null;
+  // Validated first, dropped second: an invalid higher-level row still rejects.
+  if (key.least > RANK[level]) return null;
   return row;
 }
 

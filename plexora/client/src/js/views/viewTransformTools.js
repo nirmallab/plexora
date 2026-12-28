@@ -86,11 +86,15 @@
                         // 360 is legal on the track and means a full turn,
                         // which the service stores as 0.
                         onInput: (value) => service.set({ degrees: value }, { immediately: true }),
-                        onChange: (value) => service.set({ degrees: value }, { immediately: true }),
+                        onChange: (value) => {
+                            global.PlexoraTelemetry?.useOnce("view.rotate.set", undefined, 800);
+                            service.set({ degrees: value }, { immediately: true });
+                        },
                     });
                 }
                 for (const button of root.querySelectorAll("[data-rotate-to]")) {
                     button.addEventListener("click", () => {
+                        global.PlexoraTelemetry?.use("view.rotate.set");
                         // Animated: a jump of a right angle is easier to follow
                         // as a turn than as a cut.
                         service.set({ degrees: Number(button.dataset.rotateTo) },
@@ -98,10 +102,14 @@
                     });
                 }
                 root.querySelector("#rotate_reset_button")
-                    ?.addEventListener("click", () => service.reset());
+                    ?.addEventListener("click", () => {
+                        global.PlexoraTelemetry?.use("view.rotate.set");
+                        service.reset();
+                    });
                 for (const button of root.querySelectorAll("[data-flip]")) {
                     button.addEventListener("click", () => {
                         const key = button.dataset.flip;
+                        global.PlexoraTelemetry?.use("view.flip.set");
                         service.set({ [key]: !service.get()[key] });
                     });
                 }

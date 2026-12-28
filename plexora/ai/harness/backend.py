@@ -35,6 +35,7 @@ from __future__ import annotations
 from spatialagents.backend import ToolBackend
 
 from plexora.agent.limits import MAX_TOOL_CHARS
+from plexora.ai.harness import usage
 
 
 def confirmed(capability, arguments: dict) -> dict:
@@ -123,8 +124,9 @@ class RegistryBackend(ToolBackend):
         cap = self._capability(tool)
         if approved:
             arguments = confirmed(cap, arguments)
-        outcome = registry.invoke(self.session, cap.name, arguments, policy=policy, audit=self.audit,
-                                  link=self.link, notify=self.notify)
+        with usage.from_the_app():
+            outcome = registry.invoke(self.session, cap.name, arguments, policy=policy, audit=self.audit,
+                                      link=self.link, notify=self.notify)
         if not outcome.get("ok"):
             return outcome
         return _receipt_outcome(outcome, cap.permission)

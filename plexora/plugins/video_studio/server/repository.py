@@ -28,6 +28,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from plexora import telemetry
 from plexora.plugins.video_studio.server import operations, schema
 
 DB_FILENAME = "video.db"
@@ -157,6 +158,7 @@ def create(document=None, *, title=None) -> str:
             _write_document(connection, normalized, stamp)
     finally:
         connection.close()
+    telemetry.use("video.project.create")
     return video_id
 
 
@@ -247,6 +249,7 @@ def duplicate(video_id, title=None) -> str:
             _write_document(connection, document, stamp)
     finally:
         connection.close()
+    telemetry.use("video.project.create")
     return new_id
 
 

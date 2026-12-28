@@ -145,6 +145,11 @@ def annotate(call, inp):
             "unknown_cells": unknown[:100]}
 
 
+def _by(call) -> str:
+    """Who asked: the page's own calls are a person's (`viewer`)."""
+    return "user" if getattr(call.policy, "principal", None) == "viewer" else "agent"
+
+
 def run(call, inp):
     from plexora.plugins.gating.server.classifier import runs
 
@@ -154,7 +159,7 @@ def run(call, inp):
     runs.started(ds.name, (call.job or {}).get("job_id"), inp.marker)
     try:
         record = runs.run(
-            ds, inp.marker, pixels=inp.pixels, auto_pick=inp.auto_pick,
+            ds, inp.marker, pixels=inp.pixels, auto_pick=inp.auto_pick, by=_by(call),
             progress=lambda done, total, message: call.progress(done=done, total=total,
                                                                 message=message),
             cancelled=call.cancelled)
@@ -238,7 +243,7 @@ def revert(call, inp):
         panel.marker_of(call.data, inp.marker)
     except ClassifierRefused as exc:
         raise AgentError("invalid_input", str(exc)) from None
-    result = runs.revert(call.data, inp.marker, discard=inp.discard)
+    result = runs.revert(call.data, inp.marker, discard=inp.discard, by=_by(call))
     _tell(call, inp.marker)
     receipt = make_receipt(call, changed=result["reverted"] or result["discarded"],
                            before=None, after=result,
@@ -257,7 +262,7 @@ def adopt(call, inp):
         raise AgentError("invalid_input", str(exc)) from None
     before = calls.active_source(ds, inp.marker)
     try:
-        result = runs.adopt_session(ds, inp.marker)
+        result = runs.adopt_session(ds, inp.marker, by=_by(call))
     except ClassifierRefused as exc:
         raise _refused(exc) from None
     _tell(call, inp.marker)

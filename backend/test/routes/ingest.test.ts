@@ -19,10 +19,10 @@ import {
   upload,
 } from './helpers';
 
-const CONFIG_KEYS = ['disabled_until', 'level_max', 'sample', 'upload_interval_s'];
+const CONFIG_KEYS = ['consent_required', 'disabled_until', 'level_max', 'sample', 'upload_interval_s'];
 
 describe('register', () => {
-  it('mints a PLEXORAT1 token bound to the install id, with the four config keys', async () => {
+  it('mints a PLEXORAT1 token bound to the install id, with the five config keys', async () => {
     const id = hexId('a');
     const response = await register(id);
     expect(response.status).toBe(200);
@@ -199,7 +199,12 @@ describe('events: the happy path', () => {
     const line = JSON.parse(new TextDecoder().decode(await gunzip(bytes)));
     expect(line.id).toBe(batch.batch_id);
     expect(line.install_id).toBe(id);
-    expect(JSON.stringify(line.events)).toBe(row!.events_json);
+    // The folds' copy ends with the client facts that have no column; the archived line has the whole block.
+    expect(JSON.parse(row!.events_json as string)).toEqual([
+      ...line.events,
+      { type: 'client', run_class: 'automation', internal: 1, license_tier: 'pro' },
+    ]);
+    expect(row!.events).toBe(line.events.length);
     // The session summary created the installs row.
     const install = await env.TELEMETRY_DB.prepare('SELECT * FROM installs WHERE install_id = ?').bind(id).first<Record<string, unknown>>();
     expect(install).toMatchObject({ version: '0.0.25', os: 'windows', deployment: 'hpc', launch_mode: 'desktop' });

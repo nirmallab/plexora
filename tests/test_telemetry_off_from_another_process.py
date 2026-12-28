@@ -7,11 +7,15 @@ the running server shares the queue under the data root and decides for
 itself whether to upload. Both halves have to honour the setting.
 """
 
+import time
+
 from plexora.telemetry import config, report, uploader
 from plexora.telemetry import cli as telemetry_cli
 from plexora.telemetry.client import Telemetry
+from plexora.telemetry.queue import window_of
 
-OLD = "2026-01-01T10"
+#: Closed, and recent enough that the first flush's trim keeps it.
+OLD = window_of(time.time() - 7200)
 
 
 def _serving(telemetry_enabled, monkeypatch):

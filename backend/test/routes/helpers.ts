@@ -38,6 +38,24 @@ export function sampleBatch(installId: string, overrides: Partial<Batch> = {}): 
   return { ...batch, ...overrides };
 }
 
+/**
+ * A batch from a released build a person is using. The fixture itself is a
+ * source checkout driven by a script on a BioCognia machine, which is what
+ * makes it a good test of everything that must not be counted.
+ */
+export function customerBatch(installId: string, client: Record<string, unknown> = {}): Batch {
+  const batch = sampleBatch(installId);
+  batch.client = { ...batch.client, install_kind: 'desktop', internal: false, run_class: 'interactive', ...client };
+  return batch;
+}
+
+/** Registers versions as released; the fixture's by default. */
+export async function release(...versions: string[]) {
+  await env.TELEMETRY_DB.prepare('INSERT OR IGNORE INTO releases (version, released_at) SELECT value, 0 FROM json_each(?1)')
+    .bind(JSON.stringify(versions.length ? versions : ['0.0.25']))
+    .run();
+}
+
 export function eventOf(batch: Batch, type: string): Record<string, unknown> {
   const event = batch.events.find((e) => e.type === type);
   if (!event) throw new Error(`fixture has no ${type}`);

@@ -67,6 +67,7 @@ class RgbImageViewer {
     }
 
     downloadCurrentView(format = "png") {
+        window.PlexoraTelemetry?.use("view.screenshot.save", format === "pdf" ? "pdf" : "png");
         const canvas = this.renderCurrentViewCanvas();
         if (!canvas) return;
 

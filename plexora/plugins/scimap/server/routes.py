@@ -25,12 +25,14 @@ from flask import Blueprint, Response, jsonify, redirect, render_template, reque
 
 from plexora import api
 from plexora.plugins.scimap import PLUGIN, VERSION
-from plexora.plugins.scimap.server import errors, install, licence, notebooks, overlay, palette, runner, store, tools
+from plexora.plugins.scimap.server import (errors, install, licence, notebooks, overlay, palette, runner, store,
+                                           tools, usage)
 # Registers the notebook's table operations here too (a data node imports the module alone).
 from plexora.plugins.scimap.server import tableops  # noqa: F401
 from plexora.plugins.scimap.server.adapter import RunError
 from plexora.plugins.scimap.server import context as ctx
 from plexora.plugins.scimap.server.context import ContextError
+from plexora.server import licence_usage
 
 scimap_bp = Blueprint("scimap", __name__, template_folder="../templates",
                       static_folder="../static", static_url_path="/static")
@@ -246,7 +248,12 @@ def patch_notebook(notebook_id):
     ops = body.get("ops")
     if not isinstance(ops, list):
         raise RunError("invalid_input", "expected a list of operations")
+    saves_subsets = any(isinstance(op, dict) and op.get("op") == "set_subsets" for op in ops)
+    before = usage.subsets_of(notebook_id) if saves_subsets else None
     view = notebooks.apply_ops(notebook_id, ops, body.get("revision"))
+    usage.ops_done(notebook_id, ops)
+    if saves_subsets:
+        usage.subsets_saved(notebook_id, before)
     created = [op.get("_created") for op in ops if op.get("_created")]
     replaced = [op.get("_replaced") for op in ops if op.get("_replaced")]
     return _ok(view=view, created=created, replaced=replaced)
@@ -296,7 +303,27 @@ def duplicate_notebook(notebook_id):
         cells.append(clone)
     copy["cells"] = cells
     made = store.create(copy)
+    usage.use("notebook.book.create")
     return _ok(notebook_id=made["id"])
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/usage", methods=["POST"])
+def notebook_usage(notebook_id):
+    """What only the page knows for the visit's flows (usage.py): `{event}` is `left` (the page is going),
+    `back` (it returned from the browser's cache), `subset_tree` (its sheet opened) or `phenotype_<step>`."""
+    event = str(_body().get("event") or "")
+    if event == "left":
+        usage.left(notebook_id)
+    elif store.exists(notebook_id):
+        if event == "back":
+            usage.opened(notebook_id)
+        elif event == "subset_tree":
+            usage.step(notebook_id, event, "open")
+        elif event == "phenotype_review":
+            usage.reviewed(notebook_id)
+        elif event in ("phenotype_open", "phenotype_define", "phenotype_check"):
+            usage.step(notebook_id, "phenotype", event[len("phenotype_"):])
+    return "", 204
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/plan", methods=["GET"])
@@ -361,7 +388,8 @@ def cell_grids_csv(notebook_id, cell_id):
     cell = notebooks._find(store.load(notebook_id), cell_id) or {}
     if cell.get("tool") not in results.GRID_TOOLS:
         raise RunError("invalid_input", "Only interaction and distance steps have per-image grids.")
-    name, text = results.grids_csv(cell["tool"], notebooks.summary(notebook_id, cell_id))
+    with usage.exporting(notebook_id, "csv"):
+        name, text = results.grids_csv(cell["tool"], notebooks.summary(notebook_id, cell_id))
     return Response(text.encode("utf-8"), mimetype="text/csv; charset=utf-8",
                     headers={"Content-Disposition": _attachment(name)})
 
@@ -398,7 +426,9 @@ def cell_review(notebook_id, cell_id):
     """A Check quality step's QC review: its findings, the ledger of every cell's flags and the draft."""
     from plexora.plugins.scimap.server import qcreview
 
-    return _ok(review=qcreview.state(notebook_id, cell_id))
+    review = qcreview.state(notebook_id, cell_id)
+    usage.step(notebook_id, "qc_review", "open")
+    return _ok(review=review)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/distribution", methods=["GET"])
@@ -406,8 +436,11 @@ def cell_review(notebook_id, cell_id):
 def cell_review_distribution(notebook_id, cell_id):
     from plexora.plugins.scimap.server import qcreview
 
-    return _ok(distribution=qcreview.distribution(notebook_id, cell_id, request.args.get("finding") or "",
-                                                  request.args.get("image") or None))
+    found = qcreview.distribution(notebook_id, cell_id, request.args.get("finding") or "",
+                                  request.args.get("image") or None)
+    # Asked for by a finding's own page alone: somebody is reading it.
+    usage.findings_read(notebook_id)
+    return _ok(distribution=found)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/map.png", methods=["GET"])
@@ -506,8 +539,10 @@ def cell_review_view(notebook_id, cell_id):
     from plexora.plugins.scimap.server import qcreview
 
     body = _body()
-    return _ok(**(qcreview.view_finding(notebook_id, cell_id, str(body.get("finding") or ""),
-                                        image=body.get("image") or None) or {}))
+    shown = qcreview.view_finding(notebook_id, cell_id, str(body.get("finding") or ""),
+                                  image=body.get("image") or None) or {}
+    usage.use("notebook.tissue.open")
+    return _ok(**shown)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/review/cutoff", methods=["POST"])
@@ -528,8 +563,12 @@ def cell_review_apply(notebook_id, cell_id):
 
     body = _body()
     switch = [str(s) for s in body.get("switch") or []][:50]
-    return _ok(**qcreview.apply(notebook_id, cell_id, body.get("decisions") or {},
-                                use_suggestions=bool(body.get("use_suggestions")), switch=switch))
+    applied = qcreview.apply(notebook_id, cell_id, body.get("decisions") or {},
+                             use_suggestions=bool(body.get("use_suggestions")), switch=switch)
+    usage.use("notebook.qc.review")
+    usage.step(notebook_id, "qc_review", "apply")
+    usage.ended(notebook_id, "qc_review")
+    return _ok(**applied)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/pieces", methods=["POST"])
@@ -886,6 +925,7 @@ def guide_ops(notebook_id):
         progress = guide.apply_ops(notebook_id, body.get("ops"))
     except guide.UnknownGuide:
         return _unknown_guide()
+    usage.guided(body.get("ops"))
     return _ok(progress=progress, state=_guide_state(notebook_id, progress))
 
 
@@ -992,8 +1032,9 @@ def cell_figure_file(notebook_id, cell_id, name, fmt):
         opts = json.loads(request.args.get("opts") or "{}")
     except ValueError as exc:
         raise RunError("invalid_input", "The view settings are not valid JSON.") from exc
-    data, filename = notebooks.figure_file(notebook_id, cell_id, name, fmt, view=view,
-                                           opts=opts if isinstance(opts, dict) else {})
+    with usage.exporting(notebook_id, fmt):
+        data, filename = notebooks.figure_file(notebook_id, cell_id, name, fmt, view=view,
+                                               opts=opts if isinstance(opts, dict) else {})
     return Response(data, mimetype=figures.FORMATS[fmt],
                     headers={"Content-Disposition": _attachment(filename), "Cache-Control": "no-store"})
 
@@ -1448,7 +1489,8 @@ def dataview_abundance_figure(notebook_id, fmt):
         raise RunError("invalid_input", f"Unknown format {fmt!r}: PNG, PDF or SVG.")
     store.load(notebook_id)
     try:
-        data = abundfig.draw(_body(), fmt)
+        with usage.exporting(notebook_id, fmt):
+            data = abundfig.draw(_body(), fmt)
     except ValueError as exc:
         raise RunError("invalid_input", str(exc)) from exc
     return Response(data, mimetype=abundfig.FORMATS[fmt],
@@ -1546,15 +1588,19 @@ def label_cells(notebook_id):
         raise RunError("invalid_input", "The selection could not be read.")
     if len(bitmask) > 64 * 1024 * 1024:
         raise RunError("invalid_input", "The selection is too large.")
-    return _ok(labels=notebooks.label_cells(notebook_id, body.get("column"), body.get("label"), bitmask,
-                                            overwrite=bool(body.get("overwrite")), new=bool(body.get("new")),
-                                            cell_id=body.get("cell") or None))
+    labels = notebooks.label_cells(notebook_id, body.get("column"), body.get("label"), bitmask,
+                                   overwrite=bool(body.get("overwrite")), new=bool(body.get("new")),
+                                   cell_id=body.get("cell") or None)
+    usage.labels_edited(notebook_id, body.get("column"), int.from_bytes(bitmask, "little").bit_count())
+    return _ok(labels=labels)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/labels/undo", methods=["POST"])
 @_guarded
 def undo_label(notebook_id):
-    return _ok(labels=notebooks.undo_label(notebook_id))
+    labels = notebooks.undo_label(notebook_id)
+    usage.labels_edited(notebook_id, (labels or {}).get("column"), undo=True)
+    return _ok(labels=labels)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/selections", methods=["POST"])
@@ -1607,6 +1653,8 @@ def cell_view(notebook_id, cell_id):
                                      project=body.get("project"), cells=cells,
                                      image=body.get("image"), column=body.get("column"),
                                      pair=body.get("pair"), polar=body.get("polar"))
+    usage.use("notebook.tissue.open")
+    usage.reviewed(notebook_id, cell_id)
     return _ok(**shown)
 
 
@@ -1637,6 +1685,7 @@ def notebook_view(notebook_id):
                                      selection=bool(body.get("selection")) or cells is not None,
                                      project=body.get("project"), cells=cells, image=body.get("image"),
                                      column=body.get("column"), data_id=body.get("data_id"))
+    usage.use("notebook.tissue.open")
     return _ok(**shown)
 
 
@@ -1656,7 +1705,8 @@ def export_notebook(notebook_id):
 
     fmt = request.args.get("format", "ipynb")
     include = request.args.get("include", "workflow")
-    name, mimetype, payload = export.build(notebook_id, fmt, include)
+    with usage.exporting(notebook_id, fmt):
+        name, mimetype, payload = export.build(notebook_id, fmt, include)
     if not isinstance(payload, (bytes, str)):
         from flask import send_file
 
@@ -1682,6 +1732,7 @@ def import_notebook():
         raise RunError("invalid_input", "Choose a .scimap file.")
     made = export.import_native(upload.stream, kind=request.form.get("kind"),
                                 ref=request.form.get("ref"))
+    usage.use("notebook.book.create")
     return _ok(notebook_id=made["id"])
 
 
@@ -1791,7 +1842,9 @@ def licence_activate():
     refused = _local_or_token()
     if refused:
         return refused
-    return _ok(licence=licence.activate(_body().get("credential")))
+    with licence_usage.activation():
+        state = licence.activate(_body().get("credential"))
+    return _ok(licence=state)
 
 
 @scimap_bp.route("/api/licence/install", methods=["POST"])
@@ -1803,7 +1856,9 @@ def licence_install():
     upload = request.files.get("file")
     text = upload.read(licence.MAX_CERTIFICATE_TEXT + 1).decode("utf-8", "replace") if upload \
         else _body().get("certificate")
-    return _ok(licence=licence.install_file(text))
+    with licence_usage.activation():
+        state = licence.install_file(text)
+    return _ok(licence=state)
 
 
 @scimap_bp.route("/api/licence/connect", methods=["POST"])
@@ -1812,7 +1867,9 @@ def licence_connect():
     refused = _local_or_token()
     if refused:
         return refused
-    return _ok(**licence.connect_start())
+    started = licence.connect_start()
+    licence_usage.sign_in_started(started["code"], started.get("expires_in"))
+    return _ok(**started)
 
 
 @scimap_bp.route("/api/licence/connect/poll", methods=["POST"])
@@ -1821,7 +1878,15 @@ def licence_connect_poll():
     refused = _local_or_token()
     if refused:
         return refused
-    return _ok(**licence.connect_poll(_body().get("code")))
+    code = str(_body().get("code") or "").strip().upper()
+    try:
+        answer = licence.connect_poll(code)
+    except licence.LicenceError as exc:
+        licence_usage.sign_in_ended(code, exc)
+        raise
+    if not answer.get("pending"):
+        licence_usage.sign_in_ended(code)
+    return _ok(**answer)
 
 
 @scimap_bp.route("/api/licence/check", methods=["POST"])
@@ -1964,6 +2029,7 @@ def notebook_by_id(notebook_id):
     runner.warm()
     # The page's first view reads the working file: start reading it now, while the page loads.
     notebooks.warm_open(notebook_id)
+    usage.opened(notebook_id)
     return render_template("scimap/workspace.html", data=_page_data(notebook_id=notebook_id, opening=opening))
 
 

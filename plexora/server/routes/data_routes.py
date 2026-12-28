@@ -3,10 +3,10 @@ from plexora import app
 from flask import make_response, render_template, request, Response, jsonify, abort, send_file
 import io
 from pathlib import Path
-from plexora import get_config
+from plexora import decisions, get_config
 from plexora.datasource import (rename_channels, rename_layer_channels,
                                 set_pixel_size as _set_pixel_size)
-from plexora.server.models import data_model, layer_sources
+from plexora.server.models import contrast_kept, data_model, layer_sources
 from plexora.server.models.project import Project
 from plexora.server.providers import browser as _page
 # Same helper the import page's path inputs use: a path dragged in from a file
@@ -30,6 +30,8 @@ _log = logging.getLogger(__name__)
 def init_database():
     datasource = request.args.get('datasource')
     data_model.init(datasource)
+    # The viewer page is opening: what an earlier one left undecided is settled.
+    decisions.opened(datasource)
     resp = jsonify(success=True)
     return resp
 
@@ -1324,6 +1326,7 @@ def save_channel_list():
 
     data_model.save_channel_list(datasource, map_channels, active_channels, list_colors, list_ranges,
                                  list_channels, list_meta=list_meta)
+    contrast_kept.saved(datasource, list_channels, list_meta)
 
     resp = jsonify(success=True)
     return resp

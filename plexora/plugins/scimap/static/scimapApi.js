@@ -143,11 +143,29 @@ window.ScimapApi = (function () {
     const nb = (id) => "/api/notebooks/" + encodeURIComponent(id);
     const cell = (id, cid) => nb(id) + "/cells/" + encodeURIComponent(cid);
 
+    let told = "";
+
+    /** What only the page knows of a visit (server/usage.py): it was left, it came back, a sheet was opened or
+     *  worked in. Nothing waits for it, and the same word twice in a row is said once. `left` goes by beacon,
+     *  since the page is going. */
+    function usage(id, event) {
+        try {
+            if (!id || told === id + " " + event) return;
+            told = id + " " + event;
+            const body = JSON.stringify({ event });
+            if (event === "left" && navigator.sendBeacon &&
+                navigator.sendBeacon(url(nb(id) + "/usage"), new Blob([body], { type: "application/json" }))) return;
+            fetch(url(nb(id) + "/usage"), { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true })
+                .catch(() => null);
+        } catch (err) { /* counting never breaks the page */ }
+    }
+
     return {
         Refusal,
         setBase,
         hold,
         url,
+        usage,
         // The answer is kept: `ScimapApi.needs` says which features wait for a
         // newer SCIMAP Pro, for views that have no status of their own.
         status: () => request("GET", "/api/status").then((a) => {

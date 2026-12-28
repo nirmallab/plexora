@@ -45,7 +45,7 @@
          window.fetch). Before appStatus.js and not deferred, so a static
          build's page can put its own transport in place before that file
          wraps window.fetch and anything issues a request. -->
-    <script src="{{ data.base_url }}/client/src/js/services/backend.js?v=20261112_python_queue" type="text/javascript"></script>
+    <script src="{{ data.base_url }}/client/src/js/services/backend.js?v=20261226_telemetry" type="text/javascript"></script>
     <!-- App-wide status indicator. Loaded here, before everything else and not
          deferred, because it wraps window.fetch to detect a dead/erroring
          server and must be installed before any script issues a request. -->
@@ -59,7 +59,7 @@
          so the first tiles are timed and an early failure is caught; both are
          no-ops once /telemetry/status says off, and neither ever talks to
          anything but this page's own server. -->
-    <script src="{{ data.base_url }}/client/src/js/services/telemetry.js?v=20260928_qc_owner" type="text/javascript"></script>
+    <script src="{{ data.base_url }}/client/src/js/services/telemetry.js?v=20261226_telemetry" type="text/javascript"></script>
     <script src="{{ data.base_url }}/client/src/js/services/errors.js?v=20261115_feedback" type="text/javascript"></script>
     <!-- Whether this browser fetches a node-backed layer from this server or
          straight from the machine holding it. Not deferred, because main.js
@@ -73,7 +73,7 @@
     <script src="{{ data.base_url }}/client/src/js/services/resourceStatus.js?v=20261114_audit_leads2" type="text/javascript"></script>
     <!-- Viewer timings as histograms, for the same telemetry. After
          resourceRouting.js, whose direct-node origins it classifies by. -->
-    <script src="{{ data.base_url }}/client/src/js/services/performanceTelemetry.js?v=20260927_telemetry" type="text/javascript"></script>
+    <script src="{{ data.base_url }}/client/src/js/services/performanceTelemetry.js?v=20261226_telemetry" type="text/javascript"></script>
 
     <!-- Webpack -->
     <script src="{{ data.base_url }}/client/dist/vendor_bundle.js?v=20261213_thin_outlines"></script>
@@ -112,10 +112,10 @@
     <script src="{{ data.base_url }}/client/src/js/services/canvasLayout.js?v=20261022_bookmarks"></script>
     {# The cells the user has picked, shared by the notebook, Cell Explorer and
        an embedding window; on every page so a selection survives navigation. #}
-    <script src="{{ data.base_url }}/client/src/js/services/cellSelection.js?v=20261127_r4"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/imageViewer.js?v=20261221_appfixes"></script>
+    <script src="{{ data.base_url }}/client/src/js/services/cellSelection.js?v=20261226_telemetry"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/imageViewer.js?v=20261226_telemetry"></script>
     <script src="{{ data.base_url }}/client/src/js/views/miniMap.js?v=20261114_web7"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/rgbImageViewer.js?v=20261012_project_title"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/rgbImageViewer.js?v=20261226_telemetry"></script>
     {# Must precede the two widgets below: both hand their popup to it on construction. #}
     <script src="{{ data.base_url }}/client/src/js/views/popoverPortal.js?v=20261014_import_progressive"></script>
     <script src="{{ data.base_url }}/client/src/js/views/popoverMenu.js?v=20261016_log_brightness"></script>
@@ -128,9 +128,9 @@
        the other's globals; not deferred, because plugin scripts are not. #}
     <script src="{{ data.base_url }}/client/src/js/views/geneList.js?v=20260928_gene_taken"></script>
     <script src="{{ data.base_url }}/client/src/js/views/geneGroupModal.js?v=20261027_machine_chip"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/viewerControls.js?v=20261029_bucket_datasets"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/viewerControls.js?v=20261226_telemetry"></script>
     <script src="{{ data.base_url }}/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil"></script>
-    <script src="{{ data.base_url }}/client/src/js/views/viewerSidebar.js?v=20261221_appfixes"></script>
+    <script src="{{ data.base_url }}/client/src/js/views/viewerSidebar.js?v=20261226_telemetry"></script>
     {# After viewerSidebar (whose class it instantiates) and before
        layerManager (which mounts it). Both only have to be PRESENT -- the
        mount happens when a card is built -- but the order is what says so. #}
@@ -160,7 +160,7 @@
     <script src="{{ data.base_url }}/client/src/js/services/browsePicker.js?v=20261214_on_picked" defer></script>
     {# What a file dropped on the window does where it lands (desktop app):
        right after browsePicker, whose drop registry it extends. #}
-    <script src="{{ data.base_url }}/client/src/js/services/dropRouter.js?v=20261115_int1" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/dropRouter.js?v=20261226_telemetry" defer></script>
     <script src="{{ data.base_url }}/client/src/js/views/columnClassifier.js?v=20260925_desktop_app" defer></script>
     <script src="{{ data.base_url }}/client/src/js/views/coordinateField.js?v=20260819_ask_cell_id" defer></script>
     {# Before every field that mounts one. The switch is drawn on every launch
@@ -246,7 +246,7 @@
        confirmDialog.js and toast.js, on the same terms: a <dialog> of its own
        and its CSS in main.css. Before helpMenu.js, which opens the form. #}
     <script src="{{ data.base_url }}/client/src/js/services/feedbackDiagnostics.js?v=20261115_feedback" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/views/feedbackDialog.js?v=20261115_feedback" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/feedbackDialog.js?v=20261226_telemetry" defer></script>
     <script src="{{ data.base_url }}/client/src/js/services/feedbackMenu.js?v=20261115_feedback" defer></script>
     {# The File/View/Tools/Help menus close back into their toggle, as the
        feedback menu does (their opening is CSS alone, main.css). #}
@@ -297,7 +297,7 @@
     {# The Pro-feature modal and badge (PlexoraPro). After confirmDialog,
        which it opens. Inert until a locked feature is asked for: no banner,
        no timer, no request at load. #}
-    <script src="{{ data.base_url }}/client/src/js/services/proFeature.js?v=20261030_account" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/services/proFeature.js?v=20261226_telemetry" defer></script>
     <!-- Drags inside the page by pointer, for the desktop app's window only
          (its native file drop swallows HTML5 drag events on Windows). -->
     <script src="{{ data.base_url }}/client/src/js/services/pointerDrag.js?v=20260925_desktop_app" defer></script>
@@ -312,9 +312,9 @@
     {# Help > Check for Updates and the rest of the Help menu. After
        confirmDialog and toast, which both use; <dialog>s of their own with
        their CSS in main.css, like importHelp below. #}
-    <script src="{{ data.base_url }}/client/src/js/views/updateDialog.js?v=20261220_launch_prompt" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/views/helpMenu.js?v=20261115_feedback" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/views/importHelp.js?v=20261112_compressed_pyramids" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/updateDialog.js?v=20261226_telemetry" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/helpMenu.js?v=20261226_telemetry" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/importHelp.js?v=20261226_telemetry" defer></script>
     {# What kind of address a string is: a web address, a `node://` locator
        or a plain path. Read by importSample.js and quickViewLanding.js, so
        both agree about an `s3://` URL instead of each testing for one its own
@@ -328,15 +328,15 @@
        primary button, the viewer's "+ Add Layer" and the requirements modal's
        layer row all open it, and none of those three shares a stylesheet.
        After datasetPicker.js, whose picker is this dialog's Dataset row. #}
-    <script src="{{ data.base_url }}/client/src/js/views/importSample.js?v=20261221_guide_video" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/importSample.js?v=20261226_telemetry" defer></script>
     <!-- New Dataset: a dataset from a folder (scan, match, create). After
        importSample.js, whose dialog styles it reuses. -->
     <script src="{{ data.base_url }}/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2" defer></script>
     {# A project as one `.plexora` file: Export, then Import (which draws with
        what the first sets up, PlexoraBundleKit and PlexoraBundleTransport).
        After dropRouter.js, whose executor registry the import joins. #}
-    <script src="{{ data.base_url }}/client/src/js/views/projectExport.js?v=20261112_approximate_bundles" defer></script>
-    <script src="{{ data.base_url }}/client/src/js/views/projectImport.js?v=20261114_audit_leads2" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/projectExport.js?v=20261226_telemetry" defer></script>
+    <script src="{{ data.base_url }}/client/src/js/views/projectImport.js?v=20261226_telemetry" defer></script>
     {% if data.backend == 'browser' %}
     {# The website's transport for those two (PlexoraBundleWeb): its Python
        decides, and the bytes move in a worker of the page's own

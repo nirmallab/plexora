@@ -415,6 +415,7 @@ window.ScimapQc = (function () {
 
         function undo() {
             if (!S.undo.length) return;
+            window.PlexoraTelemetry?.friction("notebook.qc.review", "undo");
             S.redo.push(snapshot());
             S.decisions = JSON.parse(S.undo.pop());
             changed();

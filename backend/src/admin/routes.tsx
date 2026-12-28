@@ -4,9 +4,10 @@
  */
 import { Hono } from 'hono';
 
-import { nowSeconds } from '../env';
+import { addDays, dayOf, nowSeconds } from '../env';
 import { type App, type AppEnv, jsonError, NO_STORE, page, readJson, sameOriginGuard, wantsHtml } from '../http';
 import { Meter } from '../telemetry/budget';
+import { parseClass } from '../telemetry/classes';
 import * as q from '../telemetry/queries';
 import { accessConfigured } from './access';
 import { api } from './api';
@@ -22,6 +23,7 @@ import {
   InstallPage,
   LoginPage,
   PerformancePage,
+  SitePage,
   UsagePage,
 } from './pages';
 
@@ -88,31 +90,40 @@ async function view<T>(c: App, data: T | null, render: (d: T) => unknown) {
   return page(c, String(await (render(data) as Promise<string> | string)));
 }
 
-const query = (c: App) => c.req.query() as Record<string, string | undefined>;
+/** The page's filters. A range ends on the last folded day: today has nothing to show yet. */
+async function filters(c: App, days: number) {
+  const last = (await q.lastFolded(c.var.meter)) ?? addDays(dayOf(nowSeconds()), -1);
+  return q.parseFilters(c.req.query() as Record<string, string | undefined>, last, days);
+}
 
 admin.get('/usage', async (c) => {
-  const d = await q.usage(c.var.meter, q.parseFilters(query(c), nowSeconds(), 30));
+  const d = await q.usage(c.var.meter, await filters(c, 30));
   return view(c, d, (x) => <UsagePage d={x} who={c.var.admin} />);
 });
 admin.get('/data', async (c) => {
-  const d = await q.data(c.var.meter, q.parseFilters(query(c), nowSeconds(), 30));
+  const d = await q.data(c.var.meter, await filters(c, 30));
   return view(c, d, (x) => <DataPage d={x} who={c.var.admin} />);
 });
 admin.get('/features', async (c) => {
-  const d = await q.features(c.var.meter, q.parseFilters(query(c), nowSeconds(), 30));
+  const d = await q.features(c.var.meter, await filters(c, 30));
   return view(c, d, (x) => <FeaturesPage d={x} who={c.var.admin} />);
 });
 admin.get('/performance', async (c) => {
-  const d = await q.performance(c.var.meter, q.parseFilters(query(c), nowSeconds(), 14), c.req.query('axis') ?? 'none');
+  const d = await q.performance(c.var.meter, await filters(c, 14), c.req.query('axis') ?? 'none');
   return view(c, d, (x) => <PerformancePage d={x} who={c.var.admin} />);
 });
 admin.get('/errors', async (c) => {
-  const d = await q.errors(c.var.meter, q.parseFilters(query(c), nowSeconds(), 30));
+  const d = await q.errors(c.var.meter, await filters(c, 30));
   return view(c, d, (x) => <ErrorsPage d={x} who={c.var.admin} />);
 });
 admin.get('/errors/:fp', async (c) => {
-  const d = await q.errorDetail(c.var.meter, c.req.param('fp'), nowSeconds());
+  const d = await q.errorDetail(c.var.meter, c.req.param('fp'), nowSeconds(), parseClass(c.req.query('class')));
   return view(c, d, (x) => <ErrorDetailPage d={x} who={c.var.admin} />);
+});
+admin.get('/site', async (c) => {
+  // Counted as it arrives, so today is there already.
+  const d = await q.site(c.var.meter, q.parseFilters(c.req.query() as Record<string, string | undefined>, dayOf(nowSeconds()), 30));
+  return view(c, d, (x) => <SitePage d={x} who={c.var.admin} />);
 });
 admin.get('/budget', async (c) => {
   const d = await q.budget(c.var.meter, c.env, nowSeconds());
@@ -121,6 +132,11 @@ admin.get('/budget', async (c) => {
 admin.get('/backups', async (c) => {
   const d = await q.backups(c.var.meter);
   return view(c, d, (x) => <BackupsPage d={x} who={c.var.admin} />);
+});
+admin.get('/installs', (c) => {
+  const id = (c.req.query('id') ?? '').trim().toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(id)) return jsonError(c, 400, 'Not an install id. Plexora shows it under Settings, Privacy.');
+  return c.redirect(`/admin/installs/${id}`, 302);
 });
 admin.get('/installs/:id', async (c) => {
   const d = await q.install(c.var.meter, c.req.param('id'), nowSeconds());

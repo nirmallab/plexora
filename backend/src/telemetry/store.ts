@@ -117,12 +117,31 @@ export interface StoredBatch {
 }
 
 /**
+ * What the folds read. Last in the array, after the events, goes a `client`
+ * element with the client-block facts that have no column of their own:
+ * `$[#-1]` finds it, the events keep their indexes, and no fold matches its
+ * type. It is not counted as an event and is not in the archived line, which
+ * carries the whole client block already.
+ */
+export function eventsJsonOf(events: readonly unknown[], client: Partial<CleanClient>): string {
+  return JSON.stringify([
+    ...events,
+    {
+      type: 'client',
+      run_class: client.run_class ?? null,
+      internal: typeof client.internal === 'boolean' ? Number(client.internal) : null,
+      license_tier: client.license_tier ?? null,
+    },
+  ]);
+}
+
+/**
  * The JSONL line archived for this upload. Built only from cleaned values, so
  * nothing the vectors do not allow can reach D1 or R2.
  */
 export function buildLine(batch: CleanBatch, day: string, received: number, country: string | null): StoredBatch {
   const c = batch.client;
-  const eventsJson = JSON.stringify(batch.events);
+  const eventsJson = eventsJsonOf(batch.events, c);
   const prioMax = batch.events.reduce((max, event) => Math.max(max, priorityOf(event.type)), 0);
   const hasSession = batch.events.some((event) => event.type === 'session.summary');
   const line = JSON.stringify({

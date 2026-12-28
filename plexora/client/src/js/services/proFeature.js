@@ -100,9 +100,28 @@ window.PlexoraPro = (function () {
         window.open(url, "_blank", "noopener");
     }
 
+    /**
+     * What only the page sees of licensing, for the usage counts
+     * (server/licence_usage.py): `event` is "locked", "lock_clicked" or
+     * "checkout"; `feature` is a catalogue id or an entitlement. Nothing
+     * waits for it. With usage counts off nothing is sent.
+     */
+    function tell(event, feature) {
+        if (!window.PlexoraTelemetry || window.PlexoraTelemetry.enabled === false) return;
+        try {
+            Promise.resolve(fetch(plexoraUrl("license/usage"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ event, feature: feature || "" }),
+                keepalive: true,
+            })).catch(() => {});
+        } catch (error) { /* counting never breaks the page */ }
+    }
+
     async function startTrial() {
         const info = await status(true);
         if (info.trial_url) {
+            tell("checkout");
             openExternal(info.trial_url);
             return true;
         }
@@ -160,11 +179,13 @@ window.PlexoraPro = (function () {
         let title = `${name} is a Pro feature`;
         if (fromMaker) title = `${name} comes from its maker`;
         else if (off) title = `${name} is off by default`;
+        tell("locked", entitlement);
         const answer = await window.PlexoraConfirm.choose({
             title,
             body: lines,
             choices,
         });
+        if (answer) tell("lock_clicked", entitlement);
         if (answer === "trial") await startTrial();
         if (answer === "license") goToLicense();
         return answer;
@@ -178,5 +199,5 @@ window.PlexoraPro = (function () {
         return node;
     }
 
-    return { explain, badge, allows, status, forget, adopt, startTrial, goToLicense };
+    return { explain, badge, allows, status, forget, adopt, startTrial, goToLicense, tell };
 }());

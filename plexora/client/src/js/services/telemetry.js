@@ -1,5 +1,5 @@
 /**
- * telemetry.js - the tab's half of Plexora's optional, anonymous telemetry.
+ * telemetry.js - the tab's half of Plexora's optional usage telemetry.
  *
  * A PRODUCER ONLY. The tab never talks to the telemetry service: it folds what
  * it counts into one small aggregate and posts that to its own Plexora server
@@ -19,7 +19,13 @@
  *
  *     PlexoraTelemetry.count("tool.summary", "open", 1, { tool: "gating" });
  *     PlexoraTelemetry.observe("render.summary", "tile_ms", 42, dims);
- *     PlexoraTelemetry.feature("gate.commit", "gating");
+ *     PlexoraTelemetry.use("gating.gate.commit");
+ *     PlexoraTelemetry.use("roi.region.create", "magic");
+ *     PlexoraTelemetry.flow("import", "inspect", "preview");
+ *     PlexoraTelemetry.friction("gating.gate.adjust", "undo");
+ *
+ * The names are plexora/telemetry/catalogue.py's; one that is not there is
+ * refused by the server and counted as refused.
  */
 window.PlexoraTelemetry = (function () {
     "use strict";
@@ -31,13 +37,11 @@ window.PlexoraTelemetry = (function () {
     const POW2_EDGES = [1, 2, 4, 8, 16, 32, 64, 128, 256];
     const POW2 = ["0", "1", "2-3", "4-7", "8-15", "16-31", "32-63", "64-127", "128-255", "256+"];
     const FIRST_PARTY = new Set(["core", "cell_explorer", "figure_builder", "gating", "qc", "roi",
-                                 "transcripts", "visium_hd", "rotate"]);
-    const FEATURES = new Set([
-        "gate.commit", "gate.brush", "autogate.run", "gates.export", "roi.create", "roi.edit",
-        "roi.delete", "roi.export", "roi.import", "roi.save", "figure.keep", "figure.export",
-        "column.select", "gene.add", "gene_group.add", "hd.gene.add", "channel.toggle",
-        "layer.add", "rotate", "flip",
-    ]);
+                                 "transcripts", "visium_hd", "rotate", "scimap", "segquant"]);
+    const FEATURE_ID = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){1,2}$/;
+    //: A minute counts as active when somebody touched the page during it.
+    const ACTIVE_TICK_MS = 60000;
+    const FRICTION = new Set(["undo", "redo", "repeat", "error_shown", "help", "lock_shown", "lock_clicked"]);
     //: Rows and bytes one post may carry; the server refuses more.
     const MAX_ROWS = 1500;
     const MAX_BODY = 60 * 1024;
@@ -49,6 +53,7 @@ window.PlexoraTelemetry = (function () {
         enabled: null,
         mode: "off",
         interval: 300,
+        working: false,
         labels: {},
         failures: 0,
         timer: null,
@@ -147,14 +152,66 @@ window.PlexoraTelemetry = (function () {
         if (value > row.mx) row.mx = value;
     }
 
-    function feature(name, plugin) {
-        if (state.enabled === false || !FEATURES.has(name)) return;
-        count("feature.summary", "n", 1, { feature: name, plugin: ownerLabel(plugin || "core") });
+    /** One completed gesture (plexora/telemetry/catalogue.py). `how` is one
+     *  word where one says it: the ROI's tool, a figure's format. */
+    function use(name, how) {
+        if (state.enabled === false || !FEATURE_ID.test(name)) return;
+        count("feature.use", "n", 1, how ? { feature: name, driver: "ui", how } : { feature: name, driver: "ui" });
     }
 
-    /** What a plugin gets as `ctx.telemetry`: features only, under its own name. */
-    function forPlugin(id) {
-        return Object.freeze({ feature: (name) => feature(name, id) });
+    /** From one step of a flow to the next, or to `completed`/`abandoned`. */
+    function flow(name, from, to) {
+        if (from && to && from !== to) count("feature.flow", "n", 1, { flow: name, from, to });
+    }
+
+    function friction(name, kind) {
+        if (FEATURE_ID.test(name) && FRICTION.has(kind)) count("feature.friction", "n", 1, { feature: name, kind });
+    }
+
+    const gestures = new Map();
+
+    /** `use`, once for a burst: a slider dragged for five seconds is one
+     *  adjustment. Counted when `ms` pass without another. */
+    function useOnce(name, how, ms) {
+        if (state.enabled === false) return;
+        clearTimeout(gestures.get(name));
+        gestures.set(name, setTimeout(() => {
+            gestures.delete(name);
+            use(name, how);
+        }, ms || 1000));
+    }
+
+    /** What a plugin gets as `ctx.telemetry`. */
+    function forPlugin() {
+        return Object.freeze({ use, useOnce, flow, friction, feature: (name) => use(name) });
+    }
+
+    // -- active minutes ---------------------------------------------------
+    //
+    // Minutes in which somebody moved, typed or scrolled over a visible page
+    // with a dataset open. An app left open overnight counts nothing.
+    let touched = false;
+
+    /** A page without a viewer (a plugin's own) says that a dataset is open in it, and again when it closes. */
+    function working(open) {
+        state.working = Boolean(open);
+    }
+
+    function datasetOpen() {
+        return state.working || Boolean(window.flaskVariables && window.flaskVariables.datasource);
+    }
+
+    function watchActivity() {
+        const touch = () => { touched = true; };
+        for (const name of ["pointerdown", "pointermove", "keydown", "wheel"]) {
+            window.addEventListener(name, touch, { passive: true, capture: true });
+        }
+        setInterval(() => {
+            if (touched && document.visibilityState === "visible" && datasetOpen()) {
+                count("app.activity", "active_minutes", 1, {});
+            }
+            touched = false;
+        }, ACTIVE_TICK_MS);
     }
 
     function tool(key, id, extra) {
@@ -270,28 +327,50 @@ window.PlexoraTelemetry = (function () {
         fetch(target, { method: "POST" }).catch(() => {});
     }
 
-    /** The one-time notice, for launches with no terminal to print it in. */
+    function chooseMode(mode) {
+        const target = typeof plexoraUrl === "function" ? plexoraUrl("telemetry/mode") : "/telemetry/mode";
+        fetch(target, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode }),
+        }).catch(() => {});
+    }
+
+    const NOTICE = "Which tools are used, timings, errors, how automatic results are corrected, and marker names "
+        + "Plexora does not recognise. With a licence, this is linked to your BioCognia account. Images, "
+        + "tables, gene names, and file, project and sample names are never sent.";
+
+    /**
+     * The one-time notice. Where the service says the level has to be chosen
+     * (`consent_required`), it asks, with two answers of equal weight, and
+     * closing it chooses nothing; elsewhere it tells, and OK or closing it is
+     * having been told. Until then only anonymous counts are sent.
+     */
     function showNotice() {
         const toast = window.PlexoraToast;
         if (!toast || typeof toast.show !== "function") return false;
-        toast.show({
-            title: "Plexora sends anonymous usage counts",
-            note: "Which features are used, how long tiles take to draw and which kinds of "
-                + "errors occur -- never file, project, marker or gene names, cell data, "
-                + "usernames or machine names. Change this in Settings.",
+        const asks = state.status.consent_required !== false;
+        const settings = {
+            label: "Settings",
+            onSelect: () => {
+                window.location.href = (typeof plexoraUrl === "function" ? plexoraUrl("settings") : "/settings")
+                    + "#telemetry";
+            },
+        };
+        toast.show(asks ? {
+            title: "Share usage data?",
+            note: NOTICE + " You can change this in Settings.",
             timeout: 0,
             actions: [
-                {
-                    label: "Settings",
-                    onSelect: () => {
-                        noticeSeen();
-                        const settings = typeof plexoraUrl === "function"
-                            ? plexoraUrl("settings") : "/settings";
-                        window.location.href = settings + "#telemetry";
-                    },
-                },
-                { label: "OK", primary: true, onSelect: () => noticeSeen() },
+                settings,
+                { label: "Anonymous Only", onSelect: () => chooseMode("anonymous") },
+                { label: "Share", onSelect: () => chooseMode("standard") },
             ],
+        } : {
+            title: "Plexora sends usage data",
+            note: NOTICE + " Change or turn this off in Settings.",
+            timeout: 0,
+            actions: [settings, { label: "OK", primary: true, onSelect: () => noticeSeen() }],
             onDismiss: (why) => {
                 if (why === "user") noticeSeen();
             },
@@ -315,15 +394,26 @@ window.PlexoraTelemetry = (function () {
         if (state.status.notice_pending) {
             // toast.js is deferred; it is certainly there by the load event.
             if (!showNotice()) window.addEventListener("load", showNotice, { once: true });
+        } else if (state.status.notice_waiting && asked < 3) {
+            // First launch: the server is still asking which notice applies.
+            asked += 1;
+            setTimeout(ask, 5000 * asked);
         }
     }
 
-    function boot() {
-        if (typeof fetch !== "function") return;
+    let asked = 0;
+
+    function ask() {
         fetch(statusUrl(), { cache: "no-store" })
             .then((response) => (response.ok ? response.json() : { mode: "off" }))
             .then(apply)
             .catch(() => apply({ mode: "off" }));
+    }
+
+    function boot() {
+        if (typeof fetch !== "function") return;
+        ask();
+        watchActivity();
         document.addEventListener("visibilitychange", () => {
             if (document.visibilityState === "hidden") post("keepalive");
         });
@@ -333,7 +423,8 @@ window.PlexoraTelemetry = (function () {
     boot();
 
     return {
-        count, observe, feature, forPlugin, tool, toolLoad, beforePost, post,
+        count, observe, use, useOnce, flow, friction, feature: (name) => use(name), working, forPlugin, tool, toolLoad,
+        beforePost, post,
         ownerLabel, msBin, band10, bandPow2, fnv8,
         get enabled() { return state.enabled; },
         get mode() { return state.mode; },

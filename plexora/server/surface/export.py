@@ -22,6 +22,7 @@ import zipfile
 
 import numpy as np
 
+from plexora import telemetry
 from plexora.server.surface import mesh as mesh_mod
 
 FORMATS = {"ply": "application/octet-stream", "obj": "text/plain",
@@ -160,6 +161,12 @@ def export(surface, fmt, *, scale, units, manifest=None, ids=None, bundle=True,
            name=None) -> tuple[bytes, str, str]:
     """`(bytes, filename, mimetype)`: the mesh, zipped with its manifest unless
     `bundle` is False."""
+    with telemetry.running("surface.model.export", same=str(fmt)):
+        return _export(surface, fmt, scale=scale, units=units, manifest=manifest, ids=ids,
+                       bundle=bundle, name=name)
+
+
+def _export(surface, fmt, *, scale, units, manifest, ids, bundle, name):
     fmt = str(fmt or "").lower()
     if fmt not in WRITERS:
         raise ExportRefused(f"format is one of {', '.join(WRITERS)}")

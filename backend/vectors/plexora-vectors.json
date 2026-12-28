@@ -18,6 +18,1056 @@
   "max_gzip_bytes": 65536,
   "max_rows": 500
  },
+ "catalogue": {
+  "algorithms": [
+   "gating.gmm",
+   "gating.auto",
+   "gating.session",
+   "gating.classifier",
+   "contrast.auto",
+   "qc.focus",
+   "qc.registration",
+   "qc.segmentation",
+   "qc.artifact",
+   "qc.retention",
+   "qc.stain",
+   "qc.volume",
+   "roi.magic",
+   "segquant.mask",
+   "surface.threshold",
+   "notebook.names",
+   "notebook.phenotype",
+   "ai.action"
+  ],
+  "features": {
+   "ai.action.approve": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "AI action approved",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "ai.action.deny": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "AI action denied",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "ai.action.undo": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "AI action undone",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "ai.chat.turn": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "AI chat turn",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "ai.session.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "AI session",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "app.checkout.open": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Checkout opened",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "app.feedback.send": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Feedback sent",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "app.help.open": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Help opened",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "app.licence.activate": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Licence activated",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "app.locked.open": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Locked feature opened",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "app.settings.change": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Setting changed",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "app.tutorial.finish": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Tutorial finished",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "app.tutorial.skip": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Tutorial skipped",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "app.tutorial.start": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Tutorial started",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "app.update.applied": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Update applied",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "data.dataset.create": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Dataset created",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "data.import.inspect": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Import: file inspected",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "data.import.preview": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Import: preview",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "data.import.register": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Import completed",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "data.import.unsupported": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Unsupported file tried",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "data.project.edit": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Project edited",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "data.remote.connect": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Remote connected",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "explorer.cells.select": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Cells selected",
+    "plugin": "cell_explorer",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "explorer.column.select": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Explorer column chosen",
+    "plugin": "cell_explorer",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "explorer.plot.open": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Explorer plot opened",
+    "plugin": "cell_explorer",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "figure.capture.keep": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Capture kept",
+    "plugin": "figure_builder",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "figure.page.export": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Figure exported",
+    "plugin": "figure_builder",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "figure.panel.edit": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Figure edited",
+    "plugin": "figure_builder",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.auto.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Auto gate",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.classifier.adopt": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Classifier adopted",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.classifier.annotate": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Classifier: cells marked",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.classifier.discard": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Classifier discarded",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.classifier.export": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Classifier exported",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.classifier.revert": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Classifier reverted",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.classifier.review": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Classifier review",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.classifier.train": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Classifier trained",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.dataset.apply": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Gates applied to dataset",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.gate.adjust": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Gate dragged",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.gate.commit": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Gate set",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.gate.status": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Gate reviewed",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.gates.export": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Gates exported",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "gating.session.run": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "AI gating session",
+    "plugin": "gating",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "notebook.book.create": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Notebook created",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.gate.set": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Notebook gate set",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.guide.finish": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Guided analysis finished",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": false
+   },
+   "notebook.guide.leave": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Guided analysis left",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": false
+   },
+   "notebook.guide.start": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Guided analysis started",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": false
+   },
+   "notebook.help.open": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Notebook help opened",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": false
+   },
+   "notebook.names.accept": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Suggested cluster name used",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.names.set": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Clusters renamed",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.qc.review": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Notebook QC reviewed",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.result.export": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Result exported",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.result.view": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Result viewed",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.step.add": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Step added",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.step.delete": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Step deleted",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.step.run": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Step run",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.subset.create": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Subset created",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.tissue.open": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Seen in tissue",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.workflow.edit": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Phenotyping workflow edited",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "notebook.workflow.run": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Phenotyping workflow run",
+    "plugin": "scimap",
+    "product": "notebook",
+    "qualifies": true
+   },
+   "qc.artifact.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "QC: artifacts",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.basic.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "QC: basic",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.finding.review": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "action",
+    "label": "QC finding reviewed",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.focus.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "QC: focus",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.registration.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "QC: registration",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.result.export": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "QC exported",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.retention.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "QC: cells lost across cycles",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.segmentation.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "QC: segmentation",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.session.run": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "AI QC session",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.stain.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "QC: stain",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.strictness.set": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "QC strictness set",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "qc.volume.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "QC: 3-D",
+    "plugin": "qc",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "roi.magic.install": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Magic select model installed",
+    "plugin": "roi",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "roi.magic.run": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Magic select",
+    "plugin": "roi",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "roi.region.create": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Region drawn",
+    "plugin": "roi",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "roi.region.delete": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Region deleted",
+    "plugin": "roi",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "roi.region.edit": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Region edited",
+    "plugin": "roi",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "roi.set.export": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Regions exported",
+    "plugin": "roi",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "roi.set.import": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Regions imported",
+    "plugin": "roi",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "roi.set.save": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Regions saved to table",
+    "plugin": "roi",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "segquant.mask.edit": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Mask corrected",
+    "plugin": "segquant",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "segquant.mask.run": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Segmentation",
+    "plugin": "segquant",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "segquant.model.train": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Segmentation model fine-tuned",
+    "plugin": "segquant",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "segquant.table.run": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Quantification",
+    "plugin": "segquant",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "surface.model.create": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Surface created",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "surface.model.export": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Surface exported",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "surface.model.measure": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Surface measured",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "surface.model.refine": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Surface refined",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "transcripts.gene.add": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Transcript gene added",
+    "plugin": "transcripts",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "transcripts.group.add": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Transcript group added",
+    "plugin": "transcripts",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "video.file.export": {
+    "completes": true,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Video exported",
+    "plugin": "video_studio",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "video.keyframe.add": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Keyframe added",
+    "plugin": "video_studio",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "video.project.create": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Video created",
+    "plugin": "video_studio",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "view.channel.toggle": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Channel shown or hidden",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "view.contrast.auto": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "run",
+    "label": "Auto-contrast",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "view.contrast.set": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Contrast set",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "view.flip.set": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Flipped",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "view.hd.toggle": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "HD view",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": false
+   },
+   "view.layer.add": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Layer added",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "view.rotate.set": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Rotated",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "view.screenshot.save": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Screenshot saved",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "view.volume.mode": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "3-D mode changed",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "view.volume.open": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "3-D view opened",
+    "plugin": "core",
+    "product": "plexora",
+    "qualifies": true
+   },
+   "visium_hd.gene.add": {
+    "completes": false,
+    "entitlement": null,
+    "kind": "action",
+    "label": "Visium HD gene added",
+    "plugin": "visium_hd",
+    "product": "plexora",
+    "qualifies": true
+   }
+  },
+  "flows": {
+   "activation": [
+    "open",
+    "start",
+    "approve"
+   ],
+   "analysis": [
+    "open",
+    "quality",
+    "gate",
+    "cluster",
+    "name",
+    "spatial",
+    "compare",
+    "export"
+   ],
+   "gating_session": [
+    "start",
+    "naming",
+    "packets",
+    "review",
+    "write"
+   ],
+   "import": [
+    "pick",
+    "inspect",
+    "preview",
+    "configure",
+    "register"
+   ],
+   "phenotype": [
+    "open",
+    "define",
+    "check",
+    "run",
+    "review",
+    "name"
+   ],
+   "qc_review": [
+    "open",
+    "findings",
+    "decide",
+    "apply"
+   ],
+   "qc_session": [
+    "start",
+    "checks",
+    "packets",
+    "review",
+    "write"
+   ],
+   "subset_tree": [
+    "open",
+    "subset",
+    "analyse",
+    "merge"
+   ]
+  },
+  "legacy": {
+   "autogate.run": "gating.auto.run",
+   "channel.toggle": "view.channel.toggle",
+   "column.select": "explorer.column.select",
+   "figure.export": "figure.page.export",
+   "figure.keep": "figure.capture.keep",
+   "flip": "view.flip.set",
+   "gate.brush": "gating.gate.adjust",
+   "gate.commit": "gating.gate.commit",
+   "gates.export": "gating.gates.export",
+   "gene.add": "transcripts.gene.add",
+   "gene_group.add": "transcripts.group.add",
+   "hd.gene.add": "visium_hd.gene.add",
+   "layer.add": "view.layer.add",
+   "roi.create": "roi.region.create",
+   "roi.delete": "roi.region.delete",
+   "roi.edit": "roi.region.edit",
+   "roi.export": "roi.set.export",
+   "roi.import": "roi.set.import",
+   "roi.save": "roi.set.save",
+   "rotate": "view.rotate.set"
+  },
+  "milestones": [
+   "first_run",
+   "first_licensed_launch",
+   "first_sample_dataset",
+   "first_own_dataset",
+   "first_action",
+   "first_workflow",
+   "first_lock",
+   "first_checkout"
+  ]
+ },
  "client": {
   "activation_id": {
    "m": "anonymous",
@@ -69,6 +1119,10 @@
     "unknown"
    ]
   },
+  "internal": {
+   "m": "anonymous",
+   "t": "bool"
+  },
   "launch_mode": {
    "m": "anonymous",
    "t": "enum",
@@ -114,7 +1168,8 @@
    "t": "enum",
    "v": [
     "anonymous",
-    "diagnostics"
+    "diagnostics",
+    "standard"
    ]
   },
   "os": {
@@ -140,7 +1195,7 @@
     "f": {
      "id": {
       "max": 16,
-      "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+      "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
       "t": "pattern"
      },
      "version": {
@@ -163,6 +1218,15 @@
     "3.13",
     "3.14",
     "other"
+   ]
+  },
+  "run_class": {
+   "m": "anonymous",
+   "t": "enum",
+   "v": [
+    "interactive",
+    "automation",
+    "ci"
    ]
   },
   "runtime": {
@@ -208,6 +1272,329 @@
   ">12h"
  ],
  "events": {
+  "algorithm.decision": {
+   "kind": "record",
+   "priority": 4,
+   "props": {
+    "algo_version": {
+     "m": "standard",
+     "max": 32,
+     "re": "[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}",
+     "t": "pattern"
+    },
+    "algorithm": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "gating.gmm",
+      "gating.auto",
+      "gating.session",
+      "gating.classifier",
+      "contrast.auto",
+      "qc.focus",
+      "qc.registration",
+      "qc.segmentation",
+      "qc.artifact",
+      "qc.retention",
+      "qc.stain",
+      "qc.volume",
+      "roi.magic",
+      "segquant.mask",
+      "surface.threshold",
+      "notebook.names",
+      "notebook.phenotype",
+      "ai.action"
+     ]
+    },
+    "bimodality": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "none",
+      "weak",
+      "clear",
+      "unknown"
+     ]
+    },
+    "bit_depth": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "8",
+      "16",
+      "32",
+      "float",
+      "rgb",
+      "unknown"
+     ]
+    },
+    "cells": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "10",
+      "100",
+      "1k",
+      "10k",
+      "100k",
+      "1M",
+      "10M",
+      "100M",
+      "1G",
+      "10G+"
+     ]
+    },
+    "channels": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "2-3",
+      "4-7",
+      "8-15",
+      "16-31",
+      "32-63",
+      "64-127",
+      "128-255",
+      "256+"
+     ]
+    },
+    "confidence": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "low",
+      "medium",
+      "high",
+      "none"
+     ]
+    },
+    "direction": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "up",
+      "down",
+      "none"
+     ]
+    },
+    "edits": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "2-3",
+      "4-7",
+      "8-15",
+      "16-31",
+      "32-63",
+      "64-127",
+      "128-255",
+      "256+"
+     ]
+    },
+    "fraction_change": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "none",
+      "<1",
+      "1-5",
+      "5-20",
+      "20-50",
+      ">50"
+     ]
+    },
+    "is_3d": {
+     "m": "standard",
+     "t": "bool"
+    },
+    "kb_version": {
+     "m": "standard",
+     "max": 32,
+     "re": "[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}",
+     "t": "pattern"
+    },
+    "modality": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "multiplex",
+      "he",
+      "xenium_morphology",
+      "picture",
+      "blank",
+      "other",
+      "none"
+     ]
+    },
+    "model_version": {
+     "m": "standard",
+     "max": 32,
+     "re": "[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}",
+     "t": "pattern"
+    },
+    "outcome": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "accepted",
+      "adjusted",
+      "replaced",
+      "rejected",
+      "reverted"
+     ]
+    },
+    "platform": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "xenium",
+      "visium",
+      "visium_hd",
+      "cosmx",
+      "merscope",
+      "phenocycler",
+      "cycif",
+      "orion",
+      "comet",
+      "macsima",
+      "imc",
+      "mibi",
+      "vectra",
+      "lightsheet",
+      "he",
+      "other",
+      "unknown"
+     ]
+    },
+    "rank": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "1",
+      "2",
+      "3",
+      "other",
+      "none"
+     ]
+    },
+    "reason": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "approved",
+      "dismissed",
+      "redrawn",
+      "relabelled",
+      "denied",
+      "undone",
+      "none"
+     ]
+    },
+    "saturated": {
+     "m": "standard",
+     "t": "bool"
+    },
+    "seconds": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "<5s",
+      "5-30s",
+      "30s-2m",
+      "2-10m",
+      ">10m"
+     ]
+    },
+    "shift": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "none",
+      "<1",
+      "1-5",
+      "5-10",
+      "10-25",
+      "25-50",
+      ">50"
+     ]
+    },
+    "signal": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "<1.5",
+      "1.5-3",
+      "3-10",
+      ">10",
+      "unknown"
+     ]
+    },
+    "stain": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "pass",
+      "warn",
+      "fail",
+      "unknown"
+     ]
+    },
+    "subject": {
+     "m": "standard",
+     "max": 56,
+     "re": "[a-z]{1,3}:[a-z0-9_.+-]{1,48}|unrecognised|none",
+     "t": "pattern"
+    },
+    "tier": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "deterministic",
+      "small",
+      "medium",
+      "large",
+      "none"
+     ]
+    }
+   }
+  },
+  "app.activity": {
+   "keys": {
+    "active_minutes": {
+     "agg": "count",
+     "dims": {},
+     "m": "anonymous"
+    }
+   },
+   "kind": "counter",
+   "priority": 3
+  },
+  "app.milestone": {
+   "kind": "record",
+   "priority": 2,
+   "props": {
+    "milestone": {
+     "m": "standard",
+     "t": "enum",
+     "v": [
+      "first_run",
+      "first_licensed_launch",
+      "first_sample_dataset",
+      "first_own_dataset",
+      "first_action",
+      "first_workflow",
+      "first_lock",
+      "first_checkout"
+     ]
+    }
+   }
+  },
   "capability.summary": {
    "keys": {
     "job_ms": {
@@ -222,7 +1609,7 @@
       "owner": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "status": {
@@ -249,7 +1636,7 @@
       "owner": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -299,7 +1686,7 @@
       "owner": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "permission": {
@@ -410,6 +1797,44 @@
      "m": "anonymous",
      "t": "bool"
     },
+    "format": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "ome_tiff",
+      "tiff",
+      "czi",
+      "nd2",
+      "lif",
+      "svs",
+      "ndpi",
+      "mrxs",
+      "scn",
+      "bif",
+      "vsi",
+      "qptiff",
+      "ims",
+      "dicom",
+      "ome_zarr",
+      "zarr",
+      "n5",
+      "hdf5",
+      "h5ad",
+      "csv",
+      "parquet",
+      "spatialdata",
+      "geojson",
+      "png",
+      "jpeg",
+      "pdf",
+      "svg",
+      "ipynb",
+      "mcd",
+      "oir",
+      "other",
+      "none"
+     ]
+    },
     "hd_bins": {
      "m": "anonymous",
      "t": "enum",
@@ -484,6 +1909,10 @@
       "brightfield",
       "fluorescence"
      ]
+    },
+    "is_3d": {
+     "m": "anonymous",
+     "t": "bool"
     },
     "layers": {
      "f": {
@@ -561,6 +1990,18 @@
      "m": "anonymous",
      "t": "bool"
     },
+    "pixel_size": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "unknown",
+      "<0.25",
+      "0.25-0.5",
+      "0.5-1",
+      "1-2",
+      ">2"
+     ]
+    },
     "pixels": {
      "m": "anonymous",
      "t": "enum",
@@ -577,6 +2018,29 @@
       "100M",
       "1G",
       "10G+"
+     ]
+    },
+    "platform": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "xenium",
+      "visium",
+      "visium_hd",
+      "cosmx",
+      "merscope",
+      "phenocycler",
+      "cycif",
+      "orion",
+      "comet",
+      "macsima",
+      "imc",
+      "mibi",
+      "vectra",
+      "lightsheet",
+      "he",
+      "other",
+      "unknown"
      ]
     },
     "points": {
@@ -613,6 +2077,26 @@
       "100M",
       "1G",
       "10G+"
+     ]
+    },
+    "sample_data": {
+     "m": "anonymous",
+     "t": "bool"
+    },
+    "samples": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "2-3",
+      "4-7",
+      "8-15",
+      "16-31",
+      "32-63",
+      "64-127",
+      "128-255",
+      "256+"
      ]
     },
     "segmentation": {
@@ -655,6 +2139,22 @@
       "512",
       "1024",
       "other"
+     ]
+    },
+    "time_points": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "2-3",
+      "4-7",
+      "8-15",
+      "16-31",
+      "32-63",
+      "64-127",
+      "128-255",
+      "256+"
      ]
     },
     "transcripts_genes": {
@@ -709,6 +2209,22 @@
       "100M",
       "1G",
       "10G+"
+     ]
+    },
+    "z_planes": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "2-3",
+      "4-7",
+      "8-15",
+      "16-31",
+      "32-63",
+      "64-127",
+      "128-255",
+      "256+"
      ]
     }
    }
@@ -785,7 +2301,7 @@
       "plugin": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "route": {
@@ -810,6 +2326,488 @@
    },
    "kind": "counter",
    "priority": 3
+  },
+  "feature.flow": {
+   "keys": {
+    "n": {
+     "agg": "count",
+     "dims": {
+      "flow": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "import",
+        "gating_session",
+        "qc_session",
+        "phenotype",
+        "subset_tree",
+        "qc_review",
+        "analysis",
+        "activation"
+       ]
+      },
+      "from": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "pick",
+        "inspect",
+        "preview",
+        "configure",
+        "register",
+        "start",
+        "naming",
+        "packets",
+        "review",
+        "write",
+        "checks",
+        "open",
+        "define",
+        "check",
+        "run",
+        "name",
+        "subset",
+        "analyse",
+        "merge",
+        "findings",
+        "decide",
+        "apply",
+        "quality",
+        "gate",
+        "cluster",
+        "spatial",
+        "compare",
+        "export",
+        "approve",
+        "completed",
+        "abandoned"
+       ]
+      },
+      "to": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "pick",
+        "inspect",
+        "preview",
+        "configure",
+        "register",
+        "start",
+        "naming",
+        "packets",
+        "review",
+        "write",
+        "checks",
+        "open",
+        "define",
+        "check",
+        "run",
+        "name",
+        "subset",
+        "analyse",
+        "merge",
+        "findings",
+        "decide",
+        "apply",
+        "quality",
+        "gate",
+        "cluster",
+        "spatial",
+        "compare",
+        "export",
+        "approve",
+        "completed",
+        "abandoned"
+       ]
+      }
+     },
+     "m": "anonymous"
+    }
+   },
+   "kind": "counter",
+   "priority": 5
+  },
+  "feature.friction": {
+   "keys": {
+    "n": {
+     "agg": "count",
+     "dims": {
+      "feature": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "app.update.applied",
+        "app.licence.activate",
+        "app.settings.change",
+        "app.tutorial.start",
+        "app.tutorial.finish",
+        "app.tutorial.skip",
+        "app.help.open",
+        "app.locked.open",
+        "app.checkout.open",
+        "app.feedback.send",
+        "data.import.inspect",
+        "data.import.preview",
+        "data.import.register",
+        "data.import.unsupported",
+        "data.dataset.create",
+        "data.project.edit",
+        "data.remote.connect",
+        "view.channel.toggle",
+        "view.contrast.set",
+        "view.contrast.auto",
+        "view.layer.add",
+        "view.rotate.set",
+        "view.flip.set",
+        "view.hd.toggle",
+        "view.volume.open",
+        "view.volume.mode",
+        "view.screenshot.save",
+        "surface.model.create",
+        "surface.model.refine",
+        "surface.model.measure",
+        "surface.model.export",
+        "ai.chat.turn",
+        "ai.action.approve",
+        "ai.action.deny",
+        "ai.action.undo",
+        "ai.session.run",
+        "roi.region.create",
+        "roi.region.edit",
+        "roi.region.delete",
+        "roi.set.import",
+        "roi.set.export",
+        "roi.set.save",
+        "roi.magic.run",
+        "roi.magic.install",
+        "gating.gate.adjust",
+        "gating.gate.commit",
+        "gating.gate.status",
+        "gating.auto.run",
+        "gating.gates.export",
+        "gating.dataset.apply",
+        "gating.session.run",
+        "gating.classifier.annotate",
+        "gating.classifier.train",
+        "gating.classifier.adopt",
+        "gating.classifier.revert",
+        "gating.classifier.discard",
+        "gating.classifier.review",
+        "gating.classifier.export",
+        "qc.focus.run",
+        "qc.registration.run",
+        "qc.segmentation.run",
+        "qc.artifact.run",
+        "qc.retention.run",
+        "qc.stain.run",
+        "qc.volume.run",
+        "qc.basic.run",
+        "qc.finding.review",
+        "qc.strictness.set",
+        "qc.result.export",
+        "qc.session.run",
+        "segquant.mask.run",
+        "segquant.mask.edit",
+        "segquant.model.train",
+        "segquant.table.run",
+        "figure.capture.keep",
+        "figure.panel.edit",
+        "figure.page.export",
+        "video.project.create",
+        "video.keyframe.add",
+        "video.file.export",
+        "explorer.column.select",
+        "explorer.plot.open",
+        "explorer.cells.select",
+        "transcripts.gene.add",
+        "transcripts.group.add",
+        "visium_hd.gene.add",
+        "notebook.book.create",
+        "notebook.step.add",
+        "notebook.step.delete",
+        "notebook.step.run",
+        "notebook.result.view",
+        "notebook.result.export",
+        "notebook.tissue.open",
+        "notebook.workflow.edit",
+        "notebook.workflow.run",
+        "notebook.names.accept",
+        "notebook.names.set",
+        "notebook.subset.create",
+        "notebook.gate.set",
+        "notebook.qc.review",
+        "notebook.guide.start",
+        "notebook.guide.finish",
+        "notebook.guide.leave",
+        "notebook.help.open"
+       ]
+      },
+      "kind": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "undo",
+        "redo",
+        "repeat",
+        "error_shown",
+        "help",
+        "lock_shown",
+        "lock_clicked"
+       ]
+      }
+     },
+     "m": "anonymous"
+    }
+   },
+   "kind": "counter",
+   "priority": 5
+  },
+  "feature.run": {
+   "kind": "record",
+   "priority": 3,
+   "props": {
+    "cells": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "10",
+      "100",
+      "1k",
+      "10k",
+      "100k",
+      "1M",
+      "10M",
+      "100M",
+      "1G",
+      "10G+"
+     ]
+    },
+    "device": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "cpu",
+      "cuda",
+      "mps",
+      "webgl",
+      "remote",
+      "other"
+     ]
+    },
+    "driver": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "ui",
+      "agent",
+      "python",
+      "cli"
+     ]
+    },
+    "duration": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "<0.1s",
+      "0.1-0.5s",
+      "0.5-2s",
+      "2-10s",
+      "10-30s",
+      "30s-2m",
+      "2-10m",
+      "10-60m",
+      ">1h"
+     ]
+    },
+    "feature": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "app.licence.activate",
+      "data.import.inspect",
+      "data.import.preview",
+      "data.import.register",
+      "data.remote.connect",
+      "view.contrast.auto",
+      "surface.model.create",
+      "surface.model.refine",
+      "surface.model.measure",
+      "surface.model.export",
+      "ai.chat.turn",
+      "ai.session.run",
+      "roi.set.import",
+      "roi.set.export",
+      "roi.set.save",
+      "roi.magic.run",
+      "roi.magic.install",
+      "gating.auto.run",
+      "gating.gates.export",
+      "gating.dataset.apply",
+      "gating.session.run",
+      "gating.classifier.train",
+      "qc.focus.run",
+      "qc.registration.run",
+      "qc.segmentation.run",
+      "qc.artifact.run",
+      "qc.retention.run",
+      "qc.stain.run",
+      "qc.volume.run",
+      "qc.basic.run",
+      "qc.result.export",
+      "qc.session.run",
+      "segquant.mask.run",
+      "segquant.mask.edit",
+      "segquant.model.train",
+      "segquant.table.run",
+      "figure.page.export",
+      "video.file.export",
+      "notebook.step.run",
+      "notebook.result.export",
+      "notebook.workflow.run"
+     ]
+    },
+    "format": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "ome_tiff",
+      "tiff",
+      "czi",
+      "nd2",
+      "lif",
+      "svs",
+      "ndpi",
+      "mrxs",
+      "scn",
+      "bif",
+      "vsi",
+      "qptiff",
+      "ims",
+      "dicom",
+      "ome_zarr",
+      "zarr",
+      "n5",
+      "hdf5",
+      "h5ad",
+      "csv",
+      "parquet",
+      "spatialdata",
+      "geojson",
+      "png",
+      "jpeg",
+      "pdf",
+      "svg",
+      "ipynb",
+      "mcd",
+      "oir",
+      "other",
+      "none"
+     ]
+    },
+    "fp": {
+     "m": "anonymous",
+     "max": 16,
+     "re": "[0-9a-f]{8}|[0-9a-f]{16}",
+     "t": "pattern"
+    },
+    "markers": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "2-3",
+      "4-7",
+      "8-15",
+      "16-31",
+      "32-63",
+      "64-127",
+      "128-255",
+      "256+"
+     ]
+    },
+    "out_of_memory": {
+     "m": "anonymous",
+     "t": "bool"
+    },
+    "outcome": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "ok",
+      "failed",
+      "cancelled",
+      "abandoned",
+      "refused"
+     ]
+    },
+    "params_changed": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "2-3",
+      "4-7",
+      "8-15",
+      "16-31",
+      "32-63",
+      "64-127",
+      "128-255",
+      "256+"
+     ]
+    },
+    "pixels": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "10",
+      "100",
+      "1k",
+      "10k",
+      "100k",
+      "1M",
+      "10M",
+      "100M",
+      "1G",
+      "10G+"
+     ]
+    },
+    "repeat": {
+     "m": "anonymous",
+     "t": "bool"
+    },
+    "rerun": {
+     "m": "anonymous",
+     "t": "bool"
+    },
+    "samples": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "2-3",
+      "4-7",
+      "8-15",
+      "16-31",
+      "32-63",
+      "64-127",
+      "128-255",
+      "256+"
+     ]
+    },
+    "tool": {
+     "m": "anonymous",
+     "max": 52,
+     "re": "(?:io|pp|tl|sc|sp|cl|pl|hl|px)\\.[A-Za-z][A-Za-z0-9_]{0,47}|other",
+     "t": "pattern"
+    }
+   }
   },
   "feature.summary": {
    "keys": {
@@ -845,7 +2843,7 @@
       "plugin": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -854,6 +2852,165 @@
    },
    "kind": "counter",
    "priority": 5
+  },
+  "feature.use": {
+   "keys": {
+    "n": {
+     "agg": "count",
+     "dims": {
+      "driver": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "ui",
+        "agent",
+        "python",
+        "cli"
+       ]
+      },
+      "feature": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "app.update.applied",
+        "app.licence.activate",
+        "app.settings.change",
+        "app.tutorial.start",
+        "app.tutorial.finish",
+        "app.tutorial.skip",
+        "app.help.open",
+        "app.locked.open",
+        "app.checkout.open",
+        "app.feedback.send",
+        "data.import.inspect",
+        "data.import.preview",
+        "data.import.register",
+        "data.import.unsupported",
+        "data.dataset.create",
+        "data.project.edit",
+        "data.remote.connect",
+        "view.channel.toggle",
+        "view.contrast.set",
+        "view.contrast.auto",
+        "view.layer.add",
+        "view.rotate.set",
+        "view.flip.set",
+        "view.hd.toggle",
+        "view.volume.open",
+        "view.volume.mode",
+        "view.screenshot.save",
+        "surface.model.create",
+        "surface.model.refine",
+        "surface.model.measure",
+        "surface.model.export",
+        "ai.chat.turn",
+        "ai.action.approve",
+        "ai.action.deny",
+        "ai.action.undo",
+        "ai.session.run",
+        "roi.region.create",
+        "roi.region.edit",
+        "roi.region.delete",
+        "roi.set.import",
+        "roi.set.export",
+        "roi.set.save",
+        "roi.magic.run",
+        "roi.magic.install",
+        "gating.gate.adjust",
+        "gating.gate.commit",
+        "gating.gate.status",
+        "gating.auto.run",
+        "gating.gates.export",
+        "gating.dataset.apply",
+        "gating.session.run",
+        "gating.classifier.annotate",
+        "gating.classifier.train",
+        "gating.classifier.adopt",
+        "gating.classifier.revert",
+        "gating.classifier.discard",
+        "gating.classifier.review",
+        "gating.classifier.export",
+        "qc.focus.run",
+        "qc.registration.run",
+        "qc.segmentation.run",
+        "qc.artifact.run",
+        "qc.retention.run",
+        "qc.stain.run",
+        "qc.volume.run",
+        "qc.basic.run",
+        "qc.finding.review",
+        "qc.strictness.set",
+        "qc.result.export",
+        "qc.session.run",
+        "segquant.mask.run",
+        "segquant.mask.edit",
+        "segquant.model.train",
+        "segquant.table.run",
+        "figure.capture.keep",
+        "figure.panel.edit",
+        "figure.page.export",
+        "video.project.create",
+        "video.keyframe.add",
+        "video.file.export",
+        "explorer.column.select",
+        "explorer.plot.open",
+        "explorer.cells.select",
+        "transcripts.gene.add",
+        "transcripts.group.add",
+        "visium_hd.gene.add",
+        "notebook.book.create",
+        "notebook.step.add",
+        "notebook.step.delete",
+        "notebook.step.run",
+        "notebook.result.view",
+        "notebook.result.export",
+        "notebook.tissue.open",
+        "notebook.workflow.edit",
+        "notebook.workflow.run",
+        "notebook.names.accept",
+        "notebook.names.set",
+        "notebook.subset.create",
+        "notebook.gate.set",
+        "notebook.qc.review",
+        "notebook.guide.start",
+        "notebook.guide.finish",
+        "notebook.guide.leave",
+        "notebook.help.open"
+       ]
+      },
+      "how": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "polygon",
+        "rectangle",
+        "ellipse",
+        "brush",
+        "magic",
+        "import",
+        "auto",
+        "manual",
+        "approve",
+        "dismiss",
+        "refine",
+        "relabel",
+        "lock",
+        "exclude",
+        "png",
+        "pdf",
+        "svg",
+        "pptx",
+        "mp4",
+        "gif",
+        "other"
+       ]
+      }
+     },
+     "m": "anonymous"
+    }
+   },
+   "kind": "counter",
+   "priority": 4
   },
   "function.summary": {
    "keys": {
@@ -931,6 +3088,62 @@
    "kind": "record",
    "priority": 4,
    "props": {
+    "failure": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "unsupported",
+      "corrupt",
+      "missing",
+      "permission",
+      "memory",
+      "disk",
+      "mismatch",
+      "no_channels",
+      "no_cells",
+      "cancelled",
+      "other",
+      "none"
+     ]
+    },
+    "format": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "ome_tiff",
+      "tiff",
+      "czi",
+      "nd2",
+      "lif",
+      "svs",
+      "ndpi",
+      "mrxs",
+      "scn",
+      "bif",
+      "vsi",
+      "qptiff",
+      "ims",
+      "dicom",
+      "ome_zarr",
+      "zarr",
+      "n5",
+      "hdf5",
+      "h5ad",
+      "csv",
+      "parquet",
+      "spatialdata",
+      "geojson",
+      "png",
+      "jpeg",
+      "pdf",
+      "svg",
+      "ipynb",
+      "mcd",
+      "oir",
+      "other",
+      "none"
+     ]
+    },
     "kind": {
      "m": "anonymous",
      "t": "enum",
@@ -957,6 +3170,29 @@
       "name_taken",
       "declined",
       "error"
+     ]
+    },
+    "platform": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "xenium",
+      "visium",
+      "visium_hd",
+      "cosmx",
+      "merscope",
+      "phenocycler",
+      "cycif",
+      "orion",
+      "comet",
+      "macsima",
+      "imc",
+      "mibi",
+      "vectra",
+      "lightsheet",
+      "he",
+      "other",
+      "unknown"
      ]
     },
     "register_ms": {
@@ -1176,7 +3412,8 @@
      "t": "enum",
      "v": [
       "node",
-      "server"
+      "server",
+      "files"
      ]
     },
     "outcome": {
@@ -2592,6 +4829,10 @@
       "256+"
      ]
     },
+    "crashed": {
+     "m": "anonymous",
+     "t": "bool"
+    },
     "detected": {
      "m": "anonymous",
      "t": "enum",
@@ -2647,6 +4888,35 @@
      "m": "anonymous",
      "t": "struct"
     },
+    "gpu": {
+     "m": "diagnostics",
+     "t": "enum",
+     "v": [
+      "nvidia",
+      "amd",
+      "intel",
+      "apple",
+      "software",
+      "other",
+      "unknown"
+     ]
+    },
+    "gpu_memory_gb": {
+     "m": "diagnostics",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "2-3",
+      "4-7",
+      "8-15",
+      "16-31",
+      "32-63",
+      "64-127",
+      "128-255",
+      "256+"
+     ]
+    },
     "gpu_present": {
      "m": "diagnostics",
      "t": "bool"
@@ -2667,12 +4937,28 @@
       "256+"
      ]
     },
+    "peak_memory_gb": {
+     "m": "anonymous",
+     "t": "enum",
+     "v": [
+      "0",
+      "1",
+      "2-3",
+      "4-7",
+      "8-15",
+      "16-31",
+      "32-63",
+      "64-127",
+      "128-255",
+      "256+"
+     ]
+    },
     "plugins_installed": {
      "m": "anonymous",
      "max": 64,
      "of": {
       "max": 16,
-      "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+      "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
       "t": "pattern"
      },
      "t": "list"
@@ -2815,7 +5101,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -2827,7 +5113,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -2839,7 +5125,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -2851,7 +5137,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "why": {
@@ -2874,7 +5160,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -2886,7 +5172,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -2919,7 +5205,7 @@
   "rotate",
   "flip"
  ],
- "fingerprint": "bae44f6538cfbaff",
+ "fingerprint": "5e31508595cf89df",
  "first_party": [
   "core",
   "cell_explorer",
@@ -2932,13 +5218,16 @@
   "video_studio",
   "visium_hd",
   "rotate",
-  "depth"
+  "depth",
+  "scimap",
+  "segquant"
  ],
  "hist_bins": 9,
  "modes": [
   "off",
   "anonymous",
-  "diagnostics"
+  "diagnostics",
+  "standard"
  ],
  "ms_edges": [
   16,
@@ -2979,6 +5268,17 @@
   "seat_id",
   "machine_id_hash",
   "activation_id"
+ ],
+ "run_labels": [
+  "<0.1s",
+  "0.1-0.5s",
+  "0.5-2s",
+  "2-10s",
+  "10-30s",
+  "30s-2m",
+  "2-10m",
+  "10-60m",
+  ">1h"
  ],
  "schema": 1,
  "window_pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}"

@@ -2,6 +2,7 @@
 
 import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
+import { count } from '@/lib/count';
 
 /** A one-line shell command with a copy button. */
 export function CopyCommand({ command }: { command: string }) {
@@ -20,6 +21,7 @@ export function CopyCommand({ command }: { command: string }) {
           navigator.clipboard?.writeText(command).then(
             () => {
               setCopied(true);
+              count('copy', 'install-command');
               setTimeout(() => setCopied(false), 1500);
             },
             () => {},

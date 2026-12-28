@@ -256,7 +256,7 @@ def meta_specs():
 def notebook_specs():
     from pydantic import Field
 
-    from plexora.plugins.scimap.server import lineage, notebooks, store, tools
+    from plexora.plugins.scimap.server import lineage, notebooks, store, tools, usage
 
     Base = _base()
 
@@ -366,6 +366,7 @@ def notebook_specs():
         if data.get("after"):
             op["after"] = data["after"]
         notebooks.apply_ops(data["notebook_id"], [op])
+        usage.use("notebook.step.add")
         return {"cell_id": op.get("_created")}
 
     def run(call, inp):
@@ -399,7 +400,9 @@ def notebook_specs():
 
     def show(call, inp):
         data = _data(inp)
-        return notebooks.show_in_viewer(data["notebook_id"], data["cell_id"], focus=data.get("focus"))
+        shown = notebooks.show_in_viewer(data["notebook_id"], data["cell_id"], focus=data.get("focus"))
+        usage.use("notebook.tissue.open")
+        return shown
 
     common = dict(owner=NOTEBOOK_OWNER, version="1", tags=("scimap", "notebook", "analysis"),
                   remote_safe=False)

@@ -593,6 +593,7 @@
         }
         if (status.status === "failed") {
             const message = status.error || (ui.copyOf ? "The copy did not finish." : "The import did not finish.");
+            window.PlexoraErrors?.report(new Error("bundle import"), { component: "import", action: "import" });
             if (current === ui) renderFailed(ui, message, ui.copyOf ? null : "preview");
             else toast({title: ui.copyOf ? "Copy failed" : "Import failed", note: message, tone: "warning"});
             return;

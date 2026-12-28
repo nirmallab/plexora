@@ -3022,8 +3022,13 @@ def export(call, inp):
 
     if bool(inp.project) == bool(inp.dataset):
         raise AgentError("invalid_input", "give exactly one of project or dataset")
-    return report.export_gates(call, project=inp.project, dataset=inp.dataset,
-                               include_provenance=inp.include_provenance)
+    out = report.export_gates(call, project=inp.project, dataset=inp.dataset,
+                              include_provenance=inp.include_provenance)
+    if inp.project:
+        from plexora.plugins.gating.server import kept
+
+        kept.used(inp.project)
+    return out
 
 
 class ReportInput(AgentModel):

@@ -22,6 +22,7 @@ from pydantic import Field
 from plexora.agent.errors import AgentError
 from plexora.agent.registry import Capability
 from plexora.agent.schemas import AgentModel
+from plexora.ai.harness import usage
 
 OWNER = "ai"
 ENTITLEMENT = "ai:chat"
@@ -79,6 +80,7 @@ def chat_send(call, inp):
     images = [{"data": i.data, "format": i.format} for i in inp.images]
     if not inp.text.strip() and not images:
         raise AgentError("invalid_input", "send some text or an image")
+    usage.sent(inp.conversation_id, call.policy)
     sent = service.send(inp.conversation_id, inp.text, images, policy=call.policy)
     if inp.wait_s:
         service.wait(inp.conversation_id, inp.wait_s)

@@ -904,7 +904,8 @@ class RemoteSession:
                 self._cleanup_helper()
                 return
             self._fail(exc)
-            self._report_connect(connect_outcome(exc), started)
+            self._report_connect(connect_outcome(exc, self.session,
+                                                 announces=not self.files_only), started)
             # Not only the helper: establishment spawns real ssh processes
             # before it can fail -- under srun, a job holding an allocation and
             # a tunnel beside it -- and a failed connection's children serve
@@ -1021,13 +1022,17 @@ class RemoteSession:
 
             if not telemetry.enabled:
                 return
+            seconds = perf_counter() - started
             telemetry.emit("remote.connect", {
                 "outcome": outcome,
-                "connect_ms": schema.band_ms((perf_counter() - started) * 1000.0),
+                "connect_ms": schema.band_ms(seconds * 1000.0),
                 "scheduler": "slurm" if getattr(self.remote, "srun", None) else "ssh",
                 "kind": ("files" if self.files_only
                          else "node" if self.kind == KIND_NODE else "server"),
             })
+            telemetry.run("data.remote.connect",
+                          {"connected": "ok", "cancelled": "cancelled"}.get(outcome, "failed"),
+                          seconds)
         except Exception:
             pass
 
@@ -1473,9 +1478,11 @@ def _shut_down_all():
 atexit.register(_shut_down_all)
 
 
-def connect_outcome(exc) -> str:
-    """A failed connection's class, from the exception's TYPE alone: the
-    message names hosts and users, so it is never read here."""
+def connect_outcome(exc, session=None, *, announces=True) -> str:
+    """A failed connection's class, from the exception's TYPE and, where that
+    says nothing, from which of ssh's and the scheduler's own wordings the
+    session printed. Neither the message nor a line of output is kept or
+    sent: both name hosts and users."""
     import socket
 
     if isinstance(exc, (KeyboardInterrupt, SystemExit)):
@@ -1493,4 +1500,37 @@ def connect_outcome(exc) -> str:
                           ("cancel", "cancelled")):
         if word in name:
             return outcome
+    try:
+        return _output_outcome(session, announces)
+    except Exception:
+        return "other"
+
+
+def _output_outcome(session, announces) -> str:
+    watchers = list(getattr(session, "watchers", None) or ())
+    lines = [str(line) for watched in watchers for line in watched.lines]
+    if not lines:
+        return "other"
+
+    def said(*markers):
+        return any(marker in line for line in lines for marker in markers)
+
+    if said(*_HOST_KEY):
+        return "hostkey"
+    if said(*_PERMISSION_DENIED):
+        return "auth"
+    if said("Could not resolve hostname", "Name or service not known"):
+        return "dns"
+    if said("Connection refused"):
+        return "refused"
+    if said("Connection timed out", "Operation timed out"):
+        return "timeout"
+    if said("TIME LIMIT", "time limit", "walltime"):
+        return "walltime"
+    # Logged in and ran something, and the data node or viewer never said
+    # where it was listening. A files-only connection has nothing to say.
+    if announces and not said(*_UNREACHABLE) and not any(
+            getattr(watched, "saw_announce", None) is not None
+            and watched.saw_announce.is_set() for watched in watchers):
+        return "node_announce"
     return "other"

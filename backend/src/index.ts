@@ -1,6 +1,7 @@
 /**
  * Plexora telemetry Worker: one host serving /v1/telemetry/*, /healthz and
- * /admin/*, plus the quarter-hourly maintenance cron.
+ * /admin/*, /internal/* for the BioCognia platform (its secret or a 404), plus
+ * the quarter-hourly maintenance cron.
  */
 import { Hono } from 'hono';
 
@@ -8,6 +9,7 @@ import { admin } from './admin/routes';
 import type { Env } from './env';
 import { nowSeconds } from './env';
 import { type AppEnv, NO_STORE } from './http';
+import { internal } from './internal/routes';
 import { addPending, cachedState } from './telemetry/budget';
 import { scheduled } from './telemetry/cron';
 import { telemetry } from './telemetry/ingest';
@@ -43,6 +45,7 @@ app.get('/healthz', (c) => {
 });
 
 app.route('/admin', admin);
+app.route('/internal', internal);
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404, NO_STORE));
 app.onError((error, c) => {

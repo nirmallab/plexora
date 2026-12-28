@@ -12,6 +12,7 @@ const NAV: [string, string][] = [
   ['features', 'Features'],
   ['performance', 'Performance'],
   ['errors', 'Errors'],
+  ['site', 'Docs site'],
   ['budget', 'Budget'],
   ['backups', 'Backups'],
 ];
@@ -72,7 +73,7 @@ export function Layout(props: { title: string; active?: string; who?: string; le
         <footer class="foot">
           <div class="inner">
             <span class="wordmark">Plexora</span>
-            <span>Anonymous usage counts only: no file, project, marker or gene name, and no cell data, ever reaches this service.</span>
+            <span>No account, file, project or gene name and no cell data. Unrecognised marker names are kept without an install id.</span>
           </div>
         </footer>
         <script>{raw(CLIENT_JS)}</script>

@@ -18,7 +18,9 @@ which is the one part that constrains writers:
 
 `value_written_*` is what the agent wrote; a stored gate that no longer equals
 it was changed in the sidebar since (`edited_since`), and a run never
-overwrites such a gate without `overwrite_manual`.
+overwrites such a gate without `overwrite_manual`. Approving, locking or
+failing a gate makes the value on screen the written one; what was suggested
+before a person moved it stays in `detail.original` ({low, high, method}).
 """
 
 from __future__ import annotations
@@ -112,6 +114,18 @@ def _write(name, rows):
     _store(name).put_table(TABLE, frame)
 
 
+def _keep_original(row, detail):
+    """The value `row` was written at goes into `detail.original` before a
+    person's value takes its place. The first one stays: a gate approved
+    again after another edit still has the value it was suggested at."""
+    held = (row.get("detail") or {}).get("original")
+    if held is None and row.get("written_low") is not None and row.get("method") != "manual":
+        held = {"low": row["written_low"], "high": row.get("written_high"), "method": row.get("method")}
+    if held is not None:
+        detail["original"] = held
+    return detail
+
+
 def status_of(name, marker) -> str | None:
     return (read(name).get(marker) or {}).get("status")
 
@@ -122,6 +136,8 @@ def record(name, marker, **fields) -> dict:
         rows = read(name)
         row = dict(rows.get(marker) or {"marker": marker})
         detail = dict(row.get("detail") or {})
+        if "written_low" in fields:
+            detail.pop("original", None)      # another suggestion's
         detail.update(fields.pop("detail", None) or {})
         row.update({k: v for k, v in fields.items() if k in COLUMNS})
         row["detail"] = detail
@@ -155,6 +171,7 @@ def set_status(name, marker, status, *, note=None, principal=None, current=None)
             # before the value on screen becomes the written one, which would
             # hide the edit (`edited_since`) and credit the agent with it.
             if edited_since(row, {"low": current[0], "high": current[1]}):
+                row["detail"] = _keep_original(row, dict(row.get("detail") or {}))
                 row["method"] = "manual"
             # What the lock protects is the value on screen when it was set.
             row["written_low"], row["written_high"] = current
@@ -223,14 +240,16 @@ def mark_failed(name, marker, low, high, *, principal=None) -> tuple:
     the method automatic gating writes for one (`failed_marker`), at the empty
     gate the caller has already saved (`low == high` at the maximum, so every
     cell reads negative), and `excluded`, so automatic runs leave it alone.
-    Nothing an earlier run recorded for the marker is kept."""
+    Nothing an earlier run recorded for the marker is kept, except the gate
+    it suggested (`detail.original`)."""
     with _lock(name):
         rows = read(name)
         before = rows.get(marker)
         row = {"marker": marker, "status": "excluded", "method": "failed_marker",
                "state": "technically_failed", "value_low": low, "value_high": high,
                "written_low": low, "written_high": high, "principal": principal,
-               "timestamp": _now(), "detail": {"reason": "Marked by hand"}}
+               "timestamp": _now(),
+               "detail": _keep_original(before or {}, {"reason": "Marked by hand"})}
         rows[marker] = row
         _write(name, rows)
         return before, row

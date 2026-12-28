@@ -299,7 +299,6 @@ class GateClassifierControl {
         this.syncArming();
         this.paint();
         if (changed && persist) {
-            this.ctx.telemetry?.feature?.(`classifier.mode.${next}`);
             this.api.setClassifierMode(next).catch((error) => {
                 console.error("classifier: could not save the mode", error);
             });
@@ -406,7 +405,6 @@ class GateClassifierControl {
         const next = view === "raw" ? "raw" : "integrated";
         if (next === this.view) return;
         this.view = next;
-        this.ctx.telemetry?.feature?.(`classifier.view.${next}`);
         this.refresh();
     }
 
@@ -665,7 +663,6 @@ class GateClassifierControl {
             if (marker !== this.marker) return;
             if (this.state) this.state.examples = answer.examples;
             this.status = null;
-            this.ctx.telemetry?.feature?.("classifier.annotate");
             await this.drawCalls(this.calls);
             this.repaintOverlay();
             this.paint();
@@ -713,7 +710,6 @@ class GateClassifierControl {
             this.setStatus("No uncertain cells left to review: every one is labelled");
             return;
         }
-        this.ctx.telemetry?.feature?.("classifier.review.start");
         this.review = { marker, cells: answer.cells, at: 0, labelled: 0, skipped: 0 };
         this.status = null;
         this.focusReviewCell();
@@ -758,7 +754,6 @@ class GateClassifierControl {
                 if (this.review !== review) return;
                 if (this.state && review.marker === this.marker) this.state.examples = result.examples;
                 review.labelled += 1;
-                this.ctx.telemetry?.feature?.("classifier.review.label");
                 await this.drawCalls(this.calls);
                 classifierAnnounce("labelled", { marker: review.marker, label: answer, via: "review" });
             } catch (error) {
@@ -831,7 +826,6 @@ class GateClassifierControl {
         if (answer.already_running && running !== marker) {
             this.setStatus(`A run on ${running} is in progress`, "warning");
         }
-        this.ctx.telemetry?.feature?.(auto ? "classifier.wand" : "classifier.train");
         this.paint();
         await this.followJob();
     }
@@ -907,7 +901,6 @@ class GateClassifierControl {
             ? `${marker} is back to Thresholding; the session's layer is still drawn and the `
               + "examples are kept"
             : `${marker} is back to Thresholding; the examples are kept`);
-        this.ctx.telemetry?.feature?.("classifier.revert");
         await this.refresh();
     }
 
@@ -929,7 +922,6 @@ class GateClassifierControl {
         const session = answer.session_id || layer.session_id;
         this.setStatus(`${marker} is decided by the classifier now (session ${session || "layer"}). `
                        + "The eraser goes back to Thresholding.");
-        this.ctx.telemetry?.feature?.("classifier.session.adopt");
         await this.refresh();
     }
 
@@ -960,7 +952,6 @@ class GateClassifierControl {
         }
         this.calls = null;
         this.setStatus(`The session's layer for ${marker} is discarded`);
-        this.ctx.telemetry?.feature?.("classifier.session.discard");
         await this.refresh();
     }
 
@@ -996,7 +987,6 @@ class GateClassifierControl {
                 link.click();
                 window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
             }
-            this.ctx.telemetry?.feature?.(`classifier.download.${kind}`);
         } catch (error) {
             this.setStatus(String(error.message || error), "error");
         }
@@ -1041,7 +1031,6 @@ class GateClassifierControl {
         if (!mode) return;
         try {
             await this.api.classifierApply(report.token, mode);
-            this.ctx.telemetry?.feature?.(`classifier.import.${mode}`);
             this.setStatus("Examples loaded");
             await this.refresh();
             this.repaintOverlay();

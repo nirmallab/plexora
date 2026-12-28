@@ -14,7 +14,7 @@ than beside the project.
 
 from flask import jsonify, request
 
-from plexora import app
+from plexora import app, telemetry
 from plexora.server.models import datasets
 from plexora.server.models.project import Project, read_title
 
@@ -133,6 +133,7 @@ def assign_projects():
     except datasets.DatasetError as exc:
         missing = "no dataset" in str(exc)
         return jsonify(success=False, error=str(exc)), 404 if missing else 400
+    telemetry.use("data.project.edit")
     return jsonify(success=True,
                    dataset=dataset.to_wire() if dataset else None,
                    projects=list(names))

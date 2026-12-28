@@ -96,7 +96,7 @@ def test_nothing_personal_reaches_the_upload(session, tmp_path, monkeypatch):
     smuggled = {"schema": 1, "viewer_id": "cd" * 8, "rows": [
         {"e": "feature.summary", "k": "n", "d": {"feature": "gene.add", "plugin": "core",
                                                  "gene": "TP53"}, "n": 1}]}
-    assert client.post("/telemetry/ingest", json=smuggled).status_code == 400
+    assert client.post("/telemetry/ingest", json=smuggled).status_code == 204  # that row dropped
 
     # A server exception whose message is a path.
     def explode():

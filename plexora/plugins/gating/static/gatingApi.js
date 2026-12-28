@@ -282,7 +282,8 @@ class GatingApi {
         form.submit()
     }
 
-    async saveGatingList(channels, selections, { keepalive = false } = {}) {
+    /** `uploaded`: markers whose gate a file has just set. */
+    async saveGatingList(channels, selections, { keepalive = false, uploaded = [] } = {}) {
         try {
             const address = this.url('plugins/gating/save_gating_list');
             const init = {
@@ -296,7 +297,8 @@ class GatingApi {
                         datasource: this.datasource,
                         filter: selections,
                         channels: channels,
-                        base: this.revision
+                        base: this.revision,
+                        ...(uploaded.length ? { uploaded } : {})
                     }
                 )
             };
@@ -389,7 +391,7 @@ class GatingApi {
         }
     }
 
-    async getGatingGMM(channel, selection_ids) {
+    async getGatingGMM(channel, selection_ids, { auto = false } = {}) {
         try {
             let response = await fetch(this.url('plugins/gating/get_gating_gmm'), {
                 method: 'POST',
@@ -401,7 +403,8 @@ class GatingApi {
                     {
                         channel: channel,
                         datasource: this.datasource,
-                        selection_ids: selection_ids
+                        selection_ids: selection_ids,
+                        ...(auto ? { auto: true } : {})
                     }
                 )
             });

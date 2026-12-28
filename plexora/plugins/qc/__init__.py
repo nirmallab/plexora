@@ -33,8 +33,10 @@ def _blueprint():
 
 def _capabilities():
     from plexora.plugins.qc.capabilities import capabilities
+    from plexora.plugins.qc.usage import TABLE
+    from plexora.telemetry.counted import counted
 
-    return capabilities()
+    return counted(capabilities(), TABLE)
 
 
 def _mcp():

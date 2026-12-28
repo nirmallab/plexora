@@ -113,13 +113,15 @@ class _Refused(AgentError):
 def _invoke(tool, arguments, *, approving=False) -> dict:
     """`tool`'s result through `registry.invoke`, or `_Refused` with its problem."""
     from plexora.agent import registry
+    from plexora.ai.harness import usage
 
     def notify(project, plugin, kind, body):
         from plexora import api
 
         return api.notify_viewers(project, plugin, kind, body)
 
-    answer = registry.invoke(_session(), tool, arguments, policy=_policy(approving=approving), notify=notify)
+    with usage.from_the_app():
+        answer = registry.invoke(_session(), tool, arguments, policy=_policy(approving=approving), notify=notify)
     if not answer["ok"]:
         raise _Refused(answer["error"])
     return answer["result"] or {}

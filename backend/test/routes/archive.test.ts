@@ -39,7 +39,9 @@ describe('daily export, verify, purge', () => {
     const today = dayOf(seconds());
     await seed(3);
     const steps = (await drain(env, seconds() + DAY)).map((r) => `${r.step}:${r.outcome}`);
-    expect(steps).toEqual([
+    // Weekly and monthly steps come and go with the date the test runs on.
+    expect(steps.filter((s) => !/^(r2_reconcile|monthly_)/.test(s))).toEqual([
+      'facts:done',
       'fold:done',
       'export:done',
       'verify:done',
@@ -73,6 +75,7 @@ describe('daily export, verify, purge', () => {
     await seed(2);
     const e = { ...env, EXPORT_MAX_ATTEMPTS: '1' };
     const now = seconds() + DAY;
+    expect((await tick(e, now)).step).toBe('facts');
     expect((await tick(e, now)).step).toBe('fold');
     expect((await tick(e, now)).step).toBe('export');
     const object = await env.ARCHIVES.get(dailyKey(today));
@@ -100,6 +103,7 @@ describe('daily export, verify, purge', () => {
     const today = dayOf(seconds());
     await seed(1);
     const now = seconds() + DAY;
+    await tick(env, now); // facts
     await tick(env, now); // fold
     await tick(env, now); // export
     const object = await env.ARCHIVES.get(dailyKey(today));
@@ -115,6 +119,7 @@ describe('daily export, verify, purge', () => {
     await seed(3, 2);
     const e = { ...env, EXPORT_SEGMENT_BYTES: '2500', EXPORT_PAGE_ROWS: '2' };
     const now = seconds() + DAY;
+    await tick(e, now); // facts
     await tick(e, now); // fold
     let exportTicks = 0;
     for (;;) {
@@ -164,10 +169,12 @@ describe('daily export, verify, purge', () => {
       .split('\n')
       .map((l) => JSON.parse(l));
     const tables = new Set(lines.map((l) => l.table));
-    expect(tables.has('plugin_usage')).toBe(true);
-    expect(tables.has('performance_rollups')).toBe(true);
+    expect(tables.has('rollup_tool_day')).toBe(true);
+    expect(tables.has('rollup_perf_day')).toBe(true);
+    // Nothing in a monthly archive names an install: erasing one could not reach into it.
+    expect(JSON.stringify(lines)).not.toContain('install_id');
     const month = today.slice(0, 7);
-    const perf = await count('performance_rollups', 'day >= ? AND day <= ?', `${month}-01`, `${month}-31`);
-    expect(lines.filter((l) => l.table === 'performance_rollups')).toHaveLength(perf);
+    const perf = await count('rollup_perf_day', 'day >= ? AND day <= ?', `${month}-01`, `${month}-31`);
+    expect(lines.filter((l) => l.table === 'rollup_perf_day')).toHaveLength(perf);
   });
 });

@@ -15,6 +15,7 @@ from flask import jsonify, request, send_file
 
 from plexora import app
 from plexora.server import tutorials
+from plexora.telemetry import telemetry
 
 
 def _ctx():
@@ -51,6 +52,20 @@ def tutorials_thumbnail(tutorial_id):
     return send_file(path, max_age=86400)
 
 
+def _count(ops):
+    """A tutorial started, finished or left, for the usage counts: never which one. A finished tutorial
+    taken again saves a restart and a start together, which is one start; a resumed one saves neither."""
+    try:
+        kinds = [op["op"] for op in ops]
+        if "start" in kinds or "restart" in kinds:
+            telemetry.use("app.tutorial.start", driver="ui")
+        for op in ops:
+            if op["op"] == "exit":
+                telemetry.use("app.tutorial.finish" if op.get("finished") else "app.tutorial.skip", driver="ui")
+    except Exception:  # noqa: BLE001 -- counting never fails a save
+        pass
+
+
 @app.route('/tutorials', methods=['PUT'])
 def tutorials_save():
     payload = request.get_json(silent=True)
@@ -62,6 +77,7 @@ def tutorials_save():
         return jsonify(success=False, error=f"no tutorial {exc.args[0]!r}"), 404
     except tutorials.InvalidOps as exc:
         return jsonify(success=False, error=str(exc)), 400
+    _count(payload["ops"])
     return jsonify(success=True, progress=progress)
 
 

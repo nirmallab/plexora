@@ -24,11 +24,13 @@ import datetime as _dt
 import json
 import os
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
+from plexora import telemetry
 from plexora.server.surface import mesh as mesh_mod
 
 OPS = ("remove_small", "keep_largest", "delete", "keep", "smooth", "decimate", "undo")
@@ -143,9 +145,22 @@ def refine(folder, op, params, *, scale, frame_for, physical):
     """Apply `op` to the surface in `folder` as a new version; returns the
     updated manifest. `frame_for(mesh) -> polars frame` measures a version."""
     folder = Path(folder)
-    with _editing(folder):
-        return _refine(folder, op, params, scale=scale, frame_for=frame_for,
-                       physical=physical)
+    began = time.monotonic()
+    try:
+        with _editing(folder):
+            updated = _refine(folder, op, params, scale=scale, frame_for=frame_for,
+                              physical=physical)
+    except RefineRefused:
+        telemetry.run("surface.model.refine", "refused", time.monotonic() - began)
+        raise
+    except BaseException:
+        telemetry.run("surface.model.refine", "failed", time.monotonic() - began)
+        raise
+    if op == "undo":
+        telemetry.friction("surface.model.refine", "undo")
+    else:
+        telemetry.run("surface.model.refine", "ok", time.monotonic() - began, same=op)
+    return updated
 
 
 def _refine(folder, op, params, *, scale, frame_for, physical):

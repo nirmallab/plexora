@@ -1231,7 +1231,10 @@ class RoiInteraction {
         feature.geometry = before;
         this.store.commit({
             label,
-            redo: [{ op: "roi.update_geometry", image, id: feature.id, geometry: after, flags }],
+            // `by`: the model drew this outline, as against a hand on one it drew
+            // (flags.method is "sam" for both).
+            redo: [{ op: "roi.update_geometry", image, id: feature.id, geometry: after, flags,
+                     ...(method === "sam" ? { by: "magic" } : {}) }],
             undo: [{
                 op: "roi.update_geometry", image, id: feature.id, geometry: before,
                 flags: feature.flags || { self_intersecting: false },

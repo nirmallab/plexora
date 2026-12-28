@@ -214,6 +214,10 @@ PYTHON = (
     "project_update_layer", "project_order_layers", "project_manifest", "project_resources",
     "project_files_here", "project_files_found", "project_open_elsewhere",
     "project_bundle", "projects_import_bundle", "project_size",
+    # Research contribution (server/routes/contribution_routes.py): never offered on
+    # the website, where Python answers that it is not available.
+    "contribution_status", "contribution_clinical", "contribution_preview", "contribution_bundle",
+    "contribution_enabled", "contribution_send", "contribution_withdraw",
     # Projects as one .plexora file (server/routes/bundle_routes.py): Python
     # decides; on the website the page's worker moves the bytes from the plan.
     "projects_export_estimate", "projects_export_start", "projects_export_plan",
@@ -248,6 +252,7 @@ PYTHON = (
     "settings_webdata_options", "settings_webdata_options_delete", "settings_webdata_options_save",
     "settings_webdata_pin", "settings_webdata_remove", "settings_webdata_unpin",
     "supported_data_formats", "telemetry_ingest", "telemetry_mode", "telemetry_notice_seen",
+    "telemetry_account", "telemetry_markers", "telemetry_pause", "telemetry_switches",
     "telemetry_preview", "telemetry_reset", "telemetry_send", "telemetry_status",
     "upload_channels", "upload_data_file", "get_view_state_route", "put_view_state",
     "get_view_transform", "put_view_transform", "get_viewer_prefs", "put_viewer_prefs",
