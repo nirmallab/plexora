@@ -14,6 +14,8 @@
 (function () {
     "use strict";
     if (typeof window === "undefined" || window.__scimapReturn) return;
+    // The view inside a notebook step (scimapLive.js): the notebook is around it, there is no way back to show.
+    if (window.parent !== window && new URLSearchParams(window.location.search).has("watch")) return;
     window.__scimapReturn = true;
 
     const RETURN_KEY = "plexora:scimap-return";
@@ -21,6 +23,8 @@
     const DRAW_KEY = "plexora:scimap-draw";
     // Left by the notebook on its way to gate here (scimapWorkspace.noteGating): Done goes back.
     const GATING_KEY = "plexora:scimap-gating";
+    // Left by the notebook on its way to watch the assistant gate (scimapLive.js).
+    const LIVE_KEY = "plexora:scimap-live";
     // Read by the notebook on the way back (scimapWorkspace.afterRegate): the Cell types step to recompute.
     const REGATE_KEY = "plexora:scimap-regate";
     const ANNOTATION = "scimap";
@@ -62,7 +66,7 @@
 
     /** Drops the notes of deleted notebooks; run as the page loads, before a tool builds anything. */
     async function pruneNotes() {
-        for (const key of [GATING_KEY, DRAW_KEY]) {
+        for (const key of [GATING_KEY, DRAW_KEY, LIVE_KEY]) {
             let note = null;
             try { note = JSON.parse(window.sessionStorage.getItem(key) || "null"); } catch (err) { note = null; }
             if (note && note.notebook_id && !(await stillThere(note.notebook_id))) {
@@ -239,6 +243,7 @@
         style();
         const node = document.createElement("div");
         node.id = "sm_viewer_return";
+        node.dataset.kind = overlay.kind || "";
         node.setAttribute("role", "status");
         const text = document.createElement("span");
         text.className = "sm-r-text";
@@ -278,7 +283,7 @@
         close.type = "button";
         close.className = "sm-r-close";
         // Drawing and gating only hide: the trip goes on (the next image shows the card again).
-        const drawing = overlay.kind === "draw" || gating;
+        const drawing = overlay.kind === "draw" || overlay.kind === "live" || gating;
         close.setAttribute("aria-label", drawing ? "Hide" : "Stop showing the SCIMAP result");
         close.title = drawing ? "Hide" : "Stop showing the SCIMAP result";
         close.innerHTML = CLOSE;
@@ -766,6 +771,14 @@
                 rest: " · for " + (drawing.title || "the notebook") + ". They join when you go back." }, true);
             return;
         }
+        // Sent here to watch the assistant gate: shown here at once, and the way back.
+        let live = null;
+        try { live = JSON.parse(window.sessionStorage.getItem(LIVE_KEY) || "null"); } catch (err) { live = null; }
+        if (live && (live.projects || []).indexOf(here) >= 0 && Date.now() - (live.at || 0) < NOTE_AGE) {
+            card({ kind: "live", notebook_id: live.notebook_id, title: "Live gating", rest: " · for " + (live.title || "the notebook") }, true);
+            if (window.PlexoraAgentPanel && window.PlexoraAgentPanel.watch) window.PlexoraAgentPanel.watch();
+            return;
+        }
         // Sent here from the notebook to gate: Done goes back, on every image of the notebook's data.
         let gating = null;
         try { gating = JSON.parse(window.sessionStorage.getItem(GATING_KEY) || "null"); } catch (err) { gating = null; }
@@ -921,6 +934,15 @@
             if (image) await call("set_layer_opacity", { layer_id: image.id, opacity });
         } catch (err) { /* the image stays as it is */ }
     }
+
+    // The gating being watched is over: the card says so.
+    window.addEventListener("plexora:agent-state-changed", (event) => {
+        const said = (event.detail || {}).payload || {};
+        const node = document.getElementById("sm_viewer_return");
+        if (said.event !== "finished" || !node || node.dataset.kind !== "live") return;
+        node.querySelector(".sm-r-title").textContent = "Gating is done";
+        node.querySelector(".sm-r-rest").textContent = " · the notebook goes on";
+    });
 
     const land = () => {
         arrive().then((shown) => applyHandoff().then(() => colourAgain(shown)), applyHandoff);

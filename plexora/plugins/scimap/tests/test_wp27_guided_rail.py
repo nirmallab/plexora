@@ -235,7 +235,7 @@ process.stdout.write(JSON.stringify([line && line.attrs["data-next"], text(line)
     # Owner 2026-12-05: Next is not in the result; it stands under the step, outside its card.
     assert "ctx.nextLine(cell)" not in head
     assert "section.smAfter = after(cell, ctx" in cells
-    assert "node.after(node.smAfter)" in _js("scimapWorkspace.js")
+    assert "anchor.after(node.smAfter)" in _js("scimapWorkspace.js")
 
 
 # -- UX-11: Custom start cards ----------------------------------------------------------------------------

@@ -1144,7 +1144,7 @@ def _micron_call(document, work, tool_id, image, xy):
     """SCIMAP Pro's `pp.micronCoordinates` call when this spatial step's images are in pixels of different
     sizes (WP29, QA-DATA-16), else None. Refused, never pooled, when they are in different units and an image
     has no pixel size (`units.scale`); a SCIMAP Pro without the call refuses too."""
-    if tool_id not in units.SPATIAL:
+    if tool_id not in units.SPATIAL and tool_id != "function":
         return None
     found = units.scale(document, work)
     if found["refuse"]:
@@ -3213,6 +3213,12 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
 
         made = subsetstep.plan(document, work, p, cell_id)
         return {**made, "extra": {}, "advanced": {}, "display": {}}
+    from plexora.plugins.scimap.server import registry
+
+    entry = registry.added(tool_id)
+    if entry is not None and entry.plan is not None:
+        # A tool that arrived whole (registry.register) turns its own settings into its call.
+        return {"extra": {}, "advanced": {}, "display": {}, **entry.plan(p, work, document, cell_id)}
     xy = {"xCoordinate": work.get("x_column") or "X_centroid",
           "yCoordinate": work.get("y_column") or "Y_centroid"}
     scaled = _micron_call(document, work, tool_id, image, xy)
@@ -3485,8 +3491,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
 
         if not install.supports("gated_layer"):
             raise ValueError(install.why_not("gated_layer"))
-        if not work.get("raw", True):
-            raise ValueError("Cell types from gates rescales the raw values, and this working file has none (.raw).")
+        # The intensities the gates sit on: the raw ones, or X in a file that keeps one matrix only.
+        base = "raw" if work.get("raw", True) else "X"
+        if base == "X" and work.get("x_centred"):
+            raise ValueError("Cell types from gates needs intensities, and this file holds only centred values.")
         from plexora.plugins.scimap.server import phenostep
 
         strict = phenostep.strict(p) and install.supports(phenostep.FEATURE)
@@ -3543,7 +3551,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if install.supports("gate_scale"):
             saved = _gatestep.saved_scale(document, work)
             logged = logged if saved is None else saved
-        scale = {"layer": "raw", "log": logged} if install.supports("gate_scale") else {}
+        if base == "X" and work.get("x_logged") and install.supports("gate_scale"):
+            logged = False    # X is logged already: the gates are brought to X as it is
+        scale = {"layer": base, "log": logged} if install.supports("gate_scale") else {}
         on_project = _gatestep.viewer_groups([{"name": img, "project": project}
                                               for img, project in source_of["projects"].items()])
         whole = _gatestep.scale_data(document, work)
@@ -3556,7 +3566,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   for project, imgs in on_project.items()]
         before.append({"key": "pp.rescale", "label": None, "writes": [f"layers:{GATED_LAYER}"],
                        "ungated": _gates.ungated(source_of, list(work.get("markers") or [])),
-                       "kwargs": {"log": logged, "layer": "raw", "targetLayer": GATED_LAYER,
+                       "kwargs": {"log": logged, "layer": base, "targetLayer": GATED_LAYER,
                                   "imageId": image, "randomState": 0, "recompute": True}})
         # The layer it reads was just rewritten, which SCIMAP Pro's ledger
         # cannot see: recompute, never reuse an earlier answer.
@@ -3606,7 +3616,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             kwargs = {"groupBy": source, "imageId": image}
             inputs.update(by=by, **({"name_by": _name_column(document, work, roles, by)}
                                     if _name_column(document, work, roles, by) else {}))
-            display = {"described": True, "groups": tally}
+            display = {"described": True, "groups": tally,
+                       **({"unit": str(replicate)} if replicate not in (None, image) else {})}
         else:
             what = stat_what(tool_id, p)
             short = {g: n for g, n in tally.items() if n < MIN_SAMPLES}
@@ -4342,15 +4353,17 @@ def counts_layer(work):
 
 
 def _latest(choices, document):
-    """The most recently produced of `choices`, else the first."""
-    produced = []
+    """The most recently produced of `choices`, else the first. What a supporting step made (the assistant's `check`
+    steps, folded away on the page) is read only where nothing else is there."""
+    produced, supporting = [], []
     for cell in document.get("cells") or []:
         label = ((cell.get("run") or {}).get("effective") or {}).get("label")
+        into = supporting if (cell.get("by") or {}).get("role") == "check" else produced
         if label in choices:
-            produced.append(label)
+            into.append(label)
         if label and f"{label}{resultpairs.EDGE}" in choices:
-            produced.append(f"{label}{resultpairs.EDGE}")
-    return produced[-1] if produced else choices[0]
+            into.append(f"{label}{resultpairs.EDGE}")
+    return produced[-1] if produced else next((c for c in choices if c not in supporting), choices[0])
 
 
 # -- pinned inputs (proposal A5, RC-5) --------------------------------------------
@@ -5910,6 +5923,11 @@ def _rep_words(rep) -> str:
 def chips(tool_id, eff, work, ran=None) -> list:
     """The settings line under a completed step's title. `ran` is the run's
     recorded lineage: what SCIMAP Pro reports it read wins over the form."""
+    from plexora.plugins.scimap.server import registry
+
+    entry = registry.added(tool_id)
+    if entry is not None and entry.chips is not None:
+        return list(entry.chips(eff, work))
     k = eff.get("kwargs") or {}
     out = []
     n_markers = len(work.get("markers") or [])
@@ -6228,3 +6246,9 @@ def chips(tool_id, eff, work, ran=None) -> list:
     for name, value in (eff.get("extra") or {}).items():
         out.append(f"{name} = {value!r}")
     return out
+
+
+# Tools that arrive whole, through the registry (registry.register): last, once everything above exists.
+from plexora.plugins.scimap.server import functionstep  # noqa: E402
+
+functionstep.install()

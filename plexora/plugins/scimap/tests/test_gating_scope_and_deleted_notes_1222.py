@@ -68,7 +68,7 @@ Object.entries(setup.notes || {}).forEach(([k, v]) => put(k, v));
 
 const events = [];
 class Elem {
-    constructor(tag) { this.tagName = String(tag).toUpperCase(); this.children = []; this.style = {}; this.attrs = {};
+    constructor(tag) { this.tagName = String(tag).toUpperCase(); this.children = []; this.style = {}; this.attrs = {}; this.dataset = {};
         this.id = ""; this.className = ""; this.parentNode = null; this.offsetWidth = 200; this.offsetHeight = 40;
         const cls = new Set(); this.classList = { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) }; }
     get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === doc.body || n === doc.head; }

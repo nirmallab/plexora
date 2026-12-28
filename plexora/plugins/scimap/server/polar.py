@@ -61,10 +61,18 @@ def masked_images(document, work) -> tuple[dict, dict]:
 
     found, missing = {}, {}
     records = {}
+    # One reading of the registry for every image: a cohort has hundreds.
+    entries = images.build(document or {}, work or {})["entries"]
+    ours = set(images._projects(document or {}))  # noqa: SLF001
+    where = {e["value"]: e["project"] for e in reversed(entries)}
+    stands = {}
+    for e in entries:
+        if e["project"] and e.get("source"):
+            stands.setdefault(e["project"], e["source"])
     for value in [str(v) for v in (work or {}).get("images") or []]:
-        project = images.project_of(document or {}, work or {}, value)
-        if project is not None:
-            project = images.source_of(document or {}, work or {}, project) or project
+        project = where.get(value)
+        if project is not None and project not in ours:
+            project = stands.get(project) or project
         if project is None:
             missing[value] = f"{value} is not tied to a project with an image"
             continue

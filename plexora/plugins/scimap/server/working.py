@@ -1296,7 +1296,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
 
         metadata = _samples.rekey(metadata, {p: v for v, p in (record.get("image_projects") or {}).items()})
         record.update(_add_metadata(str(tmp), metadata, IMAGE_COLUMN, say))
-    record.update(_pieces(str(tmp), previous, record, say, metadata, pieces_draft))
+    record.update(_pieces(str(tmp), previous, record, say, metadata, pieces_draft, joined=len(infos) > 1))
     write_record(str(tmp), record)
     # A file read from another one may carry its spatialbridge workspace id;
     # this one is a new file and gets its own (ARCHITECT-R4-04).
@@ -1318,16 +1318,17 @@ def _placed(work) -> dict:
     return work
 
 
-def _pieces(path, previous, record, say, metadata=None, draft=None) -> dict:
+def _pieces(path, previous, record, say, metadata=None, draft=None, joined=False) -> dict:
     """The tissue pieces of the file this Prepare made (pieces.py): found with SCIMAP Pro's
     `sp.detectSections` from where the cells sit, so its card can ask what they are before any step measures
     an image, and the answers a working file carried before applied again, so a new Prepare does not lose the
-    split. The record's `pieces_found`, and `pieces`, `image_pieces`, `piece_projects` when applied."""
+    split. The record's `pieces_found`, and `pieces`, `image_pieces`, `piece_projects` when applied.
+    `joined`: the file joins several projects, each image of it a project's own."""
     from plexora.plugins.scimap.server import pieces
 
     image_column = record.get("image_column") or IMAGE_COLUMN
     found = pieces.detect(path, image_column, record.get("x_column") or X_COLUMN,
-                          record.get("y_column") or Y_COLUMN, say=say)
+                          record.get("y_column") or Y_COLUMN, say=say, joined=joined)
     out = dict(found)
     pieces_before = (previous or {}).get("pieces")
     if not pieces_before and not (previous or {}).get("images") and found["pieces_found"].get("piece"):

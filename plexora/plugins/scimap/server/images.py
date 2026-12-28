@@ -49,6 +49,22 @@ def _links(document) -> dict:
     return {"values": dict(links.get("values") or {}), "primary": dict(links.get("primary") or {})}
 
 
+def _by_table(projects) -> dict:
+    """`{image value: project}` as the projects' own tables say it: the value each one takes its cells by. A value
+    two projects take is neither's."""
+    from plexora.plugins.scimap.server import context
+
+    out: dict = {}
+    for project in projects:
+        try:
+            value = (context._info(project).get("subset") or {}).get("value")  # noqa: SLF001
+        except Exception:  # noqa: BLE001 -- a project gone from the library names no image
+            continue
+        if value is not None:
+            out.setdefault(str(value), []).append(project)
+    return {value: held[0] for value, held in out.items() if len(held) == 1}
+
+
 def build(document, work) -> dict:
     """`{column, fingerprint, entries, projects, unresolved}`.
 
@@ -58,6 +74,7 @@ def build(document, work) -> dict:
     chosen), or `none` (no value of the table is this project)."""
     work = work or {}
     projects = _projects(document)
+    ours = set(projects)   # a cohort has hundreds: membership by set, and one pass over the entries below
     links = _links(document)
     # Prepare's images named after their file (working.image_names): `{value: project}`.
     named = dict(work.get("image_projects") or {})
@@ -80,11 +97,21 @@ def build(document, work) -> dict:
 
     def parent_project(parent):
         """The notebook's project an image split into pieces was read from."""
-        if parent in named and named[parent] in projects:
+        if parent in named and named[parent] in ours:
             return named[parent]
-        if parent in projects:
+        if parent in ours:
             return parent
         return projects[0] if len(projects) == 1 else None
+
+    # A file made before its projects' tables kept their own images (pieces.detect, `joined`) names an image as the
+    # project's table does, not as the project: that is the project, whatever slide it was cut from.
+    lost = [v for v in values if v not in own and v not in links["values"] and v not in named and v not in ours
+            and (v not in split or parent_project(split[v]) is None)] if len(projects) > 1 else []
+    tables = _by_table(projects) if lost else {}
+    for value in lost:
+        if value in tables:
+            named[value] = tables[value]
+            split.pop(value, None)
 
     entries = []
     for value in values:
@@ -103,11 +130,12 @@ def build(document, work) -> dict:
                             "how": f"a piece of {parent}, split into separate samples" if project
                             else "no project of this name", "display": value, "parent": parent})
             continue
-        if value in links["values"] and links["values"][value] in projects:
+        if value in links["values"] and links["values"][value] in ours:
             project, status, how = links["values"][value], LINKED, "chosen in Edit data settings"
-        elif value in named and named[value] in projects:
-            project, status, how = named[value], MATCHED, "the image is named after the project's file"
-        elif value in projects:
+        elif value in named and named[value] in ours:
+            project, status = named[value], MATCHED
+            how = "the project's table names this image" if value in tables else "the image is named after the project's file"
+        elif value in ours:
             project, status, how = value, MATCHED, "the image value is the project's name"
         elif len(projects) == 1:
             project, status, how = projects[0], ASSUMED, "the notebook's only project"
@@ -116,8 +144,13 @@ def build(document, work) -> dict:
         entries.append({"value": value, "project": project, "source": project, "n_cells": counts.get(value),
                         "status": status, "how": how, "display": value})
     per = {}
-    for project in projects + [p for p in dict.fromkeys(own.values()) if p not in projects]:
-        mine = [e["value"] for e in entries if e["project"] == project]
+    held, away = {}, {}
+    for e in entries:
+        held.setdefault(e["project"], []).append(e["value"])
+        if e.get("source") != e["project"]:
+            away.setdefault(e.get("source"), []).append(e["value"])
+    for project in projects + [p for p in dict.fromkeys(own.values()) if p not in ours]:
+        mine = list(held.get(project, []))
         chosen = links["primary"].get(project)
         if chosen in mine:
             primary = chosen
@@ -128,7 +161,7 @@ def build(document, work) -> dict:
         else:
             primary = None
         parents = {split.get(v) for v in mine}
-        moved = [e["value"] for e in entries if e.get("source") == project and e["project"] != project]
+        moved = list(away.get(project, []))
         if not mine and moved:
             # Every image of it split into pieces with viewer projects of their own: its cells are there.
             status = "split"

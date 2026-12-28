@@ -61,14 +61,14 @@ def test_the_sync_check_wants_the_pro_plan_to_carry_the_pro_default():
     spec.loader.exec_module(sync)
 
     assert sync.DEFAULT_PLANS == ("plexora.pro",)
-    default = ["ai", "plugin:video_studio", "transcriptomics", "volume"]
+    default = ["ai", "notebook_ai", "plugin:video_studio", "transcriptomics", "volume"]
     assert sorted(manifest.pro_default()) == default
     assert sync.plan_problems([{"id": "plexora.pro", "entitlements": default[::-1]}]) == []
     # Another plan's grants are not the check's business.
     assert sync.plan_problems([{"id": "plexora.pro", "entitlements": default},
                                {"id": "plexora.other", "entitlements": ["mcp"]}]) == []
     # Without Video Studio, or with external MCP access, the plan is stale.
-    for wrong in (["ai", "transcriptomics", "volume"], [*default, "mcp"]):
+    for wrong in (["ai", "notebook_ai", "transcriptomics", "volume"], [*default, "mcp"]):
         stale = sync.plan_problems([{"id": "plexora.pro", "entitlements": wrong}])
         assert len(stale) == 1 and "plexora.pro" in stale[0], stale
     assert sync.plan_problems([]) == ["The platform has no active plexora.pro plan."]

@@ -147,10 +147,14 @@ def plan(work, label, xy) -> tuple[list, dict]:
             {"pieces": {"part": part, "image": image}})
 
 
-def detect(path, image_column, x, y, *, say=None) -> dict:
+def detect(path, image_column, x, y, *, say=None, joined=False) -> dict:
     """Prepare's look for tissue pieces in the file it made: the pieces as SCIMAP Pro calls them (small ones
     attached to the nearest) and every connected part, per physical image. Returns the record's
-    `pieces_found` (`{piece, part, image, params}`, or `{skipped: reason}`). The caller holds the file."""
+    `pieces_found` (`{piece, part, image, params}`, or `{skipped: reason}`). The caller holds the file.
+
+    `joined`: each image is a project of its own. A `parent_image` its table came with is then a fact about the
+    slide, not the image: pieces found on it took the images' names away from their projects, and no step could
+    tell which project's gates or regions a cell had (2026-12-26)."""
     from plexora.plugins.scimap.server import adapter, install
 
     if not install.has_function("sp.detectSections"):
@@ -162,7 +166,7 @@ def detect(path, image_column, x, y, *, say=None) -> dict:
     if x not in obs or y not in obs:
         return {"pieces_found": {"skipped": NO_COORDS}}
     (say or (lambda m: None))("Looking for separate pieces of tissue")
-    source = PARENT if PARENT in obs else image_column
+    source = PARENT if PARENT in obs and not joined else image_column
     piece, part = columns(FOUND)
     common = {"imageId": source, "xCoordinate": x, "yCoordinate": y}
     try:
@@ -685,6 +689,10 @@ def reapply(path, previous, image_column, *, found=None, say=None, metadata=None
     say = say or (lambda m: None)
     sections = _table(path, column)
     if sections is None:
+        return {}
+    here = {str(image) for image in sections["image"]}
+    answers = {k: v for k, v in answers.items() if k in here}
+    if not answers:  # they were about images this file does not have
         return {}
     renamed = write(path, image_column, column, sections, answers, say=say)
     if renamed and metadata and metadata.get("columns"):

@@ -225,7 +225,7 @@ window.ScimapInspector = (function () {
                 V().select(step.id, first);
                 return;
             }
-            if (step) this.paintStep(step);
+            if (step && !(this.ctx.moved && this.ctx.moved())) this.paintStep(step);
             else this.paintSummary(nb);
         }
 
@@ -249,8 +249,10 @@ window.ScimapInspector = (function () {
             const keep = this.body && this.body.classList.contains("is-notebook") ? this.body.scrollTop : 0;
             this.pinHost.textContent = "";
             const sum = window.ScimapFollow.summary(this.ctx);
-            const sections = [this.dataSummary(sum.data), this.attentionSection(sum.attention),
-                this.foundSection(sum.found), this.nextSection(sum.next)].filter(Boolean);
+            const moved = this.ctx.moved ? this.ctx.moved() : null;
+            const sections = (moved ? [this.dataSummary(sum.data), this.changedSection(moved), this.attentionSection(sum.attention)]
+                : [this.dataSummary(sum.data), this.attentionSection(sum.attention),
+                    this.foundSection(sum.found), this.nextSection(sum.next)]).filter(Boolean);
             this.body = h("div.sm-insp-body.is-notebook", null, sections);
             // Save data is the top bar's (one place only); the Guide lives here.
             const foot = h("div.sm-insp-foot", null,
@@ -306,13 +308,23 @@ window.ScimapInspector = (function () {
         }
 
         foundSection(items) {
-            if (!items.length) return null;
+            // What the notebook's hypotheses came to leads: each says how it stands and opens its page.
+            const claims = this.ctx.claims ? this.ctx.claims() : [];
+            if (!items.length && !claims.length) return null;
             const go = (id) => (this.ctx.goStep ? this.ctx.goStep(id) : null);
-            return this.sumSection("found", "Found so far", h("ul.sm-insp-found", null, items.map((it) =>
+            return this.sumSection("found", "Found so far", h("ul.sm-insp-found", null, claims.map((c) => h("li", null, h("p.sm-insp-found-text", null, c.text),
+                h("button.sm-insp-found-step", { type: "button", onclick: c.go }, h("span", null, c.word), icon("chevR", "xs")))), items.map((it) =>
                 h("li", null, h("p.sm-insp-found-text", { "data-tooltip": it.text.length > 110 ? it.text : null }, it.text),
                     h("button.sm-insp-found-step", { type: "button", "aria-label": "Go to step " + it.index + ": " + it.name,
                         onclick: () => go(it.cell) }, h("span", null, String(it.index).padStart(2, "0") + " " + it.name),
                     icon("chevR", "xs"))))));
+        }
+
+        /** What moved in the notebook's research, newest first (scimapQuestions.js). */
+        changedSection(rows) {
+            return this.sumSection("changed", "What changed", rows.length ? h("ul.sm-insp-found.is-changed", null, rows.map((r) => h("li", null,
+                h(r.go ? "button.sm-insp-changed" : "div.sm-insp-changed", r.go ? { type: "button", onclick: r.go } : null,
+                    h("span", null, r.text), h("small", null, r.detail))))) : h("p.sm-insp-quiet", null, "Nothing yet"));
         }
 
         nextSection(next) {
@@ -328,7 +340,7 @@ window.ScimapInspector = (function () {
         // A step in view that has no plot: its state, what it does, its settings in short, and its one action.
         paintStep(cell) {
             this.pinHost.textContent = "";
-            const tool = this.ctx.tools[cell.tool] || { name: cell.tool };
+            const tool = window.ScimapFunction.toolOf(cell, this.ctx.tools);
             this.body = h("div.sm-insp-body.is-step", null, this.stepCard(cell));
             const foot = h("div.sm-insp-foot", null,
                 this.ctx.guideButton ? this.ctx.guideButton(true) : null,
@@ -359,9 +371,9 @@ window.ScimapInspector = (function () {
         }
 
         stepCard(cell) {
-            const tool = this.ctx.tools[cell.tool] || { name: cell.tool };
+            const tool = window.ScimapFunction.toolOf(cell, this.ctx.tools);
             const running = cell.state === "running" || cell.state === "queued";
-            const rows = window.ScimapFollow.settings(tool, cell.params || {},
+            const rows = window.ScimapFollow.settings(tool, (cell.function ? (cell.params || {}).arguments : cell.params) || {},
                 (this.ctx.working ? this.ctx.working() : this.ctx.work) || {}, cell)
                 .map(([k, v]) => this.row(k, h("span.sm-insp-fact", { "data-tooltip": v.length > 26 ? v : null }, v)));
             // The Gate step never "runs": its gates are drawn in the step, so it has no state word or note here.
@@ -396,7 +408,7 @@ window.ScimapInspector = (function () {
             const keep = this.body && !fresh ? this.body.scrollTop : 0;
             this.detachAnnotate();
             this.root.textContent = "";
-            const tool = this.ctx.tools[cur.s.cell.tool] || { name: cur.s.cell.tool };
+            const tool = window.ScimapFunction.toolOf(cur.s.cell, this.ctx.tools);
             const index = this.ctx.index(cur.s.cell.id);
             const head = h("div.sm-insp-head", null,
                 h("div.sm-insp-titles", null, h("span.sm-insp-eyebrow", null, "Step " + String(index).padStart(2, "0")),

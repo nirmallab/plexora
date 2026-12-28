@@ -84,7 +84,8 @@ _PICK = r"""
 const lists = [];
 global.window = { ScimapDom: new Proxy({}, { get: () => () => ({}) }), ScimapApi: {},
     ScimapFormat: { count: (n) => (n >= 1000 ? Math.round(n / 1000) + "K" : String(n)) },
-    ScimapUi: { pickList: (anchor, o) => lists.push(o) } };
+    ScimapUi: { pickList: (anchor, o) => lists.push(o) },
+    ScimapFunction: { toolOf: (cell, tools) => tools[cell.tool] } };
 require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
 const W = window.ScimapWorkspace.Workspace.prototype;
 const subsetStep = { id: "c7", tool: "subset", data_id: "main", run: { status: "done", effective: { data: { id: "d_c7" } } } };
@@ -140,9 +141,9 @@ def test_a_selected_subset_steps_picker_names_its_subset_ticked_among_all_data()
 
 # -- 4. Cell-cell interaction: a half matrix, against its row names ------------------------------------------
 
-def _square_fig():
-    names = ["A", "B", "C"]
-    z = [[1.0, -0.5, 0.2], [None, 0.4, -1.0], [None, None, 0.3]]
+def _square_fig(n=9):
+    names = [f"T{i}" for i in range(n)]
+    z = [[None if j < i else 0.2 * (j - i) - 0.5 for j in range(n)] for i in range(n)]
     return {"data": [{"type": "heatmap", "x": names, "y": names, "z": z,
                       "colorbar": {"title": {"text": "log2 neighbours vs chance (median over images)"}}}],
             "layout": {"height": 500, "xaxis": {"title": {"text": "neighbour phenotype"}},
@@ -156,6 +157,10 @@ def test_a_square_matrix_sits_against_its_row_names_with_its_scale_beside_it():
     assert layout["yaxis"]["scaleanchor"] == "x" and layout["meta"]["smSquare"] is True
     # A short matrix's long scale title on two lines, not run off the top.
     assert fig["data"][0]["colorbar"]["title"]["text"] == "log2 neighbors vs chance<br>(median over images)"
+    # A few types take the width of their card instead: square, they were a stamp in its corner.
+    few, _ = figures.restyle(_square_fig(figures.FEW_PAIRS), {"fn": "spatialCooccurrence", "kwargs": {"kind": "heatmap"}})
+    assert "scaleanchor" not in few["layout"]["yaxis"] and "constrain" not in few["layout"]["xaxis"]
+    assert not (few["layout"].get("meta") or {}).get("smSquare")
     # A heatmap without square cells is left as it was.
     plain = _square_fig()
     plain["layout"]["yaxis"].pop("scaleanchor")
@@ -225,7 +230,8 @@ const mk = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat(
 const text = (n) => (n == null ? "" : typeof n === "string" ? n : (n.kids || []).map(text).join(" "));
 const STATES = { done: { action: null, word: "Done" }, running: { action: "Stop", word: "Running" } };
 global.window = { ScimapDom: { h: mk, icon: (name) => ({ tag: "icon", attrs: { name }, kids: [] }) },
-    ScimapKit: { STATES, stateOf: (s) => s, stateWord: (s) => STATES[s].word } };
+    ScimapKit: { STATES, stateOf: (s) => s, stateWord: (s) => STATES[s].word },
+    ScimapFunction: { toolOf: (cell, tools) => tools[cell.tool] } };
 global.document = { createElement: () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} }, append() {},
     addEventListener() {}, setAttribute() {} }) };
 const fs = require("fs"), vm = require("vm");

@@ -61,7 +61,8 @@ def test_wp39_plan_4_3_after_clustering_the_row_offers_the_graphs_next_tools_wit
     _world(monkeypatch, roles={"leiden_r1": "clusters"})
     document = _doc(("prepare", "done"), ("cluster", "done"), ("markers", "running"))
     rows = notebooks._next_by_cell(document, BASE, STATUS, _on(), {})
-    expected = [{"tool": e["tool"], "why": e["why"]} for e in graph.tool("cluster")["next"]]
+    expected = [{"tool": e["tool"], "why": e["why"], "ask": e.get("ask") or graph.tool(e["tool"])["ask"]}
+                for e in graph.tool("cluster")["next"]]
     assert rows["c2"] == expected and [r["tool"] for r in expected] == ["markers", "umap"]
     assert all(r["why"] for r in rows["c2"])
     # A step that has not finished gets no row.
@@ -197,3 +198,16 @@ def test_wp39_plan_4_3_the_page_shows_the_servers_list_with_its_whys_and_guided_
                            ["UMAP", "See the groups on a two-dimensional map."]]
     workspace = (STATIC / "scimapWorkspace.js").read_text(encoding="utf-8")
     assert "title: item.title || null" in workspace, "the menu shows an item's title"
+
+
+def test_every_suggested_step_reads_as_something_a_person_would_ask():
+    """The message box's grey suggestion: words for every tool an edge leads to, but Subset, Prepare and gating."""
+    unsaid = set()
+    for record in graph.load()["tools"].values():
+        for edge in record["next"]:
+            words = edge.get("ask") or graph.tool(edge["tool"]).get("ask")
+            if not words:
+                unsaid.add(edge["tool"])
+            else:
+                assert len(words.split()) <= 11 and not words.endswith("."), words
+    assert unsaid <= {"subset"}

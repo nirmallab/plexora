@@ -584,7 +584,7 @@
         "/client/src/js/views/sectionCells.js?v=20261114_audit_leads2",
         "/client/src/js/views/planeMotion.js?v=20261115_timeline",
         "/client/src/js/views/timeline.js?v=20261115_timeline",
-        "/client/src/js/views/agentPanel.js?v=20261124_parallel_looks",
+        "/client/src/js/views/agentPanel.js?v=20261226_watch",
         "/client/src/js/views/chatPanel.js?v=20261123_chat_hidden",
         "/client/src/js/services/agentBridge.js?v=20261222_guide_video",
         "/client/src/js/services/launchContext.js?v=20261005_bridge",
@@ -597,7 +597,7 @@
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/viewer.css?v=20261222_scroll_router",
         "/client/src/css/quickView.css?v=20261221_guide_video",
-        "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
+        "/client/src/css/agentPanel.css?v=20261226_watch",
         "/client/src/css/chatPanel.css?v=20261011_fold"
       ],
       "tool_mounts": [
@@ -1085,7 +1085,7 @@
         "/client/src/js/views/sectionCells.js?v=20261114_audit_leads2",
         "/client/src/js/views/planeMotion.js?v=20261115_timeline",
         "/client/src/js/views/timeline.js?v=20261115_timeline",
-        "/client/src/js/views/agentPanel.js?v=20261124_parallel_looks",
+        "/client/src/js/views/agentPanel.js?v=20261226_watch",
         "/client/src/js/views/chatPanel.js?v=20261123_chat_hidden",
         "/client/src/js/services/agentBridge.js?v=20261222_guide_video",
         "/client/src/js/services/launchContext.js?v=20261005_bridge",
@@ -1098,7 +1098,7 @@
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/viewer.css?v=20261222_scroll_router",
         "/client/src/css/quickView.css?v=20261221_guide_video",
-        "/client/src/css/agentPanel.css?v=20261124_parallel_looks",
+        "/client/src/css/agentPanel.css?v=20261226_watch",
         "/client/src/css/chatPanel.css?v=20261011_fold",
         "/plugins/qc/static/qc.css?v=20261222_qc_checks_status"
       ],

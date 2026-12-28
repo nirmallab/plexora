@@ -55,11 +55,20 @@ def _yaml(path=PATH) -> dict:
     return yaml.safe_load(Path(path).read_text()) or {}
 
 
+#: The records of tools that arrived through `registry.register`, beside graph.yaml's.
+ADDED: dict = {}
+
+
+def _raw() -> dict:
+    raw = _yaml()
+    return {**raw, "tools": {**(raw.get("tools") or {}), **ADDED}} if ADDED else raw
+
+
 @functools.lru_cache(maxsize=1)
 def load() -> dict:
     """The graph, checked and expanded: each tool's `needs` opens with the
     common ones (prepared, valid, installed), with `@call` resolved."""
-    raw = _yaml()
+    raw = _raw()
     problems = validate(raw)
     if problems:
         raise ValueError("graph.yaml: " + "; ".join(problems[:10]))
@@ -115,7 +124,7 @@ def validate(raw=None) -> list:
     """What is wrong with the records, as sentences (empty: nothing)."""
     from plexora.plugins.scimap.server import tools
 
-    raw = _yaml() if raw is None else raw
+    raw = _raw() if raw is None else raw
     problems = []
     records = raw.get("tools") or {}
     for tool_id in tools.TOOLS:
@@ -439,6 +448,7 @@ def recommend(ctx, after=None, derived=None, states=None, said=None) -> list:
                 seen.add(edge["tool"])
                 params = _edge_params(edge, after)
                 out.append({"kind": "next", "tool": edge["tool"], "why": edge.get("why") or "",
+                            "ask": edge.get("ask") or tool(edge["tool"]).get("ask"),
                             **({"params": params} if params else {})})
     from plexora.plugins.scimap.server import tools
 
@@ -464,7 +474,8 @@ def recommend(ctx, after=None, derived=None, states=None, said=None) -> list:
             if tool_id not in done and tool_id not in seen \
                     and states.get(tool_id, {}).get("state") == "available":
                 seen.add(tool_id)
-                out.append({"kind": "recipe", "tool": tool_id, "why": "The standard workflow for this data."})
+                out.append({"kind": "recipe", "tool": tool_id, "why": "The standard workflow for this data.",
+                            "ask": tool(tool_id).get("ask")})
     return out
 
 

@@ -555,7 +555,8 @@ def record(document, cell, effective, work, calls, file=None) -> dict:
                          | {(effective.get("display") or {}).get("color")} - {None}):
         if f"obs:{column}" not in reads_:
             reads_.append(f"obs:{column}")
-    reads_ = [s for s in reads_ if s not in _PASSING]
+    # Prepare's own bookkeeping columns are nobody's input, though a call that scans every column lists them.
+    reads_ = [s for s in reads_ if s not in _PASSING and not s.startswith("obs:plexora_")]
     sections_now = workspace_sections(file) or {}
     stamp = lambda sec: (sections_now.get(sec) or {}).get("stamp")  # noqa: E731
 
@@ -716,14 +717,17 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
                     "fix": token.get("producer")}
     for token in lin.get("reads") or []:
         owner = _by_id(document, token.get("producer"))
-        if token["slot"] != "obs" or owner is None or accepted.get("pin:" + token_key(lin, token)):
+        slot = token["slot"]
+        if slot not in ("obs", "uns") or owner is None or accepted.get("pin:" + token_key(lin, token)):
             continue
+        if slot == "uns" and token["name"] not in ((run.get("effective") or {}).get("inputs") or {}).values():
+            continue  # a shared record it happens to read, not the result it was pointed at
         now = _writes_of(owner)
         label = label_of(shown_run(owner))
         if label in ((cell or {}).get("params") or {}).values():
             continue  # switched already: it runs on the new name next time
-        if now and f"obs:{token['name']}" not in now and label and label != token["name"] \
-                and f"obs:{label}" in now:
+        if now and f"{slot}:{token['name']}" not in now and label and label != token["name"] \
+                and f"{slot}:{label}" in now:
             return {"state": "outdated", "input": token["name"],
                     "cause": f"{_name_of(owner)} now writes {label}.",
                     "switch": {"from": token["name"], "to": label, "producer": owner["id"]}}
@@ -732,6 +736,8 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
         if not token.get("stamp") or not current or current == token["stamp"]:
             continue
         if accepted.get(token_key(lin, token)) == current:
+            continue
+        if _same_gates(cell, run, token, document):
             continue
         out = {"state": "outdated", "input": token["name"],
                "cause": _cause(document, lin, token, current, data_id, sections.get(_sec(token)))}
@@ -747,6 +753,19 @@ def derive(cell, document, work, sections_of=None) -> dict | None:
             out.update(cause=f"{token['name']} was changed in \u201c{other}\u201d.", elsewhere=other)
         return out
     return {"state": "done", "cause": None}
+
+
+def _same_gates(cell, run, token, document) -> bool:
+    """A Gate step whose copy of the gates in the file was written again by a step that reads them (Cell types), while
+    the viewer's gates, which it counted, are the ones it left: its counts stand."""
+    if (cell or {}).get("tool") != "gate" or _sec(token) != "uns:gates" or not run.get("gates_revision"):
+        return False
+    from plexora.plugins.scimap.server import gates
+
+    try:
+        return gates.revision(document) == run["gates_revision"]
+    except Exception:  # noqa: BLE001 -- the store unreadable: it is said as outdated
+        return False
 
 
 def _other_notebook(record, document) -> str | None:

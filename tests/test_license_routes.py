@@ -68,7 +68,7 @@ def test_status_lists_what_each_root_and_plugin_unlocks(client, license_issuer):
     license_issuer.install()  # ["ai"]
     unlocks = {row["entitlement"]: row["granted"]
                for row in client.get("/license/status").get_json()["license"]["unlocks"]}
-    assert unlocks == {"ai": True, "volume": False, "transcriptomics": False, "mcp": False,
+    assert unlocks == {"ai": True, "notebook_ai": False, "volume": False, "transcriptomics": False, "mcp": False,
                        "plugin:video_studio": False}
 
 

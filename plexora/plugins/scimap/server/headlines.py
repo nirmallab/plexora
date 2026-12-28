@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 
 #: The significance level every gate reads (SCIMAP Pro's `_params.alpha`).
 ALPHA = 0.05
@@ -229,7 +230,9 @@ def _effect_phrase(row, groups, reference, pairs=None):
     if kind == "log2ShareRatio":
         phrase = f"{times(e)} the share{vs}"
         diff = _finite(row.get("share_difference"))
-        extra = [f"{diff:+.1f} points"] if diff is not None else []
+        # The ratio is read over all pairs of replicates, the points between the two medians: near no difference they
+        # can point opposite ways, and "1.3x the share (-1.1 points)" says nothing. The interval says it then.
+        extra = [f"{diff:+.1f} points"] if diff is not None and (e is None or e * diff >= 0) else []
         interval = f"{round(100 * level) if level else 95}% interval {times(lo)} to {times(hi)}" \
             if lo is not None and hi is not None else None
     else:
@@ -617,6 +620,43 @@ def _too_few_measured(rows, params, noun, many, column, hand) -> dict:
                          "note": ""}}
 
 
+#: One replicate stands apart when it holds at least `APART_TIMES` the share of the next in its group, this far (in
+#: median absolute deviations) from the group's middle, and at least this share of the cells.
+APART_TIMES, APART_MADS, APART_SHARE = 3.0, 5.0, .02
+
+
+def one_apart(values, groups, features, *, one="patient") -> list:
+    """The cell types whose average differs between groups because of one replicate. `values`: `{feature: {replicate:
+    share}}`; `groups`: `{replicate: group}`. The test across replicates is not misled by it; pooled cells, an
+    average and a person reading the bars are."""
+    found = []
+    for feature in features:
+        held = {r: v for r, v in (values.get(feature) or {}).items() if _finite(v) is not None and groups.get(r)}
+        for group in sorted(set(groups.values())):
+            mine = sorted(((v, r) for r, v in held.items() if groups[r] == group), reverse=True)
+            others = [v for r, v in held.items() if groups[r] != group]
+            if len(mine) < 4 or len(others) < 3:
+                continue
+            (top, who), rest = mine[0], [v for v, _r in mine[1:]]
+            middle = statistics.median(rest)
+            spread = statistics.median(abs(v - middle) for v in rest)
+            if top < APART_SHARE or top < APART_TIMES * rest[0] or top - middle < APART_MADS * spread:
+                continue
+            with_it, without = (statistics.fmean([top, *rest]) - statistics.fmean(others),
+                                statistics.fmean(rest) - statistics.fmean(others))
+            if with_it > 0 and without < .5 * with_it:
+                found.append((with_it - without, feature, who, group, top, rest, others))
+    out = []
+    for _much, feature, who, group, top, rest, others in sorted(found, key=lambda f: -f[0])[:2]:
+        across = set(groups.values()) - {group}
+        out.append({"kind": "caveat", "replicate": who, "feature": feature, "text":
+                    f"One {group} {one}, {who}, stands apart: {cells_of(feature)} are {100 * top:.1f}% of its cells, "
+                    f"against {100 * min(rest):.1f} to {100 * max(rest):.1f}% in the other {group} {one}s. Without {who} "
+                    f"the {group} average is {100 * statistics.fmean(rest):.1f}%, against "
+                    f"{100 * statistics.fmean(others):.1f}% in {next(iter(across)) if len(across) == 1 else 'the rest'}."})
+    return out
+
+
 def abundance_notes(records, params, pairs, sample_word="sample") -> list:
     """Compare groups on a spatial result: a caution when the leading pair's difference goes the way the share of
     one of its cell types would take it alone (SCIMAP Pro's `abundanceConfound`), and how many others do. A rare
@@ -687,18 +727,23 @@ def say_pairs(made, rows, tested, params, column=None) -> None:
     made["headline"]["rest"] = f"{made['headline']['rest']} {text}"
 
 
-def compare_described(shares, by, groups, *, sample_word="image", hand=False) -> dict:
+def compare_described(shares, by, groups, *, sample_word="image", hand=False, units=None, unit=None) -> dict:
     """Compare groups with fewer than MIN_SAMPLES per group, added anyway (owner D14, UX-R5-19): the shares side by
-    side per image, no test, no p and no fold. `groups`: `{group: n images}`."""
+    side per image, no test, no p and no fold. `groups`: `{group: n images}`; `units`: how many `unit`s (patients)
+    those images come from, when a sample is not an image."""
     many = sample_word + "s"
     tally = " vs ".join(f"{n} {g}" for g, n in sorted(groups.items(), key=lambda kv: (-kv[1], kv[0])))
+    of, counted = "", many
+    if units and unit:
+        counted = unit + "s"
+        of = " (" + ", ".join(f"{g}: {n} {unit if n == 1 else counted}" for g, n in units.items()) + ")"
     lead = ""
     if shares:
         top = shares[0]
         lead = f" Largest gap between the group medians: {top['type']}, {top['gap']:.1f} points."
     return {"headline": {"strong": "Computed description only",
-                         "rest": f": {tally} {many} by {by}. Describe only: fewer than 3 {many} per group, so no "
-                                 f"test, no p and no fold.{lead}"},
+                         "rest": f": {tally} {many} by {by}{of}. Describe only: fewer than 3 {counted} per group, "
+                                 f"so no test, no p and no fold.{lead}"},
             "contract": {"effect": "share", "p_read": False, "describes": True, "tested": False,
                          "drawn_by_hand": bool(hand), "by": by, "groups": dict(groups)}}
 

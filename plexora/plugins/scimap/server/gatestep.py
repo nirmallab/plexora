@@ -276,19 +276,20 @@ def scale_data(document, work):
 
 def saved_scale(document, work) -> bool | None:
     """Whether the Gate step that last saved this data's gates read raw intensities logged (True) or as they
-    are (False); None when no Gate step on raw values saved them. Another step that brings the gates back
+    are (False); None when no Gate step on those values saved them. Another step that brings the gates back
     (Cell types) reads them on this scale, so `uns["gates"]` keeps the content the Gate step wrote and the
     Gate step stays Done (2026-12-11: Cell types read them unlogged, and Gate on the data went Out of date)."""
     from plexora.plugins.scimap.server import lineage, notebooks
 
     data_id = (work or {}).get("data_id") or notebooks.MAIN
+    base = "raw" if (work or {}).get("raw", True) else "X"    # what Cell types rescales
     best = None
     for cell in document.get("cells") or []:
         if cell.get("tool") != "gate" or notebooks.data_id_of(document, cell) != data_id:
             continue
         run = lineage.shown_run(cell) or {}
         kwargs = (run.get("effective") or {}).get("kwargs") or {}
-        if kwargs.get("layer") != "raw" or "log" not in kwargs:
+        if (kwargs.get("layer") or "X") != base or "log" not in kwargs:
             continue
         at = float(run.get("finished_at") or 0)
         if best is None or at > best[0]:

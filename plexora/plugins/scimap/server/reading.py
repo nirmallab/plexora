@@ -166,7 +166,8 @@ def check(family=None) -> list[str]:
         offered = {v.id for v in views.CATALOGUE.get(fam, ())}
         if data.get("family") != fam:
             problems.append(f"{fam}: family is {data.get('family')!r}")
-        if not isinstance(data.get("line"), str) or not data["line"].startswith("Could mean"):
+        # `line: null`, written out: a family whose results are too unlike each other for one reading.
+        if not ("line" in data and data["line"] is None) and not str(data.get("line") or "").startswith("Could mean"):
             problems.append(f"{fam}: no 'Could mean' line")
         if not isinstance(data.get("look_next"), str) or not data["look_next"].strip():
             problems.append(f"{fam}: no look_next")
@@ -2585,6 +2586,25 @@ def _fold_change(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _function(tool_id, view_id, body, opts, entry, mode):
+    """A function step (functionstep.py): the first row of a table ranked by p, by its own columns, and whether
+    anything was tested between samples. No reading is written for a function, so none is made up."""
+    table = body.get("table") or {}
+    keys = [c.get("key") for c in table.get("columns") or []]
+    facts = []
+    rank = next((k for k in ("pval_adj", "p_adj") if k in keys), None)
+    if rank and table.get("rows"):
+        top = table["rows"][0]
+        name = [str(v) for c, v in zip(table["columns"], top) if not c.get("num") and v not in (None, "")][:2]
+        p = _finite(top[keys.index(rank)])
+        if name and p is not None:
+            facts.append(_fact(f"Smallest adjusted p-value: {_and(name)}, {'under 0.001' if p < 0.001 else f'{p:.2g}'}.",
+                               tip="The first row of the table."))
+    if not (body.get("contract") or {}).get("tested"):
+        facts.append(_fact("Describes these cells. Nothing is tested between samples."))
+    return _fit(facts, [], None)
+
+
 _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression, "embedding": _embedding,
              "graph": _graph, "normalized": _normalized, "composition": _composition, "compare": _compare,
              "quality": _quality, "interaction": _interaction, "distance": _distance,
@@ -2592,7 +2612,8 @@ _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression
              "association": _association, "survival": _survival, "proximity": _proximity,
              "polarization": _polarization,
              "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary,
-             "mixed_model": _mixed_model, "fold_change": _fold_change, "batch": _batch}
+             "mixed_model": _mixed_model, "fold_change": _fold_change, "batch": _batch,
+             "function": _function}
 _TOOLS = {"region_expression": _regions}
 
 

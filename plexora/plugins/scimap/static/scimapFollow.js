@@ -104,9 +104,15 @@ window.ScimapFollow = (function () {
             else if (cell.slide_note && cell.slide_note.attention) why = cell.slide_note.attention;
             if (!why) return;
             const tool = (tools || {})[cell.tool] || { name: cell.tool };
-            out.push({ id: cell.id, index: i + 1, name: tool.name, icon: tool.icon, why, tone });
+            out.push({ id: cell.id, index: i + 1, name: named(cell, tools), icon: tool.icon, why, tone });
         });
         return out;
+    }
+
+    /** What the page calls a step: its tool, or the SCIMAP Pro function it runs. */
+    function named(cell, tools) {
+        const fn = cell.function;
+        return fn && fn.key && fn.name ? fn.name : ((tools || {})[cell.tool] || { name: cell.tool }).name;
     }
 
     /** "Found so far": the final card's computed lines (the server's `workflow.found`), at most `max`. */
@@ -118,7 +124,7 @@ window.ScimapFollow = (function () {
             .map((s) => {
                 const at = by.get(s.cell);
                 return { text: s.text, cell: s.cell, index: at.index,
-                    name: ((tools || {})[at.cell.tool] || { name: at.cell.tool }).name };
+                    name: named(at.cell, tools) };
             });
     }
 
@@ -186,7 +192,9 @@ window.ScimapFollow = (function () {
                 text = v ? "On" : "Off";
             } else if (Array.isArray(v)) {
                 if (!v.length) return;
-                text = v.length <= 2 ? v.join(", ") : v.length + " chosen";
+                // Rules (Cell types) are read by their names.
+                const names = v.map((x) => (x && typeof x === "object" ? x.name || "" : x)).filter((x) => x !== "");
+                text = names.length <= 2 && names.length === v.length ? names.join(", ") : v.length + " chosen";
             } else if (v && typeof v === "object") {
                 // A map (Name groups' names): how many are filled in, never "[object Object]" (2026-12-11).
                 const set = Object.values(v).filter((x) => x !== null && x !== undefined && x !== "").length;
@@ -259,7 +267,7 @@ window.ScimapFollow = (function () {
             this.list.classList.toggle("is-dense", cells.length > 30);
             const kit = window.ScimapKit;
             cells.forEach((cell, i) => {
-                const name = ((tools || {})[cell.tool] || { name: cell.tool }).name;
+                const name = named(cell, tools);
                 const state = railState(cell);
                 const word = state === "done" ? "" : kit ? kit.stateWord(cell.state, cell) : "";
                 const num = String(i + 1).padStart(2, "0");

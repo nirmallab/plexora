@@ -1,0 +1,1147 @@
+"""A notebook's questions: what was asked, what was expected, and what the steps say about it.
+
+A question holds hypotheses, and a hypothesis can hold a **declared test**: the
+analysis that would show it, which row of its result is meant, and which way
+that row should go, written down before the analysis is run. Running it makes
+ordinary steps (`agentsteps.analyze`); the person and the assistant use the same
+three actions (`record`, `test`, `ledger`).
+
+What is stored is only what someone said, in the study's record (record.py). What the
+data says is worked out each time it is asked for, from the steps as they are
+now, by SCIMAP Pro's own verdict code (`scimappro.ai._harness.verdict`), so a
+rerun changes the answer and a removed step takes it away:
+
+    supported        the declared row goes the declared way, over samples, after
+                     correction for the hypotheses of the question tested with it
+    against          the same, the other way
+    unsettled        tested, and neither can be said
+    too_few          fewer than three samples or patients to a group
+    seen_first       the row was on the page before the test was declared: an
+                     observation, which cannot be its own test
+    outdated         the step it rests on is out of date
+    untested, running, failed, gone
+
+An open objection (`critique`) keeps a supported hypothesis from being called
+settled until somebody marks it addressed: the rule of SCIMAP Pro's own ledger.
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+import secrets
+import time
+
+from plexora.plugins.scimap.server import record as record_of
+from plexora.plugins.scimap.server.adapter import RunError
+
+MAX_TEXT, MAX_QUESTIONS, MAX_HYPOTHESES = 2000, 200, 12
+#: Said of a hypothesis that an idea led to: it was suggested by the data that then tests it.
+FROM_THESE_SAMPLES = ("This idea came from these same samples. They can explain it; only new samples would confirm it.")
+#: Ideas the map shows at most: the first ones of the Ideas page.
+MAP_IDEAS = 6
+ROLES = ("main", "rival")
+#: Ways a declared row can go: the sign of its effect.
+MORE, LESS = ("more", "higher", "closer_together"), ("less", "lower", "farther_apart")
+
+
+def _new(kind) -> str:
+    return f"{kind}_{secrets.token_hex(3)}"
+
+
+def _text(value, what) -> str:
+    text = " ".join(str(value or "").split())
+    if not text:
+        raise RunError("invalid_input", f"Write the {what} first.")
+    if len(text) > MAX_TEXT:
+        raise RunError("invalid_input", f"The {what} is longer than {MAX_TEXT:,} characters.")
+    return text
+
+
+def load(notebook_id) -> dict:
+    return record_of.load(notebook_id)
+
+
+def _change(notebook_id, fn):
+    """`fn(book)` applied to the stored questions; what it returns."""
+    return record_of.change(notebook_id, fn)
+
+
+def carried(notebook_id) -> dict | None:
+    """The questions as they travel with the notebook (a `.scimap` file, a copy), or None: without the
+    conversations they came from, which stay on this computer."""
+    book = load(notebook_id)
+    if not book["questions"]:
+        return None
+    out = copy.deepcopy(book)
+    for made in [*out["questions"], *out["hypotheses"].values(), *out["critiques"],
+                 *[h["test"] for h in out["hypotheses"].values() if h.get("test")]]:
+        if isinstance(made.get("by"), dict):
+            made["by"] = {"kind": made["by"].get("kind") or "person"}
+    for q in out["questions"]:
+        q.pop("turns", None)
+        if q.get("answer"):
+            q["answer"] = {k: q["answer"][k] for k in ("text", "steps", "at") if k in q["answer"]}
+    return out
+
+
+def put_carried(notebook_id, book) -> bool:
+    """Questions that came with a notebook, kept only when whole: a file from elsewhere is read, not trusted.
+    Their verdicts are not carried; they are judged again from the steps here."""
+    try:
+        questions, hypotheses, critiques = book["questions"], book["hypotheses"], book["critiques"]
+        for q in questions:
+            _text(q["text"], "question")
+            if any(hypotheses[h]["question"] != q["id"] for h in q["hypotheses"]):
+                return False
+            answer = q.get("answer")
+            if answer is not None and not (isinstance(answer["text"], str) and isinstance(answer["steps"], list)
+                                           and all(isinstance(s, str) for s in answer["steps"])):
+                return False
+        held = {h for q in questions for h in q["hypotheses"]}
+        for hid, h in hypotheses.items():
+            _text(h["text"], "hypothesis")
+            test, ran = h.get("test"), h.get("ran")
+            whole = (test is None or (isinstance(test["row"], list) and isinstance(test["params"], dict)
+                                      and isinstance(test["tool"], str) and test["expect"] and test["declared_at"] >= 0))
+            if hid != h["id"] or hid not in held or h["role"] not in ROLES or not whole \
+                    or not (ran is None or isinstance(ran, dict)):
+                return False
+        if len(questions) > MAX_QUESTIONS or any(c["hypothesis"] not in hypotheses or not c["text"] for c in critiques):
+            return False
+    except (KeyError, TypeError, AttributeError, RunError):
+        return False
+    record_of.put(notebook_id, {k: book[k] for k in record_of.empty()})
+    return True
+
+
+def _question(book, question_id) -> dict:
+    found = next((q for q in book["questions"] if q["id"] == question_id), None)
+    if found is None:
+        raise RunError("invalid_input", "That question is no longer in the notebook.")
+    return found
+
+
+def _hypothesis(book, hypothesis_id) -> dict:
+    found = book["hypotheses"].get(str(hypothesis_id))
+    if found is None:
+        raise RunError("invalid_input", "That hypothesis is no longer in the notebook.")
+    return found
+
+
+# -- a declared test -------------------------------------------------------------------------
+
+
+def _declared(notebook_id, given) -> dict | None:
+    """`given` checked: a tool that tests something, the row it is about and the way it should go."""
+    from plexora.plugins.scimap.server import agentsteps, registry
+
+    if not given:
+        return None
+    if not isinstance(given, dict):
+        raise RunError("invalid_input", "A test is {tool, params, between, row, expect}.")
+    tool = str(given.get("tool") or "")
+    params = given.get("params") if isinstance(given.get("params"), dict) else {}
+    agentsteps._checked(tool, params)  # noqa: SLF001
+    row = given.get("row")
+    row = [str(r) for r in (row if isinstance(row, (list, tuple)) else [row]) if str(r or "").strip()]
+    if not row:
+        raise RunError("invalid_input", "Name the row this is about: the cell type, the pair of cell types or the "
+                                        "marker.")
+    expect = str(given.get("expect") or "")
+    if expect not in (*MORE, *LESS):
+        raise RunError("invalid_input", f"The expectation is one of {', '.join((*MORE, *LESS))}.")
+    between = given.get("between") if isinstance(given.get("between"), dict) and given["between"].get("by") else None
+    if not between and not _tests_alone(tool):
+        said = registry.record(tool)["name"]
+        raise RunError("invalid_input", f"{said} describes the samples and tests nothing by itself: add `between`, "
+                                        "the groups to compare.")
+    if between and not (registry.record(tool).get("statistics") or {}).get("between_groups"):
+        raise RunError("invalid_input", f"The result of {registry.record(tool)['name']} is not compared between "
+                                        "groups.")
+    group = str(given.get("group") or "") or None
+    if between and not group:
+        raise RunError("invalid_input", "Name the group that should be higher or lower.")
+    only = given.get("only") if isinstance(given.get("only"), dict) and given["only"] else None
+    return {"tool": tool, "params": params, "between": between, **({"only": only} if only else {}),
+            "row": row[:3], "expect": expect, "group": group,
+            "why": " ".join(str(given.get("why") or "").split())[:300] or None}
+
+
+def _seen(notebook_id, declared, before=None) -> str | None:
+    """The step that already showed this row before the test was declared (`before`: when it was, if not now), or
+    None: the same comparison run again on the same samples would only repeat it."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    document = store.load(notebook_id)
+    made_by = {((notebooks._shown_run(c) or {}).get("effective") or {}).get("label"): c["tool"]  # noqa: SLF001
+               for c in document["cells"]}
+    for cell in document["cells"]:
+        run = notebooks._shown_run(cell) or {}  # noqa: SLF001
+        params = cell.get("params") or {}
+        if not run.get("run_id") or before and (run.get("started_at") or 0) >= before:
+            continue
+        if declared.get("between"):
+            if cell["tool"] not in _COMPARING or params.get("by") != declared["between"]["by"]:
+                continue
+            what = params.get("what")
+            source = made_by.get(params.get("result")) if what == "result" else what
+            if source != declared["tool"]:
+                continue
+        elif cell["tool"] != declared["tool"]:
+            continue
+        body = store.get_result(notebook_id, run["run_id"])
+        if body and find_row(tested_rows(cell["tool"], body), declared["row"]):
+            return cell["id"]
+    return None
+
+
+_COMPARING = ("compare", "association", "survival", "mixed_model")
+
+
+def _tests_alone(tool) -> bool:
+    """Whether the step's own result is a test over samples: the statistics steps, and interaction (against
+    chance, across images)."""
+    from plexora.plugins.scimap.server import tools
+
+    return tool in tools.STAT_TOOLS or tool == "interaction"
+
+
+def expectation(test) -> str | None:
+    """The declared test in words."""
+    from plexora.plugins.scimap.server import registry
+
+    if not test:
+        return None
+    row = test["row"]
+    pair = len(row) > 1
+    what = f"{row[0]} next to {row[1]}" if pair and test["tool"] == "interaction" else " and ".join(row)
+    if test.get("only"):
+        what += " in " + ", ".join(v for values in test["only"].values() for v in values)
+    way = {"more": "more", "less": "less", "higher": "higher", "lower": "lower", "closer_together": "closer together",
+           "farther_apart": "farther apart"}[test["expect"]]
+    if test.get("between"):
+        return f"{what}: {way} in {test['group']}, by {registry.record(test['tool'])['name'].lower()}, compared " \
+               f"between {test['between']['by']} groups"
+    return f"{what}: {way} than chance, by {registry.record(test['tool'])['name'].lower()}"
+
+
+# -- what people and the assistant say ---------------------------------------------------------
+
+
+def record(notebook_id, kind, *, text=None, question=None, hypothesis=None, role=None, test=None, note=None,
+           critique=None, by=None, at=None, supposed=False) -> dict:
+    """One thing said: a `question`, a `hypothesis` on one, a `test` declared for a hypothesis, a `critique` of it,
+    `addressed` (an objection dealt with), `edit`, `close`, `reopen`, `remove`. Returns the ids it made.
+
+    `at` with `supposed`: the hypothesis was read from a question asked then (asked.py), by its words alone."""
+    who = {k: v for k, v in (by or {"kind": "person"}).items() if k in ("kind", "conversation", "turn") and v}
+    before, at = at, at or time.time()
+    declared = _declared(notebook_id, test) if test else None
+    if declared:
+        declared["seen_in"] = _seen(notebook_id, declared, before)
+        if supposed:
+            declared["supposed"] = True
+
+    def hypothesis_of(book, q):
+        if len([h for h in q["hypotheses"]]) >= MAX_HYPOTHESES:
+            raise RunError("invalid_input", f"A question holds {MAX_HYPOTHESES} hypotheses at most.")
+        said = _text(text, "hypothesis")
+        same = next((h for h in q["hypotheses"] if book["hypotheses"][h]["text"].casefold() == said.casefold()), None)
+        if same:
+            return same
+        made = _new("h")
+        first = not any(book["hypotheses"][h]["role"] == "main" for h in q["hypotheses"])
+        book["hypotheses"][made] = {
+            "id": made, "question": q["id"], "text": said, "by": who, "at": at,
+            "role": role if role in ROLES else ("main" if first else "rival"),
+            "test": {**declared, "declared_at": at, "by": who} if declared else None, "ran": None}
+        q["hypotheses"].append(made)
+        return made
+
+    def work(book):
+        if kind == "question":
+            if len(book["questions"]) >= MAX_QUESTIONS:
+                raise RunError("invalid_input", "This notebook has too many questions; close or remove some.")
+            q = {"id": _new("q"), "text": _text(text, "question"), "by": who, "at": at, "state": "open",
+                 "hypotheses": []}
+            book["questions"].append(q)
+            return {"question": q["id"]}
+        if kind == "hypothesis":
+            if not question:
+                raise RunError("invalid_input", "A hypothesis belongs to a question: record the question first, then "
+                                                "pass its id as `question`.")
+            q = _question(book, question)
+            return {"question": q["id"], "hypothesis": hypothesis_of(book, q)}
+        if kind == "test":
+            h = _hypothesis(book, hypothesis)
+            if declared is None:
+                raise RunError("invalid_input", "Say which analysis would show it.")
+            if h.get("ran"):
+                h.setdefault("earlier", []).append({"test": h["test"], "ran": h["ran"]})
+            h.update(test={**declared, "declared_at": at, "by": who}, ran=None, error=None)
+            return {"question": h["question"], "hypothesis": h["id"]}
+        if kind == "critique":
+            h = _hypothesis(book, hypothesis)
+            c = {"id": _new("o"), "hypothesis": h["id"], "text": _text(text, "objection"), "by": who, "at": at,
+                 "state": "open"}
+            book["critiques"].append(c)
+            return {"question": h["question"], "hypothesis": h["id"], "critique": c["id"]}
+        if kind == "addressed":
+            c = next((c for c in book["critiques"] if c["id"] == critique), None)
+            if c is None:
+                raise RunError("invalid_input", "That objection is no longer in the notebook.")
+            c.update(state="addressed", addressed_by=who, addressed_at=at,
+                     note=" ".join(str(note or "").split())[:500] or None)
+            return {"hypothesis": c["hypothesis"], "critique": c["id"]}
+        if kind == "edit":
+            if hypothesis:
+                h = _hypothesis(book, hypothesis)
+                if h.get("ran") and text and " ".join(str(text).split()) != h["text"]:
+                    raise RunError("invalid_input", "This hypothesis was tested as it is worded. Add a new one "
+                                                    "instead.")
+                if text:
+                    h["text"] = _text(text, "hypothesis")
+                if role in ROLES:
+                    h["role"] = role
+                return {"question": h["question"], "hypothesis": h["id"]}
+            q = _question(book, question)
+            q["text"] = _text(text, "question")
+            return {"question": q["id"]}
+        if kind in ("close", "reopen"):
+            q = _question(book, question)
+            q.update(state="closed" if kind == "close" else "open", note=" ".join(str(note or "").split())[:500])
+            return {"question": q["id"]}
+        if kind == "remove":
+            if hypothesis:
+                h = _hypothesis(book, hypothesis)
+                gone = {h["id"]}
+                _question(book, h["question"])["hypotheses"].remove(h["id"])
+            else:
+                q = _question(book, question)
+                gone = set(q["hypotheses"])
+                book["questions"].remove(q)
+            for one in gone:
+                book["hypotheses"].pop(one, None)
+            book["critiques"] = [c for c in book["critiques"] if c["hypothesis"] not in gone]
+            return {"removed": sorted(gone)}
+        raise RunError("invalid_input", f"There is no action called {kind}.")
+
+    return _change(notebook_id, work)
+
+
+def test(notebook_id, hypothesis_id, *, by=None, after=None, on_step=None, wait=None) -> dict:
+    """Run a hypothesis's declared test: its steps are added (or run again), and the verdict read from them."""
+    from plexora.plugins.scimap.server import agentsteps, store
+
+    held = _hypothesis(load(notebook_id), hypothesis_id)
+    declared = held.get("test")
+    if not declared:
+        raise RunError("invalid_input", "Say first which analysis would show it.")
+    cells = {c["id"] for c in store.load(notebook_id)["cells"]}
+    last = held.get("ran") or {}
+    again = last.get("cell") if last.get("cell") in cells else None
+    if not again:
+        again, same = None, _same(notebook_id, declared)
+        if same:  # the question's other hypotheses share the step: one run, one family
+            _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(ran=same, error=None))
+            return verdict_of(notebook_id, hypothesis_id)
+    made = []
+
+    def heard(cell_id, stage):
+        if stage in ("started", "reused"):
+            made.append(cell_id)
+            ran(notebook_id, [hypothesis_id], made, declared["params"])
+        if on_step:
+            on_step(cell_id, stage)
+
+    options = {"wait": wait} if wait else {}
+    said = agentsteps.analyze(notebook_id, None if again else declared["tool"], declared["params"] or None,
+                              cell_id=again, after=None if again else after, between=declared.get("between"),
+                              only=None if again else declared.get("only"),
+                              confirm=True, by=by, on_step=heard, **options)
+    ended(notebook_id, hypothesis_id, said)
+    return {**verdict_of(notebook_id, hypothesis_id), "cell_id": said.get("cell_id"), "status_of_step": said["status"]}
+
+
+def ran(notebook_id, hypothesis_ids, cells, params) -> None:
+    """The steps that test these hypotheses: the analysis first, the one their verdict is read from last."""
+    def work(book):
+        for one in hypothesis_ids:
+            held = book["hypotheses"].get(one)
+            if held is not None:
+                held.update(error=None, short=False, ran={"cell": cells[0], "answer": cells[-1], "at": time.time(),
+                                                          "params": dict(params or {})})
+
+    _change(notebook_id, work)
+
+
+def ended(notebook_id, hypothesis_id, said) -> None:
+    """How the analysis that tests a hypothesis ended (`agentsteps.analyze`), where that was not with a result."""
+    over = said if said.get("status") != "done" else (said.get("comparison") or {})
+    if over.get("status") == "not_tested":
+        # Too few samples and nothing to show in the test's place: no step answers it.
+        _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(
+            error=over["not_tested"], short=True, ran=None))
+    elif over.get("status") not in ("done", None):
+        failed(notebook_id, hypothesis_id, over.get("error") or over.get("question") or "The step did not finish.")
+
+
+def in_turn(notebook_id, question_id, turn) -> None:
+    """A question a conversation's turn was about: `[conversation, turn]`."""
+    def work(book):
+        q = _question(book, question_id)
+        if turn not in q.setdefault("turns", []):
+            q["turns"].append(list(turn))
+
+    _change(notebook_id, work)
+
+
+def answered(notebook_id, question_id, answer) -> None:
+    """What the conversation answered to a question: `{text, steps, conversation, turn, at}`, the latest one."""
+    _change(notebook_id, lambda book: _question(book, question_id).update(answer=dict(answer)))
+
+
+def failed(notebook_id, hypothesis_id, why) -> None:
+    """A test that could not run says so on its hypothesis."""
+    def work(book):
+        held = book["hypotheses"].get(hypothesis_id)
+        if held is not None:
+            held["error"] = " ".join(str(why).split())[:500]
+
+    _change(notebook_id, work)
+
+
+def _same(notebook_id, declared) -> dict | None:
+    """The run of another hypothesis declared with the same analysis, when both were declared before it ran."""
+    for other in load(notebook_id)["hypotheses"].values():
+        held, ran = other.get("test") or {}, other.get("ran")
+        if ran and not other.get("error") and all(held.get(k) == declared.get(k) for k in ("tool", "params", "between",
+                                                                                                      "only")):
+            state = _answer(notebook_id, ran.get("answer"))
+            if state and (state["started_at"] or 0) >= declared["declared_at"]:
+                return dict(ran)
+    return None
+
+
+# -- what the data says ----------------------------------------------------------------------
+
+
+def _answer(notebook_id, cell_id, cells=None) -> dict | None:
+    """The step a verdict is read from: its state, its shown run and that run's result; None when it is gone."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    cell = next((c for c in store.load(notebook_id)["cells"] if c["id"] == cell_id), None)
+    if cell is None:
+        return None
+    run = notebooks._shown_run(cell) or {}  # noqa: SLF001
+    body = None
+    if run.get("run_id"):
+        try:
+            body = store.get_result(notebook_id, run["run_id"]) or notebooks.summary(notebook_id, cell_id)
+        except Exception:  # noqa: BLE001 -- a result that cannot be read is no verdict
+            body = None
+    now = (cells or {}).get(cell_id) or {}
+    return {"cell": cell, "body": body, "effective": run.get("effective"), "started_at": run.get("started_at"),
+            "state": now.get("state") or (cell.get("run") or {}).get("status") or "idle",
+            "why": (now.get("stale") or {}).get("reason")}
+
+
+def tested_rows(tool, body) -> list:
+    """A tested result's rows in one form: `{label, effect, lo, hi, p, q, n, of}`, the effect signed so that zero is
+    no difference and more is more in `of` (a group, or "chance")."""
+    contract = body.get("contract") or {}
+    n = contract.get("n") or (body.get("unit") or {}).get("n")
+    smallest = min(contract.get("per_group") or [n or 0])
+    if tool == "interaction":
+        across = contract.get("across_images") or {}
+        return [{"label": f"{r['from']} next to {r['to']}", "names": [r["from"], r["to"]], "effect": r["log_ratio"],
+                 "p": r.get("p"), "q": r.get("p_adjusted"), "n": r.get("n_replicates") or across.get("n"),
+                 "smallest": across.get("n"), "of": "chance", "unit": "image", "scale": "log2",
+                 "agree": [r.get("above"), r.get("n_images")]} for r in body.get("pairs") or []
+                if r.get("log_ratio") is not None]
+    table = body.get("table") or {}
+    at = {c["key"]: i for i, c in enumerate(table.get("columns") or [])}
+    groups = contract.get("groups") or []
+    unit = (body.get("unit") or {}).get("unit") or contract.get("unit") or "sample"
+    out = []
+    for r in table.get("rows") or []:
+        def value(key, r=r):
+            v = r[at[key]] if key in at else None
+            return float(v) if isinstance(v, (int, float)) else None
+
+        row = {"label": str(r[0]), "p": value("p"), "q": value("padj"), "n": n, "smallest": smallest, "unit": unit}
+        # The group a row is about is the row's own: with three groups it differs from row to row.
+        of = str(r[at["group"]]) if "group" in at and r[at["group"]] else next(
+            (g for g in groups if g != contract.get("reference")), None)
+        if value("effect") is not None:
+            row.update(effect=value("effect"), lo=value("lo"), hi=value("hi"), of=of, against=contract.get("reference"),
+                       groups=len(groups), scale="log2" if "log2" in str(contract.get("effect") or "").lower()
+                       or (body.get("spatial") or {}).get("logged") else "difference")
+        elif value("points"):
+            # No ratio where a type is all but absent from a group: the clearest difference there is.
+            row.update(effect=value("points"), lo=None, hi=None, of=of, against=contract.get("reference"),
+                       groups=len(groups), scale="points")
+        elif value("auc") is not None:
+            lo, hi = value("lo"), value("hi")
+            row.update(effect=value("auc") - .5, lo=None if lo is None else lo - .5, hi=None if hi is None else hi - .5,
+                       of=contract.get("responder"), against=contract.get("non_responder"), scale="separation")
+        elif value("hr"):
+            import math
+
+            lo, hi = value("lo"), value("hi")
+            row.update(effect=math.log2(value("hr")), lo=math.log2(lo) if lo else None, hi=math.log2(hi) if hi else None,
+                       of="risk", scale="log2", smallest=contract.get("events") or n)
+        else:
+            continue
+        out.append(row)
+    return out
+
+
+def find_row(rows, names) -> dict | None:
+    """The row about `names`: every one is in its label, in order where it can be, with the least left over."""
+    best = None
+    for row in rows:
+        left, order, ok = row["label"], [], True
+        for name in sorted(names, key=len, reverse=True):
+            i = left.casefold().find(name.casefold())
+            if i < 0:
+                ok = False
+                break
+            order.append((name, i))
+            left = left[:i] + "\0" * len(name) + left[i + len(name):]
+        if not ok:
+            continue
+        rest = len(re.sub(r"\0", "", left))
+        places = dict(order)
+        turned = len(names) > 1 and places.get(names[0], 0) > places.get(names[1], 0)
+        score = (rest, turned)
+        if best is None or score < best[0]:
+            best = (score, row)
+    return best[1] if best else None
+
+
+def _verdicts(notebook_id, book, cells) -> dict:
+    """Every hypothesis's verdict, with the correction of each question's family."""
+    from scimappro.ai._harness import verdict as rules
+
+    out, families = {}, {}
+    for h in book["hypotheses"].values():
+        said = out[h["id"]] = {"status": "untested"}
+        declared, ran = h.get("test"), h.get("ran")
+        if h.get("error") and not ran:
+            said.update(status="failed", why=h["error"])
+            if h.get("short"):
+                said.update(status="too_few", described=h["error"])
+        if not declared or not ran:
+            continue
+        found = _answer(notebook_id, ran.get("answer"), cells)
+        if found is None:
+            said.update(status="gone")
+            continue
+        said["cell"] = ran.get("answer")
+        said["cells"] = [c for c in dict.fromkeys([ran.get("cell"), ran.get("answer")]) if c]
+        if h.get("error"):
+            said.update(status="failed", why=h["error"])
+            continue
+        if found["state"] in ("queued", "running"):
+            said.update(status="running")
+            continue
+        if not found["body"]:
+            said.update(status="failed", why="The step has no result.")
+            continue
+        if found["body"].get("described"):
+            said.update(status="outdated" if found["state"] == "outdated" else "too_few",
+                        why=found["why"], described=_described(found, declared["row"]))
+            continue
+        rows = tested_rows(found["cell"]["tool"], found["body"])
+        row = find_row(rows, declared["row"])
+        if row is not None and len(rows) > 1:
+            row = {**row, "rows": len(rows)}
+        if row is None:
+            said.update(status="failed", why=f"The result has no row for {' and '.join(declared['row'])}.")
+            continue
+        sign = 1 if declared["expect"] in MORE else -1
+        if declared["expect"] in ("closer_together", "farther_apart"):
+            sign = -sign  # a distance: closer is less of it
+        if declared.get("group") and row.get("of") and declared["group"] != row["of"]:
+            sign = -sign
+        said.update(row=row, sign=sign, state=found["state"], why=found["why"], tool=found["cell"]["tool"],
+                    seen=bool(declared.get("seen_in") or found["started_at"] and found["started_at"] < declared["declared_at"]),
+                    changed=_changed(found, h, notebook_id))
+        families.setdefault((h["question"]), {})[h["id"]] = row.get("p")
+    for held in families.values():
+        adjusted = rules.familyAdjust(held)
+        for hid in held:
+            # Read from the person's question once the whole table was made, not declared before it: the careful count
+            # is every row of that table.
+            if (book["hypotheses"][hid].get("test") or {}).get("supposed") and out[hid]["row"].get("q") is not None:
+                adjusted[hid], out[hid]["whole"] = out[hid]["row"]["q"], out[hid]["row"].get("rows")
+            said, row = out[hid], out[hid]["row"]
+            judged = rules.judge({"unit": row["unit"], "mode": "test"}, book["hypotheses"][hid]["test"]["row"],
+                                 "enriched" if said["sign"] > 0 else "depleted", family_size=len(held),
+                                 q_family=adjusted.get(hid),
+                                 cohort={"n": row.get("smallest") or row.get("n") or 0, "effect": row["effect"],
+                                         "p": row.get("p"), "q_table": row.get("q"), "ci_low": row.get("lo"),
+                                         "ci_high": row.get("hi"), "test": ""})
+            status = {"supported": "supported", "contradicted": "against", "insufficient replicates": "too_few",
+                      "not tested": "unsettled"}.get(judged["status"], "unsettled")
+            if status in ("supported", "against"):
+                test = book["hypotheses"][hid]["test"]
+                said["short"] = _lined_up(notebook_id, test) or _short_of(row, _patients(notebook_id, test, row))
+                status = {None: status, "groups": "unsettled", "images": "unsettled", "design": "unsettled",
+                          "patients": "too_few"}[(said["short"] or [None])[0]]
+            if said["seen"]:
+                status = "seen_first"
+            if said["state"] == "outdated":
+                status = "outdated"
+            said.update(status=status, q=adjusted.get(hid), family=len(held))
+    return out
+
+
+def _described(found, names) -> str:
+    """What the groups look like where there were too few samples to test them, in one sentence."""
+    from statistics import median
+
+    body = found["body"]
+    groups, kinds = body.get("image_groups") or {}, body.get("categories") or []
+    shown = (found.get("effective") or {}).get("display") or {}
+    said = []
+    for name in names:
+        if name not in kinds:
+            continue
+        k = kinds.index(name)
+        per = {g: [body["pcts"][i][k] for i, image in enumerate(body["images"]) if groups.get(image) == g]
+               for g in sorted(set(groups.values()))}
+        said.append(f"{name}: " + ", ".join(f"{median(v):.2g}% in {g}" for g, v in per.items() if v)
+                    + " (median image).")
+    unit = shown.get("unit") or "image"
+    return " ".join([*said, f"Described only: a test needs 3 {unit}s per group."])
+
+
+def _patients(notebook_id, declared, row) -> dict | None:
+    """`{group: patients}` when a test between groups counted images though the data say which patient each came
+    from, several to a patient; else None."""
+    from plexora.plugins.scimap.server import store, tools
+
+    by = (declared.get("between") or {}).get("by")
+    if not by or row.get("unit") != "image" or not row.get("against"):
+        return None
+    held = [r for r in tools._sample_rows(store.load(notebook_id)).values() if r and r.get(by)]  # noqa: SLF001
+    unit = next((c for c in (held[0] if held else ()) if c != by and tools._UNIT_NAME.search(str(c))  # noqa: SLF001
+                 and 0 < len({r.get(c) for r in held}) < len(held)), None)
+    if unit is None:
+        return None
+    out: dict = {}
+    for r in held:
+        out.setdefault(str(r[by]), set()).add(str(r.get(unit)))
+    return {g: len(v) for g, v in out.items()}
+
+
+def _lined_up(notebook_id, declared) -> list | None:
+    """Why a difference between these groups settles nothing: each group is its own batch (or slide, or day)."""
+    from plexora.plugins.scimap.server import designcheck
+
+    by = (declared.get("between") or {}).get("by")
+    try:
+        found = next((w for w in designcheck.of(notebook_id) if w["id"] == "lined_up" and w["level"] == "high"
+                      and by in w["columns"]), None) if by else None
+    except Exception:  # noqa: BLE001 -- judged without it
+        return None
+    return ["design", found["text"]] if found else None
+
+
+def _short_of(row, patients) -> list | None:
+    """Why a small p does not settle a hypothesis about one group: `[kind, sentence]`, or None."""
+    if patients and min(patients.values()) < 3:
+        fewest = min(patients, key=patients.get)
+        n = patients[fewest]
+        return ["patients", f"The images of {fewest} come from {n} patient{'s' if n != 1 else ''}, so this cannot "
+                            "be told from a difference between patients."]
+    if patients:
+        return ["images", "Images of one patient were counted as separate samples. Test it with the patient as the "
+                          "sample."]
+    if (row.get("groups") or 0) > 2:
+        return ["groups", f"The p-value is across all {row['groups']} groups: it says that some group differs, not "
+                          "which."]
+    return None
+
+
+def _changed(found, h, notebook_id) -> bool:
+    """Whether the tested step's settings are no longer the ones declared: the person changed it afterwards."""
+    from plexora.plugins.scimap.server import store
+
+    cell = next((c for c in store.load(notebook_id)["cells"] if c["id"] == (h["ran"] or {}).get("cell")), None)
+    if cell is None:
+        return False
+    now = cell.get("params") or {}
+    return any(k in now and str(now[k]) != str(v) for k, v in (h["test"]["params"] or {}).items())
+
+
+def _said(h, v) -> str:
+    """One sentence on what the data says about a hypothesis, with its numbers and what was counted."""
+    status, row = v["status"], v.get("row")
+    if status == "untested":
+        return "No test declared yet." if not h.get("test") else "Declared, not run yet."
+    if status == "gone":
+        return "The step that tested it was removed."
+    if status == "running":
+        return "Its step is running."
+    if status == "failed":
+        return str(v.get("why") or "Its step did not run.")
+    if v.get("described"):
+        return v["described"] + (f" {v.get('why') or 'Something it reads has changed.'} Run it again."
+                                 if status == "outdated" else "")
+    n = f"{row['n']} {row['unit']}{'s' if row['n'] != 1 else ''}" if row.get("n") else "the samples"
+    size = _size(row)
+    p = f"p {_p(v.get('q'))}" if v.get("q") is not None else "no p-value"
+    if v.get("whole"):
+        p = f"adjusted {p} over the {v['whole']} {'pairs' if len(h['test']['row']) > 1 else 'rows'} compared"
+    elif v.get("family", 1) > 1:
+        p += f" for the {v['family']} tested together"
+    line = f"{row['label']}: {size}, across {n}, {p}."
+    if row.get("agree") and row["agree"][0] is not None:
+        line = f"{row['label']}: {size}, above it in {row['agree'][0]} of {row['agree'][1]} images, {p}."
+    if status == "seen_first":
+        line += " It was seen before the test was declared, so this is an observation; other samples can test it."
+    elif v.get("short") and status != "outdated":
+        line += " " + v["short"][1]
+    elif status == "too_few":
+        line += " Fewer than three samples to a group cannot settle it."
+    elif status == "outdated":
+        line += f" {v.get('why') or 'Something it reads has changed.'} Run it again."
+    if v.get("changed"):
+        line += " The step's settings are no longer the ones declared."
+    return line
+
+
+def _size(row) -> str:
+    effect, of = row["effect"], row.get("of")
+    if row.get("scale") == "log2":
+        times = 2 ** effect
+        if of == "chance":
+            return f"{times:.2g}x chance"
+        if of == "risk":
+            return f"{times:.2g}x the risk"
+        return f"{times:.2g}x in {of} against {row.get('against')}"
+    if row.get("scale") == "points":
+        return f"{abs(effect):.2g} percentage points {'more' if effect > 0 else 'less'} in {of} than in {row.get('against')}"
+    if row.get("scale") == "separation":
+        return f"higher in {of if effect > 0 else row.get('against')} (separation {abs(effect) * 2:.2f} of 1)"
+    return f"{effect:+.2g} in {of} against {row.get('against')}"
+
+
+def _p(value) -> str:
+    return "below 0.001" if value < .001 else f"{value:.2g}"
+
+
+def ledger(notebook_id, shown=None) -> dict:
+    """Every question with its hypotheses, their verdicts, objections and what could be done next.
+    `shown`: the notebook's view, when the caller has it."""
+    from plexora.plugins.scimap.server import agentsteps, notebooks, words
+
+    book = load(notebook_id)
+    if not book["questions"]:
+        return {"questions": [], "counts": {"all": 0, "answered": 0, "open": 0, "outdated": 0}, "free": []}
+    shown = shown or notebooks.view(notebook_id)
+    cells = {c["id"]: c for c in shown["notebook"]["cells"]}
+    numbers = {cid: i for i, cid in enumerate(cells, 1)}
+    try:
+        verdicts = _verdicts(notebook_id, book, cells)
+        why = None
+    except ImportError:
+        verdicts, why = {h: {"status": "untested"} for h in book["hypotheses"]}, "Update SCIMAP Pro to test hypotheses."
+    try:
+        from plexora.plugins.scimap.server import ideas
+
+        read_off = ideas.from_data(notebook_id)
+    except Exception:  # noqa: BLE001 -- the ledger stands without the ideas
+        read_off = []
+    kept = record_of.marks(notebook_id)
+    out = []
+    for q in book["questions"]:
+        rows = []
+        for hid in q["hypotheses"]:
+            h, v = book["hypotheses"][hid], verdicts[hid]
+            h_from_idea = any(" ".join(h["text"].casefold().split()) == " ".join(t.casefold().split()) for t in read_off)
+            objections = [{k: c.get(k) for k in ("id", "text", "state", "note", "by")} for c in book["critiques"]
+                          if c["hypothesis"] == hid]
+            open_ones = [c for c in objections if c["state"] == "open"]
+            row, leans, mark = v.get("row") or {}, _leans(v), kept.get(hid) or {}
+            word = words.of(v, mark.get("assessment"), held=bool(open_ones), trend=leans)
+            # Set aside by a person, or held as it was read when they froze it: the steps do not move it.
+            if mark.get("rejected"):
+                word = "rejected"
+            elif mark.get("frozen") and mark.get("words"):
+                word = mark["words"][-1]["shown"]
+            rows.append({
+                "id": hid, "text": h["text"], "role": h["role"], "by": h.get("by"), "status": v["status"],
+                **words.badge(word), "reason": words.why(word, v, mark.get("assessment"), held=bool(open_ones)),
+                "pinned": bool(mark.get("pinned")), "frozen": bool(mark.get("frozen")),
+                "held": bool(open_ones and v["status"] == "supported"), "trend": bool(leans), "said": _said(h, v),
+                "test": h.get("test"), "expects": expectation(h.get("test")), "objections": objections,
+                "earlier": len(h.get("earlier") or ()),
+                "steps": [{"cell_id": c, "number": numbers.get(c), "name": agentsteps.step_name(cells[c])}
+                          for c in v.get("cells") or [] if c in cells],
+                "effect": {k: row.get(k) for k in ("effect", "lo", "hi", "scale", "of", "against", "unit", "n")}
+                if row else None,
+                "limits": _limits(v) + ([FROM_THESE_SAMPLES] if h_from_idea else []), "from_idea": h_from_idea,
+                "sign": v.get("sign")})
+        answer = q.get("answer")
+        if answer:
+            answer = {**{k: answer.get(k) for k in ("text", "conversation", "turn")}, "steps": [
+                {"cell_id": c, "number": numbers[c], "name": agentsteps.step_name(cells[c]),
+                 "outdated": cells[c]["state"] == "outdated"} for c in answer["steps"] if c in cells]}
+            answer["untested"] = any(_described_only(notebook_id, cells[s["cell_id"]]) for s in answer["steps"])
+        out.append({**{k: q.get(k) for k in ("id", "text", "by", "at", "state", "note")}, "hypotheses": rows,
+                    "answer": answer, "status": _state(q, rows, answer), "trend": _trend(rows),
+                    "badge": _badge(q, rows, answer),
+                    "few": bool(not rows and answer and answer["untested"]), "next": _next(rows, answer)})
+    counts = {"all": len(out), **{k: sum(q["status"] == k for q in out) for k in ("answered", "open", "outdated")}}
+    return {"questions": out, "counts": counts, "why": why}
+
+
+def _leans(v) -> int:
+    """1 or -1 when too few images to test all go one way, for the hypothesis or against it; else 0."""
+    from plexora.plugins.scimap.server.agentsteps import FEW_SAMPLES
+
+    row = v.get("row") or {}
+    above, of = row.get("agree") or (None, None)
+    if v["status"] != "unsettled" or not of or not 3 <= of < FEW_SAMPLES or above not in (0, of):
+        return 0
+    return 1 if row["effect"] * v["sign"] > 0 else -1
+
+
+def _badge(q, rows, answer) -> dict | None:
+    """The question's word: its hypotheses', "Not tested" while nothing answered it, none for one answered by a
+    description (the answer says which step it was read from)."""
+    from plexora.plugins.scimap.server import words
+
+    if rows:
+        return words.badge(words.question(rows))
+    if answer and any(s["outdated"] for s in answer["steps"]):
+        return words.badge("outdated")
+    return None if answer or q.get("state") == "closed" else words.badge("untested")
+
+
+def _described_only(notebook_id, cell) -> bool:
+    """Whether a step set groups side by side without testing them, for too few samples."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    run = notebooks._shown_run(cell) or {}  # noqa: SLF001
+    return cell["tool"] in _COMPARING and bool((store.get_result(notebook_id, run.get("run_id") or "") or {}).get("described"))
+
+
+def _trend(rows) -> bool:
+    """Whether the best that can be said of a question's main hypotheses is a trend."""
+    main = [r for r in rows if r["role"] == "main"] or rows
+    return bool(main) and all(r["trend"] for r in main)
+
+
+def _limits(v) -> list:
+    row = v.get("row")
+    if not row or v["status"] in ("running", "failed", "gone"):
+        return []
+    out = [f"It counts {row.get('n')} {row['unit']}{'s' if row.get('n') != 1 else ''}, not cells."]
+    if v.get("tool") == "interaction":
+        out.append("Being neighbors does not show that cells signal to each other; tissue compartments bring some "
+                   "cell types together too.")
+    elif row.get("against"):
+        out.append("A difference between groups does not say what caused it: whatever else differs between them "
+                   "is in it too.")
+    if v.get("family", 1) > 1:
+        out.append(f"Corrected for the {v['family']} hypotheses of this question that were tested.")
+    return out
+
+
+def _state(q, rows, answer=None) -> str:
+    if any(r["status"] == "outdated" for r in rows) or answer and any(s["outdated"] for s in answer["steps"]):
+        return "outdated"
+    if q.get("state") == "closed":
+        return "answered"
+    if not rows and answer and answer["steps"] and not answer["untested"]:
+        return "answered"  # asked for a description, not for a test
+    main = [r for r in rows if r["role"] == "main"] or rows
+    settled = [r for r in main if r["status"] in ("supported", "against") and not r["held"]]
+    waiting = [r for r in rows if r["status"] in ("untested", "running", "failed", "gone")]
+    return "answered" if settled and not waiting else "open"
+
+
+def _next(rows, answer=None) -> dict | None:
+    """The one thing worth doing next on a question: the page's button and the assistant's hint."""
+    for r in rows:
+        if r["status"] == "outdated":
+            return {"do": "test", "hypothesis": r["id"], "label": "Test again",
+                    "why": "Something its result was made from has changed."}
+    for r in rows:
+        if r["status"] == "untested" and r["test"]:
+            return {"do": "test", "hypothesis": r["id"], "label": "Test this",
+                    "why": "Its test was chosen and has not been run."}
+    for r in rows:
+        if r["status"] == "untested":
+            return {"do": "declare", "hypothesis": r["id"], "label": "Choose a test",
+                    "why": "A test chosen before its result is seen can count for or against it."}
+    if not rows and not answer:
+        return {"do": "hypothesis", "label": "Add a hypothesis",
+                "why": "What you expect to see decides which analysis can answer it."}
+    if len(rows) == 1 and rows[0]["status"] == "supported":
+        return {"do": "hypothesis", "label": "Add a rival",
+                "why": "A result is worth more once something else that would give it is ruled out."}
+    return None
+
+
+# -- the map ---------------------------------------------------------------------------------
+
+
+def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dict:
+    """The map: questions, their hypotheses, what the steps found and what to try next, as nodes and lines in four
+    columns. A notebook with no question still has a map: its findings and the ideas they lead to.
+    `found`: story.highlights; `thinking`: ideas.state."""
+    from plexora.plugins.scimap.server import agentsteps, notebooks
+
+    shown = shown or notebooks.view(notebook_id)
+    book = asked or ledger(notebook_id, shown)
+    if found is None:
+        from plexora.plugins.scimap.server import story
+
+        found = story.highlights(notebook_id, shown, findings(notebook_id, shown, book))
+    nodes, edges, used = [], [], []
+    for q in book["questions"]:
+        nodes.append({"id": q["id"], "column": "question", "text": q["text"], "status": q["status"],
+                      "badge": q["badge"]})
+        tested = {s["cell_id"] for h in q["hypotheses"] for s in h["steps"]}
+        for step in (q["answer"] or {}).get("steps") or ():
+            if step["cell_id"] not in tested:
+                used.append(step["cell_id"])
+                edges.append({"from": q["id"], "to": step["cell_id"], "kind": "about"})
+        for h in q["hypotheses"]:
+            nodes.append({"id": h["id"], "column": "hypothesis", "text": h["text"], "status": h["status"],
+                          "word": h["word"], "tone": h["tone"]})
+            edges.append({"from": q["id"], "to": h["id"], "kind": "holds"})
+            kind = {"supported": "supports", "against": "against"}.get(h["status"], "about")
+            for step in h["steps"][-1:]:
+                used.append(step["cell_id"])
+                edges.append({"from": h["id"], "to": step["cell_id"], "kind": kind})
+            for c in h["objections"]:
+                if c["state"] == "open":
+                    nodes.append({"id": c["id"], "column": "idea", "text": c["text"], "status": "open"})
+                    edges.append({"from": h["id"], "to": c["id"], "kind": "open"})
+            if h["status"] == "untested":
+                nodes.append({"id": f"{h['id']}_t", "column": "idea", "status": "untested",
+                              "text": h["expects"] or "No test chosen yet"})
+                edges.append({"from": h["id"], "to": f"{h['id']}_t", "kind": "open"})
+    reads = {c["id"]: [] for c in shown["notebook"]["cells"]}
+    prepared = {c["id"] for c in shown["notebook"]["cells"] if c["tool"] == "prepare"}
+    for source, said in (shown.get("dependents") or {}).items():
+        for reader in said.get("direct") or ():
+            if reader in reads and source not in prepared:
+                reads[reader].append(source)
+    kept = set(used)
+    for cid in list(kept):  # the step a tested one was made from: what the claim rests on
+        kept.update(reads.get(cid, ()))
+    said = {}
+    for h in found:
+        said.setdefault(h["cell_id"], []).append(h)
+    kept.update(said)
+    for i, c in enumerate(shown["notebook"]["cells"], 1):
+        if c["id"] in kept:
+            first = (said.get(c["id"]) or [None])[0]
+            nodes.append({"id": c["id"], "column": "finding", "number": i, "name": agentsteps.step_name(c),
+                          "text": first["title"] if first else f"{i}. {agentsteps.step_name(c)}",
+                          "status": c["state"], "strength": first["strength"] if first else None,
+                          "clear": first.get("clear", True) if first else True,
+                          "more": max(0, len(said.get(c["id"]) or ()) - 1),
+                          "said": first["detail"] if first else agentsteps._said(notebook_id, c)})  # noqa: SLF001
+            edges += [{"from": u, "to": c["id"], "kind": "made_from"} for u in reads[c["id"]] if u in kept]
+    shown_ideas = 0
+    for idea in (thinking or {}).get("ideas") or []:
+        if idea["tested"]:
+            continue  # a hypothesis by now: it stands under its question
+        if idea["step"]:
+            # Taken up: the finding it came from leads, through the idea, to the step it started.
+            then = idea["step"]["cell_id"]
+            came = [b["cell_id"] for b in idea["basis"] if b["cell_id"] in kept and b["cell_id"] != then]
+            if then in kept and came:
+                nodes.append({"id": idea["id"], "column": "idea", "text": idea["text"], "status": "taken",
+                              "word": "Taken up"})
+                edges += [{"from": c, "to": idea["id"], "kind": "led"} for c in came]
+                edges.append({"from": idea["id"], "to": then, "kind": "led"})
+            continue
+        if shown_ideas >= MAP_IDEAS:
+            continue
+        shown_ideas += 1
+        nodes.append({"id": idea["id"], "column": "idea", "text": idea["text"], "status": "idea",
+                      "word": idea["kind_word"]})
+        edges += [{"from": b["cell_id"], "to": idea["id"], "kind": "open"} for b in idea["basis"] if b["cell_id"] in kept]
+    return {"nodes": nodes, "edges": edges, "layers": _layers(nodes, edges)}
+
+
+#: The first layer a kind of node can stand in: the map reads left to right.
+_FIRST = {"question": 0, "hypothesis": 1, "finding": 2, "idea": 3}
+
+
+def _layers(nodes, edges) -> dict:
+    """Each node's layer: its kind's own, or one past the furthest thing that leads to it. A finding that an idea
+    led to stands to the right of the finding the idea came from, so a line of thought runs one way across the map.
+    Edges that would close a loop are left out of the count: none should exist (pinned by test), and a map must
+    still be drawn if one does."""
+    kind = {n["id"]: n["column"] for n in nodes}
+    layer = {n["id"]: _FIRST[n["column"]] for n in nodes}
+    # A step made from another reads it, and stands with it, not after it: only thought moves the map on.
+    forward = [(e["from"], e["to"]) for e in edges if e["kind"] != "made_from" and e["from"] in kind and e["to"] in kind]
+    for _ in range(len(nodes)):
+        moved = False
+        for a, b in forward:
+            if layer[b] <= layer[a]:
+                layer[b] = layer[a] + 1
+                moved = True
+        if not moved:
+            break
+    return layer
+
+
+def loops(said) -> list:
+    """The nodes of a map that lead back to themselves: none, when thinking only leads on."""
+    after = {}
+    for e in said["edges"]:
+        if e["kind"] != "made_from":
+            after.setdefault(e["from"], set()).add(e["to"])
+    out = []
+    for start in after:
+        seen, todo = set(), list(after[start])
+        while todo:
+            at = todo.pop()
+            if at == start:
+                out.append(start)
+                break
+            if at not in seen:
+                seen.add(at)
+                todo += after.get(at, ())
+    return out
+
+
+# -- what was found ----------------------------------------------------------------------------
+
+
+def findings(notebook_id, shown=None, asked=None) -> list:
+    """What the notebook's finished steps found, whoever ran them: each step's own headline, how far it carries
+    (`tested` across enough samples, `trend` in too few, `described`), and the questions and hypotheses it is about."""
+    from plexora.plugins.scimap.server import agentsteps, headlines, notebooks, store
+    from plexora.plugins.scimap.server.asked import SETUP
+
+    shown = shown or notebooks.view(notebook_id)
+    asked = asked or ledger(notebook_id, shown)
+    about, claims = {}, {}
+    for q in asked["questions"]:
+        steps = {s["cell_id"] for s in (q["answer"] or {}).get("steps") or ()}
+        for h in q["hypotheses"]:
+            for s in h["steps"][-1:]:
+                steps.add(s["cell_id"])
+                claims.setdefault(s["cell_id"], []).append({k: h[k] for k in ("id", "text", "word", "tone")})
+        for s in steps:
+            about.setdefault(s, []).append({"id": q["id"], "text": q["text"]})
+    out = []
+    for number, cell in enumerate(shown["notebook"]["cells"], 1):
+        by = cell.get("by") or {}
+        run = notebooks._shown_run(cell) or {}  # noqa: SLF001
+        if cell["tool"] in SETUP or by.get("role") == "check" or cell["state"] not in ("done", "outdated") \
+                or not run.get("run_id"):
+            continue
+        body = store.get_result(notebook_id, run["run_id"]) or {}
+        head = body.get("headline")
+        head = head if isinstance(head, dict) else {"strong": headlines.text(head) or "", "rest": ""}
+        if not (head.get("strong") or head.get("rest")):
+            continue
+        unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
+        contract = body.get("contract") if isinstance(body.get("contract"), dict) else {}
+        few = bool(agentsteps._few(body))  # noqa: SLF001
+        tested = not few and not body.get("described") and bool(contract.get("tested") or _tests_alone(cell["tool"]))
+        n = unit.get("n") if unit.get("unit") != "cell" else unit.get("n_images")
+        name = str(unit.get("unit") if unit.get("unit") not in (None, "cell") else "image").replace("_", " ")
+        out.append({"cell_id": cell["id"], "number": number, "name": agentsteps.step_name(cell),
+                    "strong": head.get("strong") or "", "rest": head.get("rest") or "",
+                    "strength": "trend" if few else "tested" if tested else "described",
+                    # Tested, and nothing in it passed: a result, but not a finding to lead with.
+                    **({"clear": False, "groups": [str(g) for g in contract.get("groups") or ()][:2]}
+                       if tested and contract.get("passing") == 0 else {}),
+                    "over": f"{n} {name}{'' if n == 1 else 's'}" if n else None, "outdated": cell["state"] == "outdated",
+                    "by": by.get("kind") or "person", "questions": about.get(cell["id"], []),
+                    "hypotheses": claims.get(cell["id"], [])})
+    return out
+
+
+def verdict_of(notebook_id, hypothesis_id) -> dict:
+    """One hypothesis as the ledger says it now."""
+    for q in ledger(notebook_id)["questions"]:
+        for h in q["hypotheses"]:
+            if h["id"] == hypothesis_id:
+                return {"hypothesis": h["id"], "question": q["id"], "status": h["status"], "word": h["word"], "reason": h["reason"],
+                        "said": h["said"], "limits": h["limits"], "steps": h["steps"], "next": q["next"]}
+    raise RunError("invalid_input", "That hypothesis is no longer in the notebook.")
+
+
+def brief(notebook_id, shown=None) -> list:
+    """The questions in a few lines, for the notebook's outline."""
+    out = []
+    for q in ledger(notebook_id, shown)["questions"]:
+        said = "; ".join(f"[{h['id']}] {h['text']} ({h['role']}): {h['word'].lower()}. {h['said']}"
+                         for h in q["hypotheses"])
+        out.append(f"[{q['id']}] {q['text']} ({q['status']})" + (f" -- {said}" if said else ""))
+    return out
+
+
+# -- the forms a person declares a test with ----------------------------------------------------
+
+
+def forms(notebook_id, shown=None) -> dict:
+    """What the page's test form offers: the shapes of an expectation, with this notebook's cell types, markers and
+    groups to fill them. Anything else is declared by the assistant, or tested with an ordinary step."""
+    from plexora.plugins.scimap.server import notebooks
+
+    shown = shown or notebooks.view(notebook_id)
+    work = shown["working"]
+    roles = shown.get("roles") or {}
+    columns = {c["name"]: [str(v) for v in c.get("categories") or []] for c in work.get("columns") or []
+               if c.get("kind") == "category"}
+    images = work.get("image_column")
+    samples = [n for n in columns if roles.get(n) == "samples" and n != images]
+    groups = [{"name": n, "values": columns[n]} for n in samples if 2 <= len(columns[n]) <= 6]
+    patients = [n for n in samples if len(columns[n]) > 2 and n not in {g["name"] for g in groups}]
+    patients.sort(key=lambda n: not re.search(r"patient|donor|subject|case|animal|mouse", n, re.I))
+    typed = [{"name": n, "values": v[:120]} for n, v in columns.items()
+             if roles.get(n) in ("labels", "clusters", "neighborhoods") and len(v) >= 2]
+    typed.sort(key=lambda c: roles.get(c["name"]) != "labels")
+    shapes = []
+    if typed:
+        shapes.append({"id": "neighbors", "name": "Two cell types are neighbors", "tool": "interaction", "pair": True,
+                       "ways": [["more", "more than chance"], ["less", "less than chance"]]})
+        if groups:
+            shapes += [{"id": "neighbors_between", "name": "Two cell types are neighbors more in one group",
+                        "tool": "interaction", "pair": True, "between": True,
+                        "ways": [["higher", "higher in"], ["lower", "lower in"]]},
+                       {"id": "share", "name": "A cell type takes a larger share in one group", "tool": "composition",
+                        "between": True, "ways": [["higher", "higher in"], ["lower", "lower in"]]}]
+    if groups and typed and work.get("markers"):
+        shapes.append({"id": "marker", "name": "A marker is higher in one group", "tool": "expression",
+                       "marker": True, "between": True, "ways": [["higher", "higher in"], ["lower", "lower in"]]})
+    return {"shapes": shapes, "types": typed, "groups": groups, "patients": patients,
+            "markers": list(work.get("markers") or [])[:400]}
+
+
+def from_form(notebook_id, given) -> dict:
+    """The page's filled form as a declared test."""
+    shape = next((s for s in forms(notebook_id)["shapes"] if s["id"] == given.get("shape")), None)
+    if shape is None:
+        raise RunError("invalid_input", "Choose what would show it.")
+    column = given.get("column")
+    row = [given.get("a"), given.get("b")] if shape.get("pair") else [given.get("a")]
+    if any(not str(r or "").strip() for r in row):
+        raise RunError("invalid_input", "Choose the cell types this is about." if not shape.get("marker")
+                       else "Choose the marker this is about.")
+    params = {} if shape.get("marker") else {"source": column}
+    test_ = {"tool": shape["tool"], "params": {k: v for k, v in params.items() if v}, "row": row,
+             "expect": given.get("way"), "why": given.get("why")}
+    if shape.get("between"):
+        test_["between"] = {k: v for k, v in (("by", given.get("by")), ("replicate", given.get("replicate"))) if v}
+        test_["group"] = given.get("group")
+    return test_

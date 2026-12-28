@@ -56,6 +56,11 @@ def current(document, work) -> dict:
 
 
 def reads(tool_id) -> tuple:
+    from plexora.plugins.scimap.server import registry
+
+    entry = registry.added(tool_id)
+    if entry is not None:
+        return tuple(entry.reads)
     out = []
     if tool_id in IMAGE_SCOPE:
         out.append("images")

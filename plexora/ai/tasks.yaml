@@ -316,3 +316,19 @@ modules:
         max_tokens: 32000
         effort: medium
         kinds: [subagent]
+      reading:
+        label: Reading papers
+        blurb: Writes literature queries from a notebook's findings and screens the abstracts a search returned. Routine reading; a small, cheap model does it.
+        requires: {vision: false, reasoning: false}
+        capability: text_routine
+        max_tokens: 1400
+        effort: low
+        kinds: [reading]
+      ideas:
+        label: Ideas from findings
+        blurb: One call that writes a notebook's summary and the hypotheses worth testing next, from its findings and the paper notes.
+        requires: {vision: false, reasoning: true}
+        capability: text_reasoning
+        max_tokens: 2200
+        effort: medium
+        kinds: [ideas]

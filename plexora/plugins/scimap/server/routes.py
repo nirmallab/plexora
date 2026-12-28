@@ -69,6 +69,24 @@ def _desktop_only():
     return None
 
 
+#: The notebook AI's own routes: changing anything through them needs its entitlement (credits.ENTITLEMENT); what it
+#: made stays readable.
+_AI_PATHS = re.compile(r"/api/(studies|notebooks/[^/]+/(assistant|study|home|changed|why|opportunity|jobs|here|away"
+                       r"|tasks|branch|questions|ideas))(/|$)")
+
+
+@scimap_bp.before_request
+def _notebook_ai():
+    if request.method in ("GET", "HEAD", "OPTIONS") or not _AI_PATHS.match(request.path[len(PLUGIN.url_prefix):]):
+        return None
+    from plexora.plugins.scimap.server import credits
+
+    if credits.entitled():
+        return None
+    return jsonify(success=False, error="license_required", entitlement=credits.ENTITLEMENT,
+                   message="Notebook AI is not on this licence."), 403
+
+
 def _body():
     if request.content_length and request.content_length > MAX_BODY_BYTES:
         raise RunError("invalid_input", "The request is too large.")
@@ -297,13 +315,21 @@ def duplicate_notebook(notebook_id):
     document = store.load(notebook_id)
     copy = {k: v for k, v in document.items() if k not in ("id", "revision", "created_at")}
     copy["title"] = f"{document.get('title') or 'Notebook'} copy"
-    cells = []
+    cells, ids = [], {}
     for cell in document["cells"]:
         clone = {**cell, "id": store.new_cell_id(), "job_id": None, "folder": None}
+        ids[cell["id"]] = clone["id"]
         cells.append(clone)
     copy["cells"] = cells
     made = store.create(copy)
     usage.use("notebook.book.create")
+    from plexora.plugins.scimap.server import questions
+
+    asked = questions.carried(notebook_id)
+    if asked:
+        # The questions follow, each verdict read from the copy's own steps.
+        text = re.sub(r"c_[0-9a-f]{8}", lambda m: ids.get(m.group(0), m.group(0)), json.dumps(asked))
+        questions.put_carried(made["id"], json.loads(text))
     return _ok(notebook_id=made["id"])
 
 
@@ -1973,6 +1999,10 @@ def notebook_page():
     wanted = request.args.get("notebook")
     if wanted and store.exists(wanted):
         return redirect(f"{PLUGIN.url_prefix}/notebook/{wanted}{opening}")
+    if request.args.get("start") == "1":
+        # `plexora --start scimap`: this page is home, so it opens on the notebook worked on last.
+        last = store.list_all()
+        return redirect(f"{PLUGIN.url_prefix}/notebook/{last[0]['id']}" if last else f"{PLUGIN.url_prefix}/notebook?new=1")
     kind, ref = None, None
     if request.args.get("dataset"):
         kind, ref = "dataset", request.args["dataset"]

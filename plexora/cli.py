@@ -1212,6 +1212,13 @@ def build_parser(command=None):
              "registers it for you.",
     )
     parser.add_argument(
+        "--start",
+        metavar="TOOL",
+        default=os.environ.get("PLEXORA_START"),
+        help="Open on a tool's own page instead of Home, e.g. --start scimap "
+             "for the SCIMAP Pro notebook: the last one, or a new one.",
+    )
+    parser.add_argument(
         "--node-port", type=int, default=8642,
         help="Port for the data node started by --also-serve.",
     )
@@ -3316,6 +3323,21 @@ def ready_line(*, host, port, token, pid, version, data_root="",
     }, ensure_ascii=True, sort_keys=True)
 
 
+def _set_start(app, name):
+    """Make the page of the tool `name` the home page. Returns what is wrong
+    with `name`, or None."""
+    if not name:
+        return None
+    from plexora.server import plugins
+
+    paged = sorted(p.name for p in plugins.tools(app) if p.page)
+    if name not in paged:
+        return (f"--start {name}: no such tool here. "
+                f"{'Choose one of: ' + ', '.join(paged) + '.' if paged else 'No installed tool has a page of its own.'}")
+    app.config["PLEXORA_START"] = name
+    return None
+
+
 def _desktop_socket(host, port):
     """A socket bound to `port`, or None if it is taken.
 
@@ -3519,6 +3541,9 @@ def _run_desktop(args):
     # ran during `import plexora`, before this function set either.
     app.config["PLEXORA_AUTH_TOKEN"] = token
     app.config["PLEXORA_DESKTOP"] = True
+    wrong = _set_start(app, args.start)
+    if wrong:
+        print(wrong, file=sys.stderr)
     app.config["PLEXORA_BASE_URL"] = ""
 
     for line in startup_notices:
@@ -3850,6 +3875,10 @@ def main(argv=None):
     if _is_loopback(host) and detected_kind not in ("proxy", "colab", "origin"):
         app.config["PLEXORA_TRUSTED_HOSTS"] = [
             *(app.config.get("PLEXORA_TRUSTED_HOSTS") or []), *(args.allowed_host or [])]
+    wrong = _set_start(app, args.start)
+    if wrong:
+        print(wrong, file=sys.stderr)
+        return 2
     # Hosted notebooks show what they proxy inside a frame of their own.
     if detected_kind in ("proxy", "colab"):
         app.config["PLEXORA_ALLOW_FRAMING"] = True

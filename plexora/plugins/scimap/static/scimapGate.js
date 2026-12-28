@@ -1100,10 +1100,22 @@ window.ScimapGate = (function () {
         // Guided analysis points at it (scimapGuide.js, `gate.viewer`).
         viewer.setAttribute("data-guide", "gate.viewer");
         r.say = h("div.sm-gate-say", { role: "status" });
+        r.why = whyNotImages(view);
         r.head = h("div.sm-gate-top", null,
             h("div.sm-gate-sum", null, r.headline, h("div.sm-gate-meter", { "aria-hidden": "true" }, r.barHand, r.barAi, r.barAuto), r.legend),
-            h("div.sm-gate-go", null, h("span.sm-gate-split", null, r.auto, r.autoMore), viewer), r.say);
+            h("div.sm-gate-go", null, h("span.sm-gate-split", null, r.auto, r.autoMore), viewer), r.say, r.why);
         return r.head;
+    }
+
+    /** Why the assistant's gates come from the values and not from the staining, and the way to change that. */
+    function whyNotImages(view) {
+        const { g, cell, ctx } = view;
+        const why = cell.not_on_images;
+        if (!why || !totals(g).auto) return null;
+        const missing = (ctx.view && ctx.view.images_missing) || [];
+        if (why.add && !missing.length) return null;
+        return h("div.sm-gate-basis", null, h("span", null, "Fitted to the values, not checked on the staining: " + why.why + "."),
+            why.add && window.ScimapWorkflow ? link("Add an image", () => window.ScimapWorkflow.linkImage(ctx.ws, missing[0])) : null);
     }
 
     /** What to auto gate, each with the gates it would set. */

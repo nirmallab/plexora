@@ -230,6 +230,12 @@ window.ScimapFigures = (function () {
         return Boolean(points && fl && fl.yaxis && fl.xaxis && (fl.yaxis.scaleanchor === "x" || fl.xaxis.scaleanchor === "y"));
     }
 
+    /** Whether a plot may be drawn taller than the server sized it: not a map, nor a matrix of square cells. */
+    function grows(div) {
+        const meta = (div.layout && div.layout.meta) || {};
+        return !meta.smFixedHeight && !meta.smSquare && !equalAspect(div);
+    }
+
     function fitAspect(div, host) {
         if (!equalAspect(div) || !window.Plotly || !div.isConnected) return;
         const fl = div._fullLayout;
@@ -398,5 +404,5 @@ window.ScimapFigures = (function () {
         P.relayout(div, { shapes });
     }
 
-    return { plotly, mount, forget, refit, focus };
+    return { plotly, mount, forget, refit, focus, grows };
 })();

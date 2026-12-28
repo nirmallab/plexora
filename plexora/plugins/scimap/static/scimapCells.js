@@ -121,7 +121,7 @@ window.ScimapCells = (function () {
         const parts = [
             h("span.sm-cell-num", null, num(ctx.index(cell.id))),
             icon(tool.icon),
-            h("h2.sm-cell-title", null, tool.name),
+            h("h2.sm-cell-title", null, (cell.function && cell.function.key && cell.function.name) || tool.name),
         ];
         if (opts.settings) {
             // Settings take the step: the head says so and offers the way back.
@@ -157,8 +157,10 @@ window.ScimapCells = (function () {
         if (opts.showing) parts.push(h("span.sm-cell-showing", null, opts.showing));
         // The settings in short; where the head has no room it gives way, and
         // the title still says it on hover.
-        const sub = h("span.sm-cell-sub", { "data-tooltip": opts.sub && opts.sub.length > 30 ? opts.sub : null }, opts.sub || "");
-        if (opts.sub && cramp) cramp.observe(sub);
+        // A result taken over from another notebook says so in their place.
+        const from = window.ScimapAssistant ? window.ScimapAssistant.source(cell) : null;
+        const sub = from || h("span.sm-cell-sub", { "data-tooltip": opts.sub && opts.sub.length > 30 ? opts.sub : null }, opts.sub || "");
+        if (opts.sub && cramp && !from) cramp.observe(sub);
         parts.push(sub);
         if (opts.sub) parts[2].setAttribute("data-tooltip", opts.sub);
         // The TV: view this step in the image viewer -- until the step has a
@@ -208,6 +210,9 @@ window.ScimapCells = (function () {
             pill = h("button.sm-state-btn", { type: "button", "aria-label": "Run details", "data-tooltip": "Run details" + took,
                 onclick: (e) => { e.stopPropagation(); runDetails(e.currentTarget, run, ctx); } }, shown);
         }
+        // Who added it, when that was the assistant (scimapAssistant.js): the way back to the message.
+        const mark = window.ScimapAssistant ? window.ScimapAssistant.mark(cell, ctx) : null;
+        if (mark) parts.push(mark);
         parts.push(pill);
         if (opts.progress) {
             // Annotation's own progress, apart from the step's state.
@@ -600,6 +605,18 @@ window.ScimapCells = (function () {
             input.addEventListener("change", () => set(input.value.trim() || null, true));
             return input;
         }
+        case "function":
+            return window.ScimapFunction.pick(field, cell, ctx, value, (v) => set(v, true));
+        case "select":
+            return pickField(field.label, (field.default === null ? [{ value: "", label: "Automatic" }] : [])
+                .concat(field.choices.map(([v, text]) => ({ value: v, label: text }))), value ?? "", (v) => set(v === "" ? null : v, true));
+        case "literal": {
+            const input = h("input.sm-input.is-mono", { type: "text", "aria-label": field.label, spellcheck: "false", style: { width: "200px" },
+                value: value === null || value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value),
+                placeholder: field.placeholder || "Automatic" });
+            input.addEventListener("change", () => set(input.value.trim() || null, true));
+            return input;
+        }
         default:
             return null;
         }
@@ -839,6 +856,12 @@ window.ScimapCells = (function () {
     }
 
     function form(cell, ctx, opts) {
+        // A SCIMAP Pro function's settings are its own (scimapFunction.js): the same form, over that function's fields.
+        if (cell.tool === "function" && window.ScimapFunction) {
+            const own = window.ScimapFunction.unfold(cell, ctx);
+            cell = own.cell;
+            ctx = own.ctx;
+        }
         const tool = ctx.tools[cell.tool];
         const local = ctx.local(cell.id);
         const values = Object.assign({}, cell.params || {});
@@ -2795,6 +2818,8 @@ window.ScimapCells = (function () {
         // Advanced, the footer; a finished step: head, result, footer. A running step: its progress line, then the
         // footer with Stop and the primary saying "Running…", where Run was pressed.
         if (cell.state === "running") {
+            // Its images are being gated right under it (scimapLive.js): that view says how far it is.
+            if (cell.live) return section;
             const said = regateLine(cell, ctx);
             if (said) section.append(said);
             section.append(progress(cell, ctx), runningBar(cell, ctx));

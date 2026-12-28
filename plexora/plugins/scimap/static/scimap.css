@@ -2617,6 +2617,20 @@ input[type="checkbox"].sm-check {
     line-height: 17px;
 }
 
+.sm-starters { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.sm-starters > span { color: var(--text-secondary); flex-basis: 100%; font-size: 13px; }
+.sm-starters button {
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    color: var(--sm-ink);
+    cursor: pointer;
+    font-size: 12px;
+    padding: 5px 12px;
+}
+.sm-starters button:hover { background: #f7fbfe; border-color: #9ccbe8; }
+.sm-starters button:focus-visible { outline: 2px solid var(--accent-channel); outline-offset: 1px; }
+
 .sm-toast {
     align-items: center;
     animation: sm-pop-in var(--sm-fast) var(--sm-ease);
@@ -6247,6 +6261,8 @@ input[type="checkbox"].sm-check {
 .sm-gate .sm-btn.sm-gate-caret.sm-btn-primary { box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.28); }
 .sm-gate .sm-btn.sm-gate-big:active:not(:disabled) { transform: none; }
 .sm-gate-say { color: var(--text-secondary); display: flex; flex: 1 0 100%; flex-wrap: wrap; font-size: 12.5px; gap: 2px 8px; min-height: 18px; }
+.sm-gate-basis { color: var(--text-secondary); flex: 1 0 100%; font-size: 12.5px; }
+.sm-gate-basis .sm-gate-link { margin-left: 6px; }
 .sm-gate-link {
     background: none; border: 0; color: #0369a1; cursor: pointer; font: inherit; font-weight: 600; padding: 0;
     text-decoration: underline; text-underline-offset: 2px;

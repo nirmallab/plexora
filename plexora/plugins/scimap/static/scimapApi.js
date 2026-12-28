@@ -328,6 +328,53 @@ window.ScimapApi = (function () {
         settings: (id) => request("GET", nb(id) + "/settings"),
         previewSettings: (id, changes) => request("POST", nb(id) + "/settings/preview", { changes }),
         applySettings: (id, changes) => request("POST", nb(id) + "/settings", { changes }),
+        // The registry the page and the assistant share (server/registry_routes.py).
+        findTools: (words, limit) => request("GET", "/api/registry/search?q=" + encodeURIComponent(words) + "&limit=" + (limit || 6), undefined, { quiet: true }),
+        otherFunctions: (id) => request("GET", "/api/registry/functions?notebook=" + encodeURIComponent(id), undefined, { quiet: true }),
+        // The questions this notebook asks, and the tests declared for them (server/questions_routes.py).
+        questions: (id, options) => {
+            const asked = ["forms", "map", "findings", "ideas"].filter((k) => options && options[k]).map((k) => k + "=1");
+            return request("GET", nb(id) + "/questions" + (asked.length ? "?" + asked.join("&") : ""), undefined, { quiet: true });
+        },
+        sayQuestion: (id, body) => request("POST", nb(id) + "/questions", body),
+        testQuestion: (id, hypothesis) => request("POST", nb(id) + "/questions/test", { hypothesis }),
+        // What to try next (server/ideas.py): {do: think | dismiss | test | started | restore | auto, idea}.
+        // A hypothesis's own page, what moved in the notebook, and the study it is in (server/study_routes.py).
+        why: (id, claim) => request("GET", nb(id) + "/why/" + encodeURIComponent(claim), undefined, { quiet: true }),
+        decide: (id, claim, does) => request("POST", nb(id) + "/why/" + encodeURIComponent(claim), { do: does }),
+        changed: (id) => request("GET", nb(id) + "/changed", undefined, { quiet: true }),
+        home: (id) => request("GET", nb(id) + "/home", undefined, { quiet: true }),
+        sayStudy: (id, body) => request("POST", nb(id) + "/study", body),
+        opportunity: (id, idea, does) => request("POST", nb(id) + "/opportunity", { idea, do: does }),
+        branch: (id, title) => request("POST", nb(id) + "/branch", { title }),
+        // For you (server/tasks.py): {task, do: answer {value} | cant | later | open} or {conversation, approval, decision}.
+        tasks: (id) => request("GET", nb(id) + "/tasks", undefined, { quiet: true }),
+        // Background jobs (server/jobs.py), and the page saying it is open: what happened while away comes back.
+        jobs: (id) => request("GET", nb(id) + "/jobs", undefined, { quiet: true }),
+        setJobs: (id, body) => request("PATCH", nb(id) + "/jobs", body),
+        here: (id) => request("POST", nb(id) + "/here", {}, { quiet: true }),
+        back: (id) => request("POST", nb(id) + "/away", {}, { quiet: true }),
+        sayTask: (id, body) => request("POST", nb(id) + "/tasks", body),
+        sayIdea: (id, body) => request("POST", nb(id) + "/ideas", body),
+        // The message box (server/assistant_routes.py).
+        assistant: {
+            state: (id) => request("GET", nb(id) + "/assistant", undefined, { quiet: true }),
+            configure: (id, fields) => request("PATCH", nb(id) + "/assistant", fields),
+            credits: (id, refresh) => request("GET", nb(id) + "/assistant/credits" + (refresh ? "?refresh=1" : ""), undefined, { quiet: true }),
+            message: (id, body) => request("POST", nb(id) + "/assistant/messages", body, { quiet: true }),
+            events: (id, conversation, after, wait) => request("GET", nb(id) + "/assistant/events?conversation=" + encodeURIComponent(conversation)
+                + "&after=" + (after || 0) + "&wait=" + (wait || 0), undefined, { quiet: true }),
+            stop: (id, conversation) => request("POST", nb(id) + "/assistant/control", { conversation, action: "stop" }, { quiet: true }),
+            approve: (id, conversation, approval, yes) => request("POST", nb(id) + "/assistant/approve",
+                { conversation, approval, decision: yes ? "approve" : "deny" }, { quiet: true }),
+            choose: (id, conversation) => request("POST", nb(id) + "/assistant/choose", { conversation }),
+            turn: (id, conversation, turn, keep) => request("POST", nb(id) + "/assistant/turns", { conversation, turn, keep }),
+            forget: (id, conversation) => request("DELETE", nb(id) + "/assistant/" + encodeURIComponent(conversation)),
+            // A run (server/runs.py): what the sheet offers, its state, and {do: start | pause | resume | steer | undo | add | finish}.
+            offer: (id) => request("GET", nb(id) + "/assistant/run?offer=1", undefined, { quiet: true }),
+            run: (id) => request("GET", nb(id) + "/assistant/run", undefined, { quiet: true }),
+            sayRun: (id, body) => request("POST", nb(id) + "/assistant/run", body),
+        },
         overlay: () => request("GET", "/api/overlay"),
         clearOverlay: () => request("DELETE", "/api/overlay"),
     };

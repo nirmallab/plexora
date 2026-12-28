@@ -32,7 +32,7 @@ def test_status_on_free_says_where_to_buy_and_what_the_key_is_for():
     assert code == 0
     assert f"Buy Plexora Pro: {links.PRICING_URL}" in out
     assert "licence key arrives by email" in out
-    assert "Pro adds Plexora AI, Plexora 3D, Spatial transcriptomics and Video Studio" in out
+    assert "Pro adds Plexora AI, Notebook AI, Plexora 3D, Spatial transcriptomics and Video Studio" in out
     assert "External MCP access is off by default; an administrator can turn it on." in out
     assert "paid" not in out.lower() and "sold" not in out.lower()
 

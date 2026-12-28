@@ -2303,6 +2303,24 @@ def mixed_order(path, label) -> list:
     return list(dict.fromkeys(r["feature"] for r in sorted(records, key=key)))
 
 
+def _one_apart(path, label, params, features) -> list:
+    """`headlines.one_apart` of a comparison of cell shares, read from the values SCIMAP Pro stored for its test."""
+    from plexora.plugins.scimap.server import headlines
+
+    by, unit = str(params.get("groupBy") or ""), str(params.get("replicateBy") or "") or "imageid"
+    if str(params.get("what") or "") != "proportion" or not by:
+        return []
+    try:
+        frame = _samples_frame(path, label)
+        groups = dict(zip(map(str, obs_column(path, unit)), map(str, obs_column(path, by))))
+        values = {str(c): {str(r): _finite_num(v) for r, v in frame[c].items()} for c in frame.columns if c != "nCells"}
+    except (KeyError, OSError, ValueError):
+        return []
+    keep = {str(g) for g in (params.get("groups") if params.get("groups") is not None else [])}
+    return headlines.one_apart(values, {r: g for r, g in groups.items() if not keep or g in keep}, features,
+                               one=headlines._replicate_word(unit, "image")[0])  # noqa: SLF001
+
+
 def compare_summary(path, label, work, eff=None):
     """Compare groups: one row per cell type, the largest effect first, with
     its interval, and the p-values only where they may be read (A7)."""
@@ -2346,6 +2364,7 @@ def compare_summary(path, label, work, eff=None):
         notes.append({"text": f"{kept['of'] - kept['n']:,} of {kept['of']:,} {resultpairs.noun(pairs, markers=noun)} are "
                               f"left out: no more patterned than the control probes in {kept['least']} {sample}s or more. "
                               "Values tests the ones you name.", "kind": "caveat"})
+    notes = [*_one_apart(path, label, params, [r["feature"] for r in records]), *notes]
     if notes:
         made["notes"] = [*(made.get("notes") or ()), *notes]
     follows = "share_rho" in frame.columns
@@ -3895,7 +3914,9 @@ def compare_described(path, eff, work):
             gaps.append({"type": kind, "gap": max(medians) - min(medians)})
         gaps.sort(key=lambda r: -abs(r["gap"]))
     sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
-    body.update(headlines.compare_described(gaps, by, groups, sample_word=sample, hand=_hand(work)))
+    shown = eff.get("display") or {}
+    counted = {"units": shown.get("groups"), "unit": shown["unit"]} if shown.get("unit") else {}
+    body.update(headlines.compare_described(gaps, by, groups, sample_word=sample, hand=_hand(work), **counted))
     body["described"] = True
     return body
 
@@ -4673,7 +4694,10 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     elif tool_id == "region_expression":
         body = pseudobulk_table(path, label, kwargs, drawn)
     else:
-        body = {}
+        from plexora.plugins.scimap.server import registry
+
+        entry = registry.added(tool_id)
+        body = entry.summarize(eff, path, work) if entry is not None and entry.summarize else {}
     from plexora.plugins.scimap.server import labelbasis
 
     if tool_id in labelbasis.SPATIAL:
@@ -4696,7 +4720,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     # Cell polarization's test across images, when the step made one.
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
               or (tool_id in ("polarization", "boundary", "gradients", "svg", "markers", "composition") and (body.get("contract") or {}).get("p_read")
-                  and (body.get("contract") or {}).get("across"))) and not described
+                  and (body.get("contract") or {}).get("across"))
+              or (tool_id == "function" and (body.get("contract") or {}).get("tested"))) and not described
     read = body.pop("images_read", None)
     kept = tool_id == "mixed_model" and not described   # every image, each patient's together: both are said
     if kept and (body.get("contract") or {}).get("images"):

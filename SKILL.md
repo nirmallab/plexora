@@ -9043,6 +9043,194 @@ a copy of any of them would drift.
   golden `tests/golden/boundary_video_studio.json`, and `WATCHED` gained
   `plexora.plugins.video_studio` and `imageio_ffmpeg`.
 
+**The notebook's assistant** (`plexora/plugins/scimap/`): a message box under
+the notebook, the conversation between the steps. Nothing it makes is its own
+kind of thing: every analysis is a notebook step made through the same calls
+as a person's.
+- `server/registry.py`: one registration per tool (form, needs, views, tests,
+  card) for the notebook, the assistant, MCP and `/api/registry`. A tool in
+  `tools.TOOLS` is there already; a new one calls `registry.register(...)`.
+  `registry.check()` must return `[]`. `server/functionstep.py` is the worked
+  example: any SCIMAP Pro function as a step.
+- `server/agentsteps.py`: what one agent call does (step, comparison between
+  groups, plots in one go); a step already there is used, not repeated
+  (`_already` compares the resolved call and the data).
+- `server/assistant.py` (`NotebookChat`, a spatialagents `ChatService`),
+  `assistant_routes.py`, `credits.py` (balance states ok, low, out, never,
+  no_access, cap, offline). Conversations: `<notebook dir>/assistant/`.
+- **Notebook AI switch.** Everything above needs the entitlement
+  `credits.ENTITLEMENT` (`notebook_ai`), a root in Plexora's manifest and in
+  SCIMAP Pro's (`_license/manifest.json`, `_policy.FEATURE_NOTEBOOK_AI`);
+  `credits.entitled()` is the one check, and `payer()` is whichever licence
+  carries it. The platform holds it back until release
+  (`features.ts` `OFF_UNTIL_RELEASED`, both products; admin Licensing >
+  Features), and a licence page gives one licence early access. Without it:
+  GET `/assistant` answers `held`, the page draws no box and no menu row
+  (`assistant.held`), `routes._notebook_ai` refuses every non-GET AI route
+  with 403 `license_required`, and `jobs.tick` does nothing; what it made
+  stays readable. Tests run granted (`tests/conftest.py`
+  `notebook_ai_granted`); `test_notebook_ai_switch.py` takes it away; the
+  demo shows the held page with `--held`. Release = switch on in admin; the
+  `plexora.pro` plan must list `notebook_ai` (bioc_sync's plan check).
+- `server/questions.py`: questions, hypotheses and tests declared before they
+  run, in the store's `questions` meta. Verdicts are never stored: SCIMAP
+  Pro's `verdict.judge` reads them from the steps each time. They travel in
+  `.scimap` files, copies and the report. `findings()` lists what every
+  finished step found, by strength (tested, trend, described), no AI needed.
+  `graph()` is a one-way network (nodes: question, hypothesis, finding, idea;
+  typed edges, `led` to and from an idea; `layers`): `loops()` must return
+  `[]`, pinned by test. A hypothesis that came from an idea carries the limit
+  `FROM_THESE_SAMPLES`, because the samples that suggested it cannot confirm it.
+- `server/story.py`: those findings in plain words, written from the steps'
+  own results, never by a model (`highlights`, `leading`, `in_short`; floors
+  `TREND_FLOOR`, `TESTED_FLOOR`, `ALPHA`). `digest` is all a model is sent,
+  bounded by `DIGEST`, so a cohort of hundreds costs what four images do.
+- `server/ideas.py`: hypotheses to try next, in three layers. Free: rule ideas
+  from the findings (`rules`) and the graph's next analyses (`more`). Free:
+  paper search through scimappro's `_lookup.searchLiterature`, sources kept in
+  the notebook folder's `sources.jsonl`; only biology words leave the computer
+  (`clean_query`). Paid: three single gateway calls, no tool loop (`think`:
+  `chat.reading` twice, `chat.ideas` once, declared in `plexora/ai/tasks.yaml`).
+  Everything a model writes is checked: `kept_notes` (the quote must be in the
+  paper's text), `kept_summary` (no figure the findings lack), `kept_ideas`.
+  An idea leads on, never round: it is never tested by the analysis its
+  finding came from, an analysis already run is not offered again, and an idea
+  `alike` (`ALIKE` 0.6 shared content words) to a finding, question,
+  hypothesis or earlier idea is dropped. `after_turn` runs a round after an
+  assistant turn only when auto is on and `can_pay()`.
+- `server/lookups.py`: the conversation's three lookup tools
+  (`scimap_search_papers`, `scimap_look_up_marker`, `scimap_read_source`) over
+  scimappro's `_lookup`; same `sources.jsonl` as the ideas. A search naming an
+  image or patient is refused (`refused`); a page opens only when the person
+  gave its address or a search returned it (`_may_open`). `[src_...]` in an
+  answer becomes a link (`cited`, event `sources`); a paper no search returned
+  is said under the answer (`unfounded`) and to the model before its next
+  message. The switch is scimappro's own preference, for every notebook. A test
+  must point `_lookup.cacheRoot` at its own folder.
+- `server/study.py`, `record.py`, `door.py`: a notebook belongs to a study
+  (`<scimap root>/studies/<id>/study.sqlite`, SCIMAP Pro's `ai/_inquiry`
+  store; made for the notebook alone the first time it has something to keep).
+  `record` keeps the questions there and builds the `{questions, hypotheses,
+  critiques}` book back; `door.sync` offers every finished step as evidence.
+  The notebook file holds a copy, read only when the record has none. Written
+  ideas are mirrored as `opportunity` nodes (`record.keep_ideas`), one way.
+  One study is one cohort until told otherwise, so the record says at most
+  `weak`/`single_group`. `study.available()` is False on an older SCIMAP Pro.
+- `server/notes.py`, `study_routes.py`: the objective (a person's, on the route
+  only), decisions with a reason, lessons, notes about the person (SCIMAP Pro's
+  `_memory`, for every notebook) and whether two notebooks hold the same
+  patients. The assistant's one tool is `scimap_write_down`; `remember` and
+  `patients` are refused without a quote of what the person wrote in that
+  conversation. `tests/conftest.py` keeps every test off the real notes.
+- `server/words.py`: the one set of words a hypothesis is shown with
+  (supported, one_cohort "Supported in one cohort", weak, mixed, against,
+  too_little, untested; work states running, outdated, failed, gone,
+  rejected). The careful source wins: the study record can lower a notebook's
+  own word, never raise it.
+- `server/research.py`: `changed()` (What changed), `why()` (the Why page for
+  one claim), `home()` (the study home).
+- `server/opportunities.py`: `rate`, `listing`, `act` follow|check|drop|back.
+  A check is one assistant turn, 1 step, 3 credits (`CHECK_CREDITS`), once per
+  idea.
+- `server/runs.py`: a run works an objective's questions within a budget in
+  credits. One move is one assistant turn with origin `"run"` on the first
+  unsettled question, or on the person's steer. It stops when the budget is
+  spent, every question is settled, two moves find nothing new (`STILL`), or at
+  `MOST_MOVES`; it waits while an approval is pending. The ledger of moves is
+  the notebook meta key `"run"`; `carry_on` resumes it when the page reopens.
+  A question a task holds up (`tasks.blocked`) is skipped; when all that is
+  left is held, the run goes to `waiting`, ended `"tasks"`, and `after_task`
+  resumes it only if the `pick_up` job is on. With `keep_going` off and the
+  page gone 90 s, a run pauses, ended `"page_closed"`. A move is not started
+  when what is left of the budget is below the median cost of the run's moves
+  (`move_cost`), because a move limits new analyses, not one turn's cost. A
+  job's run (`job=...`) never writes the objective.
+- `server/tasks.py`: For you, what only the person can do, kept as `task`
+  nodes in the study record: kinds `look`, `info`, `experiment`, plus live
+  `approve` rows read from approvals pending in the conversations. `ask`
+  dedups by id (`tk_` + sha1 of notebook and title), so asking again returns
+  the task already there. `answer` (`do`: answer | cant | later | open) tells
+  the asking conversation and calls `runs.after_task`. The assistant's tool is
+  `scimap.task.ask` (`scimap_ask_person`), in `assistant.OWN`.
+- `server/jobs.py`: background jobs, each a switch, on by default, kept per
+  study in `jobs.json` (month limit, default 100 credits; hours any|nights;
+  ledger; `away_from`; `tried`; `move_cost`). Available: `keep_going`,
+  `pick_up`, `rerun`, `open_questions`, `papers`; `files`, `rerate`,
+  `lessons`, `public` are listed as not available, with why. A job never does
+  what needs a yes; that waits in For you. `tick` skips a notebook whose page
+  is open, because that notebook is the person's. The clock starts on the
+  first `POST /here`, never under pytest (tests call `tick`). An
+  `open_questions` run's budget is min(month left, max(10, 2 x median cost of
+  past job moves)); `after_run` writes a ledger line per move ("is now X" when
+  the word changed, "still X" otherwise), which "While you were away" reads.
+- `study_routes.py` also serves `GET /home`, `GET /changed`,
+  `GET|POST /why/<claim>`, `POST /opportunity`, `POST /branch`,
+  `GET|PATCH /jobs`, `POST /here` (the page's heartbeat; returns the away
+  digest), `POST /away` (read, not told again), `GET|POST /tasks`
+  (`{task, do}`, or `{conversation, approval, decision}` from this computer
+  only); `assistant_routes.py` serves `GET /assistant/run` (`?offer=1`; it
+  calls `jobs.saw`) and
+  `POST /assistant/run` `{do: start {objective, questions, new, budget} |
+  pause | resume | steer {text} | undo | add {credits} | finish}`.
+- `server/designcheck.py`: batch lined up with the groups, too few patients, one
+  patient, from the sample table alone; the outline's `data.design`.
+- `server/answercheck.py`: the finished answer held to the steps it cites, by
+  code: each sentence's kind (observed, tested, reading, assumed, known) and
+  doubts (number, comparison, statistic, cause). Kept as the event `checks`,
+  which the page is not sent yet (`assistant_routes.SHOWN`); the model is told of
+  a doubt before its next message. A false alarm is worse than a miss: the
+  page's own sentences must raise none
+  (`test_the_pages_own_words_are_never_doubted`).
+- `tools/bench_research.py` and `docs/internal/RESEARCH_TASKS.md`: six research
+  tasks with known answers.
+- What Biocognia Intelligence has that the notebook does not yet:
+  `docs/internal/INTELLIGENCE_PARITY.md`. Keep it current: the app retires
+  when that list is empty.
+- `server/questions_routes.py`: `GET /api/notebooks/<id>/questions` takes
+  `?findings=1` (`{highlights, themes, short}`), `?ideas=1`, `?map=1`;
+  `POST /api/notebooks/<id>/ideas`
+  `{do: think|dismiss|test|started|restore|auto}`.
+- `tests/test_ideas.py` needs no network: `ideas._Calls`, `ideas._search`,
+  `ideas.searching` and `ideas.can_pay` are monkeypatched.
+- `server/asked.py`: fills them from the conversation. `Expected` declares the
+  `question` and `hypotheses` of a `scimap_analyze` call before it runs;
+  `catch_up` (on each read of the questions) keeps finished turns that asked
+  something, once each. A supposed hypothesis is read from the question only.
+  A message whose anchor origin is `"run"` or `"check"` (`MADE_BY_PAGE`) never
+  becomes a question, because the page wrote it; an anchor can carry
+  `question` (`assistant.ask(question=...)`), so a run move's answer goes to
+  that question.
+- `server/elsewhere.py`: the same call done in another notebook on the same
+  data is taken over (`run["adopted"]`) instead of run.
+- Client: `scimapTalk.js` (events to turns, pure), `scimapAssistant.js`,
+  `scimapQuestions.js` (views Steps, Summary, Map, chosen from a menu in the
+  message box and beside its folded strip, each gone back to where it was left:
+  `views()`, `places`; Summary is one page: In short, Asked, Found, What to
+  try next; Map is the layered network; also the Research view and the Why
+  page), "What changed" in `scimapInspector.js`, `scimapStudy.js` (the study
+  home: objective, Established, Open questions, Opportunities, notebooks;
+  extension points `PAGES`, `CARDS`, `EXTRAS`, `LOADS`), `scimapRun.js` (the "Research
+  this" sheet and the run strip atop the message box; while a run is on, a
+  typed message steers it), `scimapTasks.js` (the For you page, its home card
+  and the "N for you" chip), `scimapJobs.js` (the Background jobs page, and
+  "While you were away" above the message box, hidden on study pages; a 60 s
+  heartbeat to `/here`); these four load in that order, because Tasks and
+  Jobs extend `ScimapStudy`,
+  `scimapFunction.js`,
+  `scimapAssistant.css`. `ScimapFunction.toolOf(cell, tools)` names a step.
+- `plexora --start scimap` makes the notebook the home page
+  (`PLEXORA_START`, `page_routes.my_index`, `?start=1`).
+- How an answer reads (`assistant.ANSWERS`, repeated with each message as `BRIEFLY`): 80 words, plain, no
+  question back. A refusal or a missing number costs more words and calls than any wording saves: with too few
+  samples `agentsteps._compared` describes the groups (`not_tested` says why), `_share_rows` gives a composition's
+  shares by group, and `views` takes `{view, settings}`. A call the service does not answer is `retrying` on the page.
+- Tests: `test_assistant.py` (scripted gateway, no model), `test_registry.py`,
+  `test_talk_client.py`, `tests/test_start_page.py`, `test_research_views.py`,
+  `test_runs.py`, `test_tasks.py`, `test_jobs.py`; a demo to click through:
+  `python -m plexora.plugins.scimap.tests.demo_assistant <folder> --port N`
+  (`--pace` to watch a run move, `--away` seconds to watch background jobs; a
+  message naming "follicle" leaves three tasks).
+
 **SCIMAP** (`plexora/plugins/scimap/`, label "Analyze") — a notebook page at
 `/plugins/scimap/notebook` (`Plugin.page="/notebook"`, `panels={}`, File and
 Open Project nav items) whose steps each run one Scimap Pro function on a
@@ -9350,7 +9538,9 @@ spans projects and needs the width.
   (`document["image_links"]`, kept across a new Prepare), so it cannot go
   stale and an old notebook needs no migration. `working.describe(path,
   image_column=)` reads that column (cached per path and column) and adds
-  `image_counts`.
+  `image_counts`. `build` is one pass over the entries and
+  `polar.masked_images` reads the registry once, because a cohort has
+  hundreds of images.
 - **No route answers an HTML 500** (`server/errors.py`): the route guard,
   the runner and `adapter.execute` all pass an exception through one
   `translate()`, so a refusal reads the same wherever it surfaced.
@@ -9595,7 +9785,7 @@ spans projects and needs the width.
   Pro; `tests/test_wp38_older_scimappro.py` stubs an older release to hold
   that.
 - A change under `static/` means bumping `VERSION` in
-  `plexora/plugins/scimap/__init__.py` (now `"20261205_advanced"`), the
+  `plexora/plugins/scimap/__init__.py` (now `"20261227_intel33"`), the
   `?v=` rule in Key Invariants, or the browser keeps the old file.
 - Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
   `test_data_objects.py`, `test_notebook_foundations.py`, `test_workflow.py`,

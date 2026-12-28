@@ -93,6 +93,16 @@ The address `plexora` binds to. Use `0.0.0.0` to accept connections from other m
 
 </Param>
 
+<Param name={"PLEXORA_START"}>
+
+Default for `plexora --start`, the tool whose page opens in place of Home. `scimap` opens the SCIMAP Pro notebook.
+
+```bash
+export PLEXORA_START=scimap
+```
+
+</Param>
+
 <Param name={"PLEXORA_BASE_URL"}>
 
 A URL prefix to serve under, when Plexora sits behind a proxy that forwards a sub-path (JupyterHub, Open OnDemand). Usually detected; set it only when detection fails.

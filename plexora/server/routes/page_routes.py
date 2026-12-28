@@ -5,7 +5,7 @@ from plexora.server.models.project import (
 )
 from plexora.server import plugins as plugin_registry
 from plexora.api.plugin import Plugin
-from flask import abort, render_template, send_from_directory, request
+from flask import abort, render_template, send_from_directory, redirect, request
 from pathlib import Path
 import datetime
 import json
@@ -535,6 +535,16 @@ def _parse_launch(raw, project=None):
 
 @app.route("/")
 def my_index():
+    # `plexora --start scimap`: a tool's own page is home. `start=1` tells it
+    # that nothing was asked for, so it opens where the person left off. A
+    # licence that does not unlock the tool gets Home, where Settings is.
+    started = app.config.get("PLEXORA_START")
+    if started:
+        from plexora.server import plugins
+
+        plugin = plugins.find(app, started)
+        if plugin is not None and plugin.page and plugins.unlocked(plugin):
+            return redirect(f"{app.config.get('PLEXORA_BASE_URL', '')}{plugin.url_prefix}{plugin.page}?start=1")
     return render_template("index.html",
                            data=template_data(recent_projects=_recent_rows()))
 

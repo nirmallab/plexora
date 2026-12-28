@@ -20,6 +20,7 @@
 (function () {
     "use strict";
     if (typeof window === "undefined" || window.__scimapEmbedWindow) return;
+    if (window.parent !== window && new URLSearchParams(window.location.search).has("watch")) return;
     window.__scimapEmbedWindow = true;
 
     const NOTE = "plexora:scimap-embed";

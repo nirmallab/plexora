@@ -516,7 +516,7 @@ RECIPE_NEXT = 3
 
 
 def _next_by_cell(document, work, status, availability, said=None) -> dict:
-    """`{cell_id: [{tool, why}]}`: the "Suggested next" row of each finished
+    """`{cell_id: [{tool, why, ask}]}`: the "Suggested next" row of each finished
     step (plan 4.3, WP39). `graph.recommend`'s `next` edges whose `when` holds
     and whose tool is available, then on counts data up to RECIPE_NEXT steps
     of SCIMAP Pro's recipe in its order. Repairs stay with "Out of date / Run
@@ -544,6 +544,7 @@ def _next_by_cell(document, work, status, availability, said=None) -> dict:
                         continue
                     recipe += 1
                 picks.append({"tool": found["tool"], "why": found["why"],
+                              **({"ask": found["ask"]} if found.get("ask") else {}),
                               **({"params": found["params"]} if found.get("params") else {})})
             if picks:
                 out[cell["id"]] = picks
@@ -1375,6 +1376,10 @@ def _cell_view(cell, document, work, roles):
 
         out["gated"] = sorted(gates.state(document))
     out["data_id"] = data_id_of(document, cell)
+    if cell["tool"] == "function":
+        from plexora.plugins.scimap.server import functionstep
+
+        out["function"] = functionstep.form(cell, document, work, roles)
     if document.get("adopted") and (cell.get("run") or {}).get("status") == "done":
         from plexora.plugins.scimap.server import datacard
 
@@ -1791,6 +1796,9 @@ def apply_ops(notebook_id, ops, expected_revision=None) -> dict:
                     # form's own first save (`auto`) does not.
                     if not op.get("auto"):
                         found.pop("staged", None)
+                        if found.get("by"):
+                            # A person's change on the assistant's step (or back) is said on it.
+                            found["by"] = {**found["by"], "edited": not op.get("agent")}
             elif target and op.get("op") == "move_cell":
                 found = next((c for c in document["cells"] if c["id"] == target), None)
                 if found is not None:
@@ -1856,6 +1864,13 @@ def _apply(document, op):
         # Only a page's tool pick is staged; an agent's or a follow-up's step never is.
         if op.get("staged") and tool_id != "prepare":
             cell["staged"] = True
+        if isinstance(op.get("by"), dict):
+            # Who added it, when it was not the person: the assistant, with its conversation and message
+            # (agentsteps.py). The step is an ordinary one in every other way.
+            cell["by"] = {k: op["by"][k] for k in ("kind", "conversation", "turn", "role") if op["by"].get(k)}
+        if isinstance(op.get("taken"), dict):
+            # Another notebook on this data has this step's result: the run takes it over (elsewhere.py).
+            cell["taken"] = dict(op["taken"])
         # A radius from the cells' own spacing, for new steps only (PR-6). Polarization keeps its own 60 px:
         # at one ring of neighbors most cells have too few carriers to score.
         if tool_id != "polarization" and "radius" in {f["name"] for f in tools.TOOLS[tool_id].get("fields", [])} \
@@ -2348,7 +2363,7 @@ def clash(document, cell, work, effective) -> dict | None:
             kind, source = "notebook", other
         elif step is not None and step["id"] != cell["id"]:
             kind, source = "step", tools.TOOLS[step["tool"]]["name"]
-        else:
+        elif not (shown.get("adopted") and sharing.writers_elsewhere(document, label, work.get("path"))):
             return None
     if kind is None:
         made, _run = lineage.producer(document, label, data_id_of(document, cell))
@@ -2363,6 +2378,11 @@ def clash(document, cell, work, effective) -> dict | None:
         return None
     if kind is None:
         kind = "imported"
+    if kind == "notebook" and cell.get("taken"):
+        from plexora.plugins.scimap.server import elsewhere as _elsewhere
+
+        if _elsewhere.twin(document, cell, effective):
+            return None  # the same result: the step takes it over and writes nothing
     said = {"step": f"from the {source} step", "notebook": f"from the notebook “{source}”",
             "imported": "from the imported file"}[kind]
     return {"name": label, "kind": kind, "from": said, "source": source, "slot": slot,
@@ -2595,6 +2615,7 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
                                            "error": exc.to_dict(), **stamp})
             raise
         _pin(notebook_id, cell_id, tool_id, effective, stamp)
+        stamp["initiated_by"] = initiated_by
         return _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp)
 
     job = runner.Job("run", work_fn, notebook_id=notebook_id, cell_id=cell_id,
@@ -3067,7 +3088,9 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
         # A save (Gate cells) is never an earlier answer: it writes the viewer.
         if tool_id not in ("prepare", "gate") and not (stamp or {}).get("auto") \
                 and effective.get("key") and effective.get("label"):
-            reused = _reuse(notebook_id, cell, record, job)
+            from plexora.plugins.scimap.server import elsewhere
+
+            reused = _reuse(notebook_id, cell, record, job) or elsewhere.outcome(notebook_id, cell, record, job)
         if reused is not None:
             outcome = reused
         elif tool_id == "prepare":
@@ -3206,7 +3229,7 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
             # keeps that run's check: the same labels, sample and seeds give the same verdict (2026-12-22:
             # the check ran again on every run). A check that failed is tried again.
             kept = None
-            if done["result_of"] != run_id:
+            if done["result_of"] != run_id or done.get("adopted"):
                 kept = store.get_result(notebook_id, STABILITY_KEY.format(run_id=done["result_of"]))
             if isinstance(kept, dict) and kept.get("verdict") != "failed":
                 found = kept
@@ -3532,7 +3555,10 @@ def _finish(notebook_id, cell_id, run):
             cell["run"] = run
             lineage.clear(cell)
             if cell["tool"] == "gate":
+                from plexora.plugins.scimap.server import gates
+
                 _drop_saved_drafts(cell, run)
+                run["gates_revision"] = gates.revision(document)
                 if (document.get("workflow") or {}).get("mode") == "guided" and not (run.get("params") or {}).get("only"):
                     # Done applied every gate: the step folds, and its Next (Open next step) is the way on
                     # (owner, 2026-12-11). One marker applied to view it keeps the step open.
@@ -3986,7 +4012,7 @@ def delete_notebooks(ids, data=False) -> dict:
     are never touched. `{deleted, removed, kept, library: {removed, kept}}`."""
     import shutil
 
-    from plexora.plugins.scimap.server import sharing
+    from plexora.plugins.scimap.server import assistant, sharing, study
 
     documents = {}
     for notebook_id in dict.fromkeys(str(i) for i in ids):
@@ -4017,6 +4043,8 @@ def delete_notebooks(ids, data=False) -> dict:
     deleted = []
     for notebook_id in documents:
         shutil.rmtree(store.cache_dir(notebook_id), ignore_errors=True)
+        assistant.forget(notebook_id)
+        study.left(notebook_id)
         store.delete(notebook_id)
         deleted.append(notebook_id)
     removed, kept = [], []
@@ -5755,7 +5783,8 @@ def history(notebook_id, cell_id) -> dict:
         status = run.get("status")
         cache = run.get("cache") or {}
         if status == "done" and cache.get("kind") == "reused":
-            how = f"Reused v{cache.get('from')} (same inputs)"
+            how = f"From “{cache['notebook']}” (same inputs)" if cache.get("notebook") \
+                else f"Reused v{cache.get('from')} (same inputs)"
         elif status == "done":
             how = f"Computed in {_seconds(run.get('seconds'))}"
         elif status == "cancelled":
@@ -5783,6 +5812,8 @@ def history(notebook_id, cell_id) -> dict:
             "result": _result_line(notebook_id, run),
             "software": (run.get("software") or {}).get("scimappro"),
             "error": run.get("error"),
+            # Who asked for this version: "viewer" (the person), "assistant", "agent" (another program).
+            "by": run.get("initiated_by"),
         })
     return {"cell_id": cell_id, "tool": cell["tool"], "versions": rows,
             "current": next((r["version"] for r in rows if r["current"]), None),

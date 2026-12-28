@@ -1,0 +1,183 @@
+"""An answer held to the steps it cites, and the samples' design said first (server/answercheck.py, designcheck.py)."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("scimappro")
+pytest.importorskip("spatialagents")
+
+from plexora.plugins.scimap.server import agentsteps, answercheck, assistant, designcheck, notebooks  # noqa: E402
+from plexora.plugins.scimap.tests import demo_cohort  # noqa: E402
+from plexora.plugins.scimap.tests.test_assistant import made, world  # noqa: E402, F401
+
+BETWEEN = {"by": "arm", "replicate": "patient"}
+
+
+@pytest.fixture
+def steps(made, monkeypatch):  # noqa: F811
+    """Composition and interaction, each compared between the arms, made once: `check` and `{name: step number}`."""
+    from tests.helpers import use_data_root
+
+    world, root = made
+    use_data_root(monkeypatch, root)
+    if len(world.cells()) != 5:
+        world.clear()
+        demo_cohort.step(world.id, "interaction")
+        for tool in ("composition", "interaction"):
+            agentsteps.analyze(world.id, tool, {}, between=BETWEEN, confirm=True)
+    out = {}
+    for i, c in enumerate(world.cells(), 1):
+        name = c["tool"]
+        if name == "compare":
+            name = "shares" if "Macrophage" in notebooks.summary(world.id, c["id"])["headline"]["strong"] else "pairs"
+        out[name] = i
+    return lambda text, facts=None: answercheck.check(world.id, text.format(**out), facts), out
+
+
+def _kinds(said):
+    return [s["kind"] for s in said["sentences"]]
+
+
+def _rules(said):
+    return [d["rule"] for d in said["doubts"]]
+
+
+@pytest.mark.parametrize("text, kinds", [
+    # What good answers look like: nothing to doubt.
+    ("Macrophages take half the share in responders: 0.49 times that in non-responders [step {shares}]. This suggests "
+     "a less inflamed tumor.", ["tested", "reading"]),
+    ("Tumor cells are the largest group, 27% of cells [step {composition}].", ["observed"]),
+    ("B cells sit next to CD4 T cells 3.5 times as often in responders [step {pairs}].", ["tested"]),
+    ("Macrophages are 10 points lower in responders, with an adjusted p of 0.02 [step {shares}].", ["tested"]),
+    ("Macrophages are 51% lower in responders [step {shares}].", ["tested"]),
+    ("About 25% of cells are tumor [step {composition}].", ["observed"]),
+    ("I counted each patient as one sample. Tumor cells avoid each other a little: 0.87 times chance [step "
+     "{interaction}].", ["assumed", "tested"]),
+    ("Macrophages often carry CD163 [src_1a2b3c]. In 1,204 tumors they predicted survival [src_1a2b3c].", ["known", "known"]),
+    ("CD8 T cells and Ki-67 were not compared. More patients would settle it.", [None, None]),
+    ("Macrophages are fewer in responders [step {composition}]. Each group is only 6 patients, too few to be sure.",
+     ["observed", None]),
+])
+def test_a_sound_answer_is_left_alone(steps, text, kinds):
+    said = steps[0](text)
+    assert said["doubts"] == [] and _kinds(said) == kinds, said
+
+
+@pytest.mark.parametrize("text, rule, words", [
+    ("Tumor cells are 61.3% of cells [step {composition}].", "number", "61.3% is not in step {composition}."),
+    ("B cells sit next to CD4 T cells 3.5 times as often in responders [step {shares}].", "number", "step {pairs} "),
+    ("Macrophages are lower in responders than in non-responders [step {composition}].", "comparison", "between samples"),
+    ("Tumor cells are significantly the largest group [step {composition}].", "statistic", "tested nothing"),
+    ("Macrophages drive the difference in response [step {shares}].", "cause", "your reading"),
+])
+def test_what_the_steps_do_not_hold_is_doubted(steps, text, rule, words):
+    said = steps[0](text)
+    assert _rules(said) == [rule], said
+    assert words.format(**steps[1]) in said["doubts"][0]["why"], said
+
+
+def test_what_the_writer_was_told_about_the_data_needs_no_step(steps):
+    text = "There are 2,400 cells from 12 patients [step {pairs}]. The panel has 48 markers."
+    assert _rules(steps[0](text, {"cells": 2400, "n_markers": 48})) == []
+    assert _rules(steps[0]("The panel has 48 markers. Tumor is 27% [step {composition}].")) == ["number"]
+
+
+def test_an_answer_with_no_step_behind_it_is_not_checked_for_numbers(steps):
+    said = steps[0]("I can compare 48 markers. What would you like to know?")
+    assert said["doubts"] == [] and _kinds(said) == [None, None]
+
+
+def test_sentences_keep_their_citations():
+    assert answercheck.sentences("**A** is up. [step 4]\n\n- B, e.g. in 2.5% of cells [steps 4 and 5]. C is not.\n| a | b |") == [
+        "A is up. [step 4]", "B, e.g. in 2.5% of cells [steps 4 and 5].", "C is not."]
+    assert answercheck._cited("x [steps 4, 6-8 and 10]") == [4, 6, 7, 8, 10]  # noqa: SLF001
+
+
+# -- the design of the samples ---------------------------------------------------------------------
+
+
+def _rows(n, **columns):
+    return {f"i{k}": {c: held(k) for c, held in columns.items()} for k in range(n)}
+
+
+def _patient(k):
+    return f"P{k}"
+
+
+@pytest.mark.parametrize("rows, said", [
+    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k // 2 % 2]), []),
+    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], slide=lambda k: f"s{k}"), []),
+    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k % 2]), [("lined_up", "high")]),
+    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: f"b{k % 4}"), [("lined_up", "medium")]),
+    (_rows(12, patient=lambda k: _patient(k // 4), stage=lambda k: "abc"[k // 4]), [("few_patients", "high")]),
+    (_rows(2, patient=_patient, arm=lambda k: "ab"[k]), [("few_patients", "high")]),
+    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], response=lambda k: "yn"[k % 2]), [("same_split", "low")]),
+    (_rows(3, patient=lambda k: "P", arm=lambda k: "ab"[k % 2]), [("one_patient", "high")]),
+    (_rows(1, patient=_patient), [("one_image", "high")]),
+    ({}, []),
+])
+def test_the_design_is_judged_from_the_sample_details(rows, said):
+    assert [(w["id"], w["level"]) for w in designcheck.warnings(rows)] == said
+
+
+def test_the_outline_says_what_is_wrong_with_the_design(world, monkeypatch):  # noqa: F811
+    from plexora.plugins.scimap.server import tools
+
+    assert "design" not in agentsteps.outline(world.id)["data"]
+    rows = _rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k % 2])
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
+    held = agentsteps.outline(world.id)["data"]["design"]
+    assert len(held) == 1 and "its own batch" in held[0]
+
+
+# -- through a conversation ------------------------------------------------------------------------
+
+
+def test_the_answers_check_is_kept_and_the_model_is_told_what_was_doubted(world, monkeypatch):  # noqa: F811
+    from plexora.plugins.scimap.tests import demo_assistant
+
+    def wrong(body, state):
+        if state == 0:
+            return demo_assistant.call("", ("scimap_analyze", {"tool": "composition", "params": {}, "views": []}))
+        return f"Tumor cells are 61.3% of cells [step {demo_assistant.results(body)[0]['step']}]."
+
+    heard = []
+
+    def next_time(body, state):
+        heard.append(str(body["messages"]))
+        return "Tumor cells are the largest group."
+
+    brain, answers = demo_assistant.Brain([("again", next_time), ("tumor", wrong)]), demo_assistant.Brain.__call__
+    monkeypatch.setattr(demo_assistant.Brain, "__call__", lambda self, packet, body: answers(brain, packet, body))
+    chat = world.ask("How much tumor is there?")
+    assert "checks" in {e["event"] for e in world.settled(chat)["events"]}
+    checks = [e for e in assistant.service(world.id).store.events(chat) if e["event"] == "checks"]
+    assert len(checks) == 1 and [d["rule"] for d in checks[0]["doubts"]] == ["number"]
+    assert checks[0]["sentences"][0]["kind"] == "observed"
+    world.settled(world.ask("Say it again", conversation=chat))
+    assert "61.3% is not in step" in heard[-1]
+    world.settled(world.ask("And again", conversation=chat))
+    assert heard[-1].count("61.3% is not in step") == 1
+
+
+def test_the_pages_own_words_are_never_doubted(world):  # noqa: F811
+    """What the notebook itself says of its steps holds against them: a check that doubts these is wrong."""
+    from plexora.plugins.scimap.server import story
+
+    for tool, between in (("composition", BETWEEN), ("interaction", BETWEEN), ("distance", BETWEEN), ("expression", None),
+                          ("neighborhoods", None)):
+        agentsteps.analyze(world.id, tool, {}, between=between, confirm=True)
+    numbers = {c["id"]: i for i, c in enumerate(world.cells(), 1)}
+    said, wrong = 0, []
+    for h in story.highlights(world.id):
+        text = f"{h['title']}. {h['detail'] or ''}".strip()
+        said += 1
+        wrong += [(text, d) for d in answercheck.check(world.id, f"{text} [step {numbers[h['cell_id']]}]")["doubts"]]
+    for c in world.cells():
+        if c["tool"] != "prepare":
+            head = notebooks.summary(world.id, c["id"]).get("headline")
+            text = agentsteps._text(head)  # noqa: SLF001
+            said += 1
+            wrong += [(text, d) for d in answercheck.check(world.id, f"{text} [step {numbers[c['id']]}]")["doubts"]]
+    assert said >= 12 and wrong == [], wrong

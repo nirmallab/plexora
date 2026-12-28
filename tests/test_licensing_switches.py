@@ -14,7 +14,7 @@ import pytest
 import plexora
 from plexora.licensing import guards, manifest, switches
 
-HELD = ["plugin:video_studio", "volume"]
+HELD = ["notebook_ai", "plugin:video_studio", "volume"]
 
 
 @pytest.fixture

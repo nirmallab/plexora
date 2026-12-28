@@ -1206,3 +1206,75 @@
 .plx-agent-context[hidden] {
     display: none;
 }
+
+/* Watched inside another page (`?watch=1` in a frame): the tissue and the
+   agent's card beside it, nothing else of the viewer. */
+.plx-watch #topBar,
+.plx-watch .viewer-sidebar > :not(.sidebar-footer),
+.plx-watch .sidebar-footer > :not(#plexora_ai_dock),
+.plx-watch .sidebar-expand-button,
+.plx-watch .dataset-nav,
+.plx-watch .plx-agent-toggle,
+.plx-watch .plx-agent-bar,
+.plx-watch .plx-agent-chip,
+.plx-watch .plx-agent-button[data-action="attach"],
+.plx-watch .plx-agent-button[data-action="detach"] {
+    display: none !important;
+}
+
+.plx-watch .viewer-shell,
+.plx-watch .viewer-shell.sidebar-collapsed {
+    grid-template-columns: minmax(0, 1fr) 270px;
+    grid-template-rows: minmax(0, 1fr);
+}
+
+/* No bar above it: the whole frame is the viewer's. */
+.plx-watch #container {
+    height: 100vh !important;
+    max-height: none;
+}
+
+.plx-watch .viewer-shell .viewer-sidebar {
+    border-bottom: 0;
+    height: auto;
+    max-height: none;
+    border-left: 1px solid var(--border-subtle);
+    border-right: 0;
+    box-shadow: none;
+    order: 2;
+    overflow: hidden auto;
+    padding: 0;
+}
+
+.plx-watch .viewer-sidebar > .sidebar-footer {
+    background: none;
+    border: 0;
+    display: block;
+    margin: 0;
+    padding: 0;
+    position: static;
+}
+
+.plx-watch .plx-agent-dock {
+    border: 0;
+    padding: 0;
+}
+
+.plx-watch .plx-agent-panel.is-docked {
+    background: none;
+    border: 0;
+    max-height: none;
+    padding: var(--space-4);
+}
+
+.plx-watch .plx-agent-panel.is-docked::before {
+    display: none;
+}
+
+@media (max-width: 620px) {
+    .plx-watch .viewer-shell,
+    .plx-watch .viewer-shell.sidebar-collapsed {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) minmax(0, 45%);
+    }
+}

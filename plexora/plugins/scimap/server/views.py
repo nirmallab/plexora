@@ -631,6 +631,12 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.path = work.get("path")
         c.by = k.get("groupBy") if k.get("groupBy") in columns else None
         _read_compared(c, eff, work)
+    if tool_id == "function":
+        # Any SCIMAP Pro function (functionstep.py): what ran, every column on the cells, and the labels a number
+        # it wrote is split by.
+        c.function = eff.get("key")
+        c.on_cells = {col["name"]: col.get("kind") for col in work.get("columns") or []}
+        c.group = c.group or (eff.get("display") or {}).get("group")
     if tool_id == "fold_change":
         ref = [str(v) for v in (eff.get("kwargs") or {}).get("fromGroup") or ()]
         c.path = work.get("path")
@@ -674,6 +680,11 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         # The sample table's columns, one value per image (tools.image_groups).
         c.image_groups = [name for name in (display or {}).get("image_groups") or () if name in columns
                           and name not in own and 1 < len(c.categories(name)) <= IMAGE_GROUPS_MAX]
+        if tool_id == "interaction":
+            from plexora.plugins.scimap.server import install
+
+            if not install.has_param("pl.spatialCooccurrence", "groupBy"):
+                c.image_groups = []  # a SCIMAP Pro that draws the images in name order only
     if shown.get("splits") is not None:
         # The sample table's own columns, stored with the run, the confirmed condition first: never a QC
         # column or a column the sample table does not hold (PRINCIPLES-08, BEGINNER-R5-06).
@@ -4359,6 +4370,8 @@ def catalogue(tool_id, c: Ctx) -> dict:
                  and (k not in SIGNIFICANCE or c.significance)
                  # Per only where a sample column can pool the images.
                  and (k != "sample" or sample_columns(c))
+                 # Group images by only where there is something to group them by.
+                 and (k != "image_group" or c.image_groups or c.tool != "interaction")
                  # Cell polarization: Cells only where results were split by cell type, Contacts only over the
                  # cells that touch, Toward only after the test.
                  and (k != "within" or len(c.within) > 1) and (k != "image_group" or c.image_groups)
@@ -4380,7 +4393,8 @@ def catalogue(tool_id, c: Ctx) -> dict:
         hint = lexicon.fill(v.hint.replace("{coord_unit}", c.unit), c.mode)
         views.append({
             "id": v.id, "name": lexicon.fill(v.name, c.mode), "hint": hint, "icon": v.icon, "kind": v.kind, "cost": v.cost,
-            "controls": names, "quick": [k for k in v.quick if k in names or k not in v.controls], "defaults": given, "on_plot": list(v.on_plot),
+            "controls": names, "quick": [k for k in v.quick if (k in names or k not in v.controls) and (k != "image_group" or k in names)],
+            "defaults": given, "on_plot": list(v.on_plot),
             "axes": {axis: {"role": role, **roles.get(role, {})} for axis, role in v.axes.items()},
             # Only actions that land on a view this step offers (PR-4: a drill entry always draws).
             "actions": [dict(a, view=_in_place(a["view"], offered_ids)) if a.get("view") else dict(a)
