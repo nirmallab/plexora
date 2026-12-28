@@ -682,13 +682,19 @@ def cell_advanced(notebook_id, cell_id):
     allowed = {f["key"] for f in advanced.functions(cell["tool"], params)}
     if key not in allowed:
         raise RunError("invalid_input", f"This step does not call {key}.")
-    form = {}
+    form, place = {}, None
     if key == advanced.analysis(cell["tool"], params):
+        work = notebooks.work_of(document)
+
+        def run(settings):
+            return tools.effective(cell["tool"], settings, work, document, cell_id)["kwargs"]
+
         try:
-            form = tools.effective(cell["tool"], params, notebooks.work_of(document), document, cell_id)["kwargs"]
+            form = run(params)
         except (ValueError, RunError):  # a refusal (Compare's too few samples) checks against the bare form
             form = {}
-    return _ok(check=advanced.check(cell["tool"], key, body.get("text") or "", form))
+        place = advanced.placer(cell["tool"], params, run)
+    return _ok(check=advanced.check(cell["tool"], key, body.get("text") or "", form, place))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/data", methods=["GET"])

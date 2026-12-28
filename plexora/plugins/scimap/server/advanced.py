@@ -12,9 +12,11 @@ as it is typed and never reaches a run:
   does take ("Did you mean leidenFlavor?"); a function that passes extra
   keywords on (`**kwargs`) takes any name, and the box says so;
 * a name the form above already sets is refused with the field to change --
-  two places setting one argument would leave the user unsure which won;
-* a name the notebook supplies itself (the data, the image column, output
-  switches) is refused;
+  two places setting one argument would leave the user unsure which won. When
+  the value fits that field, the error carries `move` and the box offers to
+  put it there (`placer`);
+* a name the step or the notebook supplies itself (the data, the image column,
+  output switches) is refused, and said to be fixed: no field holds it;
 * a value must be a Python literal (`30`, `"text"`, `True`, `None`,
   `["CD3", "CD8"]`); ranges are left to SCIMAP Pro, which says what it
   refuses when the step runs.
@@ -181,12 +183,59 @@ def parse(text) -> tuple[list, list]:
     return rows, errors
 
 
-def check(tool_id, key, text, form=None) -> dict:
+def placer(tool_id, params, run):
+    """`place(argument, field, value)` for `check`: whether a typed value can go in the form field that sets its
+    argument. `run(params)` is the call's arguments with those settings (tools.effective).
+
+    `{"move": {"field", "label", "value"}}` only when the step, run with the field holding the value, would pass
+    exactly what was typed: a field in other units (a purity in percent) or one another setting overrules is not
+    offered. `{"why": text}` when the step refuses the value (a name the column does not hold)."""
+    from plexora.plugins.scimap.server import tools
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    fields = {f["name"]: f for f in (tools.TOOLS.get(tool_id) or {}).get("fields", [])}
+
+    def attempt(settings):
+        try:
+            return run(settings), None
+        except (ValueError, RunError) as exc:
+            return None, str(exc)
+        except (TypeError, KeyError, AttributeError):  # a value of another kind than the field's
+            return None, None
+
+    def place(argument, name, value) -> dict:
+        field = fields.get(name)
+        if field is None:
+            return {}
+        low, high = field.get("min"), field.get("max")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and (
+                (low is not None and value < low) or (high is not None and value > high)):
+            return {"why": f"{field['label']} takes {low:g} to {high:g}." if None not in (low, high) else ""}
+        made, refused = attempt({**params, name: value})
+        if made is not None:
+            return ({"move": {"field": name, "label": field["label"], "value": value}}
+                    if argument in made and _same(made[argument], value) else {})
+        # Refused for what the form lacks already (another empty field) says nothing about this value.
+        return {"why": refused} if refused and refused != attempt(params)[1] else {}
+
+    return place
+
+
+def _same(a, b) -> bool:
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    return a == b
+
+
+def check(tool_id, key, text, form=None, place=None) -> dict:
     """`{ok, params, errors, notes}` for one function's box.
 
     `form` is `{argument: "the field's words"}` for the arguments the form
     sets now (from the step's effective call), so a conflict names the value
-    the form holds."""
+    the form holds. `place` (`placer`) says whether a typed value fits the
+    field that sets its argument."""
     from plexora.plugins.scimap.server import tools
 
     from plexora.plugins.scimap.server import install
@@ -206,11 +255,23 @@ def check(tool_id, key, text, form=None) -> dict:
             continue
         seen[name] = number
         if name in field_of or (name in form and name not in OPEN.get(tool_id, ())):
-            field = labels.get(field_of.get(name) or "", "")
-            where = f"the {field} field above" if field else ("the Cell types step" if tool_id == "celltypes" else "the form above")
+            # A field under the argument's own name counts too (Cell polarization's Toward).
+            own = field_of.get(name) or (name if name in labels else "")
+            field = labels.get(own, "")
             shown = _shown(field, form.get(name))
-            errors.append({"line": number, "name": name,
-                           "message": f"{name} is set by {where}{shown}. Change it there."})
+            error = {"line": number, "name": name}
+            if field:
+                found = place(name, own, value) if place else {}
+                error["message"] = f"{name} is set by the {field} field above{shown}. " + (
+                    found.get("why") or ("" if found.get("move") else "Change it there."))
+                error["message"] = error["message"].strip()
+                if found.get("move"):
+                    error["move"] = found["move"]
+            elif tool_id == "celltypes":
+                error["message"] = f"{name} is set by the Cell types step{shown}. Change it there."
+            else:
+                error["message"] = f"{name} is fixed by this step{shown}: it cannot be changed here."
+            errors.append(error)
             continue
         if name in NOTEBOOK:
             errors.append({"line": number, "name": name,

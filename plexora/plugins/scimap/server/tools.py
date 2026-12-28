@@ -675,7 +675,9 @@ TOOLS = {
                    "their numbers explain.",
         "fields": [_f("source", "Cell labels", "column", None, role="labels"),
                    # A value list of the column chosen above (scimapCells.js `categories`).
+                   # `need`: how many the step cannot run without; Run waits for them (scimapCells.js `needs`).
                    _f("types", "Cell types", "categories", None, of="source", noun="cell types",
+                      placeholder="Choose two or more", need=2, need_text="Choose two or more cell types",
                       help="A cell is in the zone when every chosen type is in its neighborhood, itself included. "
                            "Choose two or more."),
                    _f("fixed", "Held in place", "categories", None, of="source", optional=True, noun="cell types",
@@ -895,6 +897,7 @@ TOOLS = {
                            "per group."),
                    # Values of the column chosen above (scimapCells.js `categories`).
                    _f("from", "From", "categories", None, of="by", noun="references",
+                      placeholder="Choose one or more", need=1, need_text="Choose the reference in From",
                       help="The reference: one or more, their cells pooled. Every ratio divides by its share."),
                    _f("to", "To", "categories", None, of="by", noun="samples", optional=True,
                       help="Each one is set against the reference on its own. Empty compares every other."),

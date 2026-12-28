@@ -815,7 +815,26 @@ def _uns_frame(path, key):
     with _open(path) as f:
         if key not in f["uns"]:
             raise KeyError(key)
-        return _read(f["uns"], key)
+        value = _read(f["uns"], key)
+        return value if key.endswith("_samples") else _own_names(f, value)
+
+
+def _own_names(f, value):
+    """A stored table with its columns under the data's own names: a file holds a column per cell type as
+    `CD8|T`, since a key cannot have the slash of `CD8/T` (scimappro `_samples.storedColumns`). Read from the
+    labels in obs and the markers, so a name that really has a `|` keeps it."""
+    if not hasattr(value, "columns") or not any("|" in str(c) for c in value.columns):
+        return value
+    names = set()
+    for column in f["obs"].values():
+        if hasattr(column, "keys") and "categories" in column:
+            names.update(str(v) for v in _read(column, "categories"))
+    names.update(str(v) for v in _read(f["var"], f["var"].attrs.get("_index", "_index")))
+    own = {n.replace("/", "|"): n for n in names if "/" in n and n.replace("/", "|") not in names}
+    value = value.copy(deep=False)
+    value.columns = ["::".join(own.get(part, part) for part in str(c).split("::")) if "|" in str(c) else c
+                     for c in value.columns]
+    return value
 
 
 def _samples_frame(path, label):

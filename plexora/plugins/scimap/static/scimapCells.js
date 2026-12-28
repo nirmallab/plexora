@@ -681,6 +681,20 @@ window.ScimapCells = (function () {
         return ((cell.column_values || {})[read] || (info && info.categories) || []).map(String);
     }
 
+    /** What a step cannot run without and does not have yet, in words ("Choose two or more cell types"), or "".
+     *  A field that has nothing to offer is left to the server, which says why. */
+    function needs(cell, ctx) {
+        const fields = ((ctx.tools || {})[cell.tool] || {}).fields || [];
+        const values = cell.params || {};
+        const short = fields.find((f) => {
+            if (!f.need || !visible(f, values, fields, cell)) return false;
+            const items = categoryItems(f, cell, ctx, values);
+            const kept = [].concat(values[f.name] || []).map(String).filter((v) => items.includes(v));
+            return items.length && kept.length < f.need;
+        });
+        return short ? short.need_text : "";
+    }
+
     /** One label of a column (Hotspots' cell type), or several (Proximity score's cell types). */
     function categoryControl(field, cell, ctx, values, set) {
         const items = categoryItems(field, cell, ctx, values);
@@ -933,18 +947,20 @@ window.ScimapCells = (function () {
         const row = stepBar(cell, ctx, Object.assign({ primary: run, hint: costText(cell) }, opts));
         const blocked = (said) => {
             // Compare groups waits for its pre-filled choices to be confirmed (RC-5).
-            const text = said || (cell.confirm ? "Confirm the comparison first" : null)
+            const wrong = said || (cell.confirm ? "Confirm the comparison first" : null)
                 || ((cell.invalid || []).length ? "Choose another column first" : null);
+            // Something still to choose is no mistake: said in the hint's own gray.
+            const text = wrong || needs(cell, ctx) || null;
             const hint = row.querySelector(".sm-hint");
             run.disabled = !!text;
             if (hint) {
                 hint.textContent = text || (opts && opts.hint) || costText(cell);
-                hint.classList.toggle("is-bad", !!text);
+                hint.classList.toggle("is-bad", !!wrong);
             }
         };
         const adv = window.ScimapAdvanced ? window.ScimapAdvanced.box(cell, ctx, blocked) : null;
         if (window.ScimapAdvanced) setTimeout(() => blocked(window.ScimapAdvanced.blockedText(cell, ctx)), 0);
-        else if (cell.confirm || (cell.invalid || []).length) blocked(null);
+        else if (cell.confirm || (cell.invalid || []).length || needs(cell, ctx)) blocked(null);
         // Owner, 2026-12-06: More settings, Advanced and Reset defaults on one line, the reset a quiet text action
         // at its right; each opened body full width below.
         const reset = h("button.sm-folds-reset", { type: "button", "data-tooltip": "Every setting back to its default",
@@ -2920,5 +2936,5 @@ window.ScimapCells = (function () {
 
     return { render, shownRun, nextSteps, nextPart, statePill, canDelete, deleteButton, openSettings, failure, rulesEditor, scopeWords,
         nameTable, stepBar, runButton, opensButton, viewTissueButton, actionLabel, slideBlock,
-        recompute, regating, editGatesButton, fieldNote };
+        recompute, regating, editGatesButton, fieldNote, needs };
 })();

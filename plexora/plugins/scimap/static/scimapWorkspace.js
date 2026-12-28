@@ -2285,8 +2285,10 @@ window.ScimapWorkspace = (function () {
                 // sidebar is repainted; the form already shows what was typed.
                 if (this.sidebar) this.paintSidebar();
                 if (this.signatures.size && this.column) this.paintColumn();
-                // Another function is another analysis: the panel names and words it anew.
-                if (this.inspector && Array.from(sent.values()).some((p) => "function" in p)) this.inspector.paint();
+                // Another function is another analysis: the panel names and words it anew. A step with no plot shows
+                // its settings there, so they follow what was just chosen.
+                if (this.inspector && ((this.inspector.target || {}).kind === "step"
+                    || Array.from(sent.values()).some((p) => "function" in p))) this.inspector.paint();
             } catch (err) {
                 this.inflight = null;
                 const refused = err && err.status && err.status < 500 && err.status !== 409;

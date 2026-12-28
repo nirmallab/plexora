@@ -328,11 +328,15 @@ _TOLD = ("image_group", "from", "to", "split", "groupby")
 
 
 def _drawing(notebook_id, document, cell):
-    from plexora.plugins.scimap.server import notebooks
+    from plexora.plugins.scimap.server import notebooks, tools, views
 
     run = notebooks._shown_run(cell) or {}  # noqa: SLF001
     work = notebooks.work_for(document, cell)
-    return run, work, run.get("effective") or {}, (run.get("effective") or {}).get("display") or {}
+    display = dict((run.get("effective") or {}).get("display") or {})
+    if cell["tool"] in views.BY_IMAGE_GROUPS and len(work.get("images") or ()) > 1:
+        # As the page has it (notebooks._figure_inputs): without them a plot grouped by arm was said not to be.
+        display["image_groups"] = tools.image_groups(document, work)
+    return run, work, run.get("effective") or {}, display
 
 
 def outline(notebook_id) -> dict:

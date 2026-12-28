@@ -3015,6 +3015,7 @@ input[type="checkbox"].sm-check {
 .sm-adv-line { font-family: var(--sm-mono); font-weight: 600; width: 44px; flex: none; }
 .sm-adv-error .sm-adv-line { color: var(--sm-fail-ink); }
 .sm-adv-fix { border: 0; padding: 0; background: none; font-family: var(--sm-mono); font-size: 12px; color: #0369a1; text-decoration: underline; cursor: pointer; }
+.sm-adv-fix.is-move { font-family: inherit; }
 .sm-adv-help { font-size: 12px; color: var(--text-muted, #6b7689); line-height: 18px; }
 
 /* History */

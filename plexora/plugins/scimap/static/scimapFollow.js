@@ -190,6 +190,9 @@ window.ScimapFollow = (function () {
                 text = String(v);
             } else if (f.kind === "toggle") {
                 text = v ? "On" : "Off";
+            } else if (f.need && !(Array.isArray(v) ? v.length : v)) {
+                // The step waits for it: said here too, never left out.
+                text = "None chosen";
             } else if (Array.isArray(v)) {
                 if (!v.length) return;
                 // Rules (Cell types) are read by their names.

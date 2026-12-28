@@ -4,7 +4,8 @@
 //
 // Checked by the server against the function's own signature as it is typed
 // (server/advanced.py): a misspelt name is refused with the closest real one,
-// a name the form above sets is refused with the field to change, and the
+// a name the form above sets is refused with the field to change (or put there
+// in one click, `move`, when the value fits it), and the
 // step cannot run while a line is wrong. The text is saved with the step's
 // settings, so the next run's version carries it.
 window.ScimapAdvanced = (function () {
@@ -133,6 +134,9 @@ window.ScimapAdvanced = (function () {
                         h("button.sm-adv-fix", { type: "button", onclick: () => fix(e.line, e.name, e.suggestion) }, e.suggestion),
                         e.message.slice(at + e.suggestion.length));
                 }
+                // A value the form has a field for: put there in one click, the line taken out.
+                if (e.move) text.append(" ", h("button.sm-adv-fix.is-move", { type: "button",
+                    onclick: () => move(e.line, e.move) }, "Set " + e.move.label + " to this"));
                 messages.append(h("div.sm-adv-error", null, h("span.sm-adv-line", null, "Line " + e.line), text));
             });
             (check.notes || []).forEach((e) => {
@@ -150,6 +154,17 @@ window.ScimapAdvanced = (function () {
             if (rows[line - 1] !== undefined) rows[line - 1] = rows[line - 1].replace(from, to);
             st.texts[st.key] = rows.join("\n");
             validate(st.key, true);
+        };
+
+        const move = (line, to) => {
+            clearTimeout(timer);
+            const rows = (st.texts[st.key] || "").split("\n");
+            rows.splice(line - 1, 1);
+            st.texts[st.key] = rows.join("\n");
+            // What is left is checked against the form as it now is, when the step is drawn again.
+            delete st.checks[st.key];
+            ctx.setParams(cell.id, { [to.field]: to.value, advanced: Object.assign({}, st.texts) }, true);
+            ctx.rerender(cell.id);
         };
 
         const validate = (key, save) => {

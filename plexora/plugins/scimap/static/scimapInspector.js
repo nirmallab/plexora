@@ -358,7 +358,9 @@ window.ScimapInspector = (function () {
             const word = kit.STATES[state].action;
             if (!word || cell.tool === "gate") return null;
             const busy = state === "running" || state === "queued";
-            const inStep = state === "needs_fixing" || (cell.derived && cell.derived.switch && cell.state === "outdated");
+            // Something still to choose (Proximity score's cell types): gone to, never run into a refusal.
+            const inStep = state === "needs_fixing" || (!busy && window.ScimapCells.needs(cell,
+                { tools: this.ctx.tools, work: (this.ctx.working ? this.ctx.working() : this.ctx.work) || {} })) || (cell.derived && cell.derived.switch && cell.state === "outdated");
             const label = inStep ? "Go to step" : word;
             const onclick = () => {
                 if (busy) this.ctx.cancel(cell.id);
