@@ -118,10 +118,21 @@ def rules(rows, kin) -> list:
 
 
 def of_notebook(notebook_id, cell_types) -> dict:
-    from plexora.plugins.scimap.server import notebooks, phenostep, store, tools
+    from plexora.plugins.scimap.server import agentsteps, notebooks, store
 
     document = store.load(notebook_id)
     work = notebooks.work_of(document)
+    there = agentsteps.labelled(notebook_id)
+    if there:
+        return {**_fresh(document, work, cell_types), "cell_types_there": {c: v[:agentsteps.TYPES_NAMED] for c, v in there.items()},
+                "use": "The cells are named already. When the type asked about is among them, under this or another "
+                       "name, use that column as it is: do not gate or name the cells again unless the person asks."}
+    return _fresh(document, work, cell_types)
+
+
+def _fresh(document, work, cell_types) -> dict:
+    from plexora.plugins.scimap.server import phenostep, tools
+
     if tools._rna(work):  # noqa: SLF001
         return {"panel": f"{len(work.get('markers') or [])} genes", "name_by": "clustering",
                 "why": "This is transcript counts, not a stained panel: cluster the cells and name the clusters."}

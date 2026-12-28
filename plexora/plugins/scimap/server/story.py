@@ -150,6 +150,20 @@ def _headline(found) -> dict:
     return out
 
 
+def _nothing_clear(found) -> dict:
+    """A comparison in which nothing passed. Its largest difference is not a finding, so it does not lead."""
+    groups = found.get("groups") or ()
+    between = f" between {groups[0]} and {groups[1]}" if len(groups) == 2 else ""
+    return {"title": f"No clear difference{between}", "detail": f"The largest: {_tidy(found['strong'])}.", "way": None,
+            "stat": None}
+
+
+def _as_asked(claim, found) -> dict:
+    """What a step answered by the one test written down for it, when its table, corrected for every row, shows none."""
+    return {"title": str(claim["text"]).rstrip("."), "detail": f"Asked before the run. {_tidy(found['strong'])}.",
+            "way": None, "stat": None}
+
+
 def highlights(notebook_id, shown=None, found=None) -> list:
     """What the finished steps found, one record per thing worth reading:
     `{id, cell_id, number, step, tool, theme, title, detail, stat, way, strength, over, outdated, by, pair,
@@ -187,10 +201,15 @@ def highlights(notebook_id, shown=None, found=None) -> list:
         # Two different cell types say more than one type beside itself: those first.
         kept = [said for _, said in sorted(kept, key=lambda k: k[0])][:PER_STEP]
         mine = []
+        unclear = "clear" in f and not kept
+        if unclear:
+            settled = next((c for c in f["hypotheses"] if c.get("tone") == "good"), None)
+            kept, unclear = [_as_asked(settled, f) if settled else _nothing_clear(f)], not settled
         for i, said in enumerate(kept or [_headline(f)]):
             mine.append({"id": f"{f['cell_id']}:{i}", "cell_id": f["cell_id"], "number": f["number"], "step": f["name"],
                          "tool": cell["tool"], "theme": _THEME.get(cell["tool"], "other"), "pair": None, "groups": None,
                          **said,
+                         **({"clear": False} if unclear else {}),
                          **{k: f[k] for k in ("strength", "over", "outdated", "by", "questions")}, "hypotheses": []})
         # A hypothesis stands under the highlight that names its cell types, else under the step's first.
         for claim in f["hypotheses"]:
@@ -209,7 +228,7 @@ def leading(found, most) -> list:
     """The `most` highlights that carry furthest: tested before trends before descriptions, a difference between
     sample groups before a pattern in the tissue, two cell types before one. A notebook of many steps is read, and
     sent to a model, through these."""
-    return sorted(found, key=lambda h: (_ORDER[h["strength"]], not h.get("groups"), h["pair"] is None,
+    return sorted(found, key=lambda h: (_ORDER[h["strength"]] if h.get("clear", True) else 1.5, not h.get("groups"), h["pair"] is None,
                                         bool(h["pair"]) and h["pair"]["a"] == h["pair"]["b"]))[:most]
 
 
@@ -261,7 +280,7 @@ def digest(notebook_id, shown, found, asked=None, tools=None) -> str:
         lines.append("CELL TYPES IN THE FINDINGS: " + ", ".join(types[:DIGEST["types"]]))
     lines.append("FOUND:")
     for i, h in enumerate(found[:DIGEST["found"]], 1):
-        lines.append(f"F{i} [{h['strength']}{', ' + h['over'] if h['over'] else ''}; step {h['number']}, {h['step']}] "
+        lines.append(f"F{i} [{h['strength']}{'' if h.get('clear', True) else ', nothing passed'}{', ' + h['over'] if h['over'] else ''}; step {h['number']}, {h['step']}] "
                      f"{h['title']}. {h['detail']}")
     for q in ((asked or {}).get("questions") or [])[-DIGEST["asked"]:]:
         said = "; ".join(f"{x['text']} ({x['word'].lower()})" for x in q["hypotheses"])

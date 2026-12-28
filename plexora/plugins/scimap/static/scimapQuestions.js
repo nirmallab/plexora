@@ -24,6 +24,8 @@ window.ScimapQuestions = (function () {
     const UNDECIDED = ["untested", "running", "outdated"];
     // How far a finding carries: the word on its card, and the tone of that word.
     const STRENGTHS = { tested: ["Tested", "good"], trend: ["Trend", "warn"], described: ["Seen, not tested", "plain"] };
+    /** A finding's word and color. Tested with nothing passing is a result, but not one to mark as found. */
+    const strengthOf = (f) => (f.clear === false ? ["Tested, nothing clear", "plain"] : STRENGTHS[f.strength]);
     const ago = (at) => {
         const s = Math.max(0, Date.now() / 1000 - at);
         return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(at * 1000).toLocaleDateString();
@@ -302,7 +304,7 @@ window.ScimapQuestions = (function () {
         }
 
         finding(f) {
-            const [word, tone] = STRENGTHS[f.strength];
+            const [word, tone] = strengthOf(f);
             return h("div.sm-f-card" + (f.way ? ".is-" + f.way : ""), null,
                 h("button.sm-f-go", { type: "button", "data-tooltip": "Open step " + f.number + ", " + f.step, onclick: () => this.openStep(f.cell_id) },
                     f.stat ? h("span.sm-f-stat", null, h("strong", null, f.stat.value), h("span", null, f.stat.label)) : null,
@@ -808,7 +810,7 @@ window.ScimapQuestions = (function () {
             this.lines.setAttribute("aria-hidden", "true");
             const node = (x) => {
                 const [word, tone] = x.column === "hypothesis" ? [x.word, x.tone] : x.column === "question" ? (x.badge ? [x.badge.word, x.badge.tone] : ["Answered", "plain"])
-                    : x.column === "finding" ? (x.strength ? [STRENGTHS[x.strength][0] + " · step " + x.number, STRENGTHS[x.strength][1]] : ["Step " + x.number, "plain"])
+                    : x.column === "finding" ? (x.strength ? [strengthOf(x)[0] + " · step " + x.number, strengthOf(x)[1]] : ["Step " + x.number, "plain"])
                         : [x.status === "idea" || x.status === "taken" ? x.word : x.status === "open" ? "Not dealt with" : "Not tested", x.status];
                 return h("button.sm-m-node.is-" + x.column + ".is-" + tone, { type: "button", "data-node": x.id, "data-tooltip": x.said || null, onclick: () => this.openNode(x),
                     onmouseenter: () => this.light(x.id), onmouseleave: () => this.light(null), onfocus: () => this.light(x.id), onblur: () => this.light(null) },
@@ -819,7 +821,7 @@ window.ScimapQuestions = (function () {
             return [h("div.sm-q-scroll", null, h("div.sm-q-map", { style: "--cols:" + columns.length }, this.lines,
                 columns.map((col) => h("div.sm-q-col", null, h("span.sm-q-col-name", null, title(col)), col.map(node))))),
             h("div.sm-q-key", null, h("span.is-dot.is-good", null, "Tested, or supported"), h("span.is-dot.is-warn", null, "Trend"), h("span.is-dot.is-bad", null, "Against"),
-                h("span.is-dot.is-plain", null, "Seen, not tested"), h("span.is-dot.is-idea", null, "Idea"), h("span.is-open", null, "Not tested yet"))];
+                h("span.is-dot.is-plain", null, "Seen, or nothing clear"), h("span.is-dot.is-idea", null, "Idea"), h("span.is-open", null, "Not tested yet"))];
         }
 
         openNode(x) {

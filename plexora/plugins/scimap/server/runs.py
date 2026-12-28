@@ -107,7 +107,7 @@ def _study() -> bool:
 def start(notebook_id, objective, chosen, budget, new=(), job=None) -> dict:
     """Begin a run on `chosen` (question ids, or ideas, which become questions first) and `new` (questions written in
     the sheet) within `budget` credits."""
-    from plexora.plugins.scimap.server import assistant, credits, ideas, notes, questions
+    from plexora.plugins.scimap.server import asked, assistant, credits, ideas, notes, questions
 
     objective = str(objective or "").strip()
     if not objective:
@@ -142,7 +142,10 @@ def start(notebook_id, objective, chosen, budget, new=(), job=None) -> dict:
     for text in new or ():
         text = str(text or "").strip()
         if text:
-            picked.append(questions.record(notebook_id, "question", text=text[:300], by={"kind": "person"})["question"])
+            # Asked before in the same words: the same question, not a second one.
+            made = asked._question_for(notebook_id, {"kind": "person"}, (asked.question_in(text) or text)[:300])  # noqa: SLF001
+            if made not in picked:
+                picked.append(made)
     if not picked:
         raise RunError("invalid_input", "Choose at least one question it can work on.")
     if _study() and not job:  # a background job works to the objective there is, and never writes one
@@ -341,7 +344,8 @@ def _loop(notebook_id, run_id) -> None:
         started = time.monotonic()
         _change(notebook_id, lambda r: r.update(move=_words(kind, q, text), move_from=spent_before,
                                                 steer=None if kind == "steer" else r.get("steer")))
-        sent = chat.ask(text, conversation_id=cid, limits=limits, origin=ORIGIN, question=q["id"] if q else None)
+        sent = chat.ask(text, conversation_id=cid, limits=limits, origin=ORIGIN, question=q["id"] if q else None,
+                        said=_words(kind, q, text) if kind != "steer" else None)
         cid = sent["conversation_id"]
         _change(notebook_id, lambda r: r.update(conversation=cid))
         while not chat.wait(cid, 1.0):
@@ -447,8 +451,24 @@ def _tasks(notebook_id) -> int:
 
 
 def carry_on(notebook_id) -> None:
-    """A run that was working when Plexora stopped goes on from the record; the move under way is made again."""
+    """A run that was working when Plexora stopped goes on from the record; the move under way is made again. What it
+    had spent stays spent."""
+    from plexora.plugins.scimap.server import assistant, credits
+
     run = _load(notebook_id)
     if run and run["state"] == "working":
-        _change(notebook_id, lambda r: r.update(move=None))
+        lost = 0.0
+        if run.get("move") and run.get("move_from") is not None and run.get("conversation"):
+            chat = assistant.service(notebook_id)
+            lost = max(0.0, (_charged(chat, run["conversation"]) - run["move_from"]) / credits.CREDIT_MICRO)
+
+        def again(r):
+            if lost:
+                r["moves"].append({"at": _now(), "kind": "interrupted", "question": None, "text": r["move"],
+                                   "credits": round(lost, 2), "seconds": 0, "steps": 1, "changed": False,
+                                   "ended": "interrupted"})
+                r["used"] = round(r["used"] + lost, 2)
+            r["move"] = r["move_from"] = None
+
+        _change(notebook_id, again)
         _go(notebook_id, run["id"])

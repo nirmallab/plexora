@@ -490,6 +490,9 @@ def assistant_specs(Base, common):
                               "\"from\": [\"a type\"], \"to\": [\"another\"]}}. Left out: the tool's own.")
         between: Between | None = Field(None, description="Also compare the result between groups of samples: "
                                                           "a second step, testing across samples.")
+        only: dict[str, list[str]] | None = Field(
+            None, description='Run it on these cells only: a column and the values to keep, such as {"cell_type": '
+                              '["Macrophage"]}. For a marker on one cell type, or one lineage on its own.')
         cell_id: str | None = Field(None, description="Change and rerun this step instead of adding one; its "
                                                       "earlier result is kept as a version.")
         after: str | None = Field(None, description="Put the new step after this cell_id. Left out: at the end.")
@@ -554,6 +557,7 @@ def assistant_specs(Base, common):
     class TestInput(Base):
         tool: str = Field(description="The analysis that would show it.")
         params: dict[str, Any] = Field(default_factory=dict)
+        only: dict[str, list[str]] | None = Field(None, description="As in scimap_analyze: the cells it is about.")
         between: Between | None = Field(None, description="The groups to compare. Left out only for a tool that "
                                                           "tests by itself (interaction: against chance).")
         row: list[str] = Field(description="What the hypothesis is about, as named in the data: one cell type or "
@@ -638,11 +642,15 @@ def assistant_specs(Base, common):
         if between:
             between = {k: v for k, v in {**(between.pop("settings", None) or {}), **between}.items() if v is not None}
         expected = None
+        tool = data.get("tool") or next((c["tool"] for c in store.load(data["notebook_id"])["cells"]
+                                         if c["id"] == data.get("cell_id")), None)
+        if not data.get("cell_id"):
+            data["params"], data["only"], data["hypotheses"] = agentsteps.on_one_type(
+                data["notebook_id"], tool, data.get("params"), between, data.get("only"), data.get("hypotheses"))
         if data.get("question") and data.get("role") != "check":
-            tool = data.get("tool") or next((c["tool"] for c in store.load(data["notebook_id"])["cells"]
-                                             if c["id"] == data.get("cell_id")), None)
             expected = asked.Expected(data["notebook_id"], author(call), tool=tool, params=data.get("params"),
-                                      between=between, question=data["question"], hypotheses=data.get("hypotheses"))
+                                      only=data.get("only"), between=between, question=data["question"],
+                                      hypotheses=data.get("hypotheses"))
         try:
             out = _analyzed(call, data, between, expected.heard(_heard(call)) if expected else _heard(call))
         except Exception as exc:
@@ -650,13 +658,16 @@ def assistant_specs(Base, common):
                 expected.failed(getattr(exc, "message", None) or str(exc))
             raise
         if expected and isinstance(out, dict):
-            out["asked"] = expected.ended(out)
+            # First: what the person asked, judged by the test written down for it. The table after it is corrected
+            # for every row, most of which nobody asked about.
+            out = {"asked": expected.ended(out), **out}
         return out
 
     def _analyzed(call, data, between, on_step):
         return agentsteps.analyze(
             data["notebook_id"], data.get("tool"), data.get("params"), cell_id=data.get("cell_id"),
-            after=data.get("after"), views=data.get("views"), between=between, confirm=bool(data.get("agreed")),
+            after=data.get("after"), views=data.get("views"), between=between, only=data.get("only"),
+            confirm=bool(data.get("agreed")),
             on_clash=data.get("on_clash"), by=author(call, data.get("role") or "result"),
             on_step=on_step, clean=not data.get("skip_quality"))
 

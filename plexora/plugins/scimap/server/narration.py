@@ -16,6 +16,13 @@ _LONG = 140
 _FINE = 0.05
 
 
+#: What a step does, in the words after "Next, I'll".
+_DOING = {"composition": "count each cell type", "expression": "measure the markers",
+          "distance": "measure how far apart the cell types sit", "neighborhoods": "look for mixtures of cells that recur",
+          "markers": "find the markers of each group", "umap": "draw the cells as a map",
+          "association": "test it against the outcome", "survival": "test it against survival"}
+
+
 def _and(names) -> str:
     names = [str(n) for n in names]
     return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
@@ -61,6 +68,9 @@ def _next(cell, *, first) -> str:
         return f"{what} was already done in {taken}, so I'll use that."
     if tool == "quality":
         return f"{lead} check the quality of the cells."
+    if tool == "subset" and not params.get("review"):
+        kept = [v for rule in (params.get("where") or {}).values() if isinstance(rule, (list, tuple)) for v in rule]
+        return f"I'll set these cells apart: {_and(kept[:4])}." if kept else ""
     if tool == "subset":
         return "I'll leave out the clear failures and go on with the rest."
     if tool == "gate":
@@ -77,6 +87,12 @@ def _next(cell, *, first) -> str:
     if tool == "interaction":
         return f"{lead} measure which cells sit next to each other more often than by chance." if not check \
             else "I'll repeat that with other settings, to see whether it holds."
+    if tool in _DOING:
+        return f"I'll {_DOING[tool]} as a check." if check else f"{lead} {_DOING[tool]}."
+    if tool == "compare":
+        by = str(params.get("by") or "").replace("_", " ")
+        return f"{lead} compare the {by} groups, each patient or image counted once." if by \
+            else f"{lead} compare the groups."
     name = _lower(agentsteps.step_name(cell))
     return f"I'll run {name} as a check." if check else f"{lead} run {name}."
 

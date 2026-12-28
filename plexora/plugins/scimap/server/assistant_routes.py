@@ -115,7 +115,16 @@ def assistant_state(notebook_id):
     return _ok(available=True, lookups=lookups.state(), entitled=assistant._GATEWAY is not None or credits.payer() is not None,  # noqa: SLF001
                settings={k: settings[k] for k in ("mode", "limits", "instructions")},
                ranges=assistant.LIMIT_RANGE, current=chat.current(), conversations=chat.listing(),
-               disclosure=assistant.DISCLOSURE)
+               starters=_starters(notebook_id), disclosure=assistant.DISCLOSURE)
+
+
+def _starters(notebook_id) -> list:
+    from plexora.plugins.scimap.server import agentsteps
+
+    try:
+        return agentsteps.starters(notebook_id)
+    except Exception:  # noqa: BLE001 -- the page opens without them
+        return []
 
 
 @_route("", methods=["PATCH"])
@@ -157,7 +166,7 @@ def _conversation(chat, given) -> str:
 
 #: What an event tells the page. Usage and the model's own bookkeeping stay out: the ring reads the balance.
 SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "step", "note", "live",
-         "approval_requested", "approval_decided", "error", "paused", "stopped", "limit", "decided", "checklist",
+         "approval_requested", "approval_decided", "error", "retrying", "paused", "stopped", "limit", "decided", "checklist",
          "done", "turn_finished", "control", "cites", "sources", "checks")
 
 

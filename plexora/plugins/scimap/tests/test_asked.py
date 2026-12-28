@@ -33,6 +33,9 @@ def scripts():
     ("can you check if there is a link between B cells and T cells?", "Is there a link between B cells and T cells?"),
     ("i want to know whether B cells and T cells interact", "Do B cells and T cells interact?"),
     ("Thanks. Which cells sit next to the tumor?", "Which cells sit next to the tumor?"),
+    ("Investigate how the tumor differs in responders and find out what drives it",
+     "How the tumor differs in responders"),
+    ("find out how many T cells there are", "How many T cells there are?"),
     ("can you set it?", None), ("make the plot larger", None), ("run clustering", None), ("Why?", None), ("", None)])
 def test_a_question_is_told_from_an_instruction(said, asks):
     assert asked.question_in(said) == asks

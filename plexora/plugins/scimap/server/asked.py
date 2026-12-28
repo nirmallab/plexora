@@ -43,6 +43,11 @@ _ASKING = re.compile(r"^(?:is|are|was|were|do|does|did|can|could|which|what|wher
                      re.I)
 #: The verb a yes-or-no question starts with, once found inside "if CD8 is higher in responders".
 _VERB = re.compile(r"^((?:\S+\s+){1,8}?)(is|are|was|were|has|have|can|does|do|did)\s+(.*)$", re.I)
+#: "how the tumor differs": told, not asked, so it takes no question mark ("How does ...", "How many ..." do).
+_TOLD = re.compile(r"^(?:how|why|where|when)\s+(?!(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have|many|much|"
+                   r"far|often|close|common|likely|strong\w*|well|long)\b)", re.I)
+#: A second errand after the question: "... and find out what drives it".
+_ERRAND = re.compile(r",?\s+and\s+(?:then\s+)?(?:find out|check|see|tell me|show me|figure out|explain|say)\b.*$", re.I)
 _APART = re.compile(r"\b(?:avoid|apart|segregat\w*|exclu\w*|away from|far from|separate\w*|repel\w*)\b", re.I)
 _FEWER = re.compile(r"\b(?:less|fewer|rarer|lower|seldom)\b", re.I)
 
@@ -60,7 +65,7 @@ def question_in(text) -> str | None:
         # "Can you set it?" asks for something to be done.
         if not (_ASKING.match(rest) or part.endswith("?") and (lead["seek"] or not lead[0].strip())):
             continue
-        rest = rest.rstrip(" .?!")
+        rest = _ERRAND.sub("", rest.rstrip(" .?!"))
         if len(rest.split()) < 3:  # "Why?" is about the answer before it
             continue
         there = re.match(r"^(?:if|whether) there (is|are|was|were)\s+(.*)$", rest, re.I)
@@ -69,7 +74,7 @@ def question_in(text) -> str | None:
         whether = _WHETHER.match(rest)
         if whether:
             return _as_question(rest[whether.end():])[:500]
-        return (rest[:1].upper() + rest[1:])[:499] + "?"
+        return (rest[:1].upper() + rest[1:])[:499] + ("" if lead["seek"] and _TOLD.match(rest) else "?")
     return None
 
 
@@ -160,7 +165,7 @@ class Expected:
     """The question an analysis answers and the hypotheses it tests, written down before it runs and followed
     until it ends."""
 
-    def __init__(self, notebook_id, by, *, tool, params=None, between=None, question=None, hypotheses=None):
+    def __init__(self, notebook_id, by, *, tool, params=None, between=None, only=None, question=None, hypotheses=None):
         from plexora.plugins.scimap.server import questions
 
         self.notebook_id, self.tool = notebook_id, tool
@@ -170,7 +175,7 @@ class Expected:
         if not self.question:
             return
         for one in hypotheses or ():
-            test = {"tool": tool, "params": self.params, "between": between, "expect": one.get("expect"),
+            test = {"tool": tool, "params": self.params, "between": between, "only": only, "expect": one.get("expect"),
                     "group": one.get("group"), "row": as_named(notebook_id, one.get("row") or [])}
             try:
                 self.ids.append(self._declare(questions, one, test, by))
@@ -223,6 +228,10 @@ class Expected:
         out = {"question": self.question,
                "hypotheses": [{"text": rows[i]["text"], "verdict": rows[i]["word"], "why": rows[i]["said"]}
                               for i in self.ids if i in rows], "not_written": self.refused}
+        if any(rows[i]["status"] in ("supported", "against", "unsettled") for i in self.ids if i in rows):
+            out["how_to_read"] = ("The verdicts answer the question, and the page shows them: the answer agrees with "
+                                  "them. Each was written down before the run, so its p-value stands by itself. The "
+                                  "adjusted p-values in the table are for the rows nobody asked about.")
         return {k: v for k, v in out.items() if v}
 
 
@@ -271,7 +280,11 @@ def turns(events) -> list:
             now["answer"] = str(e["text"]).strip()
         elif kind == "cites":
             now["cites"] += [c for c in (e.get("steps") or {}).values() if c not in now["cites"]]
+        elif kind == "stopped":
+            now["stopped"] = True
         elif kind == "turn_finished":
+            if now.pop("stopped", False):
+                now["answer"] = ""  # what it was saying when it was stopped answers nothing
             out.append({**now, "seq": e.get("seq") or 0})
             now = None
     return out

@@ -102,16 +102,17 @@ RULES = (
     "with scimap_read_notebook before relying on it, and reuse what is there instead of running it again.",
     "The tool catalog below lists every tool by name and purpose. load_tool returns full definitions (ask for "
     "several at once); call_tool runs one. The notebook is already chosen: no call names it.",
-    "scimap_analyze makes a whole analysis: the step, its run, its plots and, with `between`, the comparison across "
+    "scimap_analyze, loaded already, makes a whole analysis: the step, its run, its plots and, with `between`, the comparison across "
     "samples. The analyses are listed under ANALYSES. scimap_describe_tool gives one's settings; scimap_find_tool "
     "searches them and every other SCIMAP Pro function, which run as the tool `function`. Only names a tool "
     "returned exist.",
     "Work from clean cells. The first gating, clustering or naming of cells checks quality before it, by itself: "
     "`quality_first` says what was left out, only the clearest failures, and later steps read the cells that passed. "
     "Run `quality` yourself only when the question is about it.",
-    "Which cells are what: use cell types that are there. Otherwise, on a stained panel, ask scimap_check_panel "
-    "about the types the question needs, gate the markers it names (scimap_gate), then run `celltypes` with its "
-    "rules. Say in the answer when a type rests on one marker that other cells also carry, and which markers would "
+    "Which cells are what: use cell types that are there (`groupings` names them all, some shortened: Treg is a "
+    "regulatory T cell). For one type's markers, or an analysis within one lineage, pass `only`. Otherwise, on a "
+    "stained panel, ask scimap_check_panel about the types the question needs, gate the markers it names "
+    "(scimap_gate), then run `celltypes` with its rules. Say in the answer when a type rests on one marker that other cells also carry, and which markers would "
     "settle it.",
     "On a stained panel gates name the types and clustering is the second look, where the panel has more than a few "
     "markers. Take it, after the types are named, when the person asks about new, rare or unexpected populations, "
@@ -131,7 +132,8 @@ RULES = (
     "A claim about groups rests on samples or patients, never on cells. The outline's `samples` says how many stand "
     "behind each group, and `design` what is wrong with them: read both before comparing, and when the answer rests on "
     "a comparison `design` warns about, say that first. A result with a `strength` is a trend: say which way it goes and in "
-    "how many images, call it a trend, and give no test.",
+    "how many images, call it a trend, and give no test. When a note says one patient stands apart, name the patient "
+    "and say what is left without it.",
     "The page keeps what was asked, expected and found. With the analysis that answers the person's question pass "
     "`question`, theirs in one short plain sentence (its id when the outline has it), and, where that analysis tests "
     "something, `hypotheses`: what the question supposes, one plain sentence each without caveats, and a rival when "
@@ -209,8 +211,24 @@ def prefix(catalog_text: str) -> list:
     rules = [*RULES, SCRIPT_RULE] if _programs() else list(RULES)
     said = "HOUSE RULES\n" + "\n".join(f"{n}. {rule}" for n, rule in enumerate(rules, 1)) \
         + "\n\n" + ANSWERS + "\n\nANALYSES (id: purpose. Views: plots it can open)\n" + registry.index()
-    return shared.build_prefix(IDENTITY, said, _limits_of_claims(), catalog_text,
+    return shared.build_prefix(IDENTITY, said, _limits_of_claims(), catalog_text + _at_hand(),
                                skill="biological-interpretation")
+
+
+#: Used in nearly every turn: their definitions are in the prefix, so no turn spends a call on loading them.
+AT_HAND = ("scimap_analyze",)
+
+
+def _at_hand() -> str:
+    from spatialagents.tools import canonical, compact, definition_for
+
+    try:
+        backend = _backend_class()(None, None, None)
+        said = [canonical(compact(definition_for(backend, t), full=True)) for t in AT_HAND]
+    except Exception:  # noqa: BLE001 -- loaded when it is needed, as every other tool is
+        log.debug("no definitions at hand", exc_info=True)
+        return ""
+    return "\n\nLOADED ALREADY (call_tool runs it at once; do not load it)\n" + "\n".join(said)
 
 
 #: The parts of SCIMAP Pro's interpretation guide that say what a result can support. The rest is a template for a
@@ -307,7 +325,7 @@ def _backend_class():
             said = super().definition(tool)
             # Written for a client outside the notebook, whose flags mean nothing here.
             words = said["description"].replace(PERMISSION_NOTES["source_file_write"], STEP_WRITES + (
-                "" if self.chat.own_copy() else " Here that data is the person's own file."))
+                "" if self.chat is None or self.chat.own_copy() else " Here that data is the person's own file."))
             schema = json.loads(json.dumps(said["input_schema"]))
             for name in ("notebook_id", "confirm"):
                 (schema.get("properties") or {}).pop(name, None)
@@ -624,9 +642,10 @@ def _service_class():
             return True
 
         def ask(self, text, *, conversation_id=None, after=None, about=None, images=(), limits=None,
-                origin=None, question=None) -> dict:
+                origin=None, question=None, said=None) -> dict:
             """The person's message: started (a new conversation when there is none), placed in the notebook after
-            the step it was asked at, with what changed since the model last looked."""
+            the step it was asked at, with what changed since the model last looked. `said`: what the page shows for
+            a message the person did not write (a run's own instructions)."""
             from plexora.plugins.scimap.server import notebooks, store
 
             text = str(text or "").strip()
@@ -642,12 +661,12 @@ def _service_class():
             if cid and not self.store.exists(cid):
                 cid = None
             if not cid:
-                cid = self.start(policy, title=_title(text))["conversation_id"]
+                cid = self.start(policy, title=_title(said or text))["conversation_id"]
                 self.mark(cid, notebook_id=self.notebook_id)
             elif self.working(cid):
                 raise RunError("busy", "It is still answering. Stop it, or wait for it to finish.")
             elif not self.store.load(cid).get("title"):
-                self.mark(cid, title=_title(text))
+                self.mark(cid, title=_title(said or text))
             number = int(self.store.load(cid).get("turns") or 0) + 1
             self._turns[cid] = Turn(self, cid, number, anchor, limits or self.settings()["limits"])
             self._catch_up(cid, policy)
@@ -659,7 +678,7 @@ def _service_class():
                                f"{agentsteps.step_name(cell)} (cell_id {about}).]")
             self.store.append_event(cid, {"event": "anchor", "after": anchor, "turn": number,
                                           **({"about": about} if about else {}),
-                                          **({"origin": origin} if origin else {}),
+                                          **({"origin": origin} if origin else {}), **({"said": said} if said else {}),
                                           **({"question": question} if question else {})})
             self.note(cid, BRIEFLY)
             sent = self.send(cid, text, images, policy=policy)

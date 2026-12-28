@@ -162,7 +162,9 @@ def _declared(notebook_id, given) -> dict | None:
     group = str(given.get("group") or "") or None
     if between and not group:
         raise RunError("invalid_input", "Name the group that should be higher or lower.")
-    return {"tool": tool, "params": params, "between": between, "row": row[:3], "expect": expect, "group": group,
+    only = given.get("only") if isinstance(given.get("only"), dict) and given["only"] else None
+    return {"tool": tool, "params": params, "between": between, **({"only": only} if only else {}),
+            "row": row[:3], "expect": expect, "group": group,
             "why": " ".join(str(given.get("why") or "").split())[:300] or None}
 
 
@@ -214,6 +216,8 @@ def expectation(test) -> str | None:
     row = test["row"]
     pair = len(row) > 1
     what = f"{row[0]} next to {row[1]}" if pair and test["tool"] == "interaction" else " and ".join(row)
+    if test.get("only"):
+        what += " in " + ", ".join(v for values in test["only"].values() for v in values)
     way = {"more": "more", "less": "less", "higher": "higher", "lower": "lower", "closer_together": "closer together",
            "farther_apart": "farther apart"}[test["expect"]]
     if test.get("between"):
@@ -354,6 +358,7 @@ def test(notebook_id, hypothesis_id, *, by=None, after=None, on_step=None, wait=
     options = {"wait": wait} if wait else {}
     said = agentsteps.analyze(notebook_id, None if again else declared["tool"], declared["params"] or None,
                               cell_id=again, after=None if again else after, between=declared.get("between"),
+                              only=None if again else declared.get("only"),
                               confirm=True, by=by, on_step=heard, **options)
     ended(notebook_id, hypothesis_id, said)
     return {**verdict_of(notebook_id, hypothesis_id), "cell_id": said.get("cell_id"), "status_of_step": said["status"]}
@@ -411,7 +416,8 @@ def _same(notebook_id, declared) -> dict | None:
     """The run of another hypothesis declared with the same analysis, when both were declared before it ran."""
     for other in load(notebook_id)["hypotheses"].values():
         held, ran = other.get("test") or {}, other.get("ran")
-        if ran and not other.get("error") and all(held.get(k) == declared.get(k) for k in ("tool", "params", "between")):
+        if ran and not other.get("error") and all(held.get(k) == declared.get(k) for k in ("tool", "params", "between",
+                                                                                                      "only")):
             state = _answer(notebook_id, ran.get("answer"))
             if state and (state["started_at"] or 0) >= declared["declared_at"]:
                 return dict(ran)
@@ -581,8 +587,9 @@ def _verdicts(notebook_id, book, cells) -> dict:
             status = {"supported": "supported", "contradicted": "against", "insufficient replicates": "too_few",
                       "not tested": "unsettled"}.get(judged["status"], "unsettled")
             if status in ("supported", "against"):
-                said["short"] = _short_of(row, _patients(notebook_id, book["hypotheses"][hid]["test"], row))
-                status = {None: status, "groups": "unsettled", "images": "unsettled",
+                test = book["hypotheses"][hid]["test"]
+                said["short"] = _lined_up(notebook_id, test) or _short_of(row, _patients(notebook_id, test, row))
+                status = {None: status, "groups": "unsettled", "images": "unsettled", "design": "unsettled",
                           "patients": "too_few"}[(said["short"] or [None])[0]]
             if said["seen"]:
                 status = "seen_first"
@@ -629,6 +636,19 @@ def _patients(notebook_id, declared, row) -> dict | None:
     for r in held:
         out.setdefault(str(r[by]), set()).add(str(r.get(unit)))
     return {g: len(v) for g, v in out.items()}
+
+
+def _lined_up(notebook_id, declared) -> list | None:
+    """Why a difference between these groups settles nothing: each group is its own batch (or slide, or day)."""
+    from plexora.plugins.scimap.server import designcheck
+
+    by = (declared.get("between") or {}).get("by")
+    try:
+        found = next((w for w in designcheck.of(notebook_id) if w["id"] == "lined_up" and w["level"] == "high"
+                      and by in w["columns"]), None) if by else None
+    except Exception:  # noqa: BLE001 -- judged without it
+        return None
+    return ["design", found["text"]] if found else None
 
 
 def _short_of(row, patients) -> list | None:
@@ -929,6 +949,7 @@ def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dic
             nodes.append({"id": c["id"], "column": "finding", "number": i, "name": agentsteps.step_name(c),
                           "text": first["title"] if first else f"{i}. {agentsteps.step_name(c)}",
                           "status": c["state"], "strength": first["strength"] if first else None,
+                          "clear": first.get("clear", True) if first else True,
                           "more": max(0, len(said.get(c["id"]) or ()) - 1),
                           "said": first["detail"] if first else agentsteps._said(notebook_id, c)})  # noqa: SLF001
             edges += [{"from": u, "to": c["id"], "kind": "made_from"} for u in reads[c["id"]] if u in kept]
@@ -1040,6 +1061,9 @@ def findings(notebook_id, shown=None, asked=None) -> list:
         out.append({"cell_id": cell["id"], "number": number, "name": agentsteps.step_name(cell),
                     "strong": head.get("strong") or "", "rest": head.get("rest") or "",
                     "strength": "trend" if few else "tested" if tested else "described",
+                    # Tested, and nothing in it passed: a result, but not a finding to lead with.
+                    **({"clear": False, "groups": [str(g) for g in contract.get("groups") or ()][:2]}
+                       if tested and contract.get("passing") == 0 else {}),
                     "over": f"{n} {name}{'' if n == 1 else 's'}" if n else None, "outdated": cell["state"] == "outdated",
                     "by": by.get("kind") or "person", "questions": about.get(cell["id"], []),
                     "hypotheses": claims.get(cell["id"], [])})

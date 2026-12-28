@@ -110,5 +110,13 @@ window.ScimapJobs = (function () {
         beat();
     }
 
-    return { watch, since };
+    /** The person went on with something: what happened while they were away has been read. */
+    function dismiss(a) {
+        const card_ = a.body.querySelector(".sm-j-away");
+        if (!card_) return;
+        card_.remove();
+        API.back(a.ws.notebookId).catch(() => null);
+    }
+
+    return { watch, since, dismiss };
 })();

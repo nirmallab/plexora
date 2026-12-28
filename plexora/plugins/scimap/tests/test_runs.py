@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("scimappro")
 pytest.importorskip("spatialagents")
 
-from plexora.plugins.scimap.server import ideas, runs, store  # noqa: E402
+from plexora.plugins.scimap.server import asked, assistant, credits, ideas, runs, store  # noqa: E402
 from plexora.plugins.scimap.tests.test_assistant import made, world  # noqa: E402, F401
 from plexora.plugins.scimap.tests.test_study_record import _asked  # noqa: E402
 
@@ -63,6 +63,8 @@ def test_a_run_makes_moves_until_nothing_more_comes_of_them_and_keeps_each_in_it
     # Its words are in its own conversation, marked as the run's.
     events = fresh.events(done["conversation"])["events"]
     assert [e.get("origin") for e in events if e["event"] == "anchor"][0] == runs.ORIGIN
+    # Its instructions are not shown as if the person had written them.
+    assert [e.get("said") for e in events if e["event"] == "anchor"][0] == f"Working on: {QUESTION}"
     # What the run told the assistant is not a question of the person's; the answer is the question's it worked on.
     asked, = fresh.get("/questions").json["ledger"]["questions"]
     assert asked["text"] == QUESTION and asked["answer"]
@@ -146,3 +148,28 @@ def test_a_run_that_cannot_start_says_why(fresh, body, says):
     refused = fresh.post("/assistant/run", do="start", questions=[q], **body)
     assert refused.status_code == 400 and says in refused.json["message"]
     assert fresh.get("/assistant/run").json["run"] is None
+
+
+def test_a_question_typed_twice_is_one_question_and_an_interrupted_move_stays_paid(fresh):
+    for words in ("Investigate if macrophages avoid the tumor", "find out if macrophages avoid the tumor"):
+        run = _run(fresh, objective="Macrophages", questions=[], new=[words], budget=10)
+        assert [q["text"] for q in run["questions"]] == ["Do macrophages avoid the tumor?"]
+        runs.control(fresh.id, "finish")
+        _over(fresh)
+    done = runs.state(fresh.id)
+    chat = assistant.service(fresh.id)
+    spent = runs._charged(chat, done["conversation"])  # noqa: SLF001
+    # Plexora closed while a move was under way that had spent 2 credits.
+    held = {**runs._load(fresh.id), "state": "working", "used": 1.0, "budget": 3, "moves": [],  # noqa: SLF001
+            "ended": None, "move": "Working on: x", "move_from": spent - 2 * credits.CREDIT_MICRO}
+    store.put_meta(fresh.id, runs.KEY, held)
+    runs.carry_on(fresh.id)
+    after = _over(fresh)
+    assert after["used"] == 3.0 and after["ended"] == "budget"
+    assert [m["ended"] for m in after["moves"]] == ["interrupted"]
+
+
+def test_what_a_stopped_answer_was_saying_is_no_answer():
+    said = asked.turns([{"event": "anchor", "turn": 1}, {"event": "user_message", "text": "Q?"},
+                        {"event": "text", "text": "Next, I look."}, {"event": "stopped"}, {"event": "turn_finished", "seq": 9}])
+    assert said[0]["answer"] == "" and "stopped" not in said[0]

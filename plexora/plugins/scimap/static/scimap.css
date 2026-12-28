@@ -2617,6 +2617,20 @@ input[type="checkbox"].sm-check {
     line-height: 17px;
 }
 
+.sm-starters { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.sm-starters > span { color: var(--text-secondary); flex-basis: 100%; font-size: 13px; }
+.sm-starters button {
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    color: var(--sm-ink);
+    cursor: pointer;
+    font-size: 12px;
+    padding: 5px 12px;
+}
+.sm-starters button:hover { background: #f7fbfe; border-color: #9ccbe8; }
+.sm-starters button:focus-visible { outline: 2px solid var(--accent-channel); outline-offset: 1px; }
+
 .sm-toast {
     align-items: center;
     animation: sm-pop-in var(--sm-fast) var(--sm-ease);

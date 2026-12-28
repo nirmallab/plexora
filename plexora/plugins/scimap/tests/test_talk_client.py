@@ -73,10 +73,10 @@ def test_an_answer_is_read_as_words_never_as_markup():
 
 
 def test_a_service_asked_again_is_said_until_it_answers():
-    during, after = run('const E=[{event:"anchor",after:"a",turn:1},{event:"retrying",attempt:1,code:"provider_unavailable"},'
+    during, after = run('const E=[{event:"anchor",after:"a",turn:1},{event:"retrying",at:100,wait_s:20},'
                         '{event:"text_delta",text:"Here"}].map((e,i)=>({seq:i+1,...e}));'
                         'say(T.reduce(T.blank(),E.slice(0,2)).turns[0].retrying);say(T.reduce(T.blank(),E).turns[0].retrying)')
-    assert during is True and after is False
+    assert during == {"until": 120} and after is None
 
 
 def test_the_line_before_a_step_gives_way_to_the_models_own_words():
@@ -139,3 +139,23 @@ def test_each_sentence_of_an_answer_says_what_it_is_once():
                        '{seq:3,event:"checks",sentences:C.sentences,doubts:C.doubts}]);say(S.turns[0].items.at(-1).checks.doubts)')
     assert said == ["Tested", None, None, ["They sit. This may reflect priming.", "Reading", " No."], ["This may reflect priming."]]
     assert doubts == ["d"]
+
+
+def test_an_answer_plexora_closed_on_says_so_and_can_go_on():
+    first, again, state, kinds = run("""
+const E=[{event:"anchor",after:"a",turn:1},{event:"user_message",text:"Q"},{event:"tool_call",tool:"load_tool",tool_use_id:"t"},
+  {event:"step",cell_id:"b",stage:"started"}].map((e,i)=>({seq:i+1,...e}));
+const s=T.reduce(T.blank(),E); say(T.cut(s)); say(T.cut(s)); say([s.turns[0].state,s.turns[0].doing]); say(s.turns[0].items.map(i=>i.kind));
+""")
+    assert first is True and again is False and state == ["stopped", None] and kinds[-1] == "cut"
+
+
+def test_a_call_left_out_is_no_failure_and_a_plan_can_be_agreed_to():
+    line, plan, answer = run("""
+const go=(why,text)=>T.reduce(T.blank(),[{event:"anchor",after:"a",turn:1},{event:"tool_call",tool:"scimap_analyze",tool_use_id:"t"},
+  {event:"tool_result",tool_use_id:"t",ok:false,message:why},{event:"text",text},{event:"turn_finished"}].map((e,i)=>({seq:i+1,...e})));
+say(["The user declined this call.","Plan mode: only reading runs.","No such column"].map(w=>T.placed(go(w,"x"),["a"]).some(p=>p.kind==="work")));
+say([T.plans(go("Plan mode: only reading runs.","I would compare the arms.").turns[0]),T.plans(go("No such column","1. Count\\n2. Compare").turns[0])]);
+say(T.plans(go("No such column","It has 12 images.").turns[0]));
+""")
+    assert line == [False, False, True] and plan == [True, True] and answer is False

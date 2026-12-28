@@ -1603,9 +1603,12 @@ window.ScimapWorkspace = (function () {
                 title: a[id] && a[id].reason ? a[id].reason : null, onclick: () => this.addTool(id, {}, null, { stage: true }) },
             h("strong", null, icon(iconName), title), h("span", null, text));
             const w = this.view.working;
+            const starters = this.assistant && this.assistant.starters ? this.assistant.starters() : [];
             const empty = h("div.sm-empty", null,
                 h("div", null, h("h2", null, "Start an analysis"),
                     h("p", null, "Pick a tool on the left to add a step. Nothing runs until you press Run; each step keeps its settings.")),
+                starters.length ? h("div.sm-starters", null, h("span", null, "Or ask a question"),
+                    starters.map((q) => h("button", { type: "button", onclick: () => this.assistant.ask(q) }, q))) : null,
                 // UX-11: the cards follow the data kind (modes.start_cards: ST starts on Normalize).
                 h("div.sm-suggest", null, (this.view.start || []).map((s) => card(s.id, s.icon, s.title, s.text))),
                 window.ScimapGuide ? window.ScimapGuide.offerRow(this) : null,

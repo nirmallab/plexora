@@ -111,6 +111,7 @@ window.ScimapAssistant = (function () {
             this.dock.hidden = false;
             this.dock.classList.toggle("is-plain", !this.usable());
             this.dock.classList.add("is-in");
+            if (this.starters().length && this.ws.view) this.ws.paintColumn();
             if (this.usable() && window.ScimapRun && !this.run) this.run = new window.ScimapRun.Run(this);
             if (this.usable() && window.ScimapTasks) window.ScimapTasks.count(this.ws);
             if (this.usable() && window.ScimapJobs) window.ScimapJobs.watch(this);
@@ -166,10 +167,14 @@ window.ScimapAssistant = (function () {
                 try {
                     said = await this.api.events(this.id, conversation, this.after, first ? 0 : 12);
                     failures = 0;
+                    this.lost = false;
                 } catch (err) {
                     failures += 1;
-                    if (failures > 5 || (err.status && err.status < 500)) { this.setRunning(false); return; }
-                    await new Promise((done) => setTimeout(done, 800 * failures));
+                    if (err.status && err.status < 500) { this.setRunning(false); return; }
+                    // Plexora closed or out of reach: looked for again for as long as the page is open.
+                    this.lost = failures > 1;
+                    if (this.lost && this.running) this.paintStatus();
+                    await new Promise((done) => setTimeout(done, Math.min(5000, 800 * failures)));
                     continue;
                 }
                 if (this.gone || this.poll !== mine) return;
@@ -186,6 +191,7 @@ window.ScimapAssistant = (function () {
             this.pending = said.pending || [];
             const before = JSON.stringify(this.shape());
             Talk.reduce(this.talk, said.events);
+            if (!said.running && !said.events.length) Talk.cut(this.talk);
             const steps = !first && said.events.some((e) => e.event === "step" || e.event === "decided");
             const was = this.running;
             this.fresh = !first;    // what comes from here on arrives while it is watched
@@ -295,6 +301,7 @@ window.ScimapAssistant = (function () {
                 }
             }
             this.sending = true;
+            if (window.ScimapJobs) window.ScimapJobs.dismiss(this);
             this.paintBox();
             const cells = this.cells();
             const about = o.about !== undefined ? o.about : this.about();
@@ -352,6 +359,8 @@ window.ScimapAssistant = (function () {
         }
 
         async configure(fields) {
+            const was = this.state.settings.mode;
+            if (fields.mode === "plan" && was !== "plan") this.usual = was;
             try {
                 const said = await this.api.configure(this.id, fields);
                 this.state.settings = said.settings;
@@ -518,6 +527,10 @@ window.ScimapAssistant = (function () {
             const { turn, item } = p;
             if (p.kind === "asked") {
                 if (turn.origin === "continue") return null;
+                // A run's own instructions are not the person's words: a line says what it took up.
+                if (turn.origin === "run" && turn.said) {
+                    return { sig: "run" + turn.said, draw: () => h("p.sm-as-say.is-run", { "data-turn": turn.n }, turn.said) };
+                }
                 const about = turn.about && this.cell(turn.about) && turn.about !== turn.after ? turn.about : null;
                 return { sig: JSON.stringify([turn.text, about && this.number(about)]), draw: () => h("div.sm-as-asked", { "data-turn": turn.n },
                     about ? this.stepLink(about, "sm-as-about") : null, h("div.sm-as-bubble", null, turn.text)) };
@@ -541,7 +554,7 @@ window.ScimapAssistant = (function () {
                 return { sig: JSON.stringify([open, item.calls]), draw: () => h("div.sm-as-work", null,
                     h("button.sm-as-fold", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle(key) },
                         icon(open ? "chevD" : "chevR", "xs"), h("span", null, Talk.workWords(item))),
-                    open ? h("ul.sm-as-calls", null, item.calls.filter((c) => !c.step || c.ok === false).map((c) => h("li", { class: c.ok === false ? "is-bad" : null },
+                    open ? h("ul.sm-as-calls", null, item.calls.filter((c) => !c.held && (!c.step || c.ok === false)).map((c) => h("li", { class: c.ok === false ? "is-bad" : null },
                         c.purpose || Talk.words(c.tool), c.why ? h("span", null, " · " + c.why) : null))) : null) };
             }
             if (p.kind === "approval") return this.approval(p, item);
@@ -549,6 +562,11 @@ window.ScimapAssistant = (function () {
             if (p.kind === "limit") {
                 return { sig: JSON.stringify([item.text, p.last, this.running]), draw: () => h("div.sm-as-line", null,
                     h("span", null, "Reached the limit of " + item.text + " for one message."),
+                    p.last && !this.running ? button("Continue", { class: "sm-btn-sm", onclick: () => this.goOn() }) : null) };
+            }
+            if (p.kind === "cut") {
+                return { sig: "cut" + p.last + this.running, draw: () => h("div.sm-as-line", null,
+                    h("span", null, "Plexora stopped before this was done. The finished steps are kept."),
                     p.last && !this.running ? button("Continue", { class: "sm-btn-sm", onclick: () => this.goOn() }) : null) };
             }
             if (p.kind === "error") {
@@ -604,11 +622,21 @@ window.ScimapAssistant = (function () {
             if (turn.decided === "discarded" && !cells.length) {
                 return { sig: "discarded", draw: () => h("p.sm-as-used", null, turn.cells.length + " steps discarded.") };
             }
+            if (p.last && !this.running && this.state.settings.mode === "plan" && Talk.plans(turn)) {
+                return { sig: "plan", draw: () => h("div.sm-as-line.is-end", null, h("span", null, "Nothing has run yet."),
+                    button("Run this plan", { kind: "primary", class: "sm-btn-sm", onclick: () => this.agree() })) };
+            }
             if (!p.last || turn.decided || cells.length < 2 || this.running) return null;
             return { sig: String(cells.length), draw: () => h("div.sm-as-line.is-end", null,
                 h("span", null, "Added " + cells.length + " steps."),
                 button("Keep", { class: "sm-btn-sm", onclick: () => this.decide(turn, true) }),
                 button("Discard", { kind: "quiet", class: "sm-btn-sm", onclick: () => this.decide(turn, false) })) };
+        }
+
+        /** The plan is agreed to: back to how it worked before Plan Mode, and on with it. */
+        async agree() {
+            await this.configure({ mode: this.usual || "cowork" });
+            if (this.state.settings.mode !== "plan") this.goOn("Run the plan.");
         }
 
         goOn(text) {
@@ -710,6 +738,9 @@ window.ScimapAssistant = (function () {
             this.hold();
             if (!this.sticky || this.gliding) return;
             this.gliding = true;
+            // From far up a long notebook: straight to a little above the end, then the glide.
+            const far = main.scrollHeight - main.clientHeight - main.scrollTop;
+            if (far > 3 * main.clientHeight) main.scrollTop += far - main.clientHeight;
             const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
             let was = performance.now();
             let pace = 0;
@@ -931,7 +962,8 @@ window.ScimapAssistant = (function () {
             main.append(this.dock);
             if (!this.onScroll) {
                 // Only a hand on the page lets go of the end; the page's own moves (a figure drawing above) do not.
-                this.onHand = () => { this.hand = Date.now(); };
+                // The message box is on that page too: pressing Send, or a key in the box, is not a hand on it.
+                this.onHand = (e) => { if (!this.dock.contains(e.target)) this.hand = Date.now(); };
                 this.onScroll = () => {
                     const m = this.ws.main;
                     if (m.scrollHeight - m.scrollTop - m.clientHeight < 80) this.sticky = true;
@@ -976,6 +1008,10 @@ window.ScimapAssistant = (function () {
             const done = this.cells().filter((c) => c.tool !== "prepare" && at(c)).sort((a, b) => at(b) - at(a));
             const last = done.length ? at(done[0]) : 0;
             const asks = this.usable() && this.canSend();
+            if (asks && !turn && !done.length) {
+                const first = this.starters()[0];
+                return first ? { text: first } : null;
+            }
             if (asks && turn && turn.ended >= last && turn.decided !== "discarded") {
                 if (!today(turn.ended) || turn.asks) return null;
                 if (turn.next) return { text: turn.next };
@@ -990,6 +1026,18 @@ window.ScimapAssistant = (function () {
                 if (found) return { text: asks ? found.ask : this.ws.tools[found.tool].name, tool: found.tool, params: found.params || {}, after: cell.id };
             }
             return null;
+        }
+
+        /** Questions to open a new notebook with, in its data's own words. */
+        starters() {
+            return (this.usable() && this.canSend() && this.state.starters) || [];
+        }
+
+        /** A starter question pressed: in the box, to send or to change. */
+        ask(text) {
+            this.fold(false);
+            this.offered = { text };
+            this.take();
         }
 
         /** Whether its last word was a question to the person. */
@@ -1105,9 +1153,13 @@ window.ScimapAssistant = (function () {
             const turn = this.lastTurn();
             const item = turn && turn.items[turn.items.length - 1];
             const open = item && item.kind === "work" ? item.calls.find((c) => c.ok === null && !c.step) : null;
+            if (this.lost) return "Plexora is not answering. Trying again";
             if (this.stopping) return "Stopping…";
             if (this.waiting()) return "Waiting for you";
-            if (turn && turn.retrying) return "The AI service is busy. Trying again";
+            if (turn && turn.retrying) {
+                const left = Math.round(turn.retrying.until - Date.now() / 1000);
+                return "The AI service is busy. Trying again" + (left > 4 ? " in " + window.ScimapDom.clock(left) : "");
+            }
             if (turn && turn.doing && this.cell(turn.doing)) return "Running " + this.stepName(turn.doing);
             if (open) {
                 return Talk.words(open.tool).replace(/^./, (c) => c.toUpperCase()).replace(/^Read /, "Reading ").replace(/^Looked /, "Looking ")

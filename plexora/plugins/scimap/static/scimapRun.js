@@ -46,13 +46,15 @@ window.ScimapRun = (function () {
             try {
                 this.run = (await API.assistant.run(this.id)).run;
             } catch (err) {
-                this.run = null;
+                if (this.gone) return;
+                // Out of reach for now: the run is as it was last seen, and looked for again.
+                if (this.active()) this.timer = setTimeout(() => this.read(), 4 * POLL_MS);
+                return;
             }
             if (this.gone) return;
             this.paint();
             const r = this.run;
             if (r && window.ScimapTasks) window.ScimapTasks.paintChip(this.ws, r.tasks || 0);
-            // The moves are turns of the run's own conversation: the page follows each as it starts.
             // The moves are turns of the run's own conversation: the page shows it, and follows each move as it starts.
             if (r && r.conversation && (this.active() || this.started === r.id)) {
                 if (this.a.conversation !== r.conversation) this.a.followOn(r.conversation);
@@ -163,14 +165,20 @@ window.ScimapRun = (function () {
                 const start = async () => {
                     const chosen = boxes.filter((b) => b.box.checked).map((b) => b.q.id);
                     const asked = extra.value.trim() ? [extra.value.trim()] : [];
-                    if (!aim.value.trim()) { aim.focus(); return; }
-                    if (!chosen.length && !asked.length) { extra.focus(); return; }
+                    if (!chosen.length && !asked.length) {
+                        // An objective with no question ticked is the question.
+                        if (!aim.value.trim()) { aim.focus(); return; }
+                        asked.push(aim.value.trim());
+                    }
+                    // Questions alone are enough: the first says what the run is for.
+                    const goal = aim.value.trim() || (boxes.find((b) => b.box.checked) || { q: { text: asked[0] } }).q.text;
                     const spend = other.hidden ? budget : parseInt(other.value, 10);
                     if (!spend) { other.focus(); return; }
                     try {
-                        this.run = (await API.assistant.sayRun(this.id, { do: "start", objective: aim.value.trim(), questions: chosen, new: asked, budget: spend })).run;
+                        this.run = (await API.assistant.sayRun(this.id, { do: "start", objective: goal, questions: chosen, new: asked, budget: spend })).run;
                     } catch (err) { this.ws.refusal(err); return; }
                     close();
+                    if (window.ScimapJobs) window.ScimapJobs.dismiss(this.a);
                     this.started = this.run.id;
                     if (this.ws.questions && this.ws.questions.mode !== "steps") this.ws.questions.show("steps");
                     this.a.fold(false);

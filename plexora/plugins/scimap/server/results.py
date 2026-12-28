@@ -2187,6 +2187,24 @@ def mixed_order(path, label) -> list:
     return list(dict.fromkeys(r["feature"] for r in sorted(records, key=key)))
 
 
+def _one_apart(path, label, params, features) -> list:
+    """`headlines.one_apart` of a comparison of cell shares, read from the values SCIMAP Pro stored for its test."""
+    from plexora.plugins.scimap.server import headlines
+
+    by, unit = str(params.get("groupBy") or ""), str(params.get("replicateBy") or "") or "imageid"
+    if str(params.get("what") or "") != "proportion" or not by:
+        return []
+    try:
+        frame = _samples_frame(path, label)
+        groups = dict(zip(map(str, obs_column(path, unit)), map(str, obs_column(path, by))))
+        values = {str(c): {str(r): _finite_num(v) for r, v in frame[c].items()} for c in frame.columns if c != "nCells"}
+    except (KeyError, OSError, ValueError):
+        return []
+    keep = {str(g) for g in (params.get("groups") if params.get("groups") is not None else [])}
+    return headlines.one_apart(values, {r: g for r, g in groups.items() if not keep or g in keep}, features,
+                               one=headlines._replicate_word(unit, "image")[0])  # noqa: SLF001
+
+
 def compare_summary(path, label, work, eff=None):
     """Compare groups: one row per cell type, the largest effect first, with
     its interval, and the p-values only where they may be read (A7)."""
@@ -2217,6 +2235,7 @@ def compare_summary(path, label, work, eff=None):
     # (COMPUTATIONAL-R5-02).
     records = headlines.rank_compare(records, by_p=bool(pairs))
     notes = headlines.abundance_notes(records, params, pairs) if pairs and not hand else []
+    notes = [*_one_apart(path, label, params, [r["feature"] for r in records]), *notes]
     if notes:
         made["notes"] = [*(made.get("notes") or ()), *notes]
     follows = "share_rho" in frame.columns

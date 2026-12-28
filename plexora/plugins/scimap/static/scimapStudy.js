@@ -44,6 +44,10 @@ window.ScimapStudy = (function () {
         }
 
         page() {
+            if (!this.said && this.views.failed) {
+                return h("div.sm-as-line.is-bad", { role: "alert" }, h("span", null, "The study could not be read: " + this.views.failed),
+                    h("button.sm-btn.sm-btn-sm", { type: "button", onclick: () => this.views.load() }, "Try again"));
+            }
             if (!this.said) return h("p.sm-q-none", null, "Reading the study…");
             const page = PAGES[this.at];
             if (page) return [h("div.sm-q-bar", null, h("button.sm-q-back", { type: "button", onclick: () => this.go("home") }, icon("chevL", "xs"), h("span", null, this.said.study.title))), page(this)];

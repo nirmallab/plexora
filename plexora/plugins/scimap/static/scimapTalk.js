@@ -65,16 +65,32 @@ window.ScimapTalk = (function () {
         return state;
     }
 
+    /** The answer ended without an end: Plexora was closed, or stopped, while it worked. Said, so it can go on. */
+    function cut(state) {
+        const turn = state.turns[state.turns.length - 1];
+        if (!turn || turn.state !== "running" || turn.items.some((i) => i.kind === "approval" && i.status === "pending")) return false;
+        turn.state = "stopped";
+        turn.doing = null;
+        turn.retrying = null;
+        turn.items.forEach((i) => {
+            if (i.kind === "live") i.open = false;
+            if (i.kind === "work") i.calls = i.calls.filter((c) => c.ok !== null);
+        });
+        turn.items = turn.items.filter((i) => i.kind !== "work" || i.calls.length);
+        turn.items.push({ kind: "cut", id: turn.n + ".cut", after: turn.last });
+        return true;
+    }
+
     function one(state, e) {
         const turn = state.turns[state.turns.length - 1];
         if (e.event === "anchor") {
-            state.turns.push({ n: e.turn, after: e.after || null, about: e.about || null, origin: e.origin || null, text: "",
+            state.turns.push({ n: e.turn, after: e.after || null, about: e.about || null, origin: e.origin || null, said: e.said || null, text: "",
                 at: e.at || null, state: "running", items: [], cells: [], last: null, decided: null });
             return;
         }
         if (!turn) return;
         // The service did not answer and is asked again: said for as long as nothing else has happened.
-        turn.retrying = e.event === "retrying";
+        turn.retrying = e.event === "retrying" ? { until: (e.at || Date.now() / 1000) + (e.wait_s || 0) } : null;
         const last = turn.items[turn.items.length - 1];
         const add = (item) => { item.after = turn.last; item.id = turn.n + "." + turn.items.length; turn.items.push(item); return item; };
         switch (e.event) {
@@ -134,6 +150,8 @@ window.ScimapTalk = (function () {
                 if (c.id !== e.tool_use_id) return;
                 c.ok = e.ok !== false;
                 c.why = e.ok === false ? String(e.message || (e.error && (e.error.message || e.error)) || e.summary || "") : null;
+                // Left out by the person, or kept for the plan: not a failure, and said where it was decided.
+                c.held = c.why ? (/^The user declined/.test(c.why) ? "declined" : /^Plan mode:/.test(c.why) ? "plan" : null) : null;
             }));
             break;
         case "step":
@@ -231,13 +249,21 @@ window.ScimapTalk = (function () {
     function workWords(item) {
         const said = [];
         item.calls.forEach((c) => {
-            if (c.step && c.ok !== false) return;
+            if (c.held || (c.step && c.ok !== false)) return;
             const w = c.step ? "an analysis did not run" : words(c.tool);
             if (!said.includes(w)) said.push(w);
         });
         if (!said.length) return "";
         const line = said.slice(0, 3).join(", ") + (said.length > 3 ? " and more" : "");
         return line.charAt(0).toUpperCase() + line.slice(1);
+    }
+
+    /** Whether a turn ends in a plan to agree to: work was held back for it, or its answer lists steps in order. */
+    function plans(turn) {
+        if (!turn || turn.state !== "done" || turn.cells.length) return false;
+        const said = [...turn.items].reverse().find((i) => i.kind === "text");
+        return Boolean(said) && (turn.items.some((i) => i.kind === "work" && i.calls.some((c) => c.held === "plan"))
+            || blocks(said.text).some((b) => b.kind === "ol" && b.items.length > 1));
     }
 
     /** Runs of steps made as checks (`by.role`), which the page folds: `[{key, cells}]`. */
@@ -360,5 +386,5 @@ window.ScimapTalk = (function () {
         };
     }
 
-    return { blank, reduce, placed, checks, words, workWords, blocks, inline, statements };
+    return { blank, reduce, cut, placed, plans, checks, words, workWords, blocks, inline, statements };
 })();
