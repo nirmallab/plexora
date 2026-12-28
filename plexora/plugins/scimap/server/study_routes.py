@@ -1,4 +1,4 @@
-"""The study's requests (study.py, notes.py). Nothing on the page asks for them yet: the screens wait for approval.
+"""The study's requests (study.py, notes.py, research.py, opportunities.py).
 
     GET  /api/studies                       every study with its notebooks
     GET  /api/notebooks/<id>/study          the notebook's study: objective, decisions, lessons, how its patients relate
@@ -8,6 +8,12 @@
                                               decide {text, why, instead} | reverse {id, why} | learn {text, applies}
                                               remember {text, title, why} | forget {id}
                                               patients {notebook, patients: same | some | different | sections}
+    GET  /api/notebooks/<id>/home           the study's home (research.home)
+    GET  /api/notebooks/<id>/changed        what moved in this notebook, newest first
+    GET  /api/notebooks/<id>/why/<claim>    one hypothesis: for it, against it, rivals, decisions, history
+    POST /api/notebooks/<id>/why/<claim>    {do: pin | unpin | freeze | unfreeze | reject | restore}
+    POST /api/notebooks/<id>/opportunity    {idea, do: follow | check | drop | back}
+    POST /api/notebooks/<id>/branch         {title}: a new notebook on the same data, in the same study
 """
 
 from __future__ import annotations
@@ -52,3 +58,71 @@ def say_to_study(notebook_id):
     else:
         made = notes.say(notebook_id, do, **{k: body[k] for k in _GIVEN if k in body}, by={"kind": "person"})
     return _ok(made=made, **notes.card(notebook_id))
+
+
+def _there(notebook_id):
+    if not store.exists(notebook_id):
+        raise store.UnknownNotebook(notebook_id)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/home", methods=["GET"])
+@_guarded
+def get_home(notebook_id):
+    from plexora.plugins.scimap.server import research
+
+    _there(notebook_id)
+    return _ok(home=research.home(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/changed", methods=["GET"])
+@_guarded
+def get_changed(notebook_id):
+    from plexora.plugins.scimap.server import research
+
+    _there(notebook_id)
+    return _ok(changed=research.changed(notebook_id)[:research.CHANGES])
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/why/<hypothesis_id>", methods=["GET"])
+@_guarded
+def get_why(notebook_id, hypothesis_id):
+    from plexora.plugins.scimap.server import research
+
+    _there(notebook_id)
+    return _ok(why=research.why(notebook_id, hypothesis_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/why/<hypothesis_id>", methods=["POST"])
+@_guarded
+def decide_on(notebook_id, hypothesis_id):
+    from plexora.plugins.scimap.server import record, research
+
+    _there(notebook_id)
+    record.decide(notebook_id, hypothesis_id, str(_body().get("do") or ""))
+    return _ok(why=research.why(notebook_id, hypothesis_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/opportunity", methods=["POST"])
+@_guarded
+def do_opportunity(notebook_id):
+    from plexora.plugins.scimap.server import opportunities
+    from plexora.plugins.scimap.server.assistant_routes import _chat
+
+    _there(notebook_id)
+    body = _body()
+    if body.get("do") == "check":
+        _chat(notebook_id)
+    return _ok(made=opportunities.act(notebook_id, str(body.get("idea") or ""), str(body.get("do") or "")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/branch", methods=["POST"])
+@_guarded
+def branch(notebook_id):
+    from plexora.plugins.scimap.server import notebooks
+
+    _there(notebook_id)
+    context = store.load(notebook_id)["context"]
+    made = notebooks.create(context["kind"], context["id"], title=_body().get("title"), data="same")["id"]
+    if study.available():
+        study.join(made, study.ensure(notebook_id))
+    return _ok(notebook=made)

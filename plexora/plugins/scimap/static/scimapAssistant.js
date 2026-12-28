@@ -70,6 +70,8 @@ window.ScimapAssistant = (function () {
         cell(id) { return this.cells().find((c) => c.id === id) || null; }
         number(id) { return this.cells().findIndex((c) => c.id === id) + 1; }
         usable() { return Boolean(this.state && this.state.available); }
+        /** Whether a run (scimapRun.js) is on. */
+        running_() { return Boolean(this.run && this.run.active()); }
         canSend() { return !this.credits || this.credits.can_send; }
 
         destroy() {
@@ -79,6 +81,7 @@ window.ScimapAssistant = (function () {
             clearTimeout(this.chase);
             if (this.grown) this.grown.disconnect();
             window.removeEventListener("focus", this.onFocus);
+            if (this.run) this.run.destroy();
             this.dock.remove();
             this.nodes.forEach((v) => v.node.remove());
         }
@@ -104,6 +107,7 @@ window.ScimapAssistant = (function () {
             this.dock.hidden = false;
             this.dock.classList.toggle("is-plain", !this.usable());
             this.dock.classList.add("is-in");
+            if (this.usable() && window.ScimapRun && !this.run) this.run = new window.ScimapRun.Run(this);
             this.paintBox();
         }
 
@@ -129,6 +133,14 @@ window.ScimapAssistant = (function () {
         }
 
         lastTurn() { return this.talk.turns[this.talk.turns.length - 1] || null; }
+
+        /** To what it is waiting for: the end of the steps, where it asks. */
+        toAsk() {
+            if (this.ws.questions && this.ws.questions.mode !== "steps") this.ws.questions.show("steps");
+            this.fold(false);
+            this.sticky = true;
+            this.keepInView();
+        }
 
         // -- following a conversation --------------------------------------------------------
 
@@ -190,7 +202,7 @@ window.ScimapAssistant = (function () {
         /** What of the conversation is laid out: when it stays the same, only the words being written move. */
         shape() {
             return this.talk.turns.map((t) => [t.n, t.state, t.decided, t.last, t.cells.length, t.items.map((i) => [i.kind, i.after, i.live, i.status,
-                i.calls && i.calls.map((c) => c.ok), i.cites, i.sources, i.unfounded, i.live ? null : (i.text || "").length])]);
+                i.calls && i.calls.map((c) => c.ok), i.cites, i.sources, i.unfounded, i.checks, i.live ? null : (i.text || "").length])]);
         }
 
         async readSteps() {
@@ -248,6 +260,8 @@ window.ScimapAssistant = (function () {
             const o = options || {};
             const text = String(given || "").trim();
             if (!text || this.sending) return;
+            // While a run is on, what is said steers it: it becomes the next move.
+            if (this.running_() && !o.origin) return this.run.steer(text);
             if (this.running) {
                 // Said while it works: it goes next, as one more message.
                 this.queued = this.queued ? this.queued + "\n" + text : text;
@@ -296,6 +310,14 @@ window.ScimapAssistant = (function () {
                 } else this.ws.refusal(err);
             }
             this.paintBox();
+        }
+
+        /** Work the server started in a conversation (a quick check, a run): shown as if it was asked here. */
+        followOn(conversation) {
+            this.sticky = true;
+            this.chasing = true;
+            this.setRunning(true);
+            this.follow(conversation, undefined);
         }
 
         /** The assistant cannot answer now: the analyses the words name, which run without it. */
@@ -584,18 +606,19 @@ window.ScimapAssistant = (function () {
         }
 
         citeKey(item) {
-            return [item.cites ? Object.values(item.cites).map((id) => this.number(id)) : null, item.sources || null, item.unfounded || null];
+            return [item.cites ? Object.values(item.cites).map((id) => this.number(id)) : null, item.sources || null, item.unfounded || null, item.checks || null];
         }
 
         /** An answer's words as nodes; `[step 4]` leads to that step, numbered as it is now. */
         prose(item) {
+            const kinds = Talk.statements(item.checks);
             const part = (x) => {
                 if (x.t === "b") return h("strong", null, x.s);
                 if (x.t === "i") return h("em", null, x.s);
                 if (x.t === "code") return h("code", null, x.s);
                 if (x.t === "step") {
                     const id = item.cites && item.cites[x.s];
-                    if (id && this.cell(id)) return this.stepLink(id, "sm-as-cite", true);
+                    if (id && this.cell(id)) return this.stepLink(id, "sm-as-cite", true, kinds.at(id));
                     return h("span.sm-as-cite.is-gone", { "data-tooltip": id ? "This step was removed" : null }, "step " + x.s);
                 }
                 if (x.t === "src") {
@@ -604,7 +627,8 @@ window.ScimapAssistant = (function () {
                     return s ? h("a.sm-as-cite.is-source", { href: s.url || null, target: "_blank", rel: "noopener noreferrer",
                         "data-tooltip": (s.web ? "Web page: " : "") + s.title }, s.label) : null;
                 }
-                return x.s;
+                const cut = kinds.cut(x.s);
+                return cut.length > 1 ? cut.map((s, i) => (i % 2 ? h("span.sm-as-kind", null, s) : s)) : x.s;
             };
             const parts = (list) => list.map(part);
             const nodes = Talk.blocks(item.text).map((b) => {
@@ -618,6 +642,11 @@ window.ScimapAssistant = (function () {
                 return h("p", null, parts(b.parts));
             });
             if ((item.unfounded || []).length) nodes.push(h("p.sm-as-unfounded", null, "Not checked: this answer " + item.unfounded.join("; it ") + "."));
+            const doubts = (item.checks || {}).doubts || [];
+            if (doubts.length) {
+                nodes.push(h("div.sm-as-doubts", { role: "note" }, h("strong", null, "Held to its steps, this does not stand:"),
+                    doubts.map((d) => h("p", null, "“" + d.text + "” ", h("span", null, d.why)))));
+            }
             return nodes;
         }
 
@@ -627,11 +656,11 @@ window.ScimapAssistant = (function () {
             return window.ScimapFunction.toolOf(cell, this.ws.tools).name;
         }
 
-        stepLink(id, cls, short) {
+        stepLink(id, cls, short, kind) {
             const num = String(this.number(id)).padStart(2, "0");
             const name = this.stepName(id);
             return h("button." + cls, { type: "button", "aria-label": "Go to step " + num + ", " + name, "data-tooltip": short ? name : null,
-                onclick: () => this.goTo(id) }, short ? "step " + this.number(id) : num + " " + name);
+                onclick: () => this.goTo(id) }, short ? (kind ? kind + " · step " : "step ") + this.number(id) : num + " " + name);
         }
 
         goTo(id) {
@@ -660,7 +689,8 @@ window.ScimapAssistant = (function () {
          *  there: a step or a plot arriving never makes it jump. */
         keepInView() {
             const main = this.ws.main;
-            if (!main || !this.chasing) return;
+            // Only the steps are followed: the other views stay where the person is reading.
+            if (!main || !this.chasing || (this.ws.questions && this.ws.questions.mode !== "steps")) return;
             // The height that is held hides that what is in it got shorter: looked at now and then too.
             if (!this.minding) this.minding = setInterval(() => {
                 if (!this.gone && this.chasing) { this.keepInView(); return; }
@@ -789,7 +819,7 @@ window.ScimapAssistant = (function () {
                     + '<circle class="sm-as-ring-fill" cx="9" cy="9" r="7" pathLength="100"/></svg>' });
             this.ring.hidden = true;
             this.mode = h("button.sm-as-mode", { type: "button", "aria-haspopup": "menu", onclick: (e) => this.modeMenu(e.currentTarget) });
-            this.go = h("button.sm-as-send", { type: "button", onclick: () => (this.running && !this.input.value.trim() ? this.stop() : this.send(this.input.value)) });
+            this.go = h("button.sm-as-send", { type: "button", onclick: () => (this.running && !this.input.value.trim() && !this.running_() ? this.stop() : this.send(this.input.value)) });
             this.box = h("div.sm-as-box", { onclick: (e) => { if (e.target === e.currentTarget || e.target.classList.contains("sm-as-row")) this.input.focus(); } },
                 this.input, this.tab, iconButton("chevD", "Close the message box", () => this.fold(true, { chosen: true }), "sm-as-close"),
                 h("div.sm-as-row", null, this.addButton, this.slash, this.viewers[0] || null, this.chip, h("span.sm-spacer"), this.ring, this.mode, this.go));
@@ -971,8 +1001,8 @@ window.ScimapAssistant = (function () {
 
         /** The empty box's words. */
         paintHint() {
-            this.offered = this.following();
-            const words = this.offered ? this.offered.text : this.running ? "Add something while it works"
+            this.offered = this.running_() ? null : this.following();
+            const words = this.running_() ? this.run.hint() : this.offered ? this.offered.text : this.running ? "Add something while it works"
                 : this.usable() && this.canSend() ? (this.askedBack() ? "Write a reply" : "What would you like to work on today?") : "Which analysis would you like to run?";
             if (this.input.placeholder !== words) this.input.placeholder = words;
             const shown = Boolean(this.offered) && !this.input.value;
@@ -1046,7 +1076,7 @@ window.ScimapAssistant = (function () {
         }
 
         paintSend() {
-            const stop = this.running && !this.input.value.trim();
+            const stop = this.running && !this.input.value.trim() && !this.running_();
             const label = stop ? "Stop" : this.usable() && this.canSend() ? "Send" : "Find an analysis";
             this.go.setAttribute("aria-label", label);
             this.go.setAttribute("data-tooltip", label);
@@ -1079,8 +1109,9 @@ window.ScimapAssistant = (function () {
         /** While it works: what it is doing, for how long, and what was typed meanwhile. */
         paintStatus() {
             const turn = this.lastTurn();
-            this.status.hidden = !this.running;
-            this.box.classList.toggle("has-status", this.running);
+            // A run says what it does in its own strip.
+            this.status.hidden = !this.running || this.running_();
+            this.box.classList.toggle("has-status", this.running && !this.running_());
             this.paintStrip();
             if (!this.running) return;
             const doing = this.doing();
@@ -1214,6 +1245,7 @@ window.ScimapAssistant = (function () {
         addMenu(anchor) {
             const items = [{ label: "Step…", icon: "plus", onSelect: () => this.steps(this.slash) }];
             if (this.ws.questions) items.push({ label: "Question…", icon: "question", onSelect: () => this.ws.questions.ask() });
+            if (this.run) items.push({ label: "Research this…", icon: "flask", disabled: !this.canSend() || this.running_(), onSelect: () => this.run.open(this.input.value.trim()) });
             if (this.usable()) {
                 items.push({ sep: true }, { label: "New conversation", icon: "pen", disabled: !this.conversation || this.running,
                     onSelect: () => this.choose(null) });

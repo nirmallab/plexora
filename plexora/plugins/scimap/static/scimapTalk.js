@@ -114,6 +114,12 @@ window.ScimapTalk = (function () {
             if (said) { said.sources = Object.assign({}, e.sources); said.unfounded = (e.unfounded || []).slice(); }
             break;
         }
+        case "checks": {
+            // What each sentence of the answer is (observed, tested, a reading), and what its steps do not hold.
+            const said = [...turn.items].reverse().find((i) => i.kind === "text");
+            if (said) said.checks = { sentences: e.sentences || [], doubts: e.doubts || [] };
+            break;
+        }
         case "tool_call": {
             if (SILENT.has(e.tool)) break;
             const call = { id: e.tool_use_id, tool: e.tool, purpose: (e.arguments || {}).purpose || null, ok: null, why: null,
@@ -319,5 +325,39 @@ window.ScimapTalk = (function () {
         return out;
     }
 
-    return { blank, reduce, placed, checks, words, workWords, blocks, inline };
+    const KINDS = { observed: "Observed", tested: "Tested", reading: "Reading", assumed: "Assumed", known: "Known" };
+    const plain = (text) => String(text || "").replace(/\[(?:steps?|src)[^\]]*\]/gi, "").replace(/[*`_]/g, "").replace(/\s+/g, " ").trim();
+
+    /**
+     * A reader of an answer's checked sentences, for drawing it in order: `at(cell)` is the kind of the next sentence
+     * that stands on that step, said once per sentence; `cut(text)` splits a stretch of text after each sentence that
+     * stands on no step but is a reading, an assumption or known: `[text, kind | null, text, ...]`.
+     */
+    function statements(checked) {
+        const rows = ((checked || {}).sentences || []).map((s) => ({ kind: KINDS[s.kind] || null, steps: s.steps || [], tail: plain(s.text).slice(-22), said: false }));
+        return {
+            at(cell) {
+                const row = rows.find((r) => r.steps.includes(cell) && !r.said);
+                if (!row) return null;
+                row.said = true;
+                return row.kind;
+            },
+            cut(text) {
+                const out = [];
+                let rest = text;
+                rows.forEach((r) => {
+                    if (r.said || r.steps.length || !["Reading", "Assumed", "Known"].includes(r.kind) || r.tail.length < 8) return;
+                    const i = rest.indexOf(r.tail);
+                    if (i < 0) return;
+                    r.said = true;
+                    out.push(rest.slice(0, i + r.tail.length), r.kind);
+                    rest = rest.slice(i + r.tail.length);
+                });
+                out.push(rest);
+                return out;
+            },
+        };
+    }
+
+    return { blank, reduce, placed, checks, words, workWords, blocks, inline, statements };
 })();

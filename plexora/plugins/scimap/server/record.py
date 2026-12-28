@@ -22,6 +22,8 @@ from __future__ import annotations
 import copy
 
 META_KEY = "questions"
+#: Changes of its word kept with a hypothesis.
+WORDS_KEPT = 30
 
 
 def empty() -> dict:
@@ -268,6 +270,65 @@ def write(tx, notebook_id, before, after) -> None:
     diff = propagate.reassess(tx, [s for s in dict.fromkeys(seeds) if s in new], because=because)
     diff["questions"] = [*diff["questions"], *propagate.summariseQuestions(tx, asked, because=because)]
     propagate.finish(tx, diff, because, raiseConsults=False)
+
+
+# -- what a person decided about a hypothesis, and how its word changed ------------------------
+
+
+def marks(notebook_id) -> dict:
+    """`{hypothesis: {pinned, frozen, rejected, words, assessment}}`: what the record holds beside the book."""
+    held = _held(notebook_id)
+    out = {}
+    for n in _mine(held, "claim", notebook_id) if held is not None else ():
+        found = held.assessment(n["id"])
+        out[n["id"]] = {"pinned": bool(n["pinned"]), "frozen": bool(n["frozen"]), "rejected": n["state"] == "rejected",
+                        "words": (n["props"] or {}).get("words") or [],
+                        "assessment": {"status": found["status"], "reasons": found.get("reasons") or []} if found else None}
+    return out
+
+
+def keep_words(notebook_id, rows) -> None:
+    """The word each hypothesis carries, written down when it changed: what "What changed" and a claim's history read.
+    `rows`: the ledger's hypotheses. What a step is doing is no finding and is not kept."""
+    import time
+
+    from plexora.plugins.scimap.server import words
+
+    held = _held(notebook_id)
+    if held is None:
+        return
+    before = marks(notebook_id)
+    moved = [r for r in rows if r["shown"] in words.FINDINGS and r["id"] in before and not r["frozen"]
+             and ([w["shown"] for w in before[r["id"]]["words"]] or [None])[-1] != r["shown"]]
+    if not moved:
+        return
+
+    def work(tx):
+        for r in moved:
+            step = r["steps"][-1] if r["steps"] else {}
+            tx.emit("node.updated", {"id": r["id"], "fields": {"props": {"words": [
+                *before[r["id"]]["words"], {"shown": r["shown"], "at": time.time(), "cell": step.get("cell_id"),
+                                            "said": r["said"][:300]}][-WORDS_KEPT:]}}})
+
+    held.transact(f"words:{notebook_id}:{held.revision()}:{_nonce()}", work, actor={"kind": "system", "name": "scimappro"})
+
+
+def decide(notebook_id, hypothesis_id, action) -> None:
+    """Pin, freeze or reject a hypothesis, or take that back. A person's act; the record says when."""
+    from scimappro.ai._inquiry import actions
+
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    held = _held(notebook_id)
+    if held is None or hypothesis_id not in marks(notebook_id):
+        raise RunError("invalid_input", "That hypothesis is no longer in the notebook.")
+    if action == "restore":
+        held.transact(f"restore:{hypothesis_id}:{held.revision()}", lambda tx: tx.emit(
+            "node.updated", {"id": hypothesis_id, "fields": {"state": None}}), actor={"kind": "person", "name": "user"})
+        return
+    if action not in ("pin", "unpin", "freeze", "unfreeze", "reject"):
+        raise RunError("invalid_input", "A hypothesis can be pinned, frozen or rejected.")
+    actions.decide(held, hypothesis_id, action, by="user")
 
 
 # -- ideas ---------------------------------------------------------------------------------------

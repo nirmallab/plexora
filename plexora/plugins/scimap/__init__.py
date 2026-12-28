@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261227_intel23"
+VERSION = "20261227_intel25"
 
 
 def _blueprint():
@@ -169,6 +169,9 @@ PLUGIN = Plugin(
         "scimapLive.js",
         "scimapAssistant.js",
         "scimapQuestions.js",
+        # The study's home, one of the same views.
+        "scimapStudy.js",
+        "scimapRun.js",
         "scimapFunction.js",
         "scimapWorkspace.js",
     ),

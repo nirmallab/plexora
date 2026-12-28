@@ -158,6 +158,7 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=8123)
     parser.add_argument("--credits", type=float, default=1240)
     parser.add_argument("--state", help="show a credit state instead: never, out, no_access, cap, offline")
+    parser.add_argument("--pace", type=float, default=0, help="seconds each answer takes, to watch a run move")
     given = parser.parse_args(argv)
     root = Path(given.folder)
     root.mkdir(parents=True, exist_ok=True)
@@ -180,6 +181,10 @@ def main(argv=None):
 
     def answer(packet, body):
         # Refused like the real gateway once nothing is left.
+        if given.pace:
+            import time
+
+            time.sleep(given.pace)
         return brain(packet, body) if gateway.credits > 0 else (402, "insufficient_credits")
 
     gateway = FakeGateway(answer, credits_micro=int(given.credits * credits.CREDIT_MICRO), markup=2.0)

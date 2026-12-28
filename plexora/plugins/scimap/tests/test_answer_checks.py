@@ -151,7 +151,7 @@ def test_the_answers_check_is_kept_and_the_model_is_told_what_was_doubted(world,
     brain, answers = demo_assistant.Brain([("again", next_time), ("tumor", wrong)]), demo_assistant.Brain.__call__
     monkeypatch.setattr(demo_assistant.Brain, "__call__", lambda self, packet, body: answers(brain, packet, body))
     chat = world.ask("How much tumor is there?")
-    assert "checks" not in {e["event"] for e in world.settled(chat)["events"]}  # not on the page yet
+    assert "checks" in {e["event"] for e in world.settled(chat)["events"]}
     checks = [e for e in assistant.service(world.id).store.events(chat) if e["event"] == "checks"]
     assert len(checks) == 1 and [d["rule"] for d in checks[0]["doubts"]] == ["number"]
     assert checks[0]["sentences"][0]["kind"] == "observed"

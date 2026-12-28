@@ -1762,6 +1762,8 @@ window.ScimapWorkspace = (function () {
                 unpin: () => this.follow && this.follow.unpin(),
                 // Hypotheses the data settled, for Found so far (scimapQuestions.js).
                 claims: () => (this.questions ? this.questions.found() : []),
+                // Beside Research and the Map: what moved, in place of the plot's settings.
+                moved: () => (this.questions && ["research", "map"].includes(this.questions.mode) ? this.questions.changedRows() : null),
                 goNext: (next) => {
                     if (next.kind === "stage" && Flow) Flow.open(this, next.id);
                     else if (next.kind === "tool") this.addTool(next.tool, next.params || {}, next.after);

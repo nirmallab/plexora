@@ -1,4 +1,4 @@
-"""Steps, Summary and Map are chosen at the message box, and each is gone back to where it was left
+"""Steps, Research, Map and the study's home are chosen at the message box, and each is gone back to where it was left
 (static/scimapQuestions.js, static/scimapAssistant.js)."""
 
 from __future__ import annotations
@@ -25,13 +25,13 @@ const ws = { main, column: { dataset: {} }, menu: (anchor, items) => { menu.leng
 const q = new Questions(ws);
 const out = [];
 const go = (down, ...to) => { main.scrollTop = down; q.show(...to); out.push([q.mode, main.scrollTop]); };
-go(700, "summary");              // first time: its top
+go(700, "research");             // first time: its top
 go(300, "steps");                // back to 700
-go(700, "summary");              // back to 300
+go(700, "research");             // back to 300
 go(300, "questions", "h1");      // a hypothesis's page: its top
 go(50, "questions");             // and back from it
 go(300, "map");
-go(20, "questions");             // asked for by name: the top of the summary
+go(20, "questions");             // asked for by name: the top of Research
 q.views(null);
 const now = menu.map((m) => [m.label, m.current]);
 menu[0].onSelect();
@@ -45,9 +45,9 @@ def test_a_view_is_gone_back_to_where_it_was_left():
                          timeout=60)
     assert ran.returncode == 0, ran.stderr
     said = json.loads(ran.stdout)
-    assert said["out"] == [["summary", 0], ["steps", 700], ["summary", 300], ["summary", 0], ["summary", 300],
-                           ["map", 0], ["summary", 0]]
-    assert said["now"] == [["Steps", False], ["Summary", True], ["Map", False]]
+    assert said["out"] == [["research", 0], ["steps", 700], ["research", 300], ["research", 0], ["research", 300],
+                           ["map", 0], ["research", 0]]
+    assert said["now"] == [["Steps", False], ["Research", True], ["Map", False], [None, None], ["Study home", False]]
     assert said["mode"] == "steps" and said["name"] == "Steps"
 
 

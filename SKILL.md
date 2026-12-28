@@ -9108,6 +9108,27 @@ as a person's.
   patients. The assistant's one tool is `scimap_write_down`; `remember` and
   `patients` are refused without a quote of what the person wrote in that
   conversation. `tests/conftest.py` keeps every test off the real notes.
+- `server/words.py`: the one set of words a hypothesis is shown with
+  (supported, one_cohort "Supported in one cohort", weak, mixed, against,
+  too_little, untested; work states running, outdated, failed, gone,
+  rejected). The careful source wins: the study record can lower a notebook's
+  own word, never raise it.
+- `server/research.py`: `changed()` (What changed), `why()` (the Why page for
+  one claim), `home()` (the study home).
+- `server/opportunities.py`: `rate`, `listing`, `act` follow|check|drop|back.
+  A check is one assistant turn, 1 step, 3 credits (`CHECK_CREDITS`), once per
+  idea.
+- `server/runs.py`: a run works an objective's questions within a budget in
+  credits. One move is one assistant turn with origin `"run"` on the first
+  unsettled question, or on the person's steer. It stops when the budget is
+  spent, every question is settled, two moves find nothing new (`STILL`), or at
+  `MOST_MOVES`; it waits while an approval is pending. The ledger of moves is
+  the notebook meta key `"run"`; `carry_on` resumes it when the page reopens.
+- `study_routes.py` also serves `GET /home`, `GET /changed`,
+  `GET|POST /why/<claim>`, `POST /opportunity`, `POST /branch`;
+  `assistant_routes.py` serves `GET /assistant/run` (`?offer=1`) and
+  `POST /assistant/run` `{do: start {objective, questions, new, budget} |
+  pause | resume | steer {text} | undo | add {credits} | finish}`.
 - `server/designcheck.py`: batch lined up with the groups, too few patients, one
   patient, from the sample table alone; the outline's `data.design`.
 - `server/answercheck.py`: the finished answer held to the steps it cites, by
@@ -9132,13 +9153,22 @@ as a person's.
   `question` and `hypotheses` of a `scimap_analyze` call before it runs;
   `catch_up` (on each read of the questions) keeps finished turns that asked
   something, once each. A supposed hypothesis is read from the question only.
+  A message whose anchor origin is `"run"` or `"check"` (`MADE_BY_PAGE`) never
+  becomes a question, because the page wrote it; an anchor can carry
+  `question` (`assistant.ask(question=...)`), so a run move's answer goes to
+  that question.
 - `server/elsewhere.py`: the same call done in another notebook on the same
   data is taken over (`run["adopted"]`) instead of run.
 - Client: `scimapTalk.js` (events to turns, pure), `scimapAssistant.js`,
   `scimapQuestions.js` (views Steps, Summary, Map, chosen from a menu in the
   message box and beside its folded strip, each gone back to where it was left:
   `views()`, `places`; Summary is one page: In short, Asked, Found, What to
-  try next; Map is the layered network),
+  try next; Map is the layered network; also the Research view and the Why
+  page), "What changed" in `scimapInspector.js`, `scimapStudy.js` (the study
+  home: objective, Established, Open questions, Opportunities, notebooks;
+  extension points `PAGES`, `CARDS`, `EXTRAS`), `scimapRun.js` (the "Research
+  this" sheet and the run strip atop the message box; while a run is on, a
+  typed message steers it),
   `scimapFunction.js`,
   `scimapAssistant.css`. `ScimapFunction.toolOf(cell, tools)` names a step.
 - `plexora --start scimap` makes the notebook the home page
@@ -9148,7 +9178,8 @@ as a person's.
   samples `agentsteps._compared` describes the groups (`not_tested` says why), `_share_rows` gives a composition's
   shares by group, and `views` takes `{view, settings}`. A call the service does not answer is `retrying` on the page.
 - Tests: `test_assistant.py` (scripted gateway, no model), `test_registry.py`,
-  `test_talk_client.py`, `tests/test_start_page.py`; a demo to click through:
+  `test_talk_client.py`, `tests/test_start_page.py`, `test_research_views.py`,
+  `test_runs.py`; a demo to click through:
   `python -m plexora.plugins.scimap.tests.demo_assistant <folder> --port N`.
 
 **SCIMAP** (`plexora/plugins/scimap/`, label "Analyze") — a notebook page at
@@ -9705,7 +9736,7 @@ spans projects and needs the width.
   Pro; `tests/test_wp38_older_scimappro.py` stubs an older release to hold
   that.
 - A change under `static/` means bumping `VERSION` in
-  `plexora/plugins/scimap/__init__.py` (now `"20261205_advanced"`), the
+  `plexora/plugins/scimap/__init__.py` (now `"20261227_intel25"`), the
   `?v=` rule in Key Invariants, or the browser keeps the old file.
 - Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
   `test_data_objects.py`, `test_notebook_foundations.py`, `test_workflow.py`,

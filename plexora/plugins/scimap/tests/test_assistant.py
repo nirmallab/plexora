@@ -288,7 +288,8 @@ def test_questions_travel_with_the_notebook(world):
     questions.test(world.id, h["hypothesis"])
     # The report opens on the questions, with the verdict and where it comes from.
     page = export.build(world.id, "html")[2]
-    assert "Supported</span> B cells sit with CD4 T cells more in responders" in page
+    # One notebook's patients are one cohort: "Supported" alone needs another (words.py).
+    assert "Supported in one cohort</span> B cells sit with CD4 T cells more in responders" in page
     assert "From 02 " in page
     # A copy keeps them, on its own steps.
     copied = world.post("/duplicate").json["notebook_id"]

@@ -224,7 +224,7 @@ window.ScimapInspector = (function () {
                 V().select(step.id, first);
                 return;
             }
-            if (step) this.paintStep(step);
+            if (step && !(this.ctx.moved && this.ctx.moved())) this.paintStep(step);
             else this.paintSummary(nb);
         }
 
@@ -248,8 +248,10 @@ window.ScimapInspector = (function () {
             const keep = this.body && this.body.classList.contains("is-notebook") ? this.body.scrollTop : 0;
             this.pinHost.textContent = "";
             const sum = window.ScimapFollow.summary(this.ctx);
-            const sections = [this.dataSummary(sum.data), this.attentionSection(sum.attention),
-                this.foundSection(sum.found), this.nextSection(sum.next)].filter(Boolean);
+            const moved = this.ctx.moved ? this.ctx.moved() : null;
+            const sections = (moved ? [this.dataSummary(sum.data), this.changedSection(moved), this.attentionSection(sum.attention)]
+                : [this.dataSummary(sum.data), this.attentionSection(sum.attention),
+                    this.foundSection(sum.found), this.nextSection(sum.next)]).filter(Boolean);
             this.body = h("div.sm-insp-body.is-notebook", null, sections);
             // Save data is the top bar's (one place only); the Guide lives here.
             const foot = h("div.sm-insp-foot", null,
@@ -315,6 +317,13 @@ window.ScimapInspector = (function () {
                     h("button.sm-insp-found-step", { type: "button", "aria-label": "Go to step " + it.index + ": " + it.name,
                         onclick: () => go(it.cell) }, h("span", null, String(it.index).padStart(2, "0") + " " + it.name),
                     icon("chevR", "xs"))))));
+        }
+
+        /** What moved in the notebook's research, newest first (scimapQuestions.js). */
+        changedSection(rows) {
+            return this.sumSection("changed", "What changed", rows.length ? h("ul.sm-insp-found.is-changed", null, rows.map((r) => h("li", null,
+                h(r.go ? "button.sm-insp-changed" : "div.sm-insp-changed", r.go ? { type: "button", onclick: r.go } : null,
+                    h("span", null, r.text), h("small", null, r.detail))))) : h("p.sm-insp-quiet", null, "Nothing yet"));
         }
 
         nextSection(next) {

@@ -10,6 +10,9 @@
     POST   .../assistant/choose             {conversation}: show an earlier one, or null for a new one
     POST   .../assistant/turns              {conversation, turn, keep}: keep or discard what a turn added
     DELETE .../assistant/<conversation>     delete a conversation; the steps it made stay
+    GET    .../assistant/run                the run (runs.py); ?offer=1: what the "Research this" sheet offers
+    POST   .../assistant/run                {do: start {objective, questions, new, budget} | pause | resume | steer {text}
+                                            | undo | add {credits} | finish}
     GET    .../assistant/credits            ?refresh=1: the ring (credits.py)
 
 Reading is open to everyone who can open the notebook: earlier conversations and what they made do not depend on a
@@ -152,7 +155,7 @@ def _conversation(chat, given) -> str:
 #: What an event tells the page. Usage and the model's own bookkeeping stay out: the ring reads the balance.
 SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "step", "note", "live",
          "approval_requested", "approval_decided", "error", "paused", "stopped", "limit", "decided", "checklist",
-         "done", "turn_finished", "control", "cites", "sources")
+         "done", "turn_finished", "control", "cites", "sources", "checks")
 
 
 @_route("/events", methods=["GET"])
@@ -209,6 +212,37 @@ def assistant_turn(notebook_id):
                        "notebook; do not build on them.]")
     chat.store.append_event(cid, {"event": "decided", "turn": turn, "keep": keep, "cells": cells})
     return _ok(cells=cells, view=view)
+
+
+@_route("/run", methods=["GET"])
+def assistant_run(notebook_id):
+    from plexora.plugins.scimap.server import runs
+
+    if not store.exists(notebook_id):
+        raise store.UnknownNotebook(notebook_id)
+    if request.args.get("offer") == "1":
+        _chat(notebook_id)
+        return _ok(offer=runs.offer(notebook_id))
+    said = runs.state(notebook_id)
+    if said and said["state"] == "working" and not said["alive"]:
+        # Plexora was closed during a move: the page opening again carries it on from the record.
+        _chat(notebook_id)
+        runs.carry_on(notebook_id)
+        said = runs.state(notebook_id)
+    return _ok(run=said)
+
+
+@_route("/run", methods=["POST"])
+def assistant_run_control(notebook_id):
+    from plexora.plugins.scimap.server import runs
+
+    _chat(notebook_id)
+    body = _body()
+    do = str(body.get("do") or "")
+    if do == "start":
+        return _ok(run=runs.start(notebook_id, body.get("objective"), body.get("questions") or [], body.get("budget"),
+                                     new=body.get("new") or []))
+    return _ok(run=runs.control(notebook_id, do, text=body.get("text"), credits=body.get("credits")))
 
 
 @_route("/<conversation_id>", methods=["DELETE"])

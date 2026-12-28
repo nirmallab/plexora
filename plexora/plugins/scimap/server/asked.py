@@ -24,6 +24,8 @@ log = logging.getLogger("plexora.scimap.asked")
 
 #: The last event read of each conversation.
 READ_KEY = "asked_turns"
+#: Messages the page sends for the person (a run's move, an opportunity's quick check): never read as a question.
+MADE_BY_PAGE = ("run", "check")
 #: Steps that get the data ready: an answer rests on others.
 SETUP = frozenset({"prepare", "quality", "subset", "gate", "gating", "normalize", "pca", "batch", "umap", "regions",
                    "name_groups"})
@@ -42,6 +44,7 @@ _ASKING = re.compile(r"^(?:is|are|was|were|do|does|did|can|could|which|what|wher
 #: The verb a yes-or-no question starts with, once found inside "if CD8 is higher in responders".
 _VERB = re.compile(r"^((?:\S+\s+){1,8}?)(is|are|was|were|has|have|can|does|do|did)\s+(.*)$", re.I)
 _APART = re.compile(r"\b(?:avoid|apart|segregat\w*|exclu\w*|away from|far from|separate\w*|repel\w*)\b", re.I)
+_FEWER = re.compile(r"\b(?:less|fewer|rarer|lower|seldom)\b", re.I)
 
 
 def question_in(text) -> str | None:
@@ -256,7 +259,8 @@ def turns(events) -> list:
     for e in events:
         kind = e.get("event")
         if kind == "anchor":
-            now = {"turn": e.get("turn"), "text": "", "at": e.get("at"), "steps": [], "cites": [], "answer": ""}
+            now = {"turn": e.get("turn"), "text": "", "at": e.get("at"), "steps": [], "cites": [], "answer": "",
+                   "origin": e.get("origin"), "question": e.get("question")}
         elif now is None:
             continue
         elif kind == "user_message":
@@ -287,9 +291,10 @@ def _answer(turn, cells) -> dict | None:
 
 
 def _supposed(notebook_id, turn, cells) -> tuple | None:
-    """`(text, test, cell_id)`: what a question about two cell types supposes, from its words and the names in the
-    data alone. Only its direction is read; what the result says is not looked at."""
-    from plexora.plugins.scimap.server import store
+    """`(text, test, cell_ids)`: what a question about two cell types supposes, from its words and the names in the
+    data alone. Only its direction is read; what the result says is not looked at. A question about a group of samples
+    ("more in responders?") supposes a difference between groups, and only the comparison that ran can test it."""
+    from plexora.plugins.scimap.server import questions, store
 
     for cell_id in [*turn["cites"], *turn["steps"]]:
         cell = cells.get(cell_id)
@@ -303,9 +308,21 @@ def _supposed(notebook_id, turn, cells) -> tuple | None:
             continue
         way = "less" if _APART.search(turn["text"]) else "more"
         first, second = (_many(p) for p in pair)
+        test = {"tool": "interaction", "params": dict(cell.get("params") or {}), "row": pair, "expect": way}
+        groups = [(g["name"], v) for g in questions.forms(notebook_id)["groups"] for v in named_in(turn["text"], g["values"])]
+        if groups:
+            by, group = groups[0]
+            compared = next((c for c in [*turn["steps"], *turn["cites"]] if (cells.get(c) or {}).get("tool") == "compare"
+                             and (cells[c].get("params") or {}).get("by") == by), None)
+            if compared is None:
+                return None
+            way = "less" if _APART.search(turn["text"]) or _FEWER.search(turn["text"]) else "more"
+            said = _many(group.replace("_", " "))
+            between = {"by": by, "replicate": (cells[compared].get("params") or {}).get("replicate")}
+            return f"{first[:1].upper()}{first[1:]} and {second} are neighbors {way} often in {said}", \
+                {**test, "expect": way, "group": group, "between": between}, [cell_id, compared]
         text = f"{first[:1].upper()}{first[1:]} and {second} are neighbors {way} often than by chance"
-        return text, {"tool": "interaction", "params": dict(cell.get("params") or {}), "row": pair,
-                      "expect": way}, cell_id
+        return text, test, [cell_id]
     return None
 
 
@@ -314,7 +331,10 @@ def _keep(notebook_id, turn, cells) -> None:
 
     mine = [turn["conversation"], turn["turn"]]
     answer = _answer(turn, cells)
-    held = [q for q in questions.load(notebook_id)["questions"] if mine in (q.get("turns") or [])]
+    held = [q for q in questions.load(notebook_id)["questions"] if mine in (q.get("turns") or [])
+            or q["id"] == turn.get("question")]
+    if not held and turn.get("origin") in MADE_BY_PAGE:
+        return  # what a run or a quick check was told is the page's message, never a question of the person's
     if not held:
         asked = question_in(turn["text"])
         if not asked or not answer:
@@ -332,7 +352,7 @@ def _keep(notebook_id, turn, cells) -> None:
             continue
         supposed = _supposed(notebook_id, turn, cells)
         if supposed:
-            text, test, cell_id = supposed
+            text, test, ran = supposed
             who = {"kind": "assistant", "conversation": mine[0], "turn": mine[1]}
             made = None
             for params in (test["params"], {}):
@@ -343,7 +363,7 @@ def _keep(notebook_id, turn, cells) -> None:
                 except RunError:  # a setting only the page may make: the test is the same without it
                     continue
             if made:
-                questions.ran(notebook_id, [made["hypothesis"]], [cell_id], test["params"])
+                questions.ran(notebook_id, [made["hypothesis"]], ran, test["params"])
 
 
 def catch_up(notebook_id) -> None:

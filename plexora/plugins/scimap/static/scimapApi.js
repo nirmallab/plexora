@@ -320,6 +320,14 @@ window.ScimapApi = (function () {
         sayQuestion: (id, body) => request("POST", nb(id) + "/questions", body),
         testQuestion: (id, hypothesis) => request("POST", nb(id) + "/questions/test", { hypothesis }),
         // What to try next (server/ideas.py): {do: think | dismiss | test | started | restore | auto, idea}.
+        // A hypothesis's own page, what moved in the notebook, and the study it is in (server/study_routes.py).
+        why: (id, claim) => request("GET", nb(id) + "/why/" + encodeURIComponent(claim), undefined, { quiet: true }),
+        decide: (id, claim, does) => request("POST", nb(id) + "/why/" + encodeURIComponent(claim), { do: does }),
+        changed: (id) => request("GET", nb(id) + "/changed", undefined, { quiet: true }),
+        home: (id) => request("GET", nb(id) + "/home", undefined, { quiet: true }),
+        sayStudy: (id, body) => request("POST", nb(id) + "/study", body),
+        opportunity: (id, idea, does) => request("POST", nb(id) + "/opportunity", { idea, do: does }),
+        branch: (id, title) => request("POST", nb(id) + "/branch", { title }),
         sayIdea: (id, body) => request("POST", nb(id) + "/ideas", body),
         // The message box (server/assistant_routes.py).
         assistant: {
@@ -335,6 +343,10 @@ window.ScimapApi = (function () {
             choose: (id, conversation) => request("POST", nb(id) + "/assistant/choose", { conversation }),
             turn: (id, conversation, turn, keep) => request("POST", nb(id) + "/assistant/turns", { conversation, turn, keep }),
             forget: (id, conversation) => request("DELETE", nb(id) + "/assistant/" + encodeURIComponent(conversation)),
+            // A run (server/runs.py): what the sheet offers, its state, and {do: start | pause | resume | steer | undo | add | finish}.
+            offer: (id) => request("GET", nb(id) + "/assistant/run?offer=1", undefined, { quiet: true }),
+            run: (id) => request("GET", nb(id) + "/assistant/run", undefined, { quiet: true }),
+            sayRun: (id, body) => request("POST", nb(id) + "/assistant/run", body),
         },
         overlay: () => request("GET", "/api/overlay"),
         clearOverlay: () => request("DELETE", "/api/overlay"),

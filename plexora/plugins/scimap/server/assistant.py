@@ -624,7 +624,7 @@ def _service_class():
             return True
 
         def ask(self, text, *, conversation_id=None, after=None, about=None, images=(), limits=None,
-                origin=None) -> dict:
+                origin=None, question=None) -> dict:
             """The person's message: started (a new conversation when there is none), placed in the notebook after
             the step it was asked at, with what changed since the model last looked."""
             from plexora.plugins.scimap.server import notebooks, store
@@ -659,7 +659,8 @@ def _service_class():
                                f"{agentsteps.step_name(cell)} (cell_id {about}).]")
             self.store.append_event(cid, {"event": "anchor", "after": anchor, "turn": number,
                                           **({"about": about} if about else {}),
-                                          **({"origin": origin} if origin else {})})
+                                          **({"origin": origin} if origin else {}),
+                                          **({"question": question} if question else {})})
             self.note(cid, BRIEFLY)
             sent = self.send(cid, text, images, policy=policy)
             self._remember(current=cid)

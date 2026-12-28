@@ -14,7 +14,7 @@ import logging
 
 from flask import request
 
-from plexora.plugins.scimap.server import asked, door, notebooks, questions, store
+from plexora.plugins.scimap.server import asked, door, notebooks, questions, record, store
 from plexora.plugins.scimap.server.routes import _body, _guarded, _ok, scimap_bp
 
 log = logging.getLogger("plexora.scimap.questions")
@@ -27,6 +27,7 @@ def _say(notebook_id, forms=False, graph=False, findings=False, ideas=False):
     shown = notebooks.view(notebook_id)
     door.sync(notebook_id, shown)
     out = questions.ledger(notebook_id, shown)
+    record.keep_words(notebook_id, [h for q in out["questions"] for h in q["hypotheses"]])
     if forms:
         out["forms"] = questions.forms(notebook_id, shown)
     if findings or ideas or graph:

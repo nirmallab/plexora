@@ -128,3 +128,14 @@ def test_a_cited_paper_is_a_part_of_its_own_and_an_id_half_written_is_not_seen()
     assert [p["s"] for p in parts if p["t"] == "src"] == ["src_0a1b2c", "src_ff00aa"]
     assert [p["s"] for p in parts if p["t"] == "step"] == ["2"]
     assert half == "Known " and kept == ["Smith 2021", ["names X"]]
+
+
+def test_each_sentence_of_an_answer_says_what_it_is_once():
+    said, doubts = run('const C={sentences:[{text:"They sit together [step 2].",kind:"tested",steps:["b"]},'
+                       '{text:"This may reflect priming.",kind:"reading",steps:[]},{text:"No.",kind:"known",steps:[]}],doubts:["d"]};'
+                       'const R=T.statements(C);say([R.at("b"),R.at("b"),R.at("z"),R.cut("They sit. This may reflect priming. No."),'
+                       'R.cut("This may reflect priming.")]);'
+                       'const S=T.reduce(T.blank(),[{seq:1,event:"anchor",after:"b",turn:1},{seq:2,event:"text",text:"a"},'
+                       '{seq:3,event:"checks",sentences:C.sentences,doubts:C.doubts}]);say(S.turns[0].items.at(-1).checks.doubts)')
+    assert said == ["Tested", None, None, ["They sit. This may reflect priming.", "Reading", " No."], ["This may reflect priming."]]
+    assert doubts == ["d"]

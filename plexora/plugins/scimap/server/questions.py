@@ -41,11 +41,6 @@ FROM_THESE_SAMPLES = ("This idea came from these same samples. They can explain 
 #: Ideas the map shows at most: the first ones of the Ideas page.
 MAP_IDEAS = 6
 ROLES = ("main", "rival")
-#: What a status is called on the page, and how strong it is (the badge's colour): good, bad, plain, warn.
-STATUS = {"supported": ("Supported", "good"), "against": ("Against", "bad"), "unsettled": ("Not settled", "plain"),
-          "too_few": ("Too few samples", "warn"), "seen_first": ("Observation", "plain"),
-          "outdated": ("Out of date", "warn"), "untested": ("Not tested", "plain"), "running": ("Testing", "plain"),
-          "failed": ("Did not run", "warn"), "gone": ("Step removed", "warn")}
 #: Ways a declared row can go: the sign of its effect.
 MORE, LESS = ("more", "higher", "closer_together"), ("less", "lower", "farther_apart")
 
@@ -553,7 +548,10 @@ def _verdicts(notebook_id, book, cells) -> dict:
             said.update(status="outdated" if found["state"] == "outdated" else "too_few",
                         why=found["why"], described=_described(found, declared["row"]))
             continue
-        row = find_row(tested_rows(found["cell"]["tool"], found["body"]), declared["row"])
+        rows = tested_rows(found["cell"]["tool"], found["body"])
+        row = find_row(rows, declared["row"])
+        if row is not None and len(rows) > 1:
+            row = {**row, "rows": len(rows)}
         if row is None:
             said.update(status="failed", why=f"The result has no row for {' and '.join(declared['row'])}.")
             continue
@@ -569,6 +567,10 @@ def _verdicts(notebook_id, book, cells) -> dict:
     for held in families.values():
         adjusted = rules.familyAdjust(held)
         for hid in held:
+            # Read from the person's question once the whole table was made, not declared before it: the careful count
+            # is every row of that table.
+            if (book["hypotheses"][hid].get("test") or {}).get("supposed") and out[hid]["row"].get("q") is not None:
+                adjusted[hid], out[hid]["whole"] = out[hid]["row"]["q"], out[hid]["row"].get("rows")
             said, row = out[hid], out[hid]["row"]
             judged = rules.judge({"unit": row["unit"], "mode": "test"}, book["hypotheses"][hid]["test"]["row"],
                                  "enriched" if said["sign"] > 0 else "depleted", family_size=len(held),
@@ -673,7 +675,9 @@ def _said(h, v) -> str:
     n = f"{row['n']} {row['unit']}{'s' if row['n'] != 1 else ''}" if row.get("n") else "the samples"
     size = _size(row)
     p = f"p {_p(v.get('q'))}" if v.get("q") is not None else "no p-value"
-    if v.get("family", 1) > 1:
+    if v.get("whole"):
+        p = f"adjusted {p} over the {v['whole']} {'pairs' if len(h['test']['row']) > 1 else 'rows'} compared"
+    elif v.get("family", 1) > 1:
         p += f" for the {v['family']} tested together"
     line = f"{row['label']}: {size}, across {n}, {p}."
     if row.get("agree") and row["agree"][0] is not None:
@@ -714,7 +718,7 @@ def _p(value) -> str:
 def ledger(notebook_id, shown=None) -> dict:
     """Every question with its hypotheses, their verdicts, objections and what could be done next.
     `shown`: the notebook's view, when the caller has it."""
-    from plexora.plugins.scimap.server import agentsteps, notebooks
+    from plexora.plugins.scimap.server import agentsteps, notebooks, words
 
     book = load(notebook_id)
     if not book["questions"]:
@@ -733,6 +737,7 @@ def ledger(notebook_id, shown=None) -> dict:
         read_off = ideas.from_data(notebook_id)
     except Exception:  # noqa: BLE001 -- the ledger stands without the ideas
         read_off = []
+    kept = record_of.marks(notebook_id)
     out = []
     for q in book["questions"]:
         rows = []
@@ -742,12 +747,17 @@ def ledger(notebook_id, shown=None) -> dict:
             objections = [{k: c.get(k) for k in ("id", "text", "state", "note", "by")} for c in book["critiques"]
                           if c["hypothesis"] == hid]
             open_ones = [c for c in objections if c["state"] == "open"]
-            word, tone = STATUS[v["status"]]
-            row, leans = v.get("row") or {}, _leans(v)
-            word = {1: "Trend for", -1: "Trend against"}.get(leans, word)
+            row, leans, mark = v.get("row") or {}, _leans(v), kept.get(hid) or {}
+            word = words.of(v, mark.get("assessment"), held=bool(open_ones), trend=leans)
+            # Set aside by a person, or held as it was read when they froze it: the steps do not move it.
+            if mark.get("rejected"):
+                word = "rejected"
+            elif mark.get("frozen") and mark.get("words"):
+                word = mark["words"][-1]["shown"]
             rows.append({
                 "id": hid, "text": h["text"], "role": h["role"], "by": h.get("by"), "status": v["status"],
-                "word": word, "tone": tone if not (open_ones and v["status"] == "supported") else "plain",
+                **words.badge(word), "reason": words.why(word, v, mark.get("assessment"), held=bool(open_ones)),
+                "pinned": bool(mark.get("pinned")), "frozen": bool(mark.get("frozen")),
                 "held": bool(open_ones and v["status"] == "supported"), "trend": bool(leans), "said": _said(h, v),
                 "test": h.get("test"), "expects": expectation(h.get("test")), "objections": objections,
                 "earlier": len(h.get("earlier") or ()),
@@ -765,6 +775,7 @@ def ledger(notebook_id, shown=None) -> dict:
             answer["untested"] = any(_described_only(notebook_id, cells[s["cell_id"]]) for s in answer["steps"])
         out.append({**{k: q.get(k) for k in ("id", "text", "by", "at", "state", "note")}, "hypotheses": rows,
                     "answer": answer, "status": _state(q, rows, answer), "trend": _trend(rows),
+                    "badge": _badge(q, rows, answer),
                     "few": bool(not rows and answer and answer["untested"]), "next": _next(rows, answer)})
     counts = {"all": len(out), **{k: sum(q["status"] == k for q in out) for k in ("answered", "open", "outdated")}}
     return {"questions": out, "counts": counts, "why": why}
@@ -779,6 +790,18 @@ def _leans(v) -> int:
     if v["status"] != "unsettled" or not of or not 3 <= of < FEW_SAMPLES or above not in (0, of):
         return 0
     return 1 if row["effect"] * v["sign"] > 0 else -1
+
+
+def _badge(q, rows, answer) -> dict | None:
+    """The question's word: its hypotheses', "Not tested" while nothing answered it, none for one answered by a
+    description (the answer says which step it was read from)."""
+    from plexora.plugins.scimap.server import words
+
+    if rows:
+        return words.badge(words.question(rows))
+    if answer and any(s["outdated"] for s in answer["steps"]):
+        return words.badge("outdated")
+    return None if answer or q.get("state") == "closed" else words.badge("untested")
 
 
 def _described_only(notebook_id, cell) -> bool:
@@ -828,17 +851,22 @@ def _next(rows, answer=None) -> dict | None:
     """The one thing worth doing next on a question: the page's button and the assistant's hint."""
     for r in rows:
         if r["status"] == "outdated":
-            return {"do": "test", "hypothesis": r["id"], "label": "Test again"}
+            return {"do": "test", "hypothesis": r["id"], "label": "Test again",
+                    "why": "Something its result was made from has changed."}
     for r in rows:
         if r["status"] == "untested" and r["test"]:
-            return {"do": "test", "hypothesis": r["id"], "label": "Test this"}
+            return {"do": "test", "hypothesis": r["id"], "label": "Test this",
+                    "why": "Its test was chosen and has not been run."}
     for r in rows:
         if r["status"] == "untested":
-            return {"do": "declare", "hypothesis": r["id"], "label": "Choose a test"}
+            return {"do": "declare", "hypothesis": r["id"], "label": "Choose a test",
+                    "why": "A test chosen before its result is seen can count for or against it."}
     if not rows and not answer:
-        return {"do": "hypothesis", "label": "Add a hypothesis"}
+        return {"do": "hypothesis", "label": "Add a hypothesis",
+                "why": "What you expect to see decides which analysis can answer it."}
     if len(rows) == 1 and rows[0]["status"] == "supported":
-        return {"do": "hypothesis", "label": "Add a rival"}
+        return {"do": "hypothesis", "label": "Add a rival",
+                "why": "A result is worth more once something else that would give it is ruled out."}
     return None
 
 
@@ -860,7 +888,7 @@ def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dic
     nodes, edges, used = [], [], []
     for q in book["questions"]:
         nodes.append({"id": q["id"], "column": "question", "text": q["text"], "status": q["status"],
-                      "trend": q["trend"], "few": q["few"]})
+                      "badge": q["badge"]})
         tested = {s["cell_id"] for h in q["hypotheses"] for s in h["steps"]}
         for step in (q["answer"] or {}).get("steps") or ():
             if step["cell_id"] not in tested:
@@ -1023,7 +1051,7 @@ def verdict_of(notebook_id, hypothesis_id) -> dict:
     for q in ledger(notebook_id)["questions"]:
         for h in q["hypotheses"]:
             if h["id"] == hypothesis_id:
-                return {"hypothesis": h["id"], "question": q["id"], "status": h["status"], "word": h["word"],
+                return {"hypothesis": h["id"], "question": q["id"], "status": h["status"], "word": h["word"], "reason": h["reason"],
                         "said": h["said"], "limits": h["limits"], "steps": h["steps"], "next": q["next"]}
     raise RunError("invalid_input", "That hypothesis is no longer in the notebook.")
 

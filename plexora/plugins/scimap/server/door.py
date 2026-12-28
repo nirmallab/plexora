@@ -339,7 +339,8 @@ def _link_tests(notebook_id, held, door) -> None:
         ran, test = h.get("ran") or {}, h.get("test")
         if not test or h.get("error"):
             continue
-        for cell_id in dict.fromkeys([ran.get("answer"), ran.get("cell")]):
+        # A test between groups is the comparison alone: the step it compared says nothing about the groups.
+        for cell_id in dict.fromkeys([ran.get("answer"), *([] if test.get("between") else [ran.get("cell")])]):
             for row in door.rows_of(cell_id):
                 if (row["started_at"] or 0) >= test["declared_at"]:
                     wanted.append((h["id"], row["execution_id"]))
