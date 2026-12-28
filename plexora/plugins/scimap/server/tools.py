@@ -736,7 +736,8 @@ TOOLS = {
                       help="Choose several to find the places where they are concentrated together. Empty maps "
                            "every one, each on its own."),
                    _f("marker", "Markers", "categories", None, of="@markers", noun="markers",
-                      counted="markers", placeholder="The first marker", show_if={"what": "marker"},
+                      counted="markers", placeholder="Choose one or more", show_if={"what": "marker"},
+                      need=1, need_text="Choose the markers to map",
                       help="Choose several to find the places where they are high together."),
                    _f("at_least", "Hot at once", "number", None, min=2, max=40, step=1, optional=True,
                       placeholder="All", takes=("sp.spatialHotspots", "together"), show_if_several=True,
@@ -764,11 +765,15 @@ TOOLS = {
                    "cells and in each cell type, tested across images.",
         "fields": [_f("source", "Measure from", "column", None, role="labels",
                       help="The column that holds the structure: cell types, ROIs, neighborhoods or aggregates."),
-                   _f("reference", "Structure", "categories", None, of="source", noun="values", optional=True,
-                      placeholder="Choose one or more",
+                   _f("reference", "Structure", "categories", None, of="source", noun="values",
+                      placeholder="Choose one or more", need=1, need_text="Choose the structure",
                       help="What is the structure, such as the Tumor cell type or an ROI. Each cell's distance is "
                            "to the nearest cell of it, in its own image. Several count as one structure."),
+                   # On counts data every gene would be read at once: some are chosen (modes._for_mode).
                    _f("markers", "Markers", "markers", None,
+                      need_only={"kind": "counts", "need": 1, "need_text": "Choose the genes to measure",
+                                 "placeholder": "Choose one or more",
+                                 "help": "The genes scored for a rise or fall with distance."},
                       help="The markers scored for a rise or fall with distance. Leave empty for every marker."),
                    _f("labels", "Cell types", "column", None, role="labels", optional=True,
                       help="Each marker is also read inside each of these. Over all cells a marker can seem to change "
@@ -5555,10 +5560,13 @@ def _hotspots(p, work, source, label, image, xy, inputs):
     if p.get("what") == "marker":
         every = [str(m) for m in work.get("markers") or []]
         plain = [m for m in every if not is_stain(m, work)] or every
-        markers = list(dict.fromkeys(str(m).strip() for m in several(p))) or plain[:1]
+        markers = list(dict.fromkeys(str(m).strip() for m in several(p)))
         gone_ = [m for m in markers if m not in every]
-        if gone_ or not markers:
+        if gone_ or not every:
             raise ValueError(f"{gone_[0]} is not a marker of this data." if gone_ else "This data has no markers.")
+        if not markers:
+            # Never the panel's first by position: whoever asks says which.
+            raise ValueError("Choose the markers to map" + (f", such as {plain[0]}." if plain else "."))
         if len(markers) > 1 and not shares:
             from plexora.plugins.scimap.server import install
 

@@ -25,6 +25,7 @@ window.ScimapFunction = (function () {
             cell: Object.assign({}, cell, { params: Object.assign({}, values, { function: params.function, label: params.label }), choices,
                 choice_defaults: Object.assign({}, cell.choice_defaults, fn.defaults) }),
             ctx: Object.assign({}, ctx, {
+                unfolded: true,
                 tools: Object.assign({}, ctx.tools, { function: Object.assign({}, own, { fields: fields.filter(Boolean) }) }),
                 defaultLabel: () => fn.default_label || "",
                 setParams: (id, changed, immediate, auto) => {

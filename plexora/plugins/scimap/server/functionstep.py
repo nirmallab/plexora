@@ -183,7 +183,7 @@ def _kind(param, record) -> tuple:
         return "columns", {"role": "any"}
     if column and "str" in takes and "`obs` columns" not in said[:20]:
         return "column", {"role": _ROLES.get(name, "any")}
-    if name in _MARKERS and ("list" in takes or "str" in takes):
+    if name in _MARKERS and "dict" not in takes and ("list" in takes or "str" in takes):
         return "markers", {}
     if name == "layer":
         return "layer", {}
@@ -209,6 +209,11 @@ def _kind(param, record) -> tuple:
 MICRONS = "micronsPerUnit"
 
 
+#: How a typed setting is written, shown in its empty box.
+_EXAMPLES = {"markers": '{"T cell": ["CD3D"]}', "geneSets": '{"T cell": ["CD3D"]}',
+             "pairs": '[("CXCL12", "CXCR4")]', "pathways": '{"CXCL": [("CXCL12", "CXCR4")]}'}
+
+
 @functools.lru_cache(maxsize=256)
 def fields(key) -> tuple:
     """The form of one function, in the notebook's own field kinds, from its registry record."""
@@ -227,6 +232,11 @@ def fields(key) -> tuple:
         field = {"name": name, "label": words(name), "kind": kind, "help": _sentence(param.get("description")),
                  "default": list(default) if isinstance(default, tuple) else default,
                  "required": bool(param.get("required")) and default is None, **extra}
+        if field["required"]:
+            # The step waits for it, and says so before Run (scimapCells.js `needs`).
+            typed = kind in ("text", "literal", "number")
+            field.update(need=1, need_text=f"Set {field['label']} first",
+                         placeholder=_EXAMPLES.get(name, "Required") if typed else "Choose one or more")
         if kind == "layer":
             field["default"] = None
         if param.get("group") in ("advanced", "performance") or kind in ("seed", "layer"):
@@ -246,7 +256,7 @@ def describe(key) -> dict:
     return {"function": key, "name": title(key), "summary": _sentence(record.get("summary")),
             "use_when": list(record.get("use_when") or [])[:3], "not_when": list(record.get("not_when") or [])[:3],
             "evidence": record.get("evidence"), "unit": unit.get("kind"),
-            "settings": [{**f, **({"required": False, "help": "Left out: the notebook's pixel size."}
+            "settings": [{**{k: v for k, v in f.items() if k not in ("need", "need_text")}, **({"required": False, "help": "Left out: the notebook's pixel size."}
                                   if f["name"] == MICRONS else {})} for f in fields(key)],
             "writes": [o["spec"] for o in record.get("outputs") or [] if not o["spec"].endswith("_params}")],
             "views": [v["view"] for v in _plots(record)], "next": list(record.get("next") or [])}
@@ -285,6 +295,8 @@ def _coerce(field, value):
                     continue
             if text[:1] in "[{(":
                 raise ValueError(f"{field['label']} could not be read: check its brackets and quotes.")
+            if text.lower().endswith(".gmt"):
+                return text  # a file of sets, by its path
             return [_number(p.strip()) for p in text.split(",") if p.strip()]
     return value
 
@@ -357,7 +369,7 @@ def form(cell, document, work, roles) -> dict:
             continue  # the pixel size is the notebook's: nothing to ask
         shown = dict(f)
         if f["name"] == MICRONS:
-            shown.update(label="Pixel size", help="µm per pixel; 1 when the coordinates are in µm. Data settings can hold it.")
+            shown.update(label="Pixel size", need_text="Set Pixel size first", help="µm per pixel; 1 when the coordinates are in µm. Data settings can hold it.")
         if f["kind"] in ("column", "columns"):
             shown["choices"] = choices("samples" if f["name"] == "groupBy" and _tests(key) else f.get("role"),
                                        roles, work)
@@ -688,7 +700,8 @@ def install() -> None:
         form={"name": "SCIMAP Pro function", "icon": "code", "call": None,
               "summary": "Runs a SCIMAP Pro function that has no step of its own.",
               "fields": [
-                  {"name": "function", "label": "Function", "kind": "function", "default": None},
+                  {"name": "function", "label": "Function", "kind": "function", "default": None,
+                   "need": 1, "need_text": "Choose a function"},
                   {"name": "arguments", "label": "Settings", "kind": "arguments", "default": None},
                   {"name": "label", "label": "Result name", "kind": "label", "default": None}]},
         graph={"calls": [], "gives": [{"slot": "uns:{label}", "role": "table",

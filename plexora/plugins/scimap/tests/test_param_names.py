@@ -45,7 +45,7 @@ def named_tools():
     ("neighborhoods", {"graph": "knn", "knn": 10, "n": 8}, "neighborhoods_k10_n8"),
     ("hotspots", {"what": "marker", "marker": "CD3", "radius": 50}, "hotspots_CD3_r50"),
     ("hotspots", {"celltype": "T cell"}, "hotspots_Tcell_r30"),
-    ("hotspots", {"what": "marker"}, "hotspots_marker_r30"),  # the marker read is SCIMAP Pro's first
+    ("hotspots", {"what": "marker"}, "hotspots_marker_r30"),  # no marker yet: the name before one is chosen
     ("hotspots", {"alpha": 0.1}, "hotspots_r30_a0p1"),
     ("aggregates", {"purity": 75, "radius": 40}, "aggregates_p75_r40"),
     ("proximity", {"types": ["T", "Tumor"]}, "proximity_T_Tumor_r20"),

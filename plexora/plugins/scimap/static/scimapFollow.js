@@ -180,7 +180,11 @@ window.ScimapFollow = (function () {
             if (out.length >= (max || 5) || SKIP.has(f.kind) || f.group === "advanced" || f.display || f.show_if_area || f.show_if_several || f.show_if_chance || !shownIf(f)) return;
             let v = p[f.name] !== undefined && p[f.name] !== null && p[f.name] !== "" ? p[f.name] : f.default;
             let text = "";
-            if (f.kind === "markers") {
+            const none = (x) => x === null || x === undefined || x === "" || (Array.isArray(x) && !x.length);
+            if (f.need && none(v) && none((c.choice_defaults || {})[f.name]) && none(((c.function || {}).defaults || {})[f.name])) {
+                // The step waits for it: said here too, never left out.
+                text = f.kind === "text" || f.kind === "literal" ? "Not set" : "None chosen";
+            } else if (f.kind === "markers") {
                 const all = ((work || {}).markers || []).length;
                 text = Array.isArray(v) && v.length && v.length < all ? v.length + " of " + all : "All" + (all ? " " + all : "");
             } else if (f.kind === "column" || f.kind === "category") {
@@ -190,9 +194,6 @@ window.ScimapFollow = (function () {
                 text = String(v);
             } else if (f.kind === "toggle") {
                 text = v ? "On" : "Off";
-            } else if (f.need && !(Array.isArray(v) ? v.length : v)) {
-                // The step waits for it: said here too, never left out.
-                text = "None chosen";
             } else if (Array.isArray(v)) {
                 if (!v.length) return;
                 // Rules (Cell types) are read by their names.

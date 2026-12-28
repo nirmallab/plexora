@@ -83,17 +83,28 @@ def test_every_step_offers_only_what_it_would_pass(work):
                 assert error["move"]["value"] == kwargs[argument]
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
-def test_a_step_says_what_it_waits_for():
-    script = f"""
+_PAGE = f"""
 const fs = require("fs"), vm = require("vm");
 const box = {{ console, setTimeout, clearTimeout, document: {{ addEventListener() {{}}, createElement: () => ({{ style: {{}} }}) }} }};
 box.window = box; box.addEventListener = () => {{}};
 box.ScimapDom = {{ h: () => ({{}}), icon: () => ({{}}), button: () => ({{}}) }};
 vm.createContext(box);
-for (const f of ["scimapCells.js", "scimapFollow.js"]) vm.runInContext(fs.readFileSync("{STATIC}/" + f, "utf8"), box);
-const tools = {json.dumps({"proximity": {"fields": tools.TOOLS["proximity"]["fields"]}})};
+for (const f of ["scimapFunction.js", "scimapCells.js", "scimapFollow.js"]) vm.runInContext(fs.readFileSync("{STATIC}/" + f, "utf8"), box);
 const work = {json.dumps(WORK)};
+"""
+
+
+def _node(script):
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    out = subprocess.run(["node", "-e", _PAGE + script], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_a_step_says_what_it_waits_for():
+    script = f"""
+const tools = {json.dumps({"proximity": {"fields": tools.TOOLS["proximity"]["fields"]}})};
 const say = (types, categories) => {{
     const cell = {{ tool: "proximity", params: {{ source: "ct", types }}, choices: {{ source: ["ct"] }} }};
     const w = Object.assign({{}}, work, categories ? {{ columns: categories }} : {{}});
@@ -102,8 +113,85 @@ const say = (types, categories) => {{
 }};
 console.log(JSON.stringify([say(null), say(["Tumor"]), say(["Tumor", "gone"]), say(["Tumor", "CD8/T"]), say(null, [])]));
 """
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
     wait = "Choose two or more cell types"
-    assert json.loads(out.stdout) == [[wait, "None chosen"], [wait, "Tumor"], [wait, "Tumor, gone"],
+    assert _node(script) == [[wait, "None chosen"], [wait, "Tumor"], [wait, "Tumor, gone"],
                                       ["", "Tumor, CD8/T"], ["", "None chosen"]]
+
+
+def _needs(tool, cases, fields=None):
+    """What each cell of `cases` waits for, and its row in the side panel."""
+    held = json.dumps({tool: {"fields": fields or tools.TOOLS[tool]["fields"]}})
+    return _node(f"""
+const tools = {held};
+console.log(JSON.stringify({json.dumps(cases)}.map((c) => {{
+    const cell = Object.assign({{ tool: "{tool}" }}, c), own = box.ScimapFunction.toolOf(cell, tools);
+    const p = c.function ? c.params.arguments || {{}} : c.params;
+    const none = box.ScimapFollow.settings(own, p, work, cell).filter((r) => /^(None chosen|Not set)$/.test(r[1])).map((r) => r[0]);
+    return [box.ScimapCells.needs(cell, {{ tools, work }}), none];
+}})));
+""")
+
+
+def test_gradients_and_hotspots_wait_for_their_choice():
+    source = {"choices": {"source": ["ct"]}}
+    assert _needs("gradients", [{"params": {"source": "ct"}, **source},
+                                {"params": {"source": "ct", "reference": ["Tumor"]}, **source}]) == [
+        ["Choose the structure", ["Structure"]], ["", []]]
+    assert _needs("hotspots", [{"params": {"source": "ct"}, **source},
+                               {"params": {"what": "marker"}, **source},
+                               {"params": {"what": "marker", "marker": ["CD3"]}, **source}]) == [
+        ["", []], ["Choose the markers to map", ["Markers"]], ["", []]]
+
+
+def test_genes_are_asked_for_on_counts_and_not_on_an_image():
+    from plexora.plugins.scimap.server import modes
+
+    def fields(mode):
+        tool = {"id": "gradients", **tools.TOOLS["gradients"]}
+        return modes._for_mode(modes._worded(tool, mode, {}), mode)["fields"]  # noqa: SLF001
+
+    case = [{"params": {"source": "ct", "reference": ["Tumor"]}, "choices": {"source": ["ct"]}}]
+    assert _needs("gradients", case, fields("imaging")) == [["", []]]
+    assert _needs("gradients", case, fields("st-cell")) == [["Choose the genes to measure", ["Genes"]]]
+    genes = next(f for f in fields("st-cell") if f["name"] == "markers")
+    assert "need_only" not in genes and "Leave empty" not in genes["help"]
+
+
+def test_every_function_step_waits_for_what_it_requires():
+    from plexora.plugins.scimap.server import functionstep
+
+    own = tools.TOOLS["function"]["fields"]
+    assert _needs("function", [{"params": {}}], own)[0][0] == "Choose a function"
+    seen = 0
+    for key in sorted(functionstep.offered()):
+        fields = [{**f, **({"choices": ["ct"]} if f["kind"] in ("column", "columns") else {})}
+                  for f in functionstep.fields(key)]
+        asked = [f for f in fields if f["required"]]
+        assert all(f["need"] == 1 and f["need_text"] and f["placeholder"] for f in asked), key
+        given = {f["name"]: ["ct"] if f["kind"] == "columns" else ["CD3"] if f["kind"] == "markers" else "ct" for f in asked}
+        fn = {"key": key, "name": key, "fields": fields, "defaults": {}}
+        empty, full = _needs("function", [{"params": {"function": key, "arguments": a}, "function": fn}
+                                          for a in ({}, given)], own)
+        assert full == ["", []], key
+        if asked:
+            seen += 1
+            assert empty[0] == f"Set {asked[0]['label']} first", key
+            # A column the notebook would choose itself is not waited for.
+            columns = {f["name"]: "ct" for f in asked if f["kind"] == "column"}
+            if len(columns) == len(asked):
+                assert _needs("function", [{"params": {"function": key}, "function": {**fn, "defaults": columns}}],
+                              own)[0][0] == ""
+        else:
+            assert empty[0] == "", key
+    assert seen >= 15
+
+
+def test_cell_types_and_their_markers_are_written_as_a_mapping():
+    """Annotate cells takes each type's markers: a plain list of markers could never run it."""
+    from plexora.plugins.scimap.server import functionstep
+
+    field = next(f for f in functionstep.fields("sc.annotateCells") if f["name"] == "markers")
+    assert field["kind"] == "literal"
+    assert functionstep._coerce(field, field["placeholder"]) == {"T cell": ["CD3D"]}  # noqa: SLF001
+    assert functionstep._coerce(field, "~/sets.gmt") == "~/sets.gmt"  # noqa: SLF001
+    assert next(f for f in functionstep.fields("sc.markerScore") if f["name"] == "features")["kind"] == "markers"

@@ -147,7 +147,7 @@ TEXT = {
                             "celltype": {"label": "{Identity}s", "noun": "{identity}s",
                                          "placeholder": "Every {identity}"},
                             "marker": {"label": "{Features}", "noun": "{features}",
-                                       "placeholder": "The first {feature}"}}},
+                                       "need_text": "Choose the {features} to map"}}},
     "gradients": {"summary": "How each {feature} changes with distance from a structure, such as an ROI or a "
                              "{identity}, in all {units} and in each {identity}, tested across {sample}s.",
                   "line": "How {features} change with distance from a structure.",
@@ -358,11 +358,20 @@ def catalog(said, work=None) -> list:
 
 def _for_mode(tool, mode):
     """The tool without the fields meant only for the other kind of data
-    (`only`: "counts" or "imaging")."""
+    (`only`: "counts" or "imaging"), and with what a field asks for on this kind alone (`need_only`)."""
     kind = "counts" if str(mode or "").startswith("st-") else "imaging"
-    if not any(f.get("only") not in (None, kind) for f in tool.get("fields") or ()):
+    if not any(f.get("only") not in (None, kind) or (f.get("need_only") or {}).get("kind") == kind
+               for f in tool.get("fields") or ()):
         return tool
-    return {**tool, "fields": [f for f in tool["fields"] if f.get("only") in (None, kind)]}
+    fields = []
+    for f in tool["fields"]:
+        if f.get("only") not in (None, kind):
+            continue
+        own = f.get("need_only")
+        if own and own["kind"] == kind:
+            f = {**{k: v for k, v in f.items() if k != "need_only"}, **{k: v for k, v in own.items() if k != "kind"}}
+        fields.append(f)
+    return {**tool, "fields": fields}
 
 
 def _worded(tool, mode, defaults):

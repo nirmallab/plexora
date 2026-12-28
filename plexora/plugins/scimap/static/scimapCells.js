@@ -453,9 +453,14 @@ window.ScimapCells = (function () {
                 if (values[f.name] && !categoryItems(f, cell, ctx, values).includes(String(values[f.name]))) values[f.name] = changed[f.name] = null;
             });
             ctx.setParams(cell.id, changed, immediate);
+            recheck(cell, ctx);
             // A choice other fields show or hide on (Cell polarization's Each other, Compare against) redraws the form.
             const reveals = ((ctx.tools[cell.tool] || {}).fields || []).some((f) => f.show_if && field.name in f.show_if);
             if (field.kind === "segmented" || field.kind === "column" || field.kind === "representation" || reveals) refresh();
+        };
+        // Run opens while what it waits for is typed, not only once the box is left.
+        const typed = (input) => {
+            if (field.need) input.addEventListener("input", () => { values[field.name] = input.value.trim() || null; recheck(cell, ctx); });
         };
         const value = values[field.name] ?? field.default;
         switch (field.kind) {
@@ -603,6 +608,7 @@ window.ScimapCells = (function () {
             const input = h("input.sm-input", { type: "text", "aria-label": field.label, value: value || "",
                 placeholder: field.placeholder || "", style: { width: "200px" }, spellcheck: "false" });
             input.addEventListener("change", () => set(input.value.trim() || null, true));
+            typed(input);
             return input;
         }
         case "function":
@@ -615,6 +621,7 @@ window.ScimapCells = (function () {
                 value: value === null || value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value),
                 placeholder: field.placeholder || "Automatic" });
             input.addEventListener("change", () => set(input.value.trim() || null, true));
+            typed(input);
             return input;
         }
         default:
@@ -683,16 +690,31 @@ window.ScimapCells = (function () {
 
     /** What a step cannot run without and does not have yet, in words ("Choose two or more cell types"), or "".
      *  A field that has nothing to offer is left to the server, which says why. */
-    function needs(cell, ctx) {
+    function needs(cell, ctx, now) {
+        if (cell.tool === "function" && !ctx.unfolded && window.ScimapFunction) {
+            const own = window.ScimapFunction.unfold(cell, ctx);
+            return needs(own.cell, own.ctx, now);
+        }
         const fields = ((ctx.tools || {})[cell.tool] || {}).fields || [];
-        const values = cell.params || {};
+        const values = now || cell.params || {};
         const short = fields.find((f) => {
             if (!f.need || !visible(f, values, fields, cell)) return false;
+            if (f.kind !== "categories" && f.kind !== "columns") {
+                if (f.kind === "column" && !((cell.choices || {})[f.name] || []).length) return false;
+                const v = values[f.name] ?? f.default ?? (cell.choice_defaults || {})[f.name];
+                return v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length);
+            }
             const items = categoryItems(f, cell, ctx, values);
             const kept = [].concat(values[f.name] || []).map(String).filter((v) => items.includes(v));
             return items.length && kept.length < f.need;
         });
         return short ? short.need_text : "";
+    }
+
+    /** The open form of a step looks again at whether it can run, a setting having changed. */
+    function recheck(cell, ctx) {
+        const local = ctx.local && ctx.local(cell.id);
+        if (local && local.recheck) local.recheck();
     }
 
     /** One label of a column (Hotspots' cell type), or several (Proximity score's cell types). */
@@ -761,10 +783,11 @@ window.ScimapCells = (function () {
         const all = (ctx.work && ctx.work.markers) || [];
         const stains = stainsOf(ctx);
         const chosen = values[field.name] && values[field.name].length ? values[field.name]
-            : all.filter((m) => !stains.has(m));
+            // Markers the step waits for: none until some are chosen, never "every one".
+            : field.need ? [] : all.filter((m) => !stains.has(m));
         const left = all.length - chosen.length;
         const said = (k) => k + " of " + all.length + " selected";
-        const summary = h("span.sm-form-value", null, said(chosen.length));
+        const summary = h("span.sm-form-value", null, field.need && !chosen.length ? field.placeholder : said(chosen.length));
         const out = all.filter((m) => !chosen.includes(m));
         // What is left out, after Choose; nothing when every marker is in ("11 of 11 selected" says it).
         const byHand = Boolean(values[field.name] && values[field.name].length);
@@ -774,7 +797,7 @@ window.ScimapCells = (function () {
             summary.textContent = said(fix.markers ? fix.markers.length : chosen.length);
             return h("div.sm-form-control", null, summary, h("span.sm-form-help", null, "chosen in Batch correction"));
         }
-        const words = fix && fix.unused ? "Not batch corrected: choose the markers in Batch correction instead"
+        const words = field.need && !byHand ? "" : fix && fix.unused ? "Not batch corrected: choose the markers in Batch correction instead"
             : byHand ? (out.length && out.length <= 3 ? out.join(", ") + " left out" : "chosen by hand")
             : (left ? (out.length <= 3 ? out.join(", ") + " left out" : "nuclear and background channels left out") : "");
         const note = words ? h("span.sm-form-help", null, words) : null;
@@ -784,9 +807,9 @@ window.ScimapCells = (function () {
         const choose = button("Choose", { class: "sm-btn-sm",
             onclick: (e) => ctx.chooseMarkers(e.currentTarget, all, chosen, (picked) => {
                 changed = true;
-                set(picked.length === all.filter((m) => !stains.has(m)).length &&
+                set(field.need ? (picked.length ? picked : null) : picked.length === all.filter((m) => !stains.has(m)).length &&
                     picked.every((m) => !stains.has(m)) ? null : picked, true);
-                summary.textContent = said(picked.length);
+                summary.textContent = field.need && !picked.length ? field.placeholder : said(picked.length);
             }, () => { if (changed) ctx.rerender(cell.id); }),
         });
         return h("div.sm-form-control", null, summary, choose, note);
@@ -950,7 +973,7 @@ window.ScimapCells = (function () {
             const wrong = said || (cell.confirm ? "Confirm the comparison first" : null)
                 || ((cell.invalid || []).length ? "Choose another column first" : null);
             // Something still to choose is no mistake: said in the hint's own gray.
-            const text = wrong || needs(cell, ctx) || null;
+            const text = wrong || needs(cell, ctx, values) || null;
             const hint = row.querySelector(".sm-hint");
             run.disabled = !!text;
             if (hint) {
@@ -958,6 +981,7 @@ window.ScimapCells = (function () {
                 hint.classList.toggle("is-bad", !!wrong);
             }
         };
+        local.recheck = () => blocked(window.ScimapAdvanced ? window.ScimapAdvanced.blockedText(cell, ctx) : null);
         const adv = window.ScimapAdvanced ? window.ScimapAdvanced.box(cell, ctx, blocked) : null;
         if (window.ScimapAdvanced) setTimeout(() => blocked(window.ScimapAdvanced.blockedText(cell, ctx)), 0);
         else if (cell.confirm || (cell.invalid || []).length || needs(cell, ctx)) blocked(null);

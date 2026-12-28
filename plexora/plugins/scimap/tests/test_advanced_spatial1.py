@@ -230,8 +230,9 @@ def test_hotspots_arguments_for_a_cell_type_every_type_and_a_marker(world):
     assert [b["key"] for b in marker["before"]] == ["pp.transform"]  # logged first, never raw intensities
     assert marker["inputs"] == {"marker": "KRT"} and marker["display"] == {"what": "marker", "names": ["KRT"]}
     assert "overlap" not in k and not marker.get("after")  # one alone has nothing to meet
-    # No marker chosen: the first that is not a nuclear stain.
-    assert tools.effective("hotspots", {"what": "marker"}, work, doc, "c1")["kwargs"]["feature"] == "CD3"
+    # No marker chosen: asked for, never the panel's first by position (user, 2026-12-28).
+    with pytest.raises(ValueError, match="Choose the markers to map, such as CD3"):
+        tools.effective("hotspots", {"what": "marker"}, work, doc, "c1")
     with pytest.raises(ValueError, match="Treg is not a cell type of ct"):
         tools.effective("hotspots", {"source": "ct", "celltype": "Treg"}, work, doc, "c1")
     with pytest.raises(ValueError, match="false discovery rate"):
@@ -239,7 +240,7 @@ def test_hotspots_arguments_for_a_cell_type_every_type_and_a_marker(world):
     world.clear()
     with pytest.raises(ValueError, match="needs cell labels first: run Clustering or Cell types, or map a marker"):
         tools.effective("hotspots", {}, work, doc, "c1")
-    assert tools.effective("hotspots", {"what": "marker"}, work, doc, "c1")["kwargs"]["feature"] == "CD3"
+    assert tools.effective("hotspots", {"what": "marker", "marker": "CD3"}, work, doc, "c1")["kwargs"]["feature"] == "CD3"
 
 
 # -- real runs ---------------------------------------------------------------------------------------------------
