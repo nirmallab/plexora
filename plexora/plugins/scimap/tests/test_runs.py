@@ -60,7 +60,7 @@ def test_a_run_makes_moves_until_nothing_more_comes_of_them_and_keeps_each_in_it
     assert done["ended"] == "settled" or (len(rest) == runs.STILL and not any(m["changed"] or m["steps"] for m in rest))
     assert done["used"] == pytest.approx(sum(m["credits"] for m in done["moves"]), abs=.05)
     assert all(m["credits"] >= 0 and m["seconds"] >= 0 for m in done["moves"])
-    # Its words are in its own conversation, marked as the run's.
+    # Its words are in the open conversation, marked as the run's.
     events = fresh.events(done["conversation"])["events"]
     assert [e.get("origin") for e in events if e["event"] == "anchor"][0] == runs.ORIGIN
     # Its instructions are not shown as if the person had written them.
@@ -173,3 +173,20 @@ def test_what_a_stopped_answer_was_saying_is_no_answer():
     said = asked.turns([{"event": "anchor", "turn": 1}, {"event": "user_message", "text": "Q?"},
                         {"event": "text", "text": "Next, I look."}, {"event": "stopped"}, {"event": "turn_finished", "seq": 9}])
     assert said[0]["answer"] == "" and "stopped" not in said[0]
+
+
+def test_a_run_is_charged_for_its_own_moves_only(fresh):
+    """It works in the conversation that is open: what the person's own questions cost there is not the run's."""
+    q, _ = _asked(fresh.id, text=QUESTION, said="B cells and CD4 T cells are neighbors more often in responders",
+                  tool="interaction", row=["B cell", "CD4 T cell"], expect="higher")
+    chat = assistant.service(fresh.id)
+    cid = chat.ask("What data is here?")["conversation_id"]
+    while not chat.wait(cid, 1.0):
+        pass
+    before = runs._charged(chat, cid)  # noqa: SLF001
+    assert before > 0
+    _run(fresh, objective="What sets responders apart", questions=[q], budget=25)
+    done = _over(fresh)
+    assert done["conversation"] == cid
+    own = (runs._charged(chat, cid) - before) / credits.CREDIT_MICRO  # noqa: SLF001
+    assert done["used"] == pytest.approx(own, abs=.05) and done["used"] == pytest.approx(sum(m["credits"] for m in done["moves"]), abs=.05)

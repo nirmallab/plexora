@@ -19,7 +19,7 @@ window.ScimapViews = (function () {
 
     // Views that need the row to themselves.
     const WIDE = new Set(["heatmap", "dotplot", "embedding", "overlay", "markers", "correlation", "ranked", "ranked_dots", "ranked_heat",
-        "related"]);
+        "related", "nearby"]);
 
     const steps = new Map(); // cellId -> {cell, run, ctx, catalogue, panels, hooks, grid}
     const drawn = new Map(); // view key -> Promise<entry>
@@ -681,12 +681,17 @@ window.ScimapViews = (function () {
         return quiet(b, "Customize  ]");
     }
 
-    /** A `{columns, rows}` table, numbers right-aligned, an empty cell as a dash. */
+    /** A `{columns, rows}` table, numbers right-aligned, an empty cell as a dash. A `hidden` column is in the
+     *  CSV alone. */
     function rowsTable(table) {
-        const fmt = (v) => v === null || v === undefined ? "—" : typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: 1 }) : String(v);
-        const head = h("tr", null, table.columns.map((c) => h("th" + (c.num ? ".is-num" : ""), null, c.label)));
+        const fmt = (v, c) => v === null || v === undefined ? "—" : typeof v === "number"
+            ? v.toLocaleString(undefined, { maximumFractionDigits: 1, ...(c && c.digits ? { minimumFractionDigits: c.digits, maximumFractionDigits: c.digits } : {}) })
+            : String(v);
+        const shown = (row) => row.filter((_, i) => !(table.columns[i] && table.columns[i].hidden));
+        const columns = shown(table.columns);
+        const head = h("tr", null, columns.map((c) => h("th" + (c.num ? ".is-num" : ""), null, c.label)));
         const body = h("tbody", null, table.rows.map((r) => h("tr", null,
-            r.map((v, i) => h("td" + (table.columns[i] && table.columns[i].num ? ".is-num" : ""), null, fmt(v))))));
+            shown(r).map((v, i) => h("td" + (columns[i] && columns[i].num ? ".is-num" : ""), null, fmt(v, columns[i]))))));
         return h("div.sm-plain-scroll", null, h("table.sm-table", null, h("thead", null, head), body));
     }
 
@@ -697,6 +702,13 @@ window.ScimapViews = (function () {
         reg.caption.append(h("b", { "data-tooltip": title.length > 60 ? title : null }, title));
         if (note) reg.caption.append(h("span", { "data-tooltip": note.length > 60 ? note : null }, note));
         if (extra) reg.caption.append(extra);
+    }
+
+    /** The step a plot leads to, on its own numbers (Within distance: Compare groups on the pair shown). */
+    function offerButton(s, entry) {
+        const o = entry.offer;
+        return o && s.ctx.addTool ? h("button.sm-btn-link.sm-view-all", { type: "button",
+            onclick: () => s.ctx.addTool(o.tool, o.params || {}, s.cell.id, { offer: true }) }, o.label) : null;
     }
 
     // Many features (D4): the plot shows the top of each group and says so;
@@ -994,7 +1006,7 @@ window.ScimapViews = (function () {
             done();
             return;
         }
-        caption(reg, entry.title, entry.note || "", topSwitch(s, p, entry));
+        caption(reg, entry.title, entry.note || "", topSwitch(s, p, entry) || offerButton(s, entry));
         if (entry.notice && reg.notice) {
             reg.notice.append(icon("info", "xs"), h("span", null, entry.notice));
             reg.notice.hidden = false;
@@ -1005,6 +1017,11 @@ window.ScimapViews = (function () {
         const config = p.view === "network" ? { config: { scrollZoom: true } } : undefined;
         window.ScimapFigures.mount(host, withNames(s, entry), k, config).then((div) => {
             div.__smPanel = { cellId: s.cell.id, panelId: p.id };
+            if (entry.table && host.contains(div)) {
+                // A plot with its numbers under it (Spatial distance's Within distance).
+                host.querySelectorAll(":scope > .sm-view-table").forEach((el) => el.remove());
+                host.append(h("div.sm-view-table", null, rowsTable(entry.table)));
+            }
             applyPoints(div, Number(p.opts.points) || 1);
             plotTools(s, p, reg, div);
             if (!div.__smWired && div.on) {
@@ -1565,7 +1582,21 @@ window.ScimapViews = (function () {
     // `[header, rows]` from a drawn figure: a heatmap's matrix, bars' heights.
     function plotted(figure) {
         const data = (figure && figure.data) || [];
-        const heats = data.filter((t) => t.type === "heatmap" && t.z);
+        let heats = data.filter((t) => t.type === "heatmap" && t.z);
+        // A map of places holds log2 of times expected beside a grey layer that is no value.
+        const places = heats.filter((t) => t.meta && t.meta.smLog2);
+        if (places.length) {
+            // A row per square, with what its hover says: the FDR is there.
+            const rows = [];
+            places.forEach((t) => {
+                const x = decode(t.x), y = decode(t.y), z = decode(t.z);
+                z.forEach((row, i) => Array.from(row).forEach((v, j) => {
+                    if (v !== null && Number.isFinite(v)) rows.push([x[j], y[i], Number((2 ** v).toPrecision(3)), String((t.text && t.text[i] && t.text[i][j]) || "").replace(/&lt;/g, "<")]);
+                }));
+            });
+            const unit = (String(places[0].hovertemplate || "").match(/µm|px/) || [""])[0];
+            return [["x", "y"].map((n) => (unit ? n + " (" + unit + ")" : n)).concat(["times expected", "reading"]), rows];
+        }
         if (heats.length) {
             // The values as plotted are not always the values: a log distance matrix holds log1p of each
             // distance (its colour bar is ticked in distances), written back as distances here.
@@ -1616,7 +1647,7 @@ window.ScimapViews = (function () {
             return true;
         }
         const entry = await fetchEntry(s, p);
-        if (view.kind === "rows") {
+        if (view.kind === "rows" || (entry && entry.table && entry.figure)) {
             if (!entry || !entry.table) return false;
             const stem = ((s.run.effective || {}).label || s.cell.tool) + "_" + p.view;
             window.ScimapPlots.csv(stem + ".csv", entry.table.columns.map((c) => c.label), entry.table.rows);

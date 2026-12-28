@@ -215,6 +215,7 @@ def main(argv=None):
         from plexora.plugins.scimap.server import jobs
 
         jobs.AWAY_S, jobs.TICK_S = given.away, max(2.0, given.away / 4)
+        jobs.HIDDEN_S = given.away
     # The demo's licence has Notebook AI (held back from real licences until it is released), unless --held.
     credits.entitled = lambda: not given.held
     if given.state:

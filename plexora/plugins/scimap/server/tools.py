@@ -24,9 +24,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 
-from plexora.plugins.scimap.server import resultpairs, units
+from plexora.plugins.scimap.server import resultpairs, tissueshare, units
 from plexora.plugins.scimap.server.adapter import RunError
 from plexora.server.models.adapters.inspection import is_field_of_view
 
@@ -212,8 +213,8 @@ LABELS_HELP = "Automatic: the labels the spatial steps read, else the latest."
 SHARE_HELP = "Share of each label per sample."
 NUMBER_HELP = "A per-cell number; its mean per sample is {}."
 WHAT_HELP = "What is tested per sample: label shares, marker means, a number column's mean, or a spatial step's result."
-CHANCE_HELP = ("Cells sit closer where there are more of them. Against chance leaves that out: each image's distance "
-               "over the one its shuffled labels give.")
+CHANCE_HELP = ("Cells sit closer where there are more of them. Against chance leaves that out: each image's value "
+               "next to the one its shuffled labels give.")
 #: Batch correction's methods, as `pp.integrate`'s `method`.
 BATCH_METHODS = ("harmony", "combat")
 
@@ -350,6 +351,10 @@ TOOLS = {
         "fields": [_f("source", "Cell labels", "column", None, role="labels"),
                    _f("statistic", "Summary", "segmented", "median",
                       choices=[["median", "Median"], ["mean", "Mean"]]),
+                   _f("reach", "Count within", "number", 0, naming=False, min=0, max=1000, step=1, unit="px",
+                      takes=("sp.spatialDistance", "within"),
+                      help="Also keeps, for each image, the share of one type's cells with another this near: Compare "
+                           "groups tests it. Choose it before you look at the groups. 0 skips it."),
                    _f("shuffles", "Shuffles", "number", 0, min=0, max=200, step=10, group="advanced",
                       help="Label shuffles per image for the distance expected by chance. 0 skips it."),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
@@ -377,6 +382,15 @@ TOOLS = {
                       show_if={"graph": "radius"}),
                    _f("knn", "Nearest", "number", 10, min=1, max=100, step=1,
                       show_if={"graph": "knn"}),
+                   _f("area", "Areas", "number", 0, naming=False, min=0, max=10000, step=10, unit="px",
+                      takes=("sp.spatialCooccurrence", "areaSize"),
+                      help="Also finds in how much of the tissue two types meet more than by chance, looking in "
+                           "squares this wide. 200 µm suits most tissue: in smaller ones a rare type cannot be "
+                           "tested. At least three times the Radius. 0 skips it."),
+                   _f("fixed", "Held in place", "categories", None, of="source", optional=True, noun="cell types",
+                      placeholder="None", takes=("sp.spatialCooccurrence", "areaSize"), naming=False,
+                      help="For Areas: the cell types the others stay out of, such as tumor cells. Types kept out of "
+                           "the same nests are crowded into the rest and seem to meet for that alone."),
                    # POWER-USER-13: Permutations first, then Seed, both under More settings.
                    _f("permutations", "Permutations", "number", 1000, min=10, max=10000, step=10,
                       group="advanced", help="Label shuffles per image. More: slower, finer p-values."),
@@ -437,7 +451,7 @@ TOOLS = {
                    _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
                       help=NUMBER_HELP.format("compared")),
                    _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
-                   _f("measured", "Distance", "segmented", "chance",
+                   _f("measured", "Read", "segmented", "chance",
                       choices=[["chance", "Against chance"], ["distance", "As measured"]],
                       show_if={"what": "result"}, show_if_chance="result",
                       help=CHANCE_HELP),
@@ -499,7 +513,7 @@ TOOLS = {
                    _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
                       help=NUMBER_HELP.format("tested")),
                    _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
-                   _f("measured", "Distance", "segmented", "chance",
+                   _f("measured", "Read", "segmented", "chance",
                       choices=[["chance", "Against chance"], ["distance", "As measured"]],
                       show_if={"what": "result"}, show_if_chance="result", help=CHANCE_HELP),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
@@ -535,7 +549,7 @@ TOOLS = {
                    _f("measure", "Measure", "column", None, role="numbers", show_if={"what": "measure"},
                       help=NUMBER_HELP.format("tested")),
                    _f("result", "Spatial step", "column", None, role="result", show_if={"what": "result"}),
-                   _f("measured", "Distance", "segmented", "chance",
+                   _f("measured", "Read", "segmented", "chance",
                       choices=[["chance", "Against chance"], ["distance", "As measured"]],
                       show_if={"what": "result"}, show_if_chance="result", help=CHANCE_HELP),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
@@ -814,6 +828,11 @@ TOOLS = {
                       group="advanced",
                       help="The share of a cell's neighbors in another region before it counts as on the "
                            "interface. Lower makes the interface thicker."),
+                   _f("stretch", "Stretches", "number", 0, naming=False, min=0, max=10000, step=10, unit="px",
+                      takes=("sp.boundaryAnalysis", "stretch"),
+                      help="With Edge of: also finds along how much of the edge each cell type gathers, looking in "
+                           "stretches this long. 200 µm suits most tissue. At least three times the Radius. 0 skips "
+                           "it."),
                    _f("label", "Result name", "label", None)],
     },
     # Advanced, from Statistics' side: images kept as repeated measurements of their patient.
@@ -970,8 +989,8 @@ CHOICE_HELP = {
     ("neighborhoods", "graph"): {"radius": "Within a radius: every cell this near is a neighbor.",
                                  "knn": "Nearest cells: each cell's few nearest, however far."},
     **{(tool, "measured"): {
-        "chance": "Against chance: each distance over the one shuffled labels give.",
-        "distance": "As measured: also falls where a kind is only more common."}
+        "chance": "Against chance: each value next to the one shuffled labels give.",
+        "distance": "As measured: also changes where a kind is only more common."}
        for tool in ("compare", "association", "survival")},
     **{(tool, "what"): {"composition": "Composition: each label's share per sample.",
                         "expression": "Marker expression: each marker's mean per sample.",
@@ -3787,6 +3806,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         from plexora.plugins.scimap.server import install
         from plexora.plugins.scimap.server.headlines import DISTANCE_MIN_CELLS
 
+        if float(p.get("reach") or 0) > 0 and install.has_param(call, "within"):
+            kwargs["within"] = float(p["reach"])  # in the coordinates' unit, as a radius
+
         if install.has_param(call, "minCells"):
             # The per-image tables a comparison reads leave out what the plots leave out: three cells in one corner
             # of a slide are far from everything.
@@ -3809,6 +3831,11 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                   "radius": float(p.get("radius", 30)), "knn": int(p.get("knn", 10)),
                   _named(call, "nPerms", "permutation"): int(p.get("permutations", 1000)),
                   "randomState": int(p.get("seed", 0)), "label": label, "imageId": space, **xy}
+        areas = tissueshare.asked("interaction", p, kwargs["radius"] if kwargs.get(
+            _named(call, "graphMethod", "method")) == "radius" else 0)
+        if areas:
+            held = _values_of(source, p.get("fixed"), work, "a cell type")
+            kwargs.update(areas, **({"fixed": held} if held else {}))
         # A7 / WP17: across images, each pair's per-image log ratio against 0
         # (`tl.summarizeSamples`, the signed-rank test), with the replicate
         # pinned (a patient groups its images). Three images or more.
@@ -3824,6 +3851,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                               "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
                               "kwargs": {"values": label, "nullValue": 0.0, "replicateBy": replicate,
                                          "label": across, "recompute": True}})
+                if areas:
+                    after.append(tissueshare.test_of("interaction", label, replicate))
                 inputs["replicate"] = replicate
                 across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "neighborhoods":
@@ -3878,6 +3907,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                              "label": across, "recompute": True}})
                 inputs["replicate"] = replicate
                 across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
+            # The cells in the zone, of any type, as `obs[label_zone]` names them.
+            after += tissueshare.covered_by(label, f"{label}_zone", {" + ".join(kinds): [*kinds, "other type"]},
+                                            document, work, space, xy)
         # The chosen types stay in `kwargs` only: `inputs` holds the columns a step reads, and every reader of
         # it (lineage, the stale-Regions check) takes its values as column names. A list there made the run
         # fail with "unhashable type: 'list'" before it started.
@@ -3910,6 +3942,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                              "label": across, "recompute": True}})
                 inputs["replicate"] = replicate
                 across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
+            after += tissueshare.covered_by(label, label, {n: [n] for n in _category_info(work).get(source) or []},
+                                            document, work, space, xy)
     elif tool_id == "hotspots":
         kwargs, made, inputs, display = _hotspots(p, work, source, label, space, xy, inputs)
         before += made
@@ -3927,6 +3961,9 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                          "replicateBy": replicate, "label": across, "recompute": True}})
                 inputs["replicate"] = replicate
                 across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
+        if display.get("together"):
+            after += tissueshare.covered_by(label, f"{label}_together", {display["together"]: ["hot"]},
+                                            document, work, space, xy)
     elif tool_id == "gradients":
         kwargs, made, display = _gradients(p, work, document, roles, source, label, image, xy, inputs)
         before += made
@@ -3953,6 +3990,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                           "writes": [f"uns:{across}", f"uns:{across}_samples", f"uns:{across}_params"],
                           "kwargs": {"values": f"{label}{resultpairs.EDGE}", "nullValue": 0.0,
                                      "replicateBy": replicate, "label": across, "recompute": True}})
+            if kwargs.get("stretch"):
+                after.append(tissueshare.test_of("boundary", label, replicate))
             inputs["replicate"] = replicate
             across_n = {"replicate": replicate, "n": replicate_count(document, work, replicate)}
     elif tool_id == "mixed_model":
@@ -4885,20 +4924,43 @@ def polar_sides(document, result) -> dict | None:
 MAX_NAMED = 2000
 
 
+#: `(path, result)` -> `(the file's time, the columns of its samples table)`: the page asks at every refresh.
+_VALUE_COLUMNS: dict = {}
+
+
+def _value_columns(work, result, leading) -> list:
+    """The values `result` holds per image, read once per version of the file, and only while no step writes it: a file
+    open here for reading makes that step's write fail. During one, the names last read. `leading`: of a Find markers result, the genes that mark their group, never all of them."""
+    from plexora.plugins.scimap.server import results, working
+
+    path = work["path"]
+    key = (str(path), result)
+    known = _VALUE_COLUMNS.get(key)
+    try:
+        stamp = os.stat(path).st_mtime_ns
+        if known and known[0] == stamp:
+            return known[1]
+        with working.reading(path, timeout=0.2):
+            stamp = os.stat(path).st_mtime_ns
+            held = (leading and leading_markers(result, work)[0]) or [
+                str(c) for c in results._samples_frame(path, result).columns]  # noqa: SLF001
+    except TimeoutError:
+        return known[1] if known else []
+    except (KeyError, OSError):
+        return []
+    if len(_VALUE_COLUMNS) > 500:
+        _VALUE_COLUMNS.clear()
+    _VALUE_COLUMNS[key] = (stamp, held)
+    return held
+
+
 def value_names(document, work, result) -> list | None:
     """The values a spatial result holds per image, in the page's words, when they are not pairs
     (`resultpairs.VALUES`); None for a result of pairs."""
-    from plexora.plugins.scimap.server import results
-
     read = resultpairs.describe(document, work, result)
     if resultpairs.value(read) is None or not (work or {}).get("path"):
         return None
-    try:
-        held = results._samples_frame(work["path"], result).columns  # noqa: SLF001
-    except (KeyError, OSError):
-        return []
-    if read["tool"] == "markers":
-        held = leading_markers(result, work)[0] or held  # the genes that mark their group, never all of them
+    held = _value_columns(work, result, read["tool"] == "markers")
     return [resultpairs.name(c, read) for c in held]
 
 
@@ -5714,6 +5776,8 @@ def _boundary(p, work, document, roles, source, label, image, xy, inputs):
         if regions is not None and focus not in regions:
             raise ValueError(f"{focus} is not in {source}. Choose one of its regions in Edge of, or leave it empty.")
         out["focus"] = focus
+        if types:
+            out.update(tissueshare.asked("boundary", p, out["radius"]))
     return out
 
 
@@ -5791,7 +5855,11 @@ def _mixed_model(p, roles, work, document, source, label, image, inputs):
             raise ValueError(gone(values, "result"))
         inputs.pop("source", None)
         inputs["result"] = values
-        read = resultpairs.describe(document, work, values, "distance")
+        # A plain distance, as ever; a share within a distance above chance where the step holds it, for more
+        # cells of a kind alone raise it.
+        near = resultpairs.step_of(document, values)[1] == resultpairs.NEAR
+        read = resultpairs.describe(document, work, values, None if near else "distance")
+        values += resultpairs.CHANCE if read["chance"] else ""
     inputs.update(by=by, patient=patient, **({"covariate": covariate} if covariate else {}))
     kwargs = {"values": values, "groupBy": by, "replicateBy": image, "nestedIn": patient,
               "covariates": [covariate] if covariate else None, "reference": reference, "minGroups": MIN_SAMPLES,
@@ -6001,6 +6069,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out = [w for w in out if w]
     elif tool_id in ("distance",):
         out += [f"From {k.get('phenotype')}", k.get("summary", "median").capitalize()]
+        if k.get("within"):
+            out.append(f"Within {float(k['within']):g} {_run_unit(k, work)}")
         if k.get("nPerms"):
             out.append(f"{int(k['nPerms'])} shuffles")
         out += _across_chip(eff, work)
@@ -6008,6 +6078,10 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += [f"From {k.get('phenotype')}",
                 _radius_chip(k, work) if k.get("graphMethod", k.get("method")) == "radius" else f"{k.get('knn')} nearest",
                 f"{k.get('nPerms', k.get('permutation'))} permutations", f"Seed {k.get('randomState')}"]
+        if k.get("areaSize"):
+            out.append(f"Areas {float(k['areaSize']):g} {_run_unit(k, work)}")
+        if k.get("fixed"):
+            out.append(f"{', '.join(str(v) for v in k['fixed'])} held in place")
         out += _across_chip(eff, work)
     elif tool_id == "neighborhoods":
         out += [f"From {k.get('phenotype')}",
@@ -6195,6 +6269,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out.append(f"Cell types {k.get('phenotype')}")
         if k.get("focus"):
             out.append(f"Edge of {k['focus']}")
+        if k.get("stretch"):
+            out.append(f"Stretches {float(k['stretch']):g} {_run_unit(k, work)}")
         across = _across_chip(eff, work)
         out += [_radius_chip(k, work), f"Foreign {100 * float(k.get('minForeign') or 0.25):g}%", "Per image",
                 *(across or ["No test"])]

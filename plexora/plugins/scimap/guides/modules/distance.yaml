@@ -40,7 +40,8 @@ steps:
         distances become one number in the per-{sample} table stored with the result, the table a
         comparison between conditions would use. Keep **Median**: nearest distances are skewed, and
         a few isolated {units} pull the mean much further than the median. The matrix plot has its
-        own setting, **Average**.
+        own setting, **Average**. **Count within** also stores the share of each kind's {units}
+        with another kind that near, for Compare groups.
     advance: manual
   - id: run
     title: Measure the distances
@@ -85,7 +86,8 @@ steps:
     text:
       how: >-
         The **Tissue map** view colors each {unit} by its distance to one kind (**Distance to**).
-        **View in tissue** shows the result in the image viewer.
+        **View in tissue** shows the result in the image viewer. **Within distance** counts how many
+        {units} of one kind have another within a distance you choose, {sample} by {sample}.
     advance: manual
   - id: next
     title: What next

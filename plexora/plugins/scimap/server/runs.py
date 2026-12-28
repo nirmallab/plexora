@@ -3,7 +3,7 @@ steer or pause it.
 
     offer(id)              what the "Research this" sheet shows: the objective, the questions it could pursue (and why
                            one cannot be), the credits there are
-    start(id, ...)         objective, questions, budget: the run begins in its own conversation
+    start(id, ...)         objective, questions, budget: the run begins, in the conversation that is open
     control(id, do, ...)   pause | resume | steer {text} | undo | add {credits} | finish
     state(id)              what the message box's strip shows
 
@@ -312,7 +312,7 @@ def _loop(notebook_id, run_id) -> None:
         run = _load(notebook_id)
         if not run or run["id"] != run_id or run["state"] != "working":
             return
-        if not run.get("job") and not jobs.on(notebook_id, "keep_going") and not jobs.here(notebook_id, 90):
+        if not run.get("job") and not jobs.on(notebook_id, "keep_going") and not jobs.page_open(notebook_id):
             # Its page was closed, and it was asked not to go on without it.
             _change(notebook_id, lambda r: r.update(state="paused", ended="page_closed", move=None))
             return
@@ -338,7 +338,9 @@ def _loop(notebook_id, run_id) -> None:
             _change(notebook_id, lambda r: _end(r, "budget"))
             return
         before = _status(asked, run["questions"])
-        cid = run.get("conversation")
+        # It works in the conversation that is open: what that one had cost before is not the run's.
+        cid = run.get("conversation") or chat.current()
+        cid = cid if cid and chat.store.exists(cid) else None
         spent_before = _charged(chat, cid)
         limits = {**chat.settings()["limits"], "steps": MOVE_STEPS, "credits": max(1, int(left))}
         started = time.monotonic()

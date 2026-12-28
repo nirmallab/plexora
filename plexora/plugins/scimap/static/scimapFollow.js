@@ -123,7 +123,7 @@ window.ScimapFollow = (function () {
             .slice(0, max || 3)
             .map((s) => {
                 const at = by.get(s.cell);
-                return { text: s.text, cell: s.cell, index: at.index,
+                return { text: s.text, full: s.full || null, cell: s.cell, index: at.index,
                     name: named(at.cell, tools) };
             });
     }

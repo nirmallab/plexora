@@ -4,6 +4,7 @@ Written here from the steps' own results, never by a model: it costs nothing, a 
 and it cannot say what no step computed. A step that tested pairs of cell types or groups gives one highlight per
 row that stands out (`questions.tested_rows`); any other step gives its headline, tidied.
 
+    line(tool, body)          one step's result in a line or two, for the plot sidebar's Found so far
     highlights(notebook_id)   one record per thing found, strongest first within its theme
     in_short(highlights)      the page's first lines, from the highlights
     digest(...)               the same in a few lines of text: all a model is shown when it writes ideas (ideas.py)
@@ -32,6 +33,8 @@ TREND_FLOOR = 0.3
 #: Across hundreds of samples a difference of a few percent is certain and still says little.
 ALPHA = 0.05
 TESTED_FLOOR = 0.2
+#: The steps that set groups of samples against each other: a difference there may be the groups' batches.
+COMPARES = ("compare", "mixed_model", "fold_change", "association", "survival")
 #: Highlights one step gives at most.
 PER_STEP = 3
 _FRACTIONS = ((0.5, "half"), (0.33, "a third"), (0.25, "a quarter"), (0.2, "a fifth"), (0.1, "a tenth"))
@@ -150,6 +153,59 @@ def _headline(found) -> dict:
     return out
 
 
+def _nearest(row, unit) -> dict:
+    """How far one cell type is from another, against chance: closer is together, as a pair of neighbors is."""
+    a, b = row["names"]
+    near = row["effect"] < 0
+    below, of = row["agree"][0], row["agree"][1]
+    with_it = below if near else of - below
+    way = "closer" if near else "farther"
+    many = f"{unit}s"
+    where = "" if not of or of < 2 else f", {way} in all {of} {many}" if with_it == of else f", {way} in {with_it} of {of} {many}"
+    return {"title": f"{_cap(_cells(a))} sit {'close to' if near else 'far from'} {_cells(b)}",
+            "detail": f"{_times(row['effect'])} the distance expected by chance{where}.",
+            "stat": {"value": _times(row["effect"]), "label": "chance"}, "way": "up" if near else "down",
+            "pair": {"a": a, "b": b, "effect": -row["effect"]}}
+
+
+def _distances(body) -> list:
+    """The distances against chance, as `questions.tested_rows` gives a pair's neighbors; a type to its own cells and
+    the types with few cells left out, as the step's own headline leaves them."""
+    kinds = body.get("kinds") or {}
+    out = []
+    for r in body.get("null") or []:
+        a, b = str(r.get("from")), str(r.get("to"))
+        if a == b or r.get("log_ratio") is None or not all((kinds.get(k) or {}).get("large", True) for k in (a, b)):
+            continue
+        out.append({"names": [a, b], "label": f"{a} to {b}", "effect": r["log_ratio"], "q": r.get("p_adjusted"),
+                    "p": r.get("p"), "scale": "log2", "agree": [r.get("below") or 0, r.get("n_images") or 0]})
+    return out
+
+
+def _described(tool, body) -> dict | None:
+    """What a step that only describes shows, where its headline is a count of things."""
+    kinds, pooled = body.get("categories") or [], body.get("pooled_pcts") or []
+    if tool == "composition" and kinds and len(kinds) == len(pooled) and not body.get("split"):
+        share, most = max((p, str(k)) for p, k in zip(pooled, kinds) if typed(k)) if any(map(typed, kinds)) else (0, "")
+        if not most or re.search(r"_\d+$", most):
+            return None
+        images = len(body.get("images") or [])
+        return {"title": f"{_cap(_cells(most))} are the most common: {share:.0f}% of cells",
+                "detail": f"{len(kinds)} cell types in {images} image{'' if images == 1 else 's'}.", "way": None,
+                "stat": {"value": f"{share:.0f}%", "label": "of cells"}}
+    rows = (body.get("niches") or {}).get("rows") or []
+    if tool == "neighborhoods" and len(rows) > 1:
+        top = max(rows, key=lambda r: r.get("share") or 0)
+        named = f", {re.sub(r' [(][0-9]+[)]$', '', str(top['name']))}," if top.get("top") and top.get("name") not in (None, top["id"]) else ""
+        alike = max((len(s) for s in body.get("near_duplicates") or []), default=0)
+        detail = f"The largest{named} holds {100 * (top.get('share') or 0):.0f}% of cells."
+        if alike > 1:
+            detail += (" All" if alike >= len(rows) else f" {alike} of them") + " hold nearly the same mix: likely one compartment."
+        return {"title": f"{len(rows)} neighborhoods", "detail": detail, "way": None,
+                "stat": {"value": str(len(rows)), "label": "neighborhoods"}}
+    return None
+
+
 def _nothing_clear(found) -> dict:
     """A comparison in which nothing passed. Its largest difference is not a finding, so it does not lead."""
     groups = found.get("groups") or ()
@@ -164,11 +220,64 @@ def _as_asked(claim, found) -> dict:
             "way": None, "stat": None}
 
 
+def _said(tool, body, trend) -> list:
+    """The rows of one step's result that stand out, each as a title, a line and a number; at most `PER_STEP`."""
+    from plexora.plugins.scimap.server import questions
+
+    if tool == "distance":
+        rows, kept, seen = _distances(body), [], set()
+        for row in sorted(rows, key=lambda r: -abs(r["effect"])):
+            same = frozenset(row["names"])
+            if same not in seen and _stands_out(row, trend):
+                seen.add(same)
+                kept.append(_nearest(row, "image"))
+        # The closest first: which cells are near each other is what the step was run for.
+        return sorted(kept, key=lambda s: s["way"] != "up")[:PER_STEP]
+    try:
+        rows = questions.tested_rows(tool, body)
+    except (KeyError, TypeError, ValueError, IndexError):
+        rows = []
+    unit = str((rows[0].get("unit") if rows else None) or "image").replace("_", " ")
+    kept, seen = [], set()
+    for row in sorted(rows, key=lambda r: -abs(r.get("effect") or 0)):
+        if not _stands_out(row, trend):
+            continue
+        names = row.get("names")
+        if names and len(names) == 2 and row.get("of") == "chance":
+            same = frozenset(names)
+            if same in seen:
+                continue
+            seen.add(same)
+            kept.append((len(same) == 1, _pair(row, unit)))
+        elif (said := _between(row)) is not None:
+            kept.append((False, said))
+    # Two different cell types say more than one type beside itself: those first.
+    return [said for _, said in sorted(kept, key=lambda k: k[0])][:PER_STEP]
+
+
+def line(tool, body, caution=None) -> str | None:
+    """What one step found, in a line or two; None where its own headline says it as well. `caution` is what the design
+    of the samples leaves open (`designcheck.could_be`)."""
+    from plexora.plugins.scimap.server import agentsteps, questions
+
+    contract = body.get("contract") if isinstance(body.get("contract"), dict) else {}
+    few = bool(agentsteps._few(body))  # noqa: SLF001
+    kept = _said(tool, body, few)
+    if kept:
+        said = kept[0]
+    elif (contract.get("tested") or questions._tests_alone(tool)) and contract.get("passing") == 0 and not few:  # noqa: SLF001
+        said = _nothing_clear({"strong": (body.get("headline") or {}).get("strong"), "groups": contract.get("groups")})
+        caution = None
+    else:
+        said = _described(tool, body)
+    return " ".join(filter(None, [said["title"] + ".", said["detail"], caution])) if said else None
+
+
 def highlights(notebook_id, shown=None, found=None) -> list:
     """What the finished steps found, one record per thing worth reading:
     `{id, cell_id, number, step, tool, theme, title, detail, stat, way, strength, over, outdated, by, pair,
     questions, hypotheses}`."""
-    from plexora.plugins.scimap.server import notebooks, questions, store
+    from plexora.plugins.scimap.server import designcheck, notebooks, questions, store
 
     shown = shown or notebooks.view(notebook_id)
     found = questions.findings(notebook_id, shown) if found is None else found
@@ -180,32 +289,17 @@ def highlights(notebook_id, shown=None, found=None) -> list:
             continue
         run = notebooks._shown_run(cell) or {}  # noqa: SLF001
         body = store.get_result(notebook_id, run.get("run_id") or "") or {}
-        try:
-            rows = questions.tested_rows(cell["tool"], body)
-        except (KeyError, TypeError, ValueError, IndexError):
-            rows = []
-        unit = str((rows[0].get("unit") if rows else None) or "image").replace("_", " ")
-        kept, seen = [], set()
-        for row in sorted(rows, key=lambda r: -abs(r.get("effect") or 0)):
-            if not _stands_out(row, f["strength"] == "trend"):
-                continue
-            names = row.get("names")
-            if names and len(names) == 2 and row.get("of") == "chance":
-                same = frozenset(names)
-                if same in seen:
-                    continue
-                seen.add(same)
-                kept.append((len(same) == 1, _pair(row, unit)))
-            elif (said := _between(row)) is not None:
-                kept.append((False, said))
-        # Two different cell types say more than one type beside itself: those first.
-        kept = [said for _, said in sorted(kept, key=lambda k: k[0])][:PER_STEP]
+        kept = _said(cell["tool"], body, f["strength"] == "trend")
+        caution = designcheck.could_be(shown["notebook"], ((run.get("effective") or {}).get("inputs") or {}).get("by")) \
+            if kept and cell["tool"] in COMPARES else None
+        if caution:
+            kept = [{**said, "detail": f"{said['detail']} {caution}", "caution": caution} for said in kept]
         mine = []
         unclear = "clear" in f and not kept
         if unclear:
             settled = next((c for c in f["hypotheses"] if c.get("tone") == "good"), None)
             kept, unclear = [_as_asked(settled, f) if settled else _nothing_clear(f)], not settled
-        for i, said in enumerate(kept or [_headline(f)]):
+        for i, said in enumerate(kept or [_described(cell["tool"], body) or _headline(f)]):
             mine.append({"id": f"{f['cell_id']}:{i}", "cell_id": f["cell_id"], "number": f["number"], "step": f["name"],
                          "tool": cell["tool"], "theme": _THEME.get(cell["tool"], "other"), "pair": None, "groups": None,
                          **said,
@@ -240,7 +334,10 @@ def in_short(found) -> dict | None:
     text = " ".join(h["title"].rstrip(".") + "." for h in best)
     trends = [h for h in found if h["strength"] == "trend"]
     note = None
-    if trends and not any(h["strength"] == "tested" for h in found):
+    cautions = [h["caution"] for h in best if h.get("caution")]
+    if cautions:
+        note = cautions[0]
+    elif trends and not any(h["strength"] == "tested" for h in found):
         note = f"Trends only: {trends[0]['over'] or 'these samples'} are too few to test."
     elif all(h["strength"] == "described" for h in found):
         note = "Described, not tested."

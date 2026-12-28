@@ -63,6 +63,47 @@ views:
     cannot_conclude: A difference between groups; Compare groups tests it with each patient counted once.
     mistakes: Reading gray as no difference; it means too few {units} to score.
     next: Compare groups on this step.
+  areas:
+    question: Along how much of the edge does each {identity} gather, in most patients?
+    note:
+      observed: Each dot = one patient (or {sample}), the share of the edge where the {identity} is at least 1.5 times as
+        common as on the rest of that side, minus the share chance gives, in points. The large point is the median with its
+        95% interval. The dashed line is chance.
+      hypothesis: Dots on the right of the line, in most patients, are what the test finds.
+    patterns:
+    - see: An {identity} on the line in At the edge, and to the right here.
+      may_mean: It gathers along part of the edge and is missing from the rest, which an average hides.
+      or: A few stretches with few {units}; look at them on the map.
+    cannot_conclude: That {units} enter or are held where they gather; this is where they stand.
+    mistakes: Reading the share as the share of {units}; it is of the edge.
+    next: Where they gather; Compare groups on the share of the edge.
+  areas_chance:
+    question: Is a large share of the edge more than an {identity} being common?
+    note:
+      observed: Each dot = one {sample}. Across is the share of its edge where the {identity} would gather by chance, up is
+        the share where it does. On the dashed line the two are the same.
+      hypothesis: The height above the line is about where the {units} stand.
+    patterns:
+    - see: One group of {sample}s higher above the line.
+      may_mean: The {identity} gathers along more of their edge.
+      or: A few {sample}s lead the group; Compare groups tests it.
+    cannot_conclude: A difference between groups; Compare groups tests that.
+    mistakes: Comparing {sample}s with very little edge.
+    next: Where they gather, for one {sample}.
+  areas_map:
+    question: Along which part of the edge does the {identity} gather?
+    note:
+      observed: Each square holds a stretch of the edge; its color says how many times as common as expected the
+        {identity} is there, 1x in white. From 1.5x it gathers; a black outline says it also passes a 5% false discovery
+        rate (FDR); point at a square for its own FDR. Edge without a square held too few {units}.
+      hypothesis: Neighboring stretches are more likely one place than stretches scattered alone.
+    patterns:
+    - see: The outlined stretches lie on one side of the region.
+      may_mean: The {identity} meets the region from there.
+      or: The tissue on that side holds more of it for another reason, such as a lymphoid follicle.
+    cannot_conclude: The share of the edge from the outlined stretches alone; chance marks some too.
+    mistakes: Reading edge without a square as empty.
+    next: Tissue map, for the {units} themselves.
   meets:
     question: Of each region's {units}, what share sits on its edge with each other region?
     patterns:

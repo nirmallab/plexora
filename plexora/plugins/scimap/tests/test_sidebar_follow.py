@@ -224,8 +224,8 @@ def test_found_so_far_reaches_a_guided_notebook_before_its_final_card(monkeypatc
     assert found == [{"kind": "computed", "text": "11 clusters across 100 cells.", "cell": "k"}]
     src = Path(workflow.__file__).read_text(encoding="utf-8")
     view = _between(src, "def view(document, work, bits)", "#: The last few")
-    # A finished guide's card and the summary say the same lines.
-    assert 'out["found"] = (out["final"] or {}).get("sentences") or []' in view
+    # A finished guide's summary says its card's lines, each in plain words where the step has them.
+    assert 'out["found"] = _plainly(document, (out["final"] or {}).get("sentences") or [])' in view
     assert view.count("found_so_far(") == 3
 
 

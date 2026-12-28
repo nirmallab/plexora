@@ -271,7 +271,7 @@ window.ScimapFigures = (function () {
     }
 
     // A square matrix (server figures.restyle `smSquare`: square cells, its x domain shrunk to them from the
-    // left): its colour bar sits just right of the cells, not at the far edge of the row with a band of nothing
+    // left): its colour bar sits just right of the cells and is as tall as them, not at the far edge of the row with a band of nothing
     // between. The domain plotly settles on depends on the width, so this runs after every draw and refit;
     // moving the bar changes the margin it pushed, so it is placed again once that has settled.
     async function hugMatrix(div) {
@@ -284,9 +284,16 @@ window.ScimapFigures = (function () {
             const size = fl && fl._size;
             if (!size || size.w < 50 || !fl.xaxis || !fl.xaxis.domain) return;
             const x = Math.min(1.02, fl.xaxis.domain[1] + 14 / size.w);
-            const now = (div.data[index].colorbar || {}).x;
-            if (typeof now === "number" && Math.abs(now - x) < 0.004) return;
-            await window.Plotly.restyle(div, { "colorbar.x": x, "colorbar.xanchor": "left" }, [index]);
+            const now = div.data[index].colorbar || {};
+            const near = (a, b) => typeof a === "number" && Math.abs(a - b) < 0.004;
+            // As tall as the squares, from their foot (a map's scale bar stands under them: `smFoot`), unless they
+            // are too few rows for a scale to be read.
+            const [low, high] = (fl.yaxis && fl.yaxis.domain) || [0, 1];
+            const foot = low + (high - low) * (Number(meta.smFoot) || 0);
+            const tall = (high - foot) * size.h >= 110 ? { "colorbar.y": foot, "colorbar.yanchor": "bottom",
+                "colorbar.len": high - foot, "colorbar.lenmode": "fraction", "colorbar.ypad": 0 } : {};
+            if (near(now.x, x) && (!("colorbar.len" in tall) || (near(now.y, foot) && near(now.len, high - foot)))) return;
+            await window.Plotly.restyle(div, Object.assign({ "colorbar.x": x, "colorbar.xanchor": "left" }, tall), [index]);
         }
     }
 

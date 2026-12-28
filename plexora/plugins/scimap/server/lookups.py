@@ -113,6 +113,57 @@ def _shown(source) -> dict:
     return out
 
 
+#: Words of a question that say nothing about which paper is meant.
+_SMALL = frozenset("a an and are as at by do does for from how in into is it its of on or that the their this to vs what "
+                   "when which with".split())
+
+
+#: Words that ask what happened, not to what: left out when no paper holds every word of the question.
+_ASIDE = frozenset("abundance after alter altered alters before between change changed changes compared decrease decreased "
+                   "density during effect effects frequency impact increase increased influence intratumoral level levels "
+                   "number numbers patients proportion reduce reduced role share therapy treated treatment".split())
+
+
+def _well_known(query, since, short=False) -> str | None:
+    """The same question as one for the most cited papers with every word in the title or abstract. Left alone, Europe
+    PMC ranks on whole texts and puts this month's reviews first. `short`: only its first few telling words. None where
+    the query has its own syntax, or where the short one is no shorter."""
+    if re.search(r'[":()\[\]]|\b(?:AND|OR|NOT)\b', query):
+        return None
+    words = [w for w in (w.strip(".,;?!") for w in query.split()) if w and w.casefold() not in _SMALL]
+    if short:
+        few = [w for w in words if w.casefold() not in _ASIDE][:6]
+        if len(few) == len(words):
+            return None
+        words = few
+    said = " AND ".join(f'TITLE_ABS:"{w}"' for w in words)
+    said += f" AND PUB_YEAR:[{int(since)} TO 3000]" if since else ""
+    said += " sort_cited:y"
+    return said if len(words) > 1 and len(said) <= 300 else None
+
+
+def _papers(found, session, query, limit, since) -> dict:
+    """Papers on a question: two thirds the most cited ones that are about it, the rest as the service ranks them,
+    which is mostly the newest."""
+    limit = max(1, min(int(limit or 6), 25))
+    first = []
+    for known in (_well_known(query, since), _well_known(query, since, short=True)):
+        if not known or len(first) >= limit / 2:
+            continue
+        try:
+            first += (found.searchLiterature(session, known, limit=limit, where="biomedical").get("sources") or [])
+        except Exception as exc:  # noqa: BLE001 -- the plain search still answers, or says why not
+            log.info("the most cited papers were not searched: %s", exc)
+    rest = found.searchLiterature(session, query, limit=limit, since=since, where="biomedical").get("sources") or []
+    lead = first[:max(1, round(limit * 2 / 3))]
+    out, seen = [], set()
+    for source in [*lead, *rest, *first[len(lead):]]:
+        if source.get("id") not in seen:
+            seen.add(source.get("id"))
+            out.append(source)
+    return {"sources": out[:limit]}
+
+
 def search(notebook_id, query, *, where="papers", limit=6, since=None) -> dict:
     """Papers (Europe PMC), papers of every field (OpenAlex) or web pages on a question."""
     from plexora.plugins.scimap.server import ideas
@@ -123,9 +174,10 @@ def search(notebook_id, query, *, where="papers", limit=6, since=None) -> dict:
     query, session = _checked(notebook_id, query), ideas._session(notebook_id)  # noqa: SLF001
     if where == "web":
         said = _asked(found.searchWeb, session, query, limit=limit)
+    elif where == "papers":
+        said = _asked(_papers, found, session, query, limit, since)
     else:
-        said = _asked(found.searchLiterature, session, query, limit=limit, since=since,
-                      where="biomedical" if where == "papers" else "all_fields")
+        said = _asked(found.searchLiterature, session, query, limit=limit, since=since, where="all_fields")
     sources = [_shown(s) for s in said.get("sources") or ()]
     return {"query": query, "sources": sources,
             "note": (WEB_NOTE if where == "web" else NOTE + " Read one (scimap_read_source) before relying on it.")

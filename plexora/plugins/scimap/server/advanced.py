@@ -61,11 +61,11 @@ FIELD_ARGS = {
                  "method": None, "reference": None, "minReplicates": None},
     "quality": {"metrics": None, "nDeviations": "strict", "dropEdge": "edge", "removeCells": None,
                 "label": "label"},
-    "distance": {"phenotype": "source", "summary": "statistic", "label": "label",
+    "distance": {"phenotype": "source", "summary": "statistic", "within": "reach", "label": "label",
                  "xCoordinate": None, "yCoordinate": None},
     "interaction": {"phenotype": "source", "method": "graph", "graphMethod": "graph", "radius": "radius",
                     "knn": "knn", "permutation": "permutations", "nPerms": "permutations", "randomState": "seed", "label": "label",
-                    "xCoordinate": None, "yCoordinate": None},
+                    "areaSize": "area", "fixed": "fixed", "xCoordinate": None, "yCoordinate": None},
     "neighborhoods": {"phenotype": "source", "graphMethod": "graph", "radius": "radius",
                       "knn": "knn", "nDomains": "n", "randomState": "seed", "label": "label",
                       "method": None, "xCoordinate": None, "yCoordinate": None},
@@ -87,7 +87,8 @@ FIELD_ARGS = {
                   "groupBy": "labels", "minDistance": "min_distance", "binBy": None, "minReference": None,
                   "xCoordinate": None, "yCoordinate": None},
     "boundary": {"region": "source", "phenotype": "labels", "graphMethod": None, "radius": "radius",
-                 "minForeign": "min_foreign", "focus": "focus", "label": "label", "xCoordinate": None, "yCoordinate": None},
+                 "minForeign": "min_foreign", "focus": "focus", "stretch": "stretch",
+                 "label": "label", "xCoordinate": None, "yCoordinate": None},
     # Random slopes (`repeatedBy`, `randomSlopes`), a crossed batch (`crossedBy`) and the method stay open to the
     # box; the patients-per-group floor is the step's own refusal.
     "mixed_model": {"values": "source", "groupBy": "by", "replicateBy": None, "nestedIn": "patient",

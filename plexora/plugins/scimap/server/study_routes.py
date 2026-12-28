@@ -15,7 +15,7 @@
     POST /api/notebooks/<id>/opportunity    {idea, do: follow | check | drop | back}
     POST /api/notebooks/<id>/branch         {title}: a new notebook on the same data, in the same study
     GET  /api/notebooks/<id>/jobs           the background jobs (jobs.py); PATCH {on, limit, hours, jobs: {key: bool}}
-    POST /api/notebooks/<id>/here           the page is open (every minute while shown): what happened while away
+    POST /api/notebooks/<id>/here           the page is open (every minute; {hidden} behind other tabs): what happened while away
     POST /api/notebooks/<id>/away           it was read: not told again
     GET  /api/notebooks/<id>/tasks          For you (tasks.py): {open, done, done_count}
     POST /api/notebooks/<id>/tasks          {task, do: answer {value} | cant | later | open}
@@ -142,14 +142,15 @@ def set_jobs(notebook_id):
 @scimap_bp.route("/api/notebooks/<notebook_id>/here", methods=["POST"])
 @_guarded
 def page_here(notebook_id):
-    from flask import current_app
+    from flask import current_app, request
 
     from plexora.plugins.scimap.server import jobs
 
     _there(notebook_id)
-    jobs.saw(notebook_id)
+    hidden = bool((request.get_json(silent=True) or {}).get("hidden"))
+    jobs.saw(notebook_id, shown=not hidden)
     jobs.start_ticking(current_app)
-    return _ok(away=jobs.away(notebook_id))
+    return _ok(away=None if hidden else jobs.away(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/away", methods=["POST"])

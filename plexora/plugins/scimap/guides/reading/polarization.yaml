@@ -146,4 +146,4 @@ views:
     cannot_conclude: Statistics; this is one image, read by eye.
     mistakes: Judging a dim cell at the wrong contrast; raise the channel's range before deciding.
     next: Open a disagreeing cell in the viewer.
-look_next: 'Open the pair on the tissue, then By image: a mean can hide images that disagree.'
+look_next: 'Open the pair on the tissue, then By image: a mean can hide images that disagree. Compare groups reads how many more cells face toward than away.'

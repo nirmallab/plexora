@@ -229,7 +229,7 @@ def test_rc_9_the_run_list_gets_the_headline_as_text():
 
 
 def test_beginner_09_new_distance_steps_shuffle_labels_and_older_ones_call_as_before(monkeypatch):
-    assert notebooks.NEW_STEP_PARAMS["distance"] == {"shuffles": 20}
+    assert notebooks.NEW_STEP_PARAMS["distance"] == {"shuffles": 20, "reach": 20}
     monkeypatch.setattr(tools, "_named", lambda key, *names: names[0])
     eff = {"key": "sp.spatialDistance", "label": "d", "kwargs": {"phenotype": "x", "summary": "median", "nPerms": 20}}
     assert "20 shuffles" in tools.chips("distance", eff, {})

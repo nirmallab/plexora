@@ -1498,7 +1498,7 @@ window.ScimapCells = (function () {
                 return;
             }
             // "fitted": gates SCIMAP Pro fitted by GMM that decide cell types (server: results.gmm_gate_notes).
-            if (note.kind === "follows" || note.kind === "fitted" || note.kind === "edit_pending") alerts.push(h("p.sm-result-note.is-warn", null, icon("warning", "xs"), h("span", null, note.text)));
+            if (note.kind === "design" || note.kind === "follows" || note.kind === "fitted" || note.kind === "edit_pending") alerts.push(h("p.sm-result-note.is-warn", null, icon("warning", "xs"), h("span", null, note.text)));
             // "reused": a Cell types run that kept the rescaled values (gates unchanged): said, not folded.
             else if (note.kind === "reused") alerts.push(h("p.sm-result-note", null, note.text));
             else more.push(h("p.sm-result-note", null, note.text));

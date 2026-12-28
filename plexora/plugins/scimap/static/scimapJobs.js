@@ -99,11 +99,16 @@ window.ScimapJobs = (function () {
         a.fold(false);
     }
 
-    /** While the page is open and shown: the server hears it every minute, and what happened while away comes back. */
+    /** While the page is open: the server hears it every minute, and whether it is behind other tabs. What happened
+     *  while away comes back to a page that is looked at. */
     function watch(a) {
         const beat = async () => {
-            if (document.hidden || a.gone) return;
-            try { show(a, (await API.here(a.id)).away); } catch (err) { /* the next beat */ }
+            if (a.gone) return;
+            const hidden = document.hidden;
+            try {
+                const said = await API.here(a.id, hidden);
+                if (!hidden) show(a, said.away);
+            } catch (err) { /* the next beat */ }
         };
         clearInterval(a.heart);
         a.heart = setInterval(beat, HEART_MS);

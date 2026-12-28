@@ -323,7 +323,7 @@ def test_mixed_model_points_are_percentage_points_of_a_proportion():
 
 def test_distance_matrix_title_says_the_average_it_draws():
     class C:
-        unit = "µm"
+        unit = length_unit = "µm"
         many = True
     assert views._distance_title(C, {}) == ("Mean of each image's median distance to the nearest cell of each kind "
                                             "(µm)")

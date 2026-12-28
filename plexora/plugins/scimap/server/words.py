@@ -78,6 +78,8 @@ def of(verdict, record=None, *, held=False, trend=0) -> str:
     if status == "against":
         return "mixed" if said in ("mixed", "supported") else "against"
     if status == "unsettled":
+        if (verdict.get("short") or [None])[0] == "design":
+            return "too_little"  # however large: the groups cannot be told from their batches
         return "weak" if trend > 0 or near(verdict) else "too_little"
     if said in ("mixed", "contradicted"):
         return "mixed"
@@ -124,6 +126,8 @@ def why(shown, verdict, record=None, *, held=False) -> str:
     if shown == "too_little":
         if verdict["status"] == "too_few":
             return "Too few samples to test it."
+        if (verdict.get("short") or [None])[0] == "design":
+            return verdict["short"][1]
         return "Tested, and the result settles neither side. That is not evidence of no effect."
     if shown == "untested":
         if verdict["status"] == "seen_first":

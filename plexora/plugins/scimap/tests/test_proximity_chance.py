@@ -108,7 +108,7 @@ def test_a_step_compares_with_chance_at_four_radii_and_counts_patients(world, ti
     eff = _step(tissue, fixed=["Tumor"], replicate="patient")
     k = eff["kwargs"]
     assert k["proximity"] == MEET and k["fixed"] == ["Tumor"] and k["radii"] == [30, 60, 90, 120]
-    after = eff["after"]
+    after = [a for a in eff["after"] if a.get("role") != "cover"]
     assert [a["key"] for a in after] == ["tl.summarizeSamples"] * 2
     assert [a["kwargs"]["values"] for a in after] == [eff["label"] + "_overlap", eff["label"] + "_radii"]
     assert all(a["kwargs"]["replicateBy"] == "patient" and a["kwargs"]["nullValue"] == 0.0 for a in after)
@@ -265,7 +265,7 @@ def test_the_zone_and_the_zone_against_chance_are_offered(ran):
     eff, work = ran
     document = _document(eff)
     offered = tools.columns_for("result", tools.column_roles(document, work), work)
-    assert [r for r in offered if r.startswith("zone3")] == ["zone3", "zone3_overlap"]
+    assert [r for r in offered if r.startswith("zone3") and r != "zone3_area_share"] == ["zone3", "zone3_overlap"]
     assert resultpairs.part_said(document, "zone3_overlap") == "zone3: the zone, against chance"
 
 

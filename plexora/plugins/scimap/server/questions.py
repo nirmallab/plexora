@@ -1055,7 +1055,9 @@ def findings(notebook_id, shown=None, asked=None) -> list:
         unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
         contract = body.get("contract") if isinstance(body.get("contract"), dict) else {}
         few = bool(agentsteps._few(body))  # noqa: SLF001
-        tested = not few and not body.get("described") and bool(contract.get("tested") or _tests_alone(cell["tool"]))
+        tested = not few and not body.get("described") and bool(
+            contract.get("tested") or _tests_alone(cell["tool"])
+            or (contract.get("p_read") and (contract.get("across_images") or {}).get("tested")))
         n = unit.get("n") if unit.get("unit") != "cell" else unit.get("n_images")
         name = str(unit.get("unit") if unit.get("unit") not in (None, "cell") else "image").replace("_", " ")
         out.append({"cell_id": cell["id"], "number": number, "name": agentsteps.step_name(cell),

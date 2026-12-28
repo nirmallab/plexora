@@ -110,3 +110,24 @@ def test_every_lookup_is_one_of_the_assistants_tools_and_only_reads():
 
     for name in ("scimap.lookup.search", "scimap.lookup.marker", "scimap.lookup.read"):
         assert name in assistant.OWN and registry.get(name).permission == "read"
+
+
+def test_a_paper_search_leads_with_the_most_cited_ones_about_it(world, wire, monkeypatch):  # noqa: F811
+    def paper(n):
+        return _lookup._source(kind="paper", provider="europepmc", title=f"Paper {n}", authors="A B", ids={"doi": f"10.1/{n}"},
+                               year=2020, url=f"https://doi.org/10.1/{n}", venue="Cell", text="t")
+
+    def answer(q, *, limit, core):
+        wire.append(q)
+        return 9, [paper(n) for n in (range(6) if "sort_cited" in q else range(4, 10))][:limit]
+
+    monkeypatch.setattr(_lookup, "_epmc", answer)
+    said = [s["title"] for s in lookups.search(world.id, "regulatory T cells and anti-PD-1", since=2015)["sources"]]
+    assert said == [f"Paper {n}" for n in (0, 1, 2, 3, 4, 5)]
+    assert wire[0] == ('TITLE_ABS:"regulatory" AND TITLE_ABS:"T" AND TITLE_ABS:"cells" AND TITLE_ABS:"anti-PD-1"'
+                       " AND PUB_YEAR:[2015 TO 3000] sort_cited:y")
+    assert lookups._well_known('AUTH:"Smith J"', None) is None  # noqa: SLF001 -- its own syntax is left alone
+    long = "PD-1 blockade changes intratumoral regulatory T cells FOXP3 abundance after therapy"
+    assert lookups._well_known(long, None, short=True).count("TITLE_ABS") == 6  # noqa: SLF001
+    assert "abundance" not in lookups._well_known(long, None, short=True)  # noqa: SLF001
+    assert lookups._well_known("beta cell macrophage", None, short=True) is None  # noqa: SLF001 -- as it was

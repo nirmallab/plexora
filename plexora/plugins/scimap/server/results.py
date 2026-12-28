@@ -945,10 +945,10 @@ def distance(path, label, source, work, floor=None, min_cells=None):
     # Distances are in the coordinates' own unit; with a scale on record
     # they are said in micrometres (WP04's unit from the reader record).
     # A run on the per-image µm columns (`pp.micronCoordinates`, WP29) is in micrometres already.
-    from plexora.plugins.scimap.server import units
+    from plexora.plugins.scimap.server import units, views
 
     converted = str(params.get("xCoordinate") or "") == units.X_UM
-    scale = 1.0 if (work.get("coordinate_unit") == "um" or converted) else _float(work.get("microns_per_unit"))
+    scale = 1.0 if (work.get("coordinate_unit") == "um" or converted) else views._um_per_px(work)  # noqa: SLF001
     unit = "µm" if scale else "px"
     column = str(params.get("phenotype") or source or "")
     image_column = str(params.get("imageId") or (work or {}).get("image_column") or "imageid")
@@ -2214,7 +2214,8 @@ def _result_pairs(eff, work) -> dict:
 
     read = ((eff or {}).get("display") or {}).get("result") or {}
     return {**read, "unit": views.unit_of(work or {}), "um_per_px": views._um_per_px(work),  # noqa: SLF001
-            "logged": read.get("tool") in ("interaction", "hotspots_overlap", "proximity_overlap") or bool(read.get("chance"))}
+            "logged": read.get("tool") in ("interaction", "hotspots_overlap", "proximity_overlap")
+            or bool(read.get("chance")) and read.get("tool") == "distance"}
 
 
 def compare_order(path, label, *, by_p=False) -> tuple:
@@ -3700,6 +3701,55 @@ def region_edge_summary(path, label, work, eff):
             "table": {"columns": columns, "rows": table}}
 
 
+def _say_areas(body, tool_id, path, label, work, eff, lead, column) -> None:
+    """In how much of the tissue (or along how much of the edge), when the step looked: a sentence at the end of its
+    headline, and the numbers for its views, "In your result" and the assistant."""
+    from plexora.plugins.scimap.server import headlines, tissueshare
+
+    held = tissueshare.found(path, label, tool_id, work, eff)
+    if held is None:
+        return
+    said = tissueshare.note(held, tool_id, lead if isinstance(lead, (list, tuple)) else None, focus=body.get("focus"),
+                            column=column, sample=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    body["share_of"] = {**held, "table": tissueshare.lead_table(held, tool_id, focus=body.get("focus"), column=column)}
+    if said and body.get("headline"):
+        body["headline"] = {**body["headline"], "rest": body["headline"]["rest"].rstrip() + " " + said}
+
+
+def _say_cover(body, path, label, work, what, name=None) -> None:
+    """How much of the tissue a step's places cover, beside its share of the cells: a line first among the notes, a
+    column in the table where it has a row per image, and `cover` for the assistant."""
+    from plexora.plugins.scimap.server import headlines, tissueshare
+
+    held = tissueshare.covered(path, label)
+    if not held:
+        return
+    body["cover"] = held
+    name = name if name in held else next(iter(held))
+    said = tissueshare.covered_said(held[name], what.format(name),
+                                    sample=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    if said:
+        body["notes"] = [{"text": said, "kind": "result"}, *(body.get("notes") or ())]
+
+
+def _cover_column(table, held, after, image, name) -> dict:
+    """`% of the tissue` in a step's table, right of the column `after`: `image` and `name` say, from a row by its
+    column keys, whose it is."""
+    keys = [c["key"] for c in table["columns"]]
+    if not held or after not in keys:
+        return table
+    at = keys.index(after) + 1
+
+    def share(row):
+        by = dict(zip(keys, row))
+        v = (held.get(str(name(by))) or {}).get("by_image", {}).get(str(image(by)))
+        return None if v is None else _num(100 * v, 2)
+
+    return {**table, "columns": [*table["columns"][:at], {"key": "tissue", "label": "% of the tissue", "num": True},
+                                 *table["columns"][at:]],
+            "rows": [[*row[:at], share(row), *row[at:]] for row in table["rows"]]}
+
+
 def boundary_summary(path, label, work, eff):
     """Boundaries: SCIMAP Pro's interfaces (`uns[label]`), one row per image and ordered pair of regions -- the
     region's cells on its edge with the other, and their share of the region -- with the interface cells per
@@ -4620,16 +4670,29 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = quality_summary(path, label, work, eff)
     elif tool_id == "proximity":
         body = proximity_summary(path, label, work, eff)
+        whole = " + ".join(str(k) for k in kwargs.get("proximity") or ())
+        _say_cover(body, path, label, work, "The zone covers", whole)
+        body["table"] = _cover_column(body["table"], body.get("cover"), "volume", lambda r: r["image"], lambda r: whole)
     elif tool_id == "polarization":
         body = polarization_summary(path, label, work, eff)
     elif tool_id == "aggregates":
         body = aggregates_summary(path, label, work, eff)
+        lead = next((r["key"] for r in (body.get("patches") or {}).get("types") or () if not r.get("held")), None)
+        _say_cover(body, path, label, work, "Patches of {0} cover", lead)
+        body["table"] = _cover_column(body["table"], body.get("cover"), "beyond", lambda r: r["image"],
+                                      lambda r: r["type"])
     elif tool_id == "hotspots":
         body = hotspots_summary(path, label, work, eff)
+        name = (eff.get("display") or {}).get("together")
+        _say_cover(body, path, label, work, "The places where {0} are hot at once cover", name)
+        body["table"] = _cover_column(body["table"], body.get("cover"), "pct_hot", lambda r: r["image"],
+                                      lambda r: r["feature"])
     elif tool_id == "gradients":
         body = gradients_summary(path, label, work, eff)
     elif tool_id == "boundary":
         body = boundary_summary(path, label, work, eff)
+        _say_areas(body, tool_id, path, label, work, eff, (body.get("contract") or {}).get("lead"),
+                   (eff.get("inputs") or {}).get("labels"))
     elif tool_id == "mixed_model":
         body = mixed_model_summary(path, label, work, eff)
     elif tool_id == "fold_change":
@@ -4693,6 +4756,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         body = distance(path, label, source, work, floor=(eff.get("display") or {}).get("headline_floor"))
     elif tool_id == "interaction":
         body = interaction(path, label, source, work, floor=(eff.get("display") or {}).get("headline_floor"))
+        _say_areas(body, tool_id, path, label, work, eff, (body.get("contract") or {}).get("lead"), source)
     elif tool_id == "neighborhoods":
         body = neighborhoods(path, label, source, work)
         body.update(headlines.labels(body, tool_id))

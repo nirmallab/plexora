@@ -1608,8 +1608,8 @@ window.ScimapEmbed = (function () {
         figureScaleBar(w, hgt) {
             const meta = this.coordMeta || {};
             if (meta.key !== "spatial" || !this.gl) return null;
-            const per = Number(meta.microns_per_unit) || 0;
-            const scale = per ? this.gl.unitsPerPixel() * per : this.gl.unitsPerPixel();
+            const said = this.lengths();
+            const scale = this.gl.unitsPerPixel() * said.scale;
             const bar = niceLength(scale * 110);
             const px = bar / scale;
             if (!(px > 8 && isFinite(px))) return null;
@@ -1619,7 +1619,7 @@ window.ScimapEmbed = (function () {
             const y0 = hgt - 14;
             const ink = dark ? [255, 255, 255] : [43, 50, 75];
             return [{ t: "rect", x: x0, y: y0 - 3, w: px, h: 3, color: ink, alpha: dark ? 0.9 : 1 },
-                { t: "text", x: left ? x0 : x0 + px, y: y0 - 6, text: fmtLength(bar) + " " + (per ? "µm" : meta.unit || "px"), size: 11.5,
+                { t: "text", x: left ? x0 : x0 + px, y: y0 - 6, text: fmtLength(bar) + " " + said.unit, size: 11.5,
                   color: ink, alpha: dark ? 0.86 : 1, align: left ? "left" : "right", baseline: "bottom" }];
         }
 
@@ -1691,8 +1691,10 @@ window.ScimapEmbed = (function () {
                 return (p && p.meta.colors && p.meta.colors[k]) || "#8b93a6";
             };
             const own = (name) => FF.rgbOf(ownHex(name));
+            // Colors are placed by the log of the stored value, whatever unit its ticks are in.
+            const log1 = (v) => Math.log1p(Math.max(0, v) / this.colorScale());
             const scaleTicks = (lo, hi, log) => (log ? logTicks(lo, hi) : linearTicks(lo, hi)).map((v) => ({
-                at: log ? (Math.log1p(v) - Math.log1p(Math.max(0, lo))) / ((Math.log1p(hi) - Math.log1p(Math.max(0, lo))) || 1)
+                at: log ? (log1(v) - log1(lo)) / ((log1(hi) - log1(lo)) || 1)
                     : (v - lo) / ((hi - lo) || 1), text: tickText(v) })).filter((k) => k.at > 0.12 && k.at < 0.88);
             if (spec && p.meta.tool === "interaction") {
                 const a = spec.from || null, b = spec.to || null;
@@ -1707,10 +1709,11 @@ window.ScimapEmbed = (function () {
             } else if (spec && p.meta.tool === "distance") {
                 if (spec.to) {
                     title((spec.from || "Every cell") + " to the nearest " + spec.to, "Spatial distance");
-                    const [lo, hi] = this.colorRange((meta && meta.kind === "number" && meta.range) || p.meta.range || [0, 1]);
+                    const k = this.colorScale();
+                    const [lo, hi] = this.colorRange((meta && meta.kind === "number" && meta.range) || p.meta.range || [0, 1]).map((v) => v * k);
                     const log = this.logScale();
                     const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
-                    ramp("Distance (" + (p.meta.unit || "px") + ") · " + (log ? "log" : "linear") + " scale", this.rampStops(),
+                    ramp("Distance (" + this.lengths().unit + ") · " + (log ? "log" : "linear") + " scale", this.rampStops(),
                          lo.toFixed(digits), hi.toFixed(digits), scaleTicks(lo, hi, log));
                     swatch(spec.to + " (measured to)", own(spec.to), PAIR_TO_ALPHA);
                 } else {
@@ -1765,7 +1768,7 @@ window.ScimapEmbed = (function () {
                 meta.categories.forEach((c, k) => { if (!hidden.has(k)) swatch(String(c), FF.rgbOf(meta.colors[k] || "#8b93a6"), 1); });
             } else if (meta && meta.kind) {
                 title(meta.column);
-                const [lo, hi] = this.colorRange(meta.range);
+                const [lo, hi] = this.colorRange(meta.range).map((v) => v * this.colorScale());
                 const log = this.logScale();
                 const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
                 ramp(log ? "log scale" : "linear scale", this.rampStops(), lo.toFixed(digits), hi.toFixed(digits),
@@ -1787,7 +1790,7 @@ window.ScimapEmbed = (function () {
             if (linksDrawn && spec) {
                 gap();
                 const r = p.meta.radius;
-                swatch(p.meta.tool === "interaction" ? "Neighbor pairs the step counted" + (r ? " (within " + r + " " + (p.meta.unit || "px") + ")" : "")
+                swatch(p.meta.tool === "interaction" ? "Neighbor pairs the step counted" + (r ? " (within " + tickText(r * this.lengths().scale) + " " + this.lengths().unit + ")" : "")
                     : "To the nearest " + (spec.to || "cell"), [43, 50, 75], 0.8, true);
             }
             return { items: items.length ? items : [], width, height: y - y0 };
@@ -1902,11 +1905,14 @@ window.ScimapEmbed = (function () {
                 if (v === v) { if (v < min) min = v; if (v > max) max = v; }
             }
             if (!(max > min)) return null;
+            const k = this.colorScale(); // shown in the unit read, kept in the unit stored
+            min *= k;
+            max *= k;
             const decimals = max - min >= 100 ? 0 : 1;
             const unit = Math.pow(10, decimals);
             min = Math.floor(min * unit) / unit;
             max = Math.ceil(max * unit) / unit;
-            const [lo, hi] = this.colorRange(meta.range);
+            const [lo, hi] = this.colorRange(meta.range).map((v) => v * k);
             const keep = (v) => Math.max(min, Math.min(max, v));
             const set = Boolean(this.overlaySpec().range);
             const reset = h("button.sm-emb-scale-reset", { type: "button", "aria-label": "Reset the color range",
@@ -1917,11 +1923,11 @@ window.ScimapEmbed = (function () {
                 low: keep(lo), high: keep(hi), decimals, format: (v) => Number(v).toFixed(decimals),
                 fitFields: { low: 4, high: 5 }, ariaLabels: ["Color range: lowest", "Color range: highest"],
                 onInput: ([a, b]) => {
-                    this.overlayLocal = Object.assign({}, this.overlayLocal || {}, { range: [a, b] });
+                    this.overlayLocal = Object.assign({}, this.overlayLocal || {}, { range: [a / k, b / k] });
                     this.paintColors();
                     reset.disabled = false;
                 },
-                onChange: ([a, b]) => this.setOverlayOpt("range", [a, b]),
+                onChange: ([a, b]) => this.setOverlayOpt("range", [a / k, b / k]),
             });
             return h("div.sm-emb-scale-adjust", null, this.scaleSlider.el, reset);
         }
@@ -2201,6 +2207,24 @@ window.ScimapEmbed = (function () {
             return v > 0 ? v : NEAR_DEFAULT;
         }
 
+        /** How a stored length is said: `{unit, scale, per}`. µm where the size of a pixel is known, or pixels when the
+         *  view's Distances in says so (`scatter.in_px`); `per`: µm in one stored unit, 0 when not known. */
+        lengths() {
+            const xy = this.coordMeta || {}, m = (this.pair && this.pair.meta) || (this.polar && this.polar.meta) || {};
+            const stored = m.unit || xy.unit || (this.scatter && this.scatter.unit) || "px";
+            const per = Number(m.um_per_unit || xy.microns_per_unit) || 0;
+            if (stored === "µm") return { unit: "µm", scale: 1, per: 1 };
+            return per && !(this.scatter && this.scatter.in_px) ? { unit: "µm", scale: per, per } : { unit: stored, scale: 1, per };
+        }
+
+        /** What the numbers of the color shown are multiplied by: a distance's follow the unit, no other's do. */
+        colorScale() {
+            const p = this.pair;
+            const pair = p && this.hasPair() && p.meta.tool === "distance" && p.spec.to;
+            const own = this.scatter && this.scatter.color_length && this.state.column === this.scatter.color;
+            return pair || own ? this.lengths().scale : 1;
+        }
+
         /** The unit Near within is read in: µm when the distances can be (`um_per_unit`), else theirs. */
         nearUnit() {
             const m = (this.pair && this.pair.meta) || {};
@@ -2221,13 +2245,13 @@ window.ScimapEmbed = (function () {
             }
             this.heat = densitySurface(this.gl.xy, this.gl.n, this.gl.extent, counts);
             this.pairHeat = true;
-            const per = Number((this.coordMeta || {}).microns_per_unit) || 0;
-            const area = this.heat ? this.heat.bin * this.heat.bin * (per ? per * per : 1) : 1;
+            const said = this.lengths();
+            const area = this.heat ? this.heat.bin * this.heat.bin * said.scale * said.scale : 1;
             // Summed counts to the key's unit: pairs per 100 × 100 µm, or per 100 × 100 of the coordinates' own unit
             // (pixels) when their size is not known (per unit area would read 0.0 to 0.0).
             this.heatUnit = 10000 / area;
             this.heatLabel = (distance ? "Near cells per 100 × 100 " : "Neighbor pairs per 100 × 100 ")
-                + (per ? "µm" : ((this.coordMeta || {}).unit || "px"));
+                + said.unit;
             this.paintPairHeat();
         }
 
@@ -2343,12 +2367,10 @@ window.ScimapEmbed = (function () {
             if (!p) return;
             const m = p.meta;
             const num = (v) => Number(v || 0).toLocaleString();
-            // Three figures are as many as a reader uses: 41.4 px (20.7 µm).
+            // Three figures are as many as a reader uses.
             const fig = (v) => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : String(Number(Number(v).toPrecision(3))));
-            const len = (v) => {
-                const um = m.um_per_unit ? v * m.um_per_unit : null;
-                return m.unit === "µm" ? fig(v) + " µm" : fig(v) + " px" + (um ? " (" + fig(um) + " µm)" : "");
-            };
+            const said = this.lengths();
+            const len = (v) => fig(v * said.scale) + " " + said.unit;
             const lines = [];
             const a = p.spec.from, b = p.spec.to;
             if (m.tool === "interaction") {
@@ -2731,8 +2753,7 @@ window.ScimapEmbed = (function () {
             let level = "";
             if (this.polarLayers().vectors) {
                 if (p.level === "field" && p.binned) {
-                    const um = p.meta.um_per_unit ? p.binned.size * p.meta.um_per_unit : null;
-                    level = "Mean per " + (p.meta.unit === "µm" ? fig(p.binned.size) + " µm" : um ? fig(um) + " µm" : fig(p.binned.size) + " px") + " square";
+                    level = "Mean per " + fig(p.binned.size * this.lengths().scale) + " " + this.lengths().unit + " square";
                 } else {
                     level = "One per cell";
                 }
@@ -3266,6 +3287,13 @@ window.ScimapEmbed = (function () {
                 if (recmap) { this.paintLegend(); this.paintCmap(); this.announce(); } else if (rescale) this.paintLegend();
             }
             if (moved && !recolor && this.o.countImage) this.paintLegend(); // it counts the image on screen
+            if (Boolean(spec.in_px) !== Boolean(before.in_px)) {
+                // Distances in: the same map, its numbers in the other unit.
+                this.paintLegend();
+                this.paintPairNote();
+                if (this.pairHeat) this.loadPairDensity();
+                this.paintPolarKey();
+            }
             if (Number(spec.points || 1) !== Number(before.points || 1)) this.gl.setStyle({ scale: this.pointScale() });
             this.paintAll();
             if (moved || ((spec.heat || {}).column || null) !== ((before.heat || {}).column || null)) this.loadHeat();
@@ -4024,9 +4052,8 @@ window.ScimapEmbed = (function () {
             g.font = "500 11.5px " + (getComputedStyle(this.root).fontFamily || "sans-serif");
             g.fillStyle = inkText;
             if (meta.key === "spatial") {
-                const per = Number(meta.microns_per_unit) || 0;
-                const unitsPerPx = this.gl.unitsPerPixel();
-                const scale = per ? unitsPerPx * per : unitsPerPx; // µm (or units) per CSS pixel
+                const said = this.lengths();
+                const scale = this.gl.unitsPerPixel() * said.scale; // µm (or units) per CSS pixel
                 const bar = niceLength(scale * 110);
                 const px = bar / scale;
                 if (px > 8 && isFinite(px)) {
@@ -4052,7 +4079,7 @@ window.ScimapEmbed = (function () {
                     g.fillStyle = inkText;
                     g.textBaseline = "bottom";
                     g.textAlign = left ? "left" : "right";
-                    g.fillText(fmtLength(bar) + " " + (per ? "µm" : meta.unit || "px"), left ? x1 - px : x1, y0 - 6);
+                    g.fillText(fmtLength(bar) + " " + said.unit, left ? x1 - px : x1, y0 - 6);
                     g.textAlign = "left";
                 }
             }
@@ -4146,7 +4173,8 @@ window.ScimapEmbed = (function () {
             legend.classList.toggle("is-scale", meta.kind !== "category");
             const n = this.gl ? this.gl.n : 0;
             if (meta.kind !== "category") {
-                const [lo, hi] = this.colorRange(meta.range);
+                const k = this.colorScale(), log1 = (v) => Math.log1p(Math.max(0, v) / k);
+                const [lo, hi] = this.colorRange(meta.range).map((v) => v * k);
                 const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
                 const log = this.logScale();
                 const own = viewed && viewed.value === this.state.column ? this.scatter : null;
@@ -4159,7 +4187,7 @@ window.ScimapEmbed = (function () {
                     style: { background: "linear-gradient(90deg," + this.rampStops().join(",") + ")" } });
                 if (log) logTicks(lo, hi).forEach((t) => {
                     // Placed by log1p, labelled in real units; the two ends are labelled beside the ramp.
-                    const at = (Math.log1p(t) - Math.log1p(Math.max(0, lo))) / ((Math.log1p(hi) - Math.log1p(Math.max(0, lo))) || 1);
+                    const at = (log1(t) - log1(lo)) / ((log1(hi) - log1(lo)) || 1);
                     if (at > 0.12 && at < 0.88) ramp.append(h("span.sm-emb-tick", { style: { left: (at * 100).toFixed(1) + "%" } }, tickText(t)));
                 });
                 // A pair map switches Linear | Log: its linear scale is ticked as well, so the switch shows on the
@@ -4177,7 +4205,7 @@ window.ScimapEmbed = (function () {
                     ramp,
                     h("span.sm-emb-scale-end", null, hi.toFixed(digits)),
                     means ? h("span.sm-emb-scale-sel", null, h("strong", null, fmt(means.count) + " selected"),
-                        " · mean " + fmtValue(means.selected) + " · " + (means.of || "all") + " " + fmtValue(means.all)) : null);
+                        " · mean " + fmtValue(means.selected * k) + " · " + (means.of || "all") + " " + fmtValue(means.all * k)) : null);
                 // A pair map's range is the person's to set, under the scale.
                 const adjust = this.scaleAdjust(meta, log);
                 legend.classList.toggle("has-adjust", Boolean(adjust));
@@ -4221,7 +4249,7 @@ window.ScimapEmbed = (function () {
         pairLegendTitle(meta) {
             const p = this.pair;
             if (!p || !this.hasPair() || meta.kind === "category" || p.meta.tool !== "distance" || !p.spec.to) return null;
-            return { title: "To the nearest " + p.spec.to, scale: "Distance" + (p.meta.unit ? " (" + p.meta.unit + ")" : "") };
+            return { title: "To the nearest " + p.spec.to, scale: "Distance (" + this.lengths().unit + ")" };
         }
 
         /** `{column, category, color}`: a group's new colour, on the map at once; the legend's own picker
@@ -4666,7 +4694,9 @@ window.ScimapEmbed = (function () {
             }
             const layer = this.state.layer && this.state.column === (this.scatter && this.scatter.color) ? this.state.layer : null;
             const detail = [meta.marker ? "marker" : null, layer].filter(Boolean).join(", ");
-            return { column: meta.column, text: fmtValue(values[i]), swatch: null, detail: detail || null };
+            const k = this.colorScale(), length = k !== 1 || (this.scatter && this.scatter.color_length);
+            return { column: meta.column, text: fmtValue(values[i] * k) + (length && values[i] === values[i] ? " " + this.lengths().unit : ""),
+                     swatch: null, detail: detail || null };
         }
 
         /** What the viewer needs to go to a row's cell. */

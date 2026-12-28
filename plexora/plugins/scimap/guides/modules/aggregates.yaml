@@ -73,6 +73,6 @@ steps:
     target: {anchor: cell.next, cell: "@add"}
     text:
       next: >-
-        Compare groups reads the patches, and the patches against chance, between groups of patients. {Unit}
+        Compare groups reads the patches, the patches against chance and the share of the tissue they cover, between groups of patients. {Unit}
         composition split by this column says who is inside.
     advance: manual

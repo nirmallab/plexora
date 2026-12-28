@@ -112,4 +112,4 @@ views:
     cannot_conclude: A difference between conditions; that needs Compare groups on many {sample}s.
     mistakes: Treating {sample}s from one patient as independent.
     next: Check the counts of each type per {sample} in {Unit} composition.
-look_next: 'Compare groups reads the zone, and the zone against chance, between groups of patients. For every pair of types at once use Cell–cell interaction.'
+look_next: 'Compare groups reads the zone, the zone against chance and the share of the tissue it covers, between groups of patients. For every pair of types at once use Cell–cell interaction.'

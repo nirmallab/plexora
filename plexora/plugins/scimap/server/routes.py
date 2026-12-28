@@ -881,6 +881,10 @@ def records_stamp():
         # viewer once the save says the viewer has the gates.
         out["running"] = [{"cell_id": j["cell_id"], "status": j["status"], "stage": j["stage"]}
                           for j in runner.active(notebook_id)]
+        # The conversation, asked in another tab: this one follows it from its next poll.
+        from plexora.plugins.scimap.server import assistant
+
+        out["talk"] = assistant.stamp(notebook_id)
         # The guide's progress revision: a step marked in another window or on
         # the viewer reaches the page on its existing poll.
         from plexora.plugins.scimap.server import guide

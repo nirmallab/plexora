@@ -352,7 +352,7 @@ window.ScimapApi = (function () {
         // Background jobs (server/jobs.py), and the page saying it is open: what happened while away comes back.
         jobs: (id) => request("GET", nb(id) + "/jobs", undefined, { quiet: true }),
         setJobs: (id, body) => request("PATCH", nb(id) + "/jobs", body),
-        here: (id) => request("POST", nb(id) + "/here", {}, { quiet: true }),
+        here: (id, hidden) => request("POST", nb(id) + "/here", hidden ? { hidden: true } : {}, { quiet: true }),
         back: (id) => request("POST", nb(id) + "/away", {}, { quiet: true }),
         sayTask: (id, body) => request("POST", nb(id) + "/tasks", body),
         sayIdea: (id, body) => request("POST", nb(id) + "/ideas", body),

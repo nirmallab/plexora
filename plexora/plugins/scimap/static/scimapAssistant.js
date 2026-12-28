@@ -139,6 +139,18 @@ window.ScimapAssistant = (function () {
             if (paused || !this.canSend() || (this.credits && this.credits.state === "low")) this.readCredits(true);
         }
 
+        /** The conversation moved in another tab: what was said there comes here, and an answer under way is followed. */
+        async elsewhere() {
+            if (!this.usable() || this.running || this.sending) return;
+            if (!this.conversation) {
+                try { this.state = await this.api.state(this.id); } catch (err) { return; }
+                if (this.gone || this.conversation || !this.usable() || !this.state.current) return;
+                this.follow(this.state.current);
+                return;
+            }
+            this.follow(this.conversation, this.after);
+        }
+
         lastTurn() { return this.talk.turns[this.talk.turns.length - 1] || null; }
 
         /** To what it is waiting for: the end of the steps, where it asks. */

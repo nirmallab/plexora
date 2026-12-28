@@ -123,4 +123,4 @@ views:
     cannot_conclude: A difference between conditions; that needs Compare groups on many {sample}s.
     mistakes: Comparing runs made at different purities or radii.
     next: Compare groups on the shares, and on the shares against chance.
-look_next: 'Compare groups reads the share in patches, that against chance, patches per mm² and their size between groups of patients; quote the purity and the radius.'
+look_next: 'Compare groups reads the share in patches, that against chance, patches per mm², their size and the share of the tissue they cover between groups of patients; quote the purity and the radius.'

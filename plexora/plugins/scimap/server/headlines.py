@@ -764,7 +764,7 @@ def _tested_noun(what, pairs=None) -> str:
 
 
 #: A pair's value above the other outcome's, as a sentence says it: "farther in responders".
-_PAIR_MORE = {"distance": "farther apart", "interaction": "neighbors more often",
+_PAIR_MORE = {"distance": "farther apart", "distance_within": "more often", "interaction": "neighbors more often",
               "hotspots_overlap": "share hotspots more often", "proximity_overlap": "share the same spots more"}
 
 
@@ -2371,6 +2371,8 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
         strong = _capital(avoided(down)) if _never(down) else f"Least: {name(down)}, {times(down['log_ratio'])} chance"
         rest = ""
     lead = up or down
+    if up is not None:
+        contract["lead"] = [up["from"], up["to"]]
     if lead is not None and n_images > 1 and not (lead is down and _never(down)):
         # How many images agree, said with the lead: "1.2x chance, above it in 3 of 4 images".
         agree = lead["above"] if lead is up else lead["n_images"] - lead["above"]

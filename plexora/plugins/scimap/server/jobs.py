@@ -12,7 +12,7 @@ each time they are shown), noting lessons, and looking for public data. They com
 
 A job never does what needs a yes: that waits in For you. Everything a job did is kept in the study's ledger, which
 "While you were away" reads (`away`). Jobs run only while Plexora is open; a notebook whose page is open is left to
-the person.
+the person. A page behind other tabs says so: it counts as open for an hour after it was last looked at.
 
 Kept per study in `jobs.json` in its folder: switches, the limit, the hours, the ledger, and when the person was last
 here.
@@ -50,6 +50,9 @@ LIMITS = (1, 5000)
 HOURS = {"any": None, "nights": (20, 7)}
 #: Seconds without the page before the person counts as away, and before a closed notebook is worked on.
 AWAY_S = 300
+#: A page that is open behind other tabs is left to the person this long after they last looked at it; a page counts
+#: as open this long after it last said so (a browser lets a hidden page speak once a minute).
+HIDDEN_S, OPEN_S = 3600, 150
 #: A paid run a job starts: at most this, and not below the smallest.
 JOB_BUDGET, JOB_MIN = 10, 3
 #: A question a job worked on is not worked on again by a job for this long.
@@ -59,6 +62,7 @@ LEDGER = 200
 
 _lock = threading.RLock()
 _seen: dict = {}
+_open: dict = {}
 _ticker = None
 
 
@@ -180,12 +184,16 @@ def configure(notebook_id, given) -> dict:
 # -- the person, here or away --------------------------------------------------------------------
 
 
-def saw(notebook_id) -> None:
+def saw(notebook_id, shown=True) -> None:
     """The notebook's page asked for something: the person is here. Back after `AWAY_S`, what happened since is told
-    once (`away`)."""
+    once (`away`). A page that is not `shown` (behind other tabs) is open, and nobody is looking at it."""
     now = time.time()
     with _lock:
-        _seen[notebook_id] = now
+        _open[notebook_id] = now
+        if shown:
+            _seen[notebook_id] = now
+    if not shown:
+        return
     study_id = _study(notebook_id)
     if study_id is None:
         return
@@ -206,6 +214,21 @@ def here(notebook_id, seconds=None) -> bool:
     with _lock:
         at = _seen.get(notebook_id)
     return at is not None and time.time() - at < (AWAY_S if seconds is None else seconds)
+
+
+def page_open(notebook_id) -> bool:
+    """Whether the notebook's page is open, looked at or behind other tabs."""
+    with _lock:
+        at = _open.get(notebook_id)
+    return at is not None and time.time() - at < OPEN_S
+
+
+def _left_to_them(notebook_id, kept) -> bool:
+    """Whether a job keeps off this notebook: its page is looked at, or open and looked at within the hour."""
+    if here(notebook_id):
+        return True
+    looked = max(_seen.get(notebook_id) or 0, float(kept["last"] or 0))
+    return page_open(notebook_id) and time.time() - looked < HIDDEN_S
 
 
 def note(notebook_id, job, text, *, detail=None, badge=None, credits=0.0, go=None) -> None:
@@ -266,10 +289,10 @@ def _tick_one(notebook_id, now=None) -> list:
     from plexora.plugins.scimap.server import runner, runs
 
     study_id = _study(notebook_id)
-    if study_id is None or here(notebook_id):
+    if study_id is None:
         return []
     kept = _read(study_id)
-    if not kept["on"] or runner.active(notebook_id):
+    if not kept["on"] or _left_to_them(notebook_id, kept) or runner.active(notebook_id):
         return []
     run = runs.state(notebook_id)
     if run and run["state"] in ("working", "waiting") and run["alive"]:

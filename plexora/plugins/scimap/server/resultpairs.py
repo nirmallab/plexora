@@ -15,6 +15,10 @@ import re
 #: The spatial step a pair comes from -> the words between its two kinds.
 WORDS = {"distance": " to ", "interaction": " next to ", "polarization": " toward "}
 SEPARATOR = "::"
+#: The share of each image's tissue a step's places cover (`tl.cellDensity(tissueShare=)`).
+_COVER = {"title": "Difference in the share of the tissue covered", "axis": "Difference in share of the tissue",
+          "ends": ("less", "more"), "value": "Share of the tissue", "unit": "points", "one": "Cell type",
+          "many": "cell types"}
 #: `{tool: {title, axis, ends, value, zero, unit, one, many, names}}` of the steps whose features are not read as pairs:
 #: the forest's title, what its axis is the difference of, `(lower, higher)` in words, one sample's axis and what 0
 #: is on it, the effect's `unit` ("points" for a share), and what one feature is called, and many. `names`: SCIMAP
@@ -62,6 +66,26 @@ VALUES = {
     "aggregates_size": {"title": "Difference in the size of patches", "axis": "Difference in cells per patch",
                         "ends": ("smaller", "larger"), "value": "Cells in the median patch",
                         "unit": "cells in the median patch", "one": "Cell type", "many": "cell types"},
+    # `{0} near {1}`: the share of one type's cells with the other within the step's Count within (`value` says it).
+    "distance_within": {"title": "Difference in the share of cells near the other type",
+                        "axis": "Difference in share of cells", "ends": ("less", "more"), "value": "Share of cells",
+                        "unit": "points", "one": "Pair", "many": "pairs", "parts": "{0} near {1}"},
+    "interaction_areas": {"title": "Difference in the share of the tissue where two types meet, above chance",
+                          "axis": "Difference in share of the tissue", "ends": ("less", "more"),
+                          "value": "Share of the tissue, above chance", "zero": "chance", "unit": "points",
+                          "one": "Pair", "many": "pairs", "parts": "{0} and {1}"},
+    "boundary_along": {"title": "Difference in the share of the edge where a type gathers, above chance",
+                       "axis": "Difference in share of the edge", "ends": ("less", "more"),
+                       "value": "Share of the edge, above chance", "zero": "chance", "unit": "points",
+                       "one": "Cell type", "many": "cell types", "parts": "{0}, {1}"},
+    # `PD-1::PD-L1::CD8 T cell`: read as a polarization pair (`name`).
+    "polarization_toward": {"title": "Difference in the share of cells pointing toward",
+                            "axis": "Difference in share of cells", "ends": ("less toward", "more toward"),
+                            "value": "Share pointing toward minus away", "zero": "no direction", "unit": "points",
+                            "one": "Pair", "many": "pairs"},
+    "hotspots_area_share": {**_COVER, "one": "Hotspot"},
+    "aggregates_area_share": dict(_COVER),
+    "proximity_area_share": {**_COVER, "one": "Zone", "many": "zones"},
     "gradients": {"title": "Difference in the trend with distance", "axis": "Difference in trend (Spearman rho)",
                   "ends": ("falls more with distance", "rises more with distance"),
                   "value": "Trend with distance (Spearman rho)", "zero": "no trend", "said": "trend with distance",
@@ -94,10 +118,22 @@ BEYOND = "_overlap"
 #: The suffix of a distance result measured against its label shuffles (`sp.spatialDistance` with shuffles), and of
 #: the share in patches with chance taken off (`sp.spatialAggregate`).
 CHANCE = "_chance"
-PARTS = {"hotspots": {"_together": "shared hotspots", BEYOND: "shared, against chance"},
-         "proximity": {BEYOND: "the zone, against chance"},
+#: The suffix of a Spatial distance step's share of cells within a distance (`sp.spatialDistance(within=)`). Read
+#: against chance too (`has_chance`), as the distance itself is.
+NEAR = "_within"
+#: The suffixes of the share of the tissue where two types meet, of the edge where a type gathers (`tissueshare.py`),
+#: and of the tissue a step's places cover.
+AREAS, ALONG = "_areas", "_along"
+COVER, COVER_SHARE = "_area", "_area_share"
+PARTS = {"distance": {NEAR: "share within {reach}"},
+         "interaction": {AREAS: "share of the tissue where they meet"},
+         "boundary": {ALONG: "share of the edge"},
+         "polarization": {"_toward": "share pointing toward"},
+         "hotspots": {"_together": "shared hotspots", BEYOND: "shared, against chance",
+                      COVER_SHARE: "shared, share of the tissue"},
+         "proximity": {BEYOND: "the zone, against chance", COVER_SHARE: "the zone, share of the tissue"},
          "aggregates": {CHANCE: "in patches, against chance", "_density": "patches per mm²",
-                        "_size": "size of patches"}}
+                        "_size": "size of patches", COVER_SHARE: "patches, share of the tissue"}}
 #: The steps whose stored result the Statistics tools read (cell density is computed by the comparison itself).
 COMPARED = frozenset({*WORDS, *VALUES} - {"density", "boundary_edge",
                                           *(f"{t}{part}" for t, parts in PARTS.items() for part in parts)})
@@ -124,27 +160,47 @@ def step_of(document, result) -> tuple:
     return None, ""
 
 
-def part_said(document, result) -> str | None:
+def part_said(document, result, work=None) -> str | None:
     """How a picker names one of a step's `PARTS`: "hotspots: shared, against chance"."""
     cell, part = step_of(document, result)
-    return f"{cell['run']['effective']['label']}: {PARTS[cell['tool']][part]}" if part else None
+    if not part:
+        return None
+    eff = cell["run"]["effective"]
+    return f"{eff['label']}: " + PARTS[cell["tool"]][part].format(reach=reach_said(eff.get("kwargs"), work))
+
+
+def reach_said(kwargs, work=None) -> str:
+    """A Spatial distance step's Count within in words: "20 µm", "6.5 µm" for 20 px of 0.325 µm, or "20 px"."""
+    from plexora.plugins.scimap.server import tools, views
+
+    try:
+        reach = float((kwargs or {}).get("within"))
+    except (TypeError, ValueError):
+        return "a distance"
+    unit = tools._run_unit(kwargs, work)  # noqa: SLF001
+    size = views._um_per_px(work or {}) if unit == "px" else None  # noqa: SLF001
+    return f"{reach * size:.3g} µm" if size else f"{reach:g} {unit}"
 
 
 def describe(document, work, result, measured=None) -> dict:
     """`{tool, chance}` of a spatial result: the step that made it, and whether its distances are read against
     chance (the default wherever the step holds them: a plain distance falls when a kind is only more common)."""
     cell, part = step_of(document, result)
+    if cell is None and str(result).endswith(CHANCE):
+        return describe(document, work, str(result)[:-len(CHANCE)], measured)  # the same step's, against chance
     tool = f"{cell.get('tool')}{part}" if cell else None
     if tool is None and str(result).endswith(EDGE):
         whole = describe(document, work, str(result)[:-len(EDGE)])
         if whole["tool"] == "boundary":
             return {"tool": "boundary_edge", "chance": False}
-    chance = tool == "distance" and measured != "distance" and has_chance(work, result)
+    chance = tool in ("distance", f"distance{NEAR}") and measured != "distance" and has_chance(work, result)
     # Geary's C runs the other way: a patterned gene has a low one.
     flipped = tool == "svg" and any(str(((c["run"]["effective"] or {}).get("kwargs") or {}).get("method")) == "geary"
                                     for c in (document or {}).get("cells") or []
                                     if (((c.get("run") or {}).get("effective") or {}).get("label")) == result)
     out = {"tool": tool, "chance": bool(chance), **({"statistic": "geary"} if flipped else {})}
+    if tool == f"distance{NEAR}":
+        out["reach"] = reach_said(cell["run"]["effective"].get("kwargs"), work)
     if tool == "markers":
         out["of"] = str((cell["run"]["effective"].get("kwargs") or {}).get("groupBy") or "")
     if tool in ("composition", "expression"):
@@ -168,6 +224,12 @@ def value(pairs) -> dict | None:
     if entry and pairs.get("statistic") == "geary":
         return {**entry, "axis": "Difference in Geary's C", "ends": entry["ends"][::-1], "value": "Geary's C",
                 "said": "Geary's C", "zero": None}
+    if entry and pairs.get("tool") == f"distance{NEAR}":
+        near = f"within {pairs.get('reach') or 'a distance'}"
+        beyond = ", above chance" if pairs.get("chance") else ""
+        return {**entry, "title": f"Difference in the share of cells with the other type {near}{beyond}",
+                "axis": f"Difference in share {near}{beyond}", "value": f"Share {near}{beyond}",
+                "zero": "chance" if pairs.get("chance") else None}
     if entry and pairs.get("tool") == "composition":
         beside = f"against {pairs['beside']}" if pairs.get("beside") else "against the rest of the image"
         many = "as many per mm²" if pairs.get("per_area") else "as many"
@@ -217,7 +279,7 @@ def name(feature, pairs) -> str:
         # A sample table's column cannot hold a slash: CCL3/L1 is stored as CCL3|L1.
         group, _, gene = text.replace("|", "/").partition(SEPARATOR)
         return f"{gene} in {feature_name(group, pairs.get('of'))}"
-    if entry:
+    if entry and pairs.get("tool") != "polarization_toward":
         text = _IN_EVERY.sub(entry["every"], text) if entry.get("every") else text
         if pairs.get("whole"):
             text = text.replace(*pairs["whole"])
@@ -225,7 +287,7 @@ def name(feature, pairs) -> str:
             text = text.replace(own, said)
         first, _, second = text.partition(SEPARATOR)
         return entry["parts"].format(first, second) if second and entry.get("parts") else text
-    if SEPARATOR in text and (pairs or {}).get("tool") == "polarization":
+    if SEPARATOR in text and str((pairs or {}).get("tool")).startswith("polarization"):
         parts = _IN_EVERY.sub(f"{SEPARATOR}\0", text).split(SEPARATOR)
         said = parts[0]
         for i, part in enumerate(parts[1:]):
@@ -299,7 +361,8 @@ def points(share, sign="") -> str:
 
 
 def effect(size, pairs, unit="px", um_per_px=None) -> str | None:
-    """A difference in words: "0.61x the distance", "1.8x as often", "44 px (14 µm) shorter"."""
+    """A difference in words: "0.61x the distance", "1.8x as often", "14 µm shorter" (px where the size of a
+    pixel is not given)."""
     from plexora.plugins.scimap.server.headlines import times
 
     tool = (pairs or {}).get("tool")
@@ -324,8 +387,9 @@ def effect(size, pairs, unit="px", um_per_px=None) -> str | None:
     if pairs.get("chance"):
         return f"{times(size)} the distance, against chance"
     far = abs(size)
-    um = f" ({far * um_per_px:.3g} µm)" if um_per_px and unit == "px" else ""
-    return f"{far:.3g} {unit}{um} {'shorter' if size < 0 else 'longer'}"
+    if um_per_px and unit == "px":
+        far, unit = far * um_per_px, "µm"
+    return f"{far:.3g} {unit} {'shorter' if size < 0 else 'longer'}"
 
 
 def interval(lo, hi, pairs, unit="px") -> str | None:

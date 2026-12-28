@@ -169,3 +169,52 @@ def test_one_patient_who_carries_a_difference_is_named():
 
 def test_a_new_notebook_offers_questions_in_its_own_words(notebook):
     assert agentsteps.starters(notebook)[0] == "Which cell types differ between control and treated?"
+
+
+def test_a_difference_that_may_be_the_batch_says_so_wherever_it_is_read(notebook):
+    from plexora.plugins.scimap.server import story, words
+
+    ran = agentsteps.analyze(notebook, "expression", {}, only={"phenotype": ["Macrophage"]},
+                             between=BETWEEN, confirm=True)
+    assert ran["status"] == "done"
+    said = next(h for h in story.highlights(notebook) if h["tool"] == "compare" and h.get("groups"))
+    assert said["caution"] == "This could be the batch: each treatment group is its own batch." and said["caution"] in said["detail"]
+    assert story.in_short(story.highlights(notebook))["note"] == said["caution"]
+    line = next(f for f in notebooks.view(notebook)["workflow"]["found"] if "PDL1" in f["text"])
+    assert said["caution"] in line["text"] and "adjusted p" in line["full"] and "adjusted p" not in line["text"]
+    v = {"status": "unsettled", "short": ["design", "Each arm is its own batch."], "row": {"effect": 1, "p": .001}, "sign": 1}
+    assert words.of(v, trend=1) == "too_little" and words.why("too_little", v) == "Each arm is its own batch."
+    assert words.of({**v, "short": None}) == "weak"
+
+
+def test_plain_lines_for_distances_and_what_only_describes():
+    from plexora.plugins.scimap.server import story
+
+    kinds = {k: {"cells": 900, "large": k != "Rare"} for k in ("CD4 T cell", "Treg", "Epithelial", "Rare")}
+    row = lambda a, b, r, below: {"from": a, "to": b, "log_ratio": r, "p": .001, "p_adjusted": .01, "n_images": 10,  # noqa: E731
+                                  "below": below, "above": 10 - below}
+    body = {"null": [row("CD4 T cell", "Treg", -.6, 9), row("CD4 T cell", "Epithelial", 2.0, 0), row("Treg", "Treg", -3, 10),
+                     row("Rare", "Treg", -4, 10)], "kinds": kinds, "contract": {}}
+    assert story.line("distance", body) == ("CD4 T cells sit close to Treg cells. 0.66\u00d7 the distance expected by chance, "
+                                            "closer in 9 of 10 images.")
+    far = story._said("distance", body, False)[1]  # noqa: SLF001
+    assert far["title"] == "CD4 T cells sit far from Epithelial cells" and "farther in all 10 images" in far["detail"]
+    assert far["pair"]["effect"] < 0  # apart, as a pair of neighbors is
+    mix = {"categories": ["Epithelial", "Unknown"], "pooled_pcts": [34.3, 60.0], "images": ["a", "b"]}
+    assert story.line("composition", mix) == "Epithelial cells are the most common: 34% of cells. 2 cell types in 2 images."
+    niches = {"niches": {"rows": [{"id": f"domain_{i}", "name": "Stroma", "share": s, "top": None} for i, s in enumerate((.5, .3, .2))]},
+              "near_duplicates": [["domain_0", "domain_1"]]}
+    assert story.line("neighborhoods", niches) == ("3 neighborhoods. The largest holds 50% of cells. 2 of them hold nearly the "
+                                                   "same mix: likely one compartment.")
+
+
+def test_a_turn_keeps_room_for_its_own_answer():
+    from plexora.plugins.scimap.server.assistant import CREDIT_MICRO, LIMITS, Turn
+
+    turn = Turn(None, "c", 1, None, {**LIMITS, "credits": 10})
+    turn.call, turn.charged = 2 * CREDIT_MICRO, 7 * CREDIT_MICRO
+    assert turn.refusal() is None  # the first analysis always has its chance
+    turn.steps = ["c_1"]
+    assert "10 credits" in turn.refusal()
+    turn.charged = 5 * CREDIT_MICRO
+    assert turn.refusal() is None

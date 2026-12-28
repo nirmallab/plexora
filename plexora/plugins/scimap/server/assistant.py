@@ -401,6 +401,8 @@ def _backend_class():
                     arguments["params"] = {**dict(arguments.get("params") or {}), "rules": arguments.pop("rules")}
             if cap.name == "scimap.panel.check" and "types" in arguments and "cell_types" not in arguments:
                 arguments["cell_types"] = arguments.pop("types")    # the name models reach for first
+            if cap.name == "scimap.lookup.read" and "id" in arguments and "source" not in arguments:
+                arguments["source"] = arguments.pop("id")    # as a search names it
             fields = getattr(cap.input_model, "model_fields", {})
             if "notebook_id" in fields:
                 arguments["notebook_id"] = self.chat.notebook_id
@@ -486,6 +488,7 @@ class Turn:
         self.anchor, self.limits = anchor, limits
         self.started = time.monotonic()
         self.steps, self.plots, self.charged = [], 0, 0
+        self.call = 0  # what the last model call cost
         self.running = None
         self.stop_at = None
 
@@ -493,7 +496,9 @@ class Turn:
         """Why no further analysis may start, worded for the model; None while there is room."""
         if len(self.steps) >= self.limits["steps"]:
             self.stop_at = f"{self.limits['steps']} steps"
-        elif self.limits["credits"] and self.charged >= self.limits["credits"] * CREDIT_MICRO:
+        elif self.limits["credits"] and self.charged + (2 * self.call if self.steps else 0) \
+                >= self.limits["credits"] * CREDIT_MICRO:
+            # Another analysis takes two more calls, one to read it and one to answer: they are part of the limit.
             self.stop_at = f"{self.limits['credits']} credits"
         elif time.monotonic() - self.started >= self.limits["minutes"] * 60:
             self.stop_at = f"{self.limits['minutes']} minutes"
@@ -743,7 +748,8 @@ def _service_class():
                 credits.spent(event.get("balance_micro"))
                 held = self._turns.get(cid)
                 if held is not None:
-                    held.charged += int(event.get("charged_micro") or 0)
+                    held.call = int(event.get("charged_micro") or 0)
+                    held.charged += held.call
             if event.get("event") in ("text", "done"):
                 self._cited(cid, event.get("text"))
             if event.get("event") == "done":
@@ -985,6 +991,17 @@ def forget(notebook_id) -> None:
 def forget_all() -> None:
     for notebook_id in list(_SERVICES):
         forget(notebook_id)
+
+
+def stamp(notebook_id) -> int:
+    """Changes whenever a conversation of this notebook does: a page that is open in a second tab hears of it on its poll."""
+    from plexora.plugins.scimap.server import store
+
+    try:
+        return max((p.stat().st_mtime_ns for p in (store.notebook_dir(notebook_id) / "assistant").glob("*/session.json")),
+                   default=0) // 1_000_000
+    except Exception:  # noqa: BLE001 -- the poll always answers
+        return 0
 
 
 def exists(notebook_id) -> bool:

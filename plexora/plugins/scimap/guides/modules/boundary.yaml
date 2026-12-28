@@ -37,6 +37,7 @@ steps:
         - **Edge of**: one region, such as the tumor, to ask who stands at its edge. Empty finds every edge.
         - **{Unit} labels**: which {identity}s sit on each interface.
       more: >-
+        With **Edge of**, **Stretches** also says along how much of the edge each {identity} gathers (**Share of edge**).
         **Radius** (in {coord_unit}) and **Foreign neighbors** decide how thick an interface is; quote both.
     advance: manual
   - id: run

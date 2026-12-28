@@ -105,6 +105,17 @@ steps:
         **Pairs** sets how many curves are drawn, those furthest from chance first. **From** and
         **To** choose them by name. Where the pixel size is not known, the radii are in pixels.
     advance: manual
+  - id: areas
+    title: In how much of the tissue?
+    target: {anchor: cell.figure, cell: "@add", panel: matrix}
+    text:
+      look: >-
+        A score says how often two kinds are neighbors, not where. **Share of tissue** says in how much of the tissue
+        they meet more than by chance, and how much could be tested; **Where they meet** shows the places.
+      more: >-
+        **Areas** sets the squares it looks in: 200 µm suits most tissue. **Held in place** names what the others stay
+        out of, such as tumor {units}, so that being crowded into the rest does not count as meeting.
+    advance: manual
   - id: next
     title: What next
     target: {anchor: cell.next, cell: "@add"}

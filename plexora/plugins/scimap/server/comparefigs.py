@@ -88,7 +88,7 @@ def describe(c, kind, feature=None) -> dict:
     elif c.what == "expression":
         out["value"] = f"Mean per {c.counted}"
     elif c.what == "result":
-        out["value"], out["zero"] = resultpairs.value_axis(c.pairs, c.unit)
+        out["value"], out["zero"] = resultpairs.value_axis(c.pairs, c.length_unit)
         # A share of cells reads as a percentage on the samples' axis; the difference stays a difference.
         out["share"] = kind == "samples" and resultpairs.is_share(c.pairs)
         # So does the axis its difference is read on: 0.2 is "20%", as the headline's "20 points".
@@ -269,7 +269,7 @@ def _values(values) -> list:
 
 
 def _percent(axis) -> None:
-    axis["tickformat"] = ".0~%"
+    axis["tickformat"] = ".2~%"  # 0.2%, not 0%, on a short axis; no trailing zeros on a long one
 
 
 def _put(layout, name, text) -> None:

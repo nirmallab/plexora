@@ -320,6 +320,7 @@ def test_the_log_legend_reads_in_real_units():
             const view = { colorMeta: { kind: "number", column: "dist:1", range: [5, 500] }, legend, legendCol: null,
                 settings: {}, gl: { n: 4 }, scatter: scale ? { scale } : {}, selVersion: 0,
                 isContinuous: P.isContinuous, logScale: P.logScale, pairLegendTitle: P.pairLegendTitle, colorRange: (r) => r, scaleAdjust: () => null, hasPair: () => false, selectionMeans: () => null,
+                state: {}, colorScale: P.colorScale, lengths: P.lengths,
                 cmapName: () => "viridis", rampStops: () => ["#000000", "#ffffff"] };
             P.paintLegend.call(view);
             return { ticks: find(legend, "sm-emb-tick").map((t) => ({ text: t.textContent, left: t.style.left })),

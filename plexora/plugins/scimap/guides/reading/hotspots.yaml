@@ -95,4 +95,4 @@ views:
     cannot_conclude: A difference between conditions; that needs many {sample}s and a test between them.
     mistakes: Comparing runs made at different radii.
     next: Look at the {sample} with the most on the tissue map.
-look_next: 'Quote the radius with any hotspot; for patches one type fills, Cell aggregates thresholds purity instead.'
+look_next: 'Quote the radius with any hotspot; shared hotspots also say how much of the tissue they cover; for patches one type fills, Cell aggregates thresholds purity instead.'

@@ -35,8 +35,9 @@ def fresh(world):  # noqa: F811
 
 
 def _away(world, seconds=jobs.AWAY_S + 60):  # noqa: F811
-    """The person left that long ago."""
+    """The person left that long ago, and closed the page."""
     jobs._seen.pop(world.id, None)  # noqa: SLF001
+    jobs._open.pop(world.id, None)  # noqa: SLF001
     jobs._change(study.ensure(world.id), lambda k: k.update(last=time.time() - seconds))  # noqa: SLF001
 
 
@@ -101,6 +102,7 @@ def test_with_its_switches_off_a_run_stops_when_its_page_closes_and_waits_after_
                   tool="interaction", row=["B cell", "CD4 T cell"], expect="higher")
     jobs.configure(fresh.id, {"jobs": {"keep_going": False, "pick_up": False}})
     jobs._seen.pop(fresh.id, None)  # noqa: SLF001 -- no page has asked for this notebook
+    jobs._open.pop(fresh.id, None)  # noqa: SLF001
     fresh.post("/assistant/run", do="start", objective="o", questions=[q], budget=25)
     said = _over(fresh)
     assert said["state"] == "paused" and said["ended"] == "page_closed" and not said["moves"]
@@ -110,3 +112,19 @@ def test_with_its_switches_off_a_run_stops_when_its_page_closes_and_waits_after_
     tasks.answer(fresh.id, made_["task"], "answer", "None")
     assert runs.state(fresh.id)["state"] == "waiting"  # it waits to be told to go on
     assert fresh.post("/assistant/run", do="resume").json["run"]["state"] in ("working", "finished")
+
+
+def test_a_page_behind_other_tabs_is_open_and_left_alone_for_an_hour(fresh, monkeypatch):
+    """Looking at another tab for ten minutes is not going away: no paid run starts, and a run does not pause."""
+    _asked(fresh.id, text=QUESTION, said="B cells and CD4 T cells are neighbors more often in responders",
+           tool="interaction", row=["B cell", "CD4 T cell"], expect="higher")
+    _away(fresh, 600)
+    before = jobs._read(jobs._study(fresh.id))["last"]  # noqa: SLF001
+    assert fresh.post("/here", hidden=True).json["away"] is None
+    assert jobs.page_open(fresh.id) and not jobs.here(fresh.id)
+    assert jobs._read(jobs._study(fresh.id))["last"] == before  # noqa: SLF001 -- open is not looked at
+    kept = jobs._read(jobs._study(fresh.id))  # noqa: SLF001
+    assert jobs._left_to_them(fresh.id, kept) and jobs._tick_one(fresh.id) == []  # noqa: SLF001
+    assert not jobs._left_to_them(fresh.id, {**kept, "last": time.time() - jobs.HIDDEN_S - 1})  # noqa: SLF001
+    jobs._open.pop(fresh.id)  # noqa: SLF001 -- closed: away after AWAY_S, as before
+    assert not jobs._left_to_them(fresh.id, kept)  # noqa: SLF001

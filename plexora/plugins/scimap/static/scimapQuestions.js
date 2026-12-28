@@ -21,7 +21,7 @@ window.ScimapQuestions = (function () {
     // What each part shows before "Show all".
     const CAPS = { asked: 6, found: 6, ideas: 3 };
     // No verdict on the data as it is now.
-    const UNDECIDED = ["untested", "running", "outdated"];
+    const UNDECIDED = ["failed", "untested", "running", "outdated"];
     // How far a finding carries: the word on its card, and the tone of that word.
     const STRENGTHS = { tested: ["Tested", "good"], trend: ["Trend", "warn"], described: ["Seen, not tested", "plain"] };
     /** A finding's word and color. Tested with nothing passing is a result, but not one to mark as found. */
@@ -211,7 +211,7 @@ window.ScimapQuestions = (function () {
             const out = [];
             this.all().forEach((q) => q.hypotheses.forEach((x) => {
                 if (["supported", "against"].includes(x.status) && x.role === "main") {
-                    out.push({ text: x.text, word: x.word, go: () => this.show("questions", x.id) });
+                    out.push({ text: x.text, word: x.word, cells: (x.steps || []).slice(-1).map((s) => s.cell_id), go: () => this.show("questions", x.id) });
                 }
             }));
             return out.slice(0, 3);

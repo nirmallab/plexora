@@ -36,12 +36,34 @@ gateway (about 120 credits). Truth for live tasks: `docs/internal/RESEARCH_TASKS
 | resume | P02 left out, kept on day 2, nothing rerun | 7.4 + 9.0 + 2.5 |
 Not live after the last fix: the `$ref` fix (the engine ran only unit tests).
 
+## The limits, gone through 2026-12-28
+20. A run counted what the open conversation had cost before it as its own: 24.3 credits shown for 7.6 spent. Budgets ran
+    out early and the monthly limit was over-counted. The "12.9 credits" background job of 12-27 had cost about 3.1.
+    `runs._loop` measures from where the open conversation stood.
+21. A turn checked its credit limit only after passing it. Another analysis now needs room for the two calls that follow
+    (`Turn.refusal`). Live: 8.2 of a 10-credit budget, two questions answered, the third not started.
+22. A tab behind others counted as away after 5 minutes. It now says it is open (`/here {hidden}`): jobs leave it alone
+    for an hour (`HIDDEN_S`), and a run does not pause as "page closed".
+23. A comparison whose groups are also batches: "Weak" although nothing can be told, and no word on the step or in the
+    sidebar. Now "Too little data" with the reason, and one line on the step, in Found so far and in Findings
+    (`designcheck.could_be`). People working by hand see it too.
+24. Found so far was the full statistics line. Now a plain line per step (`story.line`), the full one on hover; a step a
+    settled hypothesis covers is not said twice. Distances, composition and neighborhoods read plainly in Findings too.
+25. A second tab never showed what was asked in the first. It follows on the page's existing poll (`assistant.stamp`).
+26. Paper search returned this month's loosely related reviews. It leads with the most cited papers that have the words in
+    title or abstract, then recent ones (`lookups._papers`). Live: the same question found and cited Kamada 2019.
+27. The change card said "Did not run" of a first test; `id` for `source` cost a failed call; the model is told that a
+    share ratio is not one median divided by the other.
+
+Checked and fine: the `$ref` fix live (first call ran, no failed call); 900 px (the plot sidebar is a drawer, closes on a
+click, never opens by itself); Guided mode (setup owns the page until the data is prepared; the assistant is not held by
+the locks after it); report, script and .ipynb export; `--held`; two messages from two tabs at once (the second waits).
+
 ## Limits and open points
-- A hidden tab sends no heartbeat, so after 5 minutes the notebook counts as away and the "work on open questions"
-  job may start a paid run (12.9 credits here, budget 10). By design, but surprising; limit and switch are in For you.
-- "Found so far" sidebar text is technical (domain_0...), shared with the released notebook.
-- "Weak" vs "Supported in one cohort" can differ for one question depending on when the hypothesis was declared.
-- At 900 px the plot sidebar covers the message box (existing).
-- The scripted gateway's prices are unrealistic; run budgets overshoot in the demo.
-- A model's "about a third as common: 7.5% against 15%" came from median shares vs mean ratio; the tool gives both.
-- Not covered: Guided mode, lookups online, report export, two tabs on one notebook, `--held`.
+- With Plexora open and a notebook closed, or its tab unseen for an hour, "Work on open questions" may start a paid run
+  by itself, up to 10 credits a run and 100 a month. By design (owner, 2026-12-27); the switch is in Background jobs.
+- "Supported in one cohort" can stand beside an adjusted p above 0.05: a test declared before the run is held to its own
+  p, the table to all its rows. The page and the answer both say which.
+- A stopped budget is checked between calls, so one long answer can still pass it by a little.
+- The scripted gateway's prices are unrealistic: budgets in the demo say nothing about real ones.
+- The local scimappro checkout holds old compiled files that hide its newer source: test against a clean export.

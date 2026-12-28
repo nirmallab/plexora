@@ -461,6 +461,9 @@ def _against(spec, path, c, unit, column) -> dict:
     xs, lines, stepped = _curves(path, c, marker, cells, column)
     if not lines:
         raise ValueError(f"No image has enough {said_cells(cells)} cells to read.")
+    if c.length_scale != 1.0:
+        xs, lines = [x * c.length_scale for x in xs], {who: {x * c.length_scale: v for x, v in points.items()}
+                                                       for who, points in lines.items()}
     of, groups = _groups(path, c, by, _units(path, c, column))
     word = unit
     many = plural(2, word)
@@ -472,7 +475,7 @@ def _against(spec, path, c, unit, column) -> dict:
                 data.append({"type": "scatter", "mode": "lines", "x": at, "y": [points[x] for x in at],
                              "line": {"color": LINE, "width": 1}, "name": f"Each {word}", "legendgroup": "each",
                              "showlegend": i == 0, "text": [who] * len(at),
-                             "hovertemplate": "%{text}<br>%{x:.0f} " + c.unit + ": %{y:.3g}<extra></extra>"})
+                             "hovertemplate": "%{text}<br>%{x:.0f} " + c.length_unit + ": %{y:.3g}<extra></extra>"})
         sets = [(f"Median {word}", lines, INK)] if len(lines) > 1 else []
     else:
         sets = []
@@ -494,7 +497,7 @@ def _against(spec, path, c, unit, column) -> dict:
         data.append({"type": "scatter", "mode": "lines+markers", "x": at, "y": [m[1] for m in mid], "name": name,
                      "legendgroup": name, "line": {"color": color, "width": 2.6}, "marker": {"size": 7, "color": color},
                      "customdata": [[m[4]] for m in mid],
-                     "hovertemplate": f"{name}<br>%{{x:.0f}} {c.unit}: %{{y:.3g}}<br>%{{customdata[0]}} {many}"
+                     "hovertemplate": f"{name}<br>%{{x:.0f}} {c.length_unit}: %{{y:.3g}}<br>%{{customdata[0]}} {many}"
                                       "<extra></extra>"})
     own = _structure_mean(path, c, marker, column)
     log = bool(kw.get("log"))
@@ -531,7 +534,7 @@ def _log_x(fig, xs) -> None:
 
 
 def _distance_title(c) -> str:
-    return f"Distance to the nearest {c.reference} ({c.unit})" if c.reference else f"Distance ({c.unit})"
+    return f"Distance to the nearest {c.reference} ({c.length_unit})" if c.reference else f"Distance ({c.length_unit})"
 
 
 def shares(path, c, column) -> tuple:
@@ -566,14 +569,14 @@ def _mix(spec, path, c, unit, column) -> dict:
     steps, order, held, cells = shares(path, c, column)
     if not steps:
         raise ValueError("This run kept no steps of distance. Run it again.")
-    names = [f"{_number(a)}–{_number(b)}" for a, b in steps]
+    names = [f"{_number(a * c.length_scale)}–{_number(b * c.length_scale)}" for a, b in steps]
     colors = c.colors.get(c.group) or {}
     from plexora.plugins.scimap.server import overlay
 
     fallback = overlay.colors_for([g for g in order if g != "Other"])
     data = [{"type": "bar", "name": g, "x": names, "y": [100 * v for v in held[g]],
              "marker": {"color": "#d3d8e0" if g == "Other" else colors.get(g) or fallback.get(g), "line": {"width": 0}},
-             "customdata": cells, "hovertemplate": f"{g}: %{{y:.1f}}%<br>%{{x}} {c.unit}, %{{customdata:,}} cells"
+             "customdata": cells, "hovertemplate": f"{g}: %{{y:.1f}}%<br>%{{x}} {c.length_unit}, %{{customdata:,}} cells"
                                                    "<extra></extra>"} for g in order]
     raw = {"data": data, "layout": {"barmode": "stack", "bargap": 0.06, "height": 380, "showlegend": True,
                                     "legend": {"traceorder": "reversed"},

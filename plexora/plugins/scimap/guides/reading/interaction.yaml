@@ -114,5 +114,55 @@ views:
     mistakes: Reading the radii without their unit (the plot names it).
     next: Pick the radius that matches the question (roughly 10 µm for contact, 30 µm for signaling, 100 µm for a
       niche; on pixels, divide by the pixel size).
+  areas:
+    question: In how much of the tissue do two types meet more than by chance, in most patients?
+    note:
+      observed: Each dot = one patient (or {sample}), the share of its tissue where the two are neighbors at least 1.5
+        times as often as by chance, minus the share chance gives, in points. The large point is the median with its 95%
+        interval. The dashed line is chance.
+      hypothesis: Dots on the right of the line, in most patients, are what the test finds.
+    patterns:
+    - see: A small share, on the right of the line in most patients.
+      may_mean: The two types meet in a few places, and those places recur.
+      or: Both are kept out of one structure, such as tumor nests, and crowded into the rest. Run again with that
+        structure held in place to tell.
+    - see: A pair strong in the matrix and near 0 here.
+      may_mean: The two share a region without mixing any closer inside it.
+      or: One of them is most of the tissue, so it cannot stand out as a neighbor anywhere.
+    cannot_conclude: That two types do not meet where the tissue could not be tested; the numbers under the plot say how
+      much could be.
+    mistakes: Reading the share as the share of {units}; it is of the tissue.
+    next: Share of tissue by image, then Where they meet; Compare groups on the share of the tissue where they meet.
+  areas_chance:
+    question: Is a large share more than the two types being common?
+    note:
+      observed: Each dot = one {sample}. Across is the share of its tissue where the two would meet by chance, up is the
+        share where they do. On the dashed line the two are the same.
+      hypothesis: The height above the line is about how the {units} stand; the distance along it is how many there are.
+    patterns:
+    - see: One group of {sample}s higher above the line.
+      may_mean: The two types meet in more of their tissue.
+      or: A few {sample}s lead the group; Compare groups tests it.
+    cannot_conclude: A difference between groups; Compare groups tests that.
+    mistakes: Reading the {sample} with the largest share as the one where they meet most beyond chance.
+    next: Where they meet, for one {sample}.
+  areas_map:
+    question: Where in this {sample} do the two types meet?
+    note:
+      observed: The color of each square of tissue says how many times as often as by chance the two types are neighbors
+        there, 1x in white. From 1.5x it counts as a place where they meet; a black outline says it also passes a 5% false
+        discovery rate (FDR); point at a square for its own FDR. Tissue without a square held too few {units} of one of them.
+      hypothesis: Squares side by side are more likely one place than squares scattered alone.
+    patterns:
+    - see: The outlined squares sit together.
+      may_mean: A niche the two types share.
+      or: A structure both are drawn to, such as a vessel or the tumor edge; look at it in the tissue.
+    - see: Outlined squares scattered one by one.
+      may_mean: Chance; some squares pass anywhere.
+      or: Small meeting places all over the tissue.
+    cannot_conclude: The share of the tissue from the outlined squares alone; chance marks some too, and the line under the
+      plot gives both.
+    mistakes: Reading tissue without a square as a place where they do not meet.
+    next: Tissue map, for the {units} themselves.
 # The next experiment the guided analysis's last card lists (Look next, BIOLOGIST-12).
 look_next: 'Stain both kinds in one section, or check a ligand and its receptor in the pair, before calling it signaling.'

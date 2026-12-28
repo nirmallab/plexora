@@ -116,7 +116,7 @@ def test_several_are_looked_for_together_and_tested_across_patients(world, tissu
     assert k["values"] == k["together"] == ["T cell", "Macrophage", "Vessel"] and k["overlap"] is True
     assert k["atLeast"] == 2 and k["fixed"] == ["Tumor"]
     assert eff["display"]["together"] == "2 of T cell + Macrophage + Vessel"
-    across = eff["after"][-1]
+    across = [a for a in eff["after"] if a.get("role") != "cover"][-1]
     assert across["key"] == "tl.summarizeSamples" and across["kwargs"]["values"] == eff["label"] + "_overlap"
     assert across["kwargs"]["replicateBy"] == "patient" and across["kwargs"]["nullValue"] == 0.0
     assert eff["label"].startswith("hotspots_3types_") and eff["label"].endswith("_al2_Tumor_r100"), eff["label"]
@@ -309,7 +309,7 @@ def test_three_results_are_offered_and_named(ran):
     eff, work = ran
     document = _document(eff)
     offered = tools.columns_for("result", tools.column_roles(document, work), work)
-    assert [r for r in offered if r.startswith("hot3")] == ["hot3", "hot3_together", "hot3_overlap"]
+    assert [r for r in offered if r.startswith("hot3") and r != "hot3_area_share"] == ["hot3", "hot3_together", "hot3_overlap"]
     assert resultpairs.part_said(document, "hot3") is None
     assert resultpairs.part_said(document, "hot3_together") == "hot3: shared hotspots"
     assert resultpairs.part_said(document, "hot3_overlap") == "hot3: shared, against chance"

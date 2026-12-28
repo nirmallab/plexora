@@ -310,11 +310,14 @@ window.ScimapInspector = (function () {
         foundSection(items) {
             // What the notebook's hypotheses came to leads: each says how it stands and opens its page.
             const claims = this.ctx.claims ? this.ctx.claims() : [];
+            // A step a hypothesis was settled by is said once, by the hypothesis.
+            const told = new Set(claims.flatMap((c) => c.cells || []));
+            items = items.filter((it) => !told.has(it.cell));
             if (!items.length && !claims.length) return null;
             const go = (id) => (this.ctx.goStep ? this.ctx.goStep(id) : null);
             return this.sumSection("found", "Found so far", h("ul.sm-insp-found", null, claims.map((c) => h("li", null, h("p.sm-insp-found-text", null, c.text),
                 h("button.sm-insp-found-step", { type: "button", onclick: c.go }, h("span", null, c.word), icon("chevR", "xs")))), items.map((it) =>
-                h("li", null, h("p.sm-insp-found-text", { "data-tooltip": it.text.length > 110 ? it.text : null }, it.text),
+                h("li", null, h("p.sm-insp-found-text", { "data-tooltip": it.full || (it.text.length > 110 ? it.text : null) }, it.text),
                     h("button.sm-insp-found-step", { type: "button", "aria-label": "Go to step " + it.index + ": " + it.name,
                         onclick: () => go(it.cell) }, h("span", null, String(it.index).padStart(2, "0") + " " + it.name),
                     icon("chevR", "xs"))))));

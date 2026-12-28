@@ -105,6 +105,25 @@ views:
     cannot_conclude: Significance; per-cell distances are not independent.
     mistakes: Testing per-cell distances as if each cell were a sample.
     next: Split by image; tissue map.
+  nearby:
+    question: How many {units} of one kind have a {unit} of another kind nearby?
+    note:
+      observed: Each bar is a step of distance from the From {units} to the nearest {unit} of the To kind. The table
+        holds each {sample}'s numbers. % of cells is the mean of the {sample}s' own shares; Cells adds every {sample} up.
+      hypothesis: A share that differs between groups of {sample}s is worth testing.
+    patterns:
+    - see: Most of the counted {units} are in the first bars.
+      may_mean: The two kinds touch, or nearly.
+      or: One {unit} split in two by the segmentation, or signal spilled into a neighbor.
+    - see: The bars rise with distance.
+      may_mean: The two kinds are near each other without touching.
+      or: Scattered {units}; there is more room farther out, so more {units} are found there by chance.
+    - see: One {sample} has a much larger share.
+      may_mean: The two kinds mix there.
+      or: It holds more {units} of the To kind (see its column in the table).
+    cannot_conclude: Closer than chance (that is Against chance, with shuffles); a difference between groups.
+    mistakes: Comparing {sample}s without looking at how many {units} of the To kind each one holds.
+    next: Against chance for the same pair; Tissue map to see where they are.
   images:
     question: Does a pair hold from {sample} to {sample}, or only in some?
     note:

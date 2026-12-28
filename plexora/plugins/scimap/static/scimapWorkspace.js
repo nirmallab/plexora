@@ -2621,6 +2621,11 @@ window.ScimapWorkspace = (function () {
                 if (!document.hidden) {
                     try {
                         const answer = await API.stamp(this.notebookId);
+                        // A message sent from another tab: its answer shows here too.
+                        if (this.assistant && answer.talk !== this.talkStamp) {
+                            if (this.talkStamp !== undefined) this.assistant.elsewhere();
+                            this.talkStamp = answer.talk;
+                        }
                         // Reachable again with settings the server never got:
                         // send them now (QA-STATE-11).
                         if (this.pending.size && this.saveState === "failed") await this.flush();

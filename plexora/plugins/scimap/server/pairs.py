@@ -76,10 +76,10 @@ def step_params(work, eff, tool) -> dict:
 
 def unit_words(work, params) -> dict:
     """The coordinates' unit and, for pixels of one known size, micrometres per unit."""
-    from plexora.plugins.scimap.server import units
+    from plexora.plugins.scimap.server import embedding, units
 
     on_um = params["coords"][0] == units.X_UM or work.get("coordinate_unit") == "um"
-    scale = 1.0 if on_um else _positive(work.get("microns_per_unit"))
+    scale = 1.0 if on_um else _positive(embedding.scale_of(work)["microns_per_unit"])
     return {"unit": "µm" if on_um else "px", "um_per_unit": scale}
 
 

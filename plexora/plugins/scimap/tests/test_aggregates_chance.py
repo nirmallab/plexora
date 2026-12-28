@@ -108,9 +108,10 @@ def test_a_step_compares_with_chance_around_its_settings_and_counts_patients(wor
     k = eff["kwargs"]
     assert k["fixed"] == ["Tumor"] and k["minPatch"] == 10 and k["micronsPerUnit"] == 0.5
     assert k["purities"] == [40, 50, 60, 70, 80] and k["radii"] == [30, 45, 67.5]
-    assert [a["kwargs"]["values"] for a in eff["after"]] == [eff["label"] + "_chance", eff["label"] + "_settings"]
+    tested = [a for a in eff["after"] if a.get("role") != "cover"]  # the share of the tissue: test_tissue_share.py
+    assert [a["kwargs"]["values"] for a in tested] == [eff["label"] + "_chance", eff["label"] + "_settings"]
     assert all(a["key"] == "tl.summarizeSamples" and a["kwargs"]["replicateBy"] == "patient"
-               and a["kwargs"]["nullValue"] == 0.0 for a in eff["after"])
+               and a["kwargs"]["nullValue"] == 0.0 for a in tested)
     assert eff["label"] == "aggregates_heldTumor_p60_r45"
     chips = tools.chips("aggregates", eff, _work(tissue))
     assert "Against chance, Tumor held in place" in chips and "At least 10 cells" in chips and "No test" not in chips
@@ -241,7 +242,7 @@ def test_the_four_results_are_offered_and_none_is_taken_for_a_distance(ran):
     assert roles["patches"] == "aggregates" and "patches_patch" not in roles
     assert "patches_patch" not in tools.number_columns(work)
     offered = [r for r in tools.columns_for("result", roles, work) if "patches" in str(r)]
-    assert len(offered) == 4
+    assert {"patches", "patches_chance", "patches_density", "patches_size"} == set(offered) - {"patches_area_share"}
     assert resultpairs.part_said(document, "patches_chance") == "patches: in patches, against chance"
     assert not resultpairs.has_chance(work, "patches")
 

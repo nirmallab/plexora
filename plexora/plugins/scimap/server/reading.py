@@ -1069,7 +1069,8 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
             from plexora.plugins.scimap.server import resultpairs
 
             read = body.get("spatial") or {}
-            said_as = resultpairs.effect(e, read, read.get("unit") or "px", read.get("um_per_px"))
+            said_as = resultpairs.effect(e, read, read.get("unit") or "px",
+                                         None if (opts or {}).get("length_unit") == "px" else read.get("um_per_px"))
             text = f"{_cap(name(r['type']))}: {said_as or f'shifted by {e:+.3g}'}{where}."
             tip = "Median difference between the groups (Hodges-Lehmann shift)."
         facts.append(_fact(text, tip=tip, group=str(r["type"])))
@@ -1296,8 +1297,19 @@ def _small_kinds(body, w, used, name=str) -> dict | None:
                  f"{w['sample']}: left out of these sentences, still in the plot.")
 
 
+def _places(tool_id, view_id, body, opts, w):
+    """The views of the tissue two types share, or of the edge a type gathers along (`tissueshare.facts`)."""
+    from plexora.plugins.scimap.server import tissueshare
+
+    facts, caveats, could = tissueshare.facts(body, tool_id, view_id, opts, sample=w["sample"],
+                                              column=body.get("label_column"))
+    return _fit([_fact(t) for t in facts], [_fact(t) for t in caveats], _could(could) if could else None)
+
+
 def _interaction(tool_id, view_id, body, opts, entry, mode):
     w = _words(mode)
+    if str(view_id).startswith("areas") and body.get("share_of"):
+        return _places(tool_id, view_id, body, opts, w)
     sample = w["sample"]
     name = _labels_namer(tool_id, body)
     image = _image_of(opts, entry)
@@ -1410,11 +1422,42 @@ def _sparse_targets(body, opts, view_id, image) -> dict | None:
     return _fact(sparse_targets_note(n, floor, 1 if image else len(body.get("images") or [])))
 
 
+def _within_reach(table, name, sample) -> list[dict]:
+    """Within distance: the pair on show, read from the table under its plot (figures.within_table)."""
+    keys = [col.get("key") for col in table["columns"]]
+    rows = [dict(zip(keys, row)) for row in table["rows"]]
+    held = [r for r in rows if r.get("percent") is not None]
+    if not held:
+        return []
+    origin, aim, reach = table["from"], table["to"], table["reach"]
+    a, b = "the cells" if origin == "Cells" else name(origin), name(aim)
+    if len(held) == 1:
+        r = held[0]
+        facts = [_fact(f"{_int(r['within'])} of {_int(r['cells'])} {a} ({_pct(r['percent'])}) have {b} within {reach}.")]
+    else:
+        low, high = min(held, key=lambda r: r["percent"]), max(held, key=lambda r: r["percent"])
+        mean = sum(r["percent"] for r in held) / len(held)
+        facts = [_fact(f"{_pct(mean)} of {a} have {b} within {reach}, the mean of {len(held)} {sample}s.",
+                       tip=f"Each {sample}'s own share, then their mean: every {sample} counts once."),
+                 _fact(f"From {_pct(low['percent'])} in {low['image']} to {_pct(high['percent'])} in {high['image']}.")]
+    far = sum(r["meanDistance"] for r in held) / len(held)
+    facts.append(_fact(f"The nearest {b} is {_val(far)} {table['unit']} away on average.",
+                       tip="A mean: a few cells far from any pull it up."))
+    lost = len(rows) - len(held)
+    caveats = [_fact(f"The share follows how many {b} there are: the more there are, the more cells have one nearby "
+                     "by chance.")]
+    if lost:
+        caveats.append(_fact(f"{lost} {sample}{'s' if lost > 1 else ''} without {b} left out."))
+    return _fit(facts, caveats)
+
+
 def _distance(tool_id, view_id, body, opts, entry, mode):
     w = _words(mode)
     sample = w["sample"]
     name = _labels_namer(tool_id, body)
-    scale = _finite(body.get("unit_scale"))
+    if view_id == "nearby":
+        return _within_reach(entry["table"], name, sample) if (entry or {}).get("table") else []
+    scale = None if (opts or {}).get("length_unit") == "px" else _finite(body.get("unit_scale"))  # as the plot
     unit = "µm" if scale else "px"
     scale = scale or 1.0
     image = _image_of(opts, entry)
@@ -2465,6 +2508,8 @@ def _boundary(tool_id, view_id, body, opts, entry, mode):
     """Boundaries: the share of cells on an interface, the largest interface and its make-up, and that nothing is
     tested."""
     w = _words(mode)
+    if str(view_id).startswith("areas") and body.get("share_of"):
+        return _places(tool_id, view_id, body, opts, w)
     if body.get("focus"):
         return _region_edge(tool_id, body, w)
     contract = body.get("contract") or {}

@@ -281,6 +281,11 @@ def _pair_rows(body, limit=TABLE_ROWS) -> dict | None:
     return {"columns": columns[:3] if few else columns, "of": len(pairs), "rows": [r[:3] for r in rows] if few else rows}
 
 
+#: Said with a comparison of shares: its ratio and the two medians are two measures, and may not divide into each other.
+_RATIO = ("The ratio is the typical one over all pairs of samples, not one median divided by the other. Give the ratio or "
+          "the two shares, never one as the other.")
+
+
 def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
     """A finished step in the page's own words: what it found, over how many samples, what it cannot say, its
     first rows, and the plots it can open."""
@@ -290,8 +295,11 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
     cell = notebooks._find(document, cell_id)  # noqa: SLF001
     body = notebooks.summary(notebook_id, cell_id)
     contract = body.get("contract") if isinstance(body.get("contract"), dict) else {}
-    said = [n.get("text") for n in body.get("notes") or [] if isinstance(n, dict) and n.get("text")]
+    said = [n.get("text") for n in body.get("notes") or [] if isinstance(n, dict) and n.get("text")
+            and n.get("kind") != "design"]  # `check` says it
     said += [_text(w) for w in body.get("warnings") or []]
+    if "the share in" in str(_text(body.get("headline"))):
+        said.insert(0, _RATIO)
     out = {
         "step": _number(document, cell_id), "cell_id": cell_id, "tool": cell["tool"], "name": step_name(cell),
         "result": _text(body.get("headline")), "over": (body.get("unit") or {}).get("text"),

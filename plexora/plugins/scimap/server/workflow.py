@@ -140,6 +140,8 @@ def check_line(tool, body, document=None, cell=None) -> dict | None:
     to check on this kind of result. Only computed values are used. With
     the `document`, Check quality's line says which cells the next step uses."""
     body = body or {}
+    if document and cell and (doubt := _caution(document, {**cell, "tool": tool})):
+        return {"tone": "warn", "text": doubt}
     if tool in GROUP_NOUN:
         groups = [g for g in body.get("groups") or [] if isinstance(g, dict)]
         if not groups:
@@ -643,7 +645,7 @@ def view(document, work, bits) -> dict:
         except Exception:  # noqa: BLE001 -- the card is extra; the notebook still opens
             out["final"] = None
     if "final" in out:
-        out["found"] = (out["final"] or {}).get("sentences") or []
+        out["found"] = _plainly(document, (out["final"] or {}).get("sentences") or [])
     else:
         out["found"] = found_so_far(document, work, listed, bits)
     return out
@@ -653,6 +655,42 @@ def view(document, work, bits) -> dict:
 #: stored once per run, so the same runs say the same lines.
 _FOUND_MEMO: dict = {}
 _FOUND_KEEP = 32
+
+
+def _caution(document, cell) -> str | None:
+    """What the design of the samples leaves open about a comparison between groups (designcheck.py)."""
+    from plexora.plugins.scimap.server import designcheck, notebooks, story
+
+    if cell.get("tool") not in story.COMPARES:
+        return None
+    run = notebooks._shown_run(cell) or {}  # noqa: SLF001
+    return designcheck.could_be(document, ((run.get("effective") or {}).get("inputs") or {}).get("by"))
+
+
+def _cautions(document, cells) -> tuple:
+    return tuple(_caution(document, c) for c in cells)
+
+
+def _plainly(document, sentences) -> list:
+    """The final card's lines as the plot sidebar says them: each step in a biologist's words (`story.line`), with the
+    step's own full line as `full`."""
+    from plexora.plugins.scimap.server import notebooks, store, story
+
+    cells = {c.get("id"): c for c in document.get("cells") or []}
+    out = []
+    for s in sentences:
+        cell = cells.get(s.get("cell"))
+        if s.get("kind") != "computed" or cell is None:
+            out.append(s)
+            continue
+        try:
+            run = notebooks._shown_run(cell) or {}  # noqa: SLF001
+            body = store.get_result(document["id"], run["run_id"]) or {}
+            said = story.line(cell["tool"], body, _caution(document, cell))
+        except Exception:  # noqa: BLE001 -- the step's own line stands
+            said = None
+        out.append({**s, "text": said, "full": s["text"]} if said else s)
+    return out
 
 
 def found_so_far(document, work, listed=None, bits=None) -> list:
@@ -685,11 +723,11 @@ def found_so_far(document, work, listed=None, bits=None) -> list:
         cached = tuple(sorted(store.cached_runs(document.get("id"), [r for _, r in ran]))) if document.get("id") else ()
     except Exception:  # noqa: BLE001 -- no store (a test, an export): read as now, unmemoised
         cached = None
-    key = (document.get("id"), tuple(ran), cached, (work or {}).get("data_mode"), len((work or {}).get("images") or []))
+    key = (document.get("id"), tuple(ran), cached, _cautions(document, cells), (work or {}).get("data_mode"), len((work or {}).get("images") or []))
     if key in _FOUND_MEMO:
         return _FOUND_MEMO[key]
     try:
-        found = final_summary(document, work, listed, bits).get("sentences") or []
+        found = _plainly(document, final_summary(document, work, listed, bits).get("sentences") or [])
     except Exception:  # noqa: BLE001 -- the summary is extra; the notebook still opens
         return []
     if cached is None:
@@ -798,7 +836,7 @@ def final_summary(document, work, listed, bits=None) -> dict:
         seen.add(cell["tool"])
         told.add(reading.family_of(cell["tool"]))
         sentences.append({"kind": "computed", "text": line, "cell": cell["id"]})
-        found = check_line(cell["tool"], cached)
+        found = {"tone": "warn", "text": doubt} if (doubt := _caution(document, cell)) else check_line(cell["tool"], cached)
         if found and found["tone"] == "warn" and notebooks.flags_ignored(document, cell):
             found = None  # Check quality's flags the person chose to keep: not said again here
         if found and found["tone"] == "warn" and len(sentences) < FINAL_MAX:

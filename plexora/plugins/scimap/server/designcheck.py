@@ -126,6 +126,24 @@ def warnings(rows) -> list:
     return sorted(out, key=lambda w: _LEVELS.index(w["level"]))[:MOST]
 
 
+def could_be(document, column) -> str | None:
+    """One sentence for a difference between the groups of `column` that may be their batches'; None where the two can
+    be told apart."""
+    from plexora.plugins.scimap.server import tools
+
+    if not column:
+        return None
+    try:
+        found = next((w for w in warnings(tools._sample_rows(document))  # noqa: SLF001
+                      if w["id"] == "lined_up" and w["level"] == "high" and column in w["columns"]), None)
+    except Exception:  # noqa: BLE001 -- the result stands without it
+        return None
+    if found is None:
+        return None
+    other = _plain(next(c for c in found["columns"] if c != column))
+    return f"This could be the {other}: each {_plain(column)} group is its own {other}."
+
+
 def of(notebook_id) -> list:
     from plexora.plugins.scimap.server import store, tools
 
