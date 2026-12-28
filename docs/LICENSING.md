@@ -390,7 +390,9 @@ A licence call sends the credential or certificate, the device binding, a
 coarse platform and scheduler family, and the Plexora version. It never
 sends a hostname, a username, a MAC address, a path, a project, or anything
 about data. Telemetry, when it is on, carries one word, `license_tier`
-(free/pro/trial). The reserved licence identity fields stay unset.
+(free/pro/trial). The reserved licence identity fields stay unset. At the
+`standard` level a separate request, authenticated by the certificate, tells
+the platform this device's telemetry install id ([TELEMETRY.md](TELEMETRY.md)).
 Licensing never reads telemetry, and turning telemetry off changes nothing
 about a licence.
 

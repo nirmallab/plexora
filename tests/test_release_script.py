@@ -7,6 +7,7 @@ another, an artifact named for the wrong platform, a "signed" build that fell
 back to ad-hoc, a wheel missing the server.
 """
 
+import re
 import importlib.util
 import json
 import sys
@@ -481,3 +482,47 @@ def test_a_wheel_carrying_the_websites_static_build_fails(tmp_path):
     names = COMPLETE + ["plexora/client/dist/static/index.html"]
     with pytest.raises(release.StepError, match="leaked: plexora/client/dist/static/index.html"):
         release.verify_wheel(_wheel(tmp_path / "static.whl", names))
+
+
+def _commands(monkeypatch, fail=None):
+    ran = []
+
+    def run(cmd, **_kwargs):
+        ran.append([str(part) for part in cmd])
+        if fail and fail in ran[-1]:
+            raise release.StepError("no")
+
+    monkeypatch.setattr(release, "run", run)
+    monkeypatch.setattr(release, "which", lambda name: name)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "x")
+    return ran
+
+
+def test_the_worker_is_deployed_only_after_its_tables(ctx, monkeypatch):
+    ctx.skip_tests = True
+    ran = _commands(monkeypatch)
+    release.deploy_worker(ctx)
+    words = [" ".join(cmd) for cmd in ran if "wrangler" in cmd]
+    assert "--file=schema.sql" in words[0] and words[1].endswith("wrangler deploy")
+    ran = _commands(monkeypatch, fail="--file=schema.sql")
+    with pytest.raises(release.StepError):
+        release.deploy_worker(ctx)
+    assert not any(cmd[-1] == "deploy" for cmd in ran)
+
+
+def test_the_schema_the_deploy_applies_only_adds():
+    sql = re.sub(r"--[^\n]*", "", (release.BACKEND / "schema.sql").read_text(encoding="utf-8"))
+    for statement in filter(None, (s.strip() for s in sql.split(";"))):
+        assert re.match(r"CREATE (TABLE|INDEX|UNIQUE INDEX) IF NOT EXISTS|INSERT OR IGNORE", statement), \
+            statement[:80]
+
+
+def test_registering_a_release_never_fails_one(ctx, monkeypatch, capsys):
+    ran = _commands(monkeypatch)
+    release.register_release("1.2.3", ctx)
+    assert "'1.2.3'" in ran[0][-1]
+    release.register_release("1.2.3.dev4", ctx)
+    assert len(ran) == 1
+    _commands(monkeypatch, fail="wrangler")
+    release.register_release("1.2.3", ctx)
+    assert "not registered" in capsys.readouterr().out

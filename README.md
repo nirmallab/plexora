@@ -71,16 +71,18 @@ Engineering notes live in [docs/internal/](./docs/internal/).
 
 ## Usage data
 
-Plexora can send **anonymous usage counts** -- which features and plugins are
-used, how long tiles take to draw, which kinds of errors occur -- so we know
-what to improve. It never sends file, project, marker or gene names, cell
-data, coordinates, usernames, machine names, paths, prompts or anything typed
-into a tool; every field it may send is on an allowlist
+Plexora sends usage data -- which tools are used, timings, the kinds of data
+opened, errors, how automatic results are corrected, and marker names it does
+not recognise -- so we know what to improve. On a device with a licence this
+is linked to the BioCognia account unless you choose Anonymous. It never sends
+images, tables, coordinates, gene names, file, project or sample names,
+usernames, machine names, paths or prompts; every field is on an allowlist
 (`plexora/telemetry/schema.py`). Everything is queued on this machine first,
 nothing in Plexora waits for it, and it works air-gapped exactly as before.
 
-It is on by default and a notice says so the first time. Any one of these turns
-it off:
+A notice explains this the first time; until it is answered, only anonymous
+counts are sent, and in the EU, the UK and Switzerland nothing more is sent
+unless you choose it. Any one of these turns it off:
 
 ```bash
 plexora telemetry off        # or: Settings > Usage data

@@ -12,7 +12,7 @@
 //   node tests/browser/telemetry.mjs [--headed]
 // Prints JSON with `ok` and the checks.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { appFrame, launch, PYTHON, REPO, seedBrowserStore, startServer } from "./lib.mjs";
@@ -47,7 +47,16 @@ const service = `http://127.0.0.1:${mock.port}`;
 const requests = async () => (await (await fetch(`${service}/_requests`)).json()).requests;
 execFileSync(PYTHON, ["-m", "plexora.client.static_build", "--out", site, "--telemetry", service],
              { cwd: REPO, env: { ...process.env, PYTHONPATH: REPO }, stdio: ["ignore", "ignore", "inherit"] });
-const server = await startServer(["--site", site]);
+// An image whose panel names one marker the knowledge base does not hold.
+const pictures = path.join(site, "..", `${path.basename(site)}-pictures`);
+mkdirSync(pictures);
+execFileSync(PYTHON, ["-c", `
+import sys, numpy as np, tifffile
+data = (np.random.default_rng(1).random((2, 512, 512)) * 60000).astype(np.uint16)
+tifffile.imwrite(sys.argv[1], data, ome=True, tile=(256, 256), compression="zlib",
+                 metadata={"axes": "CYX", "Channel": {"Name": ["DNA", "ZNF831"]}})
+`, path.join(pictures, "tonsilkx.ome.tif")], { stdio: ["ignore", "ignore", "inherit"] });
+const server = await startServer(["--site", site, "--tree", `fixture=${pictures}`]);
 const origin = `http://127.0.0.1:${server.port}`;
 
 //: The boot's telemetry answer, from the host page.
@@ -86,11 +95,18 @@ try {
     let frame = await appFrame(page);
     const first = await booted(page);
     check("a build naming the service starts telemetry, in the default mode, keeping the queue",
-          first && first.enabled === true && first.mode === "anonymous" && first.source === "default"
+          first && first.enabled === true && first.mode === "anonymous" && first.source === "notice"
           && first.kept === true, { first });
 
-    out.firstSend = await sendNow(frame);
+    // The worker's first turn, a minute after the start: the page's notice waits for the answer.
+    await page.evaluate(() => window.PlexoraPython.telemetry({ hidden: false }));
     let seen = await requests();
+    const before1 = seen.filter((r) => r.method !== "OPTIONS");
+    check("what applies in this country is asked before anything is sent, without an id",
+          before1.length === 1 && before1[0].method === "GET" && before1[0].path === "/v1/telemetry/config"
+          && before1[0].origin === origin, { asked: before1.map((r) => `${r.method} ${r.path}`) });
+    out.firstSend = await sendNow(frame);
+    seen = await requests();
     const register = seen.filter((r) => r.method === "POST" && r.path === "/v1/telemetry/register");
     const events = seen.filter((r) => r.method === "POST" && r.path === "/v1/telemetry/events");
     const preflights = seen.filter((r) => r.method === "OPTIONS");
@@ -132,6 +148,39 @@ try {
           && seen.filter((r) => r.method === "POST" && r.path === "/v1/telemetry/register").length === 1
           && later.length === 2 && later[1].body?.client?.install_id === client.install_id,
           { outcome: out.secondSend });
+
+    // Standard, chosen: a project from this computer, what was done in it, and its unknown marker.
+    const chosen = await frame.evaluate(async () => (await fetch(plexoraUrl("telemetry/mode"), {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "standard" }) })).status);
+    const paths = await page.evaluate(async () => {
+        const file = new File([await (await fetch("/fixture/tonsilkx.ome.tif")).blob()], "tonsilkx.ome.tif");
+        const mounted = await window.PlexoraPython.mount("/picked/fixture", [file]);
+        mounted.forEach((p) => window.PlexoraPicks.adopt(p, file));
+        return mounted;
+    });
+    const name = await frame.evaluate(async (picks) => (await (await fetch("import/sample", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paths: picks }) })).json()).name, paths);
+    await frame.evaluate((n) => { location.href = `/${n}`; }, name);
+    frame = await appFrame(page);
+    await frame.waitForFunction(() => window.__plexora?.seaDragonViewer?.viewer?.world?.getItemCount() > 0, null, { timeout: 120000 });
+    // Counted in the page, then left: the page hands its counts to Python as it goes.
+    await frame.evaluate(() => { window.PlexoraTelemetry.use("roi.region.create"); location.href = "/"; });
+    frame = await appFrame(page);
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => window.PlexoraPython.telemetry({ hidden: true }));
+    out.thirdSend = await sendNow(frame);
+    seen = await requests();
+    const reports = seen.filter((r) => r.method === "POST" && r.path === "/v1/telemetry/markers");
+    check("at Standard, a panel's unknown marker name is reported once, without the install id",
+          chosen === 200 && reports.length === 1 && reports[0].origin === origin
+          && JSON.stringify(reports[0].body.names.map((n) => n.name)) === '["ZNF831"]'
+          && !JSON.stringify(reports[0].body).includes(client.install_id), { chosen, reports });
+    const last = seen.filter((r) => r.method === "POST" && r.path === "/v1/telemetry/events").slice(2)
+        .flatMap((r) => r.body?.events || []);
+    const said = JSON.stringify(last);
+    check("the project opened and what was done in it are counted, and its name is not",
+          last.some((e) => e.type === "dataset.opened") && said.includes("roi.region.create") && !said.includes(name)
+          && !said.includes("ZNF831"), { types: [...new Set(last.map((e) => e.type))] });
 
     // Global Privacy Control (Do Not Track): off, as DO_NOT_TRACK on a desktop.
     other = await launch({ headed });

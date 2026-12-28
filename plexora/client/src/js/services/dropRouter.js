@@ -375,7 +375,10 @@ window.PlexoraDropRouter = (function () {
     const CORE = {
         noop_already_open: async (action) => toast("Already open", action.message),
         noop_already_attached: async (action) => toast("Already attached", action.message),
-        unsupported: async (action) => toast("Not dropped", action.message, "warning"),
+        unsupported: async (action) => {
+            window.PlexoraTelemetry?.use("data.import.unsupported");
+            toast("Not dropped", action.message, "warning");
+        },
 
         open_project: async (action, {choice}) => {
             const route = (choice && choice.route) || action.route;

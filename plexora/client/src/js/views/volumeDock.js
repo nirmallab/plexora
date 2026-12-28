@@ -413,7 +413,10 @@
             for (const [value, text, title] of choices) {
                 const segment = el("button", "plx-popover-segment", { type: "button", role: "radio", title,
                                                                       "aria-label": title, text });
-                segment.addEventListener("click", () => this.viewState.set({ volume: { interpolation: value } }));
+                segment.addEventListener("click", () => {
+                    window.PlexoraTelemetry?.use("view.volume.mode");
+                    this.viewState.set({ volume: { interpolation: value } });
+                });
                 node.appendChild(segment);
                 buttons.set(value, segment);
             }

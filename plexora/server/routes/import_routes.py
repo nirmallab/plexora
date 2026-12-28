@@ -36,7 +36,7 @@ from pathlib import Path
 from flask import jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from plexora import app, get_config, get_config_names, paths
+from plexora import app, get_config, get_config_names, paths, telemetry
 from plexora.datasource import (
     _segmentation_config_fields,
     _segmentation_spec,
@@ -168,12 +168,17 @@ def import_inspect():
     anything already registered and proposes everything else as a layer of it.
     """
     from plexora.server.models import import_proposal
+    from plexora.telemetry import dataset as importing
 
     payload = request.get_json(silent=True) or {}
-    proposal = import_proposal.inspect_paths(
-        _picked(payload), node=(payload.get('node') or '').strip() or None,
-        answers=payload.get('answers') or {},
-        sample=(payload.get('sample') or '').strip() or None)
+    with telemetry.running("data.import.inspect") as op:
+        picked = _picked(payload)
+        proposal = import_proposal.inspect_paths(
+            picked, node=(payload.get('node') or '').strip() or None,
+            answers=payload.get('answers') or {},
+            sample=(payload.get('sample') or '').strip() or None)
+        op.set(format=importing.format_of(proposal))
+    importing.unsupported(proposal)
     return jsonify(proposal.to_dict())
 
 
@@ -213,6 +218,9 @@ def import_preview():
     raw = (request.args.get('path') or '').strip()
     if not raw:
         return Response(status=204)
+    from plexora.telemetry.dataset import format_of_path
+
+    began = time.monotonic()
     try:
         if '://' in raw or os.path.isdir(raw):
             # A folder, or a store at a web address (s3://, gs://, https://...,
@@ -225,8 +233,12 @@ def import_preview():
     except Exception:  # noqa: BLE001 -- no preview; the import reports what is wrong
         logging.getLogger(__name__).debug("No preview of %s", raw, exc_info=True)
         got = None
+        telemetry.run("data.import.preview", "failed", time.monotonic() - began,
+                      format=format_of_path(raw))
     if got is None:
         return Response(status=204)
+    telemetry.run("data.import.preview", "ok", time.monotonic() - began, same=raw,
+                  format=format_of_path(raw))
     picture, channels, size = got
     from PIL import Image
 
@@ -448,12 +460,16 @@ def import_layers_route():
     if not sample:
         return jsonify(error="sample is required"), 400
     try:
-        return jsonify(importer.add_layers(
+        result = importer.add_layers(
             sample, _picked(payload), answers=payload.get('answers') or {},
             node=(payload.get('node') or '').strip() or None,
-            token=(payload.get('token') or '').strip() or None))
+            token=(payload.get('token') or '').strip() or None)
     except (importer.ImportError_, ValueError) as exc:
         return jsonify(error=str(exc)), 400
+    # A layer or a mask is a layer added; a cell table alone edits the project.
+    telemetry.use("view.layer.add" if result.get("layers") or result.get("reload")
+                  else "data.project.edit")
+    return jsonify(result)
 
 
 @app.route('/import/reclassify', methods=['POST'])
@@ -471,7 +487,9 @@ def import_reclassify_route():
     if not sample or not layer:
         return jsonify(error="sample and layer are required"), 400
     try:
-        return jsonify(importer.reclassify(sample, layer, target))
+        answer = importer.reclassify(sample, layer, target)
+        telemetry.use("data.project.edit")
+        return jsonify(answer)
     except (importer.ImportError_, ValueError) as exc:
         return jsonify(error=str(exc)), 400
 

@@ -469,6 +469,10 @@ def approve_roi(call, inp):
                     "action": candidate.get("action")}
         user.update(approved=True, approved_action=action)
         user.pop("approved_by", None)
+        if getattr(call.policy, "principal", None) == "viewer":
+            from plexora.plugins.qc.server import kept
+
+            kept.approved(inp.project, candidate, changed=action != candidate.get("action"))
         if action != candidate.get("action"):
             roi_link.rename(ds, inp.roi_id, action, candidate)
             candidate["action"] = action
@@ -715,6 +719,10 @@ def dismiss_finding(call, inp):
             dismissed.append({**key, "by": "user", "at": results.now_iso()})
         results.put_result(document, result)
         results.save(inp.project, document)
+    if changed and getattr(call.policy, "principal", None) == "viewer":
+        from plexora.plugins.qc.server import kept
+
+        kept.dismissed(inp.project, key, restored=inp.restore)
     cells = None
     if changed and call.session.project(inp.project).has_table:
         cells = calls.write_for_active(call, inp.project, refresh_regions=False)

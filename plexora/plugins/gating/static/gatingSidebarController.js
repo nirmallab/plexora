@@ -1015,8 +1015,10 @@ class GatingSidebarController {
     }
 
     /** `quiet`: not counted as a brush or a commit (an agent's look playing
-     *  a frame at a time, gatingAgentShow.js). */
-    setGateRange(values, eventName, { quiet = false, exact = false } = {}) {
+     *  a frame at a time, gatingAgentShow.js). `counted: false`: a gate that
+     *  Auto, Restore previous or Failed stain put there, each counted as
+     *  itself. */
+    setGateRange(values, eventName, { quiet = false, exact = false, counted = true } = {}) {
         this.agentPreview = null;
         const fullName = this.dataLayer.getFullChannelName(this.gateMarker);
         // `exact`: the values as given, off the slider's grid -- an empty gate
@@ -1031,9 +1033,14 @@ class GatingSidebarController {
         this.eventHandler.trigger(eventName, this.gatingList.selections);
         this.planes?.paintReadout();
         // Counted, never with the marker or the values (optional telemetry).
-        if (!quiet) window.PlexoraTelemetry?.feature(
-            eventName === CSVGatingList.events.SELECTION_CHANGED ? "gate.commit" : "gate.brush",
-            "gating");
+        // A drag is one adjustment, however many ticks it had.
+        if (!quiet && counted) {
+            if (eventName === CSVGatingList.events.SELECTION_CHANGED) {
+                window.PlexoraTelemetry?.use("gating.gate.commit");
+            } else {
+                window.PlexoraTelemetry?.useOnce("gating.gate.adjust");
+            }
+        }
         if (eventName === CSVGatingList.events.SELECTION_CHANGED) {
             this.sizeGateFields(this.getGateRange(this.gateMarker), normalized);
             this.scheduleSaveGating();
@@ -1095,7 +1102,8 @@ class GatingSidebarController {
         const before = this.preAutoGates.get(fullName);
         if (!before) return;
         this.preAutoGates.delete(fullName);
-        this.setGateRange(before, CSVGatingList.events.SELECTION_CHANGED);
+        window.PlexoraTelemetry?.friction("gating.auto.run", "undo");
+        this.setGateRange(before, CSVGatingList.events.SELECTION_CHANGED, { counted: false });
         this.updateGateReadout(before);
         this.syncAutoButton();
     }
@@ -1236,14 +1244,13 @@ class GatingSidebarController {
     }
 
     async autoGate() {
-        window.PlexoraTelemetry?.feature("autogate.run", "gating");
         if (!this.gateMarker) return;
         // Asked every press rather than once per marker: the fit is made on
         // the cells QC passed, and a region drawn since the last press
         // changes which those are. The server caches the fit per QC state,
         // so an unchanged one costs a lookup.
         const marker = this.gateMarker;
-        await this.gatingList.getGatingGMM(marker);
+        await this.gatingList.getGatingGMM(marker, [], { auto: true });
         // The marker can change while the fit is in flight (Z/X, the
         // dropdown, an agent). setGateRange writes the marker on screen, so
         // a late fit would land on that one instead of the one asked for.
@@ -1254,7 +1261,7 @@ class GatingSidebarController {
         const factor = Math.pow(10, this.dataLayer.gateDecimals(range));
         const gate = Math.floor(parseFloat(packet.gate) * factor) / factor;
         const values = [gate, range[1]];
-        this.setGateRange(values, CSVGatingList.events.SELECTION_CHANGED);
+        this.setGateRange(values, CSVGatingList.events.SELECTION_CHANGED, { counted: false });
         this.syncGateSlider();
         this.paintQcNote();
     }
@@ -1851,7 +1858,9 @@ class GatingSidebarController {
                 delete selections[fullName];
             }
         }
-        const answer = await this.api.saveGatingList(channels, selections, { keepalive });
+        const uploaded = [...(this._uploaded || [])];
+        this._uploaded = null;
+        const answer = await this.api.saveGatingList(channels, selections, { keepalive, uploaded });
         // A locked gate is put back by the server whatever was saved over it;
         // say so, and show the gate it kept, rather than leave the slider
         // showing a value that is no longer the stored one.
@@ -2236,7 +2245,8 @@ class GatingSidebarController {
         try {
             if (failed) {
                 const top = this.getGateRange(marker)[1];
-                this.setGateRange([top, top], CSVGatingList.events.SELECTION_CHANGED, { exact: true });
+                this.setGateRange([top, top], CSVGatingList.events.SELECTION_CHANGED,
+                                  { exact: true, counted: false });
                 this.syncGateSlider();
                 // Saved now, not on the debounce: the record is of the saved gate.
                 window.clearTimeout(this._saveGatingTimer);
@@ -2359,6 +2369,7 @@ class GatingSidebarController {
             const range = [Number(row.gate_start), Number(row.gate_end)];
             if (gated && !range.every(Number.isFinite)) return;
             this.gatingList.gating_channels[fullName] = gated ? range : this.getGateRange(name);
+            (this._uploaded ||= new Set()).add(fullName);
             // Auto's way back is to the gate before the load, not this one.
             this.preAutoGates.delete(fullName);
         });

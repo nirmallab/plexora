@@ -1,4 +1,4 @@
-"""Optional, anonymous, allowlisted usage telemetry.
+"""Optional, allowlisted usage telemetry.
 
 Nothing in Plexora depends on this package working. Importing it is free --
 no SQLite, no settings read, no thread -- and every hook it offers is a no-op
@@ -7,7 +7,8 @@ until `telemetry.start()` has resolved a mode other than `off`. See
 aggregated, and `uploader.py` for the only code that opens a socket.
 
     from plexora.telemetry import telemetry
-    telemetry.count("tool.summary", "open", tool="gating")
+    telemetry.use("gating.gate.commit")
+    with telemetry.running("segquant.mask.run", cells=n): ...
 
 Off switches, any one of which wins: `DO_NOT_TRACK=1`,
 `PLEXORA_TELEMETRY=off`, `plexora telemetry off`, the Settings page.
@@ -28,6 +29,30 @@ def emit(event, props, priority=None):
     telemetry.emit(event, props, priority)
 
 
+def use(feature, how=None, n=1, **more):
+    telemetry.use(feature, how, n, **more)
+
+
+def run(feature, outcome="ok", seconds=0.0, **facts):
+    telemetry.run(feature, outcome, seconds, **facts)
+
+
+def running(feature, **facts):
+    return telemetry.running(feature, **facts)
+
+
+def flow(name, start, to):
+    telemetry.flow(name, start, to)
+
+
+def friction(feature, kind, n=1):
+    telemetry.friction(feature, kind, n)
+
+
+def decision(algorithm, outcome, **facts):
+    telemetry.decision(algorithm, outcome, **facts)
+
+
 def feature(key, plugin="core"):
     telemetry.feature(key, plugin)
 
@@ -36,5 +61,6 @@ def reset_for_tests():
     telemetry.reset_for_tests()
 
 
-__all__ = ["Telemetry", "telemetry", "count", "observe", "emit", "feature",
+__all__ = ["Telemetry", "telemetry", "count", "observe", "emit", "feature", "use", "run",
+           "running", "flow", "friction", "decision",
            "reset_for_tests"]

@@ -98,7 +98,8 @@ def test_terminal_notice_once(telemetry_enabled, monkeypatch):
     assert len(lines) == 2 and "plexora telemetry off" in lines[1]
     cli.telemetry_notice(log=lines.append)
     assert len(lines) == 2
-    assert config.read_prefs()["notice_shown"] is True
+    # Printed is not answered: the page still asks, and nothing more is sent.
+    assert not config.notice_seen()
 
 
 def test_no_notice_when_the_environment_decided(telemetry_enabled):

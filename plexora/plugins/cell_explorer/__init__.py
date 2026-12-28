@@ -28,7 +28,7 @@ from pathlib import Path
 
 from plexora.api.plugin import Plugin, Requires
 
-VERSION = "20261221_figure_colours"
+VERSION = "20261226_telemetry"
 
 
 def _blueprint():

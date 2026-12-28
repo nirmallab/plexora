@@ -62,6 +62,9 @@ def scimappro():
     if "ipykernel" not in sys.modules:
         os.environ.setdefault("SCIMAPPRO_AGENT_HOST", "plexora")
         _no_windows()
+        # What SCIMAP Pro's own telemetry calls this process, so one run is not counted as two products' use.
+        # Children (workers, kernels) inherit it. Not in somebody's own Jupyter kernel: their calls are theirs.
+        os.environ.setdefault("SCIMAPPRO_HOST", "plexora")
     os.environ.setdefault("SCIMAPPRO_QUIET", "1")
     try:
         with contextlib.redirect_stdout(sys.stderr):

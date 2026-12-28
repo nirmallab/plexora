@@ -44,11 +44,17 @@ def timed_invoke(invoke, session, name, arguments, **kwargs):
     _local.depth = depth + 1
     started = perf_counter()
     answer = None
+    # Whatever this call sets going is counted as an agent's, not a person's.
+    # Plexora's own pages reach some capabilities the same way, as `viewer`.
+    # A call inside another keeps the outer one's.
+    page = getattr(kwargs.get("policy"), "principal", None) == "viewer"
+    driver = telemetry.driver.set(telemetry.driver.get() if page or depth else "agent")
     try:
         answer = invoke(session, name, arguments, **kwargs)
         return answer
     finally:
         _local.depth = depth
+        telemetry.driver.reset(driver)
         try:
             _record(session, name, answer, (perf_counter() - started) * 1000.0, depth > 0)
         except Exception:

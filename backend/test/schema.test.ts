@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { cleanBatch, cleanClient, compile, tally } from '../src/telemetry/schema';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/sample-batch.json', import.meta.url), 'utf8'));
+/** The event of a type: the fixture's order is the client's business. */
+const ev = (batch: Record<string, any>, type: string) => (batch.events as Record<string, any>[]).find((e) => e.type === type)!;
 const clone = () => structuredClone(fixture) as Record<string, any>;
 const ok = (value: unknown, spec: Parameters<typeof compile>[0]) => typeof compile(spec)(value, 'diagnostics') !== 'symbol';
 /** The cleaned value and how many unknown values it lost; `v` is a symbol when invalid. */
@@ -127,16 +129,9 @@ describe('cleanBatch', () => {
       (b) => { b.events[0].window = '2026-09-27'; },
       (b) => { b.events[0].extra = 1; },
       (b) => { b.events[0].props = []; },
-      (b) => { b.events[5].rows[6].h = [1, 2, 3, 4, 5, 6, 7, 8, 9]; }, // count key with a histogram
-      (b) => { b.events[5].rows[0].h = [1, 2, 3]; },
-      (b) => { b.events[5].rows[0].h = [1, 2, 3]; b.events[5].rows[0].d.route = 'new_route'; }, // shape first
-      (b) => { b.events[5].rows[0].d = 'x'; },
-      (b) => { b.events[5].rows[0].n = -1; },
-      (b) => { b.events[5].rows[0].s = 'x'; },
-      (b) => { b.events[5].rows[0].extra = 1; },
-      (b) => { b.events[5].rows = []; },
-      (b) => { b.events[5].rows = Array.from({ length: 501 }, () => b.events[5].rows[6]); },
-      (b) => { b.events[5].d = { route: 'x' }; }, // no event-level dims
+      (b) => { ev(b, 'server.summary').rows = []; },
+      (b) => { ev(b, 'server.summary').rows = Array.from({ length: 501 }, () => ev(b, 'server.summary').rows[6]); },
+      (b) => { ev(b, 'server.summary').d = { route: 'x' }; }, // no event-level dims
       (b) => { b.events[0].type = 'session.start'; },
     ];
     for (const mutate of cases) {
@@ -150,6 +145,28 @@ describe('cleanBatch', () => {
     }
   });
 
+  it('rejects a malformed counter row by itself, and keeps the rows beside it', () => {
+    const cases: ((b: Record<string, any>) => void)[] = [
+      (b) => { ev(b, 'server.summary').rows[6].h = [1, 2, 3, 4, 5, 6, 7, 8, 9]; }, // count key with a histogram
+      (b) => { ev(b, 'server.summary').rows[0].h = [1, 2, 3]; },
+      (b) => { ev(b, 'server.summary').rows[0].h = [1, 2, 3]; ev(b, 'server.summary').rows[0].d.route = 'new_route'; }, // shape first
+      (b) => { ev(b, 'server.summary').rows[0].d = 'x'; },
+      (b) => { ev(b, 'server.summary').rows[0].n = -1; },
+      (b) => { ev(b, 'server.summary').rows[0].s = 'x'; },
+      (b) => { ev(b, 'server.summary').rows[0].extra = 1; },
+    ];
+    for (const mutate of cases) {
+      const batch = clone();
+      mutate(batch);
+      const result = cleanBatch(batch);
+      if (!result.ok) throw new Error(result.error);
+      expect(result.batch.rejected, mutate.toString()).toBe(1);
+      expect(result.batch.unknown, mutate.toString()).toBe(0);
+      expect(result.batch.events).toHaveLength(fixture.events.length);
+      expect(ev(result.batch, 'server.summary').rows).toHaveLength(ev(fixture, 'server.summary').rows.length - 1);
+    }
+  });
+
   it('prunes what a newer client says that the vectors do not know, and keeps the event', () => {
     const cases: [string, (b: Record<string, any>) => void, (r: Record<string, any>) => void][] = [
       ['an invalid record prop', (b) => { b.events[0].props.cpus = '3'; },
@@ -158,14 +175,14 @@ describe('cleanBatch', () => {
         (r) => expect(r.events[0].props.new_prop).toBeUndefined()],
       ['an unknown plugin in a list', (b) => { b.events[0].props.plugins_installed = ['gating', 'new_plugin']; },
         (r) => expect(r.events[0].props.plugins_installed).toEqual(['gating'])],
-      ['an unknown dim value', (b) => { b.events[5].rows[0].d.route = '/api/secret'; },
-        (r) => expect(r.events[5].rows).toHaveLength(8)],
-      ['an unknown dim name', (b) => { b.events[5].rows[0].d.new_dim = 'x'; },
-        (r) => expect(r.events[5].rows).toHaveLength(8)],
-      ['an unknown counter key', (b) => { b.events[5].rows[0].k = 'unknown'; },
-        (r) => expect(r.events[5].rows).toHaveLength(8)],
-      ['an unknown tool on a tool.summary row', (b) => { b.events[11].rows[0].d.tool = 'new_tool'; },
-        (r) => expect(r.events[11].rows).toHaveLength(5)],
+      ['an unknown dim value', (b) => { ev(b, 'server.summary').rows[0].d.route = '/api/secret'; },
+        (r) => expect(ev(r, 'server.summary').rows).toHaveLength(8)],
+      ['an unknown dim name', (b) => { ev(b, 'server.summary').rows[0].d.new_dim = 'x'; },
+        (r) => expect(ev(r, 'server.summary').rows).toHaveLength(8)],
+      ['an unknown counter key', (b) => { ev(b, 'server.summary').rows[0].k = 'unknown'; },
+        (r) => expect(ev(r, 'server.summary').rows).toHaveLength(8)],
+      ['an unknown tool on a tool.summary row', (b) => { ev(b, 'tool.summary').rows[0].d.tool = 'new_tool'; },
+        (r) => expect(ev(r, 'tool.summary').rows).toHaveLength(5)],
       ['an unknown plugin id in the client block', (b) => { b.client.plugins[0].id = 'new_plugin'; },
         (r) => expect(r.client.plugins).toEqual([])],
       ['an unknown client key', (b) => { b.client.hostname = 'lab-mac'; },
@@ -188,18 +205,55 @@ describe('cleanBatch', () => {
     }
   });
 
-  it('an unknown row in an event that is rejected anyway is not counted as unknown', () => {
+  it('an unknown row and a malformed one beside it are each counted for what they are', () => {
     const batch = clone();
-    batch.events[5].rows[0].d.route = 'new_route';
-    batch.events[5].rows[1].n = -1;
+    ev(batch, 'server.summary').rows[0].d.route = '/api/secret';
+    ev(batch, 'server.summary').rows[1].n = -1;
     const result = cleanBatch(batch);
     if (!result.ok) throw new Error(result.error);
-    expect(result.batch).toMatchObject({ rejected: 1, unknown: 0 });
+    expect(result.batch).toMatchObject({ rejected: 1, unknown: 1 });
+    expect(ev(result.batch, 'server.summary').rows).toHaveLength(ev(fixture, 'server.summary').rows.length - 2);
+  });
+
+  it('the level is the lower of the client mode and the ceiling, and each strips what is above it', () => {
+    const types = (mode: string, levelMax?: 'anonymous' | 'diagnostics' | 'standard') => {
+      const batch = clone();
+      batch.client.mode = mode;
+      const result = cleanBatch(batch, levelMax ? { levelMax } : {});
+      if (!result.ok) throw new Error(result.error);
+      return result.batch;
+    };
+    const has = (b: ReturnType<typeof types>, type: string) => b.events.some((e) => e.type === type);
+    const channels = (b: ReturnType<typeof types>) => b.events.find((e) => e.type === 'dataset.opened')!.props!.channels;
+    for (const b of [types('standard'), types('standard', 'standard')]) {
+      expect([has(b, 'algorithm.decision'), has(b, 'app.milestone')]).toEqual([true, true]);
+      expect(channels(b)).toBe(3);
+    }
+    for (const b of [types('diagnostics'), types('standard', 'diagnostics')]) {
+      expect([has(b, 'algorithm.decision'), has(b, 'app.milestone')]).toEqual([false, false]);
+      expect(channels(b)).toBe(3);
+    }
+    for (const b of [types('anonymous'), types('standard', 'anonymous'), types('diagnostics', 'anonymous')]) {
+      expect([has(b, 'algorithm.decision'), has(b, 'app.milestone')]).toEqual([false, false]);
+      expect(channels(b)).toBeUndefined();
+      expect(has(b, 'feature.use')).toBe(true);
+    }
+  });
+
+  it('a client from before the catalogue loses nothing: no run_class, no internal, feature.summary', () => {
+    const batch = clone();
+    batch.client = { install_id: 'a'.repeat(32), plexora_version: '0.0.30', os: 'mac', mode: 'diagnostics', launch_mode: 'desktop' };
+    batch.events = [ev(batch, 'session.summary'), ev(batch, 'feature.summary'), ev(batch, 'dataset.opened')];
+    for (const name of ['crashed', 'peak_memory_gb', 'gpu', 'gpu_memory_gb']) delete batch.events[0].props[name];
+    const result = cleanBatch(batch);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.batch).toMatchObject({ rejected: 0, unknown: 0, dropped: 0 });
+    expect(result.batch.events).toHaveLength(3);
   });
 
   it('a counter event whose only row is unknown is dropped, not rejected', () => {
     const batch = clone();
-    batch.events[11].rows = [{ ...batch.events[11].rows[0], d: { tool: 'new_tool' } }];
+    ev(batch, 'tool.summary').rows = [{ ...ev(batch, 'tool.summary').rows[0], d: { tool: 'new_tool' } }];
     const result = cleanBatch(batch);
     if (!result.ok) throw new Error(result.error);
     expect(result.batch).toMatchObject({ rejected: 0, dropped: 1, unknown: 1 });
@@ -228,9 +282,9 @@ describe('cleanBatch', () => {
   it('strips diagnostics fields at the anonymous level and drops by priority', () => {
     const result = cleanBatch(clone(), { levelMax: 'anonymous', maxPriority: 3 });
     if (!result.ok) throw new Error(result.error);
-    expect(result.batch.events.map((e) => e.type).sort()).toEqual(['dataset.opened', 'error.fingerprint', 'project.load', 'session.summary']);
+    expect(result.batch.events.map((e) => e.type).sort()).toEqual(['app.activity', 'dataset.opened', 'error.fingerprint', 'feature.run', 'project.load', 'session.summary']);
     const opened = result.batch.events.find((e) => e.type === 'dataset.opened')!;
     expect(opened.props!.channels).toBeUndefined();
-    expect(result.batch.dropped).toBe(fixture.events.length - 4);
+    expect(result.batch.dropped).toBe(fixture.events.length - 6);
   });
 });

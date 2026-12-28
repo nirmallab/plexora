@@ -306,8 +306,21 @@ window.PlexoraImportSample = (function () {
         status.classList.toggle("is-quiet", Boolean(message) && Boolean(quiet));
     }
 
+    /**
+     * Which step of the import this dialog is at (optional telemetry: only the
+     * step names, never what is being imported). Each change is one transition
+     * of the `import` flow.
+     */
+    function flowTo(step) {
+        if (!state || !state.flowStep || state.flowStep === step) return;
+        window.PlexoraTelemetry?.flow("import", state.flowStep, step);
+        state.flowStep = step === "completed" || step === "abandoned" ? null : step;
+    }
+
     function close() {
         if (!dialog) return;
+        // Left while the server is registering is not left: it carries on.
+        if (state && state.phase !== "importing") flowTo("abandoned");
         const after = state && state.onClose;
         // Whatever was imported is bound to a project by now and the server
         // keeps it; what was only looked at stops being served.
@@ -352,6 +365,7 @@ window.PlexoraImportSample = (function () {
         if (dialog) close();
         state = {
             phase: "pick",
+            flowStep: "pick",
             picks: [],
             //: The picks the proposal on screen was computed FROM, so a row's
             //: `pick` index always resolves against the array it indexes.
@@ -459,6 +473,8 @@ window.PlexoraImportSample = (function () {
         state.picks = paths.slice();
         state.picked = paths.slice();
         state.proposal = proposal;
+        flowTo("inspect");
+        flowTo("preview");
         render("proposal");
     }
 
@@ -1374,6 +1390,8 @@ window.PlexoraImportSample = (function () {
 
     async function inspect() {
         const token = ++inspectToken;
+        // Read again after a proposal was on screen: the person is changing it.
+        flowTo(state.proposal ? "configure" : "inspect");
         render("proposal");
         // A card's row shows its own reading, in place, and so does the
         // subtitle before the first proposal; this line then says it only to
@@ -1401,6 +1419,7 @@ window.PlexoraImportSample = (function () {
             state.proposal = proposal;
             state.picked = sent;
             setStatus(null);
+            if (state.flowStep === "inspect") flowTo("preview");
             if (state.justPicked) {
                 state.justPicked = false;
                 rememberWhere();
@@ -1410,6 +1429,7 @@ window.PlexoraImportSample = (function () {
             if (landed) setStatus(landed);
         } catch (error) {
             if (token !== inspectToken || !state) return;
+            window.PlexoraErrors?.report(error, { component: "import", action: "load" });
             if (failFlight(error.message)) return;
             setStatus(error.message || "Plexora could not read those files.", true);
         }
@@ -2241,6 +2261,7 @@ window.PlexoraImportSample = (function () {
             settled = true;
             const typed = box.value.trim();
             if (keep && typed && typed !== before) {
+                flowTo("configure");
                 state.meta[sample.key] = Object.assign(
                     {}, state.meta[sample.key], {name: typed});
             }
@@ -2624,6 +2645,8 @@ window.PlexoraImportSample = (function () {
         const picks = sent.filter((path) => String(path || "").trim());
         const [only] = proposal.unrecognised || [];
         if (picks.length !== 1 || (proposal.samples || []).length || !only?.dataset) return false;
+        // Another screen's flow from here (New Dataset), not one left.
+        state.flowStep = null;
         openCohort(only.path);
         return true;
     }
@@ -3295,6 +3318,7 @@ window.PlexoraImportSample = (function () {
         }
         if (!state) return;  // the dialog closed while a question was open
 
+        flowTo("register");
         render("importing");
         setStatus(replace ? `Re-reading ${replace}…`
             : targets.length > 1 ? `Registering ${targets.length} samples…`
@@ -3369,6 +3393,7 @@ window.PlexoraImportSample = (function () {
                 if (!response.ok) throw new Error(result.error || "Import failed.");
             } catch (error) {
                 stop();
+                window.PlexoraErrors?.report(error, { component: "import", action: "import" });
                 // A pyramid build can take long enough that somebody has
                 // gone to do something else; tell them it stopped.
                 if (pyramidRowName()) {
@@ -3402,6 +3427,7 @@ window.PlexoraImportSample = (function () {
     }
 
     async function submitScoped() {
+        flowTo("register");
         render("importing");
         setStatus("Adding…");
         // Named, as a fresh import's POST is, so the rail can show what it is
@@ -3423,6 +3449,7 @@ window.PlexoraImportSample = (function () {
             return finishScoped(result);
         } catch (error) {
             stop();
+            window.PlexoraErrors?.report(error, { component: "import", action: "import" });
             render("proposal");
             setStatus(error.message || "Import failed.", true);
         }
@@ -3439,6 +3466,7 @@ window.PlexoraImportSample = (function () {
      * the first by name.
      */
     function finishSamples(results, at) {
+        flowTo("completed");
         state.results = results;
         state.registered = results.map((result) => result.name);
         render("importing");
@@ -3503,6 +3531,7 @@ window.PlexoraImportSample = (function () {
     }
 
     async function finishScoped(result) {
+        flowTo("completed");
         if (state.stay) {
             // Not a viewer of this sample: nothing to adopt and nothing to
             // reload. The mask's conversion carries on on the server.

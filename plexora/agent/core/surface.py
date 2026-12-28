@@ -23,7 +23,7 @@ from typing import Literal
 import numpy as np
 from pydantic import Field
 
-from plexora import _work
+from plexora import _work, telemetry
 from plexora.agent.errors import AgentError
 from plexora.agent.registry import Capability
 from plexora.agent.schemas import AgentModel, ProjectInput
@@ -294,6 +294,7 @@ def surface_measure(call, inp):
                          "median": float(p50), "p95": float(p95), "max": float(values.max())}
     flags = {name: int(np.sum(np.asarray(frame[name], dtype=bool)))
              for name in ("closed", "touches_bounds") if name in frame.columns}
+    telemetry.run("surface.model.measure", "ok", same=(inp.surface, None))
     return {"surface": layer.id, "objects": frame.height, "measurements": summary,
             "counts": flags,
             "note": "mesh_* columns are of the surface; voxel_* columns (cell surfaces) are "
@@ -399,6 +400,7 @@ def surface_neighbours(call, inp):
         pairs = contacts.centroid_neighbours(frame, inp.object, inp.within, physical=physical)
     else:
         pairs = contacts.surface_neighbours(surface, inp.object, inp.within, scale=scale)
+    telemetry.run("surface.model.measure", "ok", same=(layer.id, inp.object))
     return {"surface": layer.id, "object": inp.object, "mode": inp.mode,
             "units": "um" if physical else "voxel",
             "neighbours": [{"object": int(o), "distance": round(float(d), 4)} for o, d in pairs],

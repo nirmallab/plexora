@@ -256,7 +256,7 @@ class VisiumHdSidebarController {
         if (!name) return;
         if (this.layer.addGene(name)) {
             // That a gene was added, never which (optional telemetry).
-            window.PlexoraTelemetry?.feature("hd.gene.add", "visium_hd");
+            window.PlexoraTelemetry?.use("visium_hd.gene.add");
             this.changed("list");
             // For a Guided Tutorial step (plugins/visium_hd/tutorials); never which gene.
             VisiumHdSidebarController.announce("plexora:visium-hd-gene-added", {});

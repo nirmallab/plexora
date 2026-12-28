@@ -191,6 +191,7 @@ class ViewerControls {
 
         // Toggle HD (full-precision 16-bit) tile quality
         hdEl.addEventListener('change', e => {
+            window.PlexoraTelemetry?.use("view.hd.toggle");
             this.seaDragonViewer.viewerManagerVMain.setHdMode(e.target.checked);
         });
 

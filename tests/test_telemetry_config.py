@@ -14,8 +14,56 @@ def resolve(env=None, prefs=None, server=None, testing=False):
     return config.resolve(env=env or {}, prefs=prefs or {}, server=server, testing=testing)
 
 
-def test_default_is_anonymous():
-    assert resolve() == ("anonymous", "default", None)
+TOLD = {"notice_version": config.NOTICE_VERSION}
+FREE = {"consent_required": False}
+
+
+def test_the_default_waits_for_the_notice_and_for_the_service():
+    assert resolve() == ("anonymous", "notice", None)
+    assert resolve(prefs=TOLD).mode == "anonymous"  # the service has not said
+    assert resolve(server=FREE).mode == "anonymous"  # nobody has been told
+    assert resolve(prefs=TOLD, server={"consent_required": True}).mode == "anonymous"
+    assert resolve(prefs={"notice_shown": True}, server=FREE).mode == "anonymous"  # the old one
+    assert resolve(prefs=TOLD, server=FREE) == ("standard", "default", None)
+
+
+def test_a_choice_needs_no_notice_and_no_country():
+    assert resolve(prefs={"mode": "standard"}, server={"consent_required": True}).mode == "standard"
+    for kept in ("off", "anonymous", "diagnostics"):
+        assert resolve(prefs={"mode": kept, **TOLD}, server=FREE) == (kept, "settings", None)
+
+
+@pytest.mark.parametrize("where,source", [
+    ({"policy": {"max": "anonymous"}}, "policy"),
+    ({"organization": "anonymous"}, "organization"),
+    ({"server": {"organization_level": "anonymous"}}, "organization"),
+    ({"server": {"account_level": "anonymous"}}, "account"),
+    ({"server": {"level_max": "anonymous"}}, "ceiling"),
+])
+def test_every_limit_beats_a_choice_and_never_raises_one(where, source):
+    asked = dict(env={"PLEXORA_TELEMETRY": "standard"}, prefs={}, testing=False)
+    asked.setdefault("policy", {})
+    got = config.resolve(**{**asked, **where})
+    assert (got.mode, got.source) == ("anonymous", source)
+    asked["env"] = {"PLEXORA_TELEMETRY": "off"}
+    assert config.resolve(**{**asked, **where}).mode == "off"
+
+
+def test_standard_is_never_lowered_to_diagnostics():
+    assert config.clamp("standard", "diagnostics") == "anonymous"
+
+
+def test_a_pause_ends_by_itself():
+    prefs = {"mode": "standard", "paused_until": 100.0}
+    assert config.resolve(env={}, prefs=prefs, testing=False, now=99).source == "paused"
+    assert config.resolve(env={}, prefs=prefs, testing=False, now=101).mode == "standard"
+
+
+def test_streams_need_standard_and_their_switch():
+    assert config.feedback_allowed("standard") and config.marker_reports_allowed("standard")
+    assert not config.feedback_allowed("anonymous") and not config.marker_reports_allowed("diagnostics")
+    config.write_prefs(feedback=False)
+    assert not config.feedback_allowed("standard") and config.marker_reports_allowed("standard")
 
 
 def test_testing_wins_over_everything():

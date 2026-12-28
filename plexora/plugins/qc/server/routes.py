@@ -384,6 +384,7 @@ def draw_region():
     drawn (`views`: the channels, or the whole view -- viewport, zoom, HD mode,
     channels -- so clicking the region later puts that view back). The ROI
     tool is never opened: the user stays in QC."""
+    from plexora.plugins.roi.server import kept as roi_kept
     from plexora.plugins.roi.server.repository import ROIRepository
 
     body = _body_cache()
@@ -420,6 +421,8 @@ def draw_region():
     if isinstance(created, tuple):
         return created
     roi = json.loads(created.get_data())["roi"]
+    if method == "sam" and has_geometry:
+        roi_kept.drawn(ds.name, roi["id"], geometry)
     api.notify_viewers(project, "roi", "roi.changed", {"by": "qc"})
     arguments = {"project": project}
     views = _views_argument(roi["id"], body.get("views"))
@@ -439,6 +442,8 @@ def reshape_region():
     `update_roi`, so a locked region is refused there with its own words and
     the edit is undoable like any other; then taken into QC, which marks the
     region as the user's (a later retrace leaves it alone)."""
+    from plexora.plugins.roi.server import kept as roi_kept
+
     body = _body_cache()
     project = body.get("datasource")
     roi_id = body.get("roi_id")
@@ -452,6 +457,10 @@ def reshape_region():
     if isinstance(updated, tuple):
         return updated
     roi = json.loads(updated.get_data())["roi"]
+    if method == "sam":
+        roi_kept.drawn(project, roi_id, geometry)
+    else:
+        roi_kept.reshaped(project, roi_id, geometry)
     api.notify_viewers(project, "roi", "roi.changed", {"by": "qc"})
     refreshed = _invoke("refresh_qc", {"project": project})
     if isinstance(refreshed, tuple):

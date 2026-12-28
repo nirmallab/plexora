@@ -18,7 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HAPPY_CONFIG = {"level_max": "diagnostics", "upload_interval_s": 3600, "sample": 1,
-                "disabled_until": 0}
+                "disabled_until": 0, "consent_required": False}
 
 
 class FakeIngest:

@@ -61,7 +61,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from plexora import paths
+from plexora import paths, telemetry
 from plexora.server.models.project import _CONFIG_LOCK, read_config, write_config
 
 FILENAME = "datasets.json"
@@ -507,7 +507,8 @@ def create(name: str, *, description: str = "", projects: Iterable[str] = (),
         records = _released(records, members)
         records[dataset.id] = dataset
         _store(records, files)
-        return dataset
+    telemetry.use("data.dataset.create")
+    return dataset
 
 
 def rename(dataset_id: str, name: str, root=None) -> Dataset:

@@ -75,6 +75,9 @@ def rename(name, renames) -> dict:
         if new_versions is not None:
             store.put_table(model.VERSIONS_TABLE, new_versions)
         revision = model.remember(name, store.get_state()) if store.get_state() else None
+    from plexora import decisions
+
+    decisions.rename(name, renames, ("gate", "classifier"))
     return {"moved": moved, "revision": revision}
 
 

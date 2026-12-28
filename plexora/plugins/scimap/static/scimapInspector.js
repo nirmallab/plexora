@@ -70,7 +70,8 @@ window.ScimapInspector = (function () {
     class Inspector {
         constructor(ctx) {
             this.ctx = ctx;
-            this.acc = new (U().Accordion)({ storeKey: OPEN_KEY, initial: "data", fallback: "data" });
+            this.acc = new (U().Accordion)({ storeKey: OPEN_KEY, initial: "data", fallback: "data",
+                onChange: (id) => { if (id === "read") this.ctx.helpOpened?.(); } });
             this.root = h("aside.sm-inspector", { "aria-label": "Plot settings" });
             this.setWidth(readWidth());
             this.grip = h("div.sm-insp-grip", { role: "separator", "aria-orientation": "vertical", "aria-label": "Resize the sidebar" });

@@ -8,8 +8,8 @@
 name = "plexora-telemetry"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"
-# Required by @cloudflare/vitest-pool-workers; nothing in src/ imports a node
-# builtin.
+# Required by @cloudflare/vitest-pool-workers, and by src/telemetry/replay.ts:
+# node:zlib reads an archive of many gzip members, DecompressionStream only the first.
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 preview_urls = false
@@ -69,6 +69,11 @@ MAX_EVENTS = "200"
 # Registrations per (peppered) address per day. 1000 since the website: each
 # browser is an install, and a lab's browsers often share one address.
 REGISTER_LIMIT_PER_DAY = "1000"
+# GET /config per address and hour, counted in each isolate's memory.
+CONFIG_LIMIT_PER_HOUR = "600"
+# POST /markers per day.
+MARKERS_PER_INSTALL_PER_DAY = "24"
+MARKERS_PER_ADDRESS_PER_DAY = "500"
 # Extra web origins admitted by CORS beside src/cors.ts WEB_ORIGINS (the
 # website and its preview): exact origins, spaces or commas. None in production.
 TELEMETRY_WEB_ORIGINS = ""
@@ -80,22 +85,17 @@ EVENTS_PER_INSTALL_PER_DAY = "96"
 DEDUPE_DAYS = "3"
 UPLOAD_INTERVAL_S = "3600"
 INSTALL_TOKEN_TTL_DAYS = "365"
-# Cron slice bounds (10 ms CPU per tick on the free plan).
-FOLD_SLICE_BATCHES = "2000"
-EXPORT_SEGMENT_BYTES = "1048576"
-EXPORT_PAGE_ROWS = "500"
-MONTHLY_SLICE_ROWS = "3000"
-PURGE_SLICE_ROWS = "5000"
-SWEEP_PAGE_KEYS = "500"
-REOPEN_DAYS = "3"
-EXPORT_MAX_ATTEMPTS = "3"
-MAINTENANCE_LOOKBACK_DAYS = "7"
+# The cron's slice bounds and SITE_LIMIT_PER_HOUR are not here: src/env.ts DEFAULTS
+# holds every number, and a line here only overrides one. The free plan allows
+# 64 variables, secrets included (test/vars.test.ts).
 # Retention.
 BATCH_RETENTION_DAYS = "30"
 BATCH_RETENTION_HARD_DAYS = "45"
 ERROR_DAILY_RETENTION_DAYS = "60"
 ROLLUP_RETENTION_DAYS = "365"
 DAILY_INSTALLS_RETENTION_DAYS = "400"
+# Day facts (fact_*): 25 months.
+FACT_RETENTION_DAYS = "761"
 ARCHIVE_RETENTION_DAILY_DAYS = "180"
 ARCHIVE_RETENTION_MONTHLY_DAYS = "365"
 ARCHIVE_MIN_DAYS = "30"
@@ -117,3 +117,6 @@ EXPORT_MAX_DAYS = "7"
 #   IP_HASH_KEY                  pepper for the registration and sign-in limits' IP hash
 #   ADMIN_TOKEN                  admin bearer token and sign-in secret
 #   ADMIN_COOKIE_KEY             admin cookie HMAC key (optional; derived from ADMIN_TOKEN)
+#   INTERNAL_SECRET              shared with bioc-core, which reads /internal/*; unset, those paths are 404
+#   MARKERS_HMAC_KEY             key of the marker reporter hashes; unset, /v1/telemetry/markers is 503.
+#                                Changing it makes every reporter look new, so do not rotate it.

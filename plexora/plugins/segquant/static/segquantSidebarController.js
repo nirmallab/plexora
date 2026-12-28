@@ -454,7 +454,10 @@
 
         startTrial() {
             const url = this.state.status?.licence?.trial_url;
-            if (url) window.open(url, "_blank", "noopener");
+            if (url) {
+                window.PlexoraPro?.tell?.("checkout");
+                window.open(url, "_blank", "noopener");
+            }
             this.licenceDialog();
         }
 

@@ -540,7 +540,7 @@ class FigureBuilderSidebarController {
      * moment they are certainly true.
      */
     async keep(capture, preview) {
-        window.PlexoraTelemetry?.feature("figure.keep", "figure_builder");
+        window.PlexoraTelemetry?.use("figure.capture.keep");
         const source = await this.describeThisImage();
         if (source) {
             capture.source = source;

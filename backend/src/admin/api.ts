@@ -12,6 +12,10 @@ import { Meter, resetConfigCache } from '../telemetry/budget';
 import { STEP_ORDER, tick } from '../telemetry/cron';
 import { backups, budget } from '../telemetry/queries';
 import { MONTHLY_TABLES } from '../telemetry/archive';
+import { eraseInstalls } from '../telemetry/erase';
+import { FACT_TABLES } from '../telemetry/facts';
+import { queueReplay } from '../telemetry/replay';
+import { isLevel } from '../telemetry/schema';
 import { fromBase64, gzip } from '../telemetry/store';
 
 export const api = new Hono<AppEnv>();
@@ -40,7 +44,7 @@ api.get('/export', async (c) => {
         meter
           .prepare(
             `SELECT day, install_id, id, events_gz FROM batches
-             WHERE (day, install_id, id) > (?1, ?2, ?3) AND day >= ?1 AND day <= ?4
+             WHERE (day, install_id, id) > (?1, ?2, ?3) AND day >= ?1 AND day <= ?4 AND events_gz <> ''
              ORDER BY day, install_id, id LIMIT ?5`,
           )
           .bind(cursor.day, cursor.install, cursor.id, to, page),
@@ -64,10 +68,13 @@ api.get('/export', async (c) => {
   });
 });
 
-/** One rollup table as gzipped CSV, capped at CSV_MAX_ROWS. */
+/** Every table a CSV can be asked for: the rollups, and the facts, which name installs. */
+const CSV_TABLES = [...MONTHLY_TABLES, ...Object.entries(FACT_TABLES).map(([table, pk]) => ({ table, pk: ['day', ...pk] }))];
+
+/** One rollup or fact table as gzipped CSV, capped at CSV_MAX_ROWS: every class, uncounted. */
 api.get('/rollups/:name', async (c) => {
   const match = /^([a-z_]+)\.csv\.gz$/.exec(c.req.param('name'));
-  const spec = match ? MONTHLY_TABLES.find((t) => t.table === match[1]) : undefined;
+  const spec = match ? CSV_TABLES.find((t) => t.table === match[1]) : undefined;
   if (!spec) return jsonError(c, 404, 'Unknown rollup table.');
   const today = dayOf(nowSeconds());
   const from = DAY_RE.test(c.req.query('from') ?? '') ? c.req.query('from')! : addDays(today, -30);
@@ -139,7 +146,7 @@ api.post('/client-config', async (c) => {
   const version = typeof body.version === 'string' ? body.version : '';
   if (!/^(?:\*|[0-9A-Za-z.+-]{1,48})$/.test(version)) return jsonError(c, 400, "version must be a version string or '*'.");
   const level = body.level_max ?? null;
-  if (level !== null && level !== 'anonymous' && level !== 'diagnostics') return jsonError(c, 400, 'level_max must be anonymous or diagnostics.');
+  if (level !== null && !isLevel(level)) return jsonError(c, 400, 'level_max must be anonymous, diagnostics or standard.');
   const interval = body.upload_interval_s ?? null;
   if (interval !== null && !(Number.isInteger(interval) && (interval as number) >= 60 && (interval as number) <= 7 * 86400)) {
     return jsonError(c, 400, 'upload_interval_s must be an integer from 60 to 604800.');
@@ -179,32 +186,65 @@ api.post('/errors/:fp/mute', async (c) => {
   return c.json({ ok: true, fp, muted }, 200, NO_STORE);
 });
 
-/** Nulls identity columns and deletes detail rows (bounded to each table's retention window). */
+/**
+ * Marks a machine as BioCognia's own, or takes the mark back. Counts of installs
+ * follow at once, past days included; the per-day rollups from their next fold.
+ */
+api.post('/installs/:id/internal', async (c) => {
+  const id = c.req.param('id');
+  if (!/^[0-9a-f]{32}$/.test(id)) return jsonError(c, 400, 'Not an install id.');
+  const body = await readJson(c);
+  if (typeof body.internal !== 'boolean') return jsonError(c, 400, 'internal must be true or false.');
+  const result = await c.var.meter.run(
+    c.var.meter
+      .prepare(
+        `INSERT INTO install_traffic (install_id, marked, updated_day)
+         SELECT install_id, ?2, ?3 FROM installs WHERE install_id = ?1
+         ON CONFLICT (install_id) DO UPDATE SET marked = excluded.marked`,
+      )
+      .bind(id, body.internal ? 1 : 0, dayOf(nowSeconds())),
+  );
+  if (!result.meta.changes) return jsonError(c, 404, 'Unknown install.');
+  return c.json({ ok: true, install_id: id, internal: body.internal }, 200, NO_STORE);
+});
+
+/** Nulls identity columns and deletes detail rows (erase.ts). */
 api.post('/erase/:install_id', async (c) => {
   const id = c.req.param('install_id');
   if (!/^[0-9a-f]{32}$/.test(id)) return jsonError(c, 400, 'Not an install id.');
+  return c.json({ ok: true, ...(await eraseInstalls(c.var.meter, c.env, [id], nowSeconds())) }, 200, NO_STORE);
+});
+
+/**
+ * Registers a released version. Until it is, its users count as development.
+ * Facts are classed as they are read and are right at once; the rollups of the
+ * days it was seen on are queued to be folded again.
+ */
+api.post('/releases', async (c) => {
+  const body = await readJson(c);
+  const version = typeof body.version === 'string' ? body.version : '';
+  if (!/^\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?$/.test(version)) return jsonError(c, 400, 'version must be a released version, like 0.0.75.');
   const now = nowSeconds();
-  const today = dayOf(now);
-  const results = await c.var.meter.batch([
-    c.var.meter
-      .prepare('DELETE FROM batches WHERE day >= ?1 AND install_id = ?2')
-      .bind(addDays(today, -knob(c.env, 'BATCH_RETENTION_HARD_DAYS') - 5), id),
-    c.var.meter
-      .prepare('DELETE FROM daily_installs WHERE day >= ?1 AND install_id = ?2')
-      .bind(addDays(today, -knob(c.env, 'DAILY_INSTALLS_RETENTION_DAYS') - 5), id),
-    c.var.meter
-      .prepare(
-        `UPDATE installs SET erased_at = ?2, version = NULL, python = NULL, os = NULL, arch = NULL, launch_mode = NULL,
-           deployment = NULL, scheduler = NULL, install_kind = NULL, mode = NULL, country = NULL,
-           machine_id_hash = NULL, license_id = NULL, license_tier = NULL WHERE install_id = ?1`,
-      )
-      .bind(id, now),
-  ]);
-  return c.json(
-    { ok: true, batches: results[0]?.meta.changes ?? 0, daily_installs: results[1]?.meta.changes ?? 0, install: results[2]?.meta.changes ?? 0 },
-    200,
-    NO_STORE,
+  const at = body.released_at ?? now;
+  if (!(Number.isInteger(at) && (at as number) > 0)) return jsonError(c, 400, 'released_at must be a unix time.');
+  const result = await c.var.meter.run(
+    c.var.meter.prepare('INSERT OR IGNORE INTO releases (version, released_at) VALUES (?1, ?2)').bind(version, at),
   );
+  const added = (result.meta.changes ?? 0) > 0;
+  const queued = added ? await queueReplay(c.var.meter, '0000-00-00', addDays(dayOf(now), -1), now, version) : 0;
+  return c.json({ ok: true, version, added, queued }, 200, NO_STORE);
+});
+
+/** Queues past days to be folded again from their raw batches or archive. */
+api.post('/replay', async (c) => {
+  const body = await readJson(c);
+  const { from, to } = body;
+  if (typeof from !== 'string' || typeof to !== 'string' || !DAY_RE.test(from) || !DAY_RE.test(to) || from > to) {
+    return jsonError(c, 400, 'from and to must be YYYY-MM-DD.');
+  }
+  const now = nowSeconds();
+  const last = addDays(dayOf(now), -1);
+  return c.json({ ok: true, queued: await queueReplay(c.var.meter, from, to < last ? to : last, now) }, 200, NO_STORE);
 });
 
 /** One maintenance tick now, optionally limited to one step. */

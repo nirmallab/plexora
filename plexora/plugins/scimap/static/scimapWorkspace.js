@@ -119,7 +119,10 @@ window.ScimapWorkspace = (function () {
             this.onHide = () => {
                 this.flush();
                 if (this.view && !this.stale && !this.destroyed) ViewCache.write(this.notebookId, this.view);
+                API.usage(this.notebookId, "left");
             };
+            // The page came back whole (the browser's Back): the visit goes on.
+            this.onShow = (e) => { if (e.persisted) API.usage(this.notebookId, "back"); };
         }
 
         // The notebook's own catalogue arrives with every view: the tools that
@@ -146,6 +149,7 @@ window.ScimapWorkspace = (function () {
             window.addEventListener("scimap:float", this.onFloat);
             document.addEventListener("visibilitychange", this.onVisibility);
             window.addEventListener("pagehide", this.onHide);
+            window.addEventListener("pageshow", this.onShow);
             if (this.handoff && this.handoff.title) {
                 this.renderWebsite();
                 return;
@@ -369,6 +373,8 @@ window.ScimapWorkspace = (function () {
             window.removeEventListener("scimap:float", this.onFloat);
             document.removeEventListener("visibilitychange", this.onVisibility);
             window.removeEventListener("pagehide", this.onHide);
+            window.removeEventListener("pageshow", this.onShow);
+            API.usage(this.notebookId, "left");
             if (this.onResize) window.removeEventListener("resize", this.onResize);
             if (this.inspector) this.inspector.destroy();
             if (this.follow) this.follow.destroy();
@@ -800,6 +806,9 @@ window.ScimapWorkspace = (function () {
         renderLicence() {
             this.clear();
             const lic = this.status.licence;
+            const tell = (event) => window.PlexoraPro?.tell?.(event, "notebook.book.create");
+            // Once a visit: the card is drawn again when a license was added and does not unlock.
+            if (!this.lockTold) { this.lockTold = true; tell("locked"); }
             const card = h("div.sm-card", null,
                 h("div", { style: { display: "flex", alignItems: "center", gap: "12px" } }, window.ScimapIcons.mark(),
                     h("h1", null, "SCIMAP Pro")),
@@ -808,9 +817,11 @@ window.ScimapWorkspace = (function () {
                     : lic.tier === "invalid" ? "The SCIMAP Pro license on this computer could not be verified."
                         : "Analyze runs SCIMAP Pro, a separate product with its own license."),
                 h("div.sm-card-actions", null,
-                    button("Add license", { kind: "primary", icon: "key", onclick: () => this.licenceDialog() }),
-                    button("Start a 30-day trial", { onclick: () => this.startTrial() }),
-                    h("a.sm-btn", { href: lic.purchase_url, target: "_blank", rel: "noopener" }, icon("external"), h("span", null, "Purchase license"))),
+                    button("Add license", { kind: "primary", icon: "key", onclick: () => { tell("lock_clicked"); this.licenceDialog(); } }),
+                    button("Start a 30-day trial", { onclick: () => { tell("lock_clicked"); this.startTrial(); } }),
+                    h("a.sm-btn", { href: lic.purchase_url, target: "_blank", rel: "noopener",
+                        onclick: () => { tell("lock_clicked"); tell("checkout"); } },
+                        icon("external"), h("span", null, "Purchase license"))),
                 h("p.sm-muted", { style: { fontSize: "12px" } }, "Already licensed in SCIMAP Pro on this computer? Plexora finds that license on its own. "
                     + "It can also be added under Settings, Account."));
             this.root.append(this.header("project"), h("div.sm-state-page", null, card));
@@ -1063,7 +1074,13 @@ window.ScimapWorkspace = (function () {
                 }
             }
             this.lastInspected = cellId + "/" + panelId;
+            if (section === "read") this.helpOpened();
             this.openInspector(section);
+        }
+
+        /** The reading help was opened by the person. Its button can open the section too: that is one opening. */
+        helpOpened() {
+            window.PlexoraTelemetry?.useOnce?.("notebook.help.open", null, 500);
         }
 
         // How to read this (C7): the step's first plot in the sidebar, on its
@@ -1084,6 +1101,7 @@ window.ScimapWorkspace = (function () {
                     const open = line.nextElementSibling && line.nextElementSibling.classList.contains("sm-read-inline");
                     if (open) line.nextElementSibling.remove();
                     else {
+                        this.helpOpened();
                         // WP19: "In your result" first, as in the sidebar.
                         const yours = h("div.sm-read-yours");
                         line.after(h("div.sm-read-inline", null, yours, window.ScimapReading.panel(help)));
@@ -1102,6 +1120,7 @@ window.ScimapWorkspace = (function () {
                 if (this.follow) this.follow.pinTo(cellId, first);
                 views.select(cellId, first);
                 this.lastInspected = null;
+                this.helpOpened();
                 this.openInspector("read");
             } else {
                 this.openInspector();
@@ -1689,6 +1708,7 @@ window.ScimapWorkspace = (function () {
                 addTool: (tool, params, after, opts) => this.addTool(tool, params, after, opts),
                 result: (id, runId) => this.result(id, runId),
                 colors: (id, column) => API.colors(this.notebookId, id, column).then((a) => a.colors),
+                helpOpened: () => this.helpOpened(),
                 stability: (id, compute) => API.stability(this.notebookId, id, compute).then((a) => a.stability),
                 // A step's result fetched and drawn again (the neighborhoods table after a stability check).
                 refreshResult: (id) => {
@@ -3482,12 +3502,14 @@ window.ScimapWorkspace = (function () {
                         message),
                     h("div.sm-dialog-foot", null, icon("lock", "sm"),
                         h("span.sm-foot-note", null, "The license stays on this computer, never in notebooks, exports or logs."),
-                        h("a.sm-btn-link", { href: lic.purchase_url, target: "_blank", rel: "noopener" }, "Purchase license ↗")),
+                        h("a.sm-btn-link", { href: lic.purchase_url, target: "_blank", rel: "noopener",
+                            onclick: () => window.PlexoraPro?.tell?.("checkout") }, "Purchase license ↗")),
                 ];
             }, { width: 520 });
         }
 
         startTrial() {
+            window.PlexoraPro?.tell?.("checkout");
             window.open(this.status.licence.trial_url, "_blank", "noopener");
             this.licenceDialog();
         }
@@ -3668,7 +3690,13 @@ window.ScimapWorkspace = (function () {
 if (typeof PlexoraPage !== "undefined") {
     PlexoraPage.register(() => {
         const workspace = window.ScimapWorkspace.boot();
-        return workspace ? () => workspace.destroy() : null;
+        if (!workspace) return null;
+        const working = (open) => { if (window.PlexoraTelemetry) window.PlexoraTelemetry.working(open); };
+        working(true);
+        return () => {
+            working(false);
+            workspace.destroy();
+        };
     });
 } else if (typeof document !== "undefined") {
     document.addEventListener("DOMContentLoaded", () => window.ScimapWorkspace.boot());

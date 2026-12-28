@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { DECISION_FIELDS } from '../src/telemetry/facts';
 import { compileVectors, SUPPORTED_TAGS, type Vectors, VECTORS_FINGERPRINT } from '../src/telemetry/schema';
 
 const vectors = JSON.parse(
@@ -44,7 +45,7 @@ describe('plexora-vectors.json', () => {
   });
 
   it('every field, key and dim carries a mode, and every event a kind and priority', () => {
-    const modes = new Set(['anonymous', 'diagnostics']);
+    const modes = new Set(['anonymous', 'diagnostics', 'standard']);
     for (const spec of Object.values(vectors.client)) expect(modes.has(spec.m!)).toBe(true);
     for (const [type, event] of Object.entries(vectors.events)) {
       expect(['record', 'counter'], type).toContain(event.kind);
@@ -56,6 +57,15 @@ describe('plexora-vectors.json', () => {
         for (const dim of Object.values(key.dims)) expect(modes.has(dim.m!), `${type}.${name}`).toBe(true);
       }
     }
+  });
+
+  it('says what the facts are folded from', () => {
+    // fact_decision has a column for each; one missing here would be stored nowhere.
+    expect([...DECISION_FIELDS].sort()).toEqual(Object.keys(vectors.events['algorithm.decision']!.props!).sort());
+    // One duration band per b0..b8.
+    expect(vectors.run_labels).toHaveLength(vectors.hist_bins);
+    const features = vectors.catalogue.features;
+    for (const id of Object.values(vectors.catalogue.legacy)) expect(features[id], id).toBeDefined();
   });
 
   it('compiles, including every regex', () => {

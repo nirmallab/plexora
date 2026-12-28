@@ -49,7 +49,7 @@ SECTIONS = (
     {"id": "tutorials", "label": "Tutorials", "icon": "fa-compass",
      "blurb": "Whether Plexora offers its guided tutorials, and starting them afresh."},
     {"id": "telemetry", "label": "Usage data", "icon": "fa-chart-simple",
-     "blurb": "What anonymous usage counts are sent, and turning them off."},
+     "blurb": "What Plexora sends about how it is used, and turning it off."},
     {"id": "license", "label": "Account", "icon": "fa-circle-user",
      "blurb": "Who you are signed in as, your plan and your AI credits."},
 )

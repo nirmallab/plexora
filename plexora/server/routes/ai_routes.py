@@ -70,13 +70,15 @@ def _invoke(name, arguments, *, created=False, add=None):
     from plexora import api
     from plexora.agent import registry
     from plexora.agent.policy import Policy
+    from plexora.ai.harness import usage
 
     policy = dataclasses.replace(Policy.from_flags(), principal="viewer")
 
     def notify(project, plugin, kind, body):
         return api.notify_viewers(project, plugin, kind, body)
 
-    answer = registry.invoke(_session(), name, arguments, policy=policy, notify=notify)
+    with usage.from_the_app():
+        answer = registry.invoke(_session(), name, arguments, policy=policy, notify=notify)
     if not answer["ok"]:
         error = answer["error"]
         return jsonify(success=False, error=error.get("message"), problem=error),             STATUS.get(error.get("code"), 500)

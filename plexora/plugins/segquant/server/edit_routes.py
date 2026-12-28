@@ -18,11 +18,12 @@ The work is in `edit.py`; registered by the one import at the end of
 from __future__ import annotations
 
 import math
+import time
 
 from flask import request
 
 from plexora.api import json_response
-from plexora.plugins.segquant.server import edit, jobs, runtime
+from plexora.plugins.segquant.server import edit, jobs, kept, runtime
 from plexora.plugins.segquant.server.routes import _body, _error, _unlicensed, _worker_error, segquant_bp
 
 
@@ -121,7 +122,9 @@ def edit_restore(job_id):
     if _body().get("confirm") is not True:
         return _error("Undo all corrections replaces the files: send confirm: true after the person agreed.")
     try:
-        return json_response(edit.restore_original(job_id))
+        answer = edit.restore_original(job_id)
+        kept.restored(job_id)
+        return json_response(answer)
     except KeyError:
         return _error("No such run.", 404)
     except edit.EditRefused as error:
@@ -138,15 +141,21 @@ def edit_apply(job_id):
         _job(job_id)
     except KeyError:
         return _error("No such run.", 404)
+    began, outcome = time.monotonic(), "failed"
     try:
-        return json_response(edit.apply(job_id, body.get("edits")))
+        answer = edit.apply(job_id, body.get("edits"))
+        outcome = "ok"
+        return json_response(answer)
     except edit.EditRefused as error:
         # SCIMAP Pro's own words (a ValueError from sm.im.editMask), as they are.
+        outcome = "refused"
         return _error(str(error), 422, kind="refused")
     except (KeyError, TypeError) as error:
         return _error(f"The edits could not be read: {error}")
     except runtime.WorkerError as error:
         return _worker_error(error)
+    finally:
+        kept.edited(job_id, outcome, time.monotonic() - began)
 
 
 @segquant_bp.route("/api/jobs/<job_id>/revert", methods=["GET"])
@@ -165,7 +174,10 @@ def revert(job_id):
     if body.get("confirm") is not True:
         return _error("Revert deletes files: send confirm: true, after the person confirmed the list.")
     try:
-        return json_response(edit.revert(job_id))
+        project = _job(job_id).get("project")
+        answer = edit.revert(job_id)
+        kept.reverted(job_id, project)
+        return json_response(answer)
     except KeyError:
         return _error("No such run.", 404)
     except edit.EditRefused as error:

@@ -625,6 +625,10 @@
                     throw error;
                 }
                 this.customized = true;
+                if (operations.some((op) => op.op === "add_keyframe"
+                        || (op.op === "add_track" && op.track?.keyframes?.length))) {
+                    global.PlexoraTelemetry?.use("video.keyframe.add");
+                }
                 this.applyEdited(answer);
                 this.history.push({ label, forward: operations, inverse: answer.inverse });
                 return answer;
@@ -796,6 +800,9 @@
                     this.bar.setHint("Export stopped. Nothing was saved.");
                     return null;
                 }
+                global.PlexoraTelemetry?.friction("video.file.export", "error_shown");
+                global.PlexoraErrors?.report(error, { component: "plugin", action: "export",
+                                                      plugin: "video_studio" });
                 const message = error?.name === "ReadinessTimeout"
                     ? `Stopped: ${error.message}. Nothing unfinished was written into the video.`
                     : `Export failed: ${error.message}`;

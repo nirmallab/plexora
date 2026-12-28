@@ -1,0 +1,133 @@
+/* The Research contribution section of the project edit page
+   (views/contribution.js). Loaded only where the section is. */
+
+#contribution [hidden] {
+    display: none;
+}
+
+#contribution .import-field {
+    margin-bottom: var(--space-3);
+}
+
+#contribution .import-alert {
+    margin: var(--space-3) 0 0;
+}
+
+.contribution-preview {
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    margin-top: var(--space-3);
+    padding: var(--space-3);
+}
+
+.contribution-counts {
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.contribution-thumbs {
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    margin-top: var(--space-3);
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.contribution-thumbs figure {
+    margin: 0;
+}
+
+.contribution-thumbs img {
+    aspect-ratio: 1;
+    border-radius: var(--radius-sm);
+    display: block;
+    width: 100%;
+}
+
+.contribution-thumbs figcaption {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.contribution-preview details {
+    color: var(--text-secondary);
+    font-size: 12px;
+    margin-top: var(--space-3);
+}
+
+.contribution-preview summary {
+    cursor: pointer;
+}
+
+.contribution-list {
+    margin: var(--space-2) 0 0;
+    max-height: 200px;
+    overflow: auto;
+}
+
+.contribution-list table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.contribution-list td {
+    border-top: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    padding: 4px var(--space-2) 4px 0;
+}
+
+.contribution-list tr:first-child td {
+    border-top: 0;
+}
+
+.contribution-list td:last-child {
+    padding-right: 0;
+    text-align: right;
+}
+
+.contribution-actions {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+}
+
+.contribution-actions a.browse-button {
+    text-decoration: none;
+}
+
+.contribution-actions .config-check {
+    flex: 1 1 auto;
+}
+
+.contribution-sent {
+    list-style: none;
+    margin: var(--space-3) 0 0;
+    padding: 0;
+}
+
+.contribution-sent li {
+    align-items: center;
+    border-top: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    display: flex;
+    font-size: 12px;
+    gap: var(--space-3);
+    justify-content: space-between;
+    padding: var(--space-2) 0;
+}
+
+#contribution .browse-button:disabled {
+    cursor: default;
+    opacity: 0.5;
+}

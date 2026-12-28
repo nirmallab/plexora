@@ -38,7 +38,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261222_scroll_plugins"
+VERSION = "20261226_telemetry"
 
 
 def _blueprint():

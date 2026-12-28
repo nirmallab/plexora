@@ -71,6 +71,18 @@ class Job:
         self._eta = None
         # The runner thread's id while the job is inside `interruptible`.
         self._interrupt_tid = None
+        # Called once with the job when it has ended, however it did (usage.py counts runs with it).
+        self.ended = None
+
+    def finish(self):
+        """The job has ended: say so once, then let whoever waits go on."""
+        ended, self.ended = self.ended, None
+        if ended is not None:
+            try:
+                ended(self)
+            except Exception:  # noqa: BLE001 -- counting a run never changes it
+                _log.debug("the end of a job was not told", exc_info=True)
+        self.done.set()
 
     def say(self, stage):
         """A stage boundary: record what is happening, and stop here if asked."""
@@ -431,7 +443,7 @@ def cancel(job_id) -> bool:
             _queue.remove(job)
             job.status = "cancelled"
             job.finished_at = time.time()
-            job.done.set()
+            job.finish()
         elif job.status == "running" and job._interrupt_tid is not None:
             # Inside `interruptible`: stop now, not at the next stage.
             _raise_in(job._interrupt_tid, Cancelled)
@@ -455,7 +467,7 @@ def _loop():
             if job.cancel_requested:
                 job.status = "cancelled"
                 job.finished_at = time.time()
-                job.done.set()
+                job.finish()
                 continue
             _current[0] = job
             job.status = "running"
@@ -488,7 +500,7 @@ def _loop():
             job.finished_at = time.time()
             with _cond:
                 _current[0] = None
-            job.done.set()
+            job.finish()
 
 
 def _plain(exc):

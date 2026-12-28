@@ -135,6 +135,7 @@ class RoiStore {
         this._suspended = true;
         try {
             if (!result.ok || !result.data.success) {
+                window.PlexoraErrors?.report(new Error("roi load"), { component: "roi", action: "load" });
                 this.setStatus("failed", result.data.error || "could not load annotations");
                 return false;
             }
@@ -262,10 +263,8 @@ class RoiStore {
         if (!this.editable) return false;
         // What kind of edit, never which region or what it says (optional
         // telemetry). One count per user action, not per op.
-        const kind = { "roi.create": "roi.create", "roi.bulk_create": "roi.create",
-                       "roi.delete": "roi.delete", "roi.bulk_delete": "roi.delete" }[entry.redo[0]?.op]
-            || "roi.edit";
-        window.PlexoraTelemetry?.feature(kind, "roi");
+        const counted = RoiStore.featureOf(entry.redo);
+        if (counted) window.PlexoraTelemetry?.use(counted.feature, counted.how);
         for (const op of entry.redo) this.applyLocal(op);
         this.undoStack.push(entry);
         this.redoStack.length = 0;
@@ -298,6 +297,27 @@ class RoiStore {
         }
     }
 
+    /** What telemetry calls one edit: `{feature, how}`, or null for one that
+     *  is not a region's (a category made or renamed, everything shown or
+     *  hidden). `how` is the tool that drew a new region. */
+    static featureOf(ops) {
+        const regions = ops.filter((op) => op.op.startsWith("roi."));
+        const created = regions.find((op) => op.op === "roi.create" || op.op === "roi.bulk_create");
+        if (created) {
+            const method = (created.feature || created.features?.[0])?.flags?.method;
+            const how = { sam: "magic", magic: "magic", freehand: "brush", polygon: "polygon",
+                          rectangle: "rectangle", ellipse: "ellipse" }[method];
+            return { feature: "roi.region.create", how };
+        }
+        if (regions.some((op) => op.op === "roi.delete" || op.op === "roi.bulk_delete")
+            || ops.some((op) => op.op === "category.delete" && op.orphans === "delete")) {
+            return { feature: "roi.region.delete" };
+        }
+        const shownOnly = (op) => op.op === "roi.update_properties"
+            && Object.keys(op.changes || {}).every((key) => key === "visible");
+        return regions.some((op) => !shownOnly(op)) ? { feature: "roi.region.edit" } : null;
+    }
+
     static announce(name, detail) {
         if (typeof window === "undefined" || typeof window.dispatchEvent !== "function"
                 || typeof CustomEvent !== "function") return;
@@ -321,6 +341,7 @@ class RoiStore {
         const entry = this.undoStack.pop();
         if (!entry || !this.editable) return false;
         for (const op of entry.undo) this.applyLocal(op);
+        this.countHistory(entry, "undo");
         this.redoStack.push(entry);
         this.enqueue(entry.undo);
         this.changed();
@@ -331,10 +352,16 @@ class RoiStore {
         const entry = this.redoStack.pop();
         if (!entry || !this.editable) return false;
         for (const op of entry.redo) this.applyLocal(op);
+        this.countHistory(entry, "redo");
         this.undoStack.push(entry);
         this.enqueue(entry.redo);
         this.changed();
         return true;
+    }
+
+    countHistory(entry, kind) {
+        const name = entry.feature || RoiStore.featureOf(entry.redo)?.feature;
+        if (name) window.PlexoraTelemetry?.friction(name, kind);
     }
 
     /**
@@ -692,6 +719,7 @@ class RoiStore {
         this.queue.splice(0, batch.length);
         this.refused.push(...batch);
         task?.fail("ROI save failed");
+        window.PlexoraErrors?.report(new Error("roi save"), { component: "roi", action: "save" });
         this.setStatus("failed", result.data.error || "the server rejected this change");
         if (this.queue.length) this.scheduleFlush();
     }

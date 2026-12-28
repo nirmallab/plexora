@@ -41,12 +41,27 @@
         return fetch(plexoraUrl(path)).then(readJson);
     }
 
+    //: The writes that change a setting. The rest check, act (send, reset,
+    //: clear a cache) or belong to the licence, which is counted on its own.
+    const SETTING_WRITES = new Set([
+        "settings/advanced", "settings/segquant", "settings/pyramids", "settings/data",
+        "settings/nodes", "settings/webdata", "settings/webdata/options",
+        "telemetry/mode", "telemetry/switches", "telemetry/pause",
+    ]);
+
+    /** The answer, with the setting it changed counted: never which one. */
+    function counted(answer) {
+        if (answer && answer.ok && !answer.error) window.PlexoraTelemetry?.use?.("app.settings.change");
+        return answer;
+    }
+
     function postJson(path, body) {
-        return fetch(plexoraUrl(path), {
+        const answer = fetch(plexoraUrl(path), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body || {}),
         }).then(readJson);
+        return SETTING_WRITES.has(String(path).replace(/^\//, "")) ? answer.then(counted) : answer;
     }
 
     /**
@@ -1307,6 +1322,7 @@
             this.fail(answer.error || "That did not work.", where);
             return null;
         }
+        counted(answer);
         this.render(answer);
         return answer;
     };
@@ -1591,6 +1607,7 @@
         return fetch(plexoraUrl("/settings/nodes/" + encodeURIComponent(name)),
                      { method: "DELETE" })
             .then(readJson)
+            .then(counted)
             .then(() => this.refresh());
     };
 
@@ -2093,7 +2110,7 @@
             method: "DELETE",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ prefix }),
-        }).then(readJson).then((result) => this.renderOptions(result.options || []));
+        }).then(readJson).then(counted).then((result) => this.renderOptions(result.options || []));
     };
 
     /** No dedicated error slot for a failed read of the whole panel -- reuse
@@ -3072,7 +3089,17 @@
         env: "PLEXORA_TELEMETRY is set in Plexora's environment, and it decides.",
         server: "The telemetry service has paused this version; nothing is sent.",
         testing: "This server is running under a test harness; nothing is sent.",
+        policy: "This machine's administrator sets this.",
+        organization: "Your organisation limits this.",
+        account: "Your BioCognia account limits this. Change it at account.biocognia.com.",
     };
+    //: Rules that cap the level rather than set it: anything below still works.
+    const TELEMETRY_CAPS = ["policy", "organization", "account", "ceiling"];
+    const TELEMETRY_LEVELS = ["off", "anonymous", "diagnostics", "standard"];
+
+    function untilText(seconds) {
+        return `Until ${new Date(seconds * 1000).toLocaleDateString()}`;
+    }
 
     TelemetrySection.prototype.start = function () {
         for (const radio of document.querySelectorAll('input[name="settings_telemetry"]')) {
@@ -3081,6 +3108,26 @@
                 this.draw(await postJson("telemetry/mode", { mode: radio.value }));
             });
         }
+        for (const name of ["feedback", "markers"]) {
+            const box = el(`settings_telemetry_${name}`);
+            box?.addEventListener("change", async () => {
+                this.draw(await postJson("telemetry/switches", { [name]: box.checked }));
+            });
+        }
+        el("settings_telemetry_pause")?.addEventListener("change", async (event) => {
+            const value = event.target.value;
+            const days = value === "" ? 0 : value === "on" ? null : Number(value);
+            this.draw(await postJson("telemetry/pause", { days }));
+        });
+        el("settings_telemetry_markers_show")?.addEventListener("click", async () => {
+            const body = el("settings_telemetry_markers_body");
+            if (!body) return;
+            if (body.hidden) {
+                const names = (await getJson("telemetry/markers")).names || [];
+                body.textContent = names.length ? names.map((n) => n.name).join("\n") : "None waiting.";
+            }
+            body.hidden = !body.hidden;
+        });
         el("settings_telemetry_reset")?.addEventListener("click", async () => {
             this.draw(await postJson("telemetry/reset", {}));
         });
@@ -3114,19 +3161,47 @@
 
     TelemetrySection.prototype.draw = function (status, outcome) {
         if (!status || status.mode === undefined) return;
-        const overridden = status.source in TELEMETRY_OVERRIDES
-            || (status.source === "ceiling" && status.ceiling);
+        const capped = TELEMETRY_CAPS.includes(status.source);
+        const overridden = !capped && status.source in TELEMETRY_OVERRIDES;
+        const paused = status.source === "paused";
+        const picked = paused ? status.chosen || "standard"
+            // The default, waiting for its notice: this page is one.
+            : status.source === "notice" ? "anonymous" : status.mode;
         for (const radio of document.querySelectorAll('input[name="settings_telemetry"]')) {
-            radio.checked = radio.value === status.mode;
-            radio.disabled = Boolean(overridden);
+            radio.checked = radio.value === picked;
+            radio.disabled = overridden || (capped
+                && TELEMETRY_LEVELS.indexOf(radio.value) > TELEMETRY_LEVELS.indexOf(status.mode));
         }
+        const legacy = el("settings_telemetry_legacy");
+        if (legacy) legacy.hidden = status.chosen !== "diagnostics" && status.mode !== "diagnostics";
         const override = el("settings_telemetry_override");
         if (override) {
-            override.hidden = !overridden;
-            text(override, status.source === "ceiling"
-                ? `The telemetry service caps this version at ${status.ceiling}.`
-                : TELEMETRY_OVERRIDES[status.source] || "");
+            const words = status.source === "ceiling"
+                ? `The telemetry service caps this version at ${status.mode}.`
+                : TELEMETRY_OVERRIDES[status.source] || "";
+            override.hidden = !words;
+            text(override, words);
         }
+        const pause = el("settings_telemetry_pause");
+        if (pause) {
+            const left = status.paused_until ? (status.paused_until * 1000 - Date.now()) / 86400000 : 0;
+            pause.value = !paused ? "" : left > 366 ? "on" : left > 7 ? "30" : "7";
+            pause.disabled = overridden || (status.mode === "off" && !paused);
+            if (pause.options) pause.options[1].textContent = paused && left <= 7 ? untilText(status.paused_until) : "7 days";
+            if (pause.options) pause.options[2].textContent = paused && left > 7 && left <= 366 ? untilText(status.paused_until) : "30 days";
+        }
+        for (const name of ["feedback", "markers"]) {
+            const box = el(`settings_telemetry_${name}`);
+            if (!box) continue;
+            const locked = Boolean(status[`${name}_locked`]);
+            box.checked = Boolean(status[name]) && !locked;
+            box.disabled = locked || status.mode !== "standard";
+        }
+        el("settings_telemetry_streams")?.classList.toggle("is-idle", status.mode !== "standard");
+        const link = status.link || {};
+        text(el("settings_telemetry_link"), status.mode !== "standard" ? "Not linked to an account."
+            : link.linked ? "Linked to your BioCognia account."
+                : link.licensed ? "Will be linked to your BioCognia account." : "No licence here, so not linked to an account.");
         text(el("settings_telemetry_id"), status.install_id || "None yet");
         const meta = el("settings_telemetry_meta");
         const bits = [];
@@ -3208,6 +3283,7 @@
         // sends these to the browser instead.
         ["settings_license_pricing", "settings_license_trial", "settings_account_manage"].forEach((id) => {
             el(id)?.addEventListener("click", (event) => {
+                if (id !== "settings_account_manage") window.PlexoraPro?.tell?.("checkout");
                 if (!window.PlexoraDesktop) return;
                 event.preventDefault();
                 window.PlexoraDesktop.openUrl(event.currentTarget.href).catch(() => {});

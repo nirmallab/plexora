@@ -2,35 +2,35 @@
  * Retention: purging batches and rollups, sweeping archives, reconciling R2.
  *
  * The ordering guarantee lives here: purge_batches deletes a day only when its
- * archive is verified and its fold is done. The single exception is R2 at
+ * archive is verified, its facts and fold are done and it is not waiting to be
+ * folded again. The single exception is R2 at
  * HARD, where a day past BATCH_RETENTION_HARD_DAYS without an archive is
  * purged anyway, and a `failed` maintenance_log row says so, so it is never
  * silent. Every delete is bounded (PURGE_SLICE_ROWS / SWEEP_PAGE_KEYS) and
  * the step stays `running` until a slice finds nothing left.
  */
 import { addDays, knob } from '../env';
-import { type ArchiveRow, dailyKey, type Part, r2Bytes } from './archive';
+import { type ArchiveRow, dailyKey, MONTHLY_TABLES, type Part, r2Bytes } from './archive';
 import type { StepContext, StepOutcome } from './cron';
+import { IDENTITY_NULLS } from './erase';
+import { FACT_TABLES } from './facts';
+
+type Kept = { table: string; pk: string[]; keep: Parameters<typeof knob>[1] };
 
 /** Tables with a day-first primary key, the column list of that key, and their retention knob. */
-const DAY_TABLES: { table: string; pk: string[]; keep: Parameters<typeof knob>[1] }[] = [
-  { table: 'error_daily', pk: ['day', 'version', 'fp'], keep: 'ERROR_DAILY_RETENTION_DAYS' },
-  { table: 'daily_usage', pk: ['day', 'version', 'launch_mode', 'deployment', 'os'], keep: 'ROLLUP_RETENTION_DAYS' },
-  { table: 'version_usage', pk: ['day', 'version'], keep: 'ROLLUP_RETENTION_DAYS' },
-  { table: 'plugin_usage', pk: ['day', 'version', 'plugin'], keep: 'ROLLUP_RETENTION_DAYS' },
-  { table: 'feature_usage', pk: ['day', 'version', 'plugin', 'feature'], keep: 'ROLLUP_RETENTION_DAYS' },
-  { table: 'function_usage', pk: ['day', 'version', 'source', 'fn'], keep: 'ROLLUP_RETENTION_DAYS' },
-  { table: 'capability_usage', pk: ['day', 'version', 'capability', 'owner'], keep: 'ROLLUP_RETENTION_DAYS' },
-  { table: 'capability_transitions', pk: ['day', 'version', 'from_cap', 'to_cap'], keep: 'ROLLUP_RETENTION_DAYS' },
-  {
-    table: 'modality_usage',
-    pk: ['day', 'version', 'modality', 'image_kind', 'run_format', 'table_kind'],
-    keep: 'ROLLUP_RETENTION_DAYS',
-  },
-  { table: 'data_scale_usage', pk: ['day', 'version', 'dim', 'band'], keep: 'ROLLUP_RETENTION_DAYS' },
-  { table: 'performance_rollups', pk: ['day', 'version', 'metric', 'dims_key'], keep: 'ROLLUP_RETENTION_DAYS' },
+const DAY_TABLES: Kept[] = [
+  ...MONTHLY_TABLES.map(
+    ({ table, pk }): Kept => ({
+      table,
+      pk,
+      keep: table === 'rollup_error_day' ? 'ERROR_DAILY_RETENTION_DAYS' : 'ROLLUP_RETENTION_DAYS',
+    }),
+  ),
+  ...Object.entries(FACT_TABLES).map(([table, pk]): Kept => ({ table, pk: ['day', ...pk], keep: 'FACT_RETENTION_DAYS' })),
   { table: 'license_summary', pk: ['day', 'version', 'tier'], keep: 'ROLLUP_RETENTION_DAYS' },
   { table: 'daily_installs', pk: ['day', 'install_id'], keep: 'DAILY_INSTALLS_RETENTION_DAYS' },
+  { table: 'ingest_refusals', pk: ['day', 'version'], keep: 'ROLLUP_RETENTION_DAYS' },
+  { table: 'site_day', pk: ['day', 'site', 'event', 'name'], keep: 'FACT_RETENTION_DAYS' },
   { table: 'budget_daily', pk: ['day'], keep: 'MAINTENANCE_LOG_RETENTION_DAYS' },
   { table: 'maintenance_log', pk: ['day', 'step'], keep: 'MAINTENANCE_LOG_RETENTION_DAYS' },
 ];
@@ -79,17 +79,22 @@ export async function purgeBatchesSlice(ctx: StepContext): Promise<StepOutcome> 
   )?.day;
   // Point lookups only; bounded so a long run of blocked days cannot eat the tick.
   for (let checked = 0; candidate && candidate < cutoff && checked < 20 && budget > 0; checked += 1) {
-    const [archive, fold] = await ctx.meter.batch([
+    const [archive, folds, queued] = await ctx.meter.batch([
       ctx.meter
         .prepare('SELECT verified_at FROM archives WHERE key = ?1 AND deleted_at IS NULL')
         .bind(dailyKey(candidate)),
-      ctx.meter.prepare(`SELECT state FROM maintenance_log WHERE day = ?1 AND step = 'fold'`).bind(candidate),
+      ctx.meter.prepare(`SELECT step, state FROM maintenance_log WHERE day = ?1 AND step IN ('facts', 'fold')`).bind(candidate),
+      ctx.meter.prepare('SELECT 1 AS hit FROM replay_queue WHERE day = ?1').bind(candidate),
     ]);
     const verified = Boolean((archive?.results[0] as { verified_at?: number } | undefined)?.verified_at);
-    const folded = (fold?.results[0] as { state?: string } | undefined)?.state === 'done';
+    const steps = (folds?.results ?? []) as { step: string; state: string }[];
+    // A day folded before the facts existed has no facts row; the queue holds it until it has.
+    const recounting = Boolean(queued?.results.length);
+    const folded = steps.some((row) => row.step === 'fold') && steps.every((row) => row.state === 'done') && !recounting;
 
     let purge = verified && folded;
-    if (!purge && candidate < hardCutoff) {
+    // An archived day brought back to be counted again is only waiting its turn; that is not a fault.
+    if (!purge && !(verified && recounting) && candidate < hardCutoff) {
       r2AtHard ??= (await r2Bytes(ctx)) >= knob(ctx.env, 'R2_HARD_BYTES');
       if (r2AtHard) {
         purge = true;
@@ -125,12 +130,17 @@ export async function purgeRollupsSlice(ctx: StepContext): Promise<StepOutcome> 
       .bind(addDays(ctx.today, -knob(ctx.env, 'REGISTER_QUOTA_RETENTION_DAYS'))),
     ctx.meter
       .prepare(
-        `UPDATE installs SET erased_at = ?1, python = NULL, os = NULL, arch = NULL, launch_mode = NULL,
-           deployment = NULL, scheduler = NULL, install_kind = NULL, mode = NULL, country = NULL,
-           machine_id_hash = NULL, license_id = NULL, license_tier = NULL
+        `UPDATE installs SET erased_at = ?1, ${IDENTITY_NULLS}
          WHERE install_id IN (SELECT install_id FROM installs WHERE erased_at IS NULL AND last_seen < ?2 LIMIT ?3)`,
       )
       .bind(ctx.now, ctx.now - knob(ctx.env, 'INSTALL_INACTIVE_ERASE_DAYS') * 86400, limit),
+    ctx.meter
+      .prepare('DELETE FROM install_milestones WHERE install_id IN (SELECT install_id FROM installs WHERE erased_at = ?1)')
+      .bind(ctx.now),
+    // Needed for as long as the install has a day of facts to be classed.
+    ctx.meter
+      .prepare('DELETE FROM install_traffic WHERE updated_day < ?1')
+      .bind(addDays(ctx.today, -knob(ctx.env, 'FACT_RETENTION_DAYS'))),
   );
   const results = await ctx.meter.batch(statements);
   const more = results.some((result, i) => i < DAY_TABLES.length && (result.meta.changes ?? 0) >= limit);

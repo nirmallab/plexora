@@ -2,6 +2,7 @@
 
 import { CircleCheck, Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { count } from '@/lib/count';
 import { type Download as DownloadInfo, downloads, formatBytes, startDownloadParam } from '@/lib/site';
 
 /** The top of an install page. A download button elsewhere on the site sends
@@ -21,6 +22,7 @@ export function InstallerDownload({ os }: { os: DownloadInfo['os'] }) {
     url.searchParams.delete(startDownloadParam);
     window.history.replaceState(window.history.state, '', url);
     setStarted(true);
+    count('download', d.os.toLowerCase());
     // GitHub serves release assets as attachments: the browser saves the
     // file and this page stays put.
     window.location.assign(d.url);

@@ -522,6 +522,9 @@ export default function HomePage() {
           <a href={pypiUrl} className="hover:text-fd-foreground">
             PyPI
           </a>
+          <Link href="/docs/help/usage-data" className="hover:text-fd-foreground">
+            Usage data
+          </Link>
         </div>
       </footer>
     </div>

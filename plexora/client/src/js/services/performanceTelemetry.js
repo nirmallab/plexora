@@ -55,7 +55,7 @@ window.PlexoraPerf = (function () {
 
     function dims(extra) {
         const out = Object.assign({}, base, extra || {});
-        if (telemetry()?.mode === "diagnostics") out.gpu = gpu;
+        if (["diagnostics", "standard"].includes(telemetry()?.mode)) out.gpu = gpu;
         return out;
     }
 

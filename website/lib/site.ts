@@ -46,6 +46,15 @@ export type Download = {
   guide?: string;
 };
 
+/** Where downloads are counted before the browser goes on to the file (the
+ * BioCognia platform's `/download`), e.g. https://account.biocognia.com. Unset,
+ * the buttons link to the file itself: set it only once that address answers. */
+const countedDownloads = process.env.NEXT_PUBLIC_DOWNLOADS_URL ?? '';
+
+function countedUrl(os: string, file: string): string {
+  return countedDownloads ? `${countedDownloads}/download/plexora/${os.toLowerCase()}?channel=website` : file;
+}
+
 export const downloads: Download[] = [
   {
     key: 'macos_arm64',
@@ -62,7 +71,10 @@ export const downloads: Download[] = [
     guide: '/docs/getting-started/install-windows',
   },
   { key: 'linux_x64_deb', os: 'Linux', label: 'Download .deb', requirement: 'Ubuntu 22.04, Debian 12 or later, 64-bit' },
-].map((d) => ({ ...d, ...releaseInfo.assets[d.key as Download['key']] }) as Download);
+].map((d) => {
+  const file = releaseInfo.assets[d.key as Download['key']];
+  return { ...d, ...file, url: countedUrl(d.os, file.url) } as Download;
+});
 
 /** The query that tells an install page to start its download on arrival. */
 export const startDownloadParam = 'download';

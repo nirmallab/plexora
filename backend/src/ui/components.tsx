@@ -8,6 +8,7 @@
 import type { Child } from 'hono/jsx';
 
 import { addDays } from '../env';
+import { CLASS_LABELS, CLASSES } from '../telemetry/classes';
 import type { Filters } from '../telemetry/queries';
 import { ShareBar } from './charts';
 import { num } from './format';
@@ -169,6 +170,7 @@ function preset(filters: Filters, days: number, keep: Record<string, string>) {
   for (const key of ['version', 'launch_mode', 'deployment'] as const) {
     if (filters[key]) params.set(key, filters[key]!);
   }
+  if (filters.class !== 'customer') params.set('class', filters.class);
   for (const [key, value] of Object.entries(keep)) if (value) params.set(key, value);
   return `?${params.toString()}`;
 }
@@ -179,7 +181,7 @@ function preset(filters: Filters, days: number, keep: Record<string, string>) {
  * than jumping back to today.
  */
 export function FilterForm(props: { filters: Filters; extra?: Child; keep?: Record<string, string>;
-  fields?: ('version' | 'launch_mode' | 'deployment')[] }) {
+  fields?: ('version' | 'launch_mode' | 'deployment')[]; traffic?: boolean }) {
   const f = props.filters;
   const fields = props.fields ?? ['version', 'launch_mode', 'deployment'];
   const span = Math.round((Date.parse(`${f.to}T00:00:00Z`) - Date.parse(`${f.from}T00:00:00Z`)) / 86400000) + 1;
@@ -201,6 +203,14 @@ export function FilterForm(props: { filters: Filters; extra?: Child; keep?: Reco
             <input id={`f-${name}`} name={name} value={f[name] ?? ''} placeholder="any" />
           </div>
         ))}
+        {props.traffic === false ? null : <div class="field">
+          <label for="f-class">Traffic</label>
+          <select id="f-class" name="class">
+            {[...CLASSES, 'all' as const].map((name) => (
+              <option value={name} selected={name === f.class ? true : undefined}>{CLASS_LABELS[name]}</option>
+            ))}
+          </select>
+        </div>}
         {props.extra}
         <div class="go">
           <button type="submit">Apply</button>

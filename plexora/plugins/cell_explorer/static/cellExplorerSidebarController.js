@@ -299,7 +299,7 @@ class CellExplorerSidebarController {
             this.state.descriptors = catalogue.variables || [];
             this.state.canDraw = catalogue.can_draw || this.state.canDraw;
         } catch (error) {
-            console.error("Cell Explorer: could not load", error);
+            window.PlexoraErrors?.report(error, { component: "cell_explorer", action: "fetch" });
             this.state.error = "Could not load this project's metadata.";
         }
         return null;
@@ -454,6 +454,7 @@ class CellExplorerSidebarController {
         this._onEmbeddingAvailable = () => paint();
         window.addEventListener("plexora:embedding-available", this._onEmbeddingAvailable);
         button.addEventListener("click", () => {
+            window.PlexoraTelemetry?.use("explorer.plot.open");
             window.dispatchEvent(new CustomEvent("plexora:embedding-open", { detail: { project } }));
         });
         paint();
@@ -474,7 +475,7 @@ class CellExplorerSidebarController {
     async select(column, { persist = true } = {}) {
         // Counted when a person chose it, not when a saved choice is restored;
         // never which column (optional telemetry).
-        if (persist) window.PlexoraTelemetry?.feature("column.select", "cell_explorer");
+        if (persist) window.PlexoraTelemetry?.use("explorer.column.select");
         const generation = this.state.nextGeneration();
         this.controller?.abort();
         this.controller = new AbortController();
@@ -524,7 +525,7 @@ class CellExplorerSidebarController {
             this.roiBridge?.refreshOpenCard();
         } catch (error) {
             if (error.name === "AbortError" || !this.state.isCurrent(generation)) return;
-            console.error(`Cell Explorer: could not load "${column}"`, error);
+            window.PlexoraErrors?.report(error, { component: "cell_explorer", action: "fetch" });
             this.state.status = "error";
             this.state.error = `Could not load "${column}".`;
         }

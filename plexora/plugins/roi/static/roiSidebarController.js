@@ -860,7 +860,6 @@ class RoiSidebarController {
     // -- import / export -------------------------------------------------
 
     async exportGeoJSON() {
-        window.PlexoraTelemetry?.feature("roi.export", "roi");
         // Straight from local state when there is anything unsaved or the
         // server has refused: the moments a user most needs an export are the
         // ones where asking the server for one would hand back a version
@@ -868,12 +867,15 @@ class RoiSidebarController {
         if (this.store.hasUnsavedWork || this.store.dimensionMismatch
             || this.store.status === "failed") {
             this.store.exportLocal();
+            // Written here; the server's own export counts itself.
+            window.PlexoraTelemetry?.use("roi.set.export");
             this.notify("Exported this session's regions.");
             return;
         }
         const result = await this.api.downloadExport();
         if (!result.ok) {
             this.store.exportLocal();
+            window.PlexoraTelemetry?.friction("roi.set.export", "error_shown");
             this.notify("The server could not build the export; exported locally instead.");
         }
     }
@@ -884,7 +886,6 @@ class RoiSidebarController {
      * the same reading the analysis notebook gives these files).
      */
     async importGeoJSON(file, acceptMismatch = false) {
-        if (!acceptMismatch) window.PlexoraTelemetry?.feature("roi.import", "roi");
         let text;
         try {
             text = await file.text();
@@ -938,6 +939,7 @@ class RoiSidebarController {
             return;
         }
         if (!result.ok || !result.data.success) {
+            window.PlexoraTelemetry?.friction("roi.set.import", "error_shown");
             this.notify(result.data?.error || "That file could not be imported.");
             return;
         }
@@ -950,6 +952,7 @@ class RoiSidebarController {
         // Already saved: a QC export brought back in moves QC's calls.
         this.store.announceQc([operation]);
         this.store.undoStack.push({
+            feature: "roi.set.import",
             label: `Import ${result.data.imported} ROIs`,
             redo: [operation],
             undo: [
@@ -1121,7 +1124,6 @@ class RoiSidebarController {
             this.openDestination();
             return;
         }
-        window.PlexoraTelemetry?.feature("roi.save", "roi");
         if (!(await this.inStepForWrite("Save to file"))) return;
 
         const name = this.destinationName();

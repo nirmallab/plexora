@@ -35,10 +35,11 @@ import math
 
 from flask import jsonify, request
 
-from plexora import app
+from plexora import app, telemetry
 from plexora.licensing import guards
 from plexora.server.models.project import Project
 from plexora.server.surface import ENTITLEMENT
+from plexora.server.surface import kept as surface_kept
 from plexora.server.surface import levels as surface_levels
 from plexora.server.surface import store as surface_store
 
@@ -180,6 +181,8 @@ def create_surface(datasource):
                                       source=source, render=payload.get("render"))
     except surface_levels.SurfaceRefused as error:
         return _refusal(error)
+    if answer["created"]:
+        surface_kept.made(datasource, spec, answer["layer"])
     return jsonify(answer), 202 if answer["created"] else 200
 
 
@@ -244,6 +247,7 @@ def suggest_threshold(datasource):
         return _refusal(error)
     answer["channel"] = list(project.image.channel_names)[channel]
     answer["units"] = "raw"
+    surface_kept.suggested(datasource, answer["channel"], int(_float(args, "t", 0)), answer)
     return jsonify(answer)
 
 
@@ -631,6 +635,7 @@ def surface_neighbours(datasource, surface_id):
             for row in rows:
                 row["contact_area"] = round(float(areas.get(row["object"], 0.0)), 4)
             contact_note = "contact area: voxel faces the two cells share in the mask"
+    telemetry.run("surface.model.measure", "ok", same=(surface_id, target))
     return jsonify({"object": target, "mode": mode, "within": within,
                     "units": "um" if physical else "voxel", "neighbours": rows,
                     "contact": contact_note,
@@ -676,7 +681,9 @@ def import_surface(datasource):
         answer = surface_store.create_imported(project, surface, label=label, units=units,
                                                file_name=name, given=given)
     except importers.ImportRefused as refused:
+        telemetry.run("surface.model.create", "refused")
         return jsonify(error=str(refused)), 400
+    telemetry.run("surface.model.create", "ok", same=answer["layer"])
     return jsonify(answer), 201
 
 

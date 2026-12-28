@@ -149,7 +149,7 @@ export async function exportDaySlice(ctx: StepContext): Promise<StepOutcome> {
     const rows = await ctx.meter.all<{ install_id: string; id: string; events_gz: string }>(
       ctx.meter
         .prepare(
-          `SELECT install_id, id, events_gz FROM batches WHERE day = ?1 AND (install_id, id) > (?2, ?3)
+          `SELECT install_id, id, events_gz FROM batches WHERE day = ?1 AND events_gz <> '' AND (install_id, id) > (?2, ?3)
            ORDER BY install_id, id LIMIT ?4`,
         )
         .bind(day, last.install, last.id, pageRows),
@@ -244,20 +244,20 @@ export async function verifyArchive(ctx: StepContext, key: string, exportStep: s
 // Monthly archive of the rollup tables
 // ---------------------------------------------------------------------------
 
-/** Rollup tables and their primary keys, for keyset pagination. */
+/**
+ * Rollup tables and their primary keys, for keyset pagination. Only tables that
+ * name no install: a monthly archive outlives the facts, and erasing an install
+ * could not reach into it.
+ */
 export const MONTHLY_TABLES: { table: string; pk: string[] }[] = [
-  { table: 'daily_usage', pk: ['day', 'version', 'launch_mode', 'deployment', 'os'] },
-  { table: 'version_usage', pk: ['day', 'version'] },
-  { table: 'plugin_usage', pk: ['day', 'version', 'plugin'] },
-  { table: 'feature_usage', pk: ['day', 'version', 'plugin', 'feature'] },
-  { table: 'function_usage', pk: ['day', 'version', 'source', 'fn'] },
-  { table: 'capability_usage', pk: ['day', 'version', 'capability', 'owner'] },
-  { table: 'capability_transitions', pk: ['day', 'version', 'from_cap', 'to_cap'] },
-  { table: 'modality_usage', pk: ['day', 'version', 'modality', 'image_kind', 'run_format', 'table_kind'] },
-  { table: 'data_scale_usage', pk: ['day', 'version', 'dim', 'band'] },
-  { table: 'performance_rollups', pk: ['day', 'version', 'metric', 'dims_key'] },
-  { table: 'error_daily', pk: ['day', 'version', 'fp'] },
-  { table: 'daily_installs', pk: ['day', 'install_id'] },
+  { table: 'rollup_tool_day', pk: ['day', 'version', 'class', 'plugin'] },
+  { table: 'rollup_function_day', pk: ['day', 'version', 'class', 'source', 'fn'] },
+  { table: 'rollup_capability_day', pk: ['day', 'version', 'class', 'capability', 'owner'] },
+  { table: 'rollup_transition_day', pk: ['day', 'version', 'class', 'from_cap', 'to_cap'] },
+  { table: 'rollup_modality_day', pk: ['day', 'version', 'class', 'modality', 'image_kind', 'run_format', 'table_kind'] },
+  { table: 'rollup_scale_day', pk: ['day', 'version', 'class', 'dim', 'band'] },
+  { table: 'rollup_perf_day', pk: ['day', 'version', 'class', 'metric', 'dims_key'] },
+  { table: 'rollup_error_day', pk: ['day', 'version', 'class', 'fp'] },
 ];
 
 interface MonthlyCursor {

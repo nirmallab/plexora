@@ -21,7 +21,7 @@ import json
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
-from plexora import api
+from plexora import api, telemetry
 from plexora.plugins.video_studio.server import (
     encode_jobs, facts as facts_mod, manifest, presets, repository, schema)
 from plexora.plugins.video_studio.server.repository import ConflictError, UnknownVideo
@@ -378,5 +378,7 @@ def record_client_export(video_id):
         repository.record_export(video_id, export_id,
                                  status="done" if record["output"]["complete"] else "failed",
                                  output=output, manifest=record, size=body.get("bytes"))
+        telemetry.run("video.file.export", "ok" if body.get("complete", True) else "failed",
+                      float((draft or {}).get("render_s") or 0.0))
         return api.json_response({"success": True, "export_id": export_id, "manifest": record})
     return _guard(run)

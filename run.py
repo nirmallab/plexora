@@ -43,7 +43,7 @@ if __name__ == "__main__":
 
     from plexora import cli
 
-    cli.start_telemetry(app, "other")
+    cli.start_telemetry(app, "terminal")
     print(f"Serving on {host}:{port} or http://localhost:{port}")
     serve(
         app,

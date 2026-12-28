@@ -5,9 +5,10 @@
   "deployment": "hpc",
   "install_id": "00000000000000000000000000000000",
   "install_kind": "editable",
+  "internal": true,
   "launch_mode": "desktop",
   "license_tier": "pro",
-  "mode": "diagnostics",
+  "mode": "standard",
   "os": "windows",
   "plexora_version": "0.0.25",
   "plugins": [
@@ -17,6 +18,7 @@
    }
   ],
   "python": "3.11",
+  "run_class": "automation",
   "runtime": "web",
   "scheduler": "pbs",
   "session_id": "11111111111111111111111111111111"
@@ -26,6 +28,7 @@
    "props": {
     "container": true,
     "cpus": "1",
+    "crashed": true,
     "detected": "proxy",
     "duration": "1-5m",
     "ended": "unknown",
@@ -35,8 +38,11 @@
      "node": 3,
      "server": 3
     },
+    "gpu": "amd",
+    "gpu_memory_gb": "1",
     "gpu_present": true,
     "memory_gb": "1",
+    "peak_memory_gb": "1",
     "plugins_installed": [
      "gating"
     ],
@@ -62,11 +68,13 @@
     "channels": 3,
     "channels_band": "1",
     "distributed": true,
+    "format": "tiff",
     "hd_bins": "1",
     "hd_genes": "1",
     "height": "1",
     "image_kind": "brightfield",
     "image_type": "fluorescence",
+    "is_3d": true,
     "layers": {
      "image": 3,
      "labels": 3,
@@ -78,16 +86,22 @@
     "metadata": "1",
     "modality": "he",
     "node_backed": true,
+    "pixel_size": "<0.25",
     "pixels": "1",
+    "platform": "visium",
     "points": "1",
     "rows": "1",
+    "sample_data": true,
+    "samples": "1",
     "segmentation": "mask",
     "segmentation_status": "pending",
     "table_kind": "parquet",
     "tile": "512",
+    "time_points": "1",
     "transcripts_genes": "1",
     "transcripts_points": "1",
-    "width": "1"
+    "width": "1",
+    "z_planes": "1"
    },
    "type": "dataset.opened",
    "window": "2026-09-27T14"
@@ -108,9 +122,12 @@
   },
   {
    "props": {
+    "failure": "corrupt",
+    "format": "tiff",
     "kind": "visium",
     "layers": 3,
     "outcome": "name_taken",
+    "platform": "visium",
     "register_ms": "16-50",
     "replaced": true
    },
@@ -125,6 +142,121 @@
     "scheduler": "pbs"
    },
    "type": "remote.connect",
+   "window": "2026-09-27T14"
+  },
+  {
+   "props": {
+    "cells": "1",
+    "device": "cuda",
+    "driver": "agent",
+    "duration": "0.1-0.5s",
+    "feature": "data.import.inspect",
+    "format": "tiff",
+    "fp": "0123456789abcdef",
+    "markers": "1",
+    "out_of_memory": true,
+    "outcome": "failed",
+    "params_changed": "1",
+    "pixels": "1",
+    "repeat": true,
+    "rerun": true,
+    "samples": "1",
+    "tool": "tl.cluster"
+   },
+   "type": "feature.run",
+   "window": "2026-09-27T14"
+  },
+  {
+   "props": {
+    "milestone": "first_licensed_launch"
+   },
+   "type": "app.milestone",
+   "window": "2026-09-27T14"
+  },
+  {
+   "props": {
+    "algo_version": "1.2.0",
+    "algorithm": "gating.auto",
+    "bimodality": "weak",
+    "bit_depth": "16",
+    "cells": "1",
+    "channels": "1",
+    "confidence": "medium",
+    "direction": "down",
+    "edits": "1",
+    "fraction_change": "<1",
+    "is_3d": true,
+    "kb_version": "1.2.0",
+    "modality": "he",
+    "model_version": "1.2.0",
+    "outcome": "adjusted",
+    "platform": "visium",
+    "rank": "2",
+    "reason": "dismissed",
+    "saturated": true,
+    "seconds": "5-30s",
+    "shift": "<1",
+    "signal": "1.5-3",
+    "stain": "warn",
+    "subject": "m:cd3",
+    "tier": "small"
+   },
+   "type": "algorithm.decision",
+   "window": "2026-09-27T14"
+  },
+  {
+   "rows": [
+    {
+     "d": {
+      "driver": "agent",
+      "feature": "app.licence.activate",
+      "how": "rectangle"
+     },
+     "k": "n",
+     "n": 12
+    }
+   ],
+   "type": "feature.use",
+   "window": "2026-09-27T14"
+  },
+  {
+   "rows": [
+    {
+     "d": {
+      "flow": "gating_session",
+      "from": "inspect",
+      "to": "inspect"
+     },
+     "k": "n",
+     "n": 12
+    }
+   ],
+   "type": "feature.flow",
+   "window": "2026-09-27T14"
+  },
+  {
+   "rows": [
+    {
+     "d": {
+      "feature": "app.licence.activate",
+      "kind": "redo"
+     },
+     "k": "n",
+     "n": 12
+    }
+   ],
+   "type": "feature.friction",
+   "window": "2026-09-27T14"
+  },
+  {
+   "rows": [
+    {
+     "d": {},
+     "k": "active_minutes",
+     "n": 12
+    }
+   ],
+   "type": "app.activity",
    "window": "2026-09-27T14"
   },
   {

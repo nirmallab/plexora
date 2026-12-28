@@ -191,7 +191,10 @@ window.PlexoraBrightfieldAdjust = (function () {
             // composite, so a tick costs nothing and nothing is persisted.
             sliders[key] = new PlexoraSlider(element, {
                 decimals: 2, fieldId: field,
-                onInput: (value) => set(key, value),
+                onInput: (value) => {
+                    window.PlexoraTelemetry?.useOnce("view.contrast.set", "manual", 1000);
+                    set(key, value);
+                },
             });
         }
         document.getElementById("image_adjust_reset")?.addEventListener("click", reset);

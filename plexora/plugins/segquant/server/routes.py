@@ -20,7 +20,7 @@ from pathlib import Path
 from flask import Blueprint, Response, request
 
 from plexora.api import json_response
-from plexora.plugins.segquant.server import jobs, outlines, project, runtime, setup
+from plexora.plugins.segquant.server import jobs, kept, outlines, project, runtime, setup
 
 _log = logging.getLogger(__name__)
 
@@ -999,6 +999,7 @@ def job_use(job_id):
         record = attach.use(info, jobs.root() / job_id)
     except (KeyError, ValueError) as error:
         return _error(str(error), 422)
+    kept.used(job_id, info.get("project"))
     return json_response({"ok": True, **record})
 
 

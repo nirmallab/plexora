@@ -16,7 +16,11 @@ the answer is 409 it starts the setup and shows the progress.
 
 from __future__ import annotations
 
+import time
+
 from flask import Blueprint, jsonify, request
+
+from plexora import telemetry
 
 segment_bp = Blueprint("segment_v1", __name__)
 
@@ -90,16 +94,20 @@ def segment():
         return _error("not_ready", "Magic select is not set up yet.", 409, **current.to_dict())
     if not sam.QUEUE.acquire(blocking=False):
         return _error("busy", "Still outlining the last click.", 429, retry_after_ms=400)
+    began, outcome = time.monotonic(), "failed"
     try:
         result = segmenter.segment(
             _session(), str(project), view=body.get("view"), points=body.get("points"),
             channels=body.get("channels"), box=body.get("box"), token=body.get("token"),
             options=body.get("options") if isinstance(body.get("options"), dict) else None,
             image_view=body.get("image_view") or None)
+        outcome = "ok"
     except segmenter.SegmentError as exc:
+        outcome = "refused"
         status_code = {"invalid_input": 400, "unsupported_modality": 409}.get(exc.code, 400)
         return _error(exc.code, str(exc), status_code, **exc.detail)
     except AgentError as exc:
+        outcome = "refused"
         status_code = {"unknown_project": 404, "invalid_input": 400}.get(exc.code, 409)
         return _error(exc.code, str(exc), status_code)
     except (sam_backend.SamRuntimeMissing, sam_weights.SamWeightsMissing):
@@ -113,4 +121,5 @@ def segment():
         return _error("inference_failed", f"Magic select failed: {exc}", 500)
     finally:
         sam.QUEUE.release()
+        telemetry.run("roi.magic.run", outcome, time.monotonic() - began, driver="ui")
     return jsonify(ok=True, success=True, **result)

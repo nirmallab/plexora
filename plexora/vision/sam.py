@@ -276,6 +276,11 @@ def _install_thread(directory, cancel):
         _DOWNLOAD.running = False
         _DOWNLOAD.error = error
         _DOWNLOAD.finished_at = time.time()
+        seconds = _DOWNLOAD.finished_at - (_DOWNLOAD.started_at or _DOWNLOAD.finished_at)
+    from plexora import telemetry
+
+    telemetry.run("roi.magic.install", "cancelled" if cancel.is_set() else "failed" if error else "ok",
+                  seconds)
     if error is None and not cancel.is_set():
         warm_async()
 

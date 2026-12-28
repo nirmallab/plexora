@@ -198,7 +198,8 @@ def test_on_the_website_python_leaves_the_pages_routes_alone(client, monkeypatch
     assert client.get("/settings/license/account").status_code == 409
     assert client.get("/license/status").status_code == 200, "the status is Python's: it reads the files"
     rules = {rule.endpoint for rule in plexora.app.url_map.iter_rules() if rule.endpoint.startswith("license.")}
-    assert rules - {"license.license_status"} == set(PAGE_ENDPOINTS)
+    # The usage counts are Python's too: the page tells it what it made.
+    assert rules - {"license.license_status", "license.license_usage"} == set(PAGE_ENDPOINTS)
 
 
 def test_the_page_answers_them_in_the_route_table():

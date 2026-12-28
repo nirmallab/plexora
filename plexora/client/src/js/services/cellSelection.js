@@ -228,6 +228,10 @@
             rev += 1;
             announce();
             persist();
+            // A pick, not a clear; a brush dragged across cells is one.
+            if (Object.keys(clean).length) {
+                global.PlexoraTelemetry?.useOnce("explorer.cells.select", undefined, 600);
+            }
             return rev;
         },
 

@@ -28,7 +28,7 @@ describe('the cron tick', () => {
     const steps = (
       await env.TELEMETRY_DB.prepare('SELECT step FROM maintenance_log WHERE day = ? ORDER BY step_order').bind(addDays(tomorrow, -1)).all<{ step: string }>()
     ).results.map((r) => r.step);
-    expect(steps.slice(0, 7)).toEqual(['fold', 'export', 'verify', 'purge_batches', 'purge_rollups', 'archive_sweep', 'finalize']);
+    expect(steps.slice(0, 8)).toEqual(['facts', 'fold', 'export', 'verify', 'purge_batches', 'purge_rollups', 'archive_sweep', 'finalize']);
     expect((await tick(env, at(tomorrow))).enqueued).toBe(false);
     expect((await budgetRow(tomorrow))!.cron_ticks).toBe(2);
   });
@@ -49,7 +49,7 @@ describe('the cron tick', () => {
     const tomorrow = addDays(dayOf(seconds()), 1);
     const result = await tick(env, at(tomorrow, 14));
     expect(result.enqueued).toBe(true);
-    expect(result.step).toBe('fold');
+    expect(result.step).toBe('facts');
   });
 
   it('runs exactly one slice of one step per tick', async () => {
@@ -58,14 +58,13 @@ describe('the cron tick', () => {
     const e = { ...env, FOLD_SLICE_BATCHES: '1' };
     const now = seconds() + DAY;
     const seen: string[] = [];
-    for (let i = 0; i < 6; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
       const result = await tick(e, now);
       seen.push(`${result.step}:${result.outcome}`);
-      if (result.outcome === 'done') break;
+      if (result.step === 'fold' && result.outcome === 'done') break;
     }
-    expect(seen.slice(0, -1).every((s) => s === 'fold:running')).toBe(true);
-    expect(seen.at(-1)).toBe('fold:done');
-    expect(seen.length).toBeGreaterThanOrEqual(3);
+    // One batch a slice, and a last slice that finds nothing more.
+    expect(seen).toEqual([...Array(3).fill('facts:running'), 'facts:done', ...Array(3).fill('fold:running'), 'fold:done']);
     // The export has not started: nothing ran alongside the fold.
     expect(await env.ARCHIVES.head(dailyKey(today))).toBeNull();
   });
@@ -75,6 +74,7 @@ describe('the cron tick', () => {
     await seed(3);
     const e = { ...env, EXPORT_SEGMENT_BYTES: '1', EXPORT_PAGE_ROWS: '1' };
     const now = seconds() + DAY;
+    await tick(e, now); // facts
     await tick(e, now); // fold
     expect(await tick(e, now)).toMatchObject({ step: 'export', outcome: 'running' });
     const cursor = (await env.TELEMETRY_DB.prepare(`SELECT cursor FROM maintenance_log WHERE day = ? AND step = 'export'`).bind(today).first<{ cursor: string }>())!.cursor;
@@ -114,8 +114,9 @@ describe('the cron tick', () => {
     const tomorrow = addDays(dayOf(seconds()), 1);
     await setBudget(tomorrow, 40000 * 0.96);
     expect(await tick(env, at(tomorrow))).toMatchObject({ state: 'critical', step: 'export' });
-    // In reduce the fold runs again.
+    // In reduce the folds run again, facts first.
     await setBudget(tomorrow, 40000 * 0.86);
+    expect(await tick(env, at(tomorrow))).toMatchObject({ state: 'reduce', step: 'facts' });
     expect(await tick(env, at(tomorrow))).toMatchObject({ state: 'reduce', step: 'fold' });
   });
 

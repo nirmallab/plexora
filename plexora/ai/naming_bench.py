@@ -28,21 +28,21 @@ import time
 
 #: (the name as a panel spells it, the marker it is; None: nothing tells).
 CASES = (
-    ("Cycle4_PanCK_AF555", "PanCK"),
+    ("C-11_AF555", "PanCK"),
     ("c2_Ki-67_MIB1", "Ki67"),
-    ("R1_HLA-DR_DyLight650", "HLADR"),
+    ("TAL.1B5_DyLight650", "HLADR"),
     ("L26", "CD20"),                    # clones
     ("C8-144B", "CD8"),
     ("2GV6_Opal570", "CD3"),            # SP7, the bench's first CD3 clone, is Osterix's gene in graph 2026-11-21.2
     ("E1L3N", "PDL1"),
     ("NAT105", "PD1"),
     ("Forkhead-box-P3_Cy5", "FOXP3"),   # Foxp-3 is a listed spelling since graph 2026-11-21.2
-    ("alpha-SMA_A488", "aSMA"),
-    ("Vimentin(D21H3)", "Vimentin"),
+    ("1A4_A488", "aSMA"),
+    ("V9_AF750", "Vimentin"),
     ("aCD68_KP1", "CD68"),
-    ("Granzyme-B_cyc5", "GZMB"),
-    ("Melan-A_A647", "MART1"),
-    ("E-Cad_cyc3", "Ecad"),
+    ("GrB-7_cyc5", "GZMB"),
+    ("A103_A647", "MART1"),
+    ("24E10_cyc3", "Ecad"),
     ("AF_488_bg", "Autofluorescence"),
     ("Channel_7", None),
     ("XQ-445", None),
@@ -51,7 +51,9 @@ CASES = (
 FEATURE = "gating.marker_naming"
 #: naming-2 (2026-11-22): SP7 -> 2GV6 and Foxp-3 -> Forkhead-box-P3, two names
 #: graph 2026-11-21.2 resolves before the model sees them; 19 names again.
-VERSION = "naming-2"
+#: naming-3 (2026-12-26): seven names the shared resolver now reads without a
+#: model (a cycle, a dye or a clone around a known name) became bare clones.
+VERSION = "naming-3"
 
 
 def expected() -> dict:

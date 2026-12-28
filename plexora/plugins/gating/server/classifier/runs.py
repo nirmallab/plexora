@@ -28,6 +28,7 @@ import secrets
 
 import numpy as np
 
+from plexora.plugins.gating.server import kept
 from plexora.plugins.gating.server.classifier import (
     MIN_EXAMPLES, UNCERTAIN_DISAGREEMENT, ClassifierRefused, autopick, features, learner,
     rules, signal, store)
@@ -178,13 +179,14 @@ def _base_record(ds, marker, run_id, fitted, names, info, report, n_given, calls
 
 
 def run(ds, marker, *, progress=None, cancelled=None, pixels=True, auto_pick=False,
-        origin="panel") -> dict:
+        origin="panel", by="user") -> dict:
     """Train on the marker's examples and call every eligible cell; the new
     run's record. `progress(done, total, message)`; `cancelled()` polled.
 
     `auto_pick`: the wand. Positives and negatives are picked across the
     image first (autopick.py), replacing its earlier picks for the marker; the
     examples a person gave are kept, trained on too, and weigh more.
+    `by`: who asked, for the decision ledger (`kept`).
     """
 
     def say(stage, done=None, total=None):
@@ -261,6 +263,7 @@ def run(ds, marker, *, progress=None, cancelled=None, pixels=True, auto_pick=Fal
         store.run_path(ds.name, marker, run_id).unlink(missing_ok=True)
         raise
     store.remove_runs(ds.name, marker, keep=keep)
+    kept.classified(ds.name, marker, run_id, seen=record["origin"] == "panel" and by == "user")
     return record
 
 
@@ -421,10 +424,11 @@ def store_session_result(ds, marker, result, *, cancelled=None) -> dict:
         store.run_path(ds.name, marker, run_id).unlink(missing_ok=True)
         raise
     store.remove_runs(ds.name, marker, keep=keep_ids)
+    kept.classified(ds.name, marker, run_id, seen=False)
     return record
 
 
-def adopt_session(ds, marker) -> dict:
+def adopt_session(ds, marker, *, by="user") -> dict:
     """The session's layer decides the marker from now on (as a panel run
     would): its record becomes the marker's run, the baseline is captured,
     and the eraser goes back to Thresholding. The session slot is kept, so
@@ -438,6 +442,8 @@ def adopt_session(ds, marker) -> dict:
         keep = store.kept_run_ids(entry)
     store.remove_runs(ds.name, marker, keep=keep)
     _experience(ds, marker, "classifier_adopted", record)
+    if by == "user":
+        kept.classifier_adopted(ds.name, marker, record["run_id"])
     return {"adopted": True, "run_id": record["run_id"], "session_id": record.get("session_id"),
             "active": "classifier"}
 
@@ -455,7 +461,7 @@ def _experience(ds, marker, what, record):
                           n_added=compare.get("n_added"), n_removed=compare.get("n_removed"))
 
 
-def drop_session_run(ds, marker) -> dict:
+def drop_session_run(ds, marker, *, by="user") -> dict:
     """Forget the session's layer for one marker. When it was adopted, the
     run that decides the marker is left as it is."""
     with store.editing(ds.name) as document:
@@ -465,6 +471,8 @@ def drop_session_run(ds, marker) -> dict:
         keep = store.kept_run_ids(entry)
     store.remove_runs(ds.name, marker, keep=keep)
     _experience(ds, marker, "classifier_discarded", dropped)
+    if dropped:
+        kept.classifier_dropped(ds.name, marker, by=by)
     return {"discarded": dropped is not None}
 
 
@@ -476,15 +484,15 @@ def discard_session_runs(ds, session_id) -> list:
         session = (entry or {}).get("session_run") or {}
         decided = (entry or {}).get("run") or {}
         if decided.get("session_id") == session_id:
-            revert(ds, marker, discard=True)
+            revert(ds, marker, discard=True, by="agent")
             touched.append(marker)
         elif session.get("session_id") == session_id:
-            drop_session_run(ds, marker)
+            drop_session_run(ds, marker, by="agent")
             touched.append(marker)
     return touched
 
 
-def revert(ds, marker, discard=False) -> dict:
+def revert(ds, marker, discard=False, *, by="user") -> dict:
     """The eraser: the marker back to its baseline, its run gone, its examples
     kept. A session's layer stays drawn unless `discard`. Returns
     {reverted, active, discarded}."""
@@ -509,6 +517,8 @@ def revert(ds, marker, discard=False) -> dict:
         _experience(ds, marker, "classifier_reverted", decided)
     if dropped:
         _experience(ds, marker, "classifier_discarded", dropped)
+    if decided or dropped:
+        kept.classifier_dropped(ds.name, marker, undone=bool(decided), by=by)
     return {"reverted": had, "active": "threshold", "discarded": discarded}
 
 

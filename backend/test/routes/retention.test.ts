@@ -57,7 +57,7 @@ async function archive(day: string, options: { verified?: boolean; bytes?: numbe
 
 async function foldDone(day: string) {
   await db()
-    .prepare(`INSERT INTO maintenance_log (day, step, step_order, state) VALUES (?1, 'fold', 10, 'done')`)
+    .prepare(`INSERT INTO maintenance_log (day, step, step_order, state) VALUES (?1, 'facts', 5, 'done'), (?1, 'fold', 10, 'done')`)
     .bind(day)
     .run();
 }
@@ -80,6 +80,32 @@ describe('purge_batches', () => {
     expect(await count('batches', 'day = ?', verified)).toBe(0);
     expect(await count('batches', 'day = ?', unverified)).toBe(3);
     expect(await count('batches', 'day = ?', recent)).toBe(3);
+  });
+
+  it('keeps the rows of a day that has no finished facts or is waiting to be folded again', async () => {
+    const today = dayOf(seconds());
+    const queued = addDays(today, -41);
+    const unfinished = addDays(today, -42);
+    for (const day of [queued, unfinished]) {
+      await batchRows(day, 2);
+      await foldDone(day);
+      await archive(day);
+    }
+    await db().prepare('INSERT INTO replay_queue VALUES (?1, 0)').bind(queued).run();
+    await db().prepare(`UPDATE maintenance_log SET state = 'running' WHERE day = ?1 AND step = 'facts'`).bind(unfinished).run();
+    await runOnly(env, seconds(), 'purge_batches');
+    expect(await count('batches', 'day IN (?, ?)', queued, unfinished)).toBe(4);
+  });
+
+  it('past the hard window, an archived day waiting to be counted again is kept and is not a fault', async () => {
+    const old = addDays(dayOf(seconds()), -50);
+    await batchRows(old, 2);
+    await foldDone(old);
+    await archive(old);
+    await db().prepare('INSERT INTO replay_queue VALUES (?1, 0)').bind(old).run();
+    await runOnly(env, seconds(), 'purge_batches');
+    expect(await count('batches', 'day = ?', old)).toBe(2);
+    expect(await count('maintenance_log', `day = ? AND state = 'failed'`, old)).toBe(0);
   });
 
   it('past the hard window, unverified days are kept and logged, unless R2 is at HARD', async () => {
@@ -116,17 +142,23 @@ describe('purge_rollups', () => {
     const today = dayOf(seconds());
     const put = (sql: string, ...binds: unknown[]) => db().prepare(sql).bind(...binds).run();
     for (const back of [61, 59]) {
-      await put(`INSERT INTO error_daily VALUES (?1, 'v', 'ffffffff', 1, 1)`, addDays(today, -back));
+      await put(`INSERT INTO rollup_error_day VALUES (?1, 'v', 'customer', 'ffffffff', 1, 1)`, addDays(today, -back));
     }
     for (const back of [366, 364]) {
       await put(
-        `INSERT INTO performance_rollups VALUES (?1, 'v', 'm', '', 1, 1, 0, NULL, NULL, 0,0,0,0,0,0,0,0,0)`,
+        `INSERT INTO rollup_perf_day VALUES (?1, 'v', 'customer', 'm', '', 1, 1, 0, NULL, NULL, 0,0,0,0,0,0,0,0,0)`,
         addDays(today, -back),
       );
     }
     for (const back of [401, 399]) {
       await put(`INSERT INTO daily_installs (day, install_id, sessions, batches, events, errors) VALUES (?1, 'i', 0, 0, 0, 0)`, addDays(today, -back));
     }
+    // Facts are kept 25 months, and an install's class for as long as its last day of them.
+    for (const back of [762, 760]) {
+      await put(`INSERT INTO fact_error_day VALUES (?1, 'i', 'ffffffff', 1)`, addDays(today, -back));
+      await put(`INSERT INTO install_traffic (install_id, updated_day) VALUES (?1, ?2)`, `i${back}`, addDays(today, -back));
+    }
+    await put(`INSERT INTO install_milestones VALUES ('silent', 'first_run', '2024-01-01', 'v'), ('active', 'first_run', '2026-01-01', 'v')`);
     for (const back of [8, 6]) await put(`INSERT INTO register_quota VALUES ('h', ?1, 1)`, addDays(today, -back));
     await put(
       `INSERT INTO installs (install_id, first_seen, last_seen, os, country) VALUES ('silent', 0, ?1, 'mac', 'GB'), ('active', 0, ?2, 'mac', 'GB')`,
@@ -135,10 +167,13 @@ describe('purge_rollups', () => {
     );
 
     expect(await runOnly(env, seconds(), 'purge_rollups')).toMatchObject({ outcome: 'done' });
-    expect(await count('error_daily')).toBe(1);
-    expect(await count('performance_rollups')).toBe(1);
+    expect(await count('rollup_error_day')).toBe(1);
+    expect(await count('rollup_perf_day')).toBe(1);
     expect(await count('daily_installs')).toBe(1);
     expect(await count('register_quota')).toBe(1);
+    expect(await count('fact_error_day')).toBe(1);
+    expect(await count('install_traffic')).toBe(1);
+    expect(await count('install_milestones')).toBe(1);
     const silent = await db().prepare(`SELECT * FROM installs WHERE install_id = 'silent'`).first<Record<string, unknown>>();
     expect(silent).toMatchObject({ os: null, country: null });
     expect(silent!.erased_at).not.toBeNull();

@@ -130,6 +130,7 @@
         this.part("key").addEventListener("keydown", (event) => {
             if (event.key === "Enter") { event.preventDefault(); this.part("activate").click(); }
         });
+        this.part("trial").addEventListener("click", () => window.PlexoraPro?.tell?.("checkout"));
         this.part("check").addEventListener("click", () => this.act(ROUTES.check, {}));
         this.part("remove").addEventListener("click", () => {
             const go = window.confirm("Remove the SCIMAP Pro licence from this computer? "

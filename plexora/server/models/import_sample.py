@@ -543,23 +543,32 @@ def register_sample(proposal, *, name=None, dataset=None, answers=None,
     from time import perf_counter
 
     started = perf_counter()
-    outcome = "error"
+    outcome, failure = "error", "other"
     try:
         result = _register_sample(proposal, name=name, dataset=dataset, answers=answers,
                                   replace=replace, data_dir=data_dir, token=token)
-        outcome = "registered"
+        outcome, failure = "registered", "none"
         return result
     except NameTaken:
-        outcome = "name_taken"
+        outcome, failure = "name_taken", "none"
+        raise
+    except BaseException as error:
+        # Refused with a reason (the files cannot be imported as picked)
+        # against anything unexpected.
+        from plexora.telemetry.dataset import failure_of
+
+        if isinstance(error, (ImportError_, ValueError)):
+            outcome = "declined"
+        failure = failure_of(error)
         raise
     finally:
         _report_import(proposal, outcome, (perf_counter() - started) * 1000.0,
-                       replaced=bool(replace))
+                       replaced=bool(replace), failure=failure)
 
 
-def _report_import(proposal, outcome, ms, *, replaced):
+def _report_import(proposal, outcome, ms, *, replaced, failure="none"):
     try:
-        from plexora.telemetry import schema
+        from plexora.telemetry import dataset, schema
         from plexora.telemetry.client import telemetry
 
         if not telemetry.enabled:
@@ -567,16 +576,41 @@ def _report_import(proposal, outcome, ms, *, replaced):
         formats = [b.get("format") for b in (proposal.bundles or ())
                    if isinstance(b, dict)]
         kind = next((f for f in formats if f in schema.IMPORT_KINDS), None)
+        fmt = dataset.format_of(proposal)
+        reference = next((l for l in proposal.layers if getattr(l, "reference", False)), None)
+        platform = dataset.platform_of(formats, getattr(reference, "modality", None))
         if kind is None:
             roles = {getattr(layer, "role", None) for layer in proposal.layers}
             has_image = any(getattr(layer, "reference", False) for layer in proposal.layers)
             kind = "image" if has_image else ("table" if "table" in roles else "other")
-        telemetry.emit("import.summary", {
+        record = {
             "kind": kind, "outcome": outcome, "replaced": replaced,
             "layers": min(64, sum(1 for l in proposal.layers
                                   if getattr(l, "role", None) == "layer")),
             "register_ms": schema.band_ms(ms),
-        })
+            "failure": failure,
+        }
+        if fmt:
+            record["format"] = fmt
+        if platform:
+            record["platform"] = platform
+        telemetry.emit("import.summary", record)
+        telemetry.run("data.import.register",
+                      {"registered": "ok", "name_taken": "refused",
+                       "declined": "refused"}.get(outcome,
+                                                  "cancelled" if failure == "cancelled" else "failed"),
+                      ms / 1000.0, format=fmt)
+    except Exception:
+        pass
+
+
+def _report_refused(failure):
+    """An import refused before there was a sample to register."""
+    try:
+        from plexora.telemetry.client import telemetry
+
+        telemetry.emit("import.summary", {"kind": "other", "outcome": "declined",
+                                          "failure": failure})
     except Exception:
         pass
 
@@ -965,10 +999,12 @@ def import_sample(paths, *, answers=None, name=None, dataset=None, node=None,
     if not proposal.samples:
         reasons = [entry["reason"] for entry in proposal.unrecognised]
         _raise_if_cohort(proposal)
+        _report_refused("unsupported")
         raise ImportError_(
             reasons[0] if reasons else "Nothing Plexora can read here.")
     sample = proposal.samples[min(index, len(proposal.samples) - 1)]
     if key and sample.key != key:
+        _report_refused("mismatch")
         raise ImportError_(
             "These files have changed since they were looked at. Look again, "
             "then import.")

@@ -460,7 +460,6 @@ class CSVGatingList {
         const gating_download_icon = document.querySelector('#gating_download_icon');
 
         gating_download_icon.addEventListener('click', async () => {
-            window.PlexoraTelemetry?.feature("gates.export", "gating");
             await this.api.downloadGatingCSV(this.gating_channels, this.selections);
             // With more than one version kept, a second file: a marker per
             // row, a column per version (who and when).
@@ -683,9 +682,10 @@ class CSVGatingList {
         };
     }
 
-    async getGatingGMM(name, selection_ids = []) {
+    /** `auto`: the Auto button asked, and puts the gate on the slider. */
+    async getGatingGMM(name, selection_ids = [], { auto = false } = {}) {
         const fullName = this.dataLayer.getFullChannelName(name);
-        let packet = await this.api.getGatingGMM(fullName, selection_ids);
+        let packet = await this.api.getGatingGMM(fullName, selection_ids, { auto });
         this.hasGatingGMM[name] = packet;
         return packet;
     }

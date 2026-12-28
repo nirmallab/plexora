@@ -1,6 +1,6 @@
 {% extends layout|default('base.html', true) %}
 {% block style %}
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/settings.css?v=20261218_product_cards">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/settings.css?v=20261226_telemetry">
 {% endblock %}
 {% block content %}
 <title>Plexora - Settings</title>
@@ -873,30 +873,36 @@
 
                 <h2 class="settings-panel-title">Usage data</h2>
                 <p class="settings-panel-lead">
-                    Plexora can send anonymous usage counts &mdash; which features
-                    are used, how long tiles take to draw, which kinds of errors
-                    occur &mdash; so we know what to improve. It never sends file
-                    names, project names, marker or gene names, cell data,
-                    coordinates, usernames, machine names or anything typed into a
-                    tool. Everything is queued on this machine first, and nothing
-                    in Plexora waits for it or depends on it.
+                    What Plexora may send about how it is used. Images, tables,
+                    coordinates, gene names, and file, project and sample names are
+                    never sent.
                 </p>
 
                 <div class="settings-card">
                     <fieldset class="settings-choice" id="settings_telemetry_choice">
                         <legend class="settings-field-label">What to send</legend>
                         <label class="settings-radio">
-                            <input type="radio" name="settings_telemetry" value="anonymous">
+                            <input type="radio" name="settings_telemetry" value="standard">
                             <span>
-                                <strong>Anonymous usage counts</strong>
-                                <small>Features used, timings as ranges, error kinds.</small>
+                                <strong>Standard</strong>
+                                <small>Tools used, timings, data types and sizes as ranges, and
+                                    errors. With a licence, linked to your BioCognia account.</small>
                             </span>
                         </label>
                         <label class="settings-radio">
+                            <input type="radio" name="settings_telemetry" value="anonymous">
+                            <span>
+                                <strong>Anonymous</strong>
+                                <small>The same counts under a random ID, never linked to an account.</small>
+                            </span>
+                        </label>
+                        {# Shown only to somebody who chose it before Standard
+                           existed (settingsPage.js): still honoured. #}
+                        <label class="settings-radio" id="settings_telemetry_legacy" hidden>
                             <input type="radio" name="settings_telemetry" value="diagnostics">
                             <span>
-                                <strong>Anonymous usage and diagnostics</strong>
-                                <small>Adds GPU family and exact channel counts. Still no content.</small>
+                                <strong>Anonymous with diagnostics</strong>
+                                <small>Adds GPU family and exact channel counts.</small>
                             </span>
                         </label>
                         <label class="settings-radio">
@@ -908,15 +914,44 @@
                         </label>
                     </fieldset>
                     <p class="settings-hint" id="settings_telemetry_override" hidden></p>
-                    <p class="settings-hint">
-                        Also off with <code>plexora telemetry off</code> or
-                        <code>DO_NOT_TRACK=1</code>.
-                    </p>
+                    <div class="settings-telemetry-pause">
+                        <label class="settings-field-label" for="settings_telemetry_pause">Pause</label>
+                        <select class="form-select" id="settings_telemetry_pause">
+                            <option value="">Not paused</option>
+                            <option value="7">7 days</option>
+                            <option value="30">30 days</option>
+                            <option value="on">Until I turn it on</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="settings-card" id="settings_telemetry_streams">
+                    <div class="settings-field-label">With Standard</div>
+                    <label class="settings-node-field settings-remote-check">
+                        <input type="checkbox" id="settings_telemetry_feedback">
+                        <span>Corrections to automatic results</span>
+                    </label>
+                    <div class="settings-meta">
+                        Whether an automatic gate, QC finding, region or cluster name was kept,
+                        changed or rejected, and by how much, as a range.
+                    </div>
+                    <label class="settings-node-field settings-remote-check">
+                        <input type="checkbox" id="settings_telemetry_markers">
+                        <span>Marker names Plexora does not recognise</span>
+                    </label>
+                    <div class="settings-meta">
+                        Protein panel names only, sent without your ID, so they can be reviewed
+                        and added. <button type="button" class="settings-inline-link"
+                                id="settings_telemetry_markers_show">Show names</button>
+                    </div>
+                    <pre class="settings-telemetry-preview" id="settings_telemetry_markers_body"
+                         tabindex="0" hidden></pre>
                 </div>
 
                 <div class="settings-card">
                     <div class="settings-field-label">This installation</div>
                     <div class="settings-path" id="settings_telemetry_id">&mdash;</div>
+                    <div class="settings-meta" id="settings_telemetry_link"></div>
                     <div class="settings-meta" id="settings_telemetry_meta"></div>
                     <div class="settings-actions">
                         <button type="button" class="btn btn-outline-light"
@@ -928,6 +963,10 @@
                     </div>
                     <pre class="settings-telemetry-preview" id="settings_telemetry_preview_body"
                          tabindex="0" hidden></pre>
+                    <p class="settings-hint">
+                        Also off with <code>plexora telemetry off</code> or
+                        <code>DO_NOT_TRACK=1</code>.
+                    </p>
                 </div>
             </section>
 
@@ -1235,5 +1274,5 @@
    before this file runs -- the Remote servers section is one of its
    subscribers rather than a poller of its own. #}
 <script src="{{ data.base_url }}/client/src/js/services/viewerPrefs.js?v=20261211_cells" defer></script>
-<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261222_offline_account" defer></script>
+<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261226_telemetry" defer></script>
 {% endblock %}

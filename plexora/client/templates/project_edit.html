@@ -1,6 +1,7 @@
 {% extends layout|default('base.html', true) %}
 {% block style %}
     <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/import.css?v=20260920_path_wrap">
+    {% if contribution_terms or contribution_held %}<link rel="stylesheet" href="{{ data.base_url }}/client/src/css/contribution.css?v=20261226_telemetry">{% endif %}
 {% endblock %}
 {% block content %}
 <title>Plexora - Edit {{ data.project.displayName or data.datasetName }}</title>
@@ -432,6 +433,54 @@
                 <div id="edit_resources_error" class="import-alert" role="alert" hidden></div>
             </div>
 
+            {# Only where the organisation has accepted the terms and no policy
+               says no, or where something already given can be withdrawn;
+               nobody else sees that it exists. Each control acts at
+               once, like the resources above, never on Save: sending is its
+               own button (views/contribution.js). #}
+            {% if contribution_terms or contribution_held %}
+            <div class="config-section" id="contribution" data-project="{{ project.name }}">
+                <div class="config-section-title">Research contribution</div>
+                {% if contribution_terms %}
+                <p class="config-summary">Your organisation accepted the research contribution terms,
+                    version {{ contribution_terms }}. Nothing is sent until you press Send.</p>
+                <div class="import-field">
+                    <label class="config-check">
+                        <input type="checkbox" class="form-check-input" data-part="clinical">
+                        <span class="form-check-label">Contains clinical or identifiable data</span>
+                        <span class="field-hint">Such a project cannot be contributed.</span>
+                    </label>
+                </div>
+                <button type="button" class="browse-button" data-part="preview-button">Preview contribution</button>
+                <div class="contribution-preview" data-part="preview" hidden>
+                    <div class="contribution-counts" data-part="counts"></div>
+                    <div class="contribution-thumbs" data-part="thumbs"></div>
+                    <span class="field-hint" data-part="note" hidden></span>
+                    <details>
+                        <summary>Suggested and kept</summary>
+                        <div class="contribution-list" data-part="decisions"></div>
+                    </details>
+                    <details>
+                        <summary data-part="files-title"></summary>
+                        <div class="contribution-list" data-part="files"></div>
+                    </details>
+                    <div class="contribution-actions">
+                        <label class="config-check">
+                            <input type="checkbox" class="form-check-input" data-part="enabled">
+                            <span class="form-check-label">Allow contributions from this project</span>
+                        </label>
+                        <a class="browse-button" data-part="copy" download>Save a copy</a>
+                        <button type="button" class="btn btn-primary" data-part="send" disabled>Send</button>
+                    </div>
+                </div>
+                {% else %}
+                <p class="config-summary">New contributions are not available. Earlier ones can still be withdrawn.</p>
+                {% endif %}
+                <div class="import-alert" role="alert" data-part="error" hidden></div>
+                <ul class="contribution-sent" data-part="sent" hidden></ul>
+            </div>
+            {% endif %}
+
             <div class="import-actions">
                 <button id="edit_save" class="btn btn-primary" type="button">Save</button>
             </div>
@@ -450,4 +499,5 @@
    loaded in base.html, not deferred). No inline script: the website's
    Content-Security-Policy runs none. #}
 <script src="{{ data.base_url }}/client/src/js/views/projectEdit.js?v=20261222_import_coordinates" defer></script>
+{% if contribution_terms or contribution_held %}<script src="{{ data.base_url }}/client/src/js/views/contribution.js?v=20261226_telemetry" defer></script>{% endif %}
 {% endblock %}

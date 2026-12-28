@@ -795,8 +795,10 @@ def set_gate_status(call, inp):
         principal=getattr(call.policy, "principal", None) or "agent",
         current=(gate["low"], gate["high"]))
     revision_after = provenance.revision(ds.name)
-    from plexora.plugins.gating.server import experience
+    from plexora.plugins.gating.server import experience, kept
 
+    if before != after and getattr(call.policy, "principal", None) == "viewer":
+        kept.status_set(ds.name, inp.marker, inp.status, (gate["low"], gate["high"]))
     session_id = experience.session_of(ds.name, inp.marker)
     if session_id and before != after:
         experience.correction(ds.name, inp.marker, "status_set", session_id=session_id,

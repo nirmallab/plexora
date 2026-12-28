@@ -128,6 +128,7 @@ class FigureExportUi {
         this.setPhase("running", "Starting…");
         const result = await this.api.startExport(this.figureId, this.options());
         if (!result.ok) {
+            window.PlexoraTelemetry?.friction("figure.page.export", "error_shown");
             this.setPhase("failed", result.data.error || "This figure could not be exported.");
             return;
         }
@@ -172,7 +173,6 @@ class FigureExportUi {
         if (job.status === "cancelled") {
             this.setPhase("idle", "Cancelled. Nothing was written.");
         } else if (job.status === "done") {
-            window.PlexoraTelemetry?.feature("figure.export", "figure_builder");
             // PNG and TIFF write a file per page, so a figure of several pages
             // downloads as one .zip of them; said here, so a .zip arriving
             // where a picture was expected is not a surprise.
@@ -196,6 +196,8 @@ class FigureExportUi {
             window.dispatchEvent?.(new CustomEvent("plexora:figure-builder-exported", {
                 detail: { figure_id: this.figureId, format: this.el("fb_export_format")?.value || "" } }));
         } else {
+            window.PlexoraTelemetry?.friction("figure.page.export", "error_shown");
+            window.PlexoraErrors?.report(new Error("figure export"), { component: "figure", action: "export" });
             this.setPhase("failed", job.error || "The export failed.");
         }
     }

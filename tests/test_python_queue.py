@@ -71,6 +71,8 @@ def test_the_pages_say_which_requests_go_first_and_when_reads_are_dropped():
     assert "first" not in keep
     # A page that goes drops its reads, never its writes; the viewer covered
     # moves its reads behind.
-    assert 'if (!["GET", "HEAD"].includes(request.method)) return python.fetch(request);' in BACKEND
+    write = BACKEND[BACKEND.index('if (!["GET", "HEAD"].includes(request.method)) {'):BACKEND.index("return untilGone(request, (signal) => python.fetch")]
+    assert "const answer = python.fetch(request);" in write
+    assert "signal" not in write and "untilGone" not in write
     assert 'global.addEventListener("pagehide", state.gone);' in BACKEND
     assert 'global.addEventListener("plexora:viewer-hidden", state.covered);' in BACKEND

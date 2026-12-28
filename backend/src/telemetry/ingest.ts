@@ -1,5 +1,6 @@
 /**
- * The client-facing routes: /v1/telemetry/{register,events,config}.
+ * The client-facing routes: /v1/telemetry/{register,events,config}; /markers
+ * is in markers.ts and /site in site.ts.
  *
  * Written to one rule: nothing a Plexora user does can be made worse by this
  * endpoint being slow, unreachable or wrong. A 202 is sent only after the
@@ -9,7 +10,7 @@
  * Checks run cheapest first, and the body is not read until the token, the
  * content type, the declared length and the budget have all said yes.
  *
- * Plexora's website calls the three from its page (its Python, in a worker,
+ * Plexora's website calls them from its page (its Python, in a worker,
  * through the page's fetch): each route admits the site's origins by exact
  * match (../cors.ts), and a preflight ends there, before any D1 read. A
  * website install registers like any other -- its random install id is the
@@ -21,6 +22,8 @@ import { Hono } from 'hono';
 import { cors } from '../cors';
 import { dayOf, ipPepper, knob, nowSeconds, secondsToMidnight, tokenSecret } from '../env';
 import { type AppEnv, countryOf, NO_STORE } from '../http';
+import { configAllowed } from './limiter';
+import { markers } from './markers';
 import {
   addPending,
   budgetStatement,
@@ -47,6 +50,7 @@ import {
   toBase64,
   upsertInstall,
 } from './store';
+import { site } from './site';
 import { bearer, hmacHex, mintToken, verifyToken } from './tokens';
 
 export const telemetry = new Hono<AppEnv>();
@@ -55,6 +59,10 @@ export const telemetry = new Hono<AppEnv>();
 telemetry.use('/register', cors({ methods: ['POST'] }));
 telemetry.use('/events', cors({ methods: ['POST'] }));
 telemetry.use('/config', cors({ methods: ['GET'] }));
+telemetry.use('/markers', cors({ methods: ['POST'] }));
+telemetry.route('/markers', markers);
+// The documentation site's totals: no install, and no CORS because its page reads no answer.
+telemetry.route('/site', site);
 
 const REGISTER_MAX_BYTES = 4096;
 
@@ -80,10 +88,45 @@ function warnUnknown(where: string, unknown: number, version: unknown) {
   );
 }
 
-async function stopped(env: AppEnv['Bindings'], now: number, version?: string | null) {
+/**
+ * Values and rows this deploy refused, by client version, waiting for the next
+ * stored batch. Written then and not before, so the table is behind the same
+ * per-install limits as a batch and a flood of empty uploads writes nothing.
+ */
+const refusals = new Map<string, { rejected: number; unknown: number }>();
+
+function noteRefusals(version: string | null, rejected: number, unknown: number) {
+  if (rejected + unknown <= 0) return;
+  const key = version ?? '';
+  const held = refusals.get(key);
+  if (!held && refusals.size >= 20) return;
+  refusals.set(key, { rejected: (held?.rejected ?? 0) + rejected, unknown: (held?.unknown ?? 0) + unknown });
+}
+
+/** Outside the ingest batch: a failure here must not cost the upload its 202. */
+async function flushRefusals(env: AppEnv['Bindings'], day: string) {
+  if (refusals.size === 0) return;
+  const rows = [...refusals].map(([version, counts]) => ({ version, ...counts }));
+  refusals.clear();
+  try {
+    await env.TELEMETRY_DB.prepare(
+      `INSERT INTO ingest_refusals (day, version, rejected, unknown)
+       SELECT ?1, json_extract(value, '$.version'), json_extract(value, '$.rejected'), json_extract(value, '$.unknown')
+       FROM json_each(?2) WHERE true
+       ON CONFLICT (day, version) DO UPDATE SET rejected = rejected + excluded.rejected, unknown = unknown + excluded.unknown`,
+    )
+      .bind(day, JSON.stringify(rows))
+      .run();
+    addPending('d1_rows_written', rows.length);
+  } catch (error) {
+    console.warn('ingest_refusals was not written', String(error));
+  }
+}
+
+async function stopped(env: AppEnv['Bindings'], now: number, country: string | null, version?: string | null) {
   addPending('refused_503');
   return reply(
-    { error: 'Telemetry is paused for today.', config: await configFor(env, 'stop', version, now) },
+    { error: 'Telemetry is paused for today.', config: await configFor(env, 'stop', version, now, country) },
     503,
     { 'Retry-After': String(retryAfterMidnight(now)) },
   );
@@ -99,15 +142,16 @@ telemetry.post('/register', async (c) => {
   const length = Number(c.req.header('Content-Length') ?? '0');
   if (length > REGISTER_MAX_BYTES) return reply({ error: 'Registration body too large.' }, 413);
 
+  const country = countryOf(c.req.raw);
   const state = await currentState(env, now);
-  if (state === 'stop') return stopped(env, now);
+  if (state === 'stop') return stopped(env, now, country);
 
   // A deploy missing either secret mints nothing and writes nothing: tokens
   // under a key in this repository could be forged by anyone.
   const pepper = ipPepper(env);
   if (!pepper || !tokenSecret(env)) {
     console.error('register refused: TELEMETRY_HMAC_KEY or IP_HASH_KEY is not set');
-    return reply({ error: 'Registration is not available right now.', config: await configFor(env, state, null, now) }, 503, {
+    return reply({ error: 'Registration is not available right now.', config: await configFor(env, state, null, now, country) }, 503, {
       'Retry-After': '3600',
     });
   }
@@ -137,7 +181,6 @@ telemetry.post('/register', async (c) => {
   warnUnknown('register', unknown.unknown, (client as { plexora_version?: unknown }).plexora_version);
 
   const day = dayOf(now);
-  const country = countryOf(c.req.raw);
   // Peppered, and keyed by day: the stored hash cannot be linked across days
   // or reversed without the pepper, and the address itself is never stored.
   const address = c.req.header('CF-Connecting-IP') ?? 'none';
@@ -175,14 +218,14 @@ telemetry.post('/register', async (c) => {
   } catch (error) {
     if (isQuotaError(error)) {
       forceStop(now);
-      return stopped(env, now);
+      return stopped(env, now, country);
     }
-    return reply({ error: 'Could not register right now.', config: await configFor(env, state, null, now) }, 503, {
+    return reply({ error: 'Could not register right now.', config: await configFor(env, state, null, now, country) }, 503, {
       'Retry-After': '900',
     });
   }
 
-  const config = await configFor(env, state, (client as { plexora_version?: string }).plexora_version, now);
+  const config = await configFor(env, state, (client as { plexora_version?: string }).plexora_version, now, country);
   if (quota > limit) {
     return reply({ error: 'Too many registrations from this address today.', config }, 429, {
       'Retry-After': String(secondsToMidnight(now)),
@@ -213,9 +256,10 @@ telemetry.post('/events', async (c) => {
   const declared = Number(c.req.header('Content-Length') ?? '0');
   if (Number.isFinite(declared) && declared > maxCompressed) return reply({ error: 'Batch too large.' }, 413);
 
+  const country = countryOf(c.req.raw);
   const state = await currentState(env, now);
   // Body deliberately unread: at stop, even the gunzip is work we do not do.
-  if (state === 'stop') return stopped(env, now);
+  if (state === 'stop') return stopped(env, now, country);
 
   let parsed: unknown;
   let bytesIn = 0;
@@ -241,7 +285,7 @@ telemetry.post('/events', async (c) => {
 
   const version = batch.client.plexora_version ?? null;
   const day = dayOf(now);
-  const stored = buildLine(batch, day, now, countryOf(c.req.raw));
+  const stored = buildLine(batch, day, now, country);
   if (stored.line.length > knob(env, 'MAX_CLEAN_BYTES')) return reply({ error: 'Batch too large once cleaned.' }, 413);
 
   warnUnknown('events', batch.unknown, version);
@@ -258,7 +302,8 @@ telemetry.post('/events', async (c) => {
     // Nothing survived cleaning: nothing to store, and the client may delete it.
     addPending('bytes_in', bytesIn);
     addPending('dropped_events', batch.dropped);
-    return reply({ ...base, accepted: 0, duplicate: false, config: await configFor(env, state, version, now) }, 202);
+    noteRefusals(version, batch.rejected, batch.unknown);
+    return reply({ ...base, accepted: 0, duplicate: false, config: await configFor(env, state, version, now, country) }, 202);
   }
 
   const gz = toBase64(await gzip(`${stored.line}\n`));
@@ -271,11 +316,15 @@ telemetry.post('/events', async (c) => {
     inserted = (results[0]?.meta.changes ?? 0) > 0;
     noteCounters(env, day, results[results.length - 1]?.results?.[0] as Counters | undefined, now);
   } catch (error) {
-    return d1Failure(env, error, now, version);
+    return d1Failure(env, error, now, country, version);
   }
 
-  const config = await configFor(env, state, version, now);
-  if (inserted) return reply({ ...base, accepted: batch.events.length, duplicate: false, config }, 202);
+  const config = await configFor(env, state, version, now, country);
+  if (inserted) {
+    noteRefusals(version, batch.rejected, batch.unknown);
+    await flushRefusals(env, day);
+    return reply({ ...base, accepted: batch.events.length, duplicate: false, config }, 202);
+  }
 
   // Rare: one point lookup to tell a retry from a flood.
   let duplicate = false;
@@ -330,13 +379,13 @@ export function ingestStatements(
   return statements;
 }
 
-async function d1Failure(env: AppEnv['Bindings'], error: unknown, now: number, version: string | null) {
+async function d1Failure(env: AppEnv['Bindings'], error: unknown, now: number, country: string | null, version: string | null) {
   if (isQuotaError(error)) {
     forceStop(now);
-    return stopped(env, now, version);
+    return stopped(env, now, country, version);
   }
   const state: BudgetState = 'ok';
-  return reply({ error: 'Could not store the batch.', config: await configFor(env, state, version, now) }, 503, {
+  return reply({ error: 'Could not store the batch.', config: await configFor(env, state, version, now, country) }, 503, {
     'Retry-After': '900',
   });
 }
@@ -345,12 +394,19 @@ async function d1Failure(env: AppEnv['Bindings'], error: unknown, now: number, v
 // GET /v1/telemetry/config
 // ---------------------------------------------------------------------------
 
+/**
+ * The switches, before anything is known of the caller: a client asks this to
+ * learn whether consent is needed before it has registered. No id, token or
+ * body, and nothing of the request is stored or logged. The caller names no
+ * version, so only the switches for every version apply here; a version's own
+ * arrive with its first registration.
+ */
 telemetry.get('/config', async (c) => {
+  const env = c.env;
   const now = nowSeconds();
-  const token = await verifyToken(c.env, bearer(c.req.header('Authorization')), now);
-  if (!token) return reply({ error: 'A valid install token is required.' }, 401);
-  const version = c.req.query('version');
-  const safeVersion = version && /^[0-9A-Za-z.+-]{1,48}$/.test(version) ? version : null;
-  const state = await currentState(c.env, now);
-  return reply({ schema: SCHEMA_VERSION, config: await configFor(c.env, state, safeVersion, now) }, 200);
+  if (!(await configAllowed(env, c.req.header('CF-Connecting-IP'), now))) {
+    return reply({ error: 'Too many requests from this address.' }, 429, { 'Retry-After': String(3600 - (now % 3600)) });
+  }
+  const state = await currentState(env, now);
+  return reply({ schema: SCHEMA_VERSION, config: await configFor(env, state, null, now, countryOf(c.req.raw)) }, 200);
 });

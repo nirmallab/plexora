@@ -4863,6 +4863,8 @@ window.ScimapEmbed = (function () {
         }
 
         showHelp(anchor) {
+            // A second press closes it.
+            if (!(this.pop && this.popView === "help")) window.PlexoraTelemetry?.use?.("notebook.help.open");
             this.showPop(anchor, "help", (body) => append(body, h("div.sm-emb-pop-title", null, "Selecting cells"),
                 h("p.sm-emb-pop-text", null, "Draw round cells with the Lasso; hold ⇧ to add to the selection, " + ALT +
                     " to take away. Polygon places points; Brush and Eraser paint cells in and out."),

@@ -209,6 +209,10 @@ def apply_to_dataset(call, inp):
                      "high": counted["high"]})
         receipts.append(receipt.operation_id)
         call.progress(done=index, total=len(names), message=f"gated {name}")
+    if call.project_name:
+        from plexora.plugins.gating.server import kept
+
+        kept.used(call.project_name, [inp.marker])
     fractions = [row["fraction"] for row in done if row["fraction"] is not None]
     summary = {
         "dataset": cohort.name, "marker": inp.marker, "rule": inp.rule, "low": inp.low,
@@ -273,8 +277,9 @@ def _conflict(exc):
 def _record_agent_write(call, ds, marker, after, operation_id, method="agent_set"):
     """A provenance row for a gate an agent set by hand -- or, for an undo,
     the note that the earlier write was rolled back."""
-    from plexora.plugins.gating.server import provenance
+    from plexora.plugins.gating.server import kept, provenance
 
+    kept.agent_wrote(ds.name, marker, after, undo=bool(call.extras.get("undo_of")))
     try:
         if call.extras.get("undo_of"):
             provenance.mark_rolled_back(ds.name, marker, operation_id=operation_id)
@@ -363,6 +368,9 @@ def reset_gates(call, inp):
     # user set meanwhile is kept, and so is an exclusion.
     dropped = provenance.clear_for_reset(ds.name, reset) if inp.clear_provenance else {}
     cleared = sorted(dropped)
+    from plexora.plugins.gating.server import kept
+
+    kept.cleared(ds.name, reset, by="agent")
     target = _snapshot_path(ds.name, call.operation_id)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps({"project": ds.name, "rows": rows_before,
@@ -508,6 +516,9 @@ def write_source(call, inp):
     if not result.get("ok"):
         raise AgentError("invalid_input", result.get("message") or "the write was refused",
                          detail=result)
+    from plexora.plugins.gating.server import kept
+
+    kept.used(ds.name)
     source = ds.table.source
     receipt = make_receipt(
         call, changed=True, before=None,

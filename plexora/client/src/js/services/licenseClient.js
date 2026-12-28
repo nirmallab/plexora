@@ -31,6 +31,10 @@
  * - **Tabs**: a change is made under one Web Lock (`plexora-licence`) and
  *   told to the other tabs on a BroadcastChannel of the same name; each
  *   re-reads the store and writes its own worker's files. One tab refreshes.
+ * - **The account link** of the usage data (plexora/telemetry/link.py): at the
+ *   Standard level Python says when this install is to be linked or unlinked
+ *   (`/telemetry/account`, plexora/browser/account.py), and the calls are made
+ *   here, with the certificate and binding a refresh sends (`linkAccount`).
  * - **The AI token**: the 30-minute token exchanged against the certificate
  *   (`/ai/token`) is held in memory here and handed to Python when it asks
  *   (`ai_token`, plexora/browser/licence.py PageTokenSource).
@@ -72,6 +76,8 @@ export const LICENSED_STATES = Object.freeze(["trial", "active", "offline_valid"
 //: The Web Lock and the BroadcastChannel every tab of the site shares.
 export const LOCK = "plexora-licence";
 export const CHANNEL = "plexora-licence";
+//: Codes that say the platform was not heard from (plexora/server/licence_usage.py UNANSWERED).
+const NO_ANSWER = new Set(["unreachable", "bad_response", "insecure_server", "rate_limited", "signing_unavailable"]);
 //: Store keys.
 const LICENCE = "licence";
 const ENVIRONMENT = "environment";
@@ -285,6 +291,8 @@ export function browserLabel(navigatorLike = globalThis.navigator) {
  *   locks       navigator.locks, or null
  *   channel     a BroadcastChannel, or null
  *   label       browserLabel()
+ *   app         (path, body) -> the JSON Plexora's Python answers a POST with, or
+ *               null: the usage counts of an activation, and the account link
  */
 export function createLicenseClient({
     store = memoryStore(),
@@ -299,6 +307,7 @@ export function createLicenseClient({
     channel = null,
     label = browserLabel(),
     random = (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)),
+    app = null,
 } = {}) {
     const base = String(api || DEFAULT_API).replace(/\/+$/, "");
     const server = base.replace(/\/v1$/, "");
@@ -854,6 +863,94 @@ export function createLicenseClient({
         });
     }
 
+    // -- usage data (plexora/server/licence_usage.py, plexora/browser/account.py) -----------
+
+    const signIns = new Map();   // a sign-in's code -> when it was started, in memory only
+    let linking = null;
+    let linkAgain = false;
+
+    /** Tell Python; null when it could not be told. Nothing waits on it but the account link. */
+    async function tellApp(path, body) {
+        if (!app) return null;
+        try { return await app(path, body); } catch { return null; }
+    }
+
+    /** An activation is over: how it ended and how long it took, never what was entered. */
+    function activationEnded(error, startedAt, approved = false) {
+        const outcome = !error ? "ok" : error.code === "expired" ? "abandoned"
+            : !error.code || NO_ANSWER.has(error.code) ? "failed" : "refused";
+        void tellApp("/license/usage", { event: "activation", outcome, approved: approved && !error,
+                                         seconds: Math.max(0, wall() - startedAt) });
+    }
+
+    /** One call of the platform's /analytics, with the certificate as a refresh sends it. */
+    async function analytics(path, body) {
+        try {
+            const answer = await post(path, { product: PRODUCT, certificate: record.certificate,
+                                              binding: await binding(), ...body },
+                                      { action: "Account link", timeoutMs: BACKGROUND_TIMEOUT_MS });
+            return { ok: true, answer };
+        } catch (error) {
+            return { ok: false, reason: error.status === 404 ? "unsupported" : error.code || "error" };
+        }
+    }
+
+    async function linkOnce() {
+        const ask = "/telemetry/account";
+        let due = await tellApp(ask, {});
+        if (!due || !due.success || !due.kept) return "none";
+        const speaks = () => Boolean(record && record.certificate && !record.revoked);
+        let done = "none";
+        if (due.link && speaks()) {
+            const said = await analytics("/analytics/link", due.link);
+            const answer = said.answer || {};
+            done = !said.ok ? "failed" : answer.linked === true ? "linked" : "refused";
+            // The answer may lower the level, and the level then closes the link: `unlink` says so.
+            due = await tellApp(ask, { install_id: due.link.install_id, linked: answer.linked === true,
+                                       reason: said.reason || answer.reason || null,
+                                       organization_level: answer.level_max ?? null,
+                                       account_level: answer.account_level ?? null }) || due;
+        }
+        const closed = [];
+        for (const install of (speaks() && Array.isArray(due.unlink) ? due.unlink : [])) {
+            const said = await analytics("/analytics/unlink", { install_id: install });
+            if (said.ok) closed.push(install);
+        }
+        if (closed.length) {
+            await tellApp(ask, { unlinked: closed });
+            done = "unlinked";
+        }
+        return done;
+    }
+
+    /**
+     * Bring the account link in step with the level of usage data in force
+     * (plexora/telemetry/link.py, whose rules Python keeps): `linked`,
+     * `unlinked`, `refused`, `failed` or `none`. One at a time in a tab;
+     * asked for meanwhile, once more after.
+     */
+    async function linkAccount() {
+        if (!app) return "none";
+        if (linking) {
+            linkAgain = true;
+            return linking;
+        }
+        linking = (async () => {
+            let done;
+            do {
+                linkAgain = false;
+                done = await linkOnce().catch(() => "failed");
+            } while (linkAgain);
+            return done;
+        })();
+        try { return await linking; } finally { linking = null; }
+    }
+
+    /** `linkAccount`, waited for by nobody. */
+    function linkSoon() {
+        void linkAccount();
+    }
+
     // -- the routes (license_routes.py's shapes) ------------------------------------------
 
     async function statusNow() {
@@ -871,6 +968,9 @@ export function createLicenseClient({
             try {
                 const started = await connect({ name: String(body.name || "").trim().slice(0, 80) || null,
                                                 trial: Boolean(body.trial) });
+                for (const since of signIns.values()) activationEnded({ code: "expired" }, since);
+                signIns.clear();
+                signIns.set(started.code, wall());
                 return [{ success: true, ...started }, 200];
             } catch (error) {
                 return refusal(error);
@@ -883,8 +983,16 @@ export function createLicenseClient({
                 const answer = await poll(code);
                 if (answer.pending) return [{ success: true, pending: true, retry_after: answer.retry_after }, 200];
             } catch (error) {
+                // A poll that did not get through is asked again: it ends nothing.
+                if (signIns.has(code) && error.code && !NO_ANSWER.has(error.code)) {
+                    activationEnded(error, signIns.get(code));
+                    signIns.delete(code);
+                }
                 return refusal(error, ["expired", "denied"].includes(error.code) ? 410 : 400);
             }
+            if (signIns.has(code)) activationEnded(null, signIns.get(code), true);
+            signIns.delete(code);
+            linkSoon();
             return [{ success: true, pending: false, license: await statusNow() }, 200];
         },
         "POST /settings/license/activate": async (body) => {
@@ -893,9 +1001,13 @@ export function createLicenseClient({
                 return [{ success: false, error: "Enter your licence key from account.biocognia.com "
                     + "(BIOC-XXXX-XXXX-XXXX-XXXX) or an activation code." }, 400];
             }
+            const since = wall();
             try {
                 await activate(credential, { name: String(body.name || "").trim().slice(0, 80) || null });
+                activationEnded(null, since);
+                linkSoon();
             } catch (error) {
+                activationEnded(error, since);
                 return refusal(error, error.status === 409 ? 409 : 400);
             }
             return [{ success: true, license: await statusNow() }, 200];
@@ -907,9 +1019,12 @@ export function createLicenseClient({
             }
             const found = CERTIFICATE_LINE.exec(text);
             if (!found) return [{ success: false, error: "That does not contain a licence certificate." }, 400];
+            const since = wall();
             try {
                 await install(found[0]);
+                activationEnded(null, since);
             } catch (error) {
+                activationEnded(error, since);
                 return refusal(error);
             }
             return [{ success: true, license: await statusNow() }, 200];
@@ -921,6 +1036,7 @@ export function createLicenseClient({
             }
             try {
                 const outcome = await refresh();
+                linkSoon();
                 return [{ success: true, outcome, license: await statusNow() }, 200];
             } catch (error) {
                 return refusal(error);
@@ -1022,7 +1138,8 @@ export function createLicenseClient({
             };
         }
         if (heartbeatEveryMs > 0 && typeof setInterval === "function") {
-            const check = () => { heartbeat().catch(() => null); };
+            // Then the account link, so what the account or its organisation set since is followed.
+            const check = () => { heartbeat().catch(() => null).then(linkSoon); };
             if (firstCheckMs >= 0) setTimeout(check, firstCheckMs);
             timer = setInterval(check, heartbeatEveryMs);
             if (typeof globalThis.addEventListener === "function") globalThis.addEventListener("online", check);
@@ -1044,6 +1161,7 @@ export function createLicenseClient({
     return {
         answer, restore, stop, on, load, current, heartbeat, refresh, connect, poll, activate, install,
         deactivate, remove, forget, account, aiToken, aiTokenForPython, installId, files, feedback,
+        linkAccount, linkSoon,
         //: The platform's /v1, for a feedback file sent with the upload token feedback() answered.
         api: base,
         status: () => status,
@@ -1080,6 +1198,12 @@ export async function startInPage({ config = {}, version = "0", python = null } 
         locks: globalThis.navigator && globalThis.navigator.locks ? globalThis.navigator.locks : null,
         channel: typeof BroadcastChannel === "function" ? new BroadcastChannel(CHANNEL) : null,
         label: browserLabel(),
+        app: python && typeof python.fetch === "function" ? async (path, body) => {
+            const response = await python.fetch(new URL(path, globalThis.location.origin).href, {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+            });
+            return response.status === 200 ? response.json() : null;
+        } : null,
     });
     await client.restore();
     if (python && typeof python.answers === "function") {

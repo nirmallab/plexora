@@ -27,7 +27,7 @@ def ingest_body(viewer="ab" * 8, rows=None):
                "path": "local", "kind": "channel"},
          "n": 4, "h": [1, 2, 1, 0, 0, 0, 0, 0, 0], "s": 80.0, "mx": 40.0},
         {"e": "tool.summary", "k": "open", "d": {"tool": "gating"}, "n": 2},
-        {"e": "feature.summary", "k": "n", "d": {"feature": "gate.commit", "plugin": "gating"},
+        {"e": "feature.use", "k": "n", "d": {"feature": "gating.gate.commit", "driver": "ui"},
          "n": 3},
         {"e": "error.fingerprint", "k": "n",
          "d": {"where": "browser", "fp": "0a1b2c3d", "component": "tool_loader",
@@ -50,8 +50,14 @@ def test_ingest_is_204_and_ignored_when_off():
 def test_notice_pending_then_seen(telemetry_enabled, monkeypatch):
     monkeypatch.delenv("PLEXORA_TELEMETRY")
     status = client().get("/telemetry/status").get_json()
-    assert status["mode"] == "anonymous" and status["source"] == "default"
-    assert status["notice_pending"] is True
+    assert status["mode"] == "anonymous" and status["source"] == "notice"
+    # Which notice applies is the service's to say; until it has, none shows.
+    assert status["notice_pending"] is False and status["notice_waiting"] is True
+    telemetry_enabled[0].start(plexora.app, "terminal", upload=False)
+    telemetry_enabled[0]._ready.wait(5)
+    telemetry_enabled[0].queue.set_state("server", {"consent_required": False})
+    status = client().get("/telemetry/status").get_json()
+    assert status["notice_pending"] is True and status["consent_required"] is False
     client().post("/telemetry/notice_seen")
     assert client().get("/telemetry/status").get_json()["notice_pending"] is False
 
@@ -80,19 +86,37 @@ def test_ingest_folds_rows(telemetry_enabled):
     assert rows[("render.summary", "tile_ms")][5] == 4
     assert list(rows[("render.summary", "tile_ms")][6:15]) == [1, 2, 1, 0, 0, 0, 0, 0, 0]
     assert rows[("tool.summary", "open")][5] == 2
-    assert rows[("feature.summary", "n")][5] == 3
+    assert rows[("feature.use", "n")][5] == 3
     assert rows[("render.summary", "viewers")][5] == 1
     assert t._errors["browser"] == 1
 
 
+@pytest.mark.parametrize("mutate,event", [
+    (lambda b: b["rows"][0]["d"].update(project="patient_1"), "render.summary"),
+    (lambda b: b["rows"].append({"e": "server.summary", "k": "unavailable_503", "d": {}, "n": 1}),
+     "server.summary"),
+    (lambda b: b["rows"].append({"e": "patient_1", "k": "n", "d": {}, "n": 1}), "unknown.event"),
+    (lambda b: b["rows"][3]["d"].update(where="server"), "error.fingerprint"),
+    (lambda b: b["rows"][1]["d"].update(tool="my_private_plugin"), "tool.summary"),
+    (lambda b: b["rows"][3]["d"].update(file="/Users/alice/x.js"), "error.fingerprint"),
+])
+def test_ingest_drops_the_row_that_is_off_schema_and_keeps_the_rest(telemetry_enabled, mutate, event):
+    t, _fake = telemetry_enabled
+    t.start(plexora.app, "terminal", upload=False)
+    body = ingest_body()
+    mutate(body)
+    assert client().post("/telemetry/ingest", json=body).status_code == 204
+    t.sync()
+    kept = t.queue.snapshot()[0]
+    assert "patient_1" not in json.dumps(kept) and "alice" not in json.dumps(kept)
+    refused = [r for r in kept if r[1] == "telemetry.health" and event in r[3]]
+    assert len(refused) == 1 and refused[0][5] == 1
+    assert [r for r in kept if r[1] == "feature.use"]
+
+
 @pytest.mark.parametrize("mutate", [
-    lambda b: b["rows"][0]["d"].update(project="patient_1"),
-    lambda b: b["rows"].append({"e": "server.summary", "k": "unavailable_503", "d": {}, "n": 1}),
-    lambda b: b["rows"][3]["d"].update(where="server"),
     lambda b: b.update(extra=1),
     lambda b: b.update(viewer_id="not hex!"),
-    lambda b: b["rows"][1]["d"].update(tool="my_private_plugin"),
-    lambda b: b["rows"][3]["d"].update(file="/Users/alice/x.js"),
 ])
 def test_ingest_rejects_anything_off_schema(telemetry_enabled, mutate):
     t, _fake = telemetry_enabled

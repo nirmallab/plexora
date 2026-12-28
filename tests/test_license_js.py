@@ -101,6 +101,8 @@ CLIENT_CHECKS = (
     "the routes answer in license_routes.py's shapes, and other paths are not the licence's",
     "feedback goes with the certificate and binding when connected, with the address given when not",
     "the platform's address must be https, unless it is this machine",
+    "the account link goes as a refresh does, its answer reaches Python, and an old id is unlinked",
+    "a link that does not get through is tried again later, and a refused key is told as refused",
 )
 
 

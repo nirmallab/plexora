@@ -3427,17 +3427,20 @@ def _count_subcommand(command):
 
 def telemetry_notice(log=print):
     """Two lines after the URL banner, the first time a terminal serves with
-    telemetry on by default. Never fatal."""
+    the usage notice unanswered. The page asks; a line that scrolls past in a
+    terminal is not an answer, so it changes nothing. Never fatal."""
     try:
         from plexora.telemetry import config, report
 
-        if not report.status().get("notice_pending"):
+        status = report.status()
+        if not (status.get("notice_pending") or status.get("notice_waiting")) or \
+                config.read_prefs().get("notice_printed") == config.NOTICE_VERSION:
             return
-        log("Plexora sends anonymous usage counts (never names, paths or data) to "
-            "help improve it.")
+        log("Plexora sends anonymous usage counts (never file, project or sample names, "
+            "images or tables). The page asks about more.")
         log("See exactly what: `plexora telemetry preview`. Turn off: `plexora telemetry "
             "off` or DO_NOT_TRACK=1.")
-        config.write_prefs(notice_shown=True)
+        config.write_prefs(notice_printed=config.NOTICE_VERSION)
     except Exception:
         pass
 

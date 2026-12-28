@@ -27,12 +27,16 @@ PROBES = {
         "off keeps nothing and posts nothing",
         "calls before the server answers are kept, and posted once it says on",
         "a post goes only to this tab's own server, with only rows",
-        "a feature not on the list is dropped in the tab",
+        "a feature that is not shaped like one is dropped in the tab",
         "somebody else's plugin is named by a hash, or the server's own label",
         "a failed post keeps its rows for the next one",
         "a refused post (400) is not retried",
         "hidden -> keepalive fetch; pagehide -> sendBeacon with a JSON Blob",
         "the notice appears when due, and OK tells the server it was seen",
+        "where it must be chosen, the notice asks and closing it chooses nothing",
+        "no notice until the service has said which one applies",
+        "a minute is active only if the page was touched with a dataset open",
+        "a burst is one gesture",
         "no notice when it is not due",
     ),
     "telemetry_errors_probe.mjs": (
@@ -81,7 +85,8 @@ def test_a_body_the_tab_builds_passes_the_servers_schema():
     body = json.loads(done.stdout)
     checked = telemetry_routes.validate_ingest(body)
     assert checked is not None, json.dumps(body, indent=1)
-    _viewer, rows = checked
+    _viewer, rows, refused = checked
+    assert refused == {}
     events = {event for event, _row in rows}
-    assert events == {"tool.summary", "feature.summary", "render.summary", "error.fingerprint"}
+    assert events == {"tool.summary", "feature.use", "feature.flow", "feature.friction", "render.summary", "error.fingerprint"}
     assert len(json.dumps(body)) < telemetry_routes.MAX_INGEST_BYTES

@@ -1821,7 +1821,29 @@ def deploy_worker(ctx):
                             "Once per machine: cd backend && npx wrangler login"
                             "   (or build with --skip-telemetry and deploy it from elsewhere)")
         say(f"wrangler: logged in as {who}")
+    # The tables first: schema.sql only ever adds, so the Worker that is live
+    # keeps working on it, while a new Worker without its tables would not.
+    # If this fails nothing is deployed.
+    run([npx, "wrangler", "d1", "execute", "plexora-telemetry", "--remote", "--yes",
+         "--file=schema.sql"], cwd=BACKEND, ctx=ctx, env=WRANGLER_ENV, timeout=600, input="")
     run([npx, "wrangler", "deploy"], cwd=BACKEND, ctx=ctx, env=WRANGLER_ENV, timeout=600, input="")
+
+
+def register_release(version, ctx):
+    """Tell the telemetry service that `version` is a release. An install that
+    reports a version it does not know is counted as development, not as a
+    customer (backend/src/telemetry/classes.ts). Never fails a release: the
+    console names a version it does not know, and can register it."""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        return
+    sql = f"INSERT OR IGNORE INTO releases (version, released_at) VALUES ('{version}', {int(time.time())})"
+    try:
+        run([which("npx") or "npx", "wrangler", "d1", "execute", "plexora-telemetry", "--remote",
+             "--yes", "--command", sql], cwd=BACKEND, ctx=ctx, env=WRANGLER_ENV, timeout=120,
+            input="")
+    except (StepError, OSError, subprocess.SubprocessError) as exc:
+        say(f"warning: {version} is not registered with the telemetry service: {exc}")
+        say("  hint: register it on the console's Usage page")
 
 
 def wait_for_worker(expected, ctx, timeout=90.0, every=5.0):
@@ -1930,6 +1952,7 @@ def cmd_ci(ctx, args):
         # the live Worker does not have. A failure here leaves the tag
         # unpushed, and rerunning `ci` carries on from it.
         cmd_telemetry(ctx)
+        register_release(version, ctx)
     run(["git", "push", remote, f"v{version}"])
     say("waiting for the Release workflow to start...")
     run_id = None

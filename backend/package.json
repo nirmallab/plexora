@@ -12,7 +12,8 @@
     "test:workers": "vitest run --project workers",
     "typecheck": "tsc --noEmit",
     "db:init": "wrangler d1 execute plexora-telemetry --file=schema.sql --remote",
-    "db:init:local": "wrangler d1 execute plexora-telemetry --file=schema.sql --local"
+    "db:init:local": "wrangler d1 execute plexora-telemetry --file=schema.sql --local",
+    "db:backfill:local": "wrangler d1 execute plexora-telemetry --file=oneoff/2026-12-26-honest-counts.sql --local"
   },
   "dependencies": {
     "hono": "^4.6.14"

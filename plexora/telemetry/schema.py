@@ -21,9 +21,12 @@ Two shapes of event:
   `(key, dims)` carrying a count `n` and, for timings, a nine-bin histogram
   `h` plus its sum `s` and maximum `mx`.
 
-Every field names the least mode it is sent in: `anonymous` fields are sent
-in both modes, `diagnostics` fields only when the user chose diagnostics (or
-nothing lowered it). Lowering the mode later strips them before upload.
+Every field names the least mode it is sent in. `anonymous` fields are sent
+in every mode but off; `diagnostics` fields in diagnostics and standard;
+`standard` fields only in standard, the one mode in which an install may also
+be linked to the account holding its licence (plexora/telemetry/link.py; the
+link is made on the BioCognia platform, never in an upload). Lowering the mode
+later strips them before upload.
 """
 
 from __future__ import annotations
@@ -31,13 +34,19 @@ from __future__ import annotations
 import bisect
 import re
 
+from plexora.telemetry import catalogue
+
 OFF = "off"
 ANONYMOUS = "anonymous"
 DIAGNOSTICS = "diagnostics"
-MODES = (OFF, ANONYMOUS, DIAGNOSTICS)
+STANDARD = "standard"
+#: Least to most. `diagnostics` is what earlier versions offered above
+#: anonymous; an install that chose it keeps it, unlinked.
+MODES = (OFF, ANONYMOUS, DIAGNOSTICS, STANDARD)
 
 A = ANONYMOUS
 D = DIAGNOSTICS
+S = STANDARD
 
 SCHEMA_VERSION = 1
 
@@ -47,7 +56,8 @@ SCHEMA_VERSION = 1
 #: 2026-11-06) stays: installs from before still report it, and the Worker's
 #: allowlist (backend/vectors) is generated from this list.
 FIRST_PARTY = ("core", "cell_explorer", "figure_builder", "gating", "qc", "roi",
-               "segmentation", "transcripts", "video_studio", "visium_hd", "rotate", "depth")
+               "segmentation", "transcripts", "video_studio", "visium_hd", "rotate", "depth",
+               "scimap", "segquant")
 
 # -- bands ------------------------------------------------------------------
 
@@ -84,6 +94,14 @@ def ms_bin(ms) -> int:
 
 def band_ms(ms) -> str:
     return MS_LABELS[ms_bin(ms)]
+
+
+def band_run(seconds) -> str:
+    try:
+        value = max(0.0, float(seconds))
+    except (TypeError, ValueError):
+        value = 0.0
+    return RUN_LABELS[bisect.bisect_right(RUN_EDGES, value)]
 
 
 def band10(n) -> str:
@@ -313,6 +331,42 @@ AGENT_OUTCOMES = ("ok", "unknown_project", "unknown_capability", "invalid_input"
                   "capability_unavailable",
                   "unsupported_modality", "too_large", "internal_error", "other")
 
+#: The new feature shapes' vocabularies (plexora/telemetry/catalogue.py).
+CATALOGUE_FEATURE = Enum(*catalogue.FEATURES)
+RUN_FEATURE = Enum(*(f.id for f in catalogue.FEATURES.values() if f.kind == "run"))
+DRIVER = Enum("ui", "agent", "python", "cli")
+RUN_OUTCOMES = ("ok", "failed", "cancelled", "abandoned", "refused")
+RUN_OUTCOME = Enum(*RUN_OUTCOMES)
+#: How long an operation took: tiles are timed in milliseconds, analyses in
+#: minutes, so runs have edges of their own (seconds).
+RUN_EDGES = (0.1, 0.5, 2, 10, 30, 120, 600, 3600)
+RUN_LABELS = ("<0.1s", "0.1-0.5s", "0.5-2s", "2-10s", "10-30s", "30s-2m", "2-10m",
+              "10-60m", ">1h")
+BAND_RUN = Enum(*RUN_LABELS)
+DEVICE = Enum("cpu", "cuda", "mps", "webgl", "remote", "other")
+#: A SCIMAP Pro function a notebook step ran (`tl.cluster`), a Plexora step
+#: (`px.gate`), or `other`. A code identifier: it cannot carry a name.
+STEP_TOOL = Pattern(r"(?:io|pp|tl|sc|sp|cl|pl|hl|px)\.[A-Za-z][A-Za-z0-9_]{0,47}|other", 52,
+                    "tl.cluster")
+PLATFORMS = ("xenium", "visium", "visium_hd", "cosmx", "merscope", "phenocycler", "cycif",
+             "orion", "comet", "macsima", "imc", "mibi", "vectra", "lightsheet", "he", "other",
+             "unknown")
+FILE_FORMATS = ("ome_tiff", "tiff", "czi", "nd2", "lif", "svs", "ndpi", "mrxs", "scn", "bif", "vsi",
+                "qptiff", "ims", "dicom", "ome_zarr", "zarr", "n5", "hdf5", "h5ad", "csv",
+                "parquet", "spatialdata", "geojson", "png", "jpeg", "pdf", "svg", "ipynb", "mcd", "oir",
+                "other", "none")
+IMPORT_FAILURES = ("unsupported", "corrupt", "missing", "permission", "memory", "disk", "mismatch",
+                   "no_channels", "no_cells", "cancelled", "other", "none")
+#: A knowledge-base id (`m:cd3`, `c:t_cell`). Only an id the shipped knowledge
+#: base holds is ever sent; anything else is `unrecognised`.
+SUBJECT = Pattern(r"[a-z]{1,3}:[a-z0-9_.+-]{1,48}|unrecognised|none", 56, "m:cd3")
+CODE_VERSION = Pattern(r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}", 32, "1.2.0")
+#: A change in units of the distribution it moved in, signed by `direction`.
+#: Percent, without the sign: redact.py refuses `%`, which only a URL needs.
+SHIFT = Enum("none", "<1", "1-5", "5-10", "10-25", "25-50", ">50")
+BAND_PCT = Enum("none", "<1", "1-5", "5-20", "20-50", ">50")
+CONFIDENCE = Enum("low", "medium", "high", "none")
+
 IMAGE_KINDS = ("ome_tiff", "brightfield", "rgb", "blank", "dicom", "other", "none")
 MODALITIES = ("multiplex", "he", "xenium_morphology", "picture", "blank", "other", "none")
 TABLE_KINDS = ("csv", "parquet", "anndata", "spatialdata", "other", "none")
@@ -406,6 +460,10 @@ EVENTS = {
         projects_opened=F(POW2),
         errors=F(Struct(server=COUNT, browser=COUNT, agent=COUNT, node=COUNT)),
         telemetry=F(Struct(rejected=COUNT, dropped=COUNT, internal_failures=COUNT)),
+        crashed=F(Bool()),
+        peak_memory_gb=F(POW2),
+        gpu_memory_gb=F(POW2, D),
+        gpu=F(GPU_VENDOR, D),
     ),
     "dataset.opened": Record(
         2,
@@ -435,6 +493,15 @@ EVENTS = {
         distributed=F(Bool()),
         bundle_formats=F(ListOf(Enum(*BUNDLE_FORMATS), 8)),
         node_backed=F(Bool()),
+        platform=F(Enum(*PLATFORMS)),
+        format=F(Enum(*FILE_FORMATS)),
+        samples=F(POW2),
+        z_planes=F(POW2),
+        time_points=F(POW2),
+        is_3d=F(Bool()),
+        pixel_size=F(Enum("unknown", "<0.25", "0.25-0.5", "0.5-1", "1-2", ">2")),
+        # One of Plexora's own sample datasets, or a tutorial's.
+        sample_data=F(Bool()),
     ),
     "project.load": Record(
         3,
@@ -454,15 +521,89 @@ EVENTS = {
         layers=F(Int(64)),
         replaced=F(Bool()),
         register_ms=F(BAND_MS),
+        platform=F(Enum(*PLATFORMS)),
+        format=F(Enum(*FILE_FORMATS)),
+        failure=F(Enum(*IMPORT_FAILURES)),
     ),
     "remote.connect": Record(
         4,
         outcome=F(Enum(*CONNECT_OUTCOMES)),
         connect_ms=F(BAND_MS),
         scheduler=F(SCHEDULER),
-        kind=F(Enum("node", "server")),
+        kind=F(Enum("node", "server", "files")),
+    ),
+    # One operation with a start and an end. Emitted once, when it ends.
+    "feature.run": Record(
+        3,
+        feature=F(RUN_FEATURE),
+        driver=F(DRIVER),
+        outcome=F(RUN_OUTCOME),
+        duration=F(BAND_RUN),
+        tool=F(STEP_TOOL),
+        cells=F(BAND10),
+        samples=F(POW2),
+        markers=F(POW2),
+        pixels=F(BAND10),
+        params_changed=F(POW2),
+        device=F(DEVICE),
+        #: The same operation again within two minutes.
+        repeat=F(Bool()),
+        #: Run again after it had a result (a notebook step re-run).
+        rerun=F(Bool()),
+        format=F(Enum(*FILE_FORMATS)),
+        out_of_memory=F(Bool()),
+        fp=F(FINGERPRINT),
+    ),
+    "app.milestone": Record(2, milestone=F(Enum(*catalogue.MILESTONES), S)),
+    # What an algorithm suggested against what the person kept (stream B).
+    # Bands, enums and knowledge-base ids; never a threshold, a value or a name.
+    "algorithm.decision": Record(
+        4,
+        algorithm=F(Enum(*catalogue.ALGORITHMS), S),
+        algo_version=F(CODE_VERSION, S),
+        model_version=F(CODE_VERSION, S),
+        kb_version=F(CODE_VERSION, S),
+        subject=F(SUBJECT, S),
+        outcome=F(Enum("accepted", "adjusted", "replaced", "rejected", "reverted"), S),
+        shift=F(SHIFT, S),
+        direction=F(Enum("up", "down", "none"), S),
+        fraction_change=F(BAND_PCT, S),
+        edits=F(POW2, S),
+        seconds=F(Enum("<5s", "5-30s", "30s-2m", "2-10m", ">10m"), S),
+        confidence=F(CONFIDENCE, S),
+        tier=F(Enum("deterministic", "small", "medium", "large", "none"), S),
+        signal=F(Enum("<1.5", "1.5-3", "3-10", ">10", "unknown"), S),
+        bimodality=F(Enum("none", "weak", "clear", "unknown"), S),
+        saturated=F(Bool(), S),
+        stain=F(Enum("pass", "warn", "fail", "unknown"), S),
+        rank=F(Enum("1", "2", "3", "other", "none"), S),
+        reason=F(Enum("approved", "dismissed", "redrawn", "relabelled", "denied", "undone",
+                      "none"), S),
+        modality=F(Enum(*MODALITIES), S),
+        platform=F(Enum(*PLATFORMS), S),
+        bit_depth=F(Enum("8", "16", "32", "float", "rgb", "unknown"), S),
+        channels=F(POW2, S),
+        cells=F(BAND10, S),
+        is_3d=F(Bool(), S),
     ),
     # ---- counters ----
+    "feature.use": Counter(
+        4,
+        n=C(feature=CATALOGUE_FEATURE, driver=DRIVER,
+            # What it was done with, where one word says it: the ROI's tool,
+            # a contrast's source, a figure's format, a setting's section.
+            how=Enum("polygon", "rectangle", "ellipse", "brush", "magic", "import", "auto",
+                     "manual", "approve", "dismiss", "refine", "relabel", "lock", "exclude",
+                     "png", "pdf", "svg", "pptx", "mp4", "gif", "other")),
+    ),
+    "feature.flow": Counter(
+        5, n=C(flow=Enum(*catalogue.FLOWS),
+               **{"from": Enum(*catalogue.FLOW_STEPS), "to": Enum(*catalogue.FLOW_STEPS)})),
+    "feature.friction": Counter(
+        5, n=C(feature=CATALOGUE_FEATURE, kind=Enum(*catalogue.FRICTION))),
+    # Minutes with input events while a dataset was open, counted in the tab.
+    # An app left open overnight counts nothing.
+    "app.activity": Counter(3, active_minutes=C()),
     "server.summary": Counter(
         5,
         route_ms=H(route=ROUTE, status=STATUS),
@@ -574,6 +715,10 @@ BROWSER_EVENTS = {
     "render.summary": None,          # every key
     "tool.summary": None,
     "feature.summary": None,
+    "feature.use": None,
+    "feature.flow": None,
+    "feature.friction": None,
+    "app.activity": None,
     "error.fingerprint": {"where": "browser"},  # dims the server pins
 }
 
@@ -597,7 +742,12 @@ CLIENT_BLOCK = {
     "runtime": F(RUNTIME),
     "scheduler": F(SCHEDULER),
     "install_kind": F(INSTALL_KIND),
-    "mode": F(Enum(ANONYMOUS, DIAGNOSTICS)),
+    "mode": F(Enum(ANONYMOUS, DIAGNOSTICS, STANDARD)),
+    # Evidence for the traffic class, which the service decides
+    # (backend/src/telemetry/classes.ts): a scripted run, a CI job, a machine
+    # carrying BioCognia's internal marker.
+    "run_class": F(Enum("interactive", "automation", "ci")),
+    "internal": F(Bool()),
     "plugins": F(ListOf(Struct(id=OWNER, version=Pattern(r"[0-9A-Za-z.+-]{1,24}", 24, "0.0.25")),
                         64)),
     # Which plan this install is on, as a word: `free`, `pro` or `trial`.
@@ -605,9 +755,9 @@ CLIENT_BLOCK = {
     # from the licence already on this machine with no network call.
     # Telemetry OBSERVES licensing; nothing in licensing reads telemetry.
     "license_tier": F(Enum("free", "pro", "trial")),
-    # Reserved for a future licensing service, which lives elsewhere. Allowed
-    # when present, never set by this client, never required: they would tie
-    # an anonymous install to a licence holder, and telemetry is anonymous.
+    # Reserved, never set by this client: an upload never says who holds the
+    # licence. The one link between an install and an account is a row on the
+    # platform, made by a call of its own (plexora/telemetry/link.py).
     "license_account_id": F(Pattern(r"[0-9a-f]{16,64}", 64)),
     "license_id_hash": F(Pattern(r"[0-9a-f]{16,64}", 64)),
     "seat_id": F(Pattern(r"[0-9a-f]{16,64}", 64)),
@@ -638,12 +788,12 @@ _WINDOW = re.compile(WINDOW_PATTERN)
 
 def mode_allows(field_mode: str, mode: str) -> bool:
     """Whether a field whose least mode is `field_mode` is sent in `mode`."""
-    if mode == OFF:
+    if mode == OFF or mode not in MODES:
         return False
-    return field_mode == A or mode == D
+    return MODES.index(field_mode) <= MODES.index(mode)
 
 
-def validate_record(event: str, props, mode: str = D) -> bool:
+def validate_record(event: str, props, mode: str = S) -> bool:
     spec = EVENTS.get(event)
     if not isinstance(spec, Record) or not isinstance(props, dict):
         return False
@@ -654,7 +804,7 @@ def validate_record(event: str, props, mode: str = D) -> bool:
     return True
 
 
-def validate_row(event: str, key: str, dims, mode: str = D) -> bool:
+def validate_row(event: str, key: str, dims, mode: str = S) -> bool:
     spec = EVENTS.get(event)
     if not isinstance(spec, Counter) or not isinstance(dims, dict):
         return False
@@ -708,7 +858,7 @@ def valid_window(value) -> bool:
     return isinstance(value, str) and _WINDOW.fullmatch(value) is not None
 
 
-def validate_upload_event(event: dict, mode: str = D) -> bool:
+def validate_upload_event(event: dict, mode: str = S) -> bool:
     """One event as it appears in an upload body (the Worker's view)."""
     if not isinstance(event, dict):
         return False
@@ -727,7 +877,7 @@ def validate_upload_event(event: dict, mode: str = D) -> bool:
     return all(validate_upload_row(name, row, mode) for row in rows)
 
 
-def validate_upload_row(event: str, row, mode: str = D) -> bool:
+def validate_upload_row(event: str, row, mode: str = S) -> bool:
     if not isinstance(row, dict) or set(row) - {"k", "d", "n", "h", "s", "mx"}:
         return False
     key = row.get("k")
@@ -802,6 +952,8 @@ def vectors() -> dict:
         "client": {k: {**f.type.describe(), "m": f.mode} for k, f in CLIENT_BLOCK.items()},
         "reserved_license_fields": list(RESERVED_LICENSE_FIELDS),
         "events": events,
+        "catalogue": catalogue.describe(),
+        "run_labels": list(RUN_LABELS),
     }
     doc["fingerprint"] = fingerprint(doc)
     return doc

@@ -24,6 +24,7 @@ The run id is the job id's (`air_<hex>` for `job_<hex>`), so either names it.
 
 from __future__ import annotations
 
+import time
 from typing import Literal
 
 from pydantic import Field
@@ -31,6 +32,7 @@ from pydantic import Field
 from plexora.agent.errors import AgentError
 from plexora.agent.registry import Capability
 from plexora.agent.schemas import AgentModel
+from plexora.ai.harness import usage
 
 OWNER = "ai"
 ENTITLEMENT = "ai"
@@ -282,6 +284,7 @@ def _run_one(call, inp, gateway, run_id):
     """One session of `inp.kind` (gating, contrast or qc) on the job: (summary, relay)."""
     from dataclasses import replace
 
+    from plexora.agent.jobs import JobCancelled
     from plexora.ai.harness.decision import RUNS, GatingOptions, QCOptions
     common = {"project": inp.project, "mode": inp.mode, "model": inp.model,
               "resume_session": inp.resume_session, "start_options": dict(inp.start_options or {}),
@@ -298,9 +301,20 @@ def _run_one(call, inp, gateway, run_id):
     if inp.units_per_worker:
         options = replace(options, units_per_worker=inp.units_per_worker)
     relay = _Relay(call, inp)
-    summary = RUNS[inp.kind](options, gateway=gateway, session=call.session, on_event=relay, run_id=run_id,
-                             policy=call.policy, audit=call.audit, link=call.link, notify=call.notify,
-                             check=call.check_cancelled).run()
+    since = time.monotonic()
+    outcome = "failed"
+    try:
+        summary = RUNS[inp.kind](options, gateway=gateway, session=call.session, on_event=relay, run_id=run_id,
+                                 policy=call.policy, audit=call.audit, link=call.link, notify=call.notify,
+                                 check=call.check_cancelled).run()
+        outcome = usage.session_outcome(summary)
+    except JobCancelled:
+        outcome = "cancelled"
+        raise
+    finally:
+        named = inp.channels if inp.kind == "qc" else inp.markers
+        usage.session_ended(outcome, time.monotonic() - since, policy=call.policy,
+                            units=len(named) if named else None, same=(inp.kind, inp.project))
     return summary, relay
 
 

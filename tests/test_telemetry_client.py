@@ -42,6 +42,19 @@ def test_start_counts_and_flushes(telemetry_enabled, tmp_path):
     assert (tmp_path / ".telemetry" / "queue.sqlite").exists()
 
 
+def test_what_deferred_work_defers_goes_with_the_same_flush():
+    t = Telemetry()  # not started: no writer thread flushes beside this one
+    told, again = [], []
+
+    def forever():
+        again.append(1)
+        t._deferred.append(forever)
+
+    t._deferred += [lambda: t._deferred.append(lambda: told.append(1)), forever]
+    t.flush()
+    assert told == [1] and len(again) == 3
+
+
 def test_many_threads_lose_nothing(telemetry_enabled):
     t, _fake = telemetry_enabled
     t.start(None, "terminal", upload=False)

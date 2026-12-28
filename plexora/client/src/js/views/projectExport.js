@@ -960,6 +960,7 @@
             return;
         }
         if (status.status === "failed") {
+            window.PlexoraErrors?.report(new Error("bundle export"), { component: "other", action: "export" });
             if (current === ui) renderFailed(ui, status.error || "The export did not finish.", "again");
             else toast({title: "Export failed", note: status.error || "", tone: "warning"});
             return;

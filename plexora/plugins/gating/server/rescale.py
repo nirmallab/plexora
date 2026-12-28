@@ -96,6 +96,11 @@ def _moved_provenance(prov, to_log, logged):
         for key in PROVENANCE_VALUES:
             if row.get(key) is not None:
                 row[key] = move(row[key], to_log)
+        original = (row.get("detail") or {}).get("original")
+        if isinstance(original, dict):
+            row["detail"] = {**row["detail"], "original": {
+                **original, "low": move(original.get("low"), to_log),
+                "high": move(original.get("high"), to_log)}}
         out[marker] = row
     return out
 
@@ -142,6 +147,9 @@ def convert(name, to_log) -> dict:
         if new_versions is not None:
             store.put_table(model.VERSIONS_TABLE, new_versions)
         revision = model.remember(name, store.get_state())
+    from plexora import decisions
+
+    decisions.convert(name, "gate", lambda value: move(value, to_log), logged)
     return {"converted": sum(1 for r in new_rows if isinstance(r, dict) and logged(r.get("channel"))
                              and r.get("gate_start") is not None),
             "revision": revision}

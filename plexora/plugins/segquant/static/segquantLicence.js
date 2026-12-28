@@ -91,7 +91,8 @@
                 message),
             h("footer", { class: "sq-licence-foot" },
                 h("span", { class: "sq-note", text: "The license stays on this computer, never in projects, exports or logs." }),
-                lic.purchase_url ? h("a", { class: "sq-action", href: lic.purchase_url, target: "_blank", rel: "noopener" }, "Purchase license") : null)));
+                lic.purchase_url ? h("a", { class: "sq-action", href: lic.purchase_url, target: "_blank", rel: "noopener",
+                    onclick: () => window.PlexoraPro?.tell?.("checkout") }, "Purchase license") : null)));
         document.body.appendChild(root);
         setTimeout(() => key.focus(), 0);
     }

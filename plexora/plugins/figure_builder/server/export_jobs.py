@@ -28,7 +28,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from plexora import _work
+from plexora import _work, telemetry
 from plexora.plugins.figure_builder.server import export, repository
 
 #: Finished jobs kept before the oldest is swept. Each holds a document copy
@@ -57,6 +57,8 @@ def start(figure_id, document, options):
         "result": None,
         "error": None,
         "_cancel": cancel,
+        # The job runs on its own thread, which does not inherit who asked.
+        "_driver": telemetry.telemetry.driver.get(),
     }
     with _LOCK:
         _sweep()
@@ -90,6 +92,7 @@ def _run(job, document, options):
         job["progress"] = {"done": done, "total": total, "message": message}
 
     out_dir = repository.figure_dir(job["figure_id"]) / "exports" / job["job_id"]
+    began = time.monotonic()
     try:
         result = export.export(document, out_dir, options,
                                progress=progress, cancelled=job["_cancel"].is_set)
@@ -110,6 +113,11 @@ def _run(job, document, options):
         shutil.rmtree(out_dir, ignore_errors=True)
     finally:
         job["finished_at"] = _now()
+        kind = (options or {}).get("format", "pdf")
+        telemetry.run("figure.page.export",
+                      {"done": "ok", "cancelled": "cancelled"}.get(job["status"], "failed"),
+                      time.monotonic() - began, driver=job.get("_driver"),
+                      format=kind if kind in ("png", "tiff") else "other")
 
 
 def get(job_id):

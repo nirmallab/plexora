@@ -28,11 +28,13 @@ import json
 import math
 import shutil
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
+from plexora import telemetry
 from plexora.server.surface import isosurface, levels, marching
 from plexora.server.surface import labels as label_surfaces
 from plexora.server.surface import mesh as mesh_mod
@@ -188,6 +190,10 @@ class SurfaceSpec:
 
 
 # -- names --------------------------------------------------------------------------
+
+
+#: (project, layer id) -> who asked for the build in progress (telemetry).
+_asked: dict = {}
 
 
 def surfaces_root(project_name: str) -> Path:
@@ -418,6 +424,9 @@ def create(project, raw, *, replace_existing=False, source=None, render=None) ->
         if flag is None or flag.is_set():
             _cancel[(project.name, layer_id)] = threading.Event()
     register()
+    # Somebody asked for this build (a rebuild on load is not counted), and
+    # the build thread does not inherit who.
+    _asked[(project.name, layer_id)] = telemetry.telemetry.driver.get()
     layer_jobs.start_builder(saved, saved.layer(layer_id))
     return {"layer": layer_id, "status": "pending", "created": True, **known}
 
@@ -484,6 +493,28 @@ def _builds_on(project, spec):
 
 def build_layer(project, layer, stage, report) -> None:
     """`layer_jobs` builder for modality `surface`."""
+    mark = (project.name, layer.id)
+    asked = mark in _asked
+    driver = _asked.pop(mark, None)
+    began, outcome = time.monotonic(), "ok"
+    try:
+        _build_layer(project, layer, stage, report)
+    except InterruptedError:
+        outcome = "cancelled"
+        raise
+    except levels.SurfaceRefused:
+        outcome = "refused"
+        raise
+    except BaseException:
+        outcome = "failed"
+        raise
+    finally:
+        if asked:
+            telemetry.run("surface.model.create", outcome, time.monotonic() - began,
+                          driver=driver, same=layer.id)
+
+
+def _build_layer(project, layer, stage, report) -> None:
     spec = SurfaceSpec.from_dict((layer.extra or {}).get("surface"))
     with _cancel_lock:
         event = _cancel.setdefault((project.name, layer.id), threading.Event())

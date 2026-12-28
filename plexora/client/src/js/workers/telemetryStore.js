@@ -5,21 +5,24 @@
 // notice was shown, the browser's random install id) and its queue
 // (`queue.sqlite`: the counts not yet sent, the install token, the uploader's
 // backoff and the server's config) under /telemetry, in the worker's memory.
+// A third file, `markers.json`, is which panels' unknown marker names were
+// already reported.
 // This copies them in from IndexedDB before telemetry starts and back after
 // each tick and each Settings change: database `plexora-telemetry`, object
 // store `files`, one record of bytes per file -- never in the projects folder,
 // which the desktop app may share. Only the tab holding the Web Lock
 // `plexora-telemetry-queue` restores and saves the queue; another tab keeps its
 // own in memory (two copies of one queue would send its rows twice), and
-// saves the settings block only.
+// saves the other two files only.
 //
 //   createTelemetryStore({FS, kv, locks, home}) -> {restore(), save(), kept}
 //   indexedKv(name) -> {get(key), put(key, bytes)}   the IndexedDB store
 //
 // An ES module, imported by workers/pythonWorker.js.
 
-export const FILES = ["prefs.json", "queue.sqlite"];
 export const PREFS = "prefs.json";
+const EVERY_TAB = [PREFS, "markers.json"];
+export const FILES = [...EVERY_TAB, "queue.sqlite"];
 export const LOCK = "plexora-telemetry-queue";
 
 /** The site's IndexedDB database `name`, one object store `files` of bytes by name. */
@@ -80,7 +83,7 @@ export function createTelemetryStore({ FS, kv, locks = globalThis.navigator?.loc
         async restore() {
             store.kept = await holdLock(locks);
             FS.mkdirTree(home);
-            for (const name of store.kept ? FILES : [PREFS]) {
+            for (const name of store.kept ? FILES : EVERY_TAB) {
                 const bytes = await kv.get(name).catch(() => null);
                 if (!bytes || !bytes.byteLength) continue;
                 const data = new Uint8Array(bytes);
@@ -92,7 +95,7 @@ export function createTelemetryStore({ FS, kv, locks = globalThis.navigator?.loc
         /** What changed since, back into IndexedDB. Resolves the names written. */
         async save() {
             const written = [];
-            for (const name of store.kept ? FILES : [PREFS]) {
+            for (const name of store.kept ? FILES : EVERY_TAB) {
                 let data;
                 try {
                     data = FS.readFile(`${home}/${name}`);

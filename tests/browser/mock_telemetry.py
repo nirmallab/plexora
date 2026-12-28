@@ -27,7 +27,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ALLOW_HEADERS = "Authorization, Content-Type, Content-Encoding"
-CONFIG = {"level_max": "diagnostics", "upload_interval_s": 3600, "sample": 1, "disabled_until": 0}
+CONFIG = {"level_max": "standard", "consent_required": False, "upload_interval_s": 3600, "sample": 1, "disabled_until": 0}
 
 
 def main(argv=None) -> int:
@@ -74,6 +74,10 @@ def main(argv=None) -> int:
             if self.path == "/_requests":
                 with lock:
                     return self._json(200, {"requests": list(seen)})
+            with lock:
+                seen.append({"method": "GET", "path": self.path, "origin": self.headers.get("Origin")})
+            if self.path == "/v1/telemetry/config":
+                return self._json(200, {"config": CONFIG})
             return self._json(404, {"error": "Not found."})
 
         def do_POST(self):  # noqa: N802
@@ -101,6 +105,9 @@ def main(argv=None) -> int:
                 return self._json(202, {"schema": 1, "accepted": len(events), "rejected": 0,
                                         "dropped": 0, "unknown": 0, "duplicate": False,
                                         "rotate": False, "config": CONFIG})
+            if self.path == "/v1/telemetry/markers":
+                names = (body or {}).get("names") or []
+                return self._json(202, {"accepted": len(names), "dropped": 0})
             return self._json(404, {"error": "Not found."})
 
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)

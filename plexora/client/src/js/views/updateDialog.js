@@ -635,6 +635,12 @@ window.PlexoraUpdates = (function () {
         show(head, bar);
         const stop = window.PlexoraDesktop.onUpdateProgress((p) => {
             if (p.phase === "installing") {
+                if (!bar.dataset.counted) {
+                    bar.dataset.counted = "1";
+                    window.PlexoraTelemetry?.use("app.update.applied");
+                    // The app is about to be replaced: said now or not at all.
+                    window.PlexoraTelemetry?.post?.("keepalive");
+                }
                 note.textContent = "Installing…";
                 bar.classList.add("is-indeterminate");
                 return;

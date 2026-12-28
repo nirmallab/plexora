@@ -619,6 +619,7 @@ window.PlexoraImportHelp = (function () {
         // drive, and it is the first thing worth reading.
         dialog.querySelector(`#plx-help-tab-${wanted}`).autofocus = true;
         dialog.showModal();
+        window.PlexoraTelemetry?.use?.("app.help.open");
         return dialog;
     }
 

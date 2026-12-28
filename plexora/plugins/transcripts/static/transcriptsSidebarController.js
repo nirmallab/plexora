@@ -388,7 +388,7 @@ class TranscriptsSidebarController {
         if (!name) return;
         if (this.layer.addGene(name)) {
             // That a gene was added, never which (optional telemetry).
-            window.PlexoraTelemetry?.feature("gene.add", "transcripts");
+            window.PlexoraTelemetry?.use("transcripts.gene.add");
             this.paintTree();
             this.save();
             // For a Guided Tutorial step (plugins/transcripts/tutorials); never which gene.
@@ -918,7 +918,7 @@ class TranscriptsSidebarController {
 
     /** A batch of groups into the tree, each gene selected by its group. */
     addGroups(groups) {
-        window.PlexoraTelemetry?.feature("gene_group.add", "transcripts");
+        window.PlexoraTelemetry?.use("transcripts.group.add");
         this.ensureTree()?.addGroups(groups);
     }
 

@@ -15,12 +15,14 @@ import time
 
 import pytest
 
+from plexora import decisions
 from plexora.browser import boot
 from plexora.browser import telemetry as web
-from plexora.telemetry import config, uploader
+from plexora.telemetry import config, markers, uploader
 from plexora.telemetry.queue import window_of
 
-OLD = "2026-01-01T10"
+#: Closed, and recent enough that the first flush's trim keeps it.
+OLD = window_of(time.time() - 7200)
 
 
 @pytest.fixture
@@ -46,7 +48,7 @@ def test_the_website_counts_and_sends_with_no_thread(website):
     t, fake, home, _env = website
     started = web.start(str(home), keep_queue=True,
                         context={"os": "windows", "cpus": 12, "memory_gb": 8})
-    assert started == {"enabled": True, "mode": "anonymous", "source": "default", "kept": True}
+    assert started == {"enabled": True, "mode": "anonymous", "source": "notice", "kept": True}
     assert t._writer is None and uploader._thread is None
     # The install id is the browser's own, in the file the worker keeps.
     prefs = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
@@ -129,3 +131,37 @@ def test_the_desktop_says_runtime_desktop(telemetry_enabled):
     t.start(None, "terminal", upload=False)
     t._ready.wait(5)
     assert t.client_block()["runtime"] == "desktop"
+
+
+def test_unknown_marker_names_are_sent_when_the_worker_takes_its_turn(website):
+    t, fake, home, _env = website
+    fake.script("/v1/telemetry/markers", 202, {"accepted": 1, "dropped": 0}, times=5)
+    web.start(str(home))
+    config.write_prefs(mode="standard", notice_shown=True)
+    t.reconfigure()
+    panel = ["DAPI", "CD3", "ZNF831"]
+    assert markers.offer(panel, "multiplex", "study")
+    assert fake.of("/v1/telemetry/markers") == []  # nothing on the request that opened it
+    web.tick(now=1.0)
+    (request,) = fake.of("/v1/telemetry/markers")
+    assert [entry["name"] for entry in request["json"]["names"]] == ["ZNF831"]
+    # What was reported is in the file the worker keeps, so the next visit does not repeat it.
+    assert len(json.loads((home / markers.LEDGER).read_text(encoding="utf-8"))) == 1
+    markers.offer(panel, "multiplex", "study")
+    web.tick(now=2.0)
+    assert len(fake.of("/v1/telemetry/markers")) == 1
+
+
+def test_a_correction_settles_without_a_timer(website, monkeypatch):
+    t, _fake, home, _env = website
+    web.start(str(home))
+    monkeypatch.setattr(decisions, "_unsettled", set())
+    asked = []
+    monkeypatch.setattr(decisions, "sweep", lambda project: asked.append(project) or (2 - len(asked)))
+    row = {"seen": True, "outcome": "adjusted", "at": time.time()}
+    decisions._later("study", row)
+    assert "study" not in decisions._timers
+    web.tick(now=1.0)
+    web.tick(now=2.0)
+    web.tick(now=3.0)
+    assert asked == ["study", "study"]  # asked again until nothing is left to settle
