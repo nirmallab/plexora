@@ -457,7 +457,7 @@ def assistant_specs(Base, common):
     page's own operations on the page's own steps, described by the one registry (registry.py)."""
     from pydantic import Field
 
-    from plexora.plugins.scimap.server import agentsteps, asked, functionstep, lookups, notebooks, registry, store
+    from plexora.plugins.scimap.server import agentsteps, asked, functionstep, lookups, notebooks, notes, registry, store
 
     class Between(Base):
         by: str = Field(description="The sample column that holds the groups, e.g. a condition or response.")
@@ -767,6 +767,7 @@ def assistant_specs(Base, common):
          "permission": "source_file_write", "source_file_write": True, "persistent": True, "reversible": False,
          "execution": "job", "egress": "aggregates", "input_model": RunTestInput, "handler": run_test},
         *lookups.specs(Base, common),
+        *notes.specs(Base, common, author),
     ]
 
 

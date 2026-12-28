@@ -26,9 +26,10 @@ page) against `plexora/plugins/scimap` on `poc/intelligence-ptc`.
 Order: what makes answers right, then what saves the person work, then the app around it.
 
 ### 1. Checks on an answer
-- [ ] Every number and claim in an answer held to the steps it cites (`check_claims`, `_claims.py`). Today only cited papers are checked.
+- [x] Every number and claim in an answer held to the steps it cites (`answercheck.py`, 2026-12-27). The assistant is told; the page shows it once the boards are approved.
 - [ ] Reviewer, critic and researcher agents (`scimappro/ai/agents/*.md`). The notebook has unnamed helpers only. Needs three tasks registered on the gateway.
-- [ ] What is wrong with the design, said before anyone asks (`notice.py`): too few per group, batch lined up with groups, one sample carrying a result.
+- [x] What is wrong with the design, said before anyone asks (`designcheck.py`, 2026-12-27): too few per group, batch lined up with groups. The assistant is told; on the page once the boards are approved.
+- [ ] One sample carrying a result (`notice.py`, `single-sample-influence`).
 
 ### 2. Longer work
 - [ ] Plans: steps shown, confirmed, run, resumed (`plans.py`, `run_plan`). Plan mode only proposes in words.
@@ -38,9 +39,9 @@ Order: what makes answers right, then what saves the person work, then the app a
 - [ ] A helper working on a private copy of the data (`isolate.py`).
 
 ### 3. What it knows
-- [ ] Notes on how the person likes to work, across notebooks (`remember`, `forget`).
-- [ ] What the person says about the data, recorded (`record_decision`): which column is the patient, what a column means.
-- [ ] Whether two datasets share patients (`_inquiry/cohorts.py`).
+- [x] Notes on how the person likes to work, across notebooks (`notes.py`, 2026-12-27). No page to read or remove them yet, except by asking.
+- [ ] What the person says about the data, recorded (`record_decision`): which column is the patient, what a column means. Decisions with their reason are kept (`notes.py`); a column's meaning does not change the analysis yet.
+- [x] Whether two datasets share patients (`notes.py`, `/study`, 2026-12-27). No page for it yet.
 - [ ] Changes to the marker graph proposed and checked from the conversation.
 
 ### 4. Data

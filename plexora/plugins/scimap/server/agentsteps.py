@@ -370,9 +370,11 @@ def outline(notebook_id) -> dict:
                      "image_column": work.get("image_column"),
                      "markers": markers[:60] + (["…"] if len(markers) > 60 else []), "n_markers": len(markers),
                      "groupings": groupings[:40],
-                     **({"samples": held} if (held := _design(notebook_id)) else {}), "number_columns": numbers[:30], "prepared": bool(work.get("exists"))},
+                     **({"samples": held} if (held := _design(notebook_id)) else {}),
+                     **({"design": wrong} if (wrong := _design_warnings(notebook_id)) else {}), "number_columns": numbers[:30], "prepared": bool(work.get("exists"))},
             "steps": lines, "ready": ready, "blocked": blocked,
             **({"other_notebooks": theirs} if (theirs := _theirs(notebook_id)) else {}),
+            **({"study": kept} if (kept := _study(notebook_id)) else {}),
             **({"questions": asked} if (asked := _questions(notebook_id, shown)) else {}),
             **({"ideas": offered} if (offered := _ideas(notebook_id)) else {})}
 
@@ -415,6 +417,25 @@ def _design(notebook_id) -> list:
         return design(tools._sample_rows(_document(notebook_id)))  # noqa: SLF001
     except Exception:  # noqa: BLE001 -- the outline stands without it
         return []
+
+
+def _design_warnings(notebook_id) -> list:
+    """What is wrong with the samples' design, worst first: read before a comparison, not after."""
+    from plexora.plugins.scimap.server import designcheck
+
+    try:
+        return [w["text"] for w in designcheck.of(notebook_id)]
+    except Exception:  # noqa: BLE001 -- the outline stands without it
+        return []
+
+
+def _study(notebook_id) -> dict | None:
+    from plexora.plugins.scimap.server import notes
+
+    try:
+        return notes.told(notebook_id)
+    except Exception:  # noqa: BLE001 -- the outline stands without it
+        return None
 
 
 def _theirs(notebook_id) -> list:

@@ -270,6 +270,81 @@ def write(tx, notebook_id, before, after) -> None:
     propagate.finish(tx, diff, because, raiseConsults=False)
 
 
+# -- ideas ---------------------------------------------------------------------------------------
+
+
+def _idea_node(notebook_id, idea_id) -> str:
+    from scimappro.ai._inquiry._text import digest
+
+    return f"op_{digest({'notebook': notebook_id, 'idea': idea_id}, 5)}"
+
+
+def _idea_rows(notebook_id, book) -> dict:
+    """The written ideas of a notebook and the ones somebody acted on, as nodes: `{id: (text, kind, state, props)}`.
+    What the steps suggest by rule is worked out again each time and is nobody's idea yet."""
+    out = {}
+    started, dismissed = book.get("started") or {}, set(book.get("dismissed") or ())
+    ideas = {i["id"]: i for i in book.get("ideas") or ()}
+    for idea_id in dict.fromkeys([*ideas, *started, *(d for d in dismissed if d in (book.get("past") or {}))]):
+        idea, was = ideas.get(idea_id) or {}, started.get(idea_id) or {}
+        text = idea.get("text") or was.get("text") or (book.get("past") or {}).get(idea_id)
+        if not text:
+            continue
+        state = "taken_up" if was else "dismissed" if idea_id in dismissed else "open"
+        out[_idea_node(notebook_id, idea_id)] = (text, idea.get("kind") or was.get("kind"), state, {
+            "notebook": notebook_id, "idea": idea_id, "why": idea.get("why"), "tool": idea.get("tool"),
+            "steps": list(idea.get("basis") or was.get("basis") or ()), "sources": list(idea.get("sources") or ()),
+            "written_by": idea.get("by") or was.get("by"), "hypothesis": was.get("hypothesis")})
+    return out
+
+
+def keep_ideas(notebook_id, book) -> None:
+    """The notebook's ideas in its study's record, where the study's other notebooks and its later work find them. The
+    notebook keeps the working copy (`ideas.load`): nothing here is read back into it."""
+    from plexora.plugins.scimap.server import store, study
+
+    rows = _idea_rows(notebook_id, book)
+    if not study.available() or not store.exists(notebook_id) or not (rows or study.of(notebook_id)):
+        return
+    held = study.store_of(study.ensure(notebook_id))
+    if all(_same_idea(held.node(i), row) for i, row in rows.items()) and not _gone_ideas(held, notebook_id, rows):
+        return
+    held.transact(f"ideas:{notebook_id}:{held.revision()}:{_nonce()}", lambda tx: write_ideas(tx, notebook_id, rows),
+                  actor={"kind": "system", "name": "scimappro"})
+
+
+def _same_idea(node, row) -> bool:
+    text, _kind, state, props = row
+    return node is not None and not node.get("retired_rev") and (node["text"], node["state"]) == (text, state) \
+        and all((node.get("props") or {}).get(k) == v for k, v in props.items())
+
+
+def _gone_ideas(reader, notebook_id, rows) -> list:
+    return [n["id"] for n in reader.nodes("opportunity")
+            if (n.get("props") or {}).get("notebook") == notebook_id and n["id"] not in rows]
+
+
+def write_ideas(tx, notebook_id, rows) -> None:
+    from scimappro.ai._inquiry import actions
+
+    for node_id, row in rows.items():
+        text, kind, state, props = row
+        if tx.nodeRow(node_id) is None:
+            tx.emit("opportunity.created", {"id": node_id, "type": "opportunity", "kind": kind, "title": text[:200],
+                                            "text": text, "state": state, "props": props,
+                                            "by": _actor({"kind": "assistant" if props["written_by"] == "assistant" else "person"})
+                                            if props["written_by"] != "steps" else {"kind": "system", "name": "scimappro"}})
+        elif not _same_idea(tx.node(node_id), row):
+            tx.emit("node.updated", {"id": node_id, "fields": {"title": text[:200], "text": text, "state": state,
+                                                               "props": props, "retired": False}})
+        claim = tx.node(props["hypothesis"]) if props["hypothesis"] else None
+        asked = ((claim or {}).get("props") or {}).get("book", {}).get("question")
+        if asked and tx.node(asked) is not None and tx.edge(node_id, asked, "became") is None:
+            actions._edge(tx, node_id, asked, "became")  # noqa: SLF001
+    for node_id in _gone_ideas(tx, notebook_id, rows):
+        tx.emit("node.updated", {"id": node_id, "fields": {"retired": True}})
+
+
 def _stop(q) -> str | None:
     return "paused_by_user_or_budget" if q.get("state") == "closed" else None
 

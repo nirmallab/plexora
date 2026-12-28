@@ -181,16 +181,21 @@ def load(notebook_id) -> dict:
 
 
 def _change(notebook_id, fn):
-    from plexora.plugins.scimap.server import store
+    from plexora.plugins.scimap.server import record, store
 
     said = {}
 
     def work(kept):
         book = {**_empty(), **copy.deepcopy(kept or {})}
         said["out"] = fn(book)
+        said["book"] = book
         return book
 
     store.update_meta(notebook_id, META_KEY, work, None)
+    try:
+        record.keep_ideas(notebook_id, said["book"])
+    except Exception:  # noqa: BLE001 -- the page's ideas do not wait for the study's record
+        log.exception("ideas of %s", notebook_id)
     return said.get("out")
 
 

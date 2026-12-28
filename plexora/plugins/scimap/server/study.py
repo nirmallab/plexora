@@ -141,7 +141,7 @@ def rename(study_id, title) -> dict:
 def join(notebook_id, study_id) -> dict:
     """Put a notebook in a study. Its questions move with it; its results are read again into the new record, where
     the same patients in two notebooks count once."""
-    from plexora.plugins.scimap.server import door, record, store
+    from plexora.plugins.scimap.server import door, ideas, record, store
 
     if not store.exists(notebook_id):
         raise store.UnknownNotebook(notebook_id)
@@ -159,6 +159,7 @@ def join(notebook_id, study_id) -> dict:
         _write(index)
         if book is not None:
             record.put(notebook_id, book)
+            record.keep_ideas(notebook_id, ideas.load(notebook_id))
         if before:
             _tidy(before)
     return get(study_id)

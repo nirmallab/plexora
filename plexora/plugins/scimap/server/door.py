@@ -374,6 +374,7 @@ def leave(notebook_id, study_id) -> None:
         from scimappro.ai._inquiry import propagate
 
         record.write(tx, notebook_id, record.read(tx, notebook_id), record.empty())
+        record.write_ideas(tx, notebook_id, {})
         seeds = []
         for e in mine:
             tx.emit("evidence.invalidated", {"id": e["id"], "validity": "stale", "detail": {

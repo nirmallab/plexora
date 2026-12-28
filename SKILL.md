@@ -9093,6 +9093,32 @@ as a person's.
   is said under the answer (`unfounded`) and to the model before its next
   message. The switch is scimappro's own preference, for every notebook. A test
   must point `_lookup.cacheRoot` at its own folder.
+- `server/study.py`, `record.py`, `door.py`: a notebook belongs to a study
+  (`<scimap root>/studies/<id>/study.sqlite`, SCIMAP Pro's `ai/_inquiry`
+  store; made for the notebook alone the first time it has something to keep).
+  `record` keeps the questions there and builds the `{questions, hypotheses,
+  critiques}` book back; `door.sync` offers every finished step as evidence.
+  The notebook file holds a copy, read only when the record has none. Written
+  ideas are mirrored as `opportunity` nodes (`record.keep_ideas`), one way.
+  One study is one cohort until told otherwise, so the record says at most
+  `weak`/`single_group`. `study.available()` is False on an older SCIMAP Pro.
+- `server/notes.py`, `study_routes.py`: the objective (a person's, on the route
+  only), decisions with a reason, lessons, notes about the person (SCIMAP Pro's
+  `_memory`, for every notebook) and whether two notebooks hold the same
+  patients. The assistant's one tool is `scimap_write_down`; `remember` and
+  `patients` are refused without a quote of what the person wrote in that
+  conversation. `tests/conftest.py` keeps every test off the real notes.
+- `server/designcheck.py`: batch lined up with the groups, too few patients, one
+  patient, from the sample table alone; the outline's `data.design`.
+- `server/answercheck.py`: the finished answer held to the steps it cites, by
+  code: each sentence's kind (observed, tested, reading, assumed, known) and
+  doubts (number, comparison, statistic, cause). Kept as the event `checks`,
+  which the page is not sent yet (`assistant_routes.SHOWN`); the model is told of
+  a doubt before its next message. A false alarm is worse than a miss: the
+  page's own sentences must raise none
+  (`test_the_pages_own_words_are_never_doubted`).
+- `tools/bench_research.py` and `docs/internal/RESEARCH_TASKS.md`: six research
+  tasks with known answers.
 - What Biocognia Intelligence has that the notebook does not yet:
   `docs/internal/INTELLIGENCE_PARITY.md`. Keep it current: the app retires
   when that list is empty.

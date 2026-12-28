@@ -39,7 +39,7 @@ VERSION = "20261227_intel23"
 
 def _blueprint():
     from plexora.plugins.scimap.server.routes import scimap_bp
-    from plexora.plugins.scimap.server import assistant_routes, questions_routes, registry_routes  # noqa: F401 -- on the same blueprint
+    from plexora.plugins.scimap.server import assistant_routes, questions_routes, registry_routes, study_routes  # noqa: F401 -- on the same blueprint
 
     return scimap_bp
 

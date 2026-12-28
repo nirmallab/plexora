@@ -59,7 +59,7 @@ NEXT_CHARS = 120
 #: The notebook's own tools (capabilities.assistant_specs, questions.specs), by capability name.
 OWN = ("scimap.analyze", "scimap.panel.check", "scimap.gate", "scimap.notebook.read", "scimap.tool.search", "scimap.tool.describe", "scimap.step.look",
        "scimap.step.change", "scimap.questions.read", "scimap.questions.record", "scimap.questions.test",
-       "scimap.lookup.search", "scimap.lookup.marker", "scimap.lookup.read")
+       "scimap.lookup.search", "scimap.lookup.marker", "scimap.lookup.read", "scimap.study.note")
 #: The one call that may spend credits by itself (gating on the images).
 GATE = "scimap_gate"
 #: Plexora's tools that help read a notebook's images. Reads only: what changes gates, ROIs or QC is the viewer's.
@@ -129,13 +129,18 @@ RULES = (
     "Open only the plots that answer the question, one or two for a step; the others stay one click away. Use "
     "role `check` for supporting work (another seed, another radius): it is folded away on the page.",
     "A claim about groups rests on samples or patients, never on cells. The outline's `samples` says how many stand "
-    "behind each group: read it before comparing. A result with a `strength` is a trend: say which way it goes and in "
+    "behind each group, and `design` what is wrong with them: read both before comparing, and when the answer rests on "
+    "a comparison `design` warns about, say that first. A result with a `strength` is a trend: say which way it goes and in "
     "how many images, call it a trend, and give no test.",
     "The page keeps what was asked, expected and found. With the analysis that answers the person's question pass "
     "`question`, theirs in one short plain sentence (its id when the outline has it), and, where that analysis tests "
     "something, `hypotheses`: what the question supposes, one plain sentence each without caveats, and a rival when "
     "there is a real one. They are written down before the run, so give what is supposed, not the result you guess. "
     "Anything noticed afterwards is an observation.",
+    "The outline's `study` holds what the work is for, what was decided and what did not work: keep to it, and do not "
+    "try again what failed without a new reason. Write down with scimap_write_down a choice of yours that later answers "
+    "rest on, and an approach that failed. When the person says how they like to work, or whose samples these are, "
+    "write that down with their words as `quote`. Not more than that: routine settings are in the steps.",
     "Do the work instead of asking about it. When something is not settled, take the most sensible choice (the "
     "patient as the sample when there is one, the existing cell types, the tool's defaults), go on, and name it in a "
     "few words in the answer. Do every part of the request that can be done; a part that cannot support a claim is "
@@ -665,7 +670,7 @@ def _service_class():
             conversation may do when that changed: notes the model reads before the message."""
             from spatialagents.policy import autonomy_note
 
-            from plexora.plugins.scimap.server import agentsteps
+            from plexora.plugins.scimap.server import agentsteps, notes
 
             record = self.store.load(cid)
             seen = agentsteps.outline(self.notebook_id)
@@ -681,6 +686,10 @@ def _service_class():
                 self.note(cid, "[Your last answer " + " It also ".join(record["unfounded"]) + " Correct it if it "
                                "matters to what is asked now.]")
                 facts["unfounded"] = None
+            if record.get("doubts"):
+                self.note(cid, "[Your last answer, held to the steps: " + " ".join(record["doubts"]) + " Correct it if it "
+                               "matters to what is asked now.]")
+                facts["doubts"] = None
             mode = autonomy_note(policy)
             if mode != record.get("told_mode"):
                 self.note(cid, f"[{mode}]")
@@ -690,6 +699,11 @@ def _service_class():
                 self.note(cid, f"[Standing instructions from the person: {words}]" if words
                           else "[Standing instructions withdrawn: none apply now.]")
                 facts["told_words"] = words
+            people = notes.person_index()
+            if people != (record.get("told_people") or ""):
+                self.note(cid, f"[What this person asked you to remember, in every notebook:\n{people}]" if people
+                          else "[The notes about this person were removed.]")
+                facts["told_people"] = people
             if facts:
                 self.mark(cid, **facts)
 
@@ -712,6 +726,8 @@ def _service_class():
                     held.charged += int(event.get("charged_micro") or 0)
             if event.get("event") in ("text", "done"):
                 self._cited(cid, event.get("text"))
+            if event.get("event") == "done":
+                self._checked(cid, event.get("text"))
             if event.get("event") == "anchor":
                 self._over.discard(cid)
             if event.get("event") == "turn_finished":
@@ -749,6 +765,22 @@ def _service_class():
             steps = {str(n): cells[n - 1]["id"] for n in sorted(numbers) if 1 <= n <= len(cells)}
             if steps:
                 self.store.append_event(cid, {"event": "cites", "steps": steps})
+
+        def _checked(self, cid, text):
+            """The finished answer held to its steps (answercheck.py): what each sentence is, kept beside it, and what
+            the steps do not hold, which the model is told before its next message."""
+            from plexora.plugins.scimap.server import answercheck
+
+            try:
+                facts = (json.loads(self.store.load(cid).get("outline") or "{}") or {}).get("data")
+            except (KeyError, ValueError):
+                facts = None
+            found = answercheck.after_answer(self.notebook_id, text, facts)
+            if not found or not found["sentences"]:
+                return
+            self.store.append_event(cid, {"event": "checks", **found})
+            if found["doubts"]:
+                self.mark(cid, doubts=[f"\"{d['text']}\" {d['why']}" for d in found["doubts"][:4]])
 
         def _looked(self, cid):
             """What the model knows of the notebook at the end of its turn: its own steps are not news to it."""
