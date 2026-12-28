@@ -51,6 +51,7 @@ window.ScimapRun = (function () {
             if (this.gone) return;
             this.paint();
             const r = this.run;
+            if (r && window.ScimapTasks) window.ScimapTasks.paintChip(this.ws, r.tasks || 0);
             // The moves are turns of the run's own conversation: the page follows each as it starts.
             // The moves are turns of the run's own conversation: the page shows it, and follows each move as it starts.
             if (r && r.conversation && (this.active() || this.started === r.id)) {
@@ -85,7 +86,9 @@ window.ScimapRun = (function () {
             const open = r.open;
             if (r.state === "working") return r.steer ? ["run", "Next: " + r.steer.text] : ["run", r.move || "Choosing the next move"];
             if (r.state === "waiting") return ["idle", "Everything left waits for you"];
+            if (r.state === "paused" && r.ended === "page_closed") return ["idle", "Paused when its page closed"];
             if (r.state === "paused") return ["idle", r.alive ? "Pausing after this move" : r.steer ? "Paused. Next: " + r.steer.text : "Paused" + (open ? ". " + many(open, "question") + " still open" : "")];
+            if (r.state === "spent" && r.job) return ["idle", "Background job: budget used" + (open ? ". " + many(open, "question") + " open" : "")];
             if (r.state === "spent") return ["idle", "Stopped at the budget. " + (open ? many(open, "question") + " still open" : "Every question settled")];
             if (r.ended === "error") return ["warn", "Stopped: " + (r.error || "something went wrong")];
             const tail = r.settled ? many(r.settled, "question") + " settled" + (open ? ", " + open + " open" : "") : open ? "nothing settled yet, " + open + " open" : "";
@@ -98,7 +101,9 @@ window.ScimapRun = (function () {
             const out = [];
             if (["working", "paused"].includes(r.state) && r.steer) out.push(button("Undo", { kind: "quiet", onclick: () => this.say({ do: "undo" }) }));
             if (r.state === "working" || (r.state === "waiting")) out.push(button("Pause", { icon: "pause", onclick: () => this.say({ do: "pause" }) }));
-            if (r.state === "waiting") out.unshift(button("See what it asks", { kind: "primary", onclick: () => this.a.toAsk() }));
+            if (r.state === "waiting" && r.ended === "tasks" && !r.tasks) out.push(button("Go on", { kind: "primary", onclick: () => this.say({ do: "resume" }) }));
+            else if (r.state === "waiting" && r.ended === "tasks") out.unshift(button("See " + many(r.tasks || 0, "task"), { kind: "primary", onclick: () => window.ScimapTasks && window.ScimapTasks.open(this.ws) }));
+            else if (r.state === "waiting") out.unshift(button("See what it asks", { kind: "primary", onclick: () => this.a.toAsk() }));
             if (r.state === "paused" && !r.alive) out.push(button("Finish", { kind: "quiet", onclick: () => this.say({ do: "finish" }) }), button("Go on", { kind: "primary", onclick: () => this.say({ do: "resume" }) }));
             if (r.state === "spent") out.push(button("Finish", { kind: "quiet", onclick: () => this.say({ do: "finish" }) }), button("Add " + ADD, { kind: "primary", onclick: () => this.say({ do: "add", credits: ADD }) }));
             if (r.state === "finished") {
@@ -117,12 +122,15 @@ window.ScimapRun = (function () {
             if (!shown) return;
             const [tone, words] = this.words();
             const share = Math.min(1, (r.used || 0) / Math.max(1, r.budget));
+            // A first move can cost more than the whole budget: say so, not "35 of 10".
+            const spent = (r.used || 0) > r.budget ? n(r.used) + " credits, " + n(r.budget) + " budgeted"
+                : n(r.used) + " of " + n(r.budget) + " credits";
             this.bar.setAttribute("data-state", r.state);
             this.bar.replaceChildren(h("span.sm-r-dot.is-" + tone, { "aria-hidden": "true" }),
                 h("span.sm-r-words", { "data-tooltip": r.objective }, words),
-                h("span.sm-r-budget", { "aria-label": n(r.used) + " of " + n(r.budget) + " credits used" },
+                h("span.sm-r-budget", { "aria-label": spent + " used" },
                     h("span.sm-r-meter", { "aria-hidden": "true" }, h("span", { style: { width: Math.round(share * 100) + "%" } })),
-                    h("span", null, n(r.used) + " of " + n(r.budget) + " credits")),
+                    h("span", null, spent)),
                 ...this.actions());
         }
 

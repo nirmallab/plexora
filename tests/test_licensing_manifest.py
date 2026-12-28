@@ -30,12 +30,12 @@ def test_pro_covers_every_declared_entitlement():
         assert ent.any_satisfies(grants, name), name
 
 
-def test_the_four_roots_and_the_pro_default():
-    assert manifest.ROOTS == ("ai", "volume", "transcriptomics", "mcp")
+def test_the_five_roots_and_the_pro_default():
+    assert manifest.ROOTS == ("ai", "notebook_ai", "volume", "transcriptomics", "mcp")
     # Every root but those off by default, then every first-party plugin:
     # what a purchased licence, or a trial, carries.
     assert manifest.OFF_BY_DEFAULT == ("mcp",)
-    assert manifest.pro_default() == ("ai", "volume", "transcriptomics", "plugin:video_studio")
+    assert manifest.pro_default() == ("ai", "notebook_ai", "volume", "transcriptomics", "plugin:video_studio")
     assert manifest.label("volume") == "Plexora 3D"
 
 
@@ -59,14 +59,15 @@ def test_unlocks_lists_every_root_and_plugin_with_whether_it_is_granted():
     rows = manifest.unlocks(["ai", "plugin:video_studio"], paid=True)
     assert [row["entitlement"] for row in rows] == [*manifest.ROOTS, "plugin:video_studio"]
     assert {row["entitlement"]: row["granted"] for row in rows} == {
-        "ai": True, "volume": False, "transcriptomics": False, "mcp": False, "plugin:video_studio": True}
+        "ai": True, "notebook_ai": False, "volume": False, "transcriptomics": False, "mcp": False,
+        "plugin:video_studio": True}
     assert rows[-1]["label"] == "Video Studio"
     everything = [*manifest.pro_default(), "mcp", "plugin:video_studio"]
     assert all(row["granted"] for row in manifest.unlocks(everything, paid=True))
     assert not any(row["granted"] for row in manifest.unlocks(everything, paid=False))
     # A first-party plugin is part of Pro; only what is off by default is not.
     pro = {r["entitlement"]: r["granted"] for r in manifest.unlocks(manifest.pro_default(), paid=True)}
-    assert pro == {"ai": True, "volume": True, "transcriptomics": True, "mcp": False,
+    assert pro == {"ai": True, "notebook_ai": True, "volume": True, "transcriptomics": True, "mcp": False,
                    "plugin:video_studio": True}
 
 
@@ -98,7 +99,7 @@ def test_known_accepts_plugin_paths_but_not_typos():
 
 def test_pro_words_name_the_pro_default_and_what_is_off_by_default():
     words = manifest.pro_words()
-    assert words == {"included": "Plexora AI, Plexora 3D, Spatial transcriptomics and Video Studio",
+    assert words == {"included": "Plexora AI, Notebook AI, Plexora 3D, Spatial transcriptomics and Video Studio",
                      "off_by_default": "External MCP access is off by default; "
                                        "an administrator can turn it on."}
 
@@ -151,7 +152,9 @@ def test_the_ai_root_opens_exactly_the_task_registrys_modules():
 
     modules = {task.module for task in tasks.tasks().values()}
     assert set(manifest.AI_MODULES["ai"]) == modules
-    assert manifest.product_manifest()["ai"]["modules"] == {"ai": list(manifest.AI_MODULES["ai"])}
+    assert manifest.product_manifest()["ai"]["modules"] == {root: list(mods) for root, mods in manifest.AI_MODULES.items()}
+    # The notebook's assistant talks through the chat module, held back on its own root.
+    assert manifest.AI_MODULES["notebook_ai"] == ("chat",)
 
 
 def test_the_product_is_built_from_this_manifest():

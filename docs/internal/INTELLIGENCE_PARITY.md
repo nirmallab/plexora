@@ -22,6 +22,8 @@ page) against `plexora/plugins/scimap` on `poc/intelligence-ptc`.
 | Papers, web, marker facts, reading a page; papers an answer made up are flagged | `lookups.py` (2026-12-27) |
 | Research on its own within a budget, steered, paused, finished | "Research this", the run strip (`runs.py`, 2026-12-27) |
 | Study home, opportunities, what changed, why a claim stands | Study home, Research view, Why page (`research.py`, `opportunities.py`, `words.py`, 2026-12-27) |
+| Human tasks: what only the person can do, and pending approvals | For you (`tasks.py`, 2026-12-27) |
+| Background jobs, a month limit, what happened while away | Background jobs, "While you were away" (`jobs.py`, 2026-12-27); reading new files, re-rating, lessons and public data not available yet |
 
 ## Missing
 

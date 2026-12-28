@@ -27,8 +27,8 @@ window.ScimapStudy = (function () {
         get id() { return this.ws.notebookId; }
 
         async load() {
-            const said = (await API.home(this.id)).home;
-            this.said = said;
+            const [said] = await Promise.all([API.home(this.id), ...LOADS.map((fn) => fn(this))]);
+            this.said = said.home;
         }
 
         /** Read again and draw, when something was done from here. */
@@ -196,6 +196,8 @@ window.ScimapStudy = (function () {
     };
     const CARDS = [];
     const EXTRAS = [];
+    // What other files read with the home, each `(home) => Promise`, so it opens drawn in one go.
+    const LOADS = [];
 
-    return { Home, PAGES, CARDS, EXTRAS, link, many };
+    return { Home, PAGES, CARDS, EXTRAS, LOADS, link, many };
 })();

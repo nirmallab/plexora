@@ -104,7 +104,7 @@ def _study() -> bool:
     return study.available()
 
 
-def start(notebook_id, objective, chosen, budget, new=()) -> dict:
+def start(notebook_id, objective, chosen, budget, new=(), job=None) -> dict:
     """Begin a run on `chosen` (question ids, or ideas, which become questions first) and `new` (questions written in
     the sheet) within `budget` credits."""
     from plexora.plugins.scimap.server import assistant, credits, ideas, notes, questions
@@ -145,13 +145,13 @@ def start(notebook_id, objective, chosen, budget, new=()) -> dict:
             picked.append(questions.record(notebook_id, "question", text=text[:300], by={"kind": "person"})["question"])
     if not picked:
         raise RunError("invalid_input", "Choose at least one question it can work on.")
-    if _study():
+    if _study() and not job:  # a background job works to the objective there is, and never writes one
         current = (notes.card(notebook_id).get("objective") or {}).get("text")
         if current != objective:
             notes.objective(notebook_id, objective)
     run = {"id": f"run_{uuid.uuid4().hex[:8]}", "objective": objective, "questions": picked, "budget": budget,
            "used": 0.0, "state": "working", "started_at": _now(), "ended_at": None, "ended": None,
-           "conversation": None, "move": None, "steer": None, "moves": [], "settled_before":
+           "conversation": None, "move": None, "steer": None, "moves": [], "job": job, "noted": 0, "settled_before":
                [q["id"] for q in _questions(notebook_id) if _settled(q)]}
     from plexora.plugins.scimap.server import store
 
@@ -178,7 +178,7 @@ def control(notebook_id, do, *, text=None, credits=None) -> dict:
         # The move under way ends first: its steps and answer are kept.
         _change(notebook_id, lambda r: r.update(state="paused") if r["state"] in ("working", "waiting") else None)
     elif do == "resume":
-        if run["state"] == "paused":
+        if run["state"] == "paused" or (run["state"] == "waiting" and run.get("ended") == "tasks"):
             _change(notebook_id, lambda r: r.update(state="working", ended=None))
             _go(notebook_id, run["id"])
     elif do == "steer":
@@ -228,14 +228,15 @@ def _end(run, why) -> None:
 # -- the moves -------------------------------------------------------------------------------
 
 
-def _next(run, asked) -> tuple:
-    """The next move: what the person steered it to, else the first chosen question not yet settled."""
+def _next(run, asked, held=frozenset()) -> tuple:
+    """The next move: what the person steered it to, else the first chosen question not yet settled and not held up
+    by a task for the person (`held`)."""
     if run.get("steer"):
         return "steer", None, run["steer"]["text"]
     by_id = {q["id"]: q for q in asked}
     for qid in run["questions"]:
         q = by_id.get(qid)
-        if q is not None and not _settled(q):
+        if q is not None and not _settled(q) and qid not in held:
             tries = sum(1 for m in run["moves"] if m.get("question") == qid)
             return "question", q, _message(run, q, tries)
     return None, None, None
@@ -267,28 +268,65 @@ def _work_on(notebook_id, run_id) -> None:
     """The run's loop, in its own thread: a move, then the stop rules, until one holds or the person pauses it."""
     try:
         _loop(notebook_id, run_id)
+        _ledger(notebook_id, run_id)
     except Exception as exc:  # noqa: BLE001 -- the run says why it ended instead of hanging
         log.exception("the run of %s ended on an error", notebook_id)
         _change(notebook_id, lambda r: _end(r, "error") or r.update(error=str(exc)[:300]) if r and r["id"] == run_id
                 else None)
 
 
+def _ledger(notebook_id, run_id) -> None:
+    """A run a background job started: its new moves go into the study's ledger, once."""
+    from plexora.plugins.scimap.server import jobs
+
+    run = _load(notebook_id)
+    if not run or run["id"] != run_id or not run.get("job"):
+        return
+    jobs.after_run(notebook_id, {**run, "moves": run["moves"][run.get("noted") or 0:]})
+    _change(notebook_id, lambda r: r.update(noted=len(r["moves"])))
+
+
+def _open(run, asked) -> list:
+    by_id = {q["id"]: q for q in asked}
+    return [i for i in run["questions"] if i in by_id and not _settled(by_id[i])]
+
+
+def after_task(notebook_id) -> None:
+    """A task was answered: a run that waited only for the person goes on."""
+    from plexora.plugins.scimap.server import jobs
+
+    run = _load(notebook_id)
+    if run and run["state"] == "waiting" and run.get("ended") == "tasks" and jobs.on(notebook_id, "pick_up"):
+        _change(notebook_id, lambda r: r.update(state="working", ended=None))
+        _go(notebook_id, run["id"])
+
+
 def _loop(notebook_id, run_id) -> None:
-    from plexora.plugins.scimap.server import assistant, credits
+    from plexora.plugins.scimap.server import assistant, credits, jobs, tasks
 
     chat = assistant.service(notebook_id)
     while True:
         run = _load(notebook_id)
         if not run or run["id"] != run_id or run["state"] != "working":
             return
+        if not run.get("job") and not jobs.on(notebook_id, "keep_going") and not jobs.here(notebook_id, 90):
+            # Its page was closed, and it was asked not to go on without it.
+            _change(notebook_id, lambda r: r.update(state="paused", ended="page_closed", move=None))
+            return
         asked = _questions(notebook_id)
         left = run["budget"] - run["used"]
-        if left <= 0:
+        if left <= 0 or (run["moves"] and left < move_cost(run["moves"])):
+            # A move limits new analyses, not what one turn costs: one that likely overruns is not started.
             _change(notebook_id, lambda r: _end(r, "budget"))
             return
-        kind, q, text = _next(run, asked)
+        held = tasks.blocked(notebook_id)
+        kind, q, text = _next(run, asked, held)
         if kind is None:
-            _change(notebook_id, lambda r: _end(r, "settled"))
+            if any(qid in held for qid in _open(run, asked)):
+                # Everything left waits for the person: the run goes on when a task is answered (after_task).
+                _change(notebook_id, lambda r: r.update(state="waiting", ended="tasks", move=None))
+            else:
+                _change(notebook_id, lambda r: _end(r, "settled"))
             return
         if len(run["moves"]) >= MOST_MOVES or _still(run):
             _change(notebook_id, lambda r: _end(r, "no_progress"))
@@ -332,6 +370,12 @@ def _loop(notebook_id, run_id) -> None:
                 r["state"] = "working"
 
         _change(notebook_id, keep)
+
+
+def move_cost(moves) -> float:
+    """What a move has cost: the median of the moves given that spent anything, 0 when none did."""
+    paid = sorted(float(m.get("credits") or 0) for m in moves or [] if (m.get("credits") or 0) > 0)
+    return paid[len(paid) // 2] if paid else 0.0
 
 
 def _still(run) -> bool:
@@ -389,7 +433,17 @@ def state(notebook_id) -> dict | None:
             "settled": settled, "open": open_, "budget": run["budget"], "used": round(used, 2),
             "move": run.get("move"), "steer": run.get("steer"), "ended": run.get("ended"),
             "conversation": run.get("conversation"), "started_at": run["started_at"], "ended_at": run.get("ended_at"),
-            "moves": run["moves"][-20:], "waiting": pending, "alive": alive, "error": run.get("error")}
+            "moves": run["moves"][-20:], "job": run.get("job"), "waiting": pending, "alive": alive, "error": run.get("error"),
+            "tasks": _tasks(notebook_id)}
+
+
+def _tasks(notebook_id) -> int:
+    from plexora.plugins.scimap.server import tasks
+
+    try:
+        return tasks.count(notebook_id)
+    except Exception:  # noqa: BLE001 -- the strip shows without it
+        return 0
 
 
 def carry_on(notebook_id) -> None:

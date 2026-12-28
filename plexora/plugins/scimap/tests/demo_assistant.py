@@ -113,7 +113,24 @@ def ask_back(body, state):
             "1. The patient, 12 in all\n2. The image, also 12 here")
 
 
-SCRIPTS = [(r"investigate|find out what", investigate), (r"next to|neighbo|interact", interaction),
+def follicles(body, state):
+    """Leaves the person three tasks: a look at the tissue, a fact about the patients, an experiment."""
+    if state == 0:
+        return call("", ("scimap_ask_person", {
+            "kind": "look", "title": "Are these B cell areas follicles?", "why": "Follicles would change what the areas mean.",
+            "detail": "B cells gather in a few areas of each image. Outline the ones that are follicles.",
+            "outcomes": [{"if": "If yes", "then": "It tests whether responders have more of them"},
+                         {"if": "If no", "then": "It drops the idea"}]}),
+            ("scimap_ask_person", {"kind": "info", "title": "Which patients were treated before the biopsy?",
+                                   "why": "Earlier treatment could explain the difference between the arms."}),
+            ("scimap_ask_person", {"kind": "experiment", "title": "Stain CD21 on the images with B cell areas",
+                                   "why": "It shows follicular dendritic cells, which the panel does not measure.",
+                                   "outcomes": [{"if": "If present", "then": "The areas are follicles"},
+                                                {"if": "If absent", "then": "They are loose groups of cells"}]}))
+    return "Whether these are follicles needs your eyes and a stain the panel lacks. I left you three tasks."
+
+
+SCRIPTS = [(r"follicle", follicles), (r"investigate|find out what", investigate), (r"next to|neighbo|interact", interaction),
            (r"composition|how many|share", composition), (r"compare the groups", ask_back),
            (r"what|data|here", look)]
 
@@ -159,6 +176,10 @@ def main(argv=None):
     parser.add_argument("--credits", type=float, default=1240)
     parser.add_argument("--state", help="show a credit state instead: never, out, no_access, cap, offline")
     parser.add_argument("--pace", type=float, default=0, help="seconds each answer takes, to watch a run move")
+    parser.add_argument("--away", type=float, default=0, help="seconds without the page that count as away, to watch "
+                                                               "background jobs (5 minutes when not given)")
+    parser.add_argument("--held", action="store_true", help="as a licence without Notebook AI: the page as it is "
+                                                             "until the feature is released")
     given = parser.parse_args(argv)
     root = Path(given.folder)
     root.mkdir(parents=True, exist_ok=True)
@@ -190,6 +211,12 @@ def main(argv=None):
     gateway = FakeGateway(answer, credits_micro=int(given.credits * credits.CREDIT_MICRO), markup=2.0)
     gateway.__enter__()
     assistant.set_gateway(lambda: client(gateway))
+    if given.away:
+        from plexora.plugins.scimap.server import jobs
+
+        jobs.AWAY_S, jobs.TICK_S = given.away, max(2.0, given.away / 4)
+    # The demo's licence has Notebook AI (held back from real licences until it is released), unless --held.
+    credits.entitled = lambda: not given.held
     if given.state:
         credits.state = lambda *a, **k: {**credits._say(given.state), "credits": 0, "used": 0, "share": 0, "days": []}  # noqa: SLF001
     print(f"http://127.0.0.1:{given.port}/plugins/scimap/notebook/{notebook_id}", flush=True)

@@ -919,3 +919,62 @@ button.sm-insp-changed:hover span { text-decoration: underline; text-decoration-
 .sm-r-seg button:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
 .sm-r-other { width: 84px; }
 .sm-r-other[hidden] { display: none; }
+
+/* For you (scimapTasks.js). */
+.sm-t-card { gap: 0; padding: 16px 18px 16px; }
+.sm-t-card.is-later { opacity: .8; }
+.sm-t-head { align-items: flex-start; display: flex; gap: 12px; }
+.sm-t-head > .sm-ic { color: var(--text-secondary); flex: none; margin-top: 2px; }
+.sm-t-head h2 { color: var(--sm-ink); flex: 1; font-size: 14px; font-weight: 600; line-height: 20px; margin: 0; }
+.sm-t-waits { background: var(--sm-desk, #f4f5f8); border-radius: 6px; color: var(--text-secondary); flex: none; font-size: 12px; line-height: 20px; padding: 0 8px; white-space: nowrap; }
+.sm-t-body { display: flex; flex-direction: column; gap: 8px; padding: 6px 0 0 28px; }
+.sm-t-body > p { color: var(--text-primary); font-size: 13.5px; line-height: 20px; margin: 0; }
+.sm-t-body > .sm-as-actions { padding-top: 6px; }
+.sm-t-outcomes { display: grid; font-size: 12.5px; gap: 3px 24px; grid-template-columns: max-content 1fr; line-height: 18px; margin: 0; }
+.sm-t-outcomes dt { color: var(--text-secondary); font-weight: 400; }
+.sm-t-outcomes dd { color: var(--text-primary); margin: 0; }
+.sm-t-choices { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
+.sm-t-radios { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.sm-t-radios label { align-items: center; color: var(--sm-ink); cursor: pointer; display: inline-flex; font-size: 13.5px; gap: 8px; }
+.sm-t-radios input { accent-color: var(--sm-primary, #2b324b); height: 15px; margin: 0; width: 15px; }
+.sm-t-more { display: flex; gap: 8px; max-width: 460px; }
+.sm-t-more[hidden] { display: none; }
+.sm-t-more .sm-input { flex: 1; }
+.sm-t-open { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; padding: 0; text-align: left; }
+.sm-t-open small { color: var(--text-secondary); display: block; font-size: 12.5px; }
+.sm-s-row.is-done { cursor: default; }
+.sm-s-row.is-done small { color: var(--text-secondary); display: block; font-size: 12.5px; }
+.sm-t-chip { background: var(--sm-primary, #2b324b); border: 0; border-radius: 999px; color: #fff; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; height: 24px; padding: 0 10px; white-space: nowrap; }
+.sm-t-chip[hidden] { display: none; }
+.sm-t-chip:hover { background: #1d2333; }
+.sm-t-chip:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+
+/* Background jobs and "While you were away" (scimapJobs.js). */
+.sm-j-month { align-items: center; display: flex; flex-direction: row; gap: 10px; padding: 14px 18px; }
+.sm-j-spent { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; }
+.sm-j-spent p { color: var(--sm-ink); font-size: 13.5px; margin: 0; }
+.sm-j-spent strong { font-weight: 600; }
+.sm-j-meter { background: #e4e7ee; border-radius: 2px; display: block; height: 4px; max-width: 330px; overflow: hidden; }
+.sm-j-meter > span { background: var(--sm-primary, #2b324b); display: block; height: 100%; }
+.sm-j-list { gap: 0; padding: 4px 18px; }
+.sm-j-row { align-items: center; border-top: 1px solid var(--border-subtle); display: flex; gap: 12px; min-height: 41px; }
+.sm-j-row:first-child { border-top: 0; }
+.sm-j-name { color: var(--sm-ink); flex: 1; font-size: 13.5px; line-height: 19px; min-width: 0; }
+.sm-j-cost { color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; }
+.sm-j-row.is-later .sm-j-name { color: var(--text-secondary); }
+.sm-j-month.is-off, .sm-j-list.is-off { opacity: .6; }
+.sm-j-foot { color: var(--text-secondary); font-size: 12.5px; margin: 4px 0 0; }
+
+.sm-j-away { background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.07); display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; padding: 14px 18px 6px; }
+/* The study pages show the same tasks and jobs: the card is for the notebook. */
+.sm-body.is-study .sm-j-away { display: none; }
+.sm-j-away-head { align-items: flex-start; display: flex; justify-content: space-between; }
+.sm-j-away-head h2 { color: var(--sm-ink); font-size: 16px; font-weight: 600; margin: 0; }
+.sm-j-away-head p { color: var(--text-secondary); font-size: 12.5px; margin: 2px 0 0; }
+.sm-j-away-rows { background: none; border: 0; box-shadow: none; gap: 0; padding: 0; }
+.sm-j-away-row { align-items: center; border-top: 1px solid var(--border-subtle); display: flex; gap: 12px; min-height: 58px; padding: 8px 0; }
+.sm-j-away-row:first-child { border-top: 0; }
+.sm-j-away-row .sm-s-text { color: var(--sm-ink); font-size: 13.5px; line-height: 19px; }
+.sm-j-away-row small { color: var(--text-secondary); display: block; font-size: 12.5px; }
+.sm-j-badge { background: var(--sm-desk, #f4f5f8); border-radius: 6px; color: var(--text-secondary); flex: none; font-size: 12px; line-height: 20px; padding: 0 8px; }
+.sm-j-badge.is-changed { background: #e0f2fe; color: #075985; }

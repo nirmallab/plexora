@@ -50,7 +50,8 @@ Two principles hold for every root:
 The platform can also hold a feature back from every licence -- Pro, its
 trial and every licence switch alike -- until it is released: a switch per
 root and per plugin on admin.biocognia.com (Licensing › Features), Plexora 3D
-(`volume`) and Video Studio (`plugin:video_studio`) off since 2026-11-11. That
+(`volume`) and Video Studio (`plugin:video_studio`) off since 2026-11-11, and
+the notebook's assistant (`notebook_ai`) until it is released. That
 is the platform's to say, not this file's: Pro still names them, the plan
 still grants them, and the certificate leaves them out, so they come back on
 every licence the moment staff switch them on. A licence's own switch wins:
@@ -123,6 +124,12 @@ ENTITLEMENTS: dict[str, tuple[str, str]] = {
         "The image scans, channel profiles and evidence sheets an agent "
         "gathers before judging an artifact, including the example sheets "
         "sampled across a QC check's scores."),
+    # A root, not a part of `ai`, so the platform can hold it back on its own
+    # (Licensing > Features) and give it to one licence early.
+    "notebook_ai": (
+        "Notebook AI",
+        "An assistant in the SCIMAP notebook: it answers with analysis steps, "
+        "keeps a study's questions and findings, and works within a budget."),
     "volume": (
         "Plexora 3D",
         "Working with z-stacks and time series beyond looking at them: "
@@ -231,7 +238,7 @@ def pro_words(held=()) -> dict[str, str]:
     `held` (`switches.held()`) names features the platform holds back from
     every licence until they are released; they are left out.
 
-    `included` names the Pro default ("Plexora AI, Plexora 3D, Spatial
+    `included` names the Pro default ("Plexora AI, Notebook AI, Plexora 3D, Spatial
     transcriptomics and Video Studio"); `off_by_default` is a sentence on the
     roots that are off by default ("External MCP access is off by default; an
     administrator can turn it on."), or "" when there are none. Settings'
@@ -319,6 +326,7 @@ def unlocks(entitlements, *, paid: bool, held=()) -> list[dict]:
 #: `tests/test_licensing_manifest.py` holds the two together.
 AI_MODULES: dict[str, tuple[str, ...]] = {
     "ai": ("gating", "qc", "chat"),
+    "notebook_ai": ("chat",),
 }
 
 #: How long a trial lasts. A trial is Pro with `trial: true`, not a third plan.

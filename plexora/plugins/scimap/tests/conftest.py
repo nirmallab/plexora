@@ -13,3 +13,12 @@ def nobodys_notes(tmp_path_factory, monkeypatch):
         return
     folder = tmp_path_factory.mktemp("notes")
     monkeypatch.setattr(_memory, "directory", lambda: folder)
+
+
+@pytest.fixture(autouse=True)
+def notebook_ai_granted(monkeypatch):
+    """The notebook's AI is held back from licences until it is released (credits.ENTITLEMENT): tests run as a licence
+    that has it. test_notebook_ai_switch.py takes it away."""
+    from plexora.plugins.scimap.server import credits
+
+    monkeypatch.setattr(credits, "entitled", lambda: True)

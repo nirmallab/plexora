@@ -102,6 +102,9 @@ def _credits(chat, refresh=False) -> dict:
 def assistant_state(notebook_id):
     if not store.exists(notebook_id):
         raise store.UnknownNotebook(notebook_id)
+    if not credits.entitled():
+        # Held back from this licence: the page shows nothing of the assistant.
+        return _ok(available=False, held=True, message=None)
     ok, why = assistant.available()
     if not ok:
         return _ok(available=False, message=why)
@@ -223,6 +226,9 @@ def assistant_run(notebook_id):
     if request.args.get("offer") == "1":
         _chat(notebook_id)
         return _ok(offer=runs.offer(notebook_id))
+    from plexora.plugins.scimap.server import jobs
+
+    jobs.saw(notebook_id)
     said = runs.state(notebook_id)
     if said and said["state"] == "working" and not said["alive"]:
         # Plexora was closed during a move: the page opening again carries it on from the record.

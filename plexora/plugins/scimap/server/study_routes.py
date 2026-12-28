@@ -14,6 +14,12 @@
     POST /api/notebooks/<id>/why/<claim>    {do: pin | unpin | freeze | unfreeze | reject | restore}
     POST /api/notebooks/<id>/opportunity    {idea, do: follow | check | drop | back}
     POST /api/notebooks/<id>/branch         {title}: a new notebook on the same data, in the same study
+    GET  /api/notebooks/<id>/jobs           the background jobs (jobs.py); PATCH {on, limit, hours, jobs: {key: bool}}
+    POST /api/notebooks/<id>/here           the page is open (every minute while shown): what happened while away
+    POST /api/notebooks/<id>/away           it was read: not told again
+    GET  /api/notebooks/<id>/tasks          For you (tasks.py): {open, done, done_count}
+    POST /api/notebooks/<id>/tasks          {task, do: answer {value} | cant | later | open}
+                                            or {conversation, approval, decision: approve | deny}
 """
 
 from __future__ import annotations
@@ -113,6 +119,76 @@ def do_opportunity(notebook_id):
     if body.get("do") == "check":
         _chat(notebook_id)
     return _ok(made=opportunities.act(notebook_id, str(body.get("idea") or ""), str(body.get("do") or "")))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/jobs", methods=["GET"])
+@_guarded
+def get_jobs(notebook_id):
+    from plexora.plugins.scimap.server import jobs
+
+    _there(notebook_id)
+    return _ok(jobs=jobs.state(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/jobs", methods=["PATCH"])
+@_guarded
+def set_jobs(notebook_id):
+    from plexora.plugins.scimap.server import jobs
+
+    _there(notebook_id)
+    return _ok(jobs=jobs.configure(notebook_id, _body()))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/here", methods=["POST"])
+@_guarded
+def page_here(notebook_id):
+    from flask import current_app
+
+    from plexora.plugins.scimap.server import jobs
+
+    _there(notebook_id)
+    jobs.saw(notebook_id)
+    jobs.start_ticking(current_app)
+    return _ok(away=jobs.away(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/away", methods=["POST"])
+@_guarded
+def page_back(notebook_id):
+    from plexora.plugins.scimap.server import jobs
+
+    _there(notebook_id)
+    jobs.back(notebook_id)
+    return _ok(away=None)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/tasks", methods=["GET"])
+@_guarded
+def get_tasks(notebook_id):
+    from plexora.plugins.scimap.server import tasks
+
+    _there(notebook_id)
+    return _ok(tasks=tasks.listing(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/tasks", methods=["POST"])
+@_guarded
+def do_task(notebook_id):
+    from plexora.plugins.scimap.server import tasks
+
+    _there(notebook_id)
+    body = _body()
+    if body.get("approval"):
+        from plexora.plugins.scimap.server.assistant_routes import _here
+
+        if not _here():  # an approval lets the assistant act: this computer only, like the message box
+            raise RunError("forbidden", "Approvals are given on this computer only.")
+        if body.get("decision") not in ("approve", "deny"):
+            raise RunError("invalid_input", "The decision is approve or deny.")
+        tasks.approve(notebook_id, str(body.get("conversation") or ""), str(body["approval"]), body["decision"] == "approve")
+    else:
+        tasks.answer(notebook_id, str(body.get("task") or ""), str(body.get("do") or ""), body.get("value"))
+    return _ok(tasks=tasks.listing(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/branch", methods=["POST"])

@@ -32,7 +32,8 @@ def _over(world, seconds=90):  # noqa: F811
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         said = runs.state(world.id)
-        if not said or (said["state"] not in ("working", "waiting") and not said["alive"]):
+        # Stopped, or resting until the person answers a task: its thread has ended either way.
+        if not said or (said["state"] != "working" and not said["alive"]):
             return said
         time.sleep(0.1)
     raise AssertionError("the run did not stop")
@@ -81,6 +82,20 @@ def test_it_stops_at_the_budget_and_goes_on_when_given_more(fresh):
     more = fresh.post("/assistant/run", do="add", credits=10).json["run"]
     assert more["budget"] == 15
     assert _over(fresh)["moves"]
+
+
+def test_a_move_that_would_likely_overrun_the_budget_is_not_started(fresh):
+    assert runs.move_cost([]) == 0 and runs.move_cost([{"credits": 0}, {"credits": 6}, {"credits": 2}, {"credits": 4}]) == 4
+    q, _ = _asked(fresh.id, text=QUESTION, said="B cells and CD4 T cells are neighbors more often in responders",
+                  tool="interaction", row=["B cell", "CD4 T cell"], expect="higher")
+    past = {"at": "", "kind": "question", "question": q, "text": "Working on: x", "credits": 4.0, "seconds": 1,
+            "steps": 1, "changed": False, "ended": "done"}
+    store.put_meta(fresh.id, runs.KEY, {"id": "run_z", "objective": "o", "questions": [q], "budget": 10, "used": 7.0,
+                                         "state": "working", "started_at": 0, "ended_at": None, "ended": None,
+                                         "conversation": None, "move": None, "steer": None, "moves": [past]})
+    runs._go(fresh.id, "run_z")  # noqa: SLF001
+    spent = _over(fresh)
+    assert spent["state"] == "spent" and spent["ended"] == "budget" and len(spent["moves"]) == 1
 
 
 def test_a_steer_is_the_next_move_and_can_be_taken_back_before_it_starts(fresh):

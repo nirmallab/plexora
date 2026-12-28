@@ -82,6 +82,7 @@ window.ScimapAssistant = (function () {
             if (this.grown) this.grown.disconnect();
             window.removeEventListener("focus", this.onFocus);
             if (this.run) this.run.destroy();
+            clearInterval(this.heart);
             this.dock.remove();
             this.nodes.forEach((v) => v.node.remove());
         }
@@ -95,6 +96,9 @@ window.ScimapAssistant = (function () {
                 this.state = { available: false };
             }
             if (this.gone) return;
+            // Notebook AI held back from this licence: nothing of the assistant is shown, the notebook is as it was.
+            this.held = Boolean(this.state.held);
+            if (this.held) return;
             // A Plexora that cannot hold a conversation (the website, an install without its AI parts) keeps
             // the notebook as it was.
             const credits = this.usable() ? this.readCredits() : null;
@@ -108,6 +112,8 @@ window.ScimapAssistant = (function () {
             this.dock.classList.toggle("is-plain", !this.usable());
             this.dock.classList.add("is-in");
             if (this.usable() && window.ScimapRun && !this.run) this.run = new window.ScimapRun.Run(this);
+            if (this.usable() && window.ScimapTasks) window.ScimapTasks.count(this.ws);
+            if (this.usable() && window.ScimapJobs) window.ScimapJobs.watch(this);
             this.paintBox();
         }
 
@@ -249,7 +255,11 @@ window.ScimapAssistant = (function () {
             if (this.running) {
                 this.since = this.since || Date.now();
                 this.clock = setInterval(() => this.paintStatus(), 1000);
-            } else this.since = null;
+            } else {
+                this.since = null;
+                // A turn ended: it may have left something for the person.
+                if (window.ScimapTasks) window.ScimapTasks.count(this.ws);
+            }
             this.paintBox();
             this.paintStatus();
         }

@@ -50,17 +50,40 @@ CODES = {"insufficient_credits": "out", "payment_required": "out", "usage_limit_
          "ai_not_entitled": "no_access", "no_license": "no_access", "license_required": "no_access"}
 
 
-def payer() -> str | None:
-    """Which product's licence the assistant's calls go out under, or None."""
+#: The entitlement the notebook's AI needs, a root in Plexora's manifest and in SCIMAP Pro's. The platform holds it
+#: back from every licence until it is released (admin Licensing > Features) and can give it to one licence early, on
+#: its licence page. Without it nothing of the assistant is shown and its routes refuse.
+ENTITLEMENT = "notebook_ai"
+
+
+def _plexora_has(name) -> bool:
     from plexora.licensing import guards
+
+    try:
+        return bool(guards._guard().allows(name))  # noqa: SLF001
+    except Exception:  # noqa: BLE001 -- licensing never breaks a page
+        return False
+
+
+def _scimappro_has(name) -> bool:
     from plexora.plugins.scimap.server import licence
 
     try:
-        if guards._guard().allows("ai:chat"):  # noqa: SLF001
-            return "plexora"
-    except Exception:  # noqa: BLE001 -- licensing never breaks a page
-        pass
-    return "scimappro" if licence.gate_open() and licence.allows("ai") else None
+        return bool(licence.gate_open() and licence.allows(name))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def entitled() -> bool:
+    """Whether a licence on this computer carries the notebook's AI: Plexora's or SCIMAP Pro's."""
+    return _plexora_has(ENTITLEMENT) or _scimappro_has(ENTITLEMENT)
+
+
+def payer() -> str | None:
+    """Which product's licence the assistant's calls go out under, or None."""
+    if _plexora_has(ENTITLEMENT):
+        return "plexora"
+    return "scimappro" if _scimappro_has(ENTITLEMENT) else None
 
 
 def gateway():

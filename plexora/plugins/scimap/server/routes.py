@@ -67,6 +67,24 @@ def _desktop_only():
     return None
 
 
+#: The notebook AI's own routes: changing anything through them needs its entitlement (credits.ENTITLEMENT); what it
+#: made stays readable.
+_AI_PATHS = re.compile(r"/api/(studies|notebooks/[^/]+/(assistant|study|home|changed|why|opportunity|jobs|here|away"
+                       r"|tasks|branch|questions|ideas))(/|$)")
+
+
+@scimap_bp.before_request
+def _notebook_ai():
+    if request.method in ("GET", "HEAD", "OPTIONS") or not _AI_PATHS.match(request.path[len(PLUGIN.url_prefix):]):
+        return None
+    from plexora.plugins.scimap.server import credits
+
+    if credits.entitled():
+        return None
+    return jsonify(success=False, error="license_required", entitlement=credits.ENTITLEMENT,
+                   message="Notebook AI is not on this licence."), 403
+
+
 def _body():
     if request.content_length and request.content_length > MAX_BODY_BYTES:
         raise RunError("invalid_input", "The request is too large.")

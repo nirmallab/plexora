@@ -33,6 +33,7 @@ window.ScimapTalk = (function () {
         get_all_gates: "read the gates",
         list_rois: "read the ROIs",
         get_qc_results: "read the quality checks",
+        scimap_ask_person: "left you a task",
     };
     // The step is what these show; bookkeeping shows nothing.
     const MAKES_STEP = new Set(["scimap_analyze", "scimap_gate", "scimap_test_question"]);

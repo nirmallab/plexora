@@ -59,7 +59,7 @@ NEXT_CHARS = 120
 #: The notebook's own tools (capabilities.assistant_specs, questions.specs), by capability name.
 OWN = ("scimap.analyze", "scimap.panel.check", "scimap.gate", "scimap.notebook.read", "scimap.tool.search", "scimap.tool.describe", "scimap.step.look",
        "scimap.step.change", "scimap.questions.read", "scimap.questions.record", "scimap.questions.test",
-       "scimap.lookup.search", "scimap.lookup.marker", "scimap.lookup.read", "scimap.study.note")
+       "scimap.lookup.search", "scimap.lookup.marker", "scimap.lookup.read", "scimap.study.note", "scimap.task.ask")
 #: The one call that may spend credits by itself (gating on the images).
 GATE = "scimap_gate"
 #: Plexora's tools that help read a notebook's images. Reads only: what changes gates, ROIs or QC is the viewer's.

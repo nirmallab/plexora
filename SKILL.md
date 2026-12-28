@@ -9058,6 +9058,20 @@ as a person's.
 - `server/assistant.py` (`NotebookChat`, a spatialagents `ChatService`),
   `assistant_routes.py`, `credits.py` (balance states ok, low, out, never,
   no_access, cap, offline). Conversations: `<notebook dir>/assistant/`.
+- **Notebook AI switch.** Everything above needs the entitlement
+  `credits.ENTITLEMENT` (`notebook_ai`), a root in Plexora's manifest and in
+  SCIMAP Pro's (`_license/manifest.json`, `_policy.FEATURE_NOTEBOOK_AI`);
+  `credits.entitled()` is the one check, and `payer()` is whichever licence
+  carries it. The platform holds it back until release
+  (`features.ts` `OFF_UNTIL_RELEASED`, both products; admin Licensing >
+  Features), and a licence page gives one licence early access. Without it:
+  GET `/assistant` answers `held`, the page draws no box and no menu row
+  (`assistant.held`), `routes._notebook_ai` refuses every non-GET AI route
+  with 403 `license_required`, and `jobs.tick` does nothing; what it made
+  stays readable. Tests run granted (`tests/conftest.py`
+  `notebook_ai_granted`); `test_notebook_ai_switch.py` takes it away; the
+  demo shows the held page with `--held`. Release = switch on in admin; the
+  `plexora.pro` plan must list `notebook_ai` (bioc_sync's plan check).
 - `server/questions.py`: questions, hypotheses and tests declared before they
   run, in the store's `questions` meta. Verdicts are never stored: SCIMAP
   Pro's `verdict.judge` reads them from the steps each time. They travel in
@@ -9124,9 +9138,38 @@ as a person's.
   spent, every question is settled, two moves find nothing new (`STILL`), or at
   `MOST_MOVES`; it waits while an approval is pending. The ledger of moves is
   the notebook meta key `"run"`; `carry_on` resumes it when the page reopens.
+  A question a task holds up (`tasks.blocked`) is skipped; when all that is
+  left is held, the run goes to `waiting`, ended `"tasks"`, and `after_task`
+  resumes it only if the `pick_up` job is on. With `keep_going` off and the
+  page gone 90 s, a run pauses, ended `"page_closed"`. A move is not started
+  when what is left of the budget is below the median cost of the run's moves
+  (`move_cost`), because a move limits new analyses, not one turn's cost. A
+  job's run (`job=...`) never writes the objective.
+- `server/tasks.py`: For you, what only the person can do, kept as `task`
+  nodes in the study record: kinds `look`, `info`, `experiment`, plus live
+  `approve` rows read from approvals pending in the conversations. `ask`
+  dedups by id (`tk_` + sha1 of notebook and title), so asking again returns
+  the task already there. `answer` (`do`: answer | cant | later | open) tells
+  the asking conversation and calls `runs.after_task`. The assistant's tool is
+  `scimap.task.ask` (`scimap_ask_person`), in `assistant.OWN`.
+- `server/jobs.py`: background jobs, each a switch, on by default, kept per
+  study in `jobs.json` (month limit, default 100 credits; hours any|nights;
+  ledger; `away_from`; `tried`; `move_cost`). Available: `keep_going`,
+  `pick_up`, `rerun`, `open_questions`, `papers`; `files`, `rerate`,
+  `lessons`, `public` are listed as not available, with why. A job never does
+  what needs a yes; that waits in For you. `tick` skips a notebook whose page
+  is open, because that notebook is the person's. The clock starts on the
+  first `POST /here`, never under pytest (tests call `tick`). An
+  `open_questions` run's budget is min(month left, max(10, 2 x median cost of
+  past job moves)); `after_run` writes a ledger line per move ("is now X" when
+  the word changed, "still X" otherwise), which "While you were away" reads.
 - `study_routes.py` also serves `GET /home`, `GET /changed`,
-  `GET|POST /why/<claim>`, `POST /opportunity`, `POST /branch`;
-  `assistant_routes.py` serves `GET /assistant/run` (`?offer=1`) and
+  `GET|POST /why/<claim>`, `POST /opportunity`, `POST /branch`,
+  `GET|PATCH /jobs`, `POST /here` (the page's heartbeat; returns the away
+  digest), `POST /away` (read, not told again), `GET|POST /tasks`
+  (`{task, do}`, or `{conversation, approval, decision}` from this computer
+  only); `assistant_routes.py` serves `GET /assistant/run` (`?offer=1`; it
+  calls `jobs.saw`) and
   `POST /assistant/run` `{do: start {objective, questions, new, budget} |
   pause | resume | steer {text} | undo | add {credits} | finish}`.
 - `server/designcheck.py`: batch lined up with the groups, too few patients, one
@@ -9166,9 +9209,13 @@ as a person's.
   try next; Map is the layered network; also the Research view and the Why
   page), "What changed" in `scimapInspector.js`, `scimapStudy.js` (the study
   home: objective, Established, Open questions, Opportunities, notebooks;
-  extension points `PAGES`, `CARDS`, `EXTRAS`), `scimapRun.js` (the "Research
+  extension points `PAGES`, `CARDS`, `EXTRAS`, `LOADS`), `scimapRun.js` (the "Research
   this" sheet and the run strip atop the message box; while a run is on, a
-  typed message steers it),
+  typed message steers it), `scimapTasks.js` (the For you page, its home card
+  and the "N for you" chip), `scimapJobs.js` (the Background jobs page, and
+  "While you were away" above the message box, hidden on study pages; a 60 s
+  heartbeat to `/here`); these four load in that order, because Tasks and
+  Jobs extend `ScimapStudy`,
   `scimapFunction.js`,
   `scimapAssistant.css`. `ScimapFunction.toolOf(cell, tools)` names a step.
 - `plexora --start scimap` makes the notebook the home page
@@ -9179,8 +9226,10 @@ as a person's.
   shares by group, and `views` takes `{view, settings}`. A call the service does not answer is `retrying` on the page.
 - Tests: `test_assistant.py` (scripted gateway, no model), `test_registry.py`,
   `test_talk_client.py`, `tests/test_start_page.py`, `test_research_views.py`,
-  `test_runs.py`; a demo to click through:
-  `python -m plexora.plugins.scimap.tests.demo_assistant <folder> --port N`.
+  `test_runs.py`, `test_tasks.py`, `test_jobs.py`; a demo to click through:
+  `python -m plexora.plugins.scimap.tests.demo_assistant <folder> --port N`
+  (`--pace` to watch a run move, `--away` seconds to watch background jobs; a
+  message naming "follicle" leaves three tasks).
 
 **SCIMAP** (`plexora/plugins/scimap/`, label "Analyze") — a notebook page at
 `/plugins/scimap/notebook` (`Plugin.page="/notebook"`, `panels={}`, File and
@@ -9736,7 +9785,7 @@ spans projects and needs the width.
   Pro; `tests/test_wp38_older_scimappro.py` stubs an older release to hold
   that.
 - A change under `static/` means bumping `VERSION` in
-  `plexora/plugins/scimap/__init__.py` (now `"20261227_intel25"`), the
+  `plexora/plugins/scimap/__init__.py` (now `"20261227_intel33"`), the
   `?v=` rule in Key Invariants, or the browser keeps the old file.
 - Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
   `test_data_objects.py`, `test_notebook_foundations.py`, `test_workflow.py`,

@@ -3183,7 +3183,7 @@ window.ScimapWorkspace = (function () {
                         .concat((nb.deleted || []).slice(-5).reverse().map((d) => ({ label: d.name, icon: "undo",
                             onSelect: () => this.undoDelete(d.id) }))) : []),
                     { sep: true },
-                    ...(window.ScimapAssistant && this.assistant ? [window.ScimapAssistant.menuItem(this)] : []),
+                    ...(window.ScimapAssistant && this.assistant && !this.assistant.held ? [window.ScimapAssistant.menuItem(this)] : []),
                     { label: "Delete notebook", icon: "trash", danger: true, onSelect: () => this.confirmDeleteNotebook() });
                 this.menu(anchor, items, { scroll: true });
             }).catch((err) => this.refusal(err));

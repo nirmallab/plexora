@@ -328,6 +328,14 @@ window.ScimapApi = (function () {
         sayStudy: (id, body) => request("POST", nb(id) + "/study", body),
         opportunity: (id, idea, does) => request("POST", nb(id) + "/opportunity", { idea, do: does }),
         branch: (id, title) => request("POST", nb(id) + "/branch", { title }),
+        // For you (server/tasks.py): {task, do: answer {value} | cant | later | open} or {conversation, approval, decision}.
+        tasks: (id) => request("GET", nb(id) + "/tasks", undefined, { quiet: true }),
+        // Background jobs (server/jobs.py), and the page saying it is open: what happened while away comes back.
+        jobs: (id) => request("GET", nb(id) + "/jobs", undefined, { quiet: true }),
+        setJobs: (id, body) => request("PATCH", nb(id) + "/jobs", body),
+        here: (id) => request("POST", nb(id) + "/here", {}, { quiet: true }),
+        back: (id) => request("POST", nb(id) + "/away", {}, { quiet: true }),
+        sayTask: (id, body) => request("POST", nb(id) + "/tasks", body),
         sayIdea: (id, body) => request("POST", nb(id) + "/ideas", body),
         // The message box (server/assistant_routes.py).
         assistant: {
