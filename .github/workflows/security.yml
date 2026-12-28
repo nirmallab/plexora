@@ -59,8 +59,10 @@ jobs:
         # What a user installs: no dev group, every extra, nothing editable.
         run: uv export --locked --no-dev --all-extras --no-emit-project --no-hashes -o "$RUNNER_TEMP/runtime.txt"
       - name: Scan
+        # --no-resolve: the export already pins every package uv resolved. Resolving it again from PyPI fails on
+        # an override in pyproject.toml (a dependency's cap that the lock lifts) and then scans nothing.
         run: |
-          ./osv-scanner scan source --config .github/osv-scanner.toml \
+          ./osv-scanner scan source --no-resolve --config .github/osv-scanner.toml \
             -L "requirements.txt:$RUNNER_TEMP/runtime.txt" \
             -L desktop/src-tauri/Cargo.lock
 

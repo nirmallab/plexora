@@ -1,8 +1,9 @@
 # osv-scanner configuration for the security workflows.
 #
 # Every entry is a dependency Plexora cannot move on its own (it arrives with
-# Tauri's Linux webview stack) and expires, so it is looked at again rather
-# than forgotten. Add one only with a reason and an ignoreUntil.
+# Tauri's Linux webview stack, or has no fixed release yet) and expires, so it
+# is looked at again rather than forgotten. Add one only with a reason and an
+# ignoreUntil.
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2024-0429"
@@ -103,3 +104,8 @@ reason = "orjson 3.13.0 is the latest release and has no fix yet; Plexora requir
 id = "PYSEC-2026-4406"
 ignoreUntil = 2027-01-31
 reason = "orjson 3.13.0 is the latest release and has no fix yet; Plexora requires orjson directly. Re-check for a fixed release by the date."
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-02-28
+reason = "pillow 13.0.0 is the latest release and has no fix yet. The crash needs ImageMath divide or modulo, which no Plexora or SCIMAP Pro code calls. Re-check for a fixed release by the date."

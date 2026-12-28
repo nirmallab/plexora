@@ -387,3 +387,8 @@ testpaths = ["tests", "plexora/plugins"]
 # tests build whole projects on a 2-vCPU runner. It exists to turn a hang into
 # a failure with a traceback, not to police speed -- that is the `perf` marker.
 timeout = 600
+
+[tool.uv]
+# SCIMAP Pro 0.1.40 and earlier cap pypdf below 7; 7.2.0 fixes GHSA-vxwm-8m4v-3m2w. Drop this once the lock
+# holds a SCIMAP Pro that allows pypdf 7 (its own cap is >=7.2,<8 from 2026-12-28).
+override-dependencies = ["pypdf>=7.2,<8"]
