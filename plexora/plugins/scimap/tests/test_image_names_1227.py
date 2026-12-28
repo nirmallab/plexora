@@ -23,6 +23,7 @@ def test_long_names_keep_what_differs(names, short):
 def test_the_plot_keeps_the_whole_name_beside_the_short_one():
     class C:
         images = LONG
+        pieces = False
 
     fig = {"data": [{"type": "bar", "name": LONG[0], "x": ["T cell"], "y": [3]}, {"type": "heatmap", "x": LONG, "y": ["a"]},
                     {"type": "bar", "name": LONG[1], "x": ["T cell"], "y": [3]}],

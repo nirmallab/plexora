@@ -207,6 +207,7 @@ def test_undo_takes_back_the_markers_the_open_panel_was_still_holding():
     undid the change before the markers, and the next Undo brought that one back."""
     got = _node(_CUT + r"""
         const code = cut("        function undo() {", "        let saveTimer = 0");
+        globalThis.window ??= {};  // the page's telemetry hook reads window
         const S = { state: "Any of", undo: ["All of"], redo: [], browser: null };
         const snapshot = () => S.state, restore = (s) => { if (S.browser) S.browser.close(); S.state = s; };
         const holding = () => ({ close() { S.browser = null; S.undo.push(S.state); S.redo = []; S.state += ", 14 markers"; } });

@@ -905,7 +905,7 @@ button.sm-insp-changed:hover span { text-decoration: underline; text-decoration-
 .sm-r-aim { font-size: 14px; min-height: 60px; resize: vertical; width: 100%; }
 .sm-r-questions { display: flex; flex-direction: column; gap: 12px; }
 .sm-r-q { align-items: flex-start; color: var(--sm-ink); cursor: pointer; display: flex; font-size: 13.5px; gap: 10px; line-height: 19px; }
-.sm-r-q input { accent-color: var(--sm-primary, #2b324b); flex: none; height: 15px; margin: 2px 0 0; width: 15px; }
+.sm-r-q input[type="checkbox"] { accent-color: var(--sm-primary, #2b324b); flex: none; height: 15px; margin: 2px 0 0; width: 15px; }
 .sm-r-q small { color: var(--text-secondary); display: block; font-size: 12.5px; margin-top: 2px; }
 .sm-r-q.is-off { color: var(--text-secondary); cursor: default; }
 .sm-r-note { color: var(--text-primary); font-size: 13.5px; line-height: 20px; margin: 0; }
@@ -936,7 +936,7 @@ button.sm-insp-changed:hover span { text-decoration: underline; text-decoration-
 .sm-t-choices { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
 .sm-t-radios { display: flex; flex-wrap: wrap; gap: 8px 22px; }
 .sm-t-radios label { align-items: center; color: var(--sm-ink); cursor: pointer; display: inline-flex; font-size: 13.5px; gap: 8px; }
-.sm-t-radios input { accent-color: var(--sm-primary, #2b324b); height: 15px; margin: 0; width: 15px; }
+.sm-t-radios input[type="radio"] { accent-color: var(--sm-primary, #2b324b); height: 15px; margin: 0; width: 15px; }
 .sm-t-more { display: flex; gap: 8px; max-width: 460px; }
 .sm-t-more[hidden] { display: none; }
 .sm-t-more .sm-input { flex: 1; }

@@ -197,14 +197,16 @@ def _statistics(tool_id, record) -> dict:
         out["replicate"] = "the `replicate` setting: what counts as one sample"
     if tool_id not in tools.STAT_TOOLS:
         params = {}
-        if tool_id in resultpairs.COMPARED:
-            params = {"what": "result", "result": "@label"}
-        elif any(g.get("role") in ("labels", "clusters", "neighborhoods", "aggregates") for g in record["gives"]):
-            params = {"what": "composition", "source": "@label"}
-        elif tool_id == "composition":
+        # Composition and Marker expression are compared by their shares and means, which every such step has; their
+        # per-image results (resultpairs.COMPARED) exist only for some settings.
+        if tool_id == "composition":
             params = {"what": "composition", "source": "@source"}
         elif tool_id == "expression":
             params = {"what": "expression"}
+        elif tool_id in resultpairs.COMPARED:
+            params = {"what": "result", "result": "@label"}
+        elif any(g.get("role") in ("labels", "clusters", "neighborhoods", "aggregates") for g in record["gives"]):
+            params = {"what": "composition", "source": "@label"}
         if params:
             out["between_groups"] = {"tool": "compare", "params": params,
                                      "also": [t for t in graph.downstream(tool_id)
