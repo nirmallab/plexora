@@ -6,7 +6,7 @@ that row should go, written down before the analysis is run. Running it makes
 ordinary steps (`agentsteps.analyze`); the person and the assistant use the same
 three actions (`record`, `test`, `ledger`).
 
-What is stored is only what someone said (`store` meta `questions`). What the
+What is stored is only what someone said, in the study's record (record.py). What the
 data says is worked out each time it is asked for, from the steps as they are
 now, by SCIMAP Pro's own verdict code (`scimappro.ai._harness.verdict`), so a
 rerun changes the answer and a removed step takes it away:
@@ -32,9 +32,9 @@ import re
 import secrets
 import time
 
+from plexora.plugins.scimap.server import record as record_of
 from plexora.plugins.scimap.server.adapter import RunError
 
-META_KEY = "questions"
 MAX_TEXT, MAX_QUESTIONS, MAX_HYPOTHESES = 2000, 200, 12
 #: Said of a hypothesis that an idea led to: it was suggested by the data that then tests it.
 FROM_THESE_SAMPLES = ("This idea came from these same samples. They can explain it; only new samples would confirm it.")
@@ -63,29 +63,13 @@ def _text(value, what) -> str:
     return text
 
 
-def _empty() -> dict:
-    return {"questions": [], "hypotheses": {}, "critiques": []}
-
-
 def load(notebook_id) -> dict:
-    from plexora.plugins.scimap.server import store
-
-    return {**_empty(), **(store.get_meta(notebook_id, META_KEY, None) or {})}
+    return record_of.load(notebook_id)
 
 
 def _change(notebook_id, fn):
     """`fn(book)` applied to the stored questions; what it returns."""
-    from plexora.plugins.scimap.server import store
-
-    said = {}
-
-    def work(kept):
-        book = {**_empty(), **copy.deepcopy(kept or {})}
-        said["out"] = fn(book)
-        return book
-
-    store.update_meta(notebook_id, META_KEY, work, None)
-    return said.get("out")
+    return record_of.change(notebook_id, fn)
 
 
 def carried(notebook_id) -> dict | None:
@@ -132,9 +116,7 @@ def put_carried(notebook_id, book) -> bool:
             return False
     except (KeyError, TypeError, AttributeError, RunError):
         return False
-    from plexora.plugins.scimap.server import store
-
-    store.put_meta(notebook_id, META_KEY, {k: book[k] for k in _empty()})
+    record_of.put(notebook_id, {k: book[k] for k in record_of.empty()})
     return True
 
 

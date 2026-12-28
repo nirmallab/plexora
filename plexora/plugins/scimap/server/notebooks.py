@@ -3942,7 +3942,7 @@ def delete_notebooks(ids, data=False) -> dict:
     are never touched. `{deleted, removed, kept, library: {removed, kept}}`."""
     import shutil
 
-    from plexora.plugins.scimap.server import assistant, sharing
+    from plexora.plugins.scimap.server import assistant, sharing, study
 
     documents = {}
     for notebook_id in dict.fromkeys(str(i) for i in ids):
@@ -3974,6 +3974,7 @@ def delete_notebooks(ids, data=False) -> dict:
     for notebook_id in documents:
         shutil.rmtree(store.cache_dir(notebook_id), ignore_errors=True)
         assistant.forget(notebook_id)
+        study.left(notebook_id)
         store.delete(notebook_id)
         deleted.append(notebook_id)
     removed, kept = [], []
