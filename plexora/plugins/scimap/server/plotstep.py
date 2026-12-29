@@ -41,6 +41,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from plexora._subprocess import popen_kwargs
 from plexora.plugins.scimap.server import registry
 
 TOOL = "custom_plot"
@@ -255,7 +256,7 @@ def draw(code, cells, tables, colors, markers, unit, into, job=None, seconds=SEC
             process = subprocess.Popen(
                 [sys.executable, "-I", str(Path(__file__).with_name("plotworker.py")), folder],
                 cwd=folder, env=_environment(folder), stdin=subprocess.DEVNULL, stdout=said, stderr=said,
-                **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
+                **popen_kwargs())
         until = time.monotonic() + seconds
         try:
             while process.poll() is None:

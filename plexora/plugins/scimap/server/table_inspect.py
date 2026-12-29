@@ -19,6 +19,8 @@ import re
 from pathlib import Path
 
 from plexora.plugins.scimap.server.adapter import RunError
+from plexora.server.models.adapters.flat_table import readable
+from plexora.server.models.import_proposal import _read_with_another
 
 #: The suffixes a cell table is read from (a `.zarr` folder besides).
 TABLE_SUFFIXES = {".csv": "csv", ".tsv": "tsv", ".txt": "txt", ".parquet": "parquet",
@@ -121,17 +123,36 @@ def _folder(folder: Path):
         entries = sorted(folder.iterdir(), key=lambda p: p.name.casefold())
     except OSError as exc:
         raise RunError("invalid_input", f"{folder.name} could not be read: {exc.strerror or exc}") from exc
+    within = _read_with_another(folder)
     for entry in entries:
-        if entry.name.startswith("."):
+        if entry.name.startswith(".") or entry.name in within:
             continue
         fmt = _format(entry)
         if fmt == "txt" and not _delimited_header(entry):
             fmt = None
-        if fmt:
-            tables.append(describe(entry, fmt))
+        found = describe(entry, fmt) if fmt else None
+        if found is not None and not _is_sheet(found):
+            tables.append(found)
         else:
             other.append(entry.name)
     return tables, other
+
+
+#: More rows than this is no list of samples.
+_SHEET_ROWS = 5_000
+
+
+def _is_sheet(entry: dict) -> bool:
+    """Whether a table lists samples rather than cells: a short one whose
+    header names no position, no cell and no tool, beside the cell tables."""
+    from plexora.server.models.adapters.classify import guess_roles
+
+    if entry["format"] not in ("csv", "tsv", "txt", "parquet") or entry["error"] or entry.get("tool"):
+        return False
+    if not entry.get("_names") or entry["cells"] is None or entry["cells"] > _SHEET_ROWS:
+        return False
+    roles = guess_roles(entry["_names"])
+    return not (roles.get("cell_id") or roles.get("x") or roles.get("y") or "id" in entry["_names"])
 
 
 def describe(path: Path, fmt: str) -> dict:
@@ -139,7 +160,9 @@ def describe(path: Path, fmt: str) -> dict:
     that cannot be read says why in `error` and is never fatal."""
     entry = {"path": str(path), "name": path.stem, "format": fmt,
              "size": 0, "cells": None, "columns": None,
-             "image_column": None, "images": [], "image_count": 0, "error": None}
+             "image_column": None, "images": [], "image_count": 0, "error": None,
+             # Another tool's export (`_known`): which tool, and how many markers.
+             "tool": None, "markers": None}
     try:
         entry["size"] = path.stat().st_size if path.is_file() else 0
         if fmt in ("csv", "tsv", "txt"):
@@ -180,6 +203,7 @@ def _delimited_header(path: Path):
 
 
 def _delimited(path: Path, fmt: str, entry: dict) -> None:
+    path = readable(path)
     header = _delimited_header(path)
     if header is None:
         raise ValueError(f"{path.name} has no delimited header; it does not look like a table.")
@@ -193,7 +217,7 @@ def _delimited(path: Path, fmt: str, entry: dict) -> None:
         cut = _cut_off(path, delimiter, len(columns))
         if cut:
             entry["cut_off"] = cut
-    column = _image_column(columns)
+    column = _known(path, "csv", entry) or _image_column(columns)
     if column:
         entry["image_column"] = column
         if entry["size"] <= COUNT_LIMIT and _whole_column(path, column, entry):
@@ -207,6 +231,23 @@ def _delimited(path: Path, fmt: str, entry: dict) -> None:
             entry["image_count"] = len(entry["images"])
         except Exception:  # noqa: BLE001 -- the column is named, its values unread
             entry["images"] = []
+
+
+def _known(path: Path, data_type: str, entry: dict) -> str | None:
+    """Fill in what is known of a table another tool wrote: `tool`, its
+    markers by the names they will have, and (returned) its image column."""
+    from plexora.server.models import table_tidy
+
+    try:
+        layout = table_tidy.layout_of(path, data_type)
+    except Exception:  # noqa: BLE001 -- an ordinary table as far as anyone can tell
+        return None
+    if layout is None:
+        return None
+    entry["tool"] = layout.label or None
+    entry["markers"] = len(layout.markers)
+    entry["_names"] = [m.name for m in layout.markers] or entry["_names"]
+    return layout.image_id
 
 
 def _whole_column(path: Path, column: str, entry: dict) -> bool:
@@ -311,7 +352,7 @@ def _parquet(path: Path, entry: dict) -> None:
     names = list(handle.schema_arrow.names)
     entry["columns"] = len(names)
     entry["_names"] = names
-    column = _image_column(names)
+    column = _known(path, "parquet", entry) or _image_column(names)
     if column:
         entry["image_column"] = column
         _whole_column(path, column, entry)

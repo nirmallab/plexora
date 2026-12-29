@@ -15,7 +15,10 @@
  * break, so a cut could have landed inside one) has the file read again as
  * one run. Nothing is kept here once Python has the columns.
  *
- *   parse(file, kinds) -> a promise of {rows, columns, parts, ms}
+ * `how` is what `Columns` takes besides the kinds: the separator, a decimal
+ * comma, the rows to keep.
+ *
+ *   parse(file, kinds, how) -> a promise of {rows, columns, parts, ms}
  *   parsed()           -> the last tables handed to Python, with their times
  *
  * Classic script, `window.PlexoraTable`; needs PlexoraPython and PlexoraPicks.
@@ -31,7 +34,7 @@
     const RUN_BYTES = 24 << 20;
     const WORKERS = Math.min(8, Math.max(2, (global.navigator.hardwareConcurrency || 4) - 2));
 
-    function run(file, start, end, kinds) {
+    function run(file, start, end, kinds, how) {
         return new Promise((resolve, reject) => {
             const worker = new Worker(WORKER, { type: "module" });
             worker.onmessage = ({ data }) => {
@@ -43,11 +46,11 @@
                 worker.terminate();
                 reject(new Error(event.message || "the CSV worker failed"));
             };
-            worker.postMessage({ id: 0, file, start, end, kinds });
+            worker.postMessage({ id: 0, file, start, end, kinds, how });
         });
     }
 
-    async function parse(file, kinds) {
+    async function parse(file, kinds, how = {}) {
         const began = performance.now();
         const csv = await import(MODULE);
         const head = new Uint8Array(await file.slice(0, Math.min(file.size, HEAD)).arrayBuffer());
@@ -65,9 +68,9 @@
             if (cut > cuts[cuts.length - 1] && cut < file.size) cuts.push(cut);
         }
         cuts.push(file.size);
-        let parts = await Promise.all(cuts.slice(0, -1).map((from, i) => run(file, from, cuts[i + 1], kinds)));
+        let parts = await Promise.all(cuts.slice(0, -1).map((from, i) => run(file, from, cuts[i + 1], kinds, how)));
         if (parts.length > 1 && parts.some((part) => part.sawQuote)) {
-            parts = [await run(file, start, file.size, kinds)];
+            parts = [await run(file, start, file.size, kinds, how)];
         }
         const merged = parts.length === 1 ? parts[0] : csv.merge(parts);
         return { rows: merged.rows, columns: merged.columns, parts: parts.length,
@@ -90,14 +93,14 @@
     //: failed, at} (diagnostics).
     const parsed = [];
 
-    async function answer({ key, kinds }) {
+    async function answer({ key, kinds, how }) {
         let table = null;
         let failed = null;
         const asked = performance.now();
         try {
             const file = global.PlexoraPicks ? global.PlexoraPicks.fileFor(key) : null;
             if (!file) failed = "the page does not hold that file now";
-            else table = await parse(file, kinds);
+            else table = await parse(file, kinds, how || {});
         } catch (error) {
             failed = String(error && error.message || error).slice(0, 500);
         }

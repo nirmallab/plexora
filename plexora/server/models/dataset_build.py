@@ -130,7 +130,7 @@ def _paths_spec(project, place=None) -> dict:
     return spec
 
 
-def remember_plan(dataset_id, plan, names) -> None:
+def remember_plan(dataset_id, plan, names, arranged=None) -> None:
     """Keep in the dataset's `meta` what its plan knew and its projects do not.
 
     - `groups`: `{project: group}`, the folder each sample was filed under
@@ -138,6 +138,8 @@ def remember_plan(dataset_id, plan, names) -> None:
     - `tables`: `{project: {path, name}}`, the cell table a bucket's sample
       was paired with and that was not copied (see the module's docstring).
     - `source`: the folders scanned and where they are.
+    - `samples`: each sample's details (patient, response), when a sheet or
+      the user gave them (`arrange`), and which files AI placed.
 
     Merged into what the dataset already keeps, so adding samples to it later
     adds to these rather than replacing them.
@@ -162,17 +164,37 @@ def remember_plan(dataset_id, plan, names) -> None:
         table = project.get("table") or {}
         if web and table.get("path"):
             tables[name] = {"path": table["path"], "name": table.get("name") or ""}
+    source = {"roots": list(plan.get("roots") or ()), "place": plan.get("place")}
+    if (arranged or {}).get("by_ai"):
+        source["arranged_by_ai"] = list(arranged["by_ai"])
     registry.describe(dataset_id, meta={
         "groups": groups or None,
         "tables": tables or None,
-        "source": {"roots": list(plan.get("roots") or ()), "place": plan.get("place")},
+        "source": source,
+        **_sample_details(found.meta.get("samples"), plan, made, (arranged or {}).get("samples")),
     })
 
 
-def specs_for(plan, only=None) -> list:
+def _sample_details(held, plan, made, given) -> dict:
+    """`{"samples": table}` with the new samples' details beside those the
+    dataset has, keyed by project; `{}` when none were given."""
+    if not given or not given["columns"]:
+        return {}
+    table = {"key": "imageid", "columns": list((held or {}).get("columns") or ()),
+             "rows": dict((held or {}).get("rows") or {})}
+    table["columns"] += [c for c in given["columns"] if c not in table["columns"]]
+    for project in plan["projects"]:
+        values = given["rows"].get(project["id"]) or {}
+        if project["name"] in made and any(values.values()):
+            table["rows"][project["name"]] = {**(table["rows"].get(project["name"]) or {}), **values}
+    return {"samples": table}
+
+
+def specs_for(plan, only=None, extra=None) -> list:
     """`[(project id, spec)]` for every project the plan can make.
 
     @param only - project ids to keep; everything else is left out.
+    @param extra - `{project id: spec keys}` to add: a table's corrected columns.
     """
     wanted = set(only) if only else None
     found = []
@@ -181,6 +203,8 @@ def specs_for(plan, only=None) -> list:
             continue
         spec = spec_for(project, plan.get("place"))
         if spec is not None:
+            if "image" in spec and spec.get("data"):
+                spec.update((extra or {}).get(project["id"]) or {})
             found.append((project["id"], spec))
     return found
 
@@ -195,12 +219,13 @@ def spec_document(plan, name, description="", only=None) -> dict:
 
 
 def build(plan, *, name, description="", exist_ok=False, only=None,
-          on_progress=None, cancel=None, report_to=None) -> dict:
+          on_progress=None, cancel=None, report_to=None, arranged=None) -> dict:
     """Register the plan's projects into dataset `name`. Synchronous.
 
     @param on_progress - `on_progress(done, total, project_name)`.
     @param report_to - a dict whose `projects` is kept current as each
         project starts and settles, for a poller to read.
+    @param arranged - what `arrange.for_build` adds: columns and sample details.
     @returns `{dataset, projects: [{id, name, status, error, warnings}]}`,
         `status` being `created`, `adopted`, `failed` or `skipped`.
     """
@@ -208,7 +233,7 @@ def build(plan, *, name, description="", exist_ok=False, only=None,
     from plexora.server.models import datasets as registry
 
     by_id = {project["id"]: project for project in plan["projects"]}
-    pairs = specs_for(plan, only)
+    pairs = specs_for(plan, only, (arranged or {}).get("specs"))
     results = {}
     for project in plan["projects"]:
         if only and project["id"] not in only:
@@ -275,7 +300,7 @@ def build(plan, *, name, description="", exist_ok=False, only=None,
             dataset = api.Dataset._from_record(found)
     if dataset is not None:
         remember_plan(dataset.id, plan, [r["name"] for r in results.values()
-                                         if r["status"] in ("created", "adopted")])
+                                         if r["status"] in ("created", "adopted")], arranged)
     if on_progress is not None:
         on_progress(total, total, None)
     return {"dataset": dataset, "projects": list(results.values())}
@@ -325,7 +350,7 @@ def check_name(name, *, exist_ok=False) -> None:
 
 
 def start_build(token, plan, *, name, description="", exist_ok=False,
-                only=None, root=None) -> dict:
+                only=None, root=None, arranged=None) -> dict:
     """Run `build` as a background task filed under `token`; its first status.
 
     `root`: where the new projects' records are written, when the request
@@ -359,7 +384,7 @@ def start_build(token, plan, *, name, description="", exist_ok=False,
             with paths.new_projects_in(root):
                 result = build(plan, name=state["name"], description=description,
                                exist_ok=exist_ok, only=only, cancel=cancel,
-                               on_progress=progress, report_to=state)
+                               on_progress=progress, report_to=state, arranged=arranged)
         except Exception as error:
             state["error"] = str(error)
             raise

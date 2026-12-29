@@ -1028,7 +1028,7 @@ def unquote_path(path: str) -> str:
     return path
 
 
-def load_table(resource: Resource, spec_dict: Mapping[str, Any], reload: bool = False) -> dict:
+def load_table(resource: Resource, spec_dict: Mapping[str, Any], reload: bool = False, registry=None) -> dict:
     """Read this node's table under the read spec the primary just sent.
 
     The spec is applied every time rather than cached-and-compared, because the
@@ -1056,6 +1056,7 @@ def load_table(resource: Resource, spec_dict: Mapping[str, Any], reload: bool = 
 
     from plexora.server.providers.local import LocalTableProvider
 
+    tidied = None
     with resource.lock:
         # A fresh provider rather than a mutated one: the provider holds the
         # frame it loaded, and swapping the spec underneath a live object is
@@ -1070,6 +1071,7 @@ def load_table(resource: Resource, spec_dict: Mapping[str, Any], reload: bool = 
 
             provider = MemoryTableProvider(spec, resource.memory, resource.id)
         else:
+            spec, tidied = _tidily(spec, resource, registry)
             provider = LocalTableProvider(spec, resource.id)
         loaded = provider.load(reload=reload)
         resource.provider = provider
@@ -1097,7 +1099,37 @@ def load_table(resource: Resource, spec_dict: Mapping[str, Any], reload: bool = 
             "obs_columns": list(loaded.obs_columns),
             "layers": list(loaded.layers),
             "obsm": [dict(entry) for entry in loaded.obsm],
+            # What was done to a table another tool wrote (table_tidy). A node
+            # from before that says nothing here.
+            **({"tidy": tidied} if tidied is not None else {}),
         }
+
+
+def _tidily(spec, resource, registry):
+    """The spec for this node's own copy of the table, when the project asks
+    for one (`table_tidy.read_here`): another tool's columns, one image's rows
+    out of a study's file, the labels of a mask served here too."""
+    from plexora import paths
+    from plexora.server.models import table_tidy
+
+    asked = table_tidy.asks(spec)
+    if asked is None:
+        return spec, None
+    mask = None
+    if asked.get("mask") and registry is not None:
+        try:
+            mask = registry.get(asked["mask"], kind="segmentation")
+        except UnknownResource:
+            pass
+    # The mask as it was shared, which is readable while its pyramid is made.
+    path = (mask.source_path or mask.path) if mask is not None else None
+
+    def open_mask(_id):
+        opened = table_tidy.open_plane(path) if path else None
+        return (*opened, Path(path).name) if opened else None
+
+    return table_tidy.read_here(spec, resource.path, paths.data_root() / "node-tables" / str(resource.id),
+                                open_mask, file_stamp(path) if path else None)
 
 
 def _with_src(spec, path):

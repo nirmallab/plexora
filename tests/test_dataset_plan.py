@@ -237,15 +237,35 @@ def test_a_lone_same_size_mask_in_the_images_folder_is_a_suggestion_to_review(tm
     assert project["status"] == "review"
 
 
-def test_a_shared_csv_is_not_split(tmp_path):
+def test_a_shared_csv_is_split_by_its_image_column(tmp_path):
+    root = tmp_path / "cohort"
+    for name in ("A", "B"):
+        fx.image(root / "images" / f"{name}.ome.tiff")
+    path = fx.csv(root / "all_cells.csv", extra=["imageid"])
+    path.write_text(path.read_text() + "1,10,20,5,30,B\n2,11,21,5,30,B\n")
+    plan = _plan(root)
+    assert {p["name"]: p["table"]["subset"]["value"] for p in plan["projects"]} == {"A": "A", "B": "B"}
+    assert not plan["unassigned"]
+
+
+def test_a_csv_that_names_one_image_is_that_images(tmp_path):
     root = tmp_path / "cohort"
     for name in ("A", "B"):
         fx.image(root / "images" / f"{name}.ome.tiff")
     fx.csv(root / "all_cells.csv", extra=["imageid"])
     plan = _plan(root)
-    assert all(p["table"] is None for p in plan["projects"])
-    [item] = plan["unassigned"]
-    assert any("CSV rows are not filtered" in reason for reason in item["reasons"])
+    assert {p["name"]: (p["table"] or {}).get("subset") for p in plan["projects"]} == {
+        "A": {"column": "imageid", "value": "A"}, "B": None}
+    assert not plan["unassigned"]
+
+
+def test_a_csv_that_names_an_image_not_here_is_left_to_the_user(tmp_path):
+    root = tmp_path / "cohort"
+    for name in ("C", "B"):
+        fx.image(root / "images" / f"{name}.ome.tiff")
+    fx.csv(root / "all_cells.csv", extra=["imageid"])
+    plan = _plan(root)
+    assert all(p["table"] is None for p in plan["projects"]) and len(plan["unassigned"]) == 1
 
 
 def test_duplicates_are_counted_once(tmp_path):

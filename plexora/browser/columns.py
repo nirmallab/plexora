@@ -15,6 +15,11 @@ before the page reads a byte past the head:
   column) is read as floats and as missing values instead of failing the
   whole table, and `frame` says which in `notes`.
 
+`from_page` asks for less than the whole table when its `spec` says so: `only`
+these columns, `as_text` those as the text they were written as, and `keep`
+the rows of one value of one column, which is how one image's cells come out
+of a study's file without the rest ever reaching Python.
+
 Anything the page cannot match (a dtype other than integers, floats, text and
 booleans) makes `schema_of` answer None, and the file is read by polars as
 anywhere else.
@@ -57,17 +62,30 @@ def kinds(schema) -> list | None:
     return None if None in found else found
 
 
+def _wanted(spec, schema):
+    """`(schema, keep)`: `schema` with a None for each column `spec` does not
+    want, and the rows it wants as the page takes them."""
+    only, as_text, keep = (getattr(spec, name, None) for name in ("only", "as_text", "keep"))
+    names = [name for name, _ in schema]
+    wanted = [None if only is not None and name not in only
+              else [name, "String" if name in (as_text or ()) else dtype]
+              for name, dtype in schema]
+    return wanted, {"column": names.index(keep[0]), "value": str(keep[1]).strip()} if keep else None
+
+
 def frame(schema, parsed: dict) -> tuple[pl.DataFrame, list]:
     """`(frame, notes)` from the page's columns: `parsed` is `{rows, columns:
     [{kind: "num", values, missing, bad, fractions} | {kind: "str", codes,
-    dictionary}]}` in `schema`'s order, arrays as numpy (float64 values, uint8
+    dictionary}]}` in `schema`'s order (None in both for a column not asked
+    for), arrays as numpy (float64 values, uint8
     missing flags or None, int32 codes with -1 for missing)."""
     from plexora.server.models.adapters.flat_table import MISSING_VALUES
 
     rows = int(parsed["rows"])
     series = []
     notes = []
-    for (name, dtype), column in zip(schema, parsed["columns"]):
+    for (name, dtype), column in (
+            (named, column) for named, column in zip(schema, parsed["columns"]) if named is not None):
         if column["kind"] == "num":
             values = np.asarray(column["values"], dtype=np.float64)[:rows]
             out = pl.Series(name, values, dtype=pl.Float64)
@@ -102,23 +120,28 @@ def frame(schema, parsed: dict) -> tuple[pl.DataFrame, list]:
 def from_page(spec, ask) -> pl.DataFrame | None:
     """The frame of a picked CSV, its columns parsed by the page: `ask(path,
     kinds)` hands the page what to parse and returns its columns as `frame`
-    takes them, or None. None here -- not a CSV, a column the page cannot
+    takes them, or None; a table not split by commas, or not wanted whole, adds
+    how to read it (node/csv.js `Columns`). None here -- not a CSV, a column the page cannot
     type, the page without the file -- and the caller reads the file."""
     import logging
 
-    from plexora.server.models.adapters.flat_table import delimited_options
+    from plexora.server.models.adapters.flat_table import delimited_options, readable
 
     if getattr(spec, "type", None) != "csv" or not getattr(spec, "src", None):
         return None
-    # The page splits fields on commas and reads points as the decimal mark: a
-    # tab- or semicolon-separated table would come back with every value
-    # missing, so polars reads it, as it does on the desktop.
-    if delimited_options(spec.src) != {"separator": ","}:
-        return None
+    if str(readable(spec.src)) != str(spec.src):
+        return None  # an Imaris export: the table is made of it here, not the file the page holds
     schema = schema_of(spec.src)
     if schema is None:
         return None
-    parsed = ask(str(spec.src), kinds(schema))
+    schema, keep = _wanted(spec, schema)
+    # The page splits fields on commas and reads points as the decimal mark
+    # unless told: read so, any other table comes back with every value missing.
+    options = delimited_options(spec.src)
+    how = {"separator": options["separator"], "decimalComma": bool(options.get("decimal_comma")), "keep": keep}
+    asked = [None if named is None else _kind(named[1]) for named in schema]
+    plain = keep is None and options == {"separator": ","}
+    parsed = ask(str(spec.src), asked) if plain else ask(str(spec.src), asked, how)
     if parsed is None:
         return None
     built, notes = frame(schema, parsed)

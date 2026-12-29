@@ -126,3 +126,7 @@ def test_parquet_goes_through_pyarrow_where_polars_has_none(tmp_path, monkeypatc
         assert pl.read_parquet(path, n_rows=1).equals(native.head(1))
         assert pl.read_parquet(path, columns=["label"]).equals(native.select("label"))
         assert pl.scan_parquet(path).collect_schema().names() == ["label", "volume_vox"]
+    # Text is written afresh (a filtered column panics in 32 bits); the same text.
+    words = pl.DataFrame({"image": ["a", None, "", "Trég"], "n": [1, 2, 3, 4]}).filter(pl.col("n") > 1)
+    words.write_parquet(tmp_path / "words.parquet")
+    assert pl.read_parquet(tmp_path / "words.parquet").equals(words)

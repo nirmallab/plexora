@@ -3,10 +3,10 @@ title: "create_project"
 description: "Register one project and return its name."
 generated: true
 symbol: "plexora.create_project"
-signature: "create_project(image, *, name=None, segmentation=None, data=None, table=None, subset=None, cell_id=None, x=None, y=None, z=None, sample=None, celltype=None, markers=None, metadata=None, coordinates=None, layer=None, log1p=None, single_image=None, row_number_ids=None, channel_names=None, image_type=None, copy=False, exist_ok=False, dataset=None, node=None) -> str"
+signature: "create_project(image, *, name=None, segmentation=None, data=None, table=None, subset=None, cell_id=None, x=None, y=None, z=None, sample=None, celltype=None, markers=None, metadata=None, coordinates=None, layer=None, log1p=None, single_image=None, row_number_ids=None, channel_names=None, image_type=None, copy=False, exist_ok=False, dataset=None, node=None, measure=None) -> str"
 aliases: ["sample", "project", "register image", "mask", "cell table"]
 source:
-  end: 1044
+  end: 1050
   path: "plexora/datasets.py"
   start: 826
 ---
@@ -45,6 +45,7 @@ create_project(
     exist_ok=False,
     dataset=None,
     node=None,
+    measure=None,
 ) -> str
 ```
 
@@ -279,6 +280,15 @@ instead of raising. Defaults to False.
 
 The column that holds each cell's plane, for a
 table over a z-stack that places its cells in depth.
+
+</Param>
+
+<Param name={"measure"} type={"tuple"} default={"None"} kind={"keyword-only"}>
+
+Which measurement of each marker to read,
+for a QuPath, HALO or similar table that holds several:
+`(part, statistic)`, such as `("nucleus", "mean")`. The mean over
+the whole cell when left unset.
 
 </Param>
 

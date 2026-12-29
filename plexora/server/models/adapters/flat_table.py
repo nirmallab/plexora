@@ -23,6 +23,7 @@ out of a 6 GB file without touching a row); a 4 MB cell table is just read.
 from __future__ import annotations
 
 import io
+import os
 import re
 from pathlib import Path
 
@@ -51,10 +52,27 @@ def is_flat_table(data_type) -> bool:
     return data_type in FLAT_TABLE_TYPES
 
 
+def readable(path) -> Path:
+    """The file to read for the delimited table at `path`: itself, but for an
+    Imaris export, whose measurements are a file each. Those are read as one
+    table (`spatialbridge.tables.imaris`), put together once in this account's
+    own temporary folder; any file of the export stands for all of it."""
+    path = Path(path)
+    if path.suffix.lower() != ".csv":
+        return path
+    from spatialbridge.tables import imaris
+
+    if not imaris.is_export(path):
+        return path
+    from plexora.server.utils import head_cache
+
+    return imaris.joined(path, head_cache.root() / "imaris")
+
+
 #: How a delimited table writes a missing value besides an empty field: R's
 #: `write.csv` writes `NA`. Read as null, so a marker column holding one is
-#: still a number column rather than text.
-MISSING_VALUES = ("NA", "N/A")
+#: still a number column rather than text. inForm writes `#N/A`.
+MISSING_VALUES = ("NA", "N/A", "#N/A")
 
 
 def read_flat_table(path, data_type="csv", *, n_rows=None, as_text=False) -> pl.DataFrame:
@@ -75,6 +93,7 @@ def read_flat_table(path, data_type="csv", *, n_rows=None, as_text=False) -> pl.
     path = Path(path)
     if data_type == "parquet":
         return pl.read_parquet(path, n_rows=n_rows)
+    path = readable(path)
     # One sniff for every read of the file -- schema, full load, sampling --
     # so a tab-separated table is never read as one column by the one reader
     # that forgot to ask.
@@ -96,6 +115,35 @@ def read_flat_table(path, data_type="csv", *, n_rows=None, as_text=False) -> pl.
         # numbers, then a fraction further down -- fails the parse. Typed from
         # every row instead, which costs a second pass only for such a file.
         return _read_csv(source, n_rows, {**options, "infer_schema_length": None})
+
+
+def read_flat_rows(path, data_type, column, value) -> pl.DataFrame:
+    """The rows whose `column` holds `value`, compared as the text written in
+    the file (an image called 007 is not image 7). Filtered as it is read, so
+    a study's file is never held whole for the sake of one of its images."""
+    from plexora.server.providers.browser import page_table
+
+    found = page_table(path, data_type, as_text=(column,), keep=(column, value))
+    if found is not None:
+        return found
+    path = Path(path) if data_type == "parquet" else readable(path)
+    chosen = pl.col(column).cast(pl.Utf8).str.strip_chars() == str(value).strip()
+
+    if os.environ.get("PLEXORA_BACKEND") == "browser":
+        # No threads to stream with.
+        return read_flat_table(path, data_type).filter(chosen)
+
+    def read(typed_from):
+        frame = pl.scan_parquet(path) if data_type == "parquet" else pl.scan_csv(
+            path, null_values=list(MISSING_VALUES), infer_schema_length=typed_from,
+            schema_overrides={column: pl.String}, **delimited_options(path))
+        return frame.filter(chosen).collect(engine="streaming")
+
+    try:
+        return read(_SCAN_ROWS)
+    except pl.exceptions.ComputeError:
+        # Whole numbers, then a fraction further down: as `read_flat_table`.
+        return read(None)
 
 
 def _read_csv(source, n_rows, options) -> pl.DataFrame:
@@ -182,6 +230,7 @@ def delimited_options(path) -> dict:
     A UTF-8 BOM and CRLF line ends need nothing: polars reads both as is
     (tests/test_delimited_tables.py holds it to that).
     """
+    path = readable(path)
     separator = sniff_separator(path)
     options = {"separator": separator}
     if separator == ";" and _uses_decimal_comma(path):
@@ -191,6 +240,10 @@ def delimited_options(path) -> dict:
 
 #: The rows `pl.read_csv` infers a schema from (its `infer_schema_length`).
 _INFER_ROWS = 100
+
+#: The rows a read of one image's cells is typed from: typing a study's table
+#: from every row takes twenty times as long as reading it.
+_SCAN_ROWS = 10_000
 
 #: How far into a CSV `csv_head` looks for its records.
 _HEAD_LIMIT = 64 << 20

@@ -23,7 +23,11 @@
  *   values (polars 1.44 reads it so); a short row's missing fields are
  *   missing, and a long row's extra fields ignored (polars refuses the file).
  *
- *   new Columns(kinds)               kinds: "num" | "str" | null (not kept), per column
+ *   new Columns(kinds, how)          kinds: "num" | "str" | null (not kept), per column;
+ *                                    how: {separator, decimalComma, keep: {column, value}}:
+ *                                    a tab or semicolon table, numbers written 1,5, and
+ *                                    the rows to keep (those whose field, trimmed, is
+ *                                    `value`: one image's cells of a study's table)
  *   columns.add(bytes, final)        -> how many bytes it took (whole records only,
  *                                       the rest is the next call's, unless `final`)
  *   columns.result()                 -> {rows, columns: [{kind, values, missing,
@@ -34,7 +38,6 @@
  * runs it in node.
  */
 
-const COMMA = 44;
 const QUOTE = 34;
 const LF = 10;
 const CR = 13;
@@ -42,11 +45,18 @@ const CR = 13;
 const latin1 = new TextDecoder("latin1");
 const utf8 = new TextDecoder("utf-8");
 
+/** Text as `latin1` reads its UTF-8 bytes: what a field is compared as. */
+const asRead = (text) => latin1.decode(new TextEncoder().encode(text));
+
 /** A number column's field, as polars reads it: [value, missing, bad]. */
-function number(text) {
+function number(text, decimalComma) {
     let t = text;
     if (t.length > 1 && t.charCodeAt(0) === QUOTE && t.charCodeAt(t.length - 1) === QUOTE) t = t.slice(1, -1);
     if (!t.length) return [NaN, true, false];
+    if (decimalComma) {
+        if (t.includes(".")) return [NaN, true, true];
+        t = t.replace(",", ".");
+    }
     const n = Number(t);
     if (n === n && t.trim().length === t.length) return [n, false, false];
     const l = t.toLowerCase();
@@ -57,8 +67,9 @@ function number(text) {
 }
 
 class NumberColumn {
-    constructor(integer) {
+    constructor(integer, decimalComma = false) {
         this.integer = integer;
+        this.decimalComma = decimalComma;
         this.values = new Float64Array(1024);
         this.missing = new Uint8Array(1024);
         this.anyMissing = false;
@@ -78,7 +89,7 @@ class NumberColumn {
     }
 
     put(row, text) {
-        const [value, missing, bad] = number(text);
+        const [value, missing, bad] = number(text, this.decimalComma);
         this.values[row] = value;
         if (missing) {
             this.missing[row] = 1;
@@ -144,11 +155,15 @@ class TextColumn {
 
 export class Columns {
     /** `kinds[c]`: "num", "int" (a number column polars read as integers),
-     *  "str", or null for a column not kept. */
-    constructor(kinds) {
+     *  "str", or null for a column not kept. `how` as at the top. */
+    constructor(kinds, how = {}) {
         this.kinds = kinds;
+        const { separator = ",", decimalComma = false, keep = null } = how || {};
+        this.separator = separator;
+        this.delimiter = separator.charCodeAt(0);
+        this.keep = keep ? { column: keep.column, value: asRead(keep.value) } : null;
         this.columns = kinds.map((kind) => {
-            if (kind === "num" || kind === "int") return new NumberColumn(kind === "int");
+            if (kind === "num" || kind === "int") return new NumberColumn(kind === "int", decimalComma);
             if (kind === "str") return new TextColumn();
             return null;
         });
@@ -162,6 +177,10 @@ export class Columns {
 
     /** The row of `fields` ([text, quoted] per field). */
     row(fields) {
+        if (this.keep) {
+            const field = fields[this.keep.column];
+            if (!field || field[0].trim() !== this.keep.value) return;
+        }
         this.grow();
         const row = this.rows;
         for (let c = 0; c < this.columns.length; c += 1) {
@@ -189,7 +208,7 @@ export class Columns {
         return this.addQuoted(text, final);
     }
 
-    /** No quote anywhere in `text`: a line is a record, a comma a field. */
+    /** No quote anywhere in `text`: a line is a record, a separator ends a field. */
     addPlain(text, final) {
         let at = 0;
         for (;;) {
@@ -203,13 +222,13 @@ export class Columns {
             const fields = [];
             let from = at;
             for (;;) {
-                const comma = text.indexOf(",", from);
-                if (comma < 0 || comma >= stop) {
+                const cut = text.indexOf(this.separator, from);
+                if (cut < 0 || cut >= stop) {
                     fields.push([text.slice(from, stop), false]);
                     break;
                 }
-                fields.push([text.slice(from, comma), false]);
-                from = comma + 1;
+                fields.push([text.slice(from, cut), false]);
+                from = cut + 1;
             }
             this.row(fields);
             at = end + 1;
@@ -221,13 +240,14 @@ export class Columns {
      *  fields are sliced, not built a character at a time. */
     addQuoted(text, final) {
         const n = text.length;
-        // Where an unquoted run ends: a comma, a line feed, or a CR that ends
+        const { delimiter } = this;
+        // Where an unquoted run ends: a separator, a line feed, or a CR that ends
         // the line (before a line feed, or the text's last character). -1
         // when the text ends first and more may follow.
         const runEnd = (i) => {
             for (let k = i; k < n; k += 1) {
                 const c = text.charCodeAt(k);
-                if (c === COMMA || c === LF) return k;
+                if (c === delimiter || c === LF) return k;
                 if (c === CR) {
                     if (k + 1 < n) {
                         if (text.charCodeAt(k + 1) === LF) return k;
@@ -287,7 +307,7 @@ export class Columns {
                     break;
                 }
                 const c = text.charCodeAt(i);
-                if (c === COMMA) {
+                if (c === delimiter) {
                     i += 1;
                     continue;
                 }

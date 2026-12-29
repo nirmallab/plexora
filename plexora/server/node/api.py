@@ -915,7 +915,7 @@ def table_load(resource_id):
     resource = _registry().get(resource_id, kind="table")
     body = request.get_json(silent=True) or {}
     result = node_resources.load_table(
-        resource, body.get("spec") or {}, reload=bool(body.get("reload")))
+        resource, body.get("spec") or {}, reload=bool(body.get("reload")), registry=_registry())
     return _stamped(jsonify(success=True, **result), resource)
 
 
@@ -954,7 +954,11 @@ def table_inspect(resource_id):
         document["table"] = table
         inspected = data_inspection.inspect_spatialdata_table(resource.path, table)
     elif is_flat_table(data_type):
+        from plexora.server.models import table_tidy
+
         inspected = data_inspection.inspect_flat_table(resource.path, data_type)
+        # The images a study's table covers, for the "which one is this?" question.
+        document["images"] = table_tidy.images_in(resource.path, data_type)
     else:
         inspected = data_inspection.inspect_anndata(resource.path)
     document.update(inspected)

@@ -9491,6 +9491,136 @@ html.is-native-dragging.has-drop-target body::after {
     padding: 3px var(--space-3);
 }
 
+/* What arranging the folder found out, and the box that asks for the rest. */
+.plx-dsb-arrange {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.plx-dsb-arrange[hidden],
+.plx-dsb-ask[hidden],
+.plx-dsb-said:empty {
+    display: none;
+}
+
+.plx-dsb-said {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.plx-dsb-saying {
+    align-items: center;
+    color: var(--text-secondary);
+    display: flex;
+    font-size: 12.5px;
+    gap: var(--space-2);
+    margin: 0;
+}
+
+.plx-dsb .plx-dsb-saying > .fas,
+.plx-dsb .plx-dsb-saying > img {
+    color: var(--text-muted);
+    flex: none;
+    font-size: 10px;
+    height: 12px;
+    line-height: 12px;
+    margin: 0;
+    min-width: 0;
+    object-fit: contain;
+    padding: 0;
+    text-align: center;
+    width: 12px;
+}
+
+.plx-dsb-saying > img,
+.plx-dsb-ask-brand > img {
+    filter: grayscale(1) brightness(1.7);
+    opacity: 0.8;
+}
+
+.plx-dsb-saying.is-warning,
+.plx-dsb .plx-dsb-saying.is-warning > .fas {
+    color: #d9a13b;
+}
+
+.plx-dsb .plx-dsb-saying select {
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    font: inherit;
+    padding: 2px var(--space-2);
+}
+
+.plx-dsb-ask {
+    align-items: center;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    display: flex;
+    gap: var(--space-2);
+    padding: 5px 5px 5px var(--space-3);
+}
+
+.plx-dsb-ask:focus-within {
+    border-color: var(--accent-channel);
+}
+
+.plx-dsb-ask textarea {
+    background: none;
+    border: 0;
+    color: var(--text-primary);
+    flex: 1 1 auto;
+    font: inherit;
+    font-size: 13px;
+    line-height: 20px;
+    min-width: 0;
+    outline: none;
+    padding: 0;
+    resize: none;
+}
+
+.plx-dsb-ask textarea::placeholder {
+    color: var(--text-muted);
+}
+
+.plx-dsb-ask-brand {
+    align-items: center;
+    color: var(--text-muted);
+    display: inline-flex;
+    flex: none;
+    font-size: 11.5px;
+    gap: 5px;
+}
+
+.plx-dsb-ring {
+    color: var(--text-secondary);
+    display: inline-flex;
+    flex: none;
+    padding: 0 var(--space-1);
+}
+
+.plx-dsb-ring.is-low {
+    color: #d9a13b;
+}
+
+.plx-dsb-ring svg {
+    height: 16px;
+    transform: rotate(-90deg);
+    width: 16px;
+}
+
+.plx-dsb-ring circle {
+    fill: none;
+    stroke: var(--border-subtle);
+    stroke-width: 2.2;
+}
+
+.plx-dsb-ring circle + circle {
+    stroke: currentColor;
+}
+
 /* -- filter and status chips */
 .plx-dsb-tools {
     align-items: center;

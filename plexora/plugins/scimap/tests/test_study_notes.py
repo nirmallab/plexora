@@ -172,3 +172,16 @@ def test_an_older_scimap_pro_keeps_no_study_and_nothing_breaks(fresh, monkeypatc
     assert "study" not in agentsteps.outline(fresh.id)
     ideas._change(fresh.id, lambda book: book.update(auto=True))  # noqa: SLF001
     assert record.load(fresh.id)["questions"] == []
+
+
+def test_a_notebook_whose_file_is_gone_leaves_no_empty_study_behind(fresh, monkeypatch):
+    from plexora.plugins.scimap.server import credits, jobs, store, study
+
+    before = study._read()["studies"]
+    with pytest.raises(store.UnknownNotebook):
+        study.ensure("nb_000000000000")
+    monkeypatch.setattr(credits, "entitled", lambda: True)
+    monkeypatch.setattr(store, "list_all", lambda: [{"id": "nb_000000000000"}])
+    monkeypatch.setattr(jobs, "_tick_one", lambda *a: pytest.fail("there is no notebook to look at"))
+    assert jobs.tick() == []
+    assert study._read()["studies"] == before

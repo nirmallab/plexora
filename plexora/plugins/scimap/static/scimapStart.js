@@ -3,8 +3,9 @@
  * One way in for a new cell table, shaped like Plexora's home card: a path
  * box and Browse. What the path is gets read before anything is made
  * (`/api/tables/inspect`): one table becomes a project; a folder, or a drop,
- * of several becomes a dataset with a project per table; an image or a
- * vendor run goes to Plexora's own Import dialog. Nothing is created until
+ * of several becomes a dataset with a project per table; a folder that holds
+ * images too is arranged (scimapArrange.js): each image with its mask, cells
+ * and details; an image or a vendor run goes to Plexora's own Import dialog. Nothing is created until
  * the button under "Found" is pressed.
  *
  * A browser cannot hand a page the path of a dropped file, so dropping is
@@ -64,16 +65,17 @@ window.ScimapStart = (function () {
                 h("span.sm-start-field-icon", null, icon("fileTable", "sm")), this.input, this.check);
             const kind = window.ScimapUi.segmented({ label: "Browse for a file or a folder", value: this.kind,
                 choices: [{ value: "file", label: "File", icon: "file" }, { value: "folder", label: "Folder", icon: "folder" }],
-                onChange: (v) => { this.kind = v; } });
+                onChange: (v) => { this.kind = v; this.paintTitle(); } });
             this.kindSeg = kind;
+            this.titleNode = h("span.sm-start-card-title", null, "New from a cell table");
             this.browse = h("button.sm-btn.sm-btn-primary.sm-start-browse", { type: "button", onclick: () => this.pick() },
                 icon("folder", "sm"), h("span", null, "Browse"));
             this.foundBox = h("div.sm-start-found", { hidden: true, role: "region", "aria-live": "polite", "aria-label": "Found" });
             this.card = h("section.sm-start-card", { "aria-label": "Add a cell table", "data-guide": "setup.drop" },
                 h("div.sm-start-card-top", null,
-                    h("span.sm-start-card-title", null, "New from a cell table"), kind.node),
+                    this.titleNode, kind.node),
                 h("div.sm-start-row", null, this.field, this.browse),
-                h("p.sm-start-formats", null, "CSV, TSV, Parquet, .h5ad or SpatialData (.zarr), or a folder of them" +
+                this.formats = h("p.sm-start-formats", null, "CSV, TSV, Parquet, .h5ad or SpatialData (.zarr), or a folder with images, masks and tables" +
                     (desktop() ? " · or drop it here" : "")),
                 this.foundBox);
             this.attachDrop();
@@ -91,12 +93,23 @@ window.ScimapStart = (function () {
                 h("div.sm-start-recent-head", null, h("span.sm-start-section", null, "Recent"), this.allLink),
                 this.recent);
 
-            this.node = h("div.sm-start", null,
-                h("header.sm-start-hero", null,
-                    h("span.sm-start-mark", null, window.ScimapIcons.mark()),
-                    h("h1", null, "Start a notebook"),
-                    h("p", null, "Add a cell table, or open a project or dataset already in Plexora.")),
-                this.card, alt, recent);
+            this.front = [h("header.sm-start-hero", null,
+                h("span.sm-start-mark", null, window.ScimapIcons.mark()),
+                h("h1", null, "Start a notebook"),
+                h("p", null, "Add a cell table or a folder, or open a project already in Plexora.")),
+            this.card, alt, recent];
+            this.node = h("div.sm-start", null, ...this.front);
+        }
+
+        paintTitle() {
+            this.titleNode.textContent = this.kind === "folder" ? "New from a folder" : "New from a cell table";
+        }
+
+        /** The arrangement to check takes the page; Back brings the card again. */
+        face(arrange) {
+            this.node.classList.toggle("is-review", Boolean(arrange));
+            this.node.replaceChildren(...(arrange ? [arrange.review] : this.front));
+            if (this.node.isConnected) (this.node.closest(".sm-state-page") || document.scrollingElement).scrollTop = 0;
         }
 
         // -- choosing a path -------------------------------------------------
@@ -113,7 +126,7 @@ window.ScimapStart = (function () {
             if (!picker || typeof picker.pick !== "function") { this.ws.toast("The file browser is not available on this page."); return; }
             const folder = this.kind === "folder";
             const chosen = await picker.pick(folder
-                ? { title: "Choose a folder of cell tables", accept: { directories: true }, select: "one" }
+                ? { title: "Choose a folder", accept: { directories: true }, select: "one" }
                 : { title: "Choose cell tables", select: "many",
                     accept: { files: [".csv", ".tsv", ".txt", ".parquet", ".pq", ".h5ad"], datasets: ["zarr", "spatialdata"] } });
             const paths = (Array.isArray(chosen) ? chosen : chosen ? [chosen] : [])
@@ -144,6 +157,7 @@ window.ScimapStart = (function () {
             paths = paths.filter(Boolean);
             if (!paths.length) { this.show(null); return; }
             const seq = ++this.seq;
+            if (this.arranging) { this.arranging.stop(); this.arranging = null; }
             this.field.dataset.check = "checking";
             this.paths = paths;
             let answers;
@@ -175,8 +189,29 @@ window.ScimapStart = (function () {
             // The next Browse opens on what was found: a folder of tables, or one table.
             this.kind = !single || single.kind === "folder" ? "folder" : "file";
             this.kindSeg.set(this.kind);
+            this.paintTitle();
+            if (single && single.kind === "folder" && await this.arrange(single.path || paths[0], seq)) return;
+            if (seq !== this.seq) return;
             this.show({ tables, other, warnings, importable, missing, name, paths,
                 folder: single ? single.kind === "folder" : true });
+        }
+
+        /** A folder with images in it is arranged into samples. False when it
+         *  holds none: then it is a folder of cell tables, listed as before. */
+        async arrange(path, seq) {
+            const arrange = new window.ScimapArrange.Arrange({ ws: this.ws, onReady: () => this.face(arrange), onBack: () => this.face(null),
+                onOpen: (dataset) => this.ws.openContext("dataset", dataset.id) });
+            this.arranging = arrange;
+            this.foundBox.replaceChildren(arrange.found);
+            this.foundBox.hidden = false;
+            this.formats.hidden = true;
+            let taken = false;
+            try { taken = await arrange.read(path); } catch (err) { arrange.stop(); }
+            if (seq !== this.seq) { arrange.stop(); return true; }
+            if (taken) { this.field.dataset.check = "ok"; return true; }
+            this.arranging = null;
+            this.formats.hidden = false;
+            return false;
         }
 
         // -- what was found --------------------------------------------------
@@ -185,6 +220,8 @@ window.ScimapStart = (function () {
             this.found = found;
             const box = this.foundBox;
             box.innerHTML = "";
+            this.formats.hidden = false;
+            if (!found && this.arranging) { this.arranging.stop(); this.arranging = null; }
             // A path longer than the box shows its end: the file or folder name.
             requestAnimationFrame(() => { if (document.activeElement !== this.input) this.input.scrollLeft = this.input.scrollWidth; });
             if (!found) { box.hidden = true; this.field.dataset.check = "idle"; return; }
@@ -219,7 +256,9 @@ window.ScimapStart = (function () {
             const bits = [FORMATS[t.format] || String(t.format || "").toUpperCase()];
             if (t.cells != null) bits.push(plural(t.cells, "cell"));
             else if (t.size) bits.push(bytes(t.size));
-            if (t.columns != null) bits.push(plural(t.columns, "column"));
+            if (t.markers) bits.push(plural(t.markers, "marker"));
+            else if (t.columns != null) bits.push(plural(t.columns, "column"));
+            if (t.tool) bits.push(t.tool + " export");
             if (imagesOf(t) > 1) bits.push(imagesOf(t) + " images");
             return bits.join(" · ");
         }

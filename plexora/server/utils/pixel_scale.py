@@ -144,6 +144,13 @@ def pixel_size(project) -> dict | None:
                     "raw": {"value": manual["value"], "unit": manual["unit"]}}
 
     if project.image.is_blank:
+        # A table with no image: another tool's positions, kept in the microns
+        # it wrote them in (`table_tidy`), are their own scale.
+        # A stand-in project may have no table to ask about.
+        table = getattr(project, "dataset", None)
+        tidy = ((table.derived if table is not None else None) or {}).get("tidy") or {}
+        if tidy.get("unit") == "um":
+            return {"value": 1.0, "unit": "µm", "source": "metadata", "raw": {"value": 1.0, "unit": "µm"}}
         return None
 
     binding = project.resources.get("image")
@@ -172,6 +179,16 @@ def pixel_size(project) -> dict | None:
         # An unreadable header, a node that is asleep: no calibration is the
         # honest answer, and the caller already knows what to do with it.
         _log.debug("%s: no pixel size from the image -- %s", project.name, exc)
+        return None
+
+
+def of_file(path) -> float | None:
+    """Microns per pixel as the image file at `path` states it, for an image
+    that is no project's yet. None when it does not say or cannot be read."""
+    try:
+        return (_from_metadata(_local_metadata(str(path))) or {}).get("value")
+    except Exception as exc:  # noqa: BLE001 -- as in `pixel_size`
+        _log.debug("%s: no pixel size from the image -- %s", path, exc)
         return None
 
 

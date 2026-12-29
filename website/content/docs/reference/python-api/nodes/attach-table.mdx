@@ -3,11 +3,11 @@ title: "attach_table"
 description: "Point a project's cell table at a file a node is serving, and load it once."
 generated: true
 symbol: "plexora.attach_table"
-signature: "attach_table(project, node, resource_id, spec=None, table=None, subset_column=None, subset_value=None, reinspect=False, reload=True, **spec_fields)"
+signature: "attach_table(project, node, resource_id, spec=None, table=None, subset_column=None, subset_value=None, reinspect=False, reload=True, measure=None, **spec_fields)"
 source:
-  end: 817
+  end: 833
   path: "plexora/nodes.py"
-  start: 694
+  start: 698
 ---
 
 {/* GENERATED from plexora.nodes.attach_table. Edit the docstring or tools/docs/manifest.yaml, then run: python tools/docs/sync_docs.py generate */}
@@ -27,6 +27,7 @@ attach_table(
     subset_value=None,
     reinspect=False,
     reload=True,
+    measure=None,
     **spec_fields,
 )
 ```
@@ -118,6 +119,14 @@ wrong columns silently.
 Reload the project in this process after
 saving. Defaults to `True`; pass `False` when a different process
 is serving the project and will be told to reload separately.
+
+</Param>
+
+<Param name={"measure"} type={"tuple"} default={"None"}>
+
+For a table another tool wrote with several
+measurements of each marker, which one to use, as `(part,
+statistic)`: `("nucleus", "mean")`. Defaults to the whole cell's mean.
 
 </Param>
 

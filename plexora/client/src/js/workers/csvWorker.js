@@ -2,7 +2,7 @@
  * One run of a picked CSV's records, parsed by node/csv.js (a module worker;
  * services/browserTable.js runs several over a file).
  *
- * {id, file, start, end, kinds} -> {id, ok, result | error}
+ * {id, file, start, end, kinds, how} -> {id, ok, result | error}
  *
  * [start, end) begins at a record and ends at one (or at the file's end). It
  * is read 8 MB at a time; a record cut by a piece waits for the next one. The
@@ -14,9 +14,9 @@ import { Columns } from "../node/csv.js";
 const STEP = 8 * 1024 * 1024;
 
 self.onmessage = async ({ data }) => {
-    const { id, file, start, end, kinds } = data;
+    const { id, file, start, end, kinds, how } = data;
     try {
-        const columns = new Columns(kinds);
+        const columns = new Columns(kinds, how);
         let carry = new Uint8Array(0);
         let at = start;
         for (;;) {

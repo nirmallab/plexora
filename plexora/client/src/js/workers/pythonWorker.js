@@ -1056,12 +1056,12 @@ def _ask(kind, args):
     value = run_sync(js.plexoraAsk(kind, message)) if JSPI and not _held() else js.plexoraAskSync(kind, message)
     return None if _absent(value) else value
 
-def _ask_columns(src, kinds):
+def _ask_columns(src, kinds, how=None):
     # The page parses the picked file and hands its columns back
     # (services/browserTable.js); None when it cannot.
     import numpy as np
     absent = _absent
-    held = _ask("columns", {"key": src, "kinds": kinds})
+    held = _ask("columns", {"key": src, "kinds": kinds, "how": how or {}})
     if held is None:
         return None
     columns = []

@@ -3,7 +3,7 @@ from pathlib import Path
 from .base import DatasourceAdapter, MetadataColumn, NormalizedDatasource
 from .classify import classify_columns, classify_from_inspection
 from .flat_table import (FLAT_TABLE_SUFFIXES, FLAT_TABLE_TYPES, is_flat_table,
-                         read_flat_table, write_flat_table)
+                         read_flat_table, read_flat_rows, write_flat_table)
 from .csv_adapter import CsvAdapter
 from .anndata_adapter import AnnDataAdapter
 from .spatialdata_adapter import SpatialDataAdapter
@@ -171,6 +171,7 @@ __all__ = [
     "SUPPORTED_DATA_DESCRIPTION",
     "is_flat_table",
     "read_flat_table",
+    "read_flat_rows",
     "write_flat_table",
     "classify_columns",
     "classify_from_inspection",

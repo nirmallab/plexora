@@ -562,6 +562,16 @@ def page_frame(spec):
     return _column_source(spec)
 
 
+def page_table(path, data_type="csv", *, only=None, as_text=None, keep=None):
+    """The table at `path` as the page parsed it, or None when it is not a
+    picked CSV or the page cannot. `only` these columns; `as_text` those as
+    they are written in the file; `keep` = `(column, value)`, its rows alone."""
+    from types import SimpleNamespace
+
+    spec = SimpleNamespace(type=data_type, src=str(path), only=only, as_text=as_text, keep=keep)
+    return page_frame(spec) if picked(spec) else None
+
+
 def page_adapter(spec):
     """An adapter over the page's parse of a picked CSV, or None: not picked,
     or the page cannot parse it (the file is then read as any other)."""

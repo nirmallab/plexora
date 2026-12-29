@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, Mapping
 
+from spatialbridge.tables.cells import CELL_ID_NAMES, cell_id_column, is_cell_id_name
 from spatialbridge.grouping.match import (  # noqa: F401
     _IDENTIFIER_SUFFIXES,
     IMAGE_ID_COLUMN_WORDS as _LIKELY_IMAGE_IDENTIFIER_NAMES,
@@ -118,8 +119,7 @@ DERIVED_SEPARATOR = "__"
 #: earliest pattern wins, so "X_centroid" beats a bare "X" for the x role but a
 #: table with only "X" still resolves.
 _ROLE_PATTERNS = {
-    "cell_id": (r"^cellid$", r"^cellindex$", r"^objectid$", r"^cell$", r"^label$", r"^id$",
-                r"^celllabel$", r"^cellnumber$", r"^objectnumber$", r"^objectlabel$"),
+    "cell_id": tuple(rf"^{name}$" for name in CELL_ID_NAMES),
     # Then other tools' spellings: QuPath's "Centroid X µm" (its unit taken
     # off by `_role_name`), HALO's "Cell X Position", a pipeline's "pos_x".
     "x": (r"^xcentroid$", r"^centroidx$", r"^xposition$", r"^xcoordinate$",
@@ -238,6 +238,12 @@ def guess_roles(columns: Iterable[Any]) -> dict:
                 roles[role] = match
                 taken.add(match)
                 break
+    if "cell_id" not in roles:
+        # By its words, likewise: "segmentation_mask_id", "Cell no.".
+        found = next((n for n in names if n not in taken and is_cell_id_name(n)), None)
+        if found is not None:
+            roles["cell_id"] = found
+            taken.add(found)
     if "image_id" not in roles:
         # By its words when no column is named exactly so: "core_name",
         # "tma_core", "acquisition_id" (spatialbridge's rule, shared with SCIMAP Pro).
@@ -275,6 +281,26 @@ def classify_columns(columns: Iterable[Mapping[str, Any] | str]) -> dict:
     metadata_set = set(metadata)
     markers = [n for n in names if n not in metadata_set]
     return {"markers": markers, "metadata": metadata, "roles": guess_roles(names)}
+
+
+def with_cell_id(split: Mapping[str, Any], rows: Mapping[str, Any]) -> dict:
+    """`classify_columns`' answer with the cell id read off the first `rows`
+    (`{column: values}`) as well as the names: a "label" of cell types is
+    passed over, and labels under a name nobody would guess are found."""
+    roles = dict(split["roles"])
+    named = roles.pop("cell_id", None)
+    # Plexora numbers the rows under "id" itself, so a role never names it (`guess_roles`).
+    names = [n for n in [*split["markers"], *split["metadata"]] if n != "id"]
+    skip = {column for role, column in roles.items() if role != "image_id"}
+    skip |= {n for n in names if not is_cell_id_name(n) and (
+        normalize_column_name(n) in _METADATA_NAMES or any(w in normalize_column_name(n) for w in _NUMBERING_WORDS))}
+    found = cell_id_column(names, rows, image=roles.get("image_id"), skip=skip)
+    if found is None and named is not None and all(isinstance(v, (int, float)) for v in rows.get(named, ())):
+        found = named  # numbers under the right name, some of them twice: the user is asked, as before
+    if found is not None:
+        roles["cell_id"] = found
+    return {"markers": [n for n in split["markers"] if n != found],
+            "metadata": [n for n in rows if n == found or n in split["metadata"]], "roles": roles}
 
 
 def classify_from_inspection(inspection: Mapping[str, Any]) -> dict:

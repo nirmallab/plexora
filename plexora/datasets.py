@@ -46,7 +46,7 @@ PROJECT_SPEC_KEYS = (
     # Files.
     "name", "segmentation", "data",
     # Which part of the data file.
-    "table", "subset", "layer", "log1p",
+    "table", "subset", "measure", "layer", "log1p",
     # What the columns mean.
     "cell_id", "x", "y", "z", "sample", "celltype", "markers", "metadata",
     "coordinates", "single_image", "row_number_ids",
@@ -829,7 +829,7 @@ def create_project(image, *, name=None, segmentation=None, data=None,
                    coordinates=None, layer=None, log1p=None,
                    single_image=None, row_number_ids=None, channel_names=None,
                    image_type=None, copy=False, exist_ok=False,
-                   dataset=None, node=None, _checked=None) -> str:
+                   dataset=None, node=None, measure=None, _checked=None) -> str:
     """Register one project and return its name.
 
     `image` is the only required argument, and a project with nothing else is
@@ -917,6 +917,10 @@ def create_project(image, *, name=None, segmentation=None, data=None,
         node (str, optional): The data node `image`, `segmentation` and
             `data` are on, when it is not this machine. Any of the three can
             override this for itself.
+        measure (tuple, optional): Which measurement of each marker to read,
+            for a QuPath, HALO or similar table that holds several:
+            `(part, statistic)`, such as `("nucleus", "mean")`. The mean over
+            the whole cell when left unset.
 
     Returns:
         str: The project's name. Equal to `name` when one was given (or, with
@@ -1005,7 +1009,7 @@ def create_project(image, *, name=None, segmentation=None, data=None,
             _refuse_flat(image_path)
         mask = Path(_serve(mask_at)) if mask_at is not None and mask_at.local else None
         source = Path(_serve(data_at)) if data_at is not None and data_at.local else None
-        _register(name, image_path, mask, source, table=table, subset=subset,
+        _register(name, image_path, mask, source, table=table, subset=subset, measure=measure,
                   channel_names=channel_names, image_type=image_type, copy=copy)
         # Attached separately for a non-flat image, exactly as the import route
         # does: the conversion is a background job and the project is valid
@@ -1022,6 +1026,8 @@ def create_project(image, *, name=None, segmentation=None, data=None,
         ours_alone = True
         extra = _roles_to_apply(mask_at, data_at, table, subset)
 
+    if extra.get("data") and measure:
+        extra["measure"] = measure
     answers = {**_answers(locals()), **extra}
     try:
         if answers:
@@ -1140,7 +1146,7 @@ def configure_project(name, **answers) -> dict:
 
 
 def _register(name, image_path, mask, source, *, table, subset, channel_names,
-              image_type, copy):
+              image_type, copy, measure=None):
     """Route one project to the registration function its data type needs."""
     from plexora.datasource import (
         register_anndata_datasource,
@@ -1167,7 +1173,7 @@ def _register(name, image_path, mask, source, *, table, subset, channel_names,
         return register_datasource(
             name=name, image=image_path, features=source, segmentation=mask,
             segmentation_async=bool(mask), channel_names=channel_names,
-            copy=copy, image_type=image_type)
+            copy=copy, image_type=image_type, subset=_flat_subset(subset), measure=measure)
     # AnnData or SpatialData. A `table`/`subset` this call cannot answer is not
     # an error -- the source is recorded unresolved and asked about later. See
     # datasource.deferred_spec.
@@ -1177,6 +1183,12 @@ def _register(name, image_path, mask, source, *, table, subset, channel_names,
         segmentation=mask, segmentation_async=bool(mask),
         subset_by=column, subset_value=value, channel_names=channel_names,
         copy=copy, image_type=image_type)
+
+
+def _flat_subset(subset):
+    """`subset` as `register_datasource` takes it, or None."""
+    column, value = _subset_pair(subset)
+    return {"column": column, "value": value} if column and value is not None else None
 
 
 def _refuse_flat(image_path):
@@ -1271,6 +1283,8 @@ def _data_payload(answers) -> dict:
         payload["subset_value"] = value or ""
     if answers.get("layer"):
         payload["features_layer"] = f"layer:{answers['layer']}"
+    if answers.get("measure"):
+        payload["measure"] = answers["measure"]
     return payload
 
 

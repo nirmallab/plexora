@@ -316,6 +316,14 @@ modules:
         max_tokens: 32000
         effort: medium
         kinds: [subagent]
+      arrange:
+        label: Arranging a dataset
+        blurb: Pairs a scanned folder's images, masks, tables and sample sheet from their names, before a dataset is made. One short call.
+        requires: {vision: false, reasoning: true}
+        capability: text_reasoning
+        max_tokens: 12000
+        effort: low
+        kinds: [arrange]
       reading:
         label: Reading papers
         blurb: Writes literature queries from a notebook's findings and screens the abstracts a search returned. Routine reading; a small, cheap model does it.

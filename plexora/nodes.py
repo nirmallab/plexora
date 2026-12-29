@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlencode
@@ -35,11 +36,14 @@ from plexora.server.models.nodes import Node
 from plexora.server.models.project import (
     RESOURCE_KINDS,
     ColumnGroups,
+    ColumnRoles,
     DataSpec,
     Project,
     ResourceBinding,
 )
 from plexora.server.providers import http
+
+_log = logging.getLogger(__name__)
 
 
 def _now():
@@ -693,7 +697,7 @@ def inspect_table(name, resource_id, table=None):
 #:
 def attach_table(project, node, resource_id, spec=None, table=None,
                  subset_column=None, subset_value=None, reinspect=False,
-                 reload=True, **spec_fields):
+                 reload=True, measure=None, **spec_fields):
     """Point a project's cell table at a file a node is serving, and load it once.
 
     The project keeps every answer about what the table MEANS -- which column
@@ -737,6 +741,9 @@ def attach_table(project, node, resource_id, spec=None, table=None,
         reload (bool, optional): Reload the project in this process after
             saving. Defaults to `True`; pass `False` when a different process
             is serving the project and will be told to reload separately.
+        measure (tuple, optional): For a table another tool wrote with several
+            measurements of each marker, which one to use, as `(part,
+            statistic)`: `("nucleus", "mean")`. Defaults to the whole cell's mean.
         **spec_fields: `DataSpec` fields (`type`, `src`, `coordinates`,
             `features`, `obs_id_field`, `normalization`, ...) to build a read
             spec from scratch, as an alternative to `spec`.
@@ -774,10 +781,19 @@ def attach_table(project, node, resource_id, spec=None, table=None,
     # -- and reusing a CSV's spec to read an .h5ad is how the second one
     # would otherwise silently corrupt a project.
     read_spec = _with_subset(read_spec, subset_column, subset_value)
+    asked = _tidy_request(project, read_spec, entry, derived, subset_column, subset_value, measure)
+    before = read_spec
+    if asked:
+        # The node reads its header and says what the columns are, so a guess
+        # from the file as written is not sent along.
+        read_spec = replace(read_spec, derived={**read_spec.derived, "tidy": {"read": asked}},
+                            **({"roles": ColumnRoles()} if derived else {}))
     described = http.json_request(
         entry, "POST", f"/node/v1/table/{resource_id}/load",
         body={"spec": read_spec.to_dict(), "reload": True},
         timeout=600.0, expected_api=node_registry.API_VERSION)
+    if asked:
+        read_spec = _tidied_by_node(before, read_spec, entry, asked, described, subset_column)
 
     if derived:
         # A spec worked out from the node's inspection has never been through
@@ -815,6 +831,47 @@ def attach_table(project, node, resource_id, spec=None, table=None,
     updated = project.patch(dataset=read_spec).with_resource("table", binding)
     updated.save()
     return _reload(updated.name) if reload else updated
+
+
+def _tidy_request(project, read_spec, entry, derived, subset_column, subset_value, measure):
+    """What to ask the node to do with a table another tool wrote
+    (`table_tidy.asked_of_node`), or None for one read as it is."""
+    from plexora.server.models import table_tidy
+    from plexora.server.models.adapters import is_flat_table
+
+    record = (read_spec.derived or {}).get("tidy")
+    mask = project.resource("segmentation")
+    mask = mask.resource_id if mask is not None and mask.node == entry.name else None
+    roles = read_spec.roles
+    # Cells the mask could number, or place.
+    incomplete = mask and (not (roles.x and roles.y) or not (roles.cell_id or read_spec.row_number_ids))
+    if not is_flat_table(read_spec.type) or not (derived or record or incomplete):
+        return None
+    record = record or {}
+    before = record.get("read") or {}
+    return table_tidy.asked_of_node(
+        project, subset={"column": subset_column, "value": subset_value} if subset_column
+        else before.get("rows") or record.get("rows"),
+        measure=measure or before.get("measure") or record.get("chose"),
+        mask=mask)
+
+
+def _tidied_by_node(spec, read_spec, entry, asked, described, subset_column):
+    """`read_spec`, which asked the node for a tidy copy, with what the node
+    says it did recorded. `spec` is what it was before asking."""
+    done, tidy_before = described.get("tidy"), (spec.derived or {}).get("tidy")
+    if done is None:
+        # A node from before this reads the file as it is written.
+        if subset_column or tidy_before:
+            raise ValueError(f"Update Plexora on data node {entry.name!r}: the version there cannot read this "
+                             "table for one image.")
+        return spec
+    kept = {key: value for key, value in (read_spec.derived or {}).items() if key != "tidy"}
+    if done["copy"]:
+        kept["tidy"] = {**done["record"], "read": asked}
+    return replace(read_spec, derived=kept, type="parquet" if done["copy"] else read_spec.type,
+                   subset={} if done["copy"] else read_spec.subset,
+                   roles=ColumnRoles.from_dict({**done["roles"], **read_spec.roles.to_dict()}))
 
 
 def _node_image_kind(current, effective):
@@ -1080,6 +1137,14 @@ def attach_segmentation(project, node, resource_id, reload=True):
     updated = project.patch(image=image, segmentation=segmentation).with_resource(
         "segmentation", binding)
     updated.save()
+    table = updated.resource("table")
+    if (table is not None and table.node == entry.name and updated.dataset is not None
+            and _tidy_request(updated, updated.dataset, entry, False, None, None, None)):
+        # The table is on this node too: its cells take this mask's labels.
+        try:
+            updated = attach_table(updated, entry.name, table.resource_id, reload=False)
+        except Exception:  # noqa: BLE001 -- the mask is attached; the cells keep their numbers
+            _log.warning("The cells of %s were not matched to its mask", updated.name, exc_info=True)
     return _reload(updated.name) if reload else updated
 
 
@@ -1259,7 +1324,7 @@ def detach(project, kind, path=None):
 
     updated = project.with_resource(kind, None)
     if kind == "table" and updated.dataset is not None:
-        updated = updated.patch(dataset=replace(updated.dataset, src=path))
+        updated = updated.patch(dataset=_table_at_home(updated, path))
     elif kind == "segmentation":
         # An empty path is a real answer here and the only one of the three
         # where it is: "this project no longer has a mask" is something a user
@@ -1290,10 +1355,33 @@ def detach(project, kind, path=None):
             raise ValueError(f"{path} could not be read as an image: {exc}")
         updated = updated.patch(image=replace(updated.image, src=path))
     updated.save()
+    if kind == "table":
+        from plexora.server.models import table_tidy
+
+        table_tidy.match_mask(updated.name)
     return _reload(updated.name)
 
 
 # -- internals ------------------------------------------------------------
+
+
+def _table_at_home(project, path):
+    """The project's read spec for its table at `path` on this machine."""
+    from plexora import paths
+    from plexora.server.models import table_tidy
+    from plexora.server.models.adapters import detect_data_type
+
+    spec = project.dataset
+    asked = table_tidy.asks(spec)
+    if asked is None:
+        return replace(spec, src=path)
+    data_type = detect_data_type(path)
+    copy = table_tidy.prepare(path, paths.project_state_dir(project.name), data_type, image=project.name,
+                              pixel_size=asked.get("pixel_size"), subset=asked.get("rows"),
+                              measure=asked.get("measure"), channels=asked.get("channels"))
+    if copy is None:  # the node's own copy, already tidy
+        return replace(spec, src=path, type=data_type)
+    return replace(spec, src=str(copy["path"]), type=copy["data_type"], derived={**spec.derived, **copy["derived"]})
 
 
 def _project(project) -> Project:

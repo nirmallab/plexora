@@ -501,6 +501,8 @@ def create_table_project(path, *, name=None, dataset=None, split_by=None) -> dic
         # parts are written to a temporary folder and gone afterwards).
         import tempfile
 
+        from spatialbridge.tables import image_label
+
         try:
             with tempfile.TemporaryDirectory(prefix="plexora-split-") as tmp:
                 parts = _split_flat(path, split_by, tmp)
@@ -510,7 +512,8 @@ def create_table_project(path, *, name=None, dataset=None, split_by=None) -> dic
                     dataset = dataset or own_dataset()
                     made = []
                     for label, part in parts:
-                        project = scripting.import_sample(part, name=free(f"{base} {label}"), dataset=dataset,
+                        # "S1.ome.tif" is the image S1.
+                        project = scripting.import_sample(part, name=free(f"{base} {image_label(label)}"), dataset=dataset,
                                                           wait=True)
                         made.append(project)
                         if isinstance(dataset, dict):
@@ -562,13 +565,19 @@ def flat_images(path, column) -> list:
 
     import polars as pl
 
-    from plexora.server.models.adapters.flat_table import delimited_options
+    from plexora.server.models.adapters.flat_table import delimited_options, readable
+    from plexora.server.providers.browser import page_table
 
     kind = _table_type(path)
-    if kind == "parquet":
+    # On the website the page reads a picked table (polars there cannot).
+    held = page_table(path, kind, only=(column,), as_text=(column,))
+    if held is not None:
+        frame = held.lazy()
+    elif kind == "parquet":
         frame = pl.scan_parquet(str(path))
     else:
-        options = delimited_options(Path(path))
+        path = readable(path)
+        options = delimited_options(path)
         options.pop("decimal_comma", None)
         frame = pl.scan_csv(str(path), infer_schema=False, **options)
     if column not in frame.collect_schema().names():

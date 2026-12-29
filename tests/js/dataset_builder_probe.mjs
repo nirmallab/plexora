@@ -337,4 +337,44 @@ await check("a grouped plan draws a header per group, and a bucket's tables say 
     assert.ok(!flat.includes(">later<"), "a table on this computer is not left for later");
 });
 
+await check("arranging polls until it is done, and a correction made meanwhile keeps its file", async () => {
+    const time = clock();
+    const made = { assign: [{ path: "/d/m1.tif", project: "A", slot: "mask" }, { path: "/d/m2.tif", project: "B", slot: "mask" }],
+        exclude: [], detach: [], new_project: [], rename: {}, learn: [] };
+    let polls = 0;
+    const { request, asked } = server((path, method) => {
+        if (path.endsWith("/arrange")) return { ok: true, status: 202, body: { pending: false, arrange: { status: "pending" } } };
+        if (method === "GET") {
+            polls += 1;
+            return { ok: true, status: 200, body: { pending: false, overrides: made, arrange: { status: polls > 1 ? "ready" : "pending" } } };
+        }
+        return { ok: true, status: 200, body: { token: "t1", pending: false, overrides: {} } };
+    });
+    const c = builder.createController({ request, timers: time });
+    await c.start(["/d"]);
+    const done = c.arrange({ note: "numbered in order", ask: true });
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(c.state.arranging, "ask");
+    c.change((o) => o.assign.push({ path: "/d/m1.tif", project: "C", slot: "mask" }));
+    await time.fire();
+    await time.fire();
+    await done;
+    assert.equal(c.state.arranging, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(asked.find((a) => a.path.endsWith("/arrange")).body)),
+        { note: "numbered in order", ask: true });
+    const sent = JSON.parse(JSON.stringify(asked.find((a) => a.path.endsWith("/plan")).body.overrides.assign));
+    assert.deepEqual(sent.find((a) => a.path === "/d/m1.tif"), { path: "/d/m1.tif", project: "C", slot: "mask" });
+});
+
+await check("a server that cannot arrange leaves the plan as it is, and says nothing", async () => {
+    const { request } = server((path) => (path.endsWith("/arrange") ? { ok: false, status: 404, body: { error: "no" } }
+        : { ok: true, status: 200, body: { token: "t1", pending: false, overrides: {} } }));
+    const c = builder.createController({ request, timers: clock() });
+    await c.start(["/d"]);
+    await c.arrange();
+    assert.equal(c.state.error, null);
+    await c.arrange({ ask: true });
+    assert.equal(c.state.error, "no");
+});
+
 console.log(`\n${results.length} checks passed`);

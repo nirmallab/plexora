@@ -278,6 +278,8 @@ def tick(now=None) -> list:
         return []  # Notebook AI held back from this licence: no job runs
     done = []
     for row in store.list_all():
+        if not store.exists(row["id"]):
+            continue  # still listed, its file gone (a folder moved or on a drive not here)
         try:
             done += _tick_one(row["id"], now)
         except Exception:  # noqa: BLE001 -- one notebook's trouble does not stop the others

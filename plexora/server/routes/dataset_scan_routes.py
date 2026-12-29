@@ -6,14 +6,21 @@ AND its current plan, so the table fills in while the walk is still going.
 Corrections are posted whole (`/plan`) and kept on the scan, so the next poll,
 the saved spec and the build all see the same plan.
 
+Any page that holds a scan's token can have it arranged (`/arrange`): masks
+paired by where the cells sit, sample details read from a sheet, and what the
+rules leave open asked of BioCognia Intelligence (`arrange`). The answer
+arrives in the same snapshot, as `arrange`.
+
 `/datasets/scan` is a static rule, so werkzeug matches it ahead of
 `/datasets/<dataset_id>` -- tests/test_dataset_scan_routes.py holds it to that.
 """
 
-from flask import Response, jsonify, request
+import ipaddress
+
+from flask import Response, current_app, jsonify, request
 
 from plexora import app
-from plexora.server.models import dataset_build, dataset_scan
+from plexora.server.models import arrange, dataset_build, dataset_scan
 from plexora.server.routes.import_routes import _json_errors, tidy_pick
 
 
@@ -59,13 +66,52 @@ def dataset_scan_get(token):
 @app.route('/datasets/scan/<token>/plan', methods=['POST'])
 @_json_errors
 def dataset_scan_plan(token):
+    payload = _payload()
     try:
-        dataset_scan.set_overrides(token, _payload().get("overrides") or {})
+        if payload.get("overrides") is not None or not (payload.get("sheet") or payload.get("columns")):
+            dataset_scan.set_overrides(token, payload.get("overrides") or {})
+        if payload.get("sheet") or payload.get("columns"):
+            arrange.correct(token, sheet=payload.get("sheet"), columns=payload.get("columns"))
         return jsonify(dataset_scan.snapshot(token, verified=True))
     except KeyError:
         return _unknown(token)
     except ValueError as error:
         return jsonify(error=str(error)), 400
+
+
+def _asked_from_here() -> bool:
+    """Whether a request may spend AI credits: from this machine, or with the
+    server's token (as every `/ai/v1` route asks)."""
+    if current_app.config.get("PLEXORA_AUTH_TOKEN"):
+        return True
+    try:
+        return ipaddress.ip_address(request.remote_addr or "").is_loopback
+    except ValueError:
+        return False
+
+
+@app.route('/datasets/arrange')
+@_json_errors
+def dataset_arrange_state():
+    """Whether BioCognia Intelligence can arrange a folder here, and its credits."""
+    if not _asked_from_here():
+        return jsonify(available=False)
+    return jsonify(arrange.ai_state(refresh=request.args.get("refresh") == "1"))
+
+
+@app.route('/datasets/scan/<token>/arrange', methods=['POST'])
+@_json_errors
+def dataset_scan_arrange(token):
+    """`{note?, ask?}`: arrange the scan. `ask: false` uses the rules alone."""
+    payload = _payload()
+    try:
+        arrange.start(token, note=payload.get("note"),
+                      ask=payload.get("ask") is not False and _asked_from_here())
+        return jsonify(dataset_scan.snapshot(token)), 202
+    except KeyError:
+        return _unknown(token)
+    except RuntimeError as error:
+        return jsonify(error=str(error)), 409
 
 
 @app.route('/datasets/scan/<token>/cancel', methods=['POST'])
@@ -123,7 +169,8 @@ def dataset_scan_create(token):
         found = dataset_build.start_build(
             token, plan, name=payload.get("name"),
             description=payload.get("description") or "",
-            exist_ok=bool(payload.get("exist_ok")), only=only, root=root)
+            exist_ok=bool(payload.get("exist_ok")), only=only, root=root,
+            arranged=arrange.for_build(token, plan))
     except FileExistsError as error:
         return jsonify(error=str(error), taken=True), 409
     except ValueError as error:

@@ -262,7 +262,10 @@ def parquet(native=None) -> bool:
     def write_parquet(self, file, *args, **kwargs):
         arrow()
         kwargs["use_pyarrow"] = True
-        return write(self, file, *args, **kwargs)
+        # Text whose rows were picked out (a filter, a gather, a join) does not
+        # know its own size, and handing it to pyarrow panics in 32 bits
+        # ("capacity overflow"): written out afresh, it does.
+        return write(self.with_columns(pl.col(pl.String) + ""), file, *args, **kwargs)
 
     def local(source, kwargs, allowed):
         # One file on this file system, asked nothing pyarrow's ParquetFile

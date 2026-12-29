@@ -2196,6 +2196,7 @@ class Project:
         a column, and there are no columns until there is one."""
         if not self.dataset:
             return self
+        values = {role: self._columns_now((column,))[0] for role, column in values.items()}
         return self.patch(dataset=replace(self.dataset, roles=self.roles.with_values(values)))
 
     # -- which matrix the intensities come from ------------------------------
@@ -2541,10 +2542,18 @@ class Project:
                            roles=spec.roles.with_values({"cell_id": "id"}))
         return self.patch(dataset=replace(spec, row_number_ids=bool(flag)))
 
+    def _columns_now(self, names) -> list:
+        """Column names as this project's table has them: a table imported
+        from another tool may be named in its file's own words (table_tidy)."""
+        from plexora.server.models.table_tidy import column_now
+
+        return [column_now(self.dataset, name) for name in names]
+
     def with_columns(self, markers: Iterable[str], metadata: Iterable[str]) -> "Project":
         if not self.dataset:
             return self
-        groups = ColumnGroups(markers=tuple(markers or ()), metadata=tuple(metadata or ()))
+        groups = ColumnGroups(markers=tuple(self._columns_now(markers or ())),
+                              metadata=tuple(self._columns_now(metadata or ())))
         return self.patch(dataset=replace(self.dataset, columns=groups))
 
     # -- the cell layer --------------------------------------------------

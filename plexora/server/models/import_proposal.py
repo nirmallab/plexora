@@ -1674,7 +1674,7 @@ def _detect_directory(path, answers, declared=None):
     # walk: somebody who points at their home directory should get "nothing
     # here", not a five-minute scan.
     found, questions, warnings = [], [], []
-    members = _set_members(path)
+    members = _set_members(path) | _read_with_another(path)
     for child in sorted(path.iterdir()):
         # A 10x side file is skipped, not reported: a downloaded run is
         # `outs/` plus a handful of them, and counting any as found would
@@ -1717,6 +1717,18 @@ def _detect_directory(path, answers, declared=None):
     if declared:
         warnings = _a_folder_is_not_one_file(path, found, warnings)
     return found, questions, None, warnings
+
+
+def _read_with_another(folder) -> set:
+    """The files of `folder` that are read as part of another: an Imaris
+    export's, whose one table is shown as its first file."""
+    from spatialbridge.tables import imaris
+
+    try:
+        together = imaris.groups(child.name for child in Path(folder).iterdir())
+    except OSError:
+        return set()
+    return {name for first, others in together.items() if imaris.is_export(Path(folder) / first) for name in others}
 
 
 def _subfolders(path) -> int:
@@ -2881,10 +2893,12 @@ def _looks_like_a_table(path) -> bool:
     Only for the delimited formats. `.h5ad` is a container, not text, and its
     suffix genuinely does say what it is.
     """
+    from plexora.server.models.adapters.flat_table import readable
+
     try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as handle:
+        with open(readable(path), "r", encoding="utf-8", errors="ignore") as handle:
             header = handle.readline()
-    except OSError:
+    except (OSError, ValueError):
         return False
     return any(header.count(delimiter) >= 1 for delimiter in (",", "	", ";"))
 
@@ -2975,7 +2989,7 @@ def _detect_table(path):
         id="table", kind="table", role="table", modality="cells",
         label="Cells", src=str(path), table=None,
         render={"detail": detail})
-    if data_type == "anndata":
+    if data_type != "spatialdata":
         layer.subset = _image_column(path)
     layer.detail = describe(layer)
     return [layer], [], None, []
@@ -2988,9 +3002,14 @@ def _image_column(path):
     (`propose_read_spec`'s `ambiguous`), and the same cached inspection --
     once per file version, about a second on a 5M-cell table.
     """
-    from plexora.server.models.adapters import inspection
+    from plexora.server.models.adapters import detect_data_type, inspection, is_flat_table
 
     try:
+        data_type = detect_data_type(path)
+        if is_flat_table(data_type):
+            from plexora.server.models import table_tidy
+
+            return table_tidy.images_in(path, data_type)
         document = inspection.inspect_anndata(path)
         ambiguous = inspection.propose_read_spec(document).get("ambiguous") or []
     except Exception:  # noqa: BLE001 -- an unreadable table asks later, as before
@@ -3070,7 +3089,8 @@ def _choose_subsets(samples, answers, scoped_image=None):
             question_id = question.id
             said = answers.get(question_id)
             chosen = (said if said in values else
-                      layer.subset.get("value") or subset_match(values, names))
+                      layer.subset.get("value")
+                      or (None if layer.subset.get("weak") else subset_match(values, names)))
             layer.subset = {**layer.subset, "value": chosen}
             question.default = chosen
             sample.questions.append(question)
@@ -3123,6 +3143,11 @@ def _table_size(path):
 def _delimited_size(path, total):
     import csv
 
+    from plexora.server.models.adapters.flat_table import readable
+
+    joined = readable(path)
+    if joined != path:
+        path, total = joined, joined.stat().st_size
     with open(path, "rb") as handle:
         head = handle.read(1 << 20)
         line = head.split(b"\n", 1)[0].decode("utf-8-sig", errors="ignore")

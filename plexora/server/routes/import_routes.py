@@ -43,7 +43,7 @@ from plexora.datasource import (
     _with_area_channel,
     deferred_spec,
 )
-from plexora.server.models import data_model, datasets
+from plexora.server.models import data_model, datasets, table_tidy
 from plexora.server.models.adapters import (
     SUPPORTED_DATA_DESCRIPTION,
     detect_data_type,
@@ -51,7 +51,7 @@ from plexora.server.models.adapters import (
 )
 from plexora.server.models.adapters import inspection as data_inspection
 from plexora.server.providers.base import is_remote_locator
-from plexora.server.utils import remote_store
+from plexora.server.utils import pixel_scale, remote_store
 from plexora.server.models.adapters.spatialdata_adapter import list_spatialdata_tables
 from plexora.server.models.project import (ColumnGroups, ColumnRoles, DataSpec,
                                            Project)
@@ -580,9 +580,13 @@ def inspect_data():
               "layers": []}
 
     if is_flat_table(data_type):
-        # Nothing about a flat table is ambiguous at this stage: it has one
-        # table and its columns get confirmed on the classification screen
-        # anyway.
+        # One table, whose columns get confirmed on the classification screen.
+        # The one thing to ask: which image's rows, when it holds several.
+        several = table_tidy.images_in(path, data_type)
+        if several:
+            entry = {"column": several["column"], "values": several["values"]}
+            suggested = subset_match(several["values"], _project_image_names(payload.get('datasource')))
+            result["ambiguous"] = [{**entry, "suggested": suggested} if suggested else entry]
         return jsonify(result)
 
     if data_type == "spatialdata":
@@ -706,7 +710,8 @@ def _inspect_on_node(located, chosen_table):
         return jsonify(result)
     result["table"] = document.get("table")
     result["layers"] = list(document.get("layers") or [])
-    result["ambiguous"] = _ambiguous_view(document, document["proposed"])
+    result["ambiguous"] = ([{"column": document["images"]["column"], "values": document["images"]["values"]}]
+                           if document.get("images") else _ambiguous_view(document, document["proposed"]))
     return jsonify(result)
 
 
@@ -855,8 +860,9 @@ def attach_segmentation(name, mask_path, mode=None, transform=None):
 
     located = _node_locator(mask_path)
     if located:
-        return node_api.attach_segmentation(name, node=located[0],
-                                            resource_id=located[1])
+        updated = node_api.attach_segmentation(name, node=located[0],
+                                               resource_id=located[1])
+        return Project.find(name) if table_tidy.match_mask(name) else updated
     # Before anything is recorded: a JPEG or a slide recorded as the mask
     # fails later, inside the conversion job, with a reader's error about a
     # file it was never going to understand.
@@ -912,6 +918,9 @@ def attach_segmentation(name, mask_path, mode=None, transform=None):
         data_model.start_segmentation_job(
             name, pending, dataset_dir, fields["segmentationMode"]
         )
+    if mask_path and table_tidy.match_mask(name):
+        # The table was here first, and its cells now have this mask's labels.
+        updated = Project.find(name)
     return updated
 
 
@@ -991,7 +1000,7 @@ def replace_project_data(name, data_path_str, payload=None, spatial=None):
             project.forget_table_answers(), node=located[0], resource_id=located[1], table=table,
             subset_column=(payload.get("subset_column") or "").strip() or None,
             subset_value=(payload.get("subset_value") or "").strip() or None,
-            reinspect=True)
+            measure=payload.get("measure"), reinspect=True)
 
     if _is_copied_table(data_path_str):
         # A CSV on a files-only server or in a bucket: nothing streams one, so
@@ -1040,7 +1049,7 @@ def replace_project_data(name, data_path_str, payload=None, spatial=None):
         table = list_spatialdata_tables(source)[0]["name"]
 
     flat = is_flat_table(data_type)
-    derived = {}
+    derived, tidied = {}, None
     if flat:
         # Copied and corrected BEFORE inspection, not after. The header the
         # roles are predicted from has to be the header the adapter will
@@ -1051,7 +1060,20 @@ def replace_project_data(name, data_path_str, payload=None, spatial=None):
             stat = original.stat()
         except OSError:
             stat = None
-        if spatial or not _picked_on_the_website(source):
+        subset = ({"column": subset_column, "value": (payload.get("subset_value") or "").strip()}
+                  if subset_column else None)
+        # Another tool's table, or a study's of many images, is written into
+        # the project the way Plexora reads one (table_tidy); a run's own
+        # table is corrected below, and any other is copied as it is.
+        tidied = None if spatial else table_tidy.prepare(
+            source, paths.project_state_dir(name), data_type, image=name,
+            pixel_size=(pixel_scale.pixel_size(project) or {}).get("value"), subset=subset,
+            measure=payload.get("measure"), channels=lambda: project.channel_names,
+            keep=project.dataset.src if project.dataset is not None else None)
+        if tidied is not None:
+            source, data_type, derived = tidied["path"], tidied["data_type"], dict(tidied["derived"])
+            _forget_upload(original)
+        elif spatial or not _picked_on_the_website(source):
             # Never over the copy the record names now: this table has not
             # been read yet, and a swap refused below, or by the reload after
             # it, leaves that record -- and those bytes -- in force.
@@ -1068,6 +1090,8 @@ def replace_project_data(name, data_path_str, payload=None, spatial=None):
                     root=spatial.get("root"))
                 derived = dict(record) if record else {}
             inspection = _inspect(source, data_type, table)
+            if tidied is not None:
+                inspection = table_tidy.as_tidied(inspection, tidied)
         except BaseException:
             if copied:
                 # A copy nothing names, of a table that was refused.
@@ -1076,7 +1100,7 @@ def replace_project_data(name, data_path_str, payload=None, spatial=None):
                 except OSError:
                     pass
             raise
-        if stat is not None and ((spatial and derived)
+        if stat is not None and (derived
                                  or (copied and source.name != original.name)):
             # The copy was rewritten, or copied beside the record's own file
             # of that name, so its name, size and mtime no longer match the
@@ -1168,6 +1192,9 @@ def replace_project_data(name, data_path_str, payload=None, spatial=None):
                        else set())
         kept = {role: column for role, column in current.roles.to_dict().items()
                 if column in known and column not in synthesized}
+        if tidied is not None and tidied["roles"] is not None:
+            # The old table's roles may name columns the copy kept beside its own (positions in microns).
+            kept = {role: column for role, column in kept.items() if not tidied["roles"].get(role)}
         roles = ColumnRoles(**{**proposal["roles"], **kept})
         if not flat:
             roles = replace(roles, x="X", y="Y",
@@ -1199,7 +1226,10 @@ def replace_project_data(name, data_path_str, payload=None, spatial=None):
             **spec_kwargs,
         ))
 
-    return Project.mutate(name, _apply)
+    updated = Project.mutate(name, _apply)
+    if flat and table_tidy.match_mask(name):
+        updated = Project.find(name)
+    return updated
 
 
 def _tenx_context(name, source, spatial):

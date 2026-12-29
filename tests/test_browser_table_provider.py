@@ -104,3 +104,37 @@ def test_off_the_website_a_csv_is_never_the_pages(project, monkeypatch):
     monkeypatch.delenv("PLEXORA_BACKEND", raising=False)
     assert not browser.picked(record.dataset)
     LocalTableProvider(record.dataset, record.name).load()
+
+
+def test_a_picked_study_is_split_and_tidied_from_the_pages_parse(tmp_path, monkeypatch):
+    """Another tool's table holding several images, picked on the website: the
+    images it holds and each project's own copy come from the page. The file
+    itself is not there to be read past its head."""
+    from plexora.browser import columns
+    from plexora.server.models import table_tidy
+
+    study = tmp_path / "study.tsv"
+    study.write_text("Image\tObject ID\tCentroid X px\tCentroid Y px\tCell: CD3: Mean\tCell: CD8: Mean\n" + "".join(
+        f"{image}\t{i}\t{i}.5\t{i * 2}.5\t{i}.25\t{i * 3}\n" for image in ("A", "B") for i in range(1, 41)))
+    asked = []
+
+    def from_the_page(spec):
+        asked.append((spec.only, spec.keep))
+        frame = pl.read_csv(study, separator="\t")
+        if spec.keep:
+            frame = frame.filter(pl.col(spec.keep[0]) == spec.keep[1])
+        return frame if spec.only is None else frame.select(spec.only)
+
+    monkeypatch.setattr(browser, "picked", lambda spec: str(spec.src) == str(study))
+    browser.set_column_source(from_the_page)
+    monkeypatch.setattr(pl, "scan_csv", lambda *a, **k: pytest.fail("polars read the picked file"))
+    try:
+        assert columns.schema_of(study) is not None
+        assert table_tidy.images_in(study, "csv")["values"] == ["A", "B"]
+        made = table_tidy.prepare(study, tmp_path / "project", "csv", image="B",
+                                  subset={"column": "Image", "value": "B"})
+    finally:
+        browser.set_column_source(None)
+    copy = pl.read_parquet(made["path"])
+    assert copy.height == 40 and {"CD3", "CD8", "X_centroid"} <= set(copy.columns)
+    assert (None, ("Image", "B")) in asked

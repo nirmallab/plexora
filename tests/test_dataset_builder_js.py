@@ -31,6 +31,8 @@ CHECKS = (
     "names and paths are escaped in the table",
     "a bucket's dataset is named for the bucket, not for its data folder",
     "a grouped plan draws a header per group, and a bucket's tables say later",
+    "arranging polls until it is done, and a correction made meanwhile keeps its file",
+    "a server that cannot arrange leaves the plan as it is, and says nothing",
 )
 
 
@@ -109,7 +111,7 @@ def test_a_folder_on_a_server_goes_to_new_dataset_too():
 def test_every_icon_is_a_font_awesome_7_name():
     """A dead icon name draws nothing and says nothing."""
     source = (CLIENT / "src" / "js" / "views" / "datasetBuilder.js").read_text(encoding="utf-8")
-    names = set(re.findall(r"\bfa-([a-z0-9-]+)", source)) - {"solid", "regular"}
+    names = set(re.findall(r"\bfa-([a-z0-9-]+)", source)) - {"solid", "regular", "spin"}
     svgs = CLIENT / "node_modules" / "@fortawesome" / "fontawesome-free" / "svgs"
     if not svgs.exists():
         pytest.skip("Font Awesome is not installed here")

@@ -176,7 +176,7 @@ def inspect_flat_table(path, data_type="csv") -> dict:
     return {
         "data_type": data_type,
         "columns": columns,
-        **classify.classify_columns(columns),
+        **classify.with_cell_id(classify.classify_columns(columns), frame.to_dict(as_series=False)),
     }
 
 

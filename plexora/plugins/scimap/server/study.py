@@ -86,6 +86,12 @@ def ensure(notebook_id) -> str:
 
 def create(title=None, notebooks=()) -> dict:
     """A new study. `title` None: named after its first notebook wherever it is shown."""
+    from plexora.plugins.scimap.server import store
+
+    # Before anything is made: a notebook whose file is gone left an empty study behind at every try.
+    missing = next((n for n in notebooks if not store.exists(n)), None)
+    if missing is not None:
+        raise store.UnknownNotebook(missing)
     with _lock:
         index = _read()
         study_id = f"st_{secrets.token_hex(6)}"

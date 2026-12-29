@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261229_human106"
+VERSION = "20261229_human108"
 
 
 def _blueprint():
@@ -160,6 +160,7 @@ PLUGIN = Plugin(
         "scimapDataAbundance.js",
         "scimapColumns.js",
         "scimapSetup.js",
+        "scimapArrange.js",
         "scimapStart.js",
         # Every saved notebook (the Samples page's tab, drawn in place) and the delete dialog.
         "scimapLibrary.js",

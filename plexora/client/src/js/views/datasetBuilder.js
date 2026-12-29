@@ -216,6 +216,9 @@ window.PlexoraDatasetBuilder = (function () {
             build: null,
             error: null,
             closed: false,
+            //: The scan is being arranged (`arrange`): "check" by the rules
+            //: alone, "ask" with BioCognia Intelligence.
+            arranging: null,
         };
         let pollTimer = null;
         let planTimer = null;
@@ -359,6 +362,51 @@ window.PlexoraDatasetBuilder = (function () {
             changed();
         }
 
+        /**
+         * Have the server arrange what it found: masks by where the cells sit,
+         * a sample sheet's rows, and with `ask` what is left (or `note` asks)
+         * by BioCognia Intelligence. The answer is the whole plan again.
+         * Without it the plan stands as the names made it, so nothing is said
+         * when a server cannot.
+         */
+        async function arrange({note = null, ask = false} = {}) {
+            if (!state.token || state.arranging) return;
+            state.arranging = ask ? "ask" : "check";
+            changed();
+            const failed = () => ({ok: false, body: {}});
+            const token = state.token;
+            let reply = await request(`datasets/scan/${token}/arrange`, {
+                method: "POST", body: {note, ask}}).catch(failed);
+            while (!state.closed && reply.ok && reply.body.arrange?.status === "pending") {
+                await new Promise((done) => timers.setTimeout(done, SCAN_POLL_MS));
+                reply = await request(`datasets/scan/${token}`).catch(failed);
+            }
+            if (state.closed) return;
+            state.arranging = null;
+            if (reply.ok) {
+                if (state.planning) {
+                    // A correction made meanwhile is about to be sent: it keeps
+                    // its files, and the pairings just made go with it.
+                    const held = state.overrides;
+                    const mine = new Set([...held.assign.map((a) => a.path), ...held.detach, ...held.exclude]);
+                    held.assign.push(...(reply.body.overrides?.assign || []).filter((a) => !mine.has(a.path)));
+                }
+                takeScan(reply.body);
+            } else if (ask) state.error = reply.body?.error || "The folder could not be arranged.";
+            changed();
+        }
+
+        /** Say which column of the sample sheet names the images. */
+        async function chooseSheet(sheet) {
+            const reply = await request(`datasets/scan/${state.token}/plan`, {
+                method: "POST", body: {sheet}}).catch(
+                (error) => ({ok: false, body: {error: error.message}}));
+            if (state.closed) return;
+            state.error = reply.ok ? null : reply.body.error || "That column could not be used.";
+            if (reply.ok) takeScan(reply.body);
+            changed();
+        }
+
         async function create({name, description = "", only = null, existOk = false}) {
             state.error = null;
             const body = {name, description, overrides: state.overrides, exist_ok: existOk};
@@ -427,7 +475,7 @@ window.PlexoraDatasetBuilder = (function () {
         }
 
         return {state, start, stopStart, addFolder, poll, cancelScan, change, sendPlan, create,
-                resumeBuild, close};
+                arrange, chooseSheet, resumeBuild, close};
     }
 
     // -- edits to the overrides ----------------------------------------------------
@@ -562,7 +610,7 @@ window.PlexoraDatasetBuilder = (function () {
         const name = slotName === "image" && project.kind === "bundle"
             ? (slot.label || slot.name) : shortName(slot, shared);
         return `<div class="plx-dsb-cell is-${kind}${review ? " is-review" : ""}${
-                    slot.user ? " is-user" : ""}" data-slot="${slotName}" role="cell"
+                    slot.user && !slot.by ? " is-user" : ""}" data-slot="${slotName}" role="cell"
                     title="${esc(slot.path || "")}">
                     <span class="fas ${KIND_ICON[kind]} plx-dsb-kind" aria-hidden="true"></span>
                     <span class="plx-dsb-file">${esc(name)}</span>${
@@ -576,6 +624,8 @@ window.PlexoraDatasetBuilder = (function () {
 
     function confidenceHtml(slot) {
         if (!slot || slot.bundled) return "";
+        if (slot.by === "cells") return `<span class="plx-dsb-conf is-high">by where the cells sit</span>`;
+        if (slot.by === "ai") return `<span class="plx-dsb-conf is-high">by BioCognia Intelligence</span>`;
         if (slot.confidence === "user") return `<span class="plx-dsb-conf is-user">chosen by you</span>`;
         if (slot.confidence === "medium") {
             return `<span class="plx-dsb-conf is-medium">medium${
@@ -1524,6 +1574,18 @@ window.PlexoraDatasetBuilder = (function () {
             <p class="plx-dsb-counts" data-role="counts"></p>
             <div class="plx-dsb-warnings" data-role="warnings"></div>
             <div class="plx-dsb-callout" data-role="callout" hidden></div>
+            <div class="plx-dsb-arrange" data-role="arrange" hidden>
+                <div class="plx-dsb-said" data-role="said"></div>
+                <div class="plx-dsb-ask" data-role="ask" hidden>
+                    <textarea rows="1" data-role="ask-text" spellcheck="true"
+                        aria-label="How the files go together"></textarea>
+                    <span class="plx-dsb-ask-brand"><img alt="" width="9" height="12"
+                        src="${plexoraUrl("client/src/img/biocogniaMark.png")}">BioCognia Intelligence</span>
+                    <span class="plx-dsb-ring" data-role="ring" role="img"><svg viewBox="0 0 18 18" aria-hidden="true">
+                        <circle cx="9" cy="9" r="7"/><circle data-role="ring-fill" cx="9" cy="9" r="7" pathLength="100"/></svg></span>
+                    <button class="plx-button" type="button" data-act="arrange" data-role="ask-go">Arrange</button>
+                </div>
+            </div>
             <div class="plx-dsb-tools">
                 <span class="plx-dsb-filter-wrap">
                     <span class="fas fa-magnifying-glass" aria-hidden="true"></span>
@@ -1552,6 +1614,17 @@ window.PlexoraDatasetBuilder = (function () {
         filter.addEventListener("input", () => {
             ui.filter.text = filter.value;
             paintTable(true);
+        });
+        const text = part("ask-text");
+        text.addEventListener("input", () => {
+            text.style.height = "auto";
+            text.style.height = `${Math.min(text.scrollHeight, 120)}px`;
+            paintArrange(controller.state);
+        });
+        text.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+            event.preventDefault();
+            if (!part("ask-go").disabled) sendNote();
         });
         wireBody(part("body"));
     }
@@ -1587,6 +1660,7 @@ window.PlexoraDatasetBuilder = (function () {
             ? state.build : null);
         paintWarnings(scan);
         paintCallout(scan);
+        paintArrange(state);
         paintChips(scan);
         paintConfirmAll(scan);
         paintTable(false);
@@ -1628,6 +1702,97 @@ window.PlexoraDatasetBuilder = (function () {
             <span class="fas fa-triangle-exclamation" aria-hidden="true"></span><span>${esc(w)}</span></div>`).join("")
             + (warnings.length > 2 ? `<button class="plx-dsb-link" type="button" data-act="all-warnings">${
                 ui.allWarnings ? "Fewer" : `${warnings.length - 2} more`}</button>` : "");
+    }
+
+    /**
+     * What arranging the folder found out, and the box that asks BioCognia
+     * Intelligence for the rest. The box is there only with a licence that
+     * has it; without credits it says so and links to them.
+     */
+    function paintArrange(state) {
+        const box = part("arrange");
+        const plan = state.phase === "plan";
+        const roots = JSON.stringify(state.scan?.roots || []);
+        if (plan && !state.arranging && ui.arranged !== roots && (state.scan?.counts?.projects || 0)) {
+            // Once for a folder, and again when another is added to it.
+            ui.arranged = roots;
+            askable();
+            controller.arrange();
+            return;
+        }
+        const said = state.scan?.arrange || {};
+        const credits = ui.credits || {};
+        const lines = plan && state.arranging !== "check" ? (said.notes || []).slice() : [];
+        if (lines.length && said.reply) lines.push({by: "ai", say: said.reply});
+        const details = plan ? said.samples?.columns || [] : [];
+        const open = plan && (said.needs || []).length > 0;
+        const sheet = plan && (said.needs || []).includes("sheet")
+            ? (said.sheets || []).find((s) => s.used) || said.sheets?.[0] : null;
+        const problem = said.problem || (open && credits.available && !credits.can_send ? credits : null);
+        const html = [
+            state.arranging === "check" ? `<p class="plx-dsb-saying"><span class="fas fa-circle-notch fa-spin"
+                aria-hidden="true"></span> Checking cells against masks</p>` : "",
+            problem?.message ? `<p class="plx-dsb-saying">${esc(problem.message)}${credits.action && !credits.can_send
+                ? ` <a class="plx-dsb-link" href="${esc(credits.action.url)}" target="_blank" rel="noopener">${
+                    esc(credits.action.label)}</a>` : ""}</p>` : "",
+            ...lines.map((note) => `<p class="plx-dsb-saying${note.warning ? " is-warning" : ""}">${note.by === "ai"
+                ? `<img alt="BioCognia Intelligence" width="9" height="12" src="${plexoraUrl("client/src/img/biocogniaMark.png")}">`
+                : `<span class="fas ${note.warning ? "fa-triangle-exclamation" : "fa-check"}" aria-hidden="true"></span>`} ${
+                esc(note.say)}</p>`),
+            details.length ? `<p class="plx-dsb-saying"><span class="fas fa-check" aria-hidden="true"></span> Kept for each sample: ${
+                esc(details.join(", "))}</p>` : "",
+            sheet ? `<label class="plx-dsb-saying">${esc(sheet.name)}: the column that names the image
+                <select data-role="sheet" data-path="${esc(sheet.path)}"><option value="">Choose</option>${
+                sheet.columns.map((c) => `<option${said.sheet?.key === c ? " selected" : ""}>${esc(c)}</option>`).join("")
+                }</select></label>` : "",
+        ].join("");
+        if (ui.saidHtml !== html) {
+            ui.saidHtml = html;
+            part("said").innerHTML = html;
+            const choose = part("sheet");
+            if (choose) {
+                choose.addEventListener("change", () => controller.chooseSheet(
+                    choose.value ? {path: choose.dataset.path, key: choose.value} : {off: true}));
+            }
+        }
+        const ask = part("ask");
+        const text = part("ask-text");
+        ask.hidden = !(plan && said.read && credits.available && credits.can_send);
+        if (!ask.hidden) {
+            const busy = state.arranging === "ask";
+            text.disabled = busy;
+            text.placeholder = open ? "Anything to add? Optional." : "Change anything, e.g. core 3 is patient P05";
+            const go = part("ask-go");
+            go.textContent = busy ? "Arranging…" : "Arrange";
+            go.disabled = busy || state.planning || !(open || text.value.trim());
+            const ring = part("ring");
+            ring.title = credits.credits === undefined ? "AI credits"
+                : `${Number(credits.credits).toLocaleString()} AI credits left`;
+            ring.setAttribute("aria-label", ring.title);
+            ring.classList.toggle("is-low", credits.state === "low");
+            part("ring-fill").style.strokeDasharray = `${credits.credits
+                ? Math.max(4, (credits.share || 0) * 100) : 0} 100`;
+        }
+        box.hidden = ask.hidden && !html;
+    }
+
+    /** Whether BioCognia Intelligence can be asked here, and its credits. */
+    function askable() {
+        const held = ui;
+        return defaultFetch("datasets/arrange").then((reply) => {
+            if (ui !== held) return;
+            ui.credits = reply.ok ? reply.body : null;
+            paintArrange(controller.state);
+        }).catch(() => {});
+    }
+
+    async function sendNote() {
+        const text = part("ask-text");
+        const note = text.value.trim();
+        await controller.arrange({note: note || null, ask: true});
+        if (!ui || !part("ask-text")) return;
+        if (!controller.state.error && !controller.state.scan?.arrange?.problem) text.value = "";
+        askable();
     }
 
     function paintChips(scan) {
@@ -1769,7 +1934,8 @@ window.PlexoraDatasetBuilder = (function () {
             right = `<span class="plx-import-blocked">${esc(reason)}</span>
                 <button class="plx-button" type="button" data-act="close">Close</button>
                 <button class="plx-button plx-button-primary" type="button" data-act="primary"
-                    ${!projects.length || !ui.name.trim() || state.planning ? "disabled" : ""}>${esc(label)}</button>`;
+                    ${!projects.length || !ui.name.trim() || state.planning || state.arranging === "ask"
+                        ? "disabled" : ""}>${esc(label)}</button>`;
         } else if (state.phase === "building") {
             right = `<span class="plx-import-blocked">Keeps going if you close this</span>
                 <button class="plx-button" type="button" data-act="close">Close</button>
@@ -1805,7 +1971,7 @@ window.PlexoraDatasetBuilder = (function () {
             if (ui.name.trim()) return createEmpty();
             return;
         }
-        if (state.phase !== "plan" || state.planning) return;
+        if (state.phase !== "plan" || state.planning || state.arranging === "ask") return;
         const name = ui.name.trim();
         if (!name) {
             part("name")?.focus();
@@ -1989,6 +2155,9 @@ window.PlexoraDatasetBuilder = (function () {
             const urow = target.closest("[data-file]");
             const path = target.dataset.path || urow?.dataset.file || null;
             switch (act) {
+                case "arrange":
+                    sendNote();
+                    break;
                 case "toggle":
                     if (ui.expanded.has(projectId)) ui.expanded.delete(projectId);
                     else ui.expanded.add(projectId);

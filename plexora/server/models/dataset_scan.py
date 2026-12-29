@@ -57,6 +57,8 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
+from plexora.server.models import sample_sheet
+
 #: Folder levels below a root the walk descends. A cohort is two or three deep
 #: (`Sample01/registered/image.ome.tiff`); eight covers a pipeline's own
 #: nesting without letting a pick of a home directory reach the bottom of it.
@@ -219,6 +221,8 @@ class Inventory:
     #: files-only server, `("node", name)` for a data node, `("web", host)`
     #: for a bucket or web host. See `place_of`.
     place: tuple | None = None
+    #: Folders of which only some files were chosen: `{folder: {name, ...}}`.
+    picked: dict = field(default_factory=dict)
     #: Bumped on every change, so a plan can be cached against it.
     version: int = 0
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
@@ -436,6 +440,8 @@ def _kind_of_file(name, size, folder=""):
         return "table"
     if lowered.endswith(".geojson"):
         return "shapes"
+    if lowered.endswith(sample_sheet.EXCEL_SUFFIXES):
+        return "workbook" if size <= sample_sheet.MAX_BYTES else None
     return None
 
 
@@ -580,8 +586,13 @@ def walk(roots, inventory, *, cancel=None, progress=None, limits=None):
 
         child_dirs = {child.name.lower() for child in children if child.is_dir}
         has_registered = bool(child_dirs & REGISTERED_DIR_NAMES)
+        # An Imaris export is one table in many files: listed once.
+        within = _read_with_another(directory, names, place)
+        chosen = inventory.picked.get(directory)
         for child in children:
             name = child.name
+            if chosen is not None and name not in chosen:
+                continue
             seen = inventory.counts["dirs"] + inventory.counts["files"]
             if seen >= max_entries:
                 if inventory.budget_hit is None:
@@ -629,7 +640,7 @@ def walk(roots, inventory, *, cancel=None, progress=None, limits=None):
             except OSError:
                 continue
             kind = _kind_of_file(name, size, _basename(directory))
-            if kind is None or _side_file(name):
+            if kind is None or _side_file(name) or name in within:
                 continue
             source = _derived_copy(name, names)
             if source is not None:
@@ -643,6 +654,15 @@ def walk(roots, inventory, *, cancel=None, progress=None, limits=None):
         if progress:
             progress(done, done + len(queue), directory)
     return inventory
+
+
+def _read_with_another(directory, names, place) -> set:
+    """The files read as part of another one of the folder's `names`. A file
+    here is asked whether Imaris wrote it; elsewhere its name is enough."""
+    from spatialbridge.tables import imaris
+
+    return {name for first, others in imaris.groups(names).items()
+            if place is not None or imaris.is_export(os.path.join(directory, first)) for name in others}
 
 
 def _side_file(path) -> bool:
@@ -724,7 +744,7 @@ def _apply(entry, record):
         setattr(entry, name, value)
 
 
-_INSPECT_ORDER = {"raster": 0, "bundle": 1, "parquet": 2, "table": 3, "shapes": 4}
+_INSPECT_ORDER = {"raster": 0, "bundle": 1, "parquet": 2, "table": 3, "shapes": 4, "workbook": 5}
 
 
 def _channel_folder_suspects(entries):
@@ -931,6 +951,8 @@ def _inspect_one(entry, place=None):
                 "reason": f"{entry.name} is not a GeoJSON feature collection."}
     if entry.kind == "table":
         return _inspect_table(entry, path)
+    if entry.kind == "workbook":
+        return _inspect_workbook(entry, path)
     return {"inspected": True, "role": None}
 
 
@@ -1005,7 +1027,7 @@ def _inspect_remote(entry, place):
         return found
     if entry.kind == "raster":
         return _node_raster(entry, name)
-    if entry.kind == "table":
+    if entry.kind in ("table", "workbook"):
         return _remote_table(entry, place)
     if kind == "node" and entry.kind == "parquet":
         return {"inspected": True, "role": "table", "modality": "cells",
@@ -1053,7 +1075,7 @@ def _remote_table(entry, place):
 
     kind, name = place
     lowered = entry.name.lower()
-    if kind in ("sftp", "web") and not lowered.endswith(engine.SFTP_TABLE_SUFFIXES):
+    if kind in ("sftp", "web") and entry.kind != "workbook" and not lowered.endswith(engine.SFTP_TABLE_SUFFIXES):
         where = "a files-only server" if kind == "sftp" else "a web address"
         return {"inspected": True, "role": None,
                 "reason": f"{entry.name} is not read from {name}; a table at "
@@ -1075,8 +1097,18 @@ def _remote_table(entry, place):
     except Exception as error:  # noqa: BLE001
         return {"inspected": True, "role": None, "reason": f"{entry.name}: {error}",
                 "transient": True}
-    found = _inspect_table(entry, Path(local))
-    if found.get("role") == "channels" and whole:
+    if kind in ("sftp", "web"):
+        from spatialbridge.tables import imaris
+
+        if imaris.is_export(local):
+            return {"inspected": True, "role": None,
+                    "reason": f"{entry.name} is one file of an Imaris export, which is read from this computer "
+                              "or a data node. Copy the whole folder here."}
+    if entry.kind == "workbook":
+        return ({**_inspect_workbook(entry, Path(local)), "proxy": str(local)} if whole else
+                {"inspected": True, "role": None, "reason": f"{entry.name} is too large for a sample sheet."})
+    found = _inspect_table(entry, Path(local), whole=whole)
+    if (found.get("role") == "channels" or found.get("modality") == "sheet") and whole:
         found["proxy"] = str(local)
     found.pop("subset", None)
     return found
@@ -1107,8 +1139,26 @@ def _node_head_copy(node, entry, limit=None):
     return local, whole
 
 
-def _inspect_table(entry, path):
-    """A delimited file or an AnnData, by its header only.
+def _sheet_fields(entry, sheet):
+    """A sheet of samples: no file of any one sample, so the plan passes it by
+    and `arrange` reads its rows."""
+    rows = len(sheet["rows"])
+    return {"inspected": True, "role": None, "modality": "sheet", "label": entry.name,
+            "columns": tuple(sheet["columns"]), "detail": f"Sample sheet · {rows} row{'' if rows == 1 else 's'}",
+            "reason": "A sample sheet: one row per image, patient or core."}
+
+
+def _inspect_workbook(entry, path):
+    sheet = sample_sheet.sheet_at(path)
+    if sheet is not None:
+        return _sheet_fields(entry, sheet)
+    return {"inspected": True, "role": None, "modality": "workbook",
+            "reason": f"{entry.name} is not a sheet of samples."}
+
+
+def _inspect_table(entry, path, whole=True):
+    """A delimited file or an AnnData, by its header only (a small sheet of
+    samples, by its rows; `whole`: whether `path` is all of the file).
 
     Not `_detect_table`: that counts a CSV's rows, which reads the whole file.
     """
@@ -1122,6 +1172,10 @@ def _inspect_table(entry, path):
     if suffix in (".csv", ".tsv", ".txt") and not engine._looks_like_a_table(path):
         return {"inspected": True, "role": None,
                 "reason": f"{entry.name} has no delimited header."}
+    if whole and suffix in (".csv", ".tsv", ".txt"):
+        sheet = sample_sheet.sheet_at(path)
+        if sheet is not None:
+            return _sheet_fields(entry, sheet)
     try:
         data_type = detect_data_type(path)
     except ValueError as error:
@@ -1130,14 +1184,25 @@ def _inspect_table(entry, path):
              "label": entry.name, "detail": data_type}
     if suffix in (".csv", ".tsv", ".txt"):
         found["columns"] = _header_columns(path)
-    if data_type == "anndata":
-        found["subset"] = engine._image_column(path)
+    if data_type != "spatialdata":
+        found["subset"] = engine._image_column(path) or _only_image(path, data_type)
     return found
 
 
+def _only_image(path, data_type):
+    """The one image a cell table names, so it is that image's whatever the
+    file is called. None for a store, or a table that names none."""
+    from plexora.server.models import table_tidy
+    from plexora.server.models.adapters import is_flat_table
+
+    return table_tidy.images_in(path, data_type, fewest=1) if is_flat_table(data_type) else None
+
+
 def _header_columns(path):
+    from plexora.server.models.adapters.flat_table import readable
+
     try:
-        with open(path, "r", encoding="utf-8-sig", errors="ignore") as handle:
+        with open(readable(path), "r", encoding="utf-8-sig", errors="ignore") as handle:
             header = handle.readline().strip()
     except OSError:
         return ()
@@ -1211,6 +1276,8 @@ class Scan:
     started: float = field(default_factory=time.monotonic)
     cancelled: bool = False
     plan_cache: tuple | None = None
+    #: What `arrange` decided beyond the plan: the sheet, the columns, the reasons.
+    arranged: dict = field(default_factory=dict)
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
 
@@ -1233,6 +1300,43 @@ def _evict():
                     break
             else:
                 return
+
+
+def split_picks(paths, *, node=None):
+    """`(folders, {folder: {name, ...}})`: single files among `paths` as their
+    folder and the names chosen from it, so files are arranged as a folder is."""
+    place = place_of(paths, node)
+    folders, picked = [], {}
+    for raw in paths or ():
+        text = str(raw).strip()
+        if not text:
+            continue
+        if place is None:
+            path = Path(text).expanduser()
+            if path.is_file():
+                path = path.resolve()
+                picked.setdefault(str(path.parent), set()).add(path.name)
+                continue
+        elif _kind_of_file(_basename(text), 1) is not None:
+            name = _basename(text)
+            folder = text[:-len(name)].rstrip("/\\") if text.endswith(name) else ""
+            try:
+                root = _remote_root(folder, place)
+            except (ValueError, OSError):
+                root = None
+            if root is not None:
+                picked.setdefault(root, set()).add(name)
+                continue
+        folders.append(text)
+    return folders, picked
+
+
+def _outside(picked, folders) -> dict:
+    """`picked` without the folders that `folders` hold: those are read whole."""
+    def within(path):
+        return any(path == f or path.startswith((f.rstrip("/\\") + "/", f.rstrip("/\\") + "\\")) for f in folders)
+
+    return {folder: names for folder, names in picked.items() if not within(folder)}
 
 
 def check_roots(paths, *, node=None):
@@ -1351,11 +1455,14 @@ def start_scan(paths, *, token=None, limits=None, node=None) -> dict:
     """
     if token:
         return extend_scan(token, paths, node=node)
-    roots, place = check_roots(paths, node=node)
+    folders, picked = split_picks(paths, node=node)
+    roots, place = check_roots([*folders, *picked], node=node)
     token = "scan-" + uuid.uuid4().hex[:8]
     from plexora.server.models import dataset_plan
 
-    record = Scan(token=token, inventory=Inventory(place=place), limits=limits,
+    inventory = Inventory(place=place)
+    inventory.picked = _outside(picked, roots[:len(folders)])
+    record = Scan(token=token, inventory=inventory, limits=limits,
                   overrides=dataset_plan.clean_overrides({}))
     with _SCANS_LOCK:
         _SCANS[token] = record
@@ -1367,11 +1474,17 @@ def start_scan(paths, *, token=None, limits=None, node=None) -> dict:
 def extend_scan(token, paths, *, node=None) -> dict:
     """Add folders to a scan: only the new folders are walked."""
     record = _get(token)
-    found, place = check_roots(paths, node=node)
+    folders, picked = split_picks(paths, node=node)
+    found, place = check_roots([*folders, *picked], node=node)
     if place != record.inventory.place:
         raise ValueError("Add a folder from the same place as the others: one "
                          "dataset is scanned on one computer or server.")
-    roots = [root for root in found if root not in record.inventory.roots]
+    held = record.inventory
+    roots = [root for root in found if root not in held.roots or root in held.picked]
+    held.picked = _outside(held.picked, found[:len(folders)])
+    for folder, names in picked.items():
+        if folder in held.picked or folder not in held.roots:
+            held.picked[folder] = held.picked.get(folder, set()) | names
     if roots:
         _run(record, roots)
     return snapshot(token)
@@ -1497,14 +1610,14 @@ def status(token) -> dict:
 
 def snapshot(token, *, verified=False) -> dict:
     """What the dialog draws: the scan's progress and its current plan."""
-    from plexora.server.models import dataset_plan
+    from plexora.server.models import arrange, dataset_plan
 
     record = _get(token)
     state = status(token)
     result = plan_for(token)
     if verified:
         result = dataset_plan.verify(result)
-    return {"token": token, **state, **result,
+    return {"token": token, **state, **arrange.dress(record, result),
             "overrides": record.overrides}
 
 

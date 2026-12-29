@@ -383,7 +383,7 @@
         "/client/src/js/views/locators.js?v=20261020_sftp_files",
         "/client/src/js/services/orbDriver.js?v=20261108_loader_orb",
         "/client/src/js/views/importSample.js?v=20261226_telemetry",
-        "/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2",
+        "/client/src/js/views/datasetBuilder.js?v=20261229_arrange",
         "/client/src/js/views/projectExport.js?v=20261226_telemetry",
         "/client/src/js/views/projectImport.js?v=20261226_telemetry",
         "/client/src/js/views/toolLoader.js?v=20261221_appfixes",
@@ -395,7 +395,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261222_values_source",
+        "/client/src/css/main.css?v=20261229_arrange",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/openProject.css?v=20261217_split_mark"
       ],
@@ -806,7 +806,7 @@
         "/client/src/js/views/locators.js?v=20261020_sftp_files",
         "/client/src/js/services/orbDriver.js?v=20261108_loader_orb",
         "/client/src/js/views/importSample.js?v=20261226_telemetry",
-        "/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2",
+        "/client/src/js/views/datasetBuilder.js?v=20261229_arrange",
         "/client/src/js/views/projectExport.js?v=20261226_telemetry",
         "/client/src/js/views/projectImport.js?v=20261226_telemetry",
         "/client/src/js/views/toolLoader.js?v=20261221_appfixes",
@@ -882,7 +882,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261222_values_source",
+        "/client/src/css/main.css?v=20261229_arrange",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/viewer.css?v=20261222_scroll_router",
         "/client/src/css/quickView.css?v=20261221_guide_video",
@@ -1349,7 +1349,7 @@
         "/client/src/js/views/locators.js?v=20261020_sftp_files",
         "/client/src/js/services/orbDriver.js?v=20261108_loader_orb",
         "/client/src/js/views/importSample.js?v=20261226_telemetry",
-        "/client/src/js/views/datasetBuilder.js?v=20261114_audit_leads2",
+        "/client/src/js/views/datasetBuilder.js?v=20261229_arrange",
         "/client/src/js/views/projectExport.js?v=20261226_telemetry",
         "/client/src/js/views/projectImport.js?v=20261226_telemetry",
         "/client/src/js/views/toolLoader.js?v=20261221_appfixes",
@@ -1467,7 +1467,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261222_values_source",
+        "/client/src/css/main.css?v=20261229_arrange",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/viewer.css?v=20261222_scroll_router",
         "/client/src/css/quickView.css?v=20261221_guide_video",
@@ -1487,7 +1487,7 @@
       ]
     }
   },
-  "route_count": 335,
+  "route_count": 337,
   "routes": [
     "DELETE /nodes/<name>/resources/<resource_id>",
     "DELETE /plugins/figure_builder/api/captures",
@@ -1526,6 +1526,7 @@
     "GET /config",
     "GET /data_places",
     "GET /datasets",
+    "GET /datasets/arrange",
     "GET /datasets/scan/<token>",
     "GET /datasets/scan/<token>/create",
     "GET /datasets/scan/<token>/spec",
@@ -1691,6 +1692,7 @@
     "POST /datasets/<string:dataset_id>",
     "POST /datasets/<string:dataset_id>/delete",
     "POST /datasets/scan",
+    "POST /datasets/scan/<token>/arrange",
     "POST /datasets/scan/<token>/cancel",
     "POST /datasets/scan/<token>/create",
     "POST /datasets/scan/<token>/create/cancel",

@@ -10,7 +10,7 @@ import polars as pl
 
 from spatialbridge.grouping.names import dedupe_name as _dedupe_dataset_name  # noqa: F401
 
-from plexora.server.models.adapters.classify import classify_columns
+from plexora.server.models.adapters.classify import classify_columns, with_cell_id
 from plexora.server.models.project import (
     ColumnGroups,
     ColumnRoles,
@@ -882,6 +882,15 @@ def _channel_names_from_format(image_path, n_channels, index=0):
     return None
 
 
+def _names_in_image(image_path) -> list:
+    """The channel names an image that is no project's yet gives its own
+    channels, or none."""
+    from plexora.server.models.import_proposal import _geometry_of
+
+    count = int((_geometry_of(image_path) or {}).get("numChannels") or 0)
+    return list(_channel_names_from_image_metadata(image_path, count) or ()) if count else []
+
+
 def derive_image_channel_names(image_path, n_channels, index=0):
     """Resolve display names for a quick-view (no feature table) image:
     the image's own channel names if present and complete, else generic
@@ -1028,6 +1037,8 @@ def register_datasource(
     segmentation_mode=None,
     image_type=None,
     pyramidize=None,
+    subset=None,
+    measure=None,
 ):
     """Register an image and a flat cell table as a project, in one call.
 
@@ -1088,6 +1099,11 @@ def register_datasource(
             `compress_pyramids` is off; otherwise `<name>.pyramid.ome.tiff`.
             "compressed" or "exact" asks for that kind. False opens the
             original as it is.
+        subset (dict, optional): `{"column": ..., "value": ...}`: the rows of
+            `features` that are this image's, for a table of several images.
+        measure (tuple, optional): `(part, statistic)`, such as
+            `("nucleus", "mean")`: which measurement of each marker to read,
+            for another tool's table that holds several.
 
     Returns:
         dict: The project's saved config entry.
@@ -1132,7 +1148,25 @@ def register_datasource(
     # an unreadable suffix raises here naming the accepted formats, before a
     # project directory has anything in it.
     data_type = detect_data_type(features_path)
-    feature_table = read_flat_table(features_path, data_type, n_rows=1)
+    # Another tool's table, or one of several images, becomes a copy of this
+    # project's own (table_tidy). Columns named in the call are the caller's
+    # reading of the file as it is, so it is then left as it is.
+    from plexora.server.models import table_tidy
+    from plexora.server.utils import pixel_scale
+
+    tidied = None
+    if subset or not (x or y or id_column or celltype_column):
+        tidied = table_tidy.prepare(
+            features_path, dataset_dir, data_type, image=name, subset=subset, measure=measure,
+            pixel_size=pixel_scale.of_file(image_path),
+            channels=lambda: channel_names or _names_in_image(image_path))
+    if tidied is not None:
+        features_path, data_type = tidied["path"], tidied["data_type"]
+        named = tidied["roles"] or {}
+        x, y = x or named.get("x"), y or named.get("y")
+        id_column = id_column or named.get("cell_id")
+        celltype_column = celltype_column or named.get("celltype")
+    feature_table = read_flat_table(features_path, data_type, n_rows=200)
 
     # One predictor for the marker/metadata split and the column roles, shared
     # with the import UI (adapters/classify.py). Explicit arguments win over
@@ -1145,8 +1179,16 @@ def register_datasource(
         [{"name": c, "dtype": str(dt)} for c, dt in feature_table.schema.items()],
         x=x, y=y, id_column=id_column, celltype_column=celltype_column,
         data_type=data_type,
+        rows={c: v for c, v in feature_table.to_dict(as_series=False).items() if c not in (x, y, celltype_column)},
     )
-    roles = spec.roles
+    if tidied is not None:
+        columns = spec.columns
+        if tidied["markers"]:
+            chosen = set(tidied["markers"])
+            columns = ColumnGroups(
+                markers=tuple(c for c in feature_table.columns if c in chosen),
+                metadata=tuple(c for c in feature_table.columns if c not in chosen))
+        spec = replace(spec, columns=columns, derived=tidied["derived"])
     markers = list(spec.columns.markers)
 
     channel_info = data_model.convertOmeTiff(
@@ -1183,6 +1225,9 @@ def register_datasource(
             name, pending_segmentation_source, dataset_dir,
             segmentation_fields["segmentationMode"],
         )
+    if segmentation_path and data_dir is None and table_tidy.match_mask(name):
+        found = Project.find(name)
+        entry = found.to_entry() if found is not None else entry
 
     return entry
 
@@ -1455,7 +1500,7 @@ def refresh_described_spec(name, data_dir=None) -> dict | None:
 
 
 def flat_table_spec(src, schema, *, x=None, y=None, id_column=None,
-                    celltype_column=None, data_type="csv") -> DataSpec:
+                    celltype_column=None, data_type="csv", rows=None) -> DataSpec:
     """How to read a flat table, as the project will record it.
 
     The flat-file counterpart of `anndata_spec`, and the same reasoning: one
@@ -1470,8 +1515,13 @@ def flat_table_spec(src, schema, *, x=None, y=None, id_column=None,
     `data_type` is the encoding -- "csv" or "parquet" -- and is recorded rather
     than assumed, because it is what `get_adapter` later reads the file with.
     A notebook frame that was never a file keeps the default.
+
+    `rows` is the first rows, as `{column: values}`: with them the cell id is
+    read off what the columns hold as well as their names.
     """
     classified = classify_columns(list(schema))
+    if rows and not id_column:
+        classified = with_cell_id(classified, rows)
     guessed = classified["roles"]
     roles = ColumnRoles(
         cell_id=id_column or guessed.get("cell_id"),
